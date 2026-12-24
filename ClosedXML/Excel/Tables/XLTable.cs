@@ -204,6 +204,7 @@ namespace ClosedXML.Excel
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
             Worksheet.RelocateTable(this, oldAddress, newAddress);
+            OnFilteredRowsChanged();
 
             // The table can block a spill in the new area and allow one in the old area.
             foreach (var address in new[] { oldAddress, newAddress })
@@ -225,7 +226,20 @@ namespace ClosedXML.Excel
         public Boolean ShowAutoFilter
         {
             get { return _showHeaderRow && _showAutoFilter; }
-            set { _showAutoFilter = value; }
+            set
+            {
+                _showAutoFilter = value;
+                OnFilteredRowsChanged();
+            }
+        }
+
+        /// <summary>
+        /// Tell the calculation engine about a change of the table that can change the rows of its autofilter.
+        /// </summary>
+        internal void OnFilteredRowsChanged()
+        {
+            if (_autoFilter is { HasCondition: true })
+                Worksheet.Workbook.CalcEngine.OnFilterChanged();
         }
 
         public XLTableTheme Theme { get; set; } = XLTableTheme.TableStyleMedium2;
@@ -870,6 +884,7 @@ namespace ClosedXML.Excel
                 }
 
                 _showHeaderRow = value;
+                OnFilteredRowsChanged();
 
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
