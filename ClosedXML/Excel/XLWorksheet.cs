@@ -1453,6 +1453,17 @@ namespace ClosedXML.Excel
                 ShiftPageBreaks(PageSetup.RowBreaks, range.RangeAddress.FirstAddress.RowNumber, rowsShifted, XLHelper.MaxRowNumber);
         }
 
+        private List<XLTable> GetTablesWithTotalsRowIn(Area area)
+        {
+            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && IsTotalsRowIn(table)).ToList();
+
+            bool IsTotalsRowIn(XLTable table)
+            {
+                var totalsRow = table.Area.SliceFromBottom(1);
+                return area.Contains(totalsRow.FirstPoint) && area.Contains(totalsRow.LastPoint);
+            }
+        }
+
         /// <summary>
         /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
         /// lose their cell.
@@ -1557,14 +1568,15 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the rows below the header row of each filter with a condition. Only these rows can be hidden by a filter.
         /// </summary>
-        private List<Area> GetFilteredRows()
+        /// <param name="tablesWithoutTotalsRow">The tables that lost the totals row. Their last row is a data row.</param>
+        private List<Area> GetFilteredRows(List<XLTable> tablesWithoutTotalsRow)
         {
             var filteredRows = new List<Area>();
             if (AutoFilter is { HasCondition: true, Range.RangeAddress.IsValid: true })
                 AddRowsBelowHeader(Excel.Area.FromRangeAddress(AutoFilter.Range.RangeAddress), 0);
 
             foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.HasFilterCondition && t.RangeAddress.IsValid))
-                AddRowsBelowHeader(table.Area, table.ShowTotalsRow ? 1 : 0);
+                AddRowsBelowHeader(table.Area, table.ShowTotalsRow && !tablesWithoutTotalsRow.Contains(table) ? 1 : 0);
 
             return filteredRows;
 
@@ -1580,13 +1592,14 @@ namespace ClosedXML.Excel
         /// Show the hidden rows that are no longer below the header row of a filter. Else no filter can show them.
         /// </summary>
         /// <param name="oldFilteredRows">The rows of the filters before the shift.</param>
+        /// <param name="tablesWithoutTotalsRow">The tables that lost the totals row in the shift.</param>
         /// <param name="deletedRows">The deleted rows, or <c>null</c> when only cells move and the rows stay.</param>
-        private void ShowRowsOutsideOfFilters(List<Area> oldFilteredRows, Area? deletedRows)
+        private void ShowRowsOutsideOfFilters(List<Area> oldFilteredRows, List<XLTable> tablesWithoutTotalsRow, Area? deletedRows)
         {
             if (oldFilteredRows.Count == 0)
                 return;
 
-            var filteredRows = GetFilteredRows();
+            var filteredRows = GetFilteredRows(tablesWithoutTotalsRow);
             foreach (var (oldRowNumber, row) in Internals.RowsCollection)
             {
                 if (!row.IsHidden || !IsInRows(oldFilteredRows, oldRowNumber))
@@ -1621,7 +1634,8 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = rowsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : [];
-            var filteredRows = GetFilteredRows();
+            var filteredRows = GetFilteredRows([]);
+            var tablesWithoutTotalsRow = isDelete ? GetTablesWithTotalsRowIn(area) : [];
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1640,7 +1654,7 @@ namespace ClosedXML.Excel
 
             // An insert of sheet rows moves the hidden rows with the filter.
             if (isDelete || !areRowsMoved)
-                ShowRowsOutsideOfFilters(filteredRows, areRowsMoved ? area : null);
+                ShowRowsOutsideOfFilters(filteredRows, tablesWithoutTotalsRow, areRowsMoved ? area : null);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)

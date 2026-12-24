@@ -111,6 +111,31 @@ public class FilterRowShiftTests
         CollectionAssert.AreEqual(new[] { 3 }, GetHiddenRows(ws));
     }
 
+    private static readonly TestCaseData[] ChangesOfTotalsRow = new (string Name, Action<IXLTable> Change, string Table, int[] HiddenRows)[]
+    {
+        ("hide", table => table.ShowTotalsRow = false, "B2:B5", [3, 5]),
+        ("hide and show", table => { table.ShowTotalsRow = false; table.ShowTotalsRow = true; }, "B2:B6", [3, 5]),
+        ("resize to more rows", table => table.Resize(table.Worksheet.Range("B2:B8")), "B2:B8", [3, 5]),
+        ("delete of the row", table => table.Worksheet.Row(6).Delete(), "B2:B5", [3, 5]),
+        ("delete of the cell", table => table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B5", [3, 5]),
+        ("delete of the last two cells", table => table.Worksheet.Range("B5:B6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [3])
+    }.Select(x => new TestCaseData(x.Change, x.Table, x.HiddenRows).SetArgDisplayNames(x.Name)).ToArray();
+
+    [TestCaseSource(nameof(ChangesOfTotalsRow))]
+    public void Last_data_row_keeps_its_state_after_a_change_of_the_totals_row(Action<IXLTable> change, string expectedTable, int[] expectedHiddenRows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, true);
+        var table = ws.Table("T");
+        table.ShowTotalsRow = true;
+        CollectionAssert.AreEqual(new[] { 3, 5 }, GetHiddenRows(ws));
+
+        change(table);
+
+        Assert.AreEqual(expectedTable, table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(expectedHiddenRows, GetHiddenRows(ws));
+    }
+
     private static IXLWorksheet AddFilter(XLWorkbook wb, bool isTable)
     {
         var ws = wb.AddWorksheet();
