@@ -59,7 +59,7 @@ public class DynamicArrayFunctionTests
     [TestCase("SORT({1;2},\"a\")", "#VALUE!")]
     [TestCase("SORT({1;2},1,2)", "#VALUE!")]
     [TestCase("SORT({1;2},1,\"a\")", "#VALUE!")]
-    [TestCase("SORT({1,2;3,4},{1,1,1})", "#VALUE!")] // More keys than columns
+    [TestCase("SORT({3,1;1,2;3,0},{1,1,2},{-1,1,1})", "3,0;3,1;1,2")] // The second key repeats the first one
     [TestCase("SORT({1,2;3,4},{1,2},{1,1,1})", "#VALUE!")]
     [TestCase("SORT({1,2;3,4},{1,2;1,2})", "#VALUE!")]
     [TestCase("SORT({1,2;3,4},{1,2},{1,1;1,1})", "#VALUE!")]
@@ -175,6 +175,13 @@ public class DynamicArrayFunctionTests
     [TestCase("XLOOKUP({1;2},#REF!,{1;2},\"none\")", "#REF!;#REF!")]
     [TestCase("XLOOKUP({1;2},{1;2},#REF!)", "#REF!;#REF!")]
     [TestCase("XLOOKUP({1;2},FILTER(A1:A4,B1:B4>9),B1:B3,\"none\")", "#CALC!;#CALC!")]
+    [TestCase("XLOOKUP({\"x\";\"fig\";\"y\"},A1:A4,B1:B4,{10;20;30})", "10;7;30")]
+    [TestCase("XLOOKUP({\"x\";\"fig\"},A1:A4,B1:B4,{10,20})", "10,20;7,7")]
+    [TestCase("XLOOKUP({\"x\";\"fig\";\"y\"},A1:A4,B1:B4,A1:A3)", "pear;7;fig")]
+    [TestCase("XLOOKUP({\"x\";\"y\"},A1:A4,B1:B4,XLOOKUP({\"x\";\"y\"},{\"x\";\"y\"},{8;9}))", "8;9")]
+    [TestCase("XLOOKUP({\"x\";\"y\"},A1:A4,B1:B4,Z1:Z2)", "0;0")]
+    [TestCase("XLOOKUP(\"x\",A1:A4,B1:B4,{10,20})", "10,20")]
+    [TestCase("XLOOKUP(\"fig\",A1:A4,A1:B4,{10,20})", "fig,7")]
     [TestCase("ROW(XLOOKUP(\"fig\",A1:A4,B1:B4))", "3")]
     [TestCase("XLOOKUP(5,B2:C2,A3:B4)", "fig;kiwi")]
     [TestCase("XLOOKUP(\"fig\",A1:A4,B1:B3)", "#VALUE!")]

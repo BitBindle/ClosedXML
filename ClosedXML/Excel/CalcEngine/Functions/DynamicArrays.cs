@@ -18,7 +18,7 @@ internal static class DynamicArrays
         ce.RegisterFunction("SORT", 1, 4, Sort, ArrayFlags, AllowRange.Except, 3); // Sorts the rows or columns of an array by its own rows or columns
         ce.RegisterFunction("SORTBY", 2, 255, SortBy, ArrayFlags, AllowRange.All); // Sorts the rows or columns of an array by other arrays
         ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
-        ce.RegisterFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
+        ce.RegisterLookupFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, 3, AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
         ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
     }
 
@@ -93,10 +93,8 @@ internal static class DynamicArrays
 
         // The array has the sorted lines in rows, so the code is the same for both directions.
         var lines = byColumn ? new TransposedArray(array) : array;
-        if (keyCount > lines.Width)
-            return XLError.IncompatibleValue;
-
-        var keys = new SortKey[keyCount];
+        var hasKey = ctx.AllocateArray<bool>(lines.Width);
+        var keys = new List<SortKey>();
         for (var i = 0; i < keyCount; ++i)
         {
             if (!GetItem(indexes, i).ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var index, out error))
@@ -109,10 +107,15 @@ internal static class DynamicArrays
             if (!TryGetOrder(GetItem(orders, orderCount == 1 ? 0 : i), ctx, out var descending, out error))
                 return error;
 
-            keys[i] = new SortKey(lines, (int)index - 1, descending);
+            // A repeated index doesn't change the order, but it needs memory for its values.
+            ref var isRepeated = ref hasKey[(int)index - 1];
+            if (!isRepeated)
+                keys.Add(new SortKey(lines, (int)index - 1, descending));
+
+            isRepeated = true;
         }
 
-        return Select(array, GetSortedLines(ctx, lines.Height, keys), !byColumn);
+        return Select(array, GetSortedLines(ctx, lines.Height, keys.ToArray()), !byColumn);
 
         static Array GetOptionalArray(Span<AnyValue> args, int index, CalcContext ctx)
         {

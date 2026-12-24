@@ -44,6 +44,14 @@ namespace ClosedXML.Excel.CalcEngine
             _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams));
         }
 
+        /// <summary>
+        /// Register a function with a <see cref="FunctionDefinition.FallbackParameter"/>.
+        /// </summary>
+        public void RegisterLookupFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, int fallbackParameter, AllowRange allowRanges, params int[] markedParams)
+        {
+            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { FallbackParameter = fallbackParameter });
+        }
+
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)
         {
             if (_func.TryGetValue(name, out var func))

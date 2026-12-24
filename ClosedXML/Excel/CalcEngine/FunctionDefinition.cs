@@ -39,6 +39,13 @@ namespace ClosedXML.Excel.CalcEngine
         public int MaxParams { get; }
 
         /// <summary>
+        /// Index of the parameter with the result for a value without a match, e.g. <c>if_not_found</c> of XLOOKUP. The
+        /// parameter accepts an array. If the function is calculated for each item of another argument, an item gets only
+        /// the value at its position, e.g. <c>XLOOKUP({1;2},{5},{5},{10;20})</c> is <c>{10;20}</c>.
+        /// </summary>
+        public int? FallbackParameter { get; init; }
+
+        /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
         public bool IsArrayParameter(int paramIndex) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex);
@@ -83,12 +90,12 @@ namespace ClosedXML.Excel.CalcEngine
                 ref var arg = ref args[i];
 
                 // A range parameter keeps a reference, e.g. the range of COUNTIF(A1:A3,A1:A3).
-                if (!IsParameterSingleValue(i) && arg.IsReference)
+                if (!IsItemParameter(i) && arg.IsReference)
                     continue;
 
                 // A single value has no array.
                 arg.TryPickSingleOrMultiValue(out var single, out var multi, ctx);
-                if (IsParameterSingleValue(i))
+                if (IsItemParameter(i))
                 {
                     arg = multi is null
                         ? new ScalarArray(single, totalColumns, totalRows)
@@ -119,7 +126,7 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
                         ref var arg = ref args[i];
-                        if (!IsParameterSingleValue(i))
+                        if (!IsItemParameter(i))
                         {
                             itemArg[i] = arg;
                             continue;
@@ -168,7 +175,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsParameterSingleValue(i))
+                if (IsItemParameter(i))
                 {
                     var (argRows, argColumns) = arg.GetArraySize();
                     maxRows = Math.Max(maxRows, argRows);
@@ -191,6 +198,11 @@ namespace ClosedXML.Excel.CalcEngine
 
             return false;
         }
+
+        /// <summary>
+        /// Does the parameter get one value for each item, when the function is calculated for each item?
+        /// </summary>
+        private bool IsItemParameter(int paramIndex) => IsParameterSingleValue(paramIndex) || paramIndex == FallbackParameter;
 
         private bool IsParameterSingleValue(int paramIndex)
         {
