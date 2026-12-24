@@ -639,6 +639,17 @@ namespace ClosedXML.Excel
 
             var targetSheet = (XLWorksheet)workbook.WorksheetsInternal.Add(newSheetName, position);
 
+            // A new row or column gets the format and the size of the sheet, so set them first.
+            targetSheet.ColumnWidth = ColumnWidth;
+            targetSheet.ColumnWidthChanged = ColumnWidthChanged;
+            targetSheet.RowHeight = RowHeight;
+            targetSheet.RowHeightChanged = RowHeightChanged;
+
+            // The default format of another workbook can be different, so the empty cells need the format of this one.
+            var sheetFormat = workbook == Workbook ? FormatValue : GetFormat();
+            if (sheetFormat is not null)
+                targetSheet.FormatValue = workbook.Styles.GetRegisteredCellFormat(sheetFormat);
+
             // The copy of the cells below copies the cells of the rows and columns. A copy of the cells
             // of one row can have only part of an array formula, so copy only the properties here.
             foreach (var (columnNumber, column) in Internals.ColumnsCollection)
@@ -671,16 +682,16 @@ namespace ClosedXML.Excel
             }
 
             targetSheet.Visibility = Visibility;
-            targetSheet.ColumnWidth = ColumnWidth;
-            targetSheet.ColumnWidthChanged = ColumnWidthChanged;
-            targetSheet.RowHeight = RowHeight;
-            targetSheet.RowHeightChanged = RowHeightChanged;
-
-            // The default format of another workbook can be different, so the empty cells need the format of this one.
-            var sheetFormat = workbook == Workbook ? FormatValue : GetFormat();
-            if (sheetFormat is not null)
-                targetSheet.FormatValue = workbook.Styles.GetRegisteredCellFormat(sheetFormat);
-
+            targetSheet.TabColor = TabColor;
+            targetSheet.Protection = Protection;
+            targetSheet.ShowFormulas = ShowFormulas;
+            targetSheet.ShowGridLines = ShowGridLines;
+            targetSheet.ShowOutlineSymbols = ShowOutlineSymbols;
+            targetSheet.ShowRowColHeaders = ShowRowColHeaders;
+            targetSheet.ShowRuler = ShowRuler;
+            targetSheet.ShowWhiteSpace = ShowWhiteSpace;
+            targetSheet.ShowZeros = ShowZeros;
+            targetSheet.RightToLeft = RightToLeft;
             targetSheet.PageSetup = new XLPageSetup((XLPageSetup)PageSetup, targetSheet);
             ((XLHeaderFooter)targetSheet.PageSetup.Header).Changed = true;
             ((XLHeaderFooter)targetSheet.PageSetup.Footer).Changed = true;
@@ -691,7 +702,7 @@ namespace ClosedXML.Excel
             foreach (var picture in Pictures)
                 picture.CopyToSheetCopy(targetSheet);
 
-            Tables.ForEach<XLTable>(t => t.CopyTo(targetSheet, false));
+            CopyTablesTo(targetSheet);
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
             // Pivot tables that share a cache also share its copy in another workbook.
             var pivotCaches = new Dictionary<XLPivotCache, XLPivotCache>();
@@ -718,9 +729,60 @@ namespace ClosedXML.Excel
             {
                 var range = targetSheet.Range(((XLRangeAddress)AutoFilter.Range.RangeAddress).WithoutWorksheet());
                 range.SetAutoFilter();
+                targetSheet.AutoFilter.CopyConditionsFrom(AutoFilter);
             }
 
             return targetSheet;
+        }
+
+        /// <summary>
+        /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
+        /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
+        /// </summary>
+        private void CopyTablesTo(XLWorksheet targetSheet)
+        {
+            var newNames = new Dictionary<string, string>();
+            var usedNames = TableNameGenerator.GetTableNames(targetSheet.Workbook);
+
+            // The copy gets the defined names of this sheet after the tables.
+            usedNames.UnionWith(DefinedNames.Select<XLDefinedName, string>(definedName => definedName.Name));
+            foreach (var table in Tables)
+            {
+                var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);
+                table.CopyTo(targetSheet, copyData: false, newName);
+                if (newName != table.Name)
+                    newNames.Add(table.Name, newName);
+            }
+
+            if (newNames.Count == 0)
+                return;
+
+            var tableRename = new RenameRefModVisitor { Tables = newNames };
+            foreach (var formula in targetSheet.Tables.SelectMany<XLTable, XLHiddenTotalsRowFormula>(table => table.HiddenTotalsRowFormulas))
+                formula.Rename(tableRename);
+
+            var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;
+            var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();
+            using (var enumerator = formulaSlice.GetForwardEnumerator(Excel.Area.Full))
+            {
+                while (enumerator.MoveNext())
+                {
+                    // All cells of an array formula share the formula, so change it only one time.
+                    if (enumerator.Current is not { } formula || (formula.Type == FormulaType.Array && formula.Range.FirstPoint != enumerator.Point))
+                        continue;
+
+                    if (formula.GetCopyWithTableNames(enumerator.Point, targetSheet.Name, tableRename) is { } renamedFormula)
+                        renamedFormulas.Add((enumerator.Point, renamedFormula));
+                }
+            }
+
+            foreach (var (point, formula) in renamedFormulas)
+            {
+                if (formula.Type == FormulaType.Array)
+                    targetSheet.SetArrayFormula(formula);
+                else
+                    formulaSlice.Set(point, formula);
+            }
         }
 
         /// <summary>
@@ -1664,13 +1726,15 @@ namespace ClosedXML.Excel
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
 
-        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true)
+        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean keepArea = false)
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
 
-            // A table with a header row needs a data row. The only row of a table without a header row is a data row.
-            if (range.Rows().Count() == 1 && hasHeaderRow)
+            // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
+            // has the area of its source, which has only the header row after the delete of all data rows. The insert of a
+            // row would move the cells below the copy.
+            if (range.Rows().Count() == 1 && hasHeaderRow && !keepArea)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
@@ -1682,8 +1746,8 @@ namespace ClosedXML.Excel
             var table = (XLTable)_rangeRepository.GetOrCreate(ref rangeKey);
 
             // Set the field before the table goes to the collection, because the collection writes the names of blank header cells.
-            if (!hasHeaderRow)
-                table._showHeaderRow = false;
+            if (addToTables && !Tables.Contains(table))
+                table.InitializeHeaderRow(hasHeaderRow);
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);
@@ -1705,6 +1769,26 @@ namespace ClosedXML.Excel
                 table.InitializeAutoFilter();
 
             return table;
+        }
+
+        /// <summary>
+        /// Put the table in the repository. A table that comes back to the sheet after its removal is not there.
+        /// </summary>
+        internal void RememberTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
+                return;
+
+            // A range that has an entry and is also here would move two times.
+            _rangesWithoutEntry.Remove(table);
+
+            // The other table still moves with its cells.
+            if (storedTable is not null)
+                _rangesWithoutEntry.AddOrUpdate(storedTable, null);
+
+            _rangeRepository.Remove(ref key);
+            _rangeRepository.Store(ref key, table);
         }
 
         private void CheckRangeNotOverlappingOtherEntities(XLRange range)

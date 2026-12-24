@@ -1,6 +1,8 @@
+using System;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -195,6 +197,234 @@ namespace ClosedXML.Tests.Excel.Styles
                 Assert.IsTrue(after.Cell("A2").Style.Font.Bold);
                 Assert.IsFalse(after.Cell("A1").Style.Font.Bold);
                 Assert.AreEqual("Calibri", after.Cell("A3").Style.Font.FontName);
+            }
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Style_of_sheet_or_workbook_keeps_the_column_format_in_existing_rows([Values] bool changeWorkbook, [Values] bool isTail)
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Cell("A1").Value = 1;
+                ws.Row(2).Style.Font.Italic = true;
+                ws.Row(3).Height = 30;
+                ws.Column(4).Style.Font.Bold = true;
+                if (isTail)
+                    ws.Columns(5, XLHelper.MaxColumnNumber).Style.Font.Bold = true;
+
+                wb.SaveAs(ms);
+            }
+
+            using var changed = new MemoryStream();
+            using (var wb = new XLWorkbook(ms))
+            {
+                var style = changeWorkbook ? wb.Style : wb.Worksheet(1).Style;
+                style.Font.FontSize = 20;
+                AssertFormats(wb.Worksheet(1));
+                wb.SaveAs(changed);
+            }
+
+            using (var wb = new XLWorkbook(changed))
+                AssertFormats(wb.Worksheet(1));
+
+            void AssertFormats(IXLWorksheet ws)
+            {
+                foreach (var row in new[] { 1, 2, 3, 9 })
+                {
+                    foreach (var column in new[] { "A", "B", "D", "G" })
+                    {
+                        var font = ws.Cell($"{column}{row}").Style.Font;
+                        var isBold = column == "D" || (column == "G" && isTail);
+                        Assert.AreEqual((20, row == 2, isBold), (font.FontSize, font.Italic, font.Bold), $"{column}{row}");
+                    }
+                }
+
+                Assert.AreEqual((20, true, false), (ws.Row(2).Style.Font.FontSize, ws.Row(2).Style.Font.Italic, ws.Row(2).Style.Font.Bold));
+
+                // A row without a format has the format of the sheet.
+                Assert.AreEqual((20, ws.Style.Font.Bold), (ws.Row(3).Style.Font.FontSize, ws.Row(3).Style.Font.Bold));
+            }
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Save_does_not_write_empty_cells_with_the_format_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(2).Width = 20;
+            ws.Row(2).Height = 30;
+            ws.Style.Font.Bold = true;
+
+            using var saved = PackageEditor.Save(wb);
+
+            Assert.IsEmpty(PackageEditor.ReadElements(saved, "xl/worksheets/sheet1.xml", "c"));
+            Assert.IsNull(PackageEditor.Read(saved, "xl/worksheets/sheet1.xml").Descendants().Single(e => e.Name.LocalName == "row").Attribute("s"));
+            using var loaded = new XLWorkbook(saved);
+            Assert.True(loaded.Worksheet(1).Cell("B2").Style.Font.Bold);
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Save_does_not_write_a_blank_cell_with_a_comment_and_the_format_of_its_column()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(2).Style.Font.Bold = true;
+            ws.Cell("B2").CreateComment().AddText("Comment");
+
+            using var saved = PackageEditor.Save(wb);
+
+            Assert.IsEmpty(PackageEditor.ReadElements(saved, "xl/worksheets/sheet1.xml", "c"));
+            using var loaded = new XLWorkbook(saved);
+            Assert.AreEqual(("Comment", true), (loaded.Worksheet(1).Cell("B2").GetComment().Text, loaded.Worksheet(1).Cell("B2").Style.Font.Bold));
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Copy_of_a_row_without_a_format_removes_the_format_of_the_target_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Row(1).Height = 30;
+            ws.Column(4).Style.Font.Bold = true;
+            ws.Row(5).Style.Fill.BackgroundColor = XLColor.Red;
+            ws.Style.Font.FontSize = 20;
+
+            ws.Row(1).CopyTo(ws.Row(5));
+
+            foreach (var column in new[] { "B", "D", "G" })
+            {
+                var style = ws.Cell($"{column}5").Style;
+                Assert.AreEqual((ws.Style.Fill.BackgroundColor, 20, column == "D"), (style.Fill.BackgroundColor, style.Font.FontSize, style.Font.Bold), column);
+            }
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Style_changes_before_and_after_the_copy_of_a_row_have_the_same_result_as_without_a_copy([Values] bool otherSheet)
+        {
+            // Each change sets a different property, so the order of the changes does not change the expected result.
+            var changes = new (char Name, Action<IXLWorksheet, int> Change)[]
+            {
+                ('R', (sheet, row) => sheet.Row(row).Style.Font.Italic = true),
+                ('C', (sheet, _) => sheet.Column(4).Style.Font.Bold = true),
+                ('S', (sheet, _) => sheet.Style.Font.FontSize = 20),
+            };
+            var orders = new[] { "", "R", "C", "S", "RC", "CR", "RS", "SR", "CS", "SC", "RCS", "RSC", "CRS", "CSR", "SRC", "SCR" };
+            using var defaultWb = new XLWorkbook();
+            var defaultSize = defaultWb.Style.Font.FontSize;
+            foreach (var before in orders)
+            {
+                foreach (var after in orders)
+                {
+                    using var wb = new XLWorkbook();
+                    var source = wb.AddWorksheet();
+                    var target = otherSheet ? wb.AddWorksheet() : source;
+                    source.Row(1).Height = 30;
+                    source.Column(3).Width = 20;
+                    target.Row(5).Style.Fill.BackgroundColor = XLColor.Red;
+                    if (otherSheet)
+                        target.Columns(3, 4).Style.Fill.BackgroundColor = XLColor.Blue;
+
+                    Apply(source, 1, before);
+                    source.Row(1).CopyTo(target.Row(5));
+                    Apply(target, 5, after);
+
+                    using var expectedWb = new XLWorkbook();
+                    var expectedSheet = expectedWb.AddWorksheet();
+                    expectedSheet.Row(5).Height = 30;
+                    Apply(expectedSheet, 5, before);
+                    Apply(expectedSheet, 5, after);
+
+                    var all = before + after;
+                    foreach (var column in new[] { "B", "C", "D", "G" })
+                    {
+                        var message = $"{column}: {before}, copy, {after}";
+                        var expected = (expectedSheet.Style.Fill.BackgroundColor, all.Contains('S') ? 20 : defaultSize, all.Contains('R'), column == "D" && all.Contains('C'));
+                        Assert.AreEqual(expected, GetFormat(expectedSheet.Cell($"{column}5")), message);
+                        Assert.AreEqual(expected, GetFormat(target.Cell($"{column}5")), message);
+                    }
+                }
+            }
+
+            void Apply(IXLWorksheet sheet, int row, string order)
+            {
+                foreach (var name in order)
+                    changes.Single(change => change.Name == name).Change(sheet, row);
+            }
+
+            static (XLColor Fill, double Size, bool Italic, bool Bold) GetFormat(IXLCell cell)
+            {
+                return (cell.Style.Fill.BackgroundColor, cell.Style.Font.FontSize, cell.Style.Font.Italic, cell.Style.Font.Bold);
+            }
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Save_does_not_write_the_empty_cells_of_a_copied_row([Values] bool otherSheet, [Values] bool hasRowFormat)
+        {
+            using var wb = new XLWorkbook();
+            var source = wb.AddWorksheet();
+            source.Column(4).Width = 20;
+            source.Column(5).Style.Font.Bold = true;
+            source.Row(1).Height = 30;
+            if (hasRowFormat)
+                source.Row(1).Style.Font.Italic = true;
+
+            var target = otherSheet ? wb.AddWorksheet() : source;
+            target.Column(5).Style.Font.Bold = true;
+            source.Row(1).CopyTo(target.Row(5));
+
+            // The cell of a formatted row in a formatted column has both formats, so the save writes it.
+            using var saved = PackageEditor.Save(wb);
+            var cells = PackageEditor.Read(saved, otherSheet ? "xl/worksheets/sheet2.xml" : "xl/worksheets/sheet1.xml")
+                .Descendants().Where(e => e.Name.LocalName == "c").Select(e => e.Attribute("r")!.Value).Where(r => r.EndsWith('5'));
+            var hasDifferentCell = hasRowFormat || otherSheet;
+            Assert.AreEqual(hasDifferentCell ? new[] { "E5" } : Array.Empty<string>(), cells.ToArray());
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Copy_of_a_row_without_a_format_to_another_sheet_keeps_its_look([Values] bool isLoaded, [Values] bool otherWorkbook, [Values] bool hasTargetFormat)
+        {
+            using var wb = new XLWorkbook();
+            var source = wb.AddWorksheet();
+            source.Cell("A2").Value = 1;
+            source.Row(2).Height = 30;
+            source.Column(4).Style.Font.Bold = true;
+            source.Cell("E2").Style.Font.Italic = true;
+            using var file = PackageEditor.Save(wb);
+            using var loaded = new XLWorkbook(file);
+            source = (isLoaded ? loaded : wb).Worksheet(1);
+            source.Style.Font.FontSize = 20;
+
+            using var otherWb = new XLWorkbook();
+            var target = (otherWorkbook ? otherWb : source.Workbook).AddWorksheet("Target");
+            if (hasTargetFormat)
+            {
+                target.Style.Font.FontSize = 8;
+                target.Column(3).Style.Fill.BackgroundColor = XLColor.Red;
+                target.Row(2).Style.Fill.BackgroundColor = XLColor.Blue;
+            }
+
+            source.Row(2).CopyTo(target.Row(2));
+
+            AssertFormats(target);
+            using var saved = PackageEditor.Save(target.Workbook);
+            using var reloaded = new XLWorkbook(saved);
+            AssertFormats(reloaded.Worksheet("Target"));
+
+            void AssertFormats(IXLWorksheet ws)
+            {
+                foreach (var column in new[] { "A", "B", "C", "D", "E", "G" })
+                {
+                    var style = ws.Cell($"{column}2").Style;
+                    Assert.AreEqual((source.Style.Fill.BackgroundColor, 20, column == "D", column == "E"), (style.Fill.BackgroundColor, style.Font.FontSize, style.Font.Bold, style.Font.Italic), column);
+                }
             }
         }
 

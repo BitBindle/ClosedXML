@@ -47,6 +47,8 @@ namespace ClosedXML.Excel
                     Footer = defaultPageOptions.Margins.Footer
                 };
                 AlignHFWithMargins = defaultPageOptions.AlignHFWithMargins;
+                DifferentFirstPageOnHF = defaultPageOptions.DifferentFirstPageOnHF;
+                DifferentOddEvenPagesOnHF = defaultPageOptions.DifferentOddEvenPagesOnHF;
                 ScaleHFWithDocument = defaultPageOptions.ScaleHFWithDocument;
                 ShowGridlines = defaultPageOptions.ShowGridlines;
                 ShowRowAndColumnHeadings = defaultPageOptions.ShowRowAndColumnHeadings;
