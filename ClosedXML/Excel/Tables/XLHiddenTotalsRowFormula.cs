@@ -117,6 +117,15 @@ namespace ClosedXML.Excel
                     : base.SheetReference(ctx, range, sheet, reference);
             }
 
+            public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
+            {
+                // The spill of a removed reference is the error, not the error and a spill operator.
+                if (operation == UnaryOperation.SpillRange && arg.AsSpan().SequenceEqual(XLHelper.RefError))
+                    return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+
+                return base.Unary(ctx, range, operation, arg);
+            }
+
             private TransformedSymbol Move(ModContext ctx, SymbolRange range, ReferenceArea reference, string? sheet)
             {
                 if (reference.IsColumnSpan() || reference.IsRowSpan())
