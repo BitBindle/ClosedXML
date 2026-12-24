@@ -108,6 +108,8 @@ namespace ClosedXML.Excel
 
         private readonly IXLGraphicEngine? _graphicEngine;
 
+        private double _columnWidth;
+
         /// <summary>
         /// The engine that measures text and reads pictures.
         /// </summary>
@@ -118,6 +120,12 @@ namespace ClosedXML.Excel
         internal double DpiX { get; }
 
         internal double DpiY { get; }
+
+        /// <summary>
+        /// The width of the widest digit in pixels. The width of a column is a multiple of it. The digit has the font of
+        /// the <em>Normal</em> style. The style of the workbook doesn't change this font.
+        /// </summary>
+        internal int MaxDigitWidth => GraphicEngine.GetMaxDigitWidth(Styles.NormalFont.ToFontBase(), DpiX).RoundToInt();
 
         /// <inheritdoc cref="LoadOptions.StrictAttributeParsing"/>
         internal bool StrictAttributeParsing { get; }
@@ -267,9 +275,22 @@ namespace ClosedXML.Excel
 
         /// <summary>
         ///   Gets or sets the default column width for the workbook.
-        ///   <para>All new worksheets will use this column width.</para>
+        ///   <para>All new worksheets will use this column width. The save writes it to the file only if you set it.</para>
         /// </summary>
-        public Double ColumnWidth { get; set; }
+        public Double ColumnWidth
+        {
+            get => _columnWidth;
+            set
+            {
+                ColumnWidthChanged = true;
+                _columnWidth = value;
+            }
+        }
+
+        /// <summary>
+        /// Did the user set <see cref="ColumnWidth"/>? If not, a file does not need the width for a new sheet.
+        /// </summary>
+        internal bool ColumnWidthChanged { get; private set; }
 
         /// <summary>
         ///   Gets or sets the default page options for the workbook.
@@ -1170,7 +1191,7 @@ namespace ClosedXML.Excel
             Styles = new XLWorkbookStyles();
             Styles.Initialize();
             RowHeight = DefaultRowHeight;
-            ColumnWidth = DefaultColumnWidth;
+            _columnWidth = DefaultColumnWidth;
             PageOptions = DefaultPageOptions;
             Outline = DefaultOutline;
             Properties = new XLWorkbookProperties();

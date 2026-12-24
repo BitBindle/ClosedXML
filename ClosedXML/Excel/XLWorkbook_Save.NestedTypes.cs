@@ -23,6 +23,12 @@ namespace ClosedXML.Excel
             public RelIdGenerator RelIdGenerator { get; }
 
             /// <summary>
+            /// The actions that make the workbook agree with the saved package. Do them only if the package is the source
+            /// of the workbook. A package in place is the source also after a save that fails.
+            /// </summary>
+            public List<Action> SourceActions { get; } = [];
+
+            /// <summary>
             /// A map of number format to a number format id for saved file. It contains all number
             /// formats from the file, all number formats used in the application (styles, pivot
             /// tables, dxf) and all predefined formats.
@@ -155,10 +161,17 @@ namespace ClosedXML.Excel
                         continue;
 
                     var worksheetPart = (WorksheetPart)part;
-                    AddValues(worksheetPart.HyperlinkRelationships.Select(hr => hr.Id), RelType.Workbook);
-                    AddValues(worksheetPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                    AddRelationshipIds(worksheetPart);
                     if (worksheetPart.DrawingsPart != null)
-                        AddValues(worksheetPart.DrawingsPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                        AddRelationshipIds(worksheetPart.DrawingsPart);
+                }
+
+                void AddRelationshipIds(OpenXmlPart part)
+                {
+                    AddValues(part.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                    AddValues(part.HyperlinkRelationships.Select(r => r.Id), RelType.Workbook);
+                    AddValues(part.ExternalRelationships.Select(r => r.Id), RelType.Workbook);
+                    AddValues(part.DataPartReferenceRelationships.Select(r => r.Id), RelType.Workbook);
                 }
             }
 
