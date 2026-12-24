@@ -33,11 +33,12 @@ internal class AutoFilterReader
             var xlFilterColumn = autoFilter.Column(column);
             xlFilterColumn.HiddenButton = OpenXmlHelper.GetBooleanValueAsBool(filterColumn.HiddenButton, false);
             xlFilterColumn.ShowButton = OpenXmlHelper.GetBooleanValueAsBool(filterColumn.ShowButton, true);
-            if (GetFilterOfExcel2010(filterColumn) is { } newFilter)
+            if (GetOtherFilter(filterColumn) is { } otherFilter)
             {
-                // Without the namespaces that the filter requires, the saved file is not valid.
-                if (OpenXmlHelper.TryCopy(newFilter, out var filterCopy))
-                    xlFilterColumn.LoadOtherFilter(filterCopy, null);
+                // Without its format, the filter has no color. Without a namespace that the filter requires, the saved file
+                // is not valid.
+                if (XLLoadedElement.TryLoad(otherFilter, styles, out var loadedFilter))
+                    xlFilterColumn.LoadOtherFilter(loadedFilter);
             }
             else if (filterColumn.CustomFilters is { } customFilters)
             {
@@ -171,24 +172,7 @@ internal class AutoFilterReader
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
             }
-            else if (filterColumn.DynamicFilter is { Type: { } otherType } otherFilter &&
-                     (!otherType.HasValue || (otherType.Value != DynamicFilterValues.AboveAverage && otherType.Value != DynamicFilterValues.BelowAverage)))
-            {
-                // A type without a value has a text that the specification does not have.
-                xlFilterColumn.LoadOtherFilter(otherFilter, null);
-            }
-            else if (filterColumn.ColorFilter is { } colorFilter)
-            {
-                // Without its format, the filter has no color. An id that is not a number does not have a value.
-                var formatId = colorFilter.FormatId;
-                XLDxfValue? format = null;
-                if (formatId is null || (formatId is { HasValue: true, Value: <= int.MaxValue } && styles.DifferentialFormats.TryGetValue((int)formatId.Value, out format)))
-                    xlFilterColumn.LoadOtherFilter(colorFilter, format);
-            }
-            else if (filterColumn.IconFilter is { } iconFilter)
-            {
-                xlFilterColumn.LoadOtherFilter(iconFilter, null);
-            }
+
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {
                 xlFilterColumn.FilterType = XLFilterType.Dynamic;
@@ -215,13 +199,19 @@ internal class AutoFilterReader
     }
 
     /// <summary>
-    /// Get the filter that only Excel 2010 and later versions can read. In [MS-XLSX], the <c>filterColumn</c> element and
-    /// the <c>filters</c> element can have an alternate content element.
+    /// Get the filter that ClosedXML keeps, but does not apply. In [MS-XLSX], the <c>filterColumn</c> element and the
+    /// <c>filters</c> element can have an alternate content element.
     /// </summary>
-    private static OpenXmlElement? GetFilterOfExcel2010(FilterColumn filterColumn)
+    private static OpenXmlElement? GetOtherFilter(FilterColumn filterColumn)
     {
-        return filterColumn.ChildElements.FirstOrDefault(static filter =>
-            filter is AlternateContent or X14.IconFilter or X14.CustomFilters ||
-            (filter is Filters && filter.Elements<AlternateContent>().Any()));
+        return filterColumn.ChildElements.FirstOrDefault(static filter => filter switch
+        {
+            AlternateContent or X14.IconFilter or X14.CustomFilters or ColorFilter or IconFilter => true,
+            Filters filters => filters.Elements<AlternateContent>().Any(),
+
+            // A type without a value has a text that the specification does not have.
+            DynamicFilter { Type: { } type } => !type.HasValue || (type.Value != DynamicFilterValues.AboveAverage && type.Value != DynamicFilterValues.BelowAverage),
+            _ => false
+        });
     }
 }

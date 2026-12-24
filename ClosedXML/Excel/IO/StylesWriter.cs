@@ -291,12 +291,12 @@ internal class StylesWriter
         {
             foreach (var column in autoFilter.Columns.Values)
             {
-                if (column.OtherFilterFormat is { } filterDxf)
-                    usedDxf.Add(filterDxf);
+                if (column.OtherFilter is { } filter)
+                    usedDxf.UnionWith(filter.Formats);
             }
 
             if (autoFilter.SortState is { } sortState)
-                usedDxf.UnionWith(sortState.Formats.Values);
+                usedDxf.UnionWith(sortState.Formats);
         }
 
         void AddFillAsUsed(XLFillFormatValue format)

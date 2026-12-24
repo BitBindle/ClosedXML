@@ -1793,12 +1793,9 @@ namespace ClosedXML.Excel.IO
                     ShowButton = OpenXmlHelper.GetBooleanValue(xlFilterColumn.ShowButton, true)
                 };
 
-                if (xlFilterColumn.OtherFilter?.CloneNode(true) is { } otherFilter)
+                if (xlFilterColumn.OtherFilter is { } otherFilter)
                 {
-                    if (otherFilter is ColorFilter colorFilter)
-                        colorFilter.FormatId = xlFilterColumn.OtherFilterFormat is { } format ? context.GetDxfId(format) : null;
-
-                    filterColumn.Append(otherFilter);
+                    filterColumn.Append(otherFilter.ToElement(context));
                     autoFilter.Append(filterColumn);
                     continue;
                 }

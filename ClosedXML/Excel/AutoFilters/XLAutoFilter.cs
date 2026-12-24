@@ -286,8 +286,45 @@ namespace ClosedXML.Excel
                 return;
 
             // The change can remove the first condition.
+            var canHaveFirstRow = sortState.FirstRow <= filterArea.TopRow;
             if (sortState.TryShift(shift) && shift.Apply(filterArea) is { } newFilterArea)
-                SetSortState(sortState, filterArea.HasFullRowWidth ? filterArea.LeftColumn : newFilterArea.LeftColumn);
+                UpdateSortState(sortState, !shift.IsRowShift && filterArea.HasFullRowWidth ? filterArea : newFilterArea, canHaveFirstRow);
+            else
+                RemoveSort();
+        }
+
+        /// <summary>
+        /// Move the conditions, the buttons and the sort with their columns, after the filter gets a different range. Remove
+        /// the settings of the columns that the new range does not have.
+        /// </summary>
+        /// <param name="oldArea">The area of the filter before the change.</param>
+        internal void OnRangeChanged(Area oldArea)
+        {
+            var newArea = Area.FromRangeAddress(RequiredRange.RangeAddress);
+            var hadCondition = HasCondition;
+            MoveColumns(column =>
+            {
+                var newColumn = column + oldArea.LeftColumn - newArea.LeftColumn;
+                return newColumn >= 1 && newColumn <= newArea.Width ? newColumn : null;
+            });
+
+            if (SortState is { } sortState)
+                UpdateSortState(sortState, newArea, sortState.FirstRow <= oldArea.TopRow);
+
+            if (hadCondition)
+                OnHiddenRowsChanged();
+        }
+
+        /// <summary>
+        /// Update the sort properties for the new area of the filter. Remove the sort state if it is no longer valid.
+        /// </summary>
+        /// <param name="sortState">The sort state with its new references.</param>
+        /// <param name="newArea">The new area of the filter.</param>
+        /// <param name="canHaveFirstRow">Can the sorted cells include the first row? If not, the first row has the headers.</param>
+        private void UpdateSortState(XLSortState sortState, Area newArea, Boolean canHaveFirstRow)
+        {
+            if (sortState.IsIn(newArea) && (canHaveFirstRow || sortState.FirstRow > newArea.TopRow))
+                SetSortState(sortState, newArea.LeftColumn);
             else
                 RemoveSort();
         }
@@ -342,12 +379,11 @@ namespace ClosedXML.Excel
             if (firstOverlappingTable != null)
                 throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
 
+            Area? oldArea = Range is { RangeAddress.IsValid: true } oldRange ? Area.FromRangeAddress(oldRange.RangeAddress) : null;
             Range = range.AsRange();
             IsEnabled = true;
-
-            // The new range can start at a different column.
-            if (GetValidSortState() is { } sortState)
-                SetSortState(sortState, range.RangeAddress.FirstAddress.ColumnNumber);
+            if (oldArea is { } area)
+                OnRangeChanged(area);
 
             // An enabled filter with conditions can get another range.
             OnFilterChanged();

@@ -939,7 +939,10 @@ namespace ClosedXML.Excel
                     newAddress.LastAddress.ColumnNumber);
             }
 
+            var oldArea = Area;
             this.RangeAddress = (XLRangeAddress)range.RangeAddress;
+            if (_autoFilter is not null)
+                AutoFilter.OnRangeChanged(oldArea);
 
             // The new range can have other columns, so a header without a field is a new field.
             _hasMovedFields = true;

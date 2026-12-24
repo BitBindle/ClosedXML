@@ -1,10 +1,7 @@
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
-using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 
@@ -17,26 +14,29 @@ namespace ClosedXML.Excel
     internal sealed class XLSortState
     {
         private const string ReferenceName = "ref";
-        private const string FormatIdName = "dxfId";
 
-        private readonly SortState _element;
+        private readonly XLLoadedElement _loaded;
 
-        private XLSortState(SortState element, IReadOnlyDictionary<string, XLDxfValue> formats, bool isInTable)
+        private XLSortState(XLLoadedElement loaded, bool isInTable)
         {
-            _element = element;
-            Formats = formats;
+            _loaded = loaded;
             IsInTable = isInTable;
         }
 
         /// <summary>
-        /// The formats with the colors of the conditions. The key is the id in the element. The save can change the id.
+        /// The formats with the colors of the conditions.
         /// </summary>
-        internal IReadOnlyDictionary<string, XLDxfValue> Formats { get; }
+        internal IEnumerable<XLDxfValue> Formats => _loaded.Formats;
 
         /// <summary>
         /// Is the element a child of the table? If not, it is a child of the autofilter.
         /// </summary>
         internal bool IsInTable { get; }
+
+        /// <summary>
+        /// The first row of the sorted cells.
+        /// </summary>
+        internal int FirstRow => GetArea(Element).TopRow;
 
         /// <summary>
         /// The area and the direction of the first condition.
@@ -46,13 +46,15 @@ namespace ClosedXML.Excel
             get
             {
                 // The condition of a new version of Excel is in an alternate content element.
-                if (_element.Descendants().FirstOrDefault(static e => e.LocalName == "sortCondition" && HasArea(e)) is not { } condition)
+                if (Element.Descendants().FirstOrDefault(IsCondition) is not { } condition)
                     return null;
 
-                var isDescending = GetAttribute(condition, "descending") is "1" or "true";
+                var isDescending = XLLoadedElement.GetAttribute(condition, "descending") is "1" or "true";
                 return (GetArea(condition), isDescending ? XLSortOrder.Descending : XLSortOrder.Ascending);
             }
         }
+
+        private OpenXmlElement Element => _loaded.Element;
 
         /// <summary>
         /// Try to load the sort state of a file.
@@ -61,59 +63,48 @@ namespace ClosedXML.Excel
         internal static bool TryLoad(SortState element, bool isInTable, XLWorkbookStyles styles, [NotNullWhen(true)] out XLSortState? sortState)
         {
             sortState = null;
-            if (GetAttribute(element, ReferenceName) is null || !OpenXmlHelper.TryCopy(element, out var copy))
+            if (!XLLoadedElement.TryLoad(element, styles, out var loaded))
                 return false;
 
-            var formats = new Dictionary<string, XLDxfValue>();
-            foreach (var item in copy.Descendants().Prepend(copy))
+            foreach (var item in loaded.Element.Descendants().Prepend(loaded.Element))
             {
-                if (GetAttribute(item, ReferenceName) is { } reference && !Area.TryParse(reference, out _))
-                    return false;
+                if (XLLoadedElement.GetAttribute(item, ReferenceName) is not { } reference)
+                {
+                    if (item == loaded.Element || IsCondition(item))
+                        return false;
 
-                if (GetAttribute(item, FormatIdName) is not { } formatId)
                     continue;
+                }
 
-                if (!int.TryParse(formatId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
-                    !styles.DifferentialFormats.TryGetValue(id, out var format))
+                // The specification does not allow an absolute reference, but a program can write one.
+                var relativeReference = reference.Replace("$", string.Empty);
+                if (!Area.TryParse(relativeReference, out _))
                     return false;
 
-                formats[formatId] = format;
+                if (relativeReference != reference)
+                    XLLoadedElement.SetAttribute(item, ReferenceName, relativeReference);
             }
 
-            sortState = new XLSortState(copy, formats, isInTable);
+            sortState = new XLSortState(loaded, isInTable);
             return true;
         }
 
         /// <summary>
         /// Copy the sort state for a different workbook.
         /// </summary>
-        internal XLSortState Copy(XLWorkbookStyles styles)
-        {
-            var formats = Formats.ToDictionary(static pair => pair.Key, pair => styles.RegisterDxFormat(pair.Value));
-            return new XLSortState((SortState)_element.CloneNode(true), formats, IsInTable);
-        }
+        internal XLSortState Copy(XLWorkbookStyles styles) => new(_loaded.Copy(styles), IsInTable);
 
         /// <summary>
         /// Create the element for the save.
         /// </summary>
-        internal SortState ToElement(XLWorkbook.SaveContext context)
-        {
-            var element = (SortState)_element.CloneNode(true);
-            foreach (var item in element.Descendants())
-            {
-                if (GetAttribute(item, FormatIdName) is { } formatId)
-                    SetAttribute(item, FormatIdName, context.GetDxfId(Formats[formatId]).ToString(CultureInfo.InvariantCulture));
-            }
-
-            return element;
-        }
+        internal OpenXmlElement ToElement(XLWorkbook.SaveContext context) => _loaded.ToElement(context);
 
         /// <summary>
         /// Are all references in the area?
         /// </summary>
         internal bool IsIn(Area area) => GetItemsWithArea().All(item => area.Covers(GetArea(item)));
 
-        internal bool Intersects(Area area) => GetArea(_element).Intersects(area);
+        internal bool Intersects(Area area) => GetArea(Element).Intersects(area);
 
         /// <summary>
         /// Move the references with their cells. Remove the conditions that lose all cells.
@@ -126,35 +117,28 @@ namespace ClosedXML.Excel
             {
                 if (shift.Apply(GetArea(item)) is { } area)
                 {
-                    SetAttribute(item, ReferenceName, area.ToString());
+                    XLLoadedElement.SetAttribute(item, ReferenceName, area.ToString());
                     continue;
                 }
 
-                if (item == _element)
+                if (item == Element)
                     return false;
 
                 // The element of the condition can be in an alternate content element or in an extension.
-                item.Ancestors().Prepend(item).FirstOrDefault(e => e.Parent == _element)?.Remove();
+                item.Ancestors().Prepend(item).FirstOrDefault(e => e.Parent == Element)?.Remove();
                 isConditionRemoved = true;
             }
 
             return !isConditionRemoved || FirstCondition is not null;
         }
 
-        private IEnumerable<OpenXmlElement> GetItemsWithArea() => _element.Descendants().Prepend(_element).Where(HasArea);
-
-        private static bool HasArea(OpenXmlElement element) => GetAttribute(element, ReferenceName) is not null;
-
-        private static Area GetArea(OpenXmlElement element) => Area.Parse(GetAttribute(element, ReferenceName)!);
-
-        private static string? GetAttribute(OpenXmlElement element, string name)
+        private IEnumerable<OpenXmlElement> GetItemsWithArea()
         {
-            return element.GetAttributes().FirstOrDefault(a => a.LocalName == name && string.IsNullOrEmpty(a.NamespaceUri)).Value;
+            return Element.Descendants().Prepend(Element).Where(static item => XLLoadedElement.GetAttribute(item, ReferenceName) is not null);
         }
 
-        private static void SetAttribute(OpenXmlElement element, string name, string value)
-        {
-            element.SetAttribute(new OpenXmlAttribute(name, string.Empty, value));
-        }
+        private static bool IsCondition(OpenXmlElement element) => element.LocalName == "sortCondition";
+
+        private static Area GetArea(OpenXmlElement element) => Area.Parse(XLLoadedElement.GetAttribute(element, ReferenceName)!);
     }
 }

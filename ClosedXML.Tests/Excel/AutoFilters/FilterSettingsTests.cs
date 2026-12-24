@@ -291,6 +291,8 @@ public class FilterSettingsTests
     [TestCase("""<sortState ref="B3:C5"><sortCondition ref="abc" /></sortState>""")]
     [TestCase("""<sortState ref="B3:C5"><sortCondition ref="H3:H5" /></sortState>""")]
     [TestCase("""<sortState><sortCondition ref="B3:B5" /></sortState>""")]
+    [TestCase("""<sortState ref="B3:C5"><sortCondition /></sortState>""")]
+    [TestCase("""<sortState ref="B3:C5"><sortCondition ref="B3:B5" /><sortCondition /></sortState>""")]
     [Issue("248")]
     public void Sort_state_that_is_not_valid_does_not_stop_the_load(string sortState)
     {
@@ -300,6 +302,120 @@ public class FilterSettingsTests
             using var wb = new XLWorkbook(file);
             AssertSortState(null, wb, place);
         }
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Absolute_references_of_the_sort_state_are_saved_as_relative_references([Values] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, SortByColor.Replace("B3:B5", "$B$3:$B$5").Replace("B3:C5", "$B3:C$5"));
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual((true, 1), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+
+        AssertSortState(SortByColor, wb, place);
+    }
+
+    [TestCase("A2:C5", true, 2)]
+    [TestCase("B2:D9", true, 1)]
+    [TestCase("C2:C5", false, 0)]
+    [TestCase("B3:C9", false, 0)]
+    [TestCase("B4:C9", false, 0)]
+    [Issue("248")]
+    public void Different_range_updates_the_sort_at_once(string range, bool isSorted, int sortColumn)
+    {
+        // The table must keep its header row.
+        var places = range.Contains('2') ? Enum.GetValues<SortPlace>() : [SortPlace.Sheet];
+        foreach (var place in places)
+        {
+            using var file = CreateSortedFile(place, SortByColor);
+            using var wb = new XLWorkbook(file);
+
+            ChangeRange(wb, place, range);
+
+            var filter = GetFilter(wb, place);
+            Assert.AreEqual(isSorted, filter.Sorted, place.ToString());
+            if (isSorted)
+                Assert.AreEqual(sortColumn, filter.SortColumn, place.ToString());
+
+            AssertSortState(isSorted ? SortByColor : null, wb, place);
+        }
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Table_without_a_sorted_column_is_not_sorted([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, """<sortState ref="B3:C5"><sortCondition ref="C3:C5" /></sortState>""");
+        using var wb = new XLWorkbook(file);
+
+        ChangeRange(wb, place, "B2:B5");
+
+        Assert.IsFalse(GetFilter(wb, place).Sorted);
+        AssertSortState(null, wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Sort_of_the_caller_stays_with_its_column([Values(SortPlace.Sheet, SortPlace.TableFilter)] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, "");
+        using var wb = new XLWorkbook(file);
+        GetFilter(wb, place).Sort(1);
+
+        ChangeRange(wb, place, "A2:C5");
+        Assert.AreEqual((true, 2), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+
+        ChangeRange(wb, place, "C2:C5");
+        Assert.IsFalse(GetFilter(wb, place).Sorted);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Delete_of_the_header_row_removes_the_sort_state()
+    {
+        using var file = CreateSortedFile(SortPlace.Sheet, SortByColor);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Row(2).Delete();
+
+        Assert.IsFalse(wb.Worksheet(1).AutoFilter.Sorted);
+        AssertSortState(null, wb, SortPlace.Sheet);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Condition_with_the_header_row_is_kept([Values] SortPlace place)
+    {
+        const string sortState = """<sortState ref="B3:C5"><sortCondition ref="B2:B5" /></sortState>""";
+        using var file = CreateSortedFile(place, sortState);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Row(1).Delete();
+        ChangeRange(wb, place, "A1:D9");
+
+        Assert.AreEqual((true, 2), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+        AssertSortState("""<sortState ref="B2:C4"><sortCondition ref="B1:B4" /></sortState>""", wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Table_that_hides_its_header_row_keeps_the_sort_state()
+    {
+        using var file = CreateSortedFile(SortPlace.Table, SortByColor);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Table("T").ShowHeaderRow = false;
+        wb.Worksheet(1).Row(1).InsertRowsAbove(1);
+
+        AssertSortState(SortByColor.Replace("5", "6").Replace("3", "4"), wb, SortPlace.Table);
+    }
+
+    private static void ChangeRange(XLWorkbook wb, SortPlace place, string range)
+    {
+        if (place == SortPlace.Sheet)
+            wb.Worksheet(1).Range(range).SetAutoFilter();
+        else
+            wb.Worksheet(1).Table("T").Resize(range);
     }
 
     [Test]
@@ -442,6 +558,24 @@ public class FilterSettingsTests
         AssertColumns("""<filterColumn colId="0"><filters><filter val="1" /></filters></filterColumn>""", wb, SortPlace.Sheet);
     }
 
+    [Test]
+    [Issue("248")]
+    public void Settings_of_the_columns_stay_with_their_columns_in_a_different_range([Values(SortPlace.Sheet, SortPlace.TableFilter)] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, """<filterColumn colId="0"><filters><filter val="1" /></filters></filterColumn><filterColumn colId="1" hiddenButton="1" />""");
+        using var wb = new XLWorkbook(file);
+
+        ChangeRange(wb, place, "A2:C5");
+        AssertColumns("""<filterColumn colId="1"><filters><filter val="1" /></filters></filterColumn><filterColumn colId="2" hiddenButton="1" />""", wb, place);
+
+        ChangeRange(wb, place, "C2:D5");
+        AssertColumns("""<filterColumn colId="0" hiddenButton="1" />""", wb, place);
+
+        // The filter does not get the settings of the lost columns again.
+        ChangeRange(wb, place, "A2:D5");
+        AssertColumns("""<filterColumn colId="2" hiddenButton="1" />""", wb, place);
+    }
+
     private static void AssertColumns(string expected, XLWorkbook wb, SortPlace place)
     {
         using var saved = PackageEditor.Save(wb);
@@ -478,6 +612,38 @@ public class FilterSettingsTests
             var choice = PackageEditor.Read(saved, place == SortPlace.Sheet ? SheetPart : TablePart).Descendants(XName.Get("Choice", Compatibility)).Single();
             Assert.AreEqual(Excel2010, choice.GetNamespaceOfPrefix("x14")?.NamespaceName);
         }
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Format_of_an_alternate_filter_gets_a_new_id([Values(SortPlace.Sheet, SortPlace.TableFilter)] SortPlace place, [Values] bool isOtherWorkbook)
+    {
+        const string column = """<filterColumn colId="0"><mc:AlternateContent><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="1" /></mc:Choice><mc:Fallback><colorFilter dxfId="0" /></mc:Fallback></mc:AlternateContent></filterColumn>""";
+        using var file = CreateSortedFile(place, column, $"xmlns:x14=\"{Excel2010}\"");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).ConditionalFormats.RemoveAll();
+
+        // The other workbook has a different format with the same id.
+        using var otherWb = new XLWorkbook();
+        otherWb.AddWorksheet("Formats").Range("A1:A2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Red);
+        if (isOtherWorkbook)
+            wb.Worksheet(1).CopyTo(otherWb, "Copy");
+
+        using var saved = PackageEditor.Save(isOtherWorkbook ? otherWb : wb);
+        var sheetPart = isOtherWorkbook ? "xl/worksheets/sheet2.xml" : SheetPart;
+        var filter = PackageEditor.ReadElements(saved, place == SortPlace.Sheet ? sheetPart : TablePart, "colorFilter").Single();
+        AssertColor(saved, filter, XLColor.Blue);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Alternate_filter_with_an_unknown_format_is_not_kept()
+    {
+        const string column = """<filterColumn colId="0"><mc:AlternateContent><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="1" /></mc:Choice><mc:Fallback><colorFilter dxfId="99" /></mc:Fallback></mc:AlternateContent></filterColumn>""";
+        using var file = CreateSortedFile(SortPlace.Sheet, column, $"xmlns:x14=\"{Excel2010}\"");
+        using var wb = new XLWorkbook(file);
+
+        AssertColumns("", wb, SortPlace.Sheet);
     }
 
     [Test]
