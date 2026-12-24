@@ -97,7 +97,16 @@ namespace ClosedXML.Excel
                 using (package)
                 {
                     prepare?.Invoke();
-                    CreateParts(package, options, context);
+                    try
+                    {
+                        CreateParts(package, options, context);
+                    }
+                    catch
+                    {
+                        RemoveIncompleteSheets(package.WorkbookPart, context);
+                        throw;
+                    }
+
                     if (options.ValidatePackage) Validate(package);
                 }
 
@@ -106,8 +115,61 @@ namespace ClosedXML.Excel
             finally
             {
                 // The dispose writes the changed parts to the package, also after an exception.
-                if (isSaved || isSource)
-                    context.SourceActions.ForEach(action => action());
+                var actions = isSaved || isSource ? context.SourceActions : context.UndoActions;
+                actions.ForEach(action => action());
+            }
+        }
+
+        /// <summary>
+        /// Remove the new sheets that a failed save did not write completely. The package can be the source of the next save.
+        /// </summary>
+        private static void RemoveIncompleteSheets(WorkbookPart? workbookPart, SaveContext context)
+        {
+            if (workbookPart is null)
+                return;
+
+            if (context.IncompleteSheetPart is { } worksheetPart)
+                workbookPart.DeletePart(worksheetPart);
+
+            if (workbookPart.Workbook is not { Sheets: { } sheets } workbook)
+                return;
+
+            var oldSheets = sheets.Elements<Sheet>().ToList();
+            var incompleteSheets = oldSheets
+                .Where(sheet => sheet.Id?.Value is { Length: > 0 } relId && !workbookPart.HasPartWithId(relId))
+                .ToList();
+            if (incompleteSheets.Count == 0)
+                return;
+
+            incompleteSheets.ForEach(sheet => sheet.Remove());
+
+            // The workbook part refers to a sheet by its index. A load throws for the index of a removed sheet.
+            var newSheets = sheets.Elements<Sheet>().ToList();
+            foreach (var definedName in workbook.DefinedNames?.Elements<DefinedName>().ToList() ?? [])
+            {
+                if (definedName.LocalSheetId?.Value is not { } index)
+                    continue;
+
+                if (GetNewIndex(index) is { } newIndex)
+                    definedName.LocalSheetId = newIndex;
+                else
+                    definedName.Remove();
+            }
+
+            var firstVisibleIndex = (UInt32)Math.Max(0, newSheets.FindIndex(sheet => sheet.State is null || sheet.State.Value == SheetStateValues.Visible));
+            foreach (var view in workbook.BookViews?.Elements<WorkbookView>() ?? [])
+            {
+                if (view.ActiveTab?.Value is { } activeTab)
+                    view.ActiveTab = GetNewIndex(activeTab) ?? firstVisibleIndex;
+
+                if (view.FirstSheet?.Value is { } firstSheet)
+                    view.FirstSheet = GetNewIndex(firstSheet) ?? firstVisibleIndex;
+            }
+
+            UInt32? GetNewIndex(UInt32 oldIndex)
+            {
+                var newIndex = oldIndex < oldSheets.Count ? newSheets.IndexOf(oldSheets[(Int32)oldIndex]) : -1;
+                return newIndex >= 0 ? (UInt32)newIndex : null;
             }
         }
 
@@ -202,7 +264,10 @@ namespace ClosedXML.Excel
 
             var worksheets = WorksheetsInternal;
 
-            var partsToRemove = workbookPart.Parts.Where(s => worksheets.Deleted.Contains(s.RelationshipId)).ToList();
+            // After a failed save, a part of a different type can have the id of a deleted sheet.
+            var partsToRemove = workbookPart.Parts
+                .Where(s => s.OpenXmlPart is WorksheetPart && worksheets.Deleted.Contains(s.RelationshipId))
+                .ToList();
 
             var pivotCacheDefinitionsToRemove = partsToRemove
                 .SelectMany(s => ((WorksheetPart)s.OpenXmlPart).PivotTableParts.Select(pt => pt.PivotTableCacheDefinitionPart))
@@ -222,6 +287,9 @@ namespace ClosedXML.Excel
             }
 
             worksheets.Deleted.ToList().ForEach(ws => DeleteSheetAndDependencies(workbookPart, ws));
+
+            // The next save must not delete the sheets again. A failed save to a different package does not change the source.
+            context.SourceActions.Add(worksheets.Deleted.Clear);
 
             // Ensure all RelId's have been added to the context
             context.RelIdGenerator.AddExistingValues(workbookPart, this);
@@ -298,6 +366,7 @@ namespace ClosedXML.Excel
                 {
                     worksheetPart = workbookPart.AddNewPart<WorksheetPart>(wsRelId);
                     partIsEmpty = true;
+                    context.IncompleteSheetPart = worksheetPart;
                 }
 
                 var worksheetHasComments = worksheet.Internals.CellsCollection.GetCells(c => c.HasComment).Any();
@@ -343,8 +412,16 @@ namespace ClosedXML.Excel
 
                 if (!hasAnyVmlElements && vmlDrawingPart is not null)
                 {
+                    // The source of the workbook still has the part after a failed save to a different package.
+                    var sourceId = worksheet.LegacyDrawingId;
+                    context.UndoActions.Add(() => worksheet.LegacyDrawingId = sourceId);
                     worksheet.LegacyDrawingId = null;
                     worksheetPart.DeletePart(vmlDrawingPart);
+                }
+                else if (worksheet.LegacyDrawingId is { } legacyDrawingId && !worksheetPart.HasPartWithId(legacyDrawingId))
+                {
+                    // After a failed save, the sheet can have the id of a part that the package does not have.
+                    worksheet.LegacyDrawingId = null;
                 }
 
                 var xlTables = worksheet.Tables;
@@ -371,6 +448,8 @@ namespace ClosedXML.Excel
                 {
                     GeneratePivotTables(workbookPart, worksheetPart, worksheet, context);
                 }
+
+                context.IncompleteSheetPart = null;
             }
 
             if (options.GenerateCalculationChain)
@@ -410,9 +489,6 @@ namespace ClosedXML.Excel
                     document.DeletePart(document.CustomFilePropertiesPart);
             }
             SetPackageProperties(document);
-
-            // Clear list of deleted worksheets to prevent errors on multiple saves
-            worksheets.Deleted.Clear();
         }
 
         private bool DeleteExistingCommentsShapes(VmlDrawingPart? vmlDrawingPart)
@@ -577,7 +653,7 @@ namespace ClosedXML.Excel
                 // We might get a XLPivotSource with an id of apart that isn't in the file (e.g. loaded from a file and saved to a different one).
                 var newPivotSources = allPivotTables
                     .Select(pt => pt.PivotCache.CastTo<XLPivotCache>())
-                    .Where(ps => string.IsNullOrEmpty(ps.WorkbookCacheRelId) || !workbookPart.HasPartWithId(ps.WorkbookCacheRelId))
+                    .Where(ps => !workbookPart.HasPartWithId<PivotTableCacheDefinitionPart>(ps.WorkbookCacheRelId))
                     .Distinct()
                     .ToList();
 
@@ -641,14 +717,14 @@ namespace ClosedXML.Excel
             foreach (var pt in xlWorksheet.PivotTables)
             {
                 PivotTablePart pivotTablePart;
-                if (pt.RelId is not { } existingRelId || String.IsNullOrWhiteSpace(existingRelId))
+                if (!worksheetPart.HasPartWithId<PivotTablePart>(pt.RelId))
                 {
                     var relId = context.RelIdGenerator.GetNext(RelType.Workbook);
                     pt.RelId = relId;
                     pivotTablePart = worksheetPart.AddNewPart<PivotTablePart>(relId);
                 }
                 else
-                    pivotTablePart = (PivotTablePart)worksheetPart.GetPartById(existingRelId);
+                    pivotTablePart = (PivotTablePart)worksheetPart.GetPartById(pt.RelId!);
 
                 var pivotSource = pt.PivotCache;
                 var cacheRelId = pivotSource.WorkbookCacheRelId ?? throw new InvalidOperationException("The pivot cache has no relationship id.");
