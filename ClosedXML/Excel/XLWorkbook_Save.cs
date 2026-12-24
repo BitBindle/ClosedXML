@@ -66,16 +66,12 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
 
-            using (package)
+            var isSource = _loadSource == XLLoadSource.File && String.Compare(OriginalFile.Trim(), filePath.Trim(), true) == 0;
+            WritePackage(package, isSource, options, () =>
             {
                 if (package.DocumentType != spreadsheetDocumentType)
-                {
                     package.ChangeDocumentType(spreadsheetDocumentType);
-                }
-
-                CreateParts(package, options);
-                if (options.ValidatePackage) Validate(package);
-            }
+            });
         }
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
@@ -84,10 +80,34 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
 
-            using (package)
+            var isSource = _loadSource == XLLoadSource.Stream && stream == _originalStream;
+            WritePackage(package, isSource, options);
+        }
+
+        /// <param name="package">The package. The method disposes it.</param>
+        /// <param name="isSource">Is the package the source of the workbook?</param>
+        /// <param name="options">The options of the save.</param>
+        /// <param name="prepare">The changes to the package before the save.</param>
+        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action? prepare = null)
+        {
+            var context = new SaveContext();
+            var isSaved = false;
+            try
             {
-                CreateParts(package, options);
-                if (options.ValidatePackage) Validate(package);
+                using (package)
+                {
+                    prepare?.Invoke();
+                    CreateParts(package, options, context);
+                    if (options.ValidatePackage) Validate(package);
+                }
+
+                isSaved = true;
+            }
+            finally
+            {
+                // The dispose writes the changed parts to the package, also after an exception.
+                if (isSaved || isSource)
+                    context.SourceActions.ForEach(action => action());
             }
         }
 
@@ -176,10 +196,8 @@ namespace ClosedXML.Excel
         }
 
         // Adds child parts and generates content of the specified part.
-        private void CreateParts(SpreadsheetDocument document, SaveOptions options)
+        private void CreateParts(SpreadsheetDocument document, SaveOptions options, SaveContext context)
         {
-            var context = new SaveContext();
-
             var workbookPart = document.WorkbookPart ?? document.AddWorkbookPart();
 
             var worksheets = WorksheetsInternal;

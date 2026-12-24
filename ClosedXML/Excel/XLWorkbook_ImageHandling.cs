@@ -1,8 +1,6 @@
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Drawing.Spreadsheet;
-using DocumentFormat.OpenXml.Packaging;
 using System;
-using System.Linq;
 
 using Xdr = DocumentFormat.OpenXml.Drawing.Spreadsheet;
 
@@ -10,48 +8,20 @@ namespace ClosedXML.Excel
 {
     public partial class XLWorkbook
     {
-        internal static OpenXmlElement? GetAnchorFromImageId(DrawingsPart drawingsPart, string relId)
+        /// <summary>
+        /// Gets the picture of an anchor. A picture in a group shape or in another container is a part of
+        /// that container. ClosedXML does not load it, so the save keeps the container without a change.
+        /// </summary>
+        internal static Xdr.Picture? GetPictureFromAnchor(OpenXmlElement anchor)
         {
-            var worksheetDrawing = drawingsPart.WorksheetDrawing;
-            if (worksheetDrawing is null)
-                return null;
-
-            var matchingAnchor = worksheetDrawing
-                .Where(wsdr => wsdr.Descendants<Xdr.BlipFill>()
-                    .Any(x => x.Blip?.Embed?.Value?.Equals(relId) ?? false)
-                );
-            return matchingAnchor.FirstOrDefault();
-        }
-
-        internal static NonVisualDrawingProperties? GetPropertiesFromAnchor(OpenXmlElement anchor)
-        {
-            if (!IsAllowedAnchor(anchor))
-                return null;
-
-            // Maybe we should not restrict here, and just search for all NonVisualDrawingProperties in an anchor?
-            var shape = anchor.Descendants<Xdr.Picture>().Cast<OpenXmlCompositeElement>().FirstOrDefault()
-                        ?? anchor.Descendants<Xdr.ConnectionShape>().Cast<OpenXmlCompositeElement>().FirstOrDefault();
-
-            if (shape == null) return null;
-
-            return shape
-                .Descendants<Xdr.NonVisualDrawingProperties>()
-                .FirstOrDefault();
+            return anchor is AbsoluteAnchor or OneCellAnchor or TwoCellAnchor
+                ? anchor.GetFirstChild<Xdr.Picture>()
+                : null;
         }
 
         internal static String? GetImageRelIdFromAnchor(OpenXmlElement anchor)
         {
-            if (!IsAllowedAnchor(anchor))
-                return null;
-
-            var blipFill = anchor.Descendants<Xdr.BlipFill>().FirstOrDefault();
-            return blipFill?.Blip?.Embed?.Value;
-        }
-
-        private static bool IsAllowedAnchor(OpenXmlElement anchor)
-        {
-            var allowedAnchorTypes = new Type[] { typeof(AbsoluteAnchor), typeof(OneCellAnchor), typeof(TwoCellAnchor) };
-            return (allowedAnchorTypes.Any(t => t == anchor.GetType()));
+            return GetPictureFromAnchor(anchor)?.BlipFill?.Blip?.Embed?.Value;
         }
     }
 }

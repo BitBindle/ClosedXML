@@ -70,9 +70,9 @@ internal class WorksheetPartReader
                                                sheetFormatProperties.CustomHeight.Value);
 
                         if (sheetFormatProperties.DefaultColumnWidth != null)
-                            ws.ColumnWidth = XLHelper.ConvertWidthToNoC(sheetFormatProperties.DefaultColumnWidth.Value, ws.Style.Font, ws.Workbook);
+                            ws.ColumnWidth = XLHelper.ConvertWidthToNoC(sheetFormatProperties.DefaultColumnWidth.Value, ws.Workbook);
                         else if (sheetFormatProperties.BaseColumnWidth != null)
-                            ws.ColumnWidth = XLHelper.CalculateColumnWidth(sheetFormatProperties.BaseColumnWidth.Value, ws.Style.Font, ws.Workbook);
+                            ws.ColumnWidth = XLHelper.CalculateColumnWidth(sheetFormatProperties.BaseColumnWidth.Value, ws.Workbook);
                     }
                 }
                 else if (reader.ElementType == typeof(SheetViews))

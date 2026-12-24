@@ -126,6 +126,10 @@ namespace ClosedXML.Excel
         /// Gets or sets the default format of the workbook. All cells that don't have specified format, either
         /// at sheet, column, row or cell level, will use this format.
         /// </summary>
+        /// <remarks>
+        /// A change of a property also changes it in all existing sheets. A sheet that you add later uses the changed
+        /// format.
+        /// </remarks>
         IXLStyle Style { get; set; }
 
         /// <summary>
