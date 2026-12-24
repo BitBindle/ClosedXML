@@ -122,7 +122,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
         var copiedFormula = FormulaConverter.ModifyA1(_formula, sheet.Name, 1, 1, new RenameRefModVisitor
         {
-            Sheets = new Dictionary<string, string?> { { sheet.Name, targetSheet.Name } },
+            Sheets = new Dictionary<string, string> { { sheet.Name, targetSheet.Name } },
             Tables = tableRenames,
         });
         var copiedName = new XLDefinedName(targetSheet.DefinedNames, Name, false, copiedFormula, Comment) { Visible = Visible };

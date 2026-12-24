@@ -363,7 +363,7 @@ namespace ClosedXML.Excel
             var a1 = A1;
             var res = FormulaConverter.ModifyA1(a1, newSheetName, origin.Row, origin.Column, new RenameRefModVisitor
             {
-                Sheets = new Dictionary<string, string?> { { oldSheetName, newSheetName } }
+                Sheets = new Dictionary<string, string> { { oldSheetName, newSheetName } }
             });
 
             if (res != a1)

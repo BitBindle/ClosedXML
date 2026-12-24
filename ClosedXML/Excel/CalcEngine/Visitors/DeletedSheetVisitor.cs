@@ -25,7 +25,16 @@ internal class DeletedSheetVisitor(string deletedSheet) : CopyVisitor
         return IsDeleted(sheetName) ? RefError(ctx, range) : base.Function(ctx, range, sheetName, functionName, args);
     }
 
+    public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
+    {
+        // The spill of a removed reference is the error, not the error and a spill operator.
+        if (operation == UnaryOperation.SpillRange && arg.AsSpan().SequenceEqual(XLHelper.RefError))
+            return RefError(ctx, range);
+
+        return base.Unary(ctx, range, operation, arg);
+    }
+
     private bool IsDeleted(ReadOnlySpan<char> sheet) => XLHelper.SheetComparer.Equals(sheet.ToString(), deletedSheet);
 
-    private static TransformedSymbol RefError(ModContext ctx, SymbolRange range) => TransformedSymbol.ToText(ctx.Formula, range, "#REF!");
+    private static TransformedSymbol RefError(ModContext ctx, SymbolRange range) => TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
 }
