@@ -159,25 +159,5 @@ namespace ClosedXML.Tests.Excel.Caching
                 Key = key;
             }
         }
-
-        /// <summary>
-        /// Class under testing
-        /// </summary>
-        internal class EditableRepository : XLRepositoryBase<int, EditableEntity>
-        {
-            public EditableRepository() : base(key => new EditableEntity(key))
-            {
-            }
-        }
-
-        public class EditableEntity
-        {
-            public int Key { get; set; }
-
-            public EditableEntity(int key)
-            {
-                Key = key;
-            }
-        }
     }
 }
