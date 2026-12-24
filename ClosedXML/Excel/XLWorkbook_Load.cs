@@ -385,13 +385,7 @@ namespace ClosedXML.Excel
                             if (tableColumn.TotalsRowLabel?.Value is { } totalsRowLabel && xlField.TotalsRowFunction == XLTotalsRowFunction.None)
                                 xlField.LoadTotalsRowLabel(XStringConvert.Decode(totalsRowLabel));
                         }
-                        if (xlTable.AutoFilter != null)
-                            xlTable.AutoFilter.Range = xlTable.Worksheet.Range(
-                                                    xlTable.RangeAddress.FirstAddress.RowNumber, xlTable.RangeAddress.FirstAddress.ColumnNumber,
-                                                    xlTable.RangeAddress.LastAddress.RowNumber - 1, xlTable.RangeAddress.LastAddress.ColumnNumber);
                     }
-                    else if (xlTable.AutoFilter != null)
-                        xlTable.AutoFilter.Range = xlTable.Worksheet.Range(xlTable.RangeAddress);
                 }
 
                 #endregion LoadTables
