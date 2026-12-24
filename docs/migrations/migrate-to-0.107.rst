@@ -28,6 +28,21 @@ different column widths and row heights for bold and italic text. Columns with b
 usually wider. If the font does not have the style, the engine uses the nearest style of the font.
 For example, it uses the bold style for bold italic text if the font has no bold italic style.
 
+*********************************************
+Delete of a table, a filter or a page break
+*********************************************
+
+A delete of rows, columns or cells can remove all cells of a table, a filter or a print area. The delete
+now removes the table, the filter or the print area too. The hidden rows of the filter become visible.
+Before, the save threw an exception, or the file was not valid.
+
+If a delete removes the cell of a picture corner, the corner moves to the cell that replaces the
+deleted cell. Before, the file had a negative row or column.
+
+An insert or a delete now moves a page break only if it changes full rows or full columns. A delete of
+the rows at a page break keeps one break between the rows before and after them. Before, the break
+could get a negative number.
+
 *******************************************************
 Copy of a sparkline with source data outside the sheet
 *******************************************************

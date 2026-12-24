@@ -29,6 +29,14 @@ namespace ClosedXML.Excel
             ranges.Clear();
         }
 
+        /// <summary>
+        /// Remove the print areas that lost all cells through a delete.
+        /// </summary>
+        internal void RemoveInvalid()
+        {
+            ranges.RemoveAll(range => !range.RangeAddress.IsValid);
+        }
+
         public void Add(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn)
         {
             ranges.Add(RequiredWorksheet.Range(firstCellRow, firstCellColumn, lastCellRow, lastCellColumn));

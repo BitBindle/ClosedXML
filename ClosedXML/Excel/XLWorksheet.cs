@@ -1289,16 +1289,32 @@ namespace ClosedXML.Excel
 
         private void ShiftPageBreaksColumns(XLRange range, int columnsShifted)
         {
-            for (var i = 0; i < PageSetup.ColumnBreaks.Count; i++)
-            {
-                int br = PageSetup.ColumnBreaks[i];
-                if (range.RangeAddress.FirstAddress.ColumnNumber <= br)
-                {
-                    PageSetup.ColumnBreaks[i] = br + columnsShifted;
-                }
-            }
+            // A shift of some cells of a column doesn't move the column.
+            if (range.IsEntireColumn())
+                ShiftPageBreaks(PageSetup.ColumnBreaks, range.RangeAddress.FirstAddress.ColumnNumber, columnsShifted, XLHelper.MaxColumnNumber);
         }
-        
+
+        /// <summary>
+        /// Move the page breaks after an insert or a delete of full rows or full columns.
+        /// </summary>
+        /// <param name="breaks">The last line before each break.</param>
+        /// <param name="firstLine">The first inserted or deleted line.</param>
+        /// <param name="shift">The number of inserted lines, or the negative number of deleted lines.</param>
+        /// <param name="lastLine">The number of the last line of a sheet.</param>
+        private static void ShiftPageBreaks(List<Int32> breaks, Int32 firstLine, Int32 shift, Int32 lastLine)
+        {
+            for (var i = 0; i < breaks.Count; i++)
+            {
+                // The lines before and after the deleted lines stay on different pages.
+                if (breaks[i] >= firstLine)
+                    breaks[i] = Math.Max(breaks[i] + shift, firstLine - 1);
+            }
+
+            var shiftedBreaks = breaks.Where(b => b > 0 && b <= lastLine).Distinct().Order().ToList();
+            breaks.Clear();
+            breaks.AddRange(shiftedBreaks);
+        }
+
         internal override void WorksheetRangeShiftedRows(XLRange range, int rowsShifted)
         {
             if (!range.IsEntireRow())
@@ -1361,14 +1377,50 @@ namespace ClosedXML.Excel
 
         private void ShiftPageBreaksRows(XLRange range, int rowsShifted)
         {
-            for (var i = 0; i < PageSetup.RowBreaks.Count; i++)
+            // A shift of some cells of a row doesn't move the row.
+            if (range.IsEntireRow())
+                ShiftPageBreaks(PageSetup.RowBreaks, range.RangeAddress.FirstAddress.RowNumber, rowsShifted, XLHelper.MaxRowNumber);
+        }
+
+        /// <summary>
+        /// Remove the filter of a deleted range. Find the markers of pictures that lose their cell.
+        /// </summary>
+        /// <returns>Each marker with the row and the column of its cell.</returns>
+        private List<(XLMarker Marker, Int32 Row, Int32 Column)> BeforeDeleteOfRange(XLRange deletedRange)
+        {
+            if (AutoFilter.Range is XLRangeBase { RangeAddress: { IsValid: true } filterAddress } &&
+                deletedRange.Contains(filterAddress.FirstAddress, filterAddress.LastAddress))
             {
-                int br = PageSetup.RowBreaks[i];
-                if (range.RangeAddress.FirstAddress.RowNumber <= br)
-                {
-                    PageSetup.RowBreaks[i] = br + rowsShifted;
-                }
+                AutoFilter.Clear();
+                AutoFilter.Range = null;
             }
+
+            return Pictures
+                .Cast<XLPicture>()
+                .SelectMany(picture => picture.Markers.Values)
+                .OfType<XLMarker>()
+                .Where(marker => deletedRange.Contains(marker.Cell))
+                .Select(marker => (marker, marker.RowNumber, marker.ColumnNumber))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Remove the tables and the print areas that lost all cells. Move the markers to the cell that replaces the deleted cell.
+        /// </summary>
+        private void AfterDeleteOfRange(Area deletedArea, Boolean rows, List<(XLMarker Marker, Int32 Row, Int32 Column)> markers)
+        {
+            foreach (var (marker, row, column) in markers)
+            {
+                if (rows)
+                    marker.MoveTo(Cell(deletedArea.TopRow, column), marker.Offset with { Y = 0 });
+                else
+                    marker.MoveTo(Cell(row, deletedArea.LeftColumn), marker.Offset with { X = 0 });
+            }
+
+            foreach (var table in Enumerable.Where<XLTable>(Tables, t => !t.RangeAddress.IsValid).ToList())
+                Tables.Remove(table.Name);
+
+            ((XLPrintAreas)PageSetup.PrintAreas).RemoveInvalid();
         }
 
         public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
@@ -1377,6 +1429,9 @@ namespace ClosedXML.Excel
                 .Where(r => r.RangeAddress.IsValid)
                 .OrderBy(r => r.RangeAddress.FirstAddress.RowNumber * -Math.Sign(rowsShifted))
                 .ToList();
+
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            var markers = rowsShifted < 0 ? BeforeDeleteOfRange(range) : [];
 
             WorksheetRangeShiftedRows(range, rowsShifted);
 
@@ -1399,6 +1454,9 @@ namespace ClosedXML.Excel
             {
                 range.WorksheetRangeShiftedRows(range, rowsShifted);
             }
+
+            if (rowsShifted < 0)
+                AfterDeleteOfRange(area, rows: true, markers);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)
@@ -1407,6 +1465,9 @@ namespace ClosedXML.Excel
                 .Where(r => r.RangeAddress.IsValid)
                 .OrderBy(r => r.RangeAddress.FirstAddress.ColumnNumber * -Math.Sign(columnsShifted))
                 .ToList();
+
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            var markers = columnsShifted < 0 ? BeforeDeleteOfRange(range) : [];
 
             WorksheetRangeShiftedColumns(range, columnsShifted);
 
@@ -1429,6 +1490,9 @@ namespace ClosedXML.Excel
             {
                 range.WorksheetRangeShiftedColumns(range, columnsShifted);
             }
+
+            if (columnsShifted < 0)
+                AfterDeleteOfRange(area, rows: false, markers);
         }
 
         internal XLRow Row(Int32 rowNumber, Boolean pingCells)

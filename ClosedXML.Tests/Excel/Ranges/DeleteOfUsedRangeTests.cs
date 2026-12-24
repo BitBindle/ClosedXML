@@ -1,0 +1,245 @@
+using System;
+using System.IO;
+using System.Linq;
+using ClosedXML.Excel;
+using ClosedXML.Excel.Drawings;
+using ClosedXML.Tests.Utils;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.Ranges;
+
+/// <summary>
+/// A delete can remove all cells of a table, a filter or a picture anchor. The file must stay valid.
+/// </summary>
+[TestFixture]
+[Issue("177")]
+public class DeleteOfUsedRangeTests
+{
+    private static readonly Action<IXLWorksheet>[] Deletes =
+    {
+        ws => ws.Rows(2, 4).Delete(),
+        ws => ws.Columns(2, 3).Delete(),
+        ws => ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp),
+        ws => ws.Range("A1:D5").Delete(XLShiftDeletedCells.ShiftCellsLeft),
+    };
+
+    [TestCaseSource(nameof(Deletes))]
+    public void Delete_of_all_cells_of_table_removes_table(Action<IXLWorksheet> delete)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } }, "Data");
+        ws.Cell("G9").InsertTable(new[] { new { A = 1, B = 2 } }, "Other");
+
+        delete(ws);
+
+        Assert.AreEqual("Other", ws.Tables.Single().Name);
+        SaveAndLoad(wb, loaded => Assert.AreEqual("Other", loaded.Tables.Single().Name));
+    }
+
+    [Test]
+    public void Delete_of_all_cells_of_loaded_table_removes_table_part()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet("Sheet1").Cell("B2").InsertTable(new[] { new { A = 1, B = 2 } }, "Data");
+            wb.SaveAs(stream);
+        }
+
+        using (var wb = new XLWorkbook(stream))
+        {
+            wb.Worksheet(1).Rows(2, 3).Delete();
+            SaveAndLoad(wb, loaded => Assert.IsEmpty(loaded.Tables));
+        }
+    }
+
+    [TestCaseSource(nameof(Deletes))]
+    public void Delete_of_all_cells_of_print_area_removes_print_area(Action<IXLWorksheet> delete)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.PrintAreas.Add("B2:C4");
+
+        delete(ws);
+
+        Assert.IsEmpty(ws.PageSetup.PrintAreas);
+        SaveAndLoad(wb, loaded => Assert.IsEmpty(loaded.PageSetup.PrintAreas));
+    }
+
+    [Test]
+    public void Delete_of_one_print_area_keeps_the_other()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.PrintAreas.Add("B2:C4");
+        ws.PageSetup.PrintAreas.Add("B6:C9");
+
+        ws.Rows(2, 4).Delete();
+
+        SaveAndLoad(wb, loaded => Assert.AreEqual("$B$3:$C$6", loaded.PageSetup.PrintAreas.Single().RangeAddress.ToString()));
+    }
+
+    [TestCaseSource(nameof(Deletes))]
+    public void Delete_of_all_cells_of_filter_removes_filter(Action<IXLWorksheet> delete)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb);
+
+        delete(ws);
+
+        Assert.IsFalse(ws.AutoFilter.IsEnabled);
+        Assert.IsNull(ws.AutoFilter.Range);
+        Assert.IsFalse(ws.Row(2).IsHidden || ws.Row(3).IsHidden || ws.Row(4).IsHidden);
+        SaveAndLoad(wb, loaded => Assert.IsFalse(loaded.AutoFilter.IsEnabled));
+
+        // A new filter does not have the conditions of the removed filter.
+        ws.Range("F1:G3").SetAutoFilter().Reapply();
+        Assert.IsFalse(ws.Row(2).IsHidden || ws.Row(3).IsHidden);
+    }
+
+    [Test]
+    public void Delete_of_some_cells_of_filter_keeps_filter()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb);
+
+        ws.Row(4).Delete();
+
+        Assert.IsTrue(ws.AutoFilter.IsEnabled);
+        Assert.AreEqual("B2:C3", ws.AutoFilter.Range!.RangeAddress.ToString());
+        SaveAndLoad(wb, loaded => Assert.IsTrue(loaded.AutoFilter.IsEnabled));
+    }
+
+    private static IXLWorksheet AddFilter(XLWorkbook wb)
+    {
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertData(new[] { ("Name", "Value"), ("a", "1"), ("b", "2") });
+        ws.Range("B2:C4").SetAutoFilter().Column(1).EqualTo("a");
+        Assert.IsTrue(ws.Row(4).IsHidden);
+        return ws;
+    }
+
+    [TestCase("4:6", "C4", 5, 0)]
+    [TestCase("5:5", "C5", 5, 0)]
+    [TestCase("B:C", "B5", 0, 7)]
+    [TestCase("C:C", "C5", 0, 7)]
+    [TestCase("1:2", "C3", 5, 7)]
+    public void Delete_of_anchor_cell_moves_picture_to_next_cell(string deleted, string expectedCell, int left, int top)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var picture = AddPicture(ws).MoveTo(ws.Cell("C5"), 5, 7);
+
+        Delete(ws, deleted);
+
+        Assert.AreEqual(expectedCell, picture.TopLeftCell!.Address.ToString());
+        Assert.AreEqual(new System.Drawing.Point(left, top), picture.GetOffset(XLMarkerPosition.TopLeft));
+        SaveAndLoad(wb, loaded => Assert.AreEqual(expectedCell, loaded.Pictures.Single().TopLeftCell!.Address.ToString()));
+    }
+
+    [TestCase("6:9", "C5", "D6")]
+    [TestCase("4:9", "C4", "D4")]
+    [TestCase("D:F", "C5", "D8")]
+    public void Delete_of_anchor_cells_changes_size_of_picture(string deleted, string expectedFirst, string expectedLast)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var picture = AddPicture(ws).MoveTo(ws.Cell("C5"), ws.Cell("D8"));
+
+        Delete(ws, deleted);
+
+        Assert.AreEqual(expectedFirst, picture.TopLeftCell!.Address.ToString());
+        Assert.AreEqual(expectedLast, picture.BottomRightCell!.Address.ToString());
+        SaveAndLoad(wb, loaded => Assert.AreEqual(expectedLast, loaded.Pictures.Single().BottomRightCell!.Address.ToString()));
+    }
+
+    private static IXLPicture AddPicture(IXLWorksheet ws)
+    {
+        using var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Images\ImageHandling.png"));
+        return ws.AddPicture(stream, XLPictureFormat.Png, "Image");
+    }
+
+    [TestCase("2:8", "1", "1")]
+    [TestCase("1:8", "1", "")]
+    [TestCase("5:6", "1,5,6,9", "1,4,7")]
+    [TestCase("5:5", "1,5,6,9", "1,4,5,8")]
+    [TestCase("1:3", "2,1048576", "1048573")]
+    public void Delete_of_rows_or_columns_keeps_page_breaks_valid(string deletedRows, string breaks, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        foreach (var pageBreak in ToNumbers(breaks))
+            ws.PageSetup.AddHorizontalPageBreak(pageBreak);
+
+        Delete(ws, deletedRows);
+
+        CollectionAssert.AreEqual(ToNumbers(expected), ws.PageSetup.RowBreaks);
+        SaveAndLoad(wb, loaded => CollectionAssert.AreEqual(ToNumbers(expected), loaded.PageSetup.RowBreaks));
+    }
+
+    [Test]
+    public void Delete_of_columns_joins_page_breaks()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.AddVerticalPageBreak(3);
+        ws.PageSetup.AddVerticalPageBreak(4);
+        ws.PageSetup.AddVerticalPageBreak(9);
+
+        ws.Columns("C:D").Delete();
+
+        CollectionAssert.AreEqual(new[] { 2, 7 }, ws.PageSetup.ColumnBreaks);
+    }
+
+    [Test]
+    public void Shift_of_some_cells_does_not_move_page_breaks()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.AddHorizontalPageBreak(5);
+        ws.PageSetup.AddVerticalPageBreak(5);
+
+        ws.Range("A1").InsertRowsAbove(1);
+        ws.Range("A1").InsertColumnsBefore(1);
+        ws.Range("B2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Range("B2").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        CollectionAssert.AreEqual(new[] { 5 }, ws.PageSetup.RowBreaks);
+        CollectionAssert.AreEqual(new[] { 5 }, ws.PageSetup.ColumnBreaks);
+    }
+
+    [Test]
+    public void Insert_removes_page_breaks_after_the_last_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.AddHorizontalPageBreak(5);
+        ws.PageSetup.AddHorizontalPageBreak(XLHelper.MaxRowNumber);
+
+        ws.Row(1).InsertRowsAbove(1);
+
+        CollectionAssert.AreEqual(new[] { 6 }, ws.PageSetup.RowBreaks);
+    }
+
+    private static int[] ToNumbers(string text)
+    {
+        return text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
+    }
+
+    private static void Delete(IXLWorksheet ws, string address)
+    {
+        var range = ws.Range(address);
+        range.Delete(range.RowCount() == XLHelper.MaxRowNumber
+            ? XLShiftDeletedCells.ShiftCellsLeft
+            : XLShiftDeletedCells.ShiftCellsUp);
+    }
+
+    private static void SaveAndLoad(XLWorkbook wb, Action<IXLWorksheet> assert)
+    {
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream, validate: true);
+        using var loaded = new XLWorkbook(stream);
+        assert(loaded.Worksheet("Sheet1"));
+    }
+}
