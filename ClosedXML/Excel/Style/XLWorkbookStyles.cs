@@ -104,15 +104,6 @@ internal class XLWorkbookStyles
         IncludedComponents = CellFormatComponents.All
     };
 
-    /// <summary>
-    /// A cell format that is used when an element doesn't explicitly define formatting. This
-    /// format must be saved at index 0 in a file. The likely reason is that when an element
-    /// (e.g., a cell) in a XML doesn't explicitly define index of a format, the default value
-    /// is 0 = this format. A change of the style of the workbook sets a new default format. The new
-    /// format has another index in <see cref="CellFormats"/>, and the save writes it at index 0.
-    /// </summary>
-    internal XLCellFormatValue DefaultCellFormat => DefaultFormat;
-
     internal XLWorkbookStyles()
     {
         _numberFormats = new BiDictionary<int, XLNumberFormat>();
@@ -173,13 +164,36 @@ internal class XLWorkbookStyles
     internal IReadOnlyList<XLColor> MruColors => _mruColors;
 
     /// <summary>
-    /// A default format values used when format doesn't have a value in a property. All props in
-    /// the default format must have a value. The load sets the default. The style of the workbook changes it.
-    /// Nearly all props are equivalent of "zero", except things that can't be like that, e.g. font
-    /// name or font size.
+    /// The font of the <em>Normal</em> style. The width of a column is a multiple of the widest digit of this font.
+    /// It can be different from the font of <see cref="DefaultCellFormat"/>.
     /// </summary>
+    internal XLFontFormatValue NormalFont
+    {
+        get
+        {
+            foreach (var cellStyle in _cellStyles.Values)
+            {
+                if (cellStyle.BuiltInStyle == BuiltInStyleValues.Normal)
+                    return cellStyle.Font;
+            }
+
+            return DefaultNormalStyle.Font;
+        }
+    }
+
+    /// <summary>
+    /// A cell format that is used when an element doesn't explicitly define formatting. This
+    /// format must be saved at index 0 in a file. The likely reason is that when an element
+    /// (e.g., a cell) in a XML doesn't explicitly define index of a format, the default value
+    /// is 0 = this format. A change of the style of the workbook sets a new default format. The new
+    /// format has another index in <see cref="CellFormats"/>, and the save writes it at index 0.
+    /// </summary>
+    /// <remarks>
+    /// All props in the default format must have a value. Nearly all props are equivalent of "zero",
+    /// except things that can't be like that, e.g. font name or font size.
+    /// </remarks>
     // TODO: Make private and use GetDefaultFormat
-    internal XLCellFormatValue DefaultFormat { get; set; } = new()
+    internal XLCellFormatValue DefaultCellFormat { get; set; } = new()
     {
         Font = new XLFontFormatValue
         {
@@ -495,6 +509,6 @@ internal class XLWorkbookStyles
         AddCellStyle(0, normalStyle);
 
         var defaultFormat = XLCellFormatValue.FromStyle(0, normalStyle);
-        DefaultFormat = GetRegisteredCellFormat(defaultFormat);
+        DefaultCellFormat = GetRegisteredCellFormat(defaultFormat);
     }
 }

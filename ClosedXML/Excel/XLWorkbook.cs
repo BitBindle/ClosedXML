@@ -121,6 +121,12 @@ namespace ClosedXML.Excel
 
         internal double DpiY { get; }
 
+        /// <summary>
+        /// The width of the widest digit in pixels. The width of a column is a multiple of it. The digit has the font of
+        /// the <em>Normal</em> style. The style of the workbook doesn't change this font.
+        /// </summary>
+        internal int MaxDigitWidth => GraphicEngine.GetMaxDigitWidth(Styles.NormalFont.ToFontBase(), DpiX).RoundToInt();
+
         /// <inheritdoc cref="LoadOptions.StrictAttributeParsing"/>
         internal bool StrictAttributeParsing { get; }
 

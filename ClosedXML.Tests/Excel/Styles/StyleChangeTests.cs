@@ -293,5 +293,85 @@ namespace ClosedXML.Tests.Excel.Styles
 
             Assert.AreEqual("Arial", ws.Cell("A1").Style.Font.FontName);
         }
+
+        [Test]
+        [Issue("191")]
+        public void Workbook_style_does_not_change_the_unit_of_a_column_width()
+        {
+            // A column width is a multiple of the digit width of the Normal style. The style of the workbook does not
+            // change the Normal style, so a larger font of the cells needs a wider column.
+            using var ms = new MemoryStream();
+            using var expectedWb = new XLWorkbook();
+            var expectedWs = expectedWb.AddWorksheet();
+            expectedWs.Cell("A1").SetValue(1234567890).Style.Font.FontSize = 20;
+            expectedWs.Column(1).AdjustToContents();
+            var expectedWidth = expectedWs.Column(1).Width;
+            Assert.Greater(expectedWidth, 15);
+
+            using (var wb = new XLWorkbook { ColumnWidth = 30 })
+            {
+                wb.Style.Font.FontSize = 20;
+                var ws = wb.AddWorksheet();
+                ws.Cell("A1").Value = 1234567890;
+                AssertWidth(ws);
+                wb.SaveAs(ms);
+            }
+
+            // The format at index 0 of the file has another font than the Normal style.
+            using (var wb = new XLWorkbook(ms))
+            {
+                Assert.AreEqual(20, wb.Style.Font.FontSize);
+                Assert.AreEqual(expectedWb.ColumnWidth, wb.ColumnWidth);
+                var ws = wb.Worksheets.First();
+                Assert.AreEqual(30, ws.ColumnWidth, 0.01);
+                Assert.AreEqual(expectedWidth, ws.Column(1).Width, 0.01);
+                AssertWidth(ws);
+            }
+
+            void AssertWidth(IXLWorksheet ws)
+            {
+                ws.Column(1).AdjustToContents(5d, 10d);
+                Assert.AreEqual(10, ws.Column(1).Width, 0.01);
+                ws.Column(1).AdjustToContents(40d, 50d);
+                Assert.AreEqual(40, ws.Column(1).Width, 0.01);
+                ws.Column(1).AdjustToContents();
+                Assert.AreEqual(expectedWidth, ws.Column(1).Width);
+            }
+        }
+
+        [Test]
+        [Issue("191")]
+        public void Copy_of_a_sheet_to_another_workbook_keeps_the_format_of_the_empty_cells()
+        {
+            using var ms = new MemoryStream();
+            using (var target = new XLWorkbook())
+            {
+                target.AddWorksheet("Other");
+                using (var source = new XLWorkbook())
+                {
+                    source.Style.Font.FontName = "Arial";
+                    var ws = source.AddWorksheet("Copy");
+                    ws.Cell("A1").Value = "a";
+                    ws.Column(4).Style.Font.Bold = true;
+                    ws.CopyTo(target);
+                }
+
+                AssertFonts(target);
+                target.SaveAs(ms);
+            }
+
+            using (var wb = new XLWorkbook(ms))
+                AssertFonts(wb);
+
+            static void AssertFonts(XLWorkbook wb)
+            {
+                Assert.AreEqual("Arial", wb.Worksheet("Copy").Cell("A1").Style.Font.FontName);
+                Assert.AreEqual("Arial", wb.Worksheet("Copy").Cell("B9").Style.Font.FontName);
+                Assert.AreEqual("Arial", wb.Worksheet("Copy").Cell("D9").Style.Font.FontName);
+                Assert.IsTrue(wb.Worksheet("Copy").Cell("D9").Style.Font.Bold);
+                Assert.AreEqual("Calibri", wb.Worksheet("Other").Cell("B9").Style.Font.FontName);
+                Assert.AreEqual("Calibri", wb.Style.Font.FontName);
+            }
+        }
     }
 }
