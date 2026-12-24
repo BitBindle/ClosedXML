@@ -41,6 +41,11 @@ namespace ClosedXML.Excel
             /// </summary>
             internal HashSet<uint> SelectedTabs { get; } = new();
 
+            /// <summary>
+            /// Does the save select only the active tab, because the selection does not contain it?
+            /// </summary>
+            internal bool ReplacesSelection { get; set; }
+
             public uint TableId { get; set; }
 
             /// <summary>

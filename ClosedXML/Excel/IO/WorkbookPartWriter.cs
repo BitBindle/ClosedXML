@@ -330,8 +330,8 @@ namespace ClosedXML.Excel.IO
             workbook.CalculationProperties.ForceFullCalculation = OpenXmlHelper.GetBooleanValue(xlWorkbook.ForceFullCalculation, false);
             workbook.CalculationProperties.FullCalculationOnLoad = OpenXmlHelper.GetBooleanValue(xlWorkbook.FullCalculationOnLoad, false);
 
-            // The default value of these attributes is true, but the value of a new workbook is false. So the
-            // save can write false only if the file already has the attribute.
+            // The default value of these attributes is true. But the workbook has the value false if it is new or
+            // if the loaded file has no attribute. So the save writes false only if the file already has the attribute.
             if (xlWorkbook.CalculationOnSave || workbook.CalculationProperties.CalculationOnSave is not null)
                 workbook.CalculationProperties.CalculationOnSave = xlWorkbook.CalculationOnSave;
 
@@ -365,7 +365,10 @@ namespace ClosedXML.Excel.IO
                 var hasOldSelection = ClearUnsupportedSelection(workbookPart, sheets, xlWorkbook) || context.SelectedTabs.Count > 0;
                 context.SelectedTabs.Clear();
                 if (hasOldSelection)
+                {
                     context.SelectedTabs.Add(activeSheet.SheetId);
+                    context.ReplacesSelection = true;
+                }
             }
 
             return (UInt32)activeSheet.Position - 1;
@@ -377,12 +380,25 @@ namespace ClosedXML.Excel.IO
             foreach (var unsupportedSheet in xlWorkbook.UnsupportedSheets)
             {
                 var relId = sheets.Elements<Sheet>().First(s => s.SheetId?.Value == unsupportedSheet.SheetId).Id?.Value;
-                if (relId is null || workbookPart.GetPartById(relId) is not ChartsheetPart { Chartsheet.ChartSheetViews: { } views })
+                if (relId is null)
                     continue;
 
-                foreach (var view in views.Elements<ChartSheetView>().Where(v => v.TabSelected?.Value == true))
+                OpenXmlElement? views = workbookPart.GetPartById(relId) switch
                 {
-                    view.TabSelected = null;
+                    ChartsheetPart part => part.Chartsheet?.ChartSheetViews,
+                    DialogsheetPart part => part.DialogSheet?.SheetViews,
+                    MacroSheetPart part => part.Macrosheet?.SheetViews,
+                    _ => null,
+                };
+                foreach (var view in views?.ChildElements.ToList() ?? [])
+                {
+                    if (view is ChartSheetView { TabSelected.Value: true } chartSheetView)
+                        chartSheetView.TabSelected = null;
+                    else if (view is SheetView { TabSelected.Value: true } sheetView)
+                        sheetView.TabSelected = null;
+                    else
+                        continue;
+
                     hasSelection = true;
                 }
             }

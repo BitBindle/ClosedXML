@@ -66,6 +66,7 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
 
+            SaveContext context;
             using (package)
             {
                 if (package.DocumentType != spreadsheetDocumentType)
@@ -73,9 +74,11 @@ namespace ClosedXML.Excel
                     package.ChangeDocumentType(spreadsheetDocumentType);
                 }
 
-                CreateParts(package, options);
+                context = CreateParts(package, options);
                 if (options.ValidatePackage) Validate(package);
             }
+
+            CompleteSave(context);
         }
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
@@ -84,11 +87,27 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
 
+            SaveContext context;
             using (package)
             {
-                CreateParts(package, options);
+                context = CreateParts(package, options);
                 if (options.ValidatePackage) Validate(package);
             }
+
+            CompleteSave(context);
+        }
+
+        /// <summary>
+        /// Change the workbook to the state of the saved file. If a save fails, the next save must write the same changes again.
+        /// </summary>
+        private void CompleteSave(SaveContext context)
+        {
+            SavedTheme = (XLTheme)Theme with { };
+            if (!context.ReplacesSelection)
+                return;
+
+            foreach (var worksheet in (IEnumerable<XLWorksheet>)WorksheetsInternal)
+                worksheet.TabSelected = context.SelectedTabs.Contains(worksheet.SheetId);
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
@@ -176,7 +195,7 @@ namespace ClosedXML.Excel
         }
 
         // Adds child parts and generates content of the specified part.
-        private void CreateParts(SpreadsheetDocument document, SaveOptions options)
+        private SaveContext CreateParts(SpreadsheetDocument document, SaveOptions options)
         {
             var context = new SaveContext();
 
@@ -388,7 +407,7 @@ namespace ClosedXML.Excel
 
             // Clear list of deleted worksheets to prevent errors on multiple saves
             worksheets.Deleted.Clear();
-            SavedTheme = (XLTheme)Theme with { };
+            return context;
         }
 
         private bool DeleteExistingCommentsShapes(VmlDrawingPart? vmlDrawingPart)

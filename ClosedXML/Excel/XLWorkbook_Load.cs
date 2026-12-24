@@ -457,20 +457,18 @@ namespace ClosedXML.Excel
             var bookViews = workbook.BookViews;
             if (bookViews != null && bookViews.FirstOrDefault() is WorkbookView workbookView)
             {
-                if (workbookView.ActiveTab == null || !workbookView.ActiveTab.HasValue)
+                // ECMA-376 18.2.30: The default value of the index is 0.
+                var hasActiveTab = workbookView.ActiveTab is { HasValue: true };
+                var activePosition = hasActiveTab ? (Int32)workbookView.ActiveTab!.Value + 1 : 1;
+                if (UnsupportedSheets.FirstOrDefault(us => us.Position == activePosition) is { } unsupportedSheet)
                 {
-                    Worksheets.First().SetTabActive().Unhide();
+                    unsupportedSheet.IsActive = true;
                 }
                 else
                 {
-                    UnsupportedSheet? unsupportedSheet =
-                        UnsupportedSheets.FirstOrDefault(us => us.Position == (Int32)(workbookView.ActiveTab.Value + 1));
-                    if (unsupportedSheet != null)
-                        unsupportedSheet.IsActive = true;
-                    else
-                    {
-                        Worksheet((Int32)(workbookView.ActiveTab.Value + 1)).SetTabActive();
-                    }
+                    var activeSheet = Worksheet(activePosition).SetTabActive();
+                    if (!hasActiveTab)
+                        activeSheet.Unhide();
                 }
             }
             LoadDefinedNames(workbook);

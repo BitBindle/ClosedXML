@@ -22,6 +22,11 @@ namespace ClosedXML.Excel
         public XLSheetView(XLWorksheet worksheet, XLSheetView sheetView)
             : this(worksheet)
         {
+            this.View = sheetView.View;
+            this._zoomScale = sheetView.ZoomScale;
+            this.ZoomScaleNormal = sheetView.ZoomScaleNormal;
+            this.ZoomScalePageLayoutView = sheetView.ZoomScalePageLayoutView;
+            this.ZoomScaleSheetLayoutView = sheetView.ZoomScaleSheetLayoutView;
             this.SplitRow = sheetView.SplitRow;
             this.SplitColumn = sheetView.SplitColumn;
             this.FreezePanes = sheetView.FreezePanes;

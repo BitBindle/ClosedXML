@@ -161,6 +161,22 @@ internal class SettingsTests
         Assert.AreEqual(colors, ReadAllColors(reloaded));
     }
 
+    [Test]
+    public void Save_after_failed_save_writes_changed_theme_color()
+    {
+        // The save keeps the wrong attribute, so the validation fails.
+        using var file = CreateFile();
+        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace("<x:bookViews>", "<x:fileVersion wrong=\"1\"/><x:bookViews>"));
+        using var wb = new XLWorkbook(file);
+        wb.Theme.Accent1 = XLColor.FromHtml("#FF112233");
+        Assert.Catch(() => wb.SaveAs(new MemoryStream(), validate: true));
+
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, validate: false);
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual(XLColor.FromHtml("#FF112233"), reloaded.Theme.Accent1);
+    }
+
     private const string ThemePart = "xl/theme/theme1.xml";
 
     private static XLColor[] ChangeAllColors(XLWorkbook wb)
@@ -284,6 +300,22 @@ internal class SettingsTests
         Assert.AreEqual("60", savedView.Attribute(zoomAttribute)!.Value);
     }
 
+    [Test]
+    public void Copy_of_sheet_keeps_view_mode_and_zoom()
+    {
+        using var wb = new XLWorkbook();
+        var view = wb.AddWorksheet("A").SheetView;
+        view.View = XLSheetViewOptions.PageLayout;
+        view.ZoomScale = 50;
+        view.ZoomScaleNormal = 60;
+        view.ZoomScaleSheetLayoutView = 70;
+
+        var copy = wb.Worksheet("A").CopyTo("B").SheetView;
+        Assert.AreEqual(
+            (XLSheetViewOptions.PageLayout, 50, 60, 50, 70),
+            (copy.View, copy.ZoomScale, copy.ZoomScaleNormal, copy.ZoomScalePageLayoutView, copy.ZoomScaleSheetLayoutView));
+    }
+
     #endregion Sheet view
 
     #region Workbook protection
@@ -362,6 +394,60 @@ internal class SettingsTests
         wb.Worksheet("B").SetTabActive();
         using (var saved = PackageEditor.Save(wb))
             Assert.AreEqual((2u, 0u, "B"), ReadTabs(saved));
+
+        // The second save does not remove the selection of the first save.
+        Assert.True(wb.Worksheet("B").TabSelected);
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual((2u, 0u, "B"), ReadTabs(saved));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Worksheet_replaces_selection_of_dialog_and_macro_sheet(bool isMacroSheet)
+    {
+        using var file = CreateFileWithSheets();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart;
+            var views = new SheetViews(new SheetView { WorkbookViewId = 0, TabSelected = true });
+            OpenXmlPart part;
+            if (isMacroSheet)
+            {
+                var macroSheetPart = workbookPart.AddNewPart<MacroSheetPart>();
+                macroSheetPart.Macrosheet = new DocumentFormat.OpenXml.Office.Excel.Macrosheet(views, new SheetData());
+                part = macroSheetPart;
+            }
+            else
+            {
+                var dialogSheetPart = workbookPart.AddNewPart<DialogsheetPart>();
+                dialogSheetPart.DialogSheet = new DialogSheet(views);
+                part = dialogSheetPart;
+            }
+
+            workbookPart.Workbook.Sheets.InsertAt(new Sheet { Name = "Other", SheetId = 9, Id = workbookPart.GetIdOfPart(part) }, 0);
+        }
+
+        using var wb = new XLWorkbook(file);
+        using (var saved = PackageEditor.Save(wb, validate: false))
+            Assert.AreEqual((0u, 0u, "Other"), ReadTabs(saved));
+
+        wb.Worksheet("B").SetTabActive();
+        using (var saved = PackageEditor.Save(wb, validate: false))
+            Assert.AreEqual((2u, 0u, "B"), ReadTabs(saved));
+    }
+
+    [Test]
+    public void File_without_active_tab_has_first_tab_active()
+    {
+        using var file = CreateFileWithSheets();
+        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace(" activeTab=\"0\"", ""));
+        using (var wb = new XLWorkbook(file))
+            Assert.True(wb.Worksheet("A").TabActive);
+
+        AddActiveChartSheet(file);
+        using (var wb = new XLWorkbook(file))
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual((0u, 0u, "Chart"), ReadTabs(saved));
     }
 
     [Test]
@@ -407,6 +493,8 @@ internal class SettingsTests
         {
             WorksheetPart part => part.Worksheet.SheetViews.Elements<SheetView>().Single().TabSelected?.Value == true,
             ChartsheetPart part => part.Chartsheet.ChartSheetViews.Elements<ChartSheetView>().Single().TabSelected?.Value == true,
+            DialogsheetPart part => part.DialogSheet.SheetViews.Elements<SheetView>().Single().TabSelected?.Value == true,
+            MacroSheetPart part => part.Macrosheet.SheetViews.Elements<SheetView>().Single().TabSelected?.Value == true,
             _ => false,
         });
         return (view.ActiveTab.Value, view.FirstSheet.Value, string.Join(',', selected.Select(s => s.Name.Value)));
