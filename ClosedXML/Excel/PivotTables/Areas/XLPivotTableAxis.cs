@@ -174,6 +174,15 @@ internal class XLPivotTableAxis : IXLPivotFields
     }
 
     /// <summary>
+    /// Remove the axis items after the add of a data field. They don't have a value for the new field.
+    /// </summary>
+    internal void OnDataFieldAdded()
+    {
+        if (ContainsDataField)
+            _axisItems.Clear();
+    }
+
+    /// <summary>
     /// Adjust the axis after the removal of data fields.
     /// </summary>
     /// <param name="dataFieldCount">Number of data fields that remain in the pivot table.</param>

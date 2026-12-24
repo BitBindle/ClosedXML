@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -206,6 +207,21 @@ internal class XLPivotTableChangeTests
     }
 
     [Test]
+    public void Removed_label_with_automatic_subtotal_without_item_gets_the_item()
+    {
+        // A file without the attribute defaultSubtotal declares the automatic subtotal, also for a field with other subtotals.
+        using var wb = CreateWorkbook(out var pt);
+        pt.RowLabels.Get("City").AddSubtotal(XLSubtotalFunction.Sum);
+        GetField(pt, "City").Subtotals.Add(XLSubtotalFunction.Automatic);
+
+        pt.RowLabels.Remove("City");
+
+        CollectionAssert.AreEqual(new[] { XLSubtotalFunction.Automatic }, GetField(pt, "City").Subtotals);
+        var types = GetField(pt, "City").Items.Select(i => i.ItemType);
+        CollectionAssert.AreEqual(new[] { XLPivotItemType.Data, XLPivotItemType.Data, XLPivotItemType.Default }, types);
+    }
+
+    [Test]
     public void Subtotal_function_has_one_item()
     {
         using var wb = CreateWorkbook(out var pt);
@@ -213,6 +229,23 @@ internal class XLPivotTableChangeTests
         pt.RowLabels.Get("City").AddSubtotal(XLSubtotalFunction.Sum).AddSubtotal(XLSubtotalFunction.Sum);
 
         Assert.AreEqual(1, GetField(pt, "City").Items.Count(i => i.ItemType == XLPivotItemType.Sum));
+    }
+
+    [Test]
+    public void Add_of_value_removes_axis_items_that_have_no_item_for_the_value()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Amount", "Min").SetSummaryFormula(XLPivotSummary.Minimum);
+        pt.Values.Add("Amount", "Max").SetSummaryFormula(XLPivotSummary.Maximum);
+        var table = (XLPivotTable)pt;
+        table.RowAxis.AddItem(new XLPivotFieldAxisItem(XLPivotItemType.Data, 0, new List<int> { 0 }));
+        table.ColumnAxis.AddItem(new XLPivotFieldAxisItem(XLPivotItemType.Data, 0, new List<int> { 0 }));
+
+        pt.Values.Add("Amount", "Average").SetSummaryFormula(XLPivotSummary.Average);
+
+        // The field of the values is on the column axis.
+        Assert.AreEqual(1, table.RowAxis.Items.Count);
+        Assert.IsEmpty(table.ColumnAxis.Items);
     }
 
     [Test]

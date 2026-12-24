@@ -120,6 +120,8 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
         AddField(dataField);
 
         _pivotTable.EnsureDataFieldOnAxis();
+        _pivotTable.RowAxis.OnDataFieldAdded();
+        _pivotTable.ColumnAxis.OnDataFieldAdded();
 
         return dataField;
     }
