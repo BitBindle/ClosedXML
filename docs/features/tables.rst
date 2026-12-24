@@ -161,7 +161,8 @@ can be used in formulas through structured references, e.g. `=SUM(PastryTable[Sa
 instead of referencing column cells directly.
 
 A table name can't have whitespace, and it can't be a cell reference or the name of a defined name. The API
-documentation of ``IXLTable.Name`` has all rules. A name that breaks a rule throws ``ArgumentException``.
+documentation of ``IXLTable.Name`` has all rules. The setter throws ``ArgumentException`` for a name
+that breaks a rule.
 
 .. code-block:: csharp
    :caption: How to use table name in structural reference.

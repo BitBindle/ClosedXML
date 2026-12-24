@@ -68,8 +68,9 @@ range, table or partially overlaps another array formula. Doing so will throw
 ``InvalidOperationException``. If new array formula completely covers existing
 array formula, there isn't an exception.
 
-An insert, a delete, a transpose, a merge or a clear that changes only a part of an array formula throws
-``InvalidOperationException``. A copy of only a part of an array formula throws it too.
+An insert, a delete or a clear that changes only a part of an array formula throws
+``InvalidOperationException``. A copy of only a part of an array formula also throws it. A merge of cells
+of an array formula and a transpose that moves cells of an array formula always throw it.
 
 Clear array formula
 -------------------
