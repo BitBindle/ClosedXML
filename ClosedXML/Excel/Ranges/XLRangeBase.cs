@@ -915,7 +915,7 @@ namespace ClosedXML.Excel
             if (this is not XLRange range || RangeType != XLRangeType.Range)
             {
                 if (this is XLTable table)
-                    table.ExpandFieldsWithoutHeaderRow(expandedAddress);
+                    table.ExpandFields(expandedAddress);
 
                 RangeAddress = expandedAddress;
                 return;

@@ -164,6 +164,49 @@ internal class TableIdTests
             ws.Cell("D1").Value = "copied";
             ws.Cell("B1").CopyFrom("D1");
         }, [("a", 5), ("copied", 10)]),
+        ("new last column with the name of the deleted column", ws =>
+        {
+            ws.Cell("B1").Value = "Column2";
+            ws.Column(2).Delete();
+            ws.Table("T").InsertColumnsAfter(1);
+        }, [("a", 5), ("Column2", 10)]),
+        ("new column in the table with the name of the deleted column", ws =>
+        {
+            ws.Table("T").InsertColumnsAfter(1);
+            ws.Cell("B1").Value = "Column2";
+            ws.Column(2).Delete();
+            ws.Column(2).InsertColumnsBefore(1);
+        }, [("a", 5), ("Column2", 10), ("Column3", 11)]),
+        ("copy of the name of a deleted column", ws =>
+        {
+            ws.Cell("F1").Value = "a";
+            ws.Column(1).Delete();
+            ws.Cell("A1").CopyFrom("E1");
+        }, [("a", 9)]),
+        ("copy of the name of a different column after an insert of a column", ws =>
+        {
+            ws.Cell("F1").Value = "b";
+            ws.Cell("G1").Value = "x";
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Range("G1:H1").CopyTo(ws.Cell("B1"));
+        }, [("b", 5), ("x", 9)]),
+        ("copy of the name of a different column after an insert of a column in the table", ws =>
+        {
+            ws.Cell("F1").Value = "b";
+            ws.Column(2).InsertColumnsBefore(1);
+            ws.Cell("C1").Value = "c";
+            ws.Cell("A1").CopyFrom("G1");
+        }, [("b", 5), ("Column2", 10), ("c", 9)]),
+        ("delete of a column after a delete without the table", ws =>
+        {
+            var table = ws.Table("T");
+            table.InsertColumnsAfter(1);
+            Assert.AreEqual("Column3", table.Fields.Last().Name);
+            ws.Tables.Remove("T");
+            ws.Column(1).Delete();
+            ws.Tables.Add(table);
+            ws.Column(2).Delete();
+        }, [("b", 9)]),
         ("swap of equal names", ws =>
         {
             // Two equal names are not valid. The second write corrects the header row.

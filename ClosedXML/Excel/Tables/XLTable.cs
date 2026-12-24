@@ -63,6 +63,17 @@ namespace ClosedXML.Excel
         private bool _hasMovedFields;
 
         /// <summary>
+        /// The area that a change of the columns gives to the table. The fields already have the positions for this area.
+        /// </summary>
+        private Area? _areaOfMovedFields;
+
+        /// <summary>
+        /// Can a change of the columns use <see cref="XLTableField.Index"/>? If not, the next read finds the fields by their
+        /// names. Without a header row, a read gives the correct positions.
+        /// </summary>
+        private bool HasFieldPositions => !ShowHeaderRow || !_hasMovedFields;
+
+        /// <summary>
         /// Read the header row after a copy to its cells. After a change of the columns, a read cannot find the field of
         /// a new name.
         /// </summary>
@@ -204,42 +215,54 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Moves the fields of a table without a header row to their new columns. The sheet has no cells with the names, so
-        /// the change of the columns is the only source for the new index. Call the method before the table gets its new area.
+        /// Moves the fields to their new columns and removes the fields of deleted columns. The name of a header cell can
+        /// not find a field, because a new column can have the name of a deleted column. Call the method before the table
+        /// gets its new area.
         /// </summary>
-        internal void ShiftFieldsWithoutHeaderRow(XLCellShift shift)
+        internal void ShiftFields(XLCellShift shift)
         {
-            if (ShowHeaderRow || shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
+            if (shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
                 return;
 
             var area = Area;
             var isPartial = shift.Area.TopRow > area.TopRow || shift.Area.BottomRow < area.BottomRow;
-            if (isPartial || shift.Apply(area) is not { } newArea)
+            if (isPartial || shift.Apply(area) is not { } newArea || !HasFieldPositions)
                 return;
 
-            foreach (var (name, field) in FieldNames.ToList())
+            foreach (var (name, field) in GetFieldsToMove().ToList())
             {
+                // A sort can move a field out of the table.
                 var column = area.LeftColumn + field.Index;
-                if (shift.Apply(new Area(area.TopRow, column, area.BottomRow, column)) is { } newColumn)
+                if (field.Index >= 0 && shift.Apply(new Area(area.TopRow, column, area.BottomRow, column)) is { } newColumn)
                     field.Index = newColumn.LeftColumn - newArea.LeftColumn;
                 else
                     _fieldNames.Remove(name);
             }
+
+            if (newArea != area)
+                _areaOfMovedFields = newArea;
         }
 
         /// <summary>
-        /// Keeps the fields of a table without a header row at their columns when the table gets new columns at its left
-        /// side. Call the method before the table gets its new address.
+        /// Keeps the fields at their columns when the table gets new columns at its left side. Call the method before the
+        /// table gets its new address.
         /// </summary>
-        internal void ExpandFieldsWithoutHeaderRow(XLRangeAddress newAddress)
+        internal void ExpandFields(XLRangeAddress newAddress)
         {
-            if (ShowHeaderRow || !RangeAddress.IsValid)
+            if (!RangeAddress.IsValid || !HasFieldPositions)
                 return;
 
             var newColumns = RangeAddress.FirstAddress.ColumnNumber - newAddress.FirstAddress.ColumnNumber;
-            foreach (var field in FieldNames.Values)
+            foreach (var field in GetFieldsToMove().Values)
                 field.Index += newColumns;
+
+            _areaOfMovedFields = Area.FromRangeAddress(newAddress);
         }
+
+        /// <summary>
+        /// Gets the fields before a change of the columns. Does not read the header row, because its names can be equal.
+        /// </summary>
+        private Dictionary<String, XLTableField> GetFieldsToMove() => ShowHeaderRow ? _fieldNames : FieldNames;
 
         /// <summary>
         /// Gets the field name that the header cell at the <paramref name="position"/> gives. The
@@ -435,8 +458,10 @@ namespace ClosedXML.Excel
             // A delete and an insert can give the table its old address again, but not its old fields.
             _lastRangeAddress = null;
 
-            // An insert or a delete of a column changes the positions of the fields.
-            if (!oldAddress.IsValid || !newAddress.IsValid || oldAddress.ColumnSpan != newAddress.ColumnSpan)
+            // A table that is not in the tables of the sheet does not get the change of the columns before its new address.
+            var hasFieldPositions = newAddress.IsValid && _areaOfMovedFields == Excel.Area.FromRangeAddress(newAddress);
+            _areaOfMovedFields = null;
+            if (!hasFieldPositions && (!oldAddress.IsValid || !newAddress.IsValid || oldAddress.ColumnSpan != newAddress.ColumnSpan))
                 _hasMovedFields = true;
         }
 
@@ -1551,7 +1576,7 @@ namespace ClosedXML.Excel
                 var intersection = headersRow.Intersect(refreshArea);
 
                 // Without unique names, the table has no fields to update. The next write can correct the header row.
-                if (intersection is not null && HasUniqueHeaderNames())
+                if (intersection is not null && (HasCurrentFieldNames || HasUniqueHeaderNames()))
                 {
                     var headersRowNumber = headersRow.TopRow;
                     var valueSlice = Worksheet.Internals.CellsCollection.ValueSlice;
