@@ -922,6 +922,11 @@ namespace ClosedXML.Excel
             var collections = new[] { Worksheet.Internals.MergedRanges, (XLRanges)Worksheet.SelectedRanges }
                 .Where(ranges => ranges.GetIntersectedRanges(oldAddress).Any(other => other.RangeAddress.Equals(oldAddress)))
                 .ToList();
+
+            // Another range object can have the same address, so remove the area before the address changes.
+            foreach (var ranges in collections)
+                ranges.Remove(range);
+
             RangeAddress = expandedAddress;
             Worksheet.KeepArea(range, oldAddress, collections);
         }

@@ -1,3 +1,4 @@
+using System.Reflection;
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
@@ -316,6 +317,27 @@ namespace ClosedXML.Tests
             Assert.AreEqual("A1:A3", ws.AutoFilter.Range.RangeAddress.ToString());
             Assert.AreEqual("A1:A3", ws.SelectedRanges.Single().RangeAddress.ToString());
             Assert.AreEqual("A1:A3", group.DateRange.RangeAddress.ToString());
+        }
+
+        [TestCase(true, "B3", "D4")]
+        [TestCase(false, "C2", "D4")]
+        [Issue("188")]
+        public void Insert_with_expanded_range_moves_a_picture_with_its_cell(bool rows, string topLeft, string bottomRight)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.ImageHandling.png");
+            var picture = ws.AddPicture(stream).MoveTo(ws.Cell("B2"), new System.Drawing.Point(3, 4), ws.Cell("D4"), new System.Drawing.Point(5, 6));
+
+            if (rows)
+                ws.Range("B2").InsertRowsAbove(1, true);
+            else
+                ws.Range("B2").InsertColumnsBefore(1, true);
+
+            Assert.AreEqual(topLeft, picture.TopLeftCell.Address.ToString());
+            Assert.AreEqual(3, picture.Left);
+            Assert.AreEqual(4, picture.Top);
+            Assert.AreEqual(bottomRight, picture.BottomRightCell.Address.ToString());
         }
     }
 }

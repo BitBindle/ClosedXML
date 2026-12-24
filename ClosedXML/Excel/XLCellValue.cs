@@ -233,6 +233,7 @@ namespace ClosedXML.Excel
             {
                 null => Blank.Value,
                 DBNull => Blank.Value,
+                XLCellValue cellValue => cellValue,
                 Blank blankValue => blankValue,
                 Boolean logical => logical,
                 SByte number => number,
@@ -251,6 +252,8 @@ namespace ClosedXML.Excel
                 DateTime date => date,
                 DateTimeOffset dateOfs => dateOfs.DateTime,
                 TimeSpan timeSpan => timeSpan,
+                DateOnly dateOnly => dateOnly.ToDateTime(TimeOnly.MinValue),
+                TimeOnly timeOnly => timeOnly.ToTimeSpan(),
                 _ => value.ToString() // Other things, like chars ect are just turned to string
             };
             return convertedValue;
@@ -586,6 +589,7 @@ namespace ClosedXML.Excel
         ///   <item>Type <see cref="XLDataType.Number"/> and when the number is interpreted is a serial date time, it falls within the DateTime range.</item>
         ///   <item>Type <see cref="XLDataType.TimeSpan"/> and when the number is interpreted is a serial date time, it falls within the DateTime range.</item>
         /// </list>
+        /// The method fails for a serial date time from 60 to 61 (exclusive). It is a time on 1900-02-29, a day that does not exist.
         /// </summary>
         public bool TryConvert(out DateTime value)
         {
@@ -594,7 +598,7 @@ namespace ClosedXML.Excel
                 var number = GetUnifiedNumber();
 
                 // The date 1900-02-29 does not exist, so a DateTime cannot have it.
-                if (number.IsValidOADateNumber() && number is not (> 60 and < 61))
+                if (number.IsValidOADateNumber() && number is not (>= 60 and < 61))
                 {
                     value = number.ToSerialDateTime();
                     return true;

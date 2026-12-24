@@ -19,21 +19,7 @@ namespace ClosedXML.Excel.InsertData
 
         public IEnumerable<IEnumerable<XLCellValue>> GetRecords()
         {
-            return _data.Select(item => new[] { item }.Select(GetCellValue));
-        }
-
-        /// <summary>
-        /// Get the value of the cell for an item of a simple type.
-        /// </summary>
-        internal static XLCellValue GetCellValue(object? item)
-        {
-            return item switch
-            {
-                XLCellValue cellValue => cellValue,
-                DateOnly date => date.ToDateTime(TimeOnly.MinValue),
-                TimeOnly time => time.ToTimeSpan(),
-                _ => XLCellValue.FromInsertedObject(item)
-            };
+            return _data.Select(item => new[] { item }.Select(XLCellValue.FromInsertedObject));
         }
 
         public int GetPropertiesCount()

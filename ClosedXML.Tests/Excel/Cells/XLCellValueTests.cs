@@ -627,12 +627,16 @@ namespace ClosedXML.Tests.Excel.Cells
             Assert.AreEqual(date, value.GetDateTime());
         }
 
-        [Test, Issue("188")]
-        public void Convert_of_a_time_on_the_nonexistent_day_to_date_fails()
+        [TestCase(59.999, true)]
+        [TestCase(60, false)]
+        [TestCase(60.5, false)]
+        [TestCase(61, true)]
+        [Issue("188")]
+        public void Convert_of_a_time_on_the_nonexistent_day_to_date_fails(double serialDate, bool expected)
         {
-            XLCellValue value = 60.5;
+            XLCellValue value = serialDate;
 
-            Assert.IsFalse(value.TryConvert(out DateTime _));
+            Assert.AreEqual(expected, value.TryConvert(out DateTime _));
         }
 
         [TestCase(1E+20)]

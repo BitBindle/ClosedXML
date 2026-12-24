@@ -1,3 +1,6 @@
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
+using System.IO;
 using System;
 using ClosedXML.Excel;
 using NUnit.Framework;
@@ -580,6 +583,52 @@ namespace ClosedXML.Tests
             Assert.AreEqual(1, ws.Cell("C3").Value);
             Assert.AreEqual(2, ws.Cell("C4").Value);
             Assert.AreEqual(3, ws.Cell("D3").Value);
+        }
+
+        [Test, Issue("188")]
+        public void Insert_with_a_range_that_got_the_address_of_a_merged_range_keeps_one_merged_area()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var range = ws.Range("A1:D3");
+            ws.Range("A1:D2").Merge();
+            ws.Range("A1:D2").Select();
+            ws.Row(3).Delete();
+
+            range.InsertRowsBelow(1);
+
+            Assert.AreEqual("A1:D3", range.RangeAddress.ToString());
+            Assert.AreEqual("A1:D2", ws.MergedRanges.Single().RangeAddress.ToString());
+            Assert.AreEqual("A1:D2", ws.SelectedRanges.Single().RangeAddress.ToString());
+            AssertSavedMergedAreas(wb, "A1:D2");
+        }
+
+        [Test, Issue("188")]
+        public void Insert_with_a_transposed_merged_range_keeps_one_merged_area()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var range = ws.Range("A1:B1");
+            range.Merge();
+            range.Transpose(XLTransposeOptions.MoveCells);
+
+            range.InsertRowsBelow(1);
+
+            Assert.AreEqual("A1:A2", ws.MergedRanges.Single().RangeAddress.ToString());
+            AssertSavedMergedAreas(wb, "A1:A2");
+
+            // The next change of the sheet must find the merged range.
+            ws.Row(1).InsertRowsAbove(1);
+            Assert.AreEqual("A2:A3", ws.MergedRanges.Single().RangeAddress.ToString());
+        }
+
+        private static void AssertSavedMergedAreas(XLWorkbook wb, params string[] expected)
+        {
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms, validate: true);
+            using var document = SpreadsheetDocument.Open(ms, false);
+            var mergeCells = document.WorkbookPart!.WorksheetParts.Single().Worksheet!.Descendants<MergeCell>();
+            CollectionAssert.AreEqual(expected, mergeCells.Select(mergeCell => mergeCell.Reference!.Value));
         }
     }
 }

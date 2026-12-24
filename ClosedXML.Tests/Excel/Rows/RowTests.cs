@@ -442,5 +442,29 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(ws.Row(2).Height, ws.Row(1).Height);
             Assert.That(ws.Row(1).Height, Is.GreaterThan(3 * ws.RowHeight));
         }
+
+        [Test, Issue("188")]
+        public void Collapse_and_expand_accept_the_outline_levels_of_the_file_format()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Row(1).OutlineLevel = 7;
+            ws.Column(1).OutlineLevel = 7;
+
+            ws.CollapseRows();
+            ws.CollapseColumns();
+            Assert.IsTrue(ws.Row(1).IsHidden);
+            Assert.IsTrue(ws.Column(1).IsHidden);
+
+            ws.ExpandRows();
+            ws.ExpandColumns();
+            Assert.IsFalse(ws.Row(1).IsHidden);
+            Assert.IsFalse(ws.Column(1).IsHidden);
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.CollapseRows(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.CollapseColumns(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.ExpandRows(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.ExpandColumns(8));
+        }
     }
 }

@@ -166,6 +166,38 @@ namespace ClosedXML.Tests.Excel.InsertData
         private struct TestStruct { }
 
         [Test, Issue("188")]
+        public void All_readers_convert_the_values_of_a_simple_type()
+        {
+            var date = new DateTime(2024, 5, 6);
+            var time = new TimeSpan(7, 8, 9);
+            var dateOnly = DateOnly.FromDateTime(date);
+            var timeOnly = TimeOnly.FromTimeSpan(time);
+            var dataTable = new DataTable();
+            dataTable.Columns.Add("Date", typeof(DateOnly));
+            dataTable.Columns.Add("Time", typeof(TimeOnly));
+            dataTable.Columns.Add("Value", typeof(XLCellValue));
+            dataTable.Rows.Add(dateOnly, timeOnly, (XLCellValue)5);
+
+            AssertValues(new[] { new { Date = dateOnly, Time = timeOnly, Value = (XLCellValue)5 } });
+            AssertValues(new[] { new object[] { dateOnly, timeOnly, (XLCellValue)5 } });
+            AssertValues(dataTable.Rows.Cast<DataRow>());
+            using var dataReader = dataTable.CreateDataReader();
+            AssertValues(dataReader.Cast<IDataRecord>());
+
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { new XLCellValue[] { 5 } });
+            Assert.AreEqual(5, ws.Cell("A1").Value);
+
+            void AssertValues(IEnumerable data)
+            {
+                var record = InsertDataReaderFactory.Instance.CreateReader(data).GetRecords().Single();
+
+                CollectionAssert.AreEqual(new XLCellValue[] { date, time, 5 }, record);
+            }
+        }
+
+        [Test, Issue("188")]
         public void Items_of_a_simple_type_use_one_column()
         {
             var guid = Guid.NewGuid();
