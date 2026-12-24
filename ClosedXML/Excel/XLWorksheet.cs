@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using static ClosedXML.Excel.XLProtectionAlgorithm;
@@ -22,6 +23,13 @@ namespace ClosedXML.Excel
         private readonly XLRangeFactory _rangeFactory;
         private readonly XLRangeRepository _rangeRepository;
         private readonly List<IXLRangeIndex> _rangeIndices;
+
+        /// <summary>
+        /// The repository has only one range for each address. If two ranges get the same address, one of them loses its
+        /// entry. It is here, so it still moves with its cells.
+        /// </summary>
+        private readonly ConditionalWeakTable<XLRangeBase, Object?> _rangesWithoutEntry = [];
+
         private readonly XLRanges _selectedRanges;
 
         internal Int32 ZOrder = 1;
@@ -1086,6 +1094,7 @@ namespace ClosedXML.Excel
                 picture.Dispose();
 
             _rangeRepository.Clear();
+            _rangesWithoutEntry.Clear();
             _rangeIndices.Clear();
         }
 
@@ -1288,16 +1297,32 @@ namespace ClosedXML.Excel
 
         private void ShiftPageBreaksColumns(XLRange range, int columnsShifted)
         {
-            for (var i = 0; i < PageSetup.ColumnBreaks.Count; i++)
-            {
-                int br = PageSetup.ColumnBreaks[i];
-                if (range.RangeAddress.FirstAddress.ColumnNumber <= br)
-                {
-                    PageSetup.ColumnBreaks[i] = br + columnsShifted;
-                }
-            }
+            // A shift of some cells of a column doesn't move the column.
+            if (range.IsEntireColumn())
+                ShiftPageBreaks(PageSetup.ColumnBreaks, range.RangeAddress.FirstAddress.ColumnNumber, columnsShifted, XLHelper.MaxColumnNumber);
         }
-        
+
+        /// <summary>
+        /// Move the page breaks after an insert or a delete of full rows or full columns.
+        /// </summary>
+        /// <param name="breaks">The last line before each break.</param>
+        /// <param name="firstLine">The first inserted or deleted line.</param>
+        /// <param name="shift">The number of inserted lines, or the negative number of deleted lines.</param>
+        /// <param name="lastLine">The number of the last line of a sheet.</param>
+        private static void ShiftPageBreaks(List<Int32> breaks, Int32 firstLine, Int32 shift, Int32 lastLine)
+        {
+            for (var i = 0; i < breaks.Count; i++)
+            {
+                // The lines before and after the deleted lines stay on different pages.
+                if (breaks[i] >= firstLine)
+                    breaks[i] = Math.Max(breaks[i] + shift, firstLine - 1);
+            }
+
+            var shiftedBreaks = breaks.Where(b => b > 0 && b <= lastLine).Distinct().Order().ToList();
+            breaks.Clear();
+            breaks.AddRange(shiftedBreaks);
+        }
+
         internal override void WorksheetRangeShiftedRows(XLRange range, int rowsShifted)
         {
             if (!range.IsEntireRow())
@@ -1360,74 +1385,156 @@ namespace ClosedXML.Excel
 
         private void ShiftPageBreaksRows(XLRange range, int rowsShifted)
         {
-            for (var i = 0; i < PageSetup.RowBreaks.Count; i++)
+            // A shift of some cells of a row doesn't move the row.
+            if (range.IsEntireRow())
+                ShiftPageBreaks(PageSetup.RowBreaks, range.RangeAddress.FirstAddress.RowNumber, rowsShifted, XLHelper.MaxRowNumber);
+        }
+
+        /// <summary>
+        /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
+        /// lose their cell.
+        /// </summary>
+        /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
+        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
+        {
+            if (AutoFilter.Range is { } filterRange && IsDeleted(filterRange))
             {
-                int br = PageSetup.RowBreaks[i];
-                if (range.RangeAddress.FirstAddress.RowNumber <= br)
+                ShowFilteredRows(AutoFilter, filterRange);
+                AutoFilter.Remove();
+                AutoFilter.Range = null;
+            }
+
+            foreach (var table in Enumerable.Where<XLTable>(Tables, IsDeleted).ToList())
+            {
+                if (table.ShowAutoFilter)
                 {
-                    PageSetup.RowBreaks[i] = br + rowsShifted;
+                    ShowFilteredRows(table.AutoFilter, table);
+                    table.AutoFilter.Remove();
+                }
+
+                Tables.Remove(table.Name);
+            }
+
+            ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsDeleted);
+
+            var markers = new List<(XLMarker, Point, System.Drawing.Point)>();
+            foreach (var picture in Pictures.Cast<XLPicture>())
+            {
+                foreach (var marker in picture.Markers.Values.OfType<XLMarker>())
+                {
+                    // An insert can move a marker out of the sheet.
+                    if (marker.RowNumber > XLHelper.MaxRowNumber || marker.ColumnNumber > XLHelper.MaxColumnNumber)
+                        continue;
+
+                    var cell = new Point(marker.RowNumber, marker.ColumnNumber);
+                    if (!deletedArea.Contains(cell))
+                        continue;
+
+                    // The offset of a free-floating picture is the position in the sheet.
+                    var offset = marker.Offset;
+                    if (picture.Placement != XLPicturePlacement.FreeFloating)
+                        offset = rows ? offset with { Y = 0 } : offset with { X = 0 };
+
+                    markers.Add((marker, cell, offset));
                 }
             }
+
+            return markers;
+
+            void ShowFilteredRows(XLAutoFilter filter, IXLRangeBase range)
+            {
+                if (!filter.HasCondition)
+                    return;
+
+                // Don't create a row. Its cells would get the format of the columns before the columns move.
+                var filterArea = Excel.Area.FromRangeAddress(range.RangeAddress);
+                foreach (var (rowNumber, row) in Internals.RowsCollection)
+                {
+                    if (rowNumber > filterArea.TopRow && rowNumber <= filterArea.BottomRow)
+                        row.Unhide();
+                }
+            }
+
+            bool IsDeleted(IXLRangeBase range)
+            {
+                if (!range.RangeAddress.IsValid)
+                    return false;
+
+                var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                return deletedArea.Contains(area.FirstPoint) && deletedArea.Contains(area.LastPoint);
+            }
+        }
+
+        /// <summary>
+        /// Move the markers to the cell that replaces the deleted cell.
+        /// </summary>
+        private void AfterDeleteOfRange(Area deletedArea, Boolean rows, List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> markers)
+        {
+            foreach (var (marker, cell, offset) in markers)
+                marker.MoveTo(rows ? Cell(deletedArea.TopRow, cell.Column) : Cell(cell.Row, deletedArea.LeftColumn), offset);
+        }
+
+        /// <summary>
+        /// Get the ranges in the order of the shift. No range gets the address of a range that moves after it.
+        /// </summary>
+        /// <param name="isDelete">Do the ranges move to the first row or column?</param>
+        /// <param name="first">The first row or column of a range.</param>
+        /// <param name="last">The last row or column of a range.</param>
+        private List<XLRangeBase> GetRangesToShift(Boolean isDelete, Func<XLRangeAddress, Int32> first, Func<XLRangeAddress, Int32> last)
+        {
+            var sign = isDelete ? 1 : -1;
+            return _rangeRepository
+                .Concat(_rangesWithoutEntry.Select(pair => pair.Key))
+                .Where(range => range.RangeAddress.IsValid)
+                .OrderBy(range => first(range.RangeAddress) * sign)
+                .ThenBy(range => last(range.RangeAddress) * sign)
+                .ToList();
         }
 
         public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
         {
-            var rangesToShift = _rangeRepository
-                .Where(r => r.RangeAddress.IsValid)
-                .OrderBy(r => r.RangeAddress.FirstAddress.RowNumber * -Math.Sign(rowsShifted))
-                .ToList();
+            // This can add a range to the repository, so do it before the read of the repository.
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            var isDelete = rowsShifted < 0;
+            var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : [];
+            var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
-            WorksheetRangeShiftedRows(range, rowsShifted);
+            // The range also moves, so the shift needs a range that keeps the address.
+            var shiftedRange = _rangeFactory.CreateRange(range.RangeAddress);
+            WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
 
-            bool collapsed = false;
             foreach (var storedRange in rangesToShift)
             {
-                if (storedRange.IsEntireColumn())
-                    continue;
-
-                if (ReferenceEquals(range, storedRange))
-                    continue;
-
-                storedRange.WorksheetRangeShiftedRows(range, rowsShifted);
-                if (range.RangeAddress == storedRange.RangeAddress)
-                {
-                    collapsed = true;
-                }
+                // An entire column changes only if the delete removes all its rows.
+                if (!storedRange.IsEntireColumn() || (isDelete && area.HasFullColumnHeight))
+                    storedRange.WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
             }
-            if (!collapsed)
-            {
-                range.WorksheetRangeShiftedRows(range, rowsShifted);
-            }
+
+            if (isDelete)
+                AfterDeleteOfRange(area, rows: true, markers);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)
         {
-            var rangesToShift = _rangeRepository
-                .Where(r => r.RangeAddress.IsValid)
-                .OrderBy(r => r.RangeAddress.FirstAddress.ColumnNumber * -Math.Sign(columnsShifted))
-                .ToList();
+            // This can add a range to the repository, so do it before the read of the repository.
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            var isDelete = columnsShifted < 0;
+            var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : [];
+            var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
-            WorksheetRangeShiftedColumns(range, columnsShifted);
+            // The range also moves, so the shift needs a range that keeps the address.
+            var shiftedRange = _rangeFactory.CreateRange(range.RangeAddress);
+            WorksheetRangeShiftedColumns(shiftedRange, columnsShifted);
 
-            bool collapsed = false;
             foreach (var storedRange in rangesToShift)
             {
-                if (storedRange.IsEntireRow())
-                    continue;
-
-                if (ReferenceEquals(range, storedRange))
-                    continue;
-
-                storedRange.WorksheetRangeShiftedColumns(range, columnsShifted);
-                if (range.RangeAddress == storedRange.RangeAddress)
-                {
-                    collapsed = true;
-                }
+                // An entire row changes only if the delete removes all its columns.
+                if (!storedRange.IsEntireRow() || (isDelete && area.HasFullRowWidth))
+                    storedRange.WorksheetRangeShiftedColumns(shiftedRange, columnsShifted);
             }
-            if (!collapsed)
-            {
-                range.WorksheetRangeShiftedColumns(range, columnsShifted);
-            }
+
+            if (isDelete)
+                AfterDeleteOfRange(area, rows: false, markers);
         }
 
         internal XLRow Row(Int32 rowNumber, Boolean pingCells)
@@ -1966,24 +2073,70 @@ namespace ClosedXML.Excel
         {
         }
 
-        public void RelocateRange(XLRangeType rangeType, XLRangeAddress oldAddress, XLRangeAddress newAddress)
+        /// <summary>
+        /// Update the repository and the indices after a change of the address of a range.
+        /// </summary>
+        internal void RelocateRange(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            var oldKey = new XLRangeKey(rangeType, oldAddress);
-            var newKey = new XLRangeKey(rangeType, newAddress);
-            var range = _rangeRepository.Replace(ref oldKey, ref newKey);
+            MoveEntry(range, oldAddress, newAddress, isPreferred: false);
 
             foreach (var rangeIndex in _rangeIndices)
             {
-                if (!rangeIndex.MatchesType(rangeType))
-                    continue;
-
-                if (rangeIndex.Remove(oldAddress) &&
-                    newAddress.IsValid &&
-                    range != null)
-                {
-                    rangeIndex.Add(range);
-                }
+                if (rangeIndex.MatchesType(range.RangeType))
+                    rangeIndex.Relocate(range, oldAddress);
             }
+        }
+
+        /// <summary>
+        /// Update the repository after a change of the address of a table.
+        /// </summary>
+        internal void RelocateTable(XLTable table, XLRangeAddress oldAddress, XLRangeAddress newAddress)
+        {
+            // A table can be equal to a different table with the same address, so compare the references.
+            var isInSheet = Enumerable.Any<XLTable>(Tables, sheetTable => ReferenceEquals(sheetTable, table));
+            MoveEntry(table, oldAddress, newAddress, isInSheet);
+        }
+
+        /// <summary>
+        /// Remove the entry of the table from the repository. Else a new table at the same address gets this table.
+        /// </summary>
+        internal void ForgetTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (RemoveEntry(ref key, table))
+                _rangesWithoutEntry.AddOrUpdate(table, null);
+        }
+
+        /// <param name="range">The range with the new address.</param>
+        /// <param name="oldAddress">The address of the entry.</param>
+        /// <param name="newAddress">The new address of the range.</param>
+        /// <param name="isPreferred">Does the range get the entry of a different range with the same address?</param>
+        private void MoveEntry(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress, Boolean isPreferred)
+        {
+            var oldKey = new XLRangeKey(range.RangeType, oldAddress);
+            if (!RemoveEntry(ref oldKey, range) || !newAddress.IsValid)
+                return;
+
+            var newKey = new XLRangeKey(range.RangeType, newAddress);
+            var rangeWithoutEntry = range;
+            if (isPreferred && _rangeRepository.ContainsKey(ref newKey, out var otherRange))
+            {
+                _rangeRepository.Remove(ref newKey);
+                rangeWithoutEntry = otherRange!;
+            }
+
+            if (!ReferenceEquals(_rangeRepository.Store(ref newKey, range), range) || !ReferenceEquals(rangeWithoutEntry, range))
+                _rangesWithoutEntry.AddOrUpdate(rangeWithoutEntry, null);
+        }
+
+        /// <returns>True, if the entry was an entry of the range.</returns>
+        private Boolean RemoveEntry(ref XLRangeKey key, XLRangeBase range)
+        {
+            if (!_rangeRepository.ContainsKey(ref key, out var storedRange) || !ReferenceEquals(storedRange, range))
+                return false;
+
+            _rangeRepository.Remove(ref key);
+            return true;
         }
 
         internal void DeleteColumn(int columnNumber)
@@ -2012,12 +2165,6 @@ namespace ClosedXML.Excel
 
                 Internals.RowsCollection[row - 1].SetRowNumber(row - 1);
             }
-        }
-
-        internal void DeleteRange(XLRangeAddress rangeAddress)
-        {
-            var rangeKey = new XLRangeKey(XLRangeType.Range, rangeAddress);
-            _rangeRepository.Remove(ref rangeKey);
         }
 
         /// <summary>

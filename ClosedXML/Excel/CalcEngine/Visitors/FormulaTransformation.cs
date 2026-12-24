@@ -93,8 +93,7 @@ internal static partial class FormulaTransformation
 
     /// <summary>
     /// Replace the function of the spill range operator with the operator (e.g. <c>SUM(_xlfn.ANCHORARRAY(D1))</c>
-    /// with <c>SUM(D1#)</c>) in a formula from a file. The parser can read the operator before a range operator or an
-    /// intersection (e.g. <c>D1#:E1</c>), but not the function.
+    /// with <c>SUM(D1#)</c>) in a formula from a file. A user writes the operator and not the function.
     /// </summary>
     internal static string RestoreSpillOperator(string formula)
     {
