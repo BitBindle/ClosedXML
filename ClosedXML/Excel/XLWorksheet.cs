@@ -1896,8 +1896,10 @@ namespace ClosedXML.Excel
                     }
                 }
 
-                // The cells outside the inserted area also changed. They can allow a spill that they blocked before.
-                Workbook.CalcEngine.MarkDirty(Worksheet, area);
+                // Cells of the array formula outside the inserted area also changed. They can allow a spill that they
+                // blocked before.
+                if (formula.Type == FormulaType.Array)
+                    Workbook.CalcEngine.MarkDirty(Worksheet, area);
             }
         }
 
