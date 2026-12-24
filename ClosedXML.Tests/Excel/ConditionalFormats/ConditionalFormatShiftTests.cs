@@ -233,6 +233,29 @@ public class ConditionalFormatShiftTests
         Assert.AreEqual(isRename ? "New!$B$3" : "Data!$B$5", format.Values.Single().Value.Value);
     }
 
+    [TestCase("=G3>1", "G4>1")]
+    [TestCase("=SUM(", "SUM(")]
+    [Issue("221")]
+    public void Format_that_two_elements_use_moves_one_time_with_the_pivot_table(string formula, string expectedFormula)
+    {
+        using var source = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTable\Save\Pivot_table_conditional_format.xlsx"));
+        using var wb = new XLWorkbook(source);
+        var ws = (XLWorksheet)wb.Worksheet("Sheet1");
+        var pivotTable = ws.PivotTables.Single<XLPivotTable>();
+        var format = pivotTable.ConditionalFormats.Single().Format;
+        pivotTable.AddConditionalFormat(new XLPivotConditionalFormat(format));
+        var otherTable = new XLPivotTable(ws, pivotTable.PivotCache) { Area = new Area(20, 1, 22, 2) };
+        ws.PivotTables.Add("Other", otherTable);
+        otherTable.AddConditionalFormat(new XLPivotConditionalFormat(format));
+        format.WhenIsTrue(formula);
+
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual(21, otherTable.Area.TopRow);
+        Assert.AreEqual("G3:G4", format.Ranges.ToSpaceList());
+        Assert.AreEqual(expectedFormula, format.Values.Single().Value.Value);
+    }
+
     [Test]
     [Issue("221")]
     public void Loaded_formula_of_a_threshold_follows_the_cells_of_another_sheet([Values] bool isDataBar)
