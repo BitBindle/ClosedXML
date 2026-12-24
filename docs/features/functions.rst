@@ -85,40 +85,40 @@ Standard functions
 
    * - :rspan:`11` Database
      - DAVERAGE
-     - No
+     - **Yes**
 
    * - DCOUNT
-     - No
+     - **Yes**
 
    * - DCOUNTA
-     - No
+     - **Yes**
 
    * - DGET
-     - No
+     - **Yes**
 
    * - DMAX
-     - No
+     - **Yes**
 
    * - DMIN
-     - No
+     - **Yes**
 
    * - DPRODUCT
-     - No
+     - **Yes**
 
    * - DSTDEV
-     - No
+     - **Yes**
 
    * - DSTDEVP
-     - No
+     - **Yes**
 
    * - DSUM
-     - No
+     - **Yes**
 
    * - DVAR
-     - No
+     - **Yes**
 
    * - DVARP
-     - No
+     - **Yes**
 
    * - :rspan:`22` Date and Time
      - DATE
@@ -155,7 +155,7 @@ Standard functions
      - **Yes**
 
    * - NETWORKDAYS.INTL
-     - No
+     - **Yes**
 
    * - NOW
      - **Yes**
@@ -182,7 +182,7 @@ Standard functions
      - **Yes**
 
    * - WORKDAY.INTL
-     - No
+     - **Yes**
 
    * - YEAR
      - **Yes**
@@ -204,28 +204,28 @@ Standard functions
      - No
 
    * - BIN2DEC
-     - No
+     - **Yes**
 
    * - BIN2HEX
-     - No
+     - **Yes**
 
    * - BIN2OCT
-     - No
+     - **Yes**
 
    * - COMPLEX
      - No
 
    * - CONVERT
-     - No
+     - **Yes**
 
    * - DEC2BIN
-     - No
+     - **Yes**
 
    * - DEC2HEX
-     - No
+     - **Yes**
 
    * - DEC2OCT
-     - No
+     - **Yes**
 
    * - DELTA
      - No
@@ -240,13 +240,13 @@ Standard functions
      - No
 
    * - HEX2BIN
-     - No
+     - **Yes**
 
    * - HEX2DEC
-     - No
+     - **Yes**
 
    * - HEX2OCT
-     - No
+     - **Yes**
 
    * - IMABS
      - No
@@ -300,13 +300,13 @@ Standard functions
      - No
 
    * - OCT2BIN
-     - No
+     - **Yes**
 
    * - OCT2DEC
-     - No
+     - **Yes**
 
    * - OCT2HEX
-     - No
+     - **Yes**
 
    * - :rspan:`52` Financial
      - ACCRINT
@@ -340,16 +340,16 @@ Standard functions
      - No
 
    * - CUMIPMT
-     - No
+     - **Yes**
 
    * - CUMPRINC
-     - No
+     - **Yes**
 
    * - DB
-     - No
+     - **Yes**
 
    * - DDB
-     - No
+     - **Yes**
 
    * - DISC
      - No
@@ -364,7 +364,7 @@ Standard functions
      - No
 
    * - EFFECT
-     - No
+     - **Yes**
 
    * - FV
      - YES
@@ -388,10 +388,10 @@ Standard functions
      - No
 
    * - MIRR
-     - No
+     - **Yes**
 
    * - NOMINAL
-     - No
+     - **Yes**
 
    * - NPER
      - **Yes**
@@ -415,7 +415,7 @@ Standard functions
      - **Yes**
 
    * - PPMT
-     - No
+     - **Yes**
 
    * - PRICE
      - No
@@ -436,10 +436,10 @@ Standard functions
      - No
 
    * - SLN
-     - No
+     - **Yes**
 
    * - SYD
-     - No
+     - **Yes**
 
    * - TBILLEQ
      - No
@@ -454,10 +454,10 @@ Standard functions
      - No
 
    * - XIRR
-     - No
+     - **Yes**
 
    * - XNPV
-     - No
+     - **Yes**
 
    * - YIELD
      - No
@@ -592,7 +592,7 @@ Standard functions
      - No
 
    * - TRANSPOSE
-     - No
+     - **Yes**
 
    * - VLOOKUP
      - **YES**
@@ -795,10 +795,10 @@ Standard functions
      - **YES**
 
    * - AVERAGEIF
-     - No
+     - **Yes**
 
    * - AVERAGEIFS
-     - No
+     - **Yes**
 
    * - BETADIST
      - No
@@ -807,7 +807,7 @@ Standard functions
      - No
 
    * - BINOMDIST
-     - No
+     - **Yes**
 
    * - CHIDIST
      - No
@@ -822,7 +822,7 @@ Standard functions
      - No
 
    * - CORREL
-     - No
+     - **Yes**
 
    * - COUNT
      - **YES**
@@ -840,7 +840,7 @@ Standard functions
      - **YES**
 
    * - COVAR
-     - No
+     - **Yes**
 
    * - CRITBINOM
      - No
@@ -864,7 +864,7 @@ Standard functions
      - No
 
    * - FORECAST
-     - No
+     - **Yes**
 
    * - FREQUENCY
      - No
@@ -894,13 +894,13 @@ Standard functions
      - No
 
    * - INTERCEPT
-     - No
+     - **Yes**
 
    * - KURT
      - No
 
    * - LARGE
-     - No
+     - **Yes**
 
    * - LINEST
      - No
@@ -936,22 +936,22 @@ Standard functions
      - No
 
    * - NORMDIST
-     - No
+     - **Yes**
 
    * - NORMINV
-     - No
+     - **Yes**
 
    * - NORMSDIST
-     - No
+     - **Yes**
 
    * - NORMSINV
-     - No
+     - **Yes**
 
    * - PEARSON
-     - No
+     - **Yes**
 
    * - PERCENTILE
-     - No
+     - **Yes**
 
    * - PERCENTRANK
      - No
@@ -966,19 +966,19 @@ Standard functions
      - No
 
    * - QUARTILE
-     - No
+     - **Yes**
 
    * - RANK
-     - No
+     - **Yes**
 
    * - RSQ
-     - No
+     - **Yes**
 
    * - SKEW
      - No
 
    * - SLOPE
-     - No
+     - **Yes**
 
    * - SMALL
      - **YES**
@@ -1148,8 +1148,15 @@ Future functions
      - Function
      - Implemented
 
-   * - Date and Time
-     - _xlfn.ISOWEEKNUM
+   * - :rspan:`1` Date and Time
+     - _xlfn.DAYS
+     - **Yes**
+
+   * - _xlfn.ISOWEEKNUM
+     - **Yes**
+
+   * - Lookup and Reference
+     - _xlfn.SINGLE
      - **Yes**
 
    * - :rspan:`13` Math and Trig
@@ -1195,14 +1202,23 @@ Future functions
    * - _xlfn.SECH
      - **Yes**
 
-   * - :rspan:`1` Statistical
-     - _xlfn.STDEV.S
+   * - :rspan:`4` Statistical
+     - _xlfn.BINOM.DIST
+     - **Yes**
+
+   * - _xlfn.STDEV.S
      - **Yes**
 
    * - _xlfn.STDEV.P
      - **Yes**
 
-   * - :rspan:`6` Text and Data
+   * - _xlfn.VAR.P
+     - **Yes**
+
+   * - _xlfn.VAR.S
+     - **Yes**
+
+   * - :rspan:`2` Text and Data
      - _xlfn.CONCAT
      - **Yes**
 

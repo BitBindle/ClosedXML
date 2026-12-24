@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Numerics;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
 namespace ClosedXML.Excel.CalcEngine.Functions
@@ -29,6 +30,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("MINUTE", 1, 1, Adapt(Minute), FunctionFlags.Scalar); // Converts a serial number to a minute
             ce.RegisterFunction("MONTH", 1, 1, Adapt(Month), FunctionFlags.Scalar); // Converts a serial number to a month
             ce.RegisterFunction("NETWORKDAYS", 2, 3, AdaptLastOptional(NetWorkDays), FunctionFlags.Range, AllowRange.Only, 2); // Returns the number of whole workdays between two dates
+            ce.RegisterFunction("NETWORKDAYS.INTL", 2, 4, AdaptLastTwoOptional(NetWorkDaysIntl), FunctionFlags.Range, AllowRange.Only, 3); // Returns the number of whole workdays between two dates with custom weekend days
             ce.RegisterFunction("NOW", 0, 0, Adapt(Now), FunctionFlags.Scalar | FunctionFlags.Volatile); // Returns the serial number of the current date and time
             ce.RegisterFunction("SECOND", 1, 1, Adapt(Second), FunctionFlags.Scalar); // Converts a serial number to a second
             ce.RegisterFunction("TIME", 3, 3, Adapt(Time), FunctionFlags.Scalar); // Returns the serial number of a particular time
@@ -37,14 +39,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("WEEKDAY", 1, 2, AdaptLastOptional(Weekday, (ScalarValue)1), FunctionFlags.Scalar); // Converts a serial number to a day of the week
             ce.RegisterFunction("WEEKNUM", 1, 2, AdaptLastOptional(WeekNum, 1), FunctionFlags.Scalar); // Converts a serial number to a number representing where the week falls numerically with a year
             ce.RegisterFunction("WORKDAY", 2, 3, AdaptLastOptional(Workday), FunctionFlags.Range, AllowRange.Only, 2); // Returns the serial number of the date before or after a specified number of workdays
+            ce.RegisterFunction("WORKDAY.INTL", 2, 4, AdaptLastTwoOptional(WorkdayIntl), FunctionFlags.Range, AllowRange.Only, 3); // Returns the serial number of the date before or after a specified number of workdays with custom weekend days
             ce.RegisterFunction("YEAR", 1, 1, Adapt(Year), FunctionFlags.Scalar); // Converts a serial number to a year
             ce.RegisterFunction("YEARFRAC", 2, 3, AdaptLastOptional(YearFrac, 0), FunctionFlags.Scalar); // Returns the year fraction representing the number of whole days between start_date and end_date
         }
 
-        private static int BusinessDaysUntil(CalcContext ctx, int firstDay, int lastDay, ICollection<int> distinctHolidays)
+        private static int BusinessDaysUntil(CalcContext ctx, int firstDay, int lastDay, ICollection<int> distinctHolidays, WeekendDays weekend)
         {
             if (firstDay > lastDay)
-                return -BusinessDaysUntil(ctx, lastDay, firstDay, distinctHolidays);
+                return -BusinessDaysUntil(ctx, lastDay, firstDay, distinctHolidays, weekend);
 
             var workDays = lastDay - firstDay + 1;
             var fullWeekCount = Math.DivRem(workDays, 7, out var remainingDays);
@@ -52,12 +55,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // find out if there are weekends during the time exceeding the full weeks
             for (var day = lastDay - remainingDays + 1; day <= lastDay; ++day)
             {
-                if (IsWeekend(day))
+                if (weekend.Contains(day))
                     workDays--;
             }
 
             // subtract the weekends during the full weeks in the interval
-            workDays -= fullWeekCount * 2;
+            workDays -= fullWeekCount * (7 - weekend.WorkdaysPerWeek);
 
             // subtract the number of bank holidays during the time interval
             foreach (var holidayDate in distinctHolidays)
@@ -65,7 +68,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 ctx.ThrowIfCancelled();
                 if (firstDay <= holidayDate && holidayDate <= lastDay)
                 {
-                    if (!IsWeekend(holidayDate))
+                    if (!weekend.Contains(holidayDate))
                         --workDays;
                 }
             }
@@ -336,11 +339,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
         }
 
-        private static bool IsWeekend(int date)
-        {
-            return WeekdayCalc(date) is 1 or 7;
-        }
-
         private static ScalarValue Minute(CalcContext ctx, double serialTime)
         {
             return GetTimeComponent(ctx, serialTime, static d => d.Minute);
@@ -355,6 +353,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         private static ScalarValue NetWorkDays(CalcContext ctx, ScalarValue startDate, ScalarValue endDate, AnyValue holidays)
+        {
+            return NetWorkDays(ctx, startDate, endDate, WeekendDays.SaturdaySunday, holidays);
+        }
+
+        private static ScalarValue NetWorkDaysIntl(CalcContext ctx, ScalarValue startDate, ScalarValue endDate, ScalarValue weekendArg, AnyValue holidays)
+        {
+            if (!WeekendDays.Parse(ctx, weekendArg).TryPickT0(out var weekend, out var weekendError))
+                return weekendError;
+
+            return NetWorkDays(ctx, startDate, endDate, weekend, holidays);
+        }
+
+        private static ScalarValue NetWorkDays(CalcContext ctx, ScalarValue startDate, ScalarValue endDate, WeekendDays weekend, AnyValue holidays)
         {
             if (!TryGetDate(ctx, startDate, out var startSerialDate, out var startDateError))
                 return startDateError;
@@ -373,7 +384,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 allHolidays.Add(holidayDate);
             }
 
-            return BusinessDaysUntil(ctx, startSerialDate, endSerialDate, allHolidays);
+            return BusinessDaysUntil(ctx, startSerialDate, endSerialDate, allHolidays, weekend);
         }
 
         private static ScalarValue Now(CalcContext ctx)
@@ -535,11 +546,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Workday(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, AnyValue holidays)
         {
+            return Workday(ctx, startDateScalar, dayOffsetValue, WeekendDays.SaturdaySunday, holidays);
+        }
+
+        private static ScalarValue WorkdayIntl(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, ScalarValue weekendArg, AnyValue holidays)
+        {
+            if (!WeekendDays.Parse(ctx, weekendArg).TryPickT0(out var weekend, out var weekendError))
+                return weekendError;
+
+            if (weekend.WorkdaysPerWeek == 0)
+                return XLError.IncompatibleValue;
+
+            return Workday(ctx, startDateScalar, dayOffsetValue, weekend, holidays);
+        }
+
+        private static ScalarValue Workday(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, WeekendDays weekend, AnyValue holidays)
+        {
             if (!TryGetDate(ctx, startDateScalar, out var startDate, out var startDateError))
                 return startDateError;
 
             if (!dayOffsetValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var dayOffsetDouble, out var dayOffsetError))
                 return dayOffsetError;
+
+            // The result would not be a valid date. The check also prevents an overflow in the calculation.
+            if (dayOffsetDouble is < -Year10K or > Year10K)
+                return XLError.NumberInvalid;
 
             var dayOffset = (int)Math.Truncate(dayOffsetDouble);
 
@@ -570,14 +601,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 var holidayDate = orderedHolidays[i];
 
                 // Because workdays up to and including lastDateSoFar has already been counted, we add + 1.
-                // The holidayDate is not a Saturday or Sunday (it has been filtered out).
+                // The holidayDate is not a weekend day (it has been filtered out).
                 // Because we know there is no holiday between lastDateSoFar (which might have been
                 // a holiday or not) + 1 (by adding 1, we are sure it's not counted).
                 // We are counting up to and including holidayDate. We can't use `holidayDate-1`, because
                 // if two holidays were next to each other, the `holidayDate-1` might be *before* `lastDateSoFar+1`.
                 // When days are same, BusinessDaysUntil returns 1 regardless of direction, so add a condition.
                 var segmentWorkdays = lastDateSoFar + oneDay != holidayDate
-                    ? BusinessDaysUntil(ctx, lastDateSoFar + oneDay, holidayDate, System.Array.Empty<int>())
+                    ? BusinessDaysUntil(ctx, lastDateSoFar + oneDay, holidayDate, System.Array.Empty<int>(), weekend)
                     : oneDay;
 
                 if (cmp.Compare(workdaysSoFar + segmentWorkdays, dayOffset) > 0)
@@ -595,14 +626,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // At this point, we can just have to find the target date without any interference from holidays.
             var remainingWorkdays = dayOffset - workdaysSoFar;
-            var weekCount = Math.DivRem(remainingWorkdays, 5, out var remaining);
+            var weekCount = Math.DivRem(remainingWorkdays, weekend.WorkdaysPerWeek, out var remaining);
 
             // When we start on Sunday and want 5 dayOffset, ensure that we end up on friday of same week, not Sunday.
             if (remaining == 0)
             {
                 // We know that weekCount is at least 1, so decreasing one won't go negative.
                 weekCount -= oneDay;
-                remaining += oneDay * 5;
+                remaining += oneDay * weekend.WorkdaysPerWeek;
             }
 
             var workday = lastDateSoFar + weekCount * 7;
@@ -611,7 +642,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 do
                 {
                     workday += oneDay;
-                } while (IsWeekend(workday));
+                } while (weekend.Contains(workday));
                 remaining -= oneDay;
             }
 
@@ -633,7 +664,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     if (comparer.Compare(holidayDate, startDate) < 0)
                         continue;
 
-                    if (IsWeekend(holidayDate))
+                    if (weekend.Contains(holidayDate))
                         continue;
 
                     distinctHolidays.Add(holidayDate);
@@ -861,6 +892,66 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return XLError.NumberInvalid;
 
                 return SerialDate;
+            }
+        }
+
+        /// <summary>
+        /// The weekend days of a week.
+        /// </summary>
+        /// <param name="Days">One bit per day. The lowest bit is Monday, the seventh bit is Sunday.</param>
+        private readonly record struct WeekendDays(int Days)
+        {
+            internal static readonly WeekendDays SaturdaySunday = new(0b1100000);
+
+            internal int WorkdaysPerWeek => 7 - BitOperations.PopCount((uint)Days);
+
+            internal bool Contains(int date)
+            {
+                // Sunday is 1.
+                var daysAfterMonday = (WeekdayCalc(date) + 5) % 7;
+                return (Days & (1 << daysAfterMonday)) != 0;
+            }
+
+            /// <summary>
+            /// Parse the weekend argument of <c>{NETWORKDAYS,WORKDAY}.INTL</c>. It is either a weekend number or a text
+            /// with seven characters. The first character is Monday, <c>1</c> is a weekend day and <c>0</c> is a workday.
+            /// </summary>
+            internal static OneOf<WeekendDays, XLError> Parse(CalcContext ctx, ScalarValue value)
+            {
+                if (value.IsBlank)
+                    return SaturdaySunday;
+
+                if (value.IsText)
+                {
+                    var text = value.GetText();
+                    if (text.Length != 7)
+                        return XLError.IncompatibleValue;
+
+                    var days = 0;
+                    for (var i = 0; i < text.Length; ++i)
+                    {
+                        if (text[i] is not ('0' or '1'))
+                            return XLError.IncompatibleValue;
+
+                        days |= (text[i] - '0') << i;
+                    }
+
+                    return new WeekendDays(days);
+                }
+
+                if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    return error;
+
+                // 1 is Saturday and Sunday, 2 is Sunday and Monday, 7 is Friday and Saturday.
+                // 11 is only Sunday, 12 is only Monday, 17 is only Saturday.
+                return Math.Truncate(number) switch
+                {
+                    >= 1 and <= 7 => new WeekendDays(Bit(number + 4) | Bit(number + 5)),
+                    >= 11 and <= 17 => new WeekendDays(Bit(number - 11 + 6)),
+                    _ => XLError.NumberInvalid,
+                };
+
+                static int Bit(double daysAfterMonday) => 1 << ((int)daysAfterMonday % 7);
             }
         }
     }

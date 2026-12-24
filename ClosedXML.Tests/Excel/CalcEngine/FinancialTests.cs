@@ -325,5 +325,133 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
         }
+
+        [TestCase("PPMT(0.1/12,1,2*12,2000)", -75.62318600836)]
+        [TestCase("PPMT(0.08,10,10,200000)", -27598.05346242135)]
+        [TestCase("CUMIPMT(0.09/12,30*12,125000,13,24,0)", -11135.232130750845)]
+        [TestCase("CUMIPMT(0.09/12,30*12,125000,1,1,0)", -937.5)]
+        [TestCase("CUMPRINC(0.09/12,30*12,125000,13,24,0)", -934.1071234208765)]
+        [TestCase("CUMPRINC(0.09/12,30*12,125000,1,1,0)", -68.27827118097583)]
+        [TestCase("EFFECT(0.0525,4)", 0.053542667370758)]
+        [TestCase("NOMINAL(0.053543,4)", 0.052500319868356)]
+        [TestCase("MIRR({-120000,39000,30000,21000,37000,46000},0.1,0.12)", 0.126094130365905)]
+        [TestCase("MIRR({-120000,39000,30000,21000},0.1,0.12)", -0.048044655249981)]
+        [TestCase("MIRR({-120000,39000,30000,21000,37000,46000},0.1,0.14)", 0.134759111082831)]
+        [TestCase("SLN(30000,7500,10)", 2250)]
+        [TestCase("SYD(30000,7500,10,1)", 4090.909090909091)]
+        [TestCase("SYD(30000,7500,10,10)", 409.0909090909091)]
+        [TestCase("DB(1000000,100000,6,1,7)", 186083.33333333334)]
+        [TestCase("DB(1000000,100000,6,2,7)", 259639.41666666669)]
+        [TestCase("DB(1000000,100000,6,3,7)", 176814.44275)]
+        [TestCase("DB(1000000,100000,6,6,7)", 55841.75673602846)]
+        [TestCase("DB(1000000,100000,6,7,7)", 15845.098473848071)]
+        [TestCase("DDB(2400,300,10*365,1)", 1.315068493150685)]
+        [TestCase("DDB(2400,300,10*12,1,2)", 40)]
+        [TestCase("DDB(2400,300,10,1,2)", 480)]
+        [TestCase("DDB(2400,300,10,2,1.5)", 306)]
+        [TestCase("DDB(2400,300,10,10)", 22.1225472)]
+        [TestCase("XNPV(0.09,{-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904})", 2086.647602031535)]
+        [TestCase("XIRR({-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904},0.1)", 0.373362535)]
+        public void Function_ReferenceExamplesFromExcelDocumentations(string formula, double expectedResult)
+        {
+            var actual = (double)XLWorkbook.EvaluateExpr(formula);
+            Assert.AreEqual(expectedResult, actual, 1e-8);
+        }
+
+        [TestCase("IPMT(0.1,1,12,1000,0,1)", 0)] // No interest before the first payment
+        [TestCase("IPMT(0.1,2,2,1000,0,1)", -47.61904761904762)]
+        [TestCase("PPMT(0.1,1,2,1000,0,1)", -523.8095238095239)]
+        [TestCase("PPMT(0.1,1,2,1000,0,1)+PPMT(0.1,2,2,1000,0,1)", -1000)] // The payments pay back the loan
+        [TestCase("PPMT(0,1,4,1000)", -250)]
+        [TestCase("CUMIPMT(0.1,2,1000,1,2,1)", -47.61904761904762)]
+        [TestCase("CUMPRINC(0.1,2,1000,1,2,1)", -1000)]
+        [TestCase("CUMPRINC(0.1,2.9,1000,1.9,2.9,1)", -1000)] // Periods are truncated
+        [TestCase("SLN(100,200,10)", -10)]
+        [TestCase("DB(0,100,5,1)", 0)]
+        [TestCase("DB(1000,0,5,1)", 1000)]
+        [TestCase("DB(1000,0,5,2)", 0)]
+        [TestCase("DB(1000000,100000,6,1)", 319000)] // The default is a full first year
+        [TestCase("DDB(1000,0,1,1)", 1000)] // The depreciation can't be more than the cost
+        [TestCase("DDB(1000,0,2,2)", 0)]
+        [TestCase("DDB(1000,900,10,2)", 0)] // The first period reaches the salvage value
+        [TestCase("DDB(1000,100,10,0.5)", 200)]
+        [TestCase("EFFECT(0.1,1.9)", 0.1)]
+        [TestCase("NOMINAL(0.1,1.9)", 0.1)]
+        [TestCase("XNPV(0,{-100,110},{1,366})", 10)]
+        [TestCase("XNPV(0.1,{-100,110},{1,366.9})", 0)] // The date is truncated
+        [TestCase("XIRR({-100,110},{1,366})", 0.1)]
+        [TestCase("XIRR({-100,\"110\"},{1,366})", 0.1)]
+        [TestCase("XIRR({-1000,10},{1,366})", -0.99)] // The first step of the search goes below the minimum rate
+        public void Function_EdgeCases(string formula, double expectedResult)
+        {
+            var actual = (double)XLWorkbook.EvaluateExpr(formula);
+            Assert.AreEqual(expectedResult, actual, 1e-8);
+        }
+
+        [TestCase("PPMT(0.1,0,2,1000)", XLError.NumberInvalid)]
+        [TestCase("PPMT(0.1,3,2,1000)", XLError.NumberInvalid)]
+        [TestCase("PPMT(0.1,1,0,1000)", XLError.NumberInvalid)]
+        [TestCase("PPMT(-1,1,2,1000)", XLError.NumberInvalid)]
+        [TestCase("CUMIPMT(0,2,1000,1,2,0)", XLError.NumberInvalid)]
+        [TestCase("CUMIPMT(0.1,0,1000,1,2,0)", XLError.NumberInvalid)]
+        [TestCase("CUMIPMT(0.1,2,0,1,2,0)", XLError.NumberInvalid)]
+        [TestCase("CUMIPMT(0.1,2,1000,0,2,0)", XLError.NumberInvalid)]
+        [TestCase("CUMIPMT(0.1,2,1000,2,1,0)", XLError.NumberInvalid)]
+        [TestCase("CUMIPMT(0.1,2,1000,1,3,0)", XLError.NumberInvalid)]
+        [TestCase("CUMPRINC(0.1,2,1000,1,2,2)", XLError.NumberInvalid)]
+        [TestCase("CUMPRINC(1E+200,2,1000,1,2,0)", XLError.NumberInvalid)] // The payment is too large
+        [TestCase("EFFECT(0,4)", XLError.NumberInvalid)]
+        [TestCase("EFFECT(0.1,0.9)", XLError.NumberInvalid)]
+        [TestCase("EFFECT(1E+200,4)", XLError.NumberInvalid)]
+        [TestCase("EFFECT(TRUE,4)", XLError.IncompatibleValue)]
+        [TestCase("NOMINAL(0,4)", XLError.NumberInvalid)]
+        [TestCase("NOMINAL(0.1,0.9)", XLError.NumberInvalid)]
+        [TestCase("MIRR({1,2},0.1,0.1)", XLError.DivisionByZero)]
+        [TestCase("MIRR({-1,-2},0.1,0.1)", XLError.DivisionByZero)]
+        [TestCase("MIRR({1,-2},-1,0.1)", XLError.DivisionByZero)]
+        [TestCase("MIRR({1,#N/A},0.1,0.1)", XLError.NoValueAvailable)]
+        [TestCase("SLN(1,2,0)", XLError.DivisionByZero)]
+        [TestCase("SYD(1000,-1,10,1)", XLError.NumberInvalid)]
+        [TestCase("SYD(1000,1,10,0)", XLError.NumberInvalid)]
+        [TestCase("SYD(1000,1,10,11)", XLError.NumberInvalid)]
+        [TestCase("SYD(1000,1,10,#N/A)", XLError.NoValueAvailable)]
+        [TestCase("DB(-1,1,5,1)", XLError.NumberInvalid)]
+        [TestCase("DB(1000,100,5,6)", XLError.NumberInvalid)] // Without an incomplete first year, there is no extra year
+        [TestCase("DB(1000,100,5,7,6)", XLError.NumberInvalid)]
+        [TestCase("DB(1000,100,5,1,13)", XLError.NumberInvalid)]
+        [TestCase("DB(1000,100,5,1,0)", XLError.NumberInvalid)]
+        [TestCase("DDB(1000,100,5,6)", XLError.NumberInvalid)]
+        [TestCase("DDB(1000,100,5,0)", XLError.NumberInvalid)]
+        [TestCase("DDB(1000,100,5,1,0)", XLError.NumberInvalid)]
+        [TestCase("XNPV(-0.1,{-100,110},{1,366})", XLError.NumberInvalid)]
+        [TestCase("XNPV(0.1,{-100,110},{366,1})", XLError.NumberInvalid)] // A date before the first date
+        [TestCase("XNPV(0.1,{-100,110},{1,2,3})", XLError.NumberInvalid)]
+        [TestCase("XNPV(0.1,{-100,110},1)", XLError.NumberInvalid)]
+        [TestCase("XNPV(0.1,{-100,110},{1,-1})", XLError.IncompatibleValue)]
+        [TestCase("XNPV(0.1,{-100,110},{1,3000000})", XLError.IncompatibleValue)]
+        [TestCase("XNPV(0.1,{-100,TRUE},{1,366})", XLError.IncompatibleValue)]
+        [TestCase("XNPV(0.1,{-100,110},{1,\"text\"})", XLError.IncompatibleValue)]
+        [TestCase("XIRR({100,110},{1,366})", XLError.NumberInvalid)]
+        [TestCase("XIRR({-100,-110},{1,366})", XLError.NumberInvalid)]
+        [TestCase("XIRR({-100,110},{1,366},-1)", XLError.NumberInvalid)]
+        [TestCase("XIRR({-100,#N/A},{1,366})", XLError.NoValueAvailable)]
+        public void Function_InvalidArgumentReturnsError(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        public void XIrr_ReadsValuesAndDatesFromCells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = -100;
+            ws.Cell("A2").Value = 110;
+            ws.Cell("B1").Value = new System.DateTime(2021, 1, 1);
+            ws.Cell("B2").Value = new System.DateTime(2022, 1, 1);
+
+            Assert.AreEqual(0.1, (double)ws.Evaluate("XIRR(A1:A2,B1:B2)"), 1e-9);
+            Assert.AreEqual(0, (double)ws.Evaluate("XNPV(0.1,A1:A2,B1:B2)"), 1e-9);
+        }
     }
 }

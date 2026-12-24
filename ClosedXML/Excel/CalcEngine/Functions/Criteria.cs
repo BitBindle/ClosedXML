@@ -110,6 +110,18 @@ internal class Criteria
         }
     }
 
+    /// <summary>
+    /// Create a criteria for a cell of a criteria range of a database function. A text without a comparison
+    /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>.
+    /// </summary>
+    internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider)
+    {
+        var result = Create(criteria, culture, timeProvider);
+        return result._comparison == Comparison.None && result._value.IsText
+            ? new Criteria(Comparison.Equal, result._value.GetText() + "*", culture, timeProvider)
+            : result;
+    }
+
     internal bool Match(ScalarValue value)
     {
         return _value switch

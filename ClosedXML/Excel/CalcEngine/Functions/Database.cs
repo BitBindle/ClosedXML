@@ -1,21 +1,256 @@
+using System;
+using System.Collections.Generic;
+
 namespace ClosedXML.Excel.CalcEngine.Functions
 {
+    /// <summary>
+    /// The database functions. Each function has the same arguments:
+    /// <list type="bullet">
+    ///   <item>The database. The first row has the labels of the columns, each other row is a record.</item>
+    ///   <item>The field, either as a label or as a number of a column. The first column is 1.</item>
+    ///   <item>
+    ///     The criteria. The first row has labels of the database. A record matches a row of the criteria when it
+    ///     satisfies each criterion of the row. A record is selected when it matches at least one row.
+    ///   </item>
+    /// </list>
+    /// </summary>
     internal static class Database
     {
         public static void Register(FunctionRegistry ce)
         {
-            //ce.RegisterFunction("DAVERAGE", 3, Daverage); // Returns the average of selected database entries
-            //ce.RegisterFunction("DCOUNT", 1, Dcount); // Counts the cells that contain numbers in a database
-            //ce.RegisterFunction("DCOUNTA", 1, Dcounta); // Counts nonblank cells in a database
-            //ce.RegisterFunction("DGET", 1, Dget); // Extracts from a database a single record that matches the specified criteria
-            //ce.RegisterFunction("DMAX", 1, Dmax); // Returns the maximum value from selected database entries
-            //ce.RegisterFunction("DMIN", 1, Dmin); // Returns the minimum value from selected database entries
-            //ce.RegisterFunction("DPRODUCT", 1, Dproduct); // Multiplies the values in a particular field of records that match the criteria in a database
-            //ce.RegisterFunction("DSTDEV", 1, Dstdev); // Estimates the standard deviation based on a sample of selected database entries
-            //ce.RegisterFunction("DSTDEVP", 1, Dstdevp); // Calculates the standard deviation based on the entire population of selected database entries
-            //ce.RegisterFunction("DSUM", 1, Dsum); // Adds the numbers in the field column of records in the database that match the criteria
-            //ce.RegisterFunction("DVAR", 1, Dvar); // Estimates variance based on a sample from selected database entries
-            //ce.RegisterFunction("DVARP", 1, Dvarp); // Calculates variance based on the entire population of selected database entries
+            RegisterDatabaseFunction("DAVERAGE", Adapt(Statistical.Average)); // Returns the average of selected database entries
+            RegisterDatabaseFunction("DCOUNT", (ctx, args) => Count(ctx, args, static value => value.IsNumber)); // Counts the cells that contain numbers in a database
+            RegisterDatabaseFunction("DCOUNTA", (ctx, args) => Count(ctx, args, static value => !value.IsBlank)); // Counts nonblank cells in a database
+            RegisterDatabaseFunction("DGET", DGet); // Extracts from a database a single record that matches the specified criteria
+            RegisterDatabaseFunction("DMAX", Adapt(Statistical.Max)); // Returns the maximum value from selected database entries
+            RegisterDatabaseFunction("DMIN", Adapt(Statistical.Min)); // Returns the minimum value from selected database entries
+            RegisterDatabaseFunction("DPRODUCT", Adapt(MathTrig.Product)); // Multiplies the values in a particular field of records that match the criteria in a database
+            RegisterDatabaseFunction("DSTDEV", Adapt(Statistical.StDev)); // Estimates the standard deviation based on a sample of selected database entries
+            RegisterDatabaseFunction("DSTDEVP", Adapt(Statistical.StDevP)); // Calculates the standard deviation based on the entire population of selected database entries
+            RegisterDatabaseFunction("DSUM", Adapt(MathTrig.Sum)); // Adds the numbers in the field column of records in the database that match the criteria
+            RegisterDatabaseFunction("DVAR", Adapt(Statistical.Var)); // Estimates variance based on a sample from selected database entries
+            RegisterDatabaseFunction("DVARP", Adapt(Statistical.VarP)); // Calculates variance based on the entire population of selected database entries
+
+            void RegisterDatabaseFunction(string name, CalcEngineFunction function)
+            {
+                ce.RegisterFunction(name, 3, 3, function, FunctionFlags.Range, AllowRange.Except, 1);
+            }
+        }
+
+        private delegate AnyValue Aggregate(CalcContext ctx, Span<AnyValue> args, ITally tally);
+
+        /// <summary>
+        /// Create a database function from a function that aggregates numbers.
+        /// </summary>
+        private static CalcEngineFunction Adapt(Aggregate aggregate)
+        {
+            return (ctx, args) =>
+            {
+                if (args[1].IsBlank)
+                    return XLError.IncompatibleValue;
+
+                if (!GetFieldValues(ctx, args).TryPickT0(out var values, out var error))
+                    return error;
+
+                return aggregate(ctx, args, new TallyValues(values));
+            };
+        }
+
+        private static AnyValue Count(CalcContext ctx, Span<AnyValue> args, Func<ScalarValue, bool> isCounted)
+        {
+            if (!GetFieldValues(ctx, args).TryPickT0(out var values, out var error))
+                return error;
+
+            // Without a field, the function counts the selected records.
+            if (args[1].IsBlank)
+                return values.Count;
+
+            var count = 0;
+            foreach (var value in values)
+            {
+                if (isCounted(value))
+                    count++;
+            }
+
+            return count;
+        }
+
+        private static AnyValue DGet(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (args[1].IsBlank)
+                return XLError.IncompatibleValue;
+
+            if (!GetFieldValues(ctx, args).TryPickT0(out var values, out var error))
+                return error;
+
+            return values.Count switch
+            {
+                0 => XLError.IncompatibleValue,
+                1 => values[0].ToAnyValue(),
+                _ => XLError.NumberInvalid,
+            };
+        }
+
+        /// <summary>
+        /// Get the field value of each selected record. If there is no field, the values are blank.
+        /// </summary>
+        private static OneOf<List<ScalarValue>, XLError> GetFieldValues(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (args[0].TryPickSingleOrMultiValue(out var databaseError, out var database, ctx))
+                return databaseError.TryPickError(out var error) ? error : XLError.IncompatibleValue;
+
+            if (args[2].TryPickSingleOrMultiValue(out var criteriaError, out var criteria, ctx))
+                return criteriaError.TryPickError(out var error) ? error : XLError.IncompatibleValue;
+
+            if (!GetFieldColumn(ctx, args[1], database).TryPickT0(out var fieldColumn, out var fieldError))
+                return fieldError;
+
+            if (!GetCriteriaRows(ctx, criteria, database).TryPickT0(out var criteriaRows, out var rowsError))
+                return rowsError;
+
+            var values = new List<ScalarValue>();
+            for (var row = 1; row < database.Height; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                if (IsSelected(database, row, criteriaRows))
+                    values.Add(fieldColumn is null ? ScalarValue.Blank : database[row, fieldColumn.Value]);
+            }
+
+            return values;
+        }
+
+        private static OneOf<int?, XLError> GetFieldColumn(CalcContext ctx, AnyValue field, Array database)
+        {
+            if (field.IsBlank)
+                return default(int?);
+
+            if (!field.TryPickSingleOrMultiValue(out var fieldValue, out _, ctx))
+                return XLError.IncompatibleValue;
+
+            if (fieldValue.TryPickError(out var error))
+                return error;
+
+            if (fieldValue.IsText)
+                return FindColumn(ctx, database, fieldValue) is { } labelColumn ? labelColumn : XLError.IncompatibleValue;
+
+            if (!fieldValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var numberError))
+                return numberError;
+
+            // Compare as double, because the number can be too large for an integer.
+            number = Math.Truncate(number);
+            if (number < 1 || number > database.Width)
+                return XLError.IncompatibleValue;
+
+            return (int)number - 1;
+        }
+
+        /// <summary>
+        /// Get the criteria of each row of the criteria range. A blank cell has no criterion.
+        /// </summary>
+        private static OneOf<List<List<(int Column, Criteria Criteria)>>, XLError> GetCriteriaRows(CalcContext ctx, Array criteria, Array database)
+        {
+            // There must be a row below the labels.
+            if (criteria.Height < 2)
+                return XLError.IncompatibleValue;
+
+            var databaseColumns = new int?[criteria.Width];
+            for (var column = 0; column < criteria.Width; ++column)
+                databaseColumns[column] = FindColumn(ctx, database, criteria[0, column]);
+
+            var rows = new List<List<(int Column, Criteria Criteria)>>(criteria.Height - 1);
+            for (var row = 1; row < criteria.Height; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                var rowCriteria = new List<(int Column, Criteria Criteria)>();
+                for (var column = 0; column < criteria.Width; ++column)
+                {
+                    var criterion = criteria[row, column];
+                    if (criterion.IsBlank || (criterion.IsText && criterion.GetText().Length == 0))
+                        continue;
+
+                    if (databaseColumns[column] is not { } databaseColumn)
+                    {
+                        // A criterion without a label of the database is a formula that Excel calculates for each
+                        // record. The engine can't do that, so an error is better than a wrong selection.
+                        CalculationRecorder.Current?.EngineDifference();
+                        return XLError.IncompatibleValue;
+                    }
+
+                    rowCriteria.Add((databaseColumn, Criteria.CreateForDatabase(criterion, ctx.Culture, ctx.TimeProvider)));
+                }
+
+                rows.Add(rowCriteria);
+            }
+
+            return rows;
+        }
+
+        private static bool IsSelected(Array database, int row, List<List<(int Column, Criteria Criteria)>> criteriaRows)
+        {
+            foreach (var criteriaRow in criteriaRows)
+            {
+                var matches = true;
+                foreach (var (column, criteria) in criteriaRow)
+                {
+                    if (!criteria.Match(database[row, column]))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+
+                if (matches)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Find the first column of the database with the label. The case of the label doesn't matter.
+        /// </summary>
+        private static int? FindColumn(CalcContext ctx, Array database, ScalarValue label)
+        {
+            if (label.IsBlank || !label.ToText(ctx.Culture).TryPickT0(out var labelText, out _))
+                return null;
+
+            for (var column = 0; column < database.Width; ++column)
+            {
+                if (database[0, column].ToText(ctx.Culture).TryPickT0(out var text, out _) &&
+                    ctx.Culture.CompareInfo.Compare(text, labelText, System.Globalization.CompareOptions.IgnoreCase) == 0)
+                    return column;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Tally the numbers of a list. The first error of the list is the result, other values are skipped.
+        /// </summary>
+        private sealed class TallyValues : ITally
+        {
+            private readonly List<ScalarValue> _values;
+
+            internal TallyValues(List<ScalarValue> values)
+            {
+                _values = values;
+            }
+
+            public OneOf<T, XLError> Tally<T>(CalcContext ctx, Span<AnyValue> args, T initialState)
+                where T : ITallyState<T>
+            {
+                var state = initialState;
+                foreach (var value in _values)
+                {
+                    ctx.ThrowIfCancelled();
+                    if (value.TryPickNumber(out var number))
+                        state = state.Tally(number);
+                    else if (value.TryPickError(out var error))
+                        return error;
+                }
+
+                return state;
+            }
         }
     }
 }

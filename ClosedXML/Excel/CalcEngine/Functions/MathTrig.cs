@@ -792,7 +792,7 @@ namespace ClosedXML.Excel.CalcEngine
             return Product(ctx, args, TallyNumbers.WithoutScalarBlank);
         }
 
-        private static AnyValue Product(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        internal static AnyValue Product(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             var result = tally.Tally(ctx, args, new ProductState(1, false));
             if (!result.TryPickT0(out var state, out var error))
@@ -993,7 +993,7 @@ namespace ClosedXML.Excel.CalcEngine
             return Sum(ctx, args, TallyNumbers.Default);
         }
 
-        private static AnyValue Sum(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        internal static AnyValue Sum(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             var result = tally.Tally(ctx, args, new SumState(0));
             if (!result.TryPickT0(out var state, out var error))
