@@ -662,6 +662,14 @@ namespace ClosedXML.Tests.Excel
         [TestCase("SUM(B2:B4)", "A1:C3", "SUM(B2:B5)")]
         [TestCase("SUM(B4:B5)", "A1:C3", "SUM(B3)")]
         [TestCase("SUM(B3:B10)+B7", "A1:C3", "SUM(B3:B11)+B8")]
+        [TestCase("SUM(B1048576)", "A1:C3", "SUM(#REF!)")]
+        [TestCase("SUM(B1048576#)+SUM(B7#)", "A1:C3", "SUM(#REF!)+SUM(B8#)")]
+
+        // The insert also moves the cells below the new columns of the table.
+        [TestCase("SUM(D5:E5)", "A1:E3", "SUM(D6:E6)")]
+        [TestCase("SUM(D2:D10)", "A1:E3", "SUM(D2:D11)")]
+        [TestCase("SUM(A5:D5)", "A1:E3", "SUM(A6:D6)")]
+        [TestCase("SUM(D5:E5)", "A1:E8", "SUM(D5:E5)")]
         [Issue("209")]
         public void Resize_changes_the_references_of_the_totals_row(string formula, string newRange, string expected)
         {

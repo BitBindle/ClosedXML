@@ -302,12 +302,15 @@ property. Formula should reference table fields through structured
 references to ensure correctness even after table resizing.
 
 A field has a label or a formula in the totals row. If you set one, ClosedXML removes the other one.
-The formula of a `TotalsRowFunction` follows a new name of its field. If you hide the totals row and show it
-again, ClosedXML writes the labels and the formulas again. A cell reference to the hidden totals row becomes
-`#REF!`, as in Excel. A structured reference stays. This applies only to labels and formulas from `IXLTableField`,
-not to a formula that you set in a cell. A save with a hidden totals row does not write its labels and formulas.
-If you delete the full totals row, for example with its sheet row, the table does not keep them.
-An insert that moves the full totals row out of the sheet has the same result.
+The formula of a `TotalsRowFunction` follows a new name of its field.
+
+If you hide the totals row and show it again, ClosedXML writes the labels and the formulas again. This applies
+only to labels and formulas from `IXLTableField`, not to a formula that you set in a cell. A cell reference to
+the hidden totals row becomes `#REF!`, as in Excel. A structured reference stays. A save with a hidden totals
+row does not write its labels and formulas.
+
+If you delete the full totals row, for example with its sheet row, the table does not keep its labels and
+formulas. An insert that moves the full totals row out of the sheet has the same result.
 
 Auto Filter
 ===========
