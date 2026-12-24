@@ -85,7 +85,8 @@ namespace ClosedXML.Excel.CalcEngine
                     // Arguments of array parameters are evaluated as an array formula, e.g. SUMPRODUCT(A1:A3*B1:B3).
                     var isArrayArgument = !context.IsArrayCalculation && fn.IsArrayParameter(i);
                     context.IsArrayCalculation |= isArrayArgument;
-                    args[i] = parameters[i].Accept(context, this);
+                    var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
+                    args[i] = fn.GetArgument(parameters[i].Accept(context, this), isOmitted);
                     if (isArrayArgument)
                         context.IsArrayCalculation = false;
                 }

@@ -9,6 +9,11 @@ namespace ClosedXML.Excel.CalcEngine
     /// </summary>
     internal class FunctionDefinition
     {
+        /// <summary>
+        /// The argument for a blank value that is not an omitted argument. See <see cref="FunctionFlags.KeepsSingleValue"/>.
+        /// </summary>
+        private static readonly ScalarArray BlankArgument = new(ScalarValue.Blank, 1, 1);
+
         private readonly CalcEngineFunction _function;
 
         private readonly FunctionFlags _flags;
@@ -49,6 +54,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
         public bool IsArrayParameter(int paramIndex) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex);
+
+        /// <summary>
+        /// Get the argument of the function for a result of the argument expression. Only the caller knows if the
+        /// formula omits the argument.
+        /// </summary>
+        public AnyValue GetArgument(AnyValue value, bool isOmitted)
+        {
+            return value.IsBlank && !isOmitted && _flags.HasFlag(FunctionFlags.KeepsSingleValue) ? BlankArgument : value;
+        }
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
@@ -191,7 +205,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                var isMultiValue = arg.IsArray || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
+                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
                 if (isMultiValue && IsParameterSingleValue(i))
                     return true;
             }

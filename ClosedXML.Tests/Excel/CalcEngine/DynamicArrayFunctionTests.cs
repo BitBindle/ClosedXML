@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -317,6 +319,51 @@ public class DynamicArrayFunctionTests
         Assert.AreEqual(isRecorded, records.Any(x => x.Kind == XLCalculationRecordKind.EngineDifference));
     }
 
+    // The blank result of a nested function is a value, not an omitted argument.
+    [TestCase("XLOOKUP(\"x\",A1:A4,B1:B4,VLOOKUP(\"kiwi\",A1:B4,2,FALSE))", 0)]
+    [TestCase("XLOOKUP(\"x\",A1:A4,B1:B4,INDEX({1,2},1,Z1))", 1)]
+    [TestCase("FILTER(A1:A4,B1:B4>9,IFERROR(Z1,\"none\"))", 0)]
+    [TestCase("XMATCH(1,{1,2},0,VLOOKUP(\"kiwi\",A1:B4,2,FALSE))", XLError.IncompatibleValue)]
+    [TestCase("SEQUENCE(IFERROR(Z1,1))", XLError.Calculation)]
+    [TestCase("SORT({1;2},IFERROR(Z1,1))", XLError.IncompatibleValue)]
+    [TestCase("SORTBY({1;2},{1;2},IFERROR(Z1,1))", XLError.IncompatibleValue)]
+    [TestCase("SUM(UNIQUE({1;1;2},IFERROR(Z1,1),IFERROR(Z1,1)))", 3)]
+    [TestCase("SUM(XLOOKUP(\"fig\",A1:A4,A1:B4,IFERROR(Z1,1),IFERROR(Z1,1)))", 7)]
+    [TestCase("XMATCH(IFERROR(Z1,1),B1:B4)", 4)]
+    [TestCase("SEQUENCE(1,,5)", 5)]
+    public void Blank_result_is_not_an_omitted_argument(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("F1").FormulaA1 = formula;
+        ws.Cell("G1").SetDynamicFormulaA1(formula);
+        var expectedValue = expected is XLError error ? error : (XLCellValue)(int)expected;
+        Assert.AreEqual(expectedValue, ws.Cell("F1").Value);
+        Assert.AreEqual(expectedValue, ws.Cell("G1").Value);
+    }
+
+    [Test]
+    public void Cancellation_stops_sort()
+    {
+        using var cts = new CancellationTokenSource();
+
+        // The function gets the comparer of the culture after it reads the values, just before the sort.
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CancelCulture(cts);
+        try
+        {
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = CreateSheet(wb);
+            ws.Cell("C1").SetDynamicFormulaA1("SORT(A1:A4)");
+            var ex = Assert.Throws<OperationCanceledException>(() => _ = ws.Cell("C1").Value);
+            StringAssert.Contains("CompareLines", ex?.StackTrace);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
     [TestCase("UNIQUE({\"i\";\"a\"})", true)]
     [TestCase("UNIQUE({\"b\";\"a\"})", false)]
     [TestCase("XMATCH(\"i\",{\"a\",\"I\"})", true)]
@@ -329,6 +376,21 @@ public class DynamicArrayFunctionTests
         var records = new List<XLCalculationRecord>();
         wb.RecalculateAllFormulas(new List<IXLCell>(), records);
         Assert.AreEqual(isRecorded, records.Any(x => x.Kind == XLCalculationRecordKind.LocaleOperation));
+    }
+
+    private sealed class CancelCulture(CancellationTokenSource cts) : CultureInfo("en-US")
+    {
+        public override CompareInfo CompareInfo
+        {
+            get
+            {
+                // Other steps of the calculation also use the culture.
+                if (Environment.StackTrace.Contains("GetSortedLines", StringComparison.Ordinal))
+                    cts.Cancel();
+
+                return base.CompareInfo;
+            }
+        }
     }
 
     private static IXLWorksheet CreateSheet(XLWorkbook wb)

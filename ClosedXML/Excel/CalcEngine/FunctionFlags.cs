@@ -68,6 +68,9 @@ namespace ClosedXML.Excel.CalcEngine
         ///     A parameter of a single value gets a blank item as a 1x1 array. Only an omitted argument is a blank value.
         ///     So the function doesn't use the default value for a blank cell, e.g. in <c>SEQUENCE(A1:A2)</c>.
         ///   </item>
+        ///   <item>
+        ///     The blank result of a nested function is also a 1x1 array, e.g. in <c>SEQUENCE(IFERROR(A1,1))</c>.
+        ///   </item>
         /// </list>
         /// </summary>
         KeepsSingleValue = 64

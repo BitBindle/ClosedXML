@@ -308,8 +308,8 @@ internal static class DynamicArrays
             // A longer pattern never matches, but the result of Excel can be different.
             if (pattern.Length > 255)
                 CalculationRecorder.Current?.EngineDifference();
-
-            index = FindPattern(ctx, new Wildcard(pattern), items, searchMode < 0);
+            else
+                index = FindPattern(ctx, new Wildcard(pattern), items, searchMode < 0);
         }
         else
             index = FindFirstItem(ctx, target, items, isWildcardMode ? 0 : (int)matchMode, searchMode < 0);
