@@ -85,18 +85,7 @@ namespace ClosedXML.Excel
                 if (format.Areas.Count == 0)
                     return null;
 
-                return format.Values.Values.OfType<XLFormula>().Where(v => v.IsFormula).Select(formula =>
-                {
-                    try
-                    {
-                        return ((XLCell)format.Range.FirstCell()).GetFormulaR1C1(formula.Value);
-                    }
-                    catch (ParsingException)
-                    {
-                        // A loaded formula can be invalid. It must not stop the save.
-                        return formula.Value;
-                    }
-                });
+                return format.Values.Values.OfType<XLFormula>().Where(v => v.IsFormula).Select(formula => ((XLCell)format.Range.FirstCell()).GetFormulaR1C1(formula.Value));
             }
 
             private static int GetSetHashCode<T>(IEnumerable<T>? items)
@@ -137,6 +126,24 @@ namespace ClosedXML.Excel
         }
 
         internal static IEqualityComparer<XLConditionalFormat> NoRangeComparer { get; } = new NoRangeCfComparer();
+
+        /// <summary>
+        /// Can ClosedXML read all formulas? A formula from a file can be invalid. It can't move to a different cell.
+        /// </summary>
+        internal bool HasOnlyValidFormulas()
+        {
+            try
+            {
+                foreach (var formula in Values.Values.OfType<XLFormula>().Where(v => v.IsFormula))
+                    FormulaConverter.ToR1C1(formula.Value, 1, 1);
+
+                return true;
+            }
+            catch (ParsingException)
+            {
+                return false;
+            }
+        }
 
         #region Constructors
 

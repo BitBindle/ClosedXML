@@ -140,12 +140,19 @@ namespace ClosedXML.Excel
                 .ToList();
             _conditionalFormats.Clear();
 
-            // The comparison of two formats is slow, so give the same id to equal formats.
+            // The comparison of two formats is slow, so give the same id to equal formats. A format that must stay as
+            // it is has no id.
             var formatIds = new Dictionary<XLConditionalFormat, int>(XLConditionalFormat.NoRangeComparer);
-            var ids = new List<int>(formats.Count);
+            var ids = new List<int?>(formats.Count);
             var remainingCounts = new List<int>();
             foreach (var format in formats)
             {
+                if (CFTypesExcludedFromConsolidation.Contains(format.ConditionalFormatType) || !format.HasOnlyValidFormulas())
+                {
+                    ids.Add(null);
+                    continue;
+                }
+
                 if (!formatIds.TryGetValue(format, out var id))
                 {
                     id = formatIds.Count;
@@ -160,9 +167,9 @@ namespace ClosedXML.Excel
             while (formats.Count > 0)
             {
                 var format = formats[0];
-                var sameFormatCount = remainingCounts[ids[0]] - 1;
-                if (!CFTypesExcludedFromConsolidation.Contains(format.ConditionalFormatType))
+                if (ids[0] is { } formatId)
                 {
+                    var sameFormatCount = --remainingCounts[formatId];
                     var (rulesToConsolidate, areasWithSameFormat) = GetConsolidatableRules(formats, ids, sameFormatCount);
                     var consolidatedAreas = areasWithSameFormat.GetConsolidated();
                     var consolidatedCf = new XLConditionalFormat(_worksheet, format, consolidatedAreas)
@@ -174,7 +181,7 @@ namespace ClosedXML.Excel
                     rulesToConsolidate.Reverse();
                     foreach (var consolidatedRuleIndex in rulesToConsolidate)
                     {
-                        remainingCounts[ids[0]]--;
+                        remainingCounts[formatId]--;
                         formats.RemoveAt(consolidatedRuleIndex);
                         ids.RemoveAt(consolidatedRuleIndex);
                     }
@@ -183,13 +190,12 @@ namespace ClosedXML.Excel
                 }
 
                 _conditionalFormats.Add(format);
-                remainingCounts[ids[0]]--;
                 formats.RemoveAt(0);
                 ids.RemoveAt(0);
             }
         }
 
-        private static (List<int> RulesToConsolidate, XLAreaList AreaList) GetConsolidatableRules(List<XLConditionalFormat> conditionalFormats, List<int> ids, int sameFormatCount)
+        private static (List<int> RulesToConsolidate, XLAreaList AreaList) GetConsolidatableRules(List<XLConditionalFormat> conditionalFormats, List<int?> ids, int sameFormatCount)
         {
             var rule = conditionalFormats[0];
             var sameFormatAreas = new BoundedAreas();

@@ -144,22 +144,26 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
         }
 
         [Test]
-        public void Consolidation_joins_equal_formats_and_keeps_invalid_formulas()
+        public void Consolidation_joins_equal_formats_and_does_not_change_a_format_with_an_invalid_formula()
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
             for (var row = 1; row <= 3; ++row)
             {
                 ws.Cell(row, 1).AsRange().AddConditionalFormat().WhenIsTrue($"A{row}=1").Fill.SetBackgroundColor(XLColor.Red);
-                ws.Cell(row, 3).AsRange().AddConditionalFormat().WhenIsTrue("1+").Fill.SetBackgroundColor(XLColor.Red);
+                ws.Cell(4 - row, 3).AsRange().AddConditionalFormat().WhenIsTrue("SUM(A1").Fill.SetBackgroundColor(XLColor.Red);
                 ws.Cell(row, 5).AsRange().AddConditionalFormat().WhenBetween(row, 10).Fill.SetBackgroundColor(XLColor.Red);
             }
+
+            var severalAreas = ws.Range("G5").AddConditionalFormat();
+            severalAreas.WhenIsTrue("=G5>1+").Fill.SetBackgroundColor(XLColor.Red);
+            severalAreas.Ranges = new[] { ws.Range("G5"), ws.Range("G1") };
 
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
 
             var areas = ws.ConditionalFormats.Select(cf => cf.Range.RangeAddress.ToString());
-            Assert.AreEqual(new[] { "A1:A3", "C1:C3", "E1:E1", "E2:E2", "E3:E3" }, areas);
+            Assert.AreEqual(new[] { "A1:A3", "C3:C3", "E1:E1", "C2:C2", "E2:E2", "C1:C1", "E3:E3", "G5:G5" }, areas);
         }
 
         [Test]
