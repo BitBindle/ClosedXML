@@ -189,12 +189,13 @@ internal class RichTextOfFormulaTests
         var table = ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 10 } }, "Data");
         table.ShowTotalsRow = true;
         table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
-        ws.Internals.CellsCollection.ValueSlice.SetCellValue(new Point(1, 2), "a");
+        // The move of the table makes the names of its fields out of date. With equal texts, the table can't read them again.
+        ws.Row(1).InsertRowsAbove(1);
+        ws.Internals.CellsCollection.ValueSlice.SetCellValue(new Point(2, 2), "a");
 
-        ws.Cell("B3").CreateRichText().AddText("bold").SetBold();
+        ws.Cell("B4").CreateRichText().AddText("bold").SetBold();
 
-        ws.Cell("B1").Value = "b";
-        Assert.AreEqual(XLTotalsRowFunction.None, table.Field("b").TotalsRowFunction);
+        ws.Cell("B2").Value = "b";        Assert.AreEqual(XLTotalsRowFunction.None, table.Field("b").TotalsRowFunction);
         Assert.AreEqual("10bold", table.Field("b").TotalsRowLabel);
     }
 
