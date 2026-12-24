@@ -1529,13 +1529,7 @@ namespace ClosedXML.Excel
 
         private List<XLTable> GetTablesWithTotalsRowIn(Area area)
         {
-            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && IsTotalsRowIn(table)).ToList();
-
-            bool IsTotalsRowIn(XLTable table)
-            {
-                var totalsRow = table.Area.SliceFromBottom(1);
-                return area.Contains(totalsRow.FirstPoint) && area.Contains(totalsRow.LastPoint);
-            }
+            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && area.Covers(table.Area.SliceFromBottom(1))).ToList();
         }
 
         /// <summary>

@@ -277,6 +277,14 @@ namespace ClosedXML.Excel
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)
             {
+                // The sheet can have no space for the hidden totals row, so no area has its rows. Only the columns change.
+                if (Kind != RowKind.Wide && Math.Max(TotalsRow, LastRow + HiddenRows ?? 0) > XLHelper.MaxRowNumber)
+                {
+                    return shift.Apply(GetShownArea()) is { } newArea
+                        ? this with { LeftColumn = newArea.LeftColumn, RightColumn = newArea.RightColumn }
+                        : this with { IsDeleted = true };
+                }
+
                 // Use the area that the change has in a sheet with the totals row. A change of all rows of the table also
                 // moves the cells of the totals row.
                 var tableArea = Table.Area;
@@ -294,7 +302,8 @@ namespace ClosedXML.Excel
             private Area GetSheetArea() => new(FirstRow ?? TotalsRow, LeftColumn, LastRow ?? TotalsRow, RightColumn);
 
             /// <summary>
-            /// Get the area of the reference in a sheet with the totals row.
+            /// Get the area of the reference in a sheet with the totals row. It ends at the last row of the sheet if the sheet
+            /// has no space for the totals row.
             /// </summary>
             private Area GetShownArea()
             {
@@ -302,12 +311,12 @@ namespace ClosedXML.Excel
                 if (Kind == RowKind.Wide)
                     return GetSheetArea();
 
-                if (Kind == RowKind.Other)
-                    return FirstRow >= totalsRow ? GetSheetArea().ShiftRows(HiddenRows) : GetSheetArea();
+                if (Kind == RowKind.Other && FirstRow < totalsRow)
+                    return GetSheetArea();
 
-                var topRow = Math.Min(FirstRow ?? totalsRow, totalsRow);
+                var topRow = Kind == RowKind.Other ? FirstRow + HiddenRows ?? totalsRow : Math.Min(FirstRow ?? totalsRow, totalsRow);
                 var bottomRow = Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow);
-                return new Area(topRow, LeftColumn, bottomRow, RightColumn);
+                return new Area(Math.Min(topRow, XLHelper.MaxRowNumber), LeftColumn, Math.Min(bottomRow, XLHelper.MaxRowNumber), RightColumn);
             }
 
             /// <summary>

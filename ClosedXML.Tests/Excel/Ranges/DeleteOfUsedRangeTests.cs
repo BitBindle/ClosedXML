@@ -1168,6 +1168,36 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual("SUM(#REF!)", table.Field(1).TotalsRowFormulaA1);
     }
 
+    [TestCase("B1048576*2", "B1048576*2")]
+    [TestCase("SUM(B1048574:B1048576)", "SUM(B1048574:B1048576)")]
+    [TestCase("SUM(Main!B2:B1048576)", "SUM(Main!B2:B1048576)")]
+    [Issue("209")]
+    public void Formula_of_a_hidden_totals_row_without_space_in_the_sheet_follows_the_columns(string formula, string expected)
+    {
+        foreach (var isDeleted in new[] { true, false })
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Main");
+            var table = ws.Range("B1048573:C1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field(1).TotalsRowFormulaA1 = formula;
+            if (isDeleted)
+                ws.Row(1048576).Delete();
+            else
+                table.ShowTotalsRow = false;
+
+            // The table now ends at the last row of the sheet.
+            ws.Row(1048000).InsertRowsAbove(1);
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Column(6).InsertColumnsBefore(1);
+            ws.Column(1).Delete();
+            ws.Row(1048000).Delete();
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(expected, table.Field(1).TotalsRowFormulaA1);
+        }
+    }
+
     [TestCase("Main!A5:E5", 2, "Main!A5:E5")]
     [TestCase("Main!A5:E5", 1, "Main!A4:E4")]
     [TestCase("Main!A4:E5", 2, "Main!A4:E5")]
