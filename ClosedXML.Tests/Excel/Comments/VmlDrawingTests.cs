@@ -163,15 +163,87 @@ internal class VmlDrawingTests
 
     [Test]
     [Issue("179")]
-    public void Comments_with_vml_part_that_is_not_valid_xml_stop_the_load()
+    public void Save_keeps_form_controls_and_replaces_comments_of_vml_part_that_is_not_valid_xml()
+    {
+        // Excel writes a line break in the text of a form control as a tag without an end. The first shape type has
+        // no content. The comment of C3 has no shape. The shape of D4 is not valid XML.
+        var button = Button(1, "Сохранить<br>все");
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, HeaderShape, HeaderFooterId);
+            AddVmlPart(ws, "<v:shapetype id=\"_x0000_t202\"/><v:shapetype id=\"_x0000_t201\"><v:path/></v:shapetype>" + Note(2, 1, 1, true, 300) + button + Note(3, 3, 3, true, 300).Replace("</x:ClientData>", "<br></x:ClientData>"), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"), ("C3", "<r><t>c3</t></r>"), ("D4", "<r><t>d4</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            Assert.AreEqual((true, 40), (ws.Cell("B2").GetComment().Visible, ws.Cell("B2").GetComment().Style.Size.Width));
+            Assert.AreEqual((false, 19.2), (ws.Cell("C3").GetComment().Visible, ws.Cell("C3").GetComment().Style.Size.Width));
+            Assert.AreEqual((false, 19.2), (ws.Cell("D4").GetComment().Visible, ws.Cell("D4").GetComment().Style.Size.Width));
+            ws.Cell("C3").GetComment().Style.Web.SetAlternateText("Имя");
+        });
+        using var savedAgain = LoadAndSave(saved, ws =>
+        {
+            Assert.AreEqual("Имя", ws.Cell("C3").GetComment().Style.Web.AlternateText);
+            ws.Cell("E5").CreateComment().AddText("e5");
+        });
+        using var withoutComments = LoadAndSave(savedAgain, ws => ws.Clear(XLClearOptions.Comments));
+
+        AssertShapes(saved, 2, 4, 5);
+        AssertShapes(savedAgain, 2, 3, 4, 5);
+        AssertShapes(withoutComments);
+
+        void AssertShapes(MemoryStream workbook, params int[] commentIds)
+        {
+            using var document = SpreadsheetDocument.Open(workbook, false);
+            var worksheetPart = document.WorkbookPart!.WorksheetParts.Single();
+            using var reader = new StreamReader(worksheetPart.GetPartById(LegacyDrawingId).GetStream());
+            var text = reader.ReadToEnd();
+            StringAssert.Contains(button, text);
+
+            // Without the tag, the part is valid XML.
+            var root = XDocument.Parse(text.Replace("<br>", "")).Root!;
+            CollectionAssert.AreEquivalent(
+                commentIds.Append(1).Select(id => $"_x0000_s{id}"),
+                root.Elements().Where(e => e.Name.LocalName == "shape").Select(e => e.Attribute("id")!.Value));
+            Assert.AreEqual(commentIds.Length > 0 ? 1 : 0, root.Elements().Count(e => e.Attribute("id")!.Value == "_x0000_t202"));
+            Assert.AreEqual(1, root.Elements().Count(e => e.Attribute("id")!.Value == "_x0000_t201"));
+            Assert.AreEqual("CH", ReadShapes(worksheetPart.GetPartById(HeaderFooterId)).Single().Attribute("id")!.Value);
+        }
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Save_deletes_vml_part_that_is_not_valid_xml_and_has_no_other_shapes()
     {
         using var ms = CreateWorkbook(ws =>
         {
-            AddVmlPart(ws, "<br>", LegacyDrawingId);
-            AddComments(ws, ("B2", "<r><t>Note</t></r>"));
+            AddVmlPart(ws, Note(1, 1, 1, true, 300).Replace("</x:ClientData>", "<br></x:ClientData>"), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
         });
 
-        Assert.Throws<ArgumentException>(() => _ = new XLWorkbook(ms));
+        using var saved = LoadAndSave(ms, ws => ws.Cell("B2").GetComment().Delete());
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        Assert.IsEmpty(document.WorkbookPart!.WorksheetParts.Single().VmlDrawingParts);
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Save_replaces_vml_part_without_an_end_of_the_root_element()
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("<xml>")))
+                ws.GetPartById(LegacyDrawingId).FeedData(stream);
+
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms);
+
+        Assert.True(IsNote(GetLegacyShapes(saved).Single()));
     }
 
     [Test]

@@ -138,6 +138,23 @@ internal class XLCommentTests
 
     [Test]
     [Issue("179")]
+    public void Delete_does_not_remove_the_comments_of_other_cells_in_the_merged_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var first = ws.Cell("A1").CreateComment();
+        ws.Cell("A2").CreateComment().AddText("Second");
+        ws.Range("A1:A2").Merge(false);
+
+        first.Delete();
+
+        Assert.False(ws.Cell("A1").HasComment);
+        Assert.AreEqual("Second", ws.Cell("A2").GetComment().Text);
+        Assert.True(ws.Cell("A1").IsMerged());
+    }
+
+    [Test]
+    [Issue("179")]
     public void Position_moves_with_the_cell()
     {
         using var wb = new XLWorkbook();
@@ -257,7 +274,7 @@ internal class XLCommentTests
         ws.Column(1).Delete();
         ws.Row(1).InsertRowsAbove(4);
         Assert.AreSame(comment, ws.Cell("XFC5").GetComment());
-        Assert.AreEqual((4, 16384), (comment.Position.Row, comment.Position.Column));
+        Assert.AreEqual((4, 13, 16384), (comment.Position.Row, comment.Position.RowOffset, comment.Position.Column));
 
         ws.Column(1).Delete();
         Assert.AreEqual((4, 16383), (comment.Position.Row, comment.Position.Column));

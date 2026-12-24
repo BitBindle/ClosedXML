@@ -406,7 +406,7 @@ namespace ClosedXML.Excel
                         if (!shapesByCell.TryGetValue((cell.Point.Row, cell.Point.Column), out var shape) && i < shapes.Count && GetCellOfCommentShape(shapes[i]) is null)
                             shape = shapes[i];
 
-                        var shapeId = GetShapeId(shape);
+                        var shapeId = GetShapeId(shape?.Attribute("id")?.Value);
                         var xlComment = cell.CreateComment(shapeId ?? 0);
                         if (shapeId is null)
                             commentsWithoutShapeId.Add(xlComment);
@@ -651,25 +651,30 @@ namespace ClosedXML.Excel
 
             // Cannot get this to return Vml.Shape elements
             using var stream = vmlPart.GetStream(FileMode.Open);
-            var root = XDocumentExtensions.Load(stream)?.Root;
-            if (root is null)
-                throw new ArgumentException("Could not load comments file");
+            if (XDocumentExtensions.Load(stream)?.Root is not { } root)
+            {
+                // The stream of a part cannot go back to its start.
+                using var secondStream = vmlPart.GetStream(FileMode.Open);
+                var text = VmlDrawingText.Read(secondStream);
+                ShapeIdManager.Add(VmlDrawingText.GetShapeIds(text).Select(GetShapeId).OfType<int>());
+                return VmlDrawingText.GetCommentShapes(text).ToList();
+            }
 
             var shapes = (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape").ToList();
-            ShapeIdManager.Add(shapes.Select(GetShapeId).OfType<int>());
+            ShapeIdManager.Add(shapes.Select(shape => GetShapeId(shape.Attribute("id")?.Value)).OfType<int>());
             return shapes.Where(IsCommentShape).ToList();
         }
 
         /// <summary>
         /// Gets the number in the id of the shape, for example 1025 from <c>_x0000_s1025</c>.
         /// </summary>
-        private static int? GetShapeId(XElement? shape)
+        private static int? GetShapeId(string? shapeId)
         {
-            var id = (shape?.Attribute("id")?.Value).AsSpan();
+            var id = shapeId.AsSpan();
             if (id.StartsWith("_x0000_s", StringComparison.Ordinal))
                 id = id[8..];
 
-            return int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shapeId) ? shapeId : null;
+            return int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : null;
         }
 
         private static Dictionary<(int Row, int Column), XElement> GetCommentShapesByCell(IReadOnlyList<XElement> shapes)
@@ -709,7 +714,7 @@ namespace ClosedXML.Excel
                    IsCommentShapeTypeId(type[1..]);
         }
 
-        private static bool IsCommentShapeTypeId(string? id)
+        internal static bool IsCommentShapeTypeId(string? id)
         {
             return id is XLConstants.Comment.ShapeTypeId or XLConstants.Comment.AlternateShapeTypeId;
         }

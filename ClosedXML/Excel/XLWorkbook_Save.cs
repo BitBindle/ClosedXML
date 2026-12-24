@@ -393,13 +393,25 @@ namespace ClosedXML.Excel
                 return false;
 
             // Nuke the VmlDrawingPart elements for comments.
+            using (var oldContent = new MemoryStream())
             using (var vmlStream = vmlDrawingPart.GetStream(FileMode.Open))
             {
-                var xdoc = XDocumentExtensions.Load(vmlStream);
+                vmlStream.CopyTo(oldContent);
+                oldContent.Position = 0;
+                var xdoc = XDocumentExtensions.Load(oldContent);
 
-                // Excel writes some shapes with tags that are not valid XML, for example <br>. Keep them.
                 if (xdoc?.Root is not { } root)
-                    return true;
+                {
+                    // The text is not valid XML. Keep it without the comment shapes.
+                    oldContent.Position = 0;
+                    var text = VmlDrawingText.Read(oldContent);
+                    var otherText = VmlDrawingText.RemoveCommentShapes(text);
+                    if (otherText.Length == text.Length)
+                        return true;
+
+                    VmlDrawingText.Write(vmlStream, otherText);
+                    return VmlDrawingText.HasShapes(otherText);
+                }
 
                 // Remove existing shapes for comments
                 root

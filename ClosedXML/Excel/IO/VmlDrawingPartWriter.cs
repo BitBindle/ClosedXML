@@ -21,53 +21,30 @@ namespace ClosedXML.Excel.IO
             using (var stream = vmlDrawingPart.GetStream(FileMode.OpenOrCreate))
             {
                 stream.CopyTo(ms);
+                ms.Position = 0;
+                var oldRoot = ms.Length > 0 ? XDocumentExtensions.Load(ms)?.Root : null;
+                if (ms.Length > 0 && oldRoot is null)
+                {
+                    // The old content is not valid XML, for example the text of a button with <br>. Keep its text.
+                    ms.Position = 0;
+                    var newText = VmlDrawingText.AddElements(VmlDrawingText.Read(ms), writer => WriteComments(writer, xlWorksheet));
+                    if (newText is not null)
+                    {
+                        VmlDrawingText.Write(stream, newText);
+                        return true;
+                    }
+                }
 
                 // The new content can be shorter than the old content.
                 stream.SetLength(0);
                 var writer = new XmlTextWriter(stream, Encoding.UTF8);
 
                 writer.WriteStartElement("xml");
-
-                // https://docs.microsoft.com/en-us/dotnet/api/documentformat.openxml.vml.shapetype?view=openxml-2.8.1#remarks
-                // This element defines a shape template that can be used to create other shapes.
-                // Shapetype is identical to the shape element(§14.1.2.19) except it cannot reference another shapetype element.
-                // The type attribute shall not be used with shapetype.
-                // Attributes defined in the shape override any that appear in the shapetype positioning attributes
-                // (such as top, width, z-index, rotation, flip) are not passed to a shape from a shapetype.
-                // To use this element, create a shapetype with a specific id attribute.
-                // Then create a shape and reference the shapetype's id using the type attribute.
-                new Vml.Shapetype(
-                    new Vml.Stroke { JoinStyle = Vml.StrokeJoinStyleValues.Miter },
-                    new Vml.Path { AllowGradientShape = true, ConnectionPointType = ConnectValues.Rectangle }
-                    )
+                var hasAnyVmlElements = WriteComments(writer, xlWorksheet);
+                if (oldRoot is not null)
                 {
-                    Id = XLConstants.Comment.ShapeTypeId,
-                    CoordinateSize = "21600,21600",
-                    OptionalNumber = 202,
-                    EdgePath = "m,l,21600r21600,l21600,xe",
-                }
-                    .WriteTo(writer);
-
-                var cellWithComments = xlWorksheet.Internals.CellsCollection.GetCells(c => c.HasComment);
-
-                var hasAnyVmlElements = false;
-
-                foreach (var c in cellWithComments)
-                {
-                    GenerateCommentShape(c).WriteTo(writer);
-                    hasAnyVmlElements |= true;
-                }
-
-                if (ms.Length > 0)
-                {
-                    ms.Position = 0;
-                    // The writer does not copy old VML content that is not valid XML.
-                    var xdoc = XDocumentExtensions.Load(ms);
-                    if (xdoc?.Root is { } root)
-                    {
-                        root.Elements().ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
-                        hasAnyVmlElements |= root.HasElements;
-                    }
+                    oldRoot.Elements().ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
+                    hasAnyVmlElements |= oldRoot.HasElements;
                 }
 
                 writer.WriteEndElement();
@@ -76,6 +53,41 @@ namespace ClosedXML.Excel.IO
 
                 return hasAnyVmlElements;
             }
+        }
+
+        private static bool WriteComments(XmlWriter writer, XLWorksheet xlWorksheet)
+        {
+            // https://docs.microsoft.com/en-us/dotnet/api/documentformat.openxml.vml.shapetype?view=openxml-2.8.1#remarks
+            // This element defines a shape template that can be used to create other shapes.
+            // Shapetype is identical to the shape element(§14.1.2.19) except it cannot reference another shapetype element.
+            // The type attribute shall not be used with shapetype.
+            // Attributes defined in the shape override any that appear in the shapetype positioning attributes
+            // (such as top, width, z-index, rotation, flip) are not passed to a shape from a shapetype.
+            // To use this element, create a shapetype with a specific id attribute.
+            // Then create a shape and reference the shapetype's id using the type attribute.
+            new Vml.Shapetype(
+                new Vml.Stroke { JoinStyle = Vml.StrokeJoinStyleValues.Miter },
+                new Vml.Path { AllowGradientShape = true, ConnectionPointType = ConnectValues.Rectangle }
+                )
+            {
+                Id = XLConstants.Comment.ShapeTypeId,
+                CoordinateSize = "21600,21600",
+                OptionalNumber = 202,
+                EdgePath = "m,l,21600r21600,l21600,xe",
+            }
+                .WriteTo(writer);
+
+            var cellWithComments = xlWorksheet.Internals.CellsCollection.GetCells(c => c.HasComment);
+
+            var hasAnyVmlElements = false;
+
+            foreach (var c in cellWithComments)
+            {
+                GenerateCommentShape(c).WriteTo(writer);
+                hasAnyVmlElements |= true;
+            }
+
+            return hasAnyVmlElements;
         }
 
         // VML Shape for Comment

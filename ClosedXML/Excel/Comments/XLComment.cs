@@ -57,8 +57,9 @@ namespace ClosedXML.Excel
         public void Delete()
         {
             // The sheet does not have this comment, if the cell was deleted or got another comment.
-            if (_cell.HasComment && ReferenceEquals(_cell.GetComment(), this))
-                _cell.DeleteComment();
+            // The method of the cell deletes the comments of all cells of a merged range.
+            if (ReferenceEquals(_cell.SliceComment, this))
+                _cell.SliceComment = null;
         }
 
         #endregion IXLComment Members
@@ -158,14 +159,15 @@ namespace ClosedXML.Excel
 
             // Do not compare the offsets. A save rounds them, and the default row offset depends on the height of a row.
             var hasDefaultPosition = (Position.Row, Position.Column) == GetDefaultPosition(_cell.Point);
+            var wasInFirstRow = _cell.Point.Row == XLHelper.MinRowNumber;
             _cell = cell;
 
             if (hasDefaultPosition)
             {
                 // At the edge of the sheet, the distance between the cell and the default position is different.
                 (Position.Row, Position.Column) = GetDefaultPosition(cell.Point);
-                if (cell.Point.Row == XLHelper.MinRowNumber)
-                    Position.RowOffset = 0;
+                if (wasInFirstRow || cell.Point.Row == XLHelper.MinRowNumber)
+                    Position.RowOffset = GetDefaultRowOffset(cell);
             }
             else if (Style.Properties.Positioning != XLDrawingAnchor.Absolute)
             {
@@ -182,6 +184,19 @@ namespace ClosedXML.Excel
             return (Math.Max(cell.Row - 1, XLHelper.MinRowNumber), Math.Min(cell.Column + 1, XLHelper.MaxColumnNumber));
         }
 
+        /// <summary>
+        /// Gets the offset of the default position from the top of its row. The first row has no row above it.
+        /// </summary>
+        private static Double GetDefaultRowOffset(XLCell cell)
+        {
+            var rowAbove = cell.Point.Row - 1;
+            if (rowAbove < XLHelper.MinRowNumber)
+                return 0;
+
+            var height = cell.Worksheet.Internals.RowsCollection.TryGetValue(rowAbove, out var row) ? row.Height : cell.Worksheet.RowHeight;
+            return Math.Max(0, height - 7);
+        }
+
         [MemberNotNull(nameof(_cell), nameof(Author), nameof(Position), nameof(Style))]
         private void Initialize(XLCell cell, IXLDrawingStyle? style, int? shapeId)
         {
@@ -190,22 +205,12 @@ namespace ClosedXML.Excel
             Author = cell.Worksheet.Author;
             Style = new XLDrawingStyle();
             var (defaultRow, defaultColumn) = GetDefaultPosition(cell.Point);
-            Double previousRowOffset = 0;
-
-            if (defaultRow < cell.Point.Row)
-            {
-                if (cell.Worksheet.Internals.RowsCollection.TryGetValue(defaultRow, out var previousRow))
-                    previousRowOffset = Math.Max(0, previousRow.Height - 7);
-                else
-                    previousRowOffset = Math.Max(0, cell.Worksheet.RowHeight - 7);
-            }
-
             Position = new XLDrawingPosition
             {
                 Column = defaultColumn,
                 ColumnOffset = 2,
                 Row = defaultRow,
-                RowOffset = previousRowOffset
+                RowOffset = GetDefaultRowOffset(cell)
             };
 
             ZOrder = cell.Worksheet.ZOrder++;
