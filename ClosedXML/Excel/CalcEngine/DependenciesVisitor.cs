@@ -180,8 +180,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (IsLambdaCall(context, node))
                 return VisitLambdaCall(context, node);
 
-            // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET
-            // Only these functions are allowed to return references, per grammar.
+            // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY
+            // Only these functions and a call of a lambda are allowed to return references, per grammar.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
             if (XLHelper.FunctionComparer.Equals(node.Name, "INDIRECT") ||
@@ -318,6 +318,10 @@ namespace ClosedXML.Excel.CalcEngine
                 return node.Parameters[0].Accept(context, this);
             }
 
+            // The result is a reference to one cell of the argument.
+            if (XLHelper.FunctionComparer.Equals(node.Name, "SINGLE") && node.Parameters.Count == 1)
+                return node.Parameters[0].Accept(context, this);
+
             // All other functions can have references as arguments, but not as an output value.
             foreach (var parameterNode in node.Parameters)
             {
@@ -388,12 +392,29 @@ namespace ClosedXML.Excel.CalcEngine
             return !context.Workbook.CalcEngine.HasFunction(node.Name) && !FunctionNames.IsFunction(node.Name);
         }
 
+        public List<SheetArea>? Visit(DependenciesContext context, LambdaCallNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            var arguments = GetArguments(context, node.Arguments);
+            var functionAreas = node.Function.Accept(context, this);
+            if (functionAreas is not null)
+                context.AddAreas(functionAreas);
+
+            return VisitLambdaCall(context, GetKnownLambda(context, node.Function), arguments);
+        }
+
+        private LocalDependency[] GetArguments(DependenciesContext context, IReadOnlyList<ValueNode> nodes)
+        {
+            var arguments = new LocalDependency[nodes.Count];
+            for (var i = 0; i < arguments.Length; ++i)
+                arguments[i] = GetLocalDependency(context, nodes[i]);
+
+            return arguments;
+        }
+
         private List<SheetArea>? VisitLambdaCall(DependenciesContext context, FunctionNode node)
         {
-            var arguments = new LocalDependency[node.Parameters.Count];
-            for (var i = 0; i < arguments.Length; ++i)
-                arguments[i] = GetLocalDependency(context, node.Parameters[i]);
-
+            var arguments = GetArguments(context, node.Parameters);
             if (node.Prefix?.File is not null)
                 return null;
 
@@ -409,7 +430,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (!isLocal && !isName)
                 return null;
 
-            if (GetKnownLambda(context, called) is not { } lambda || ++context.VisitedLambdaCalls > MaxLambdaCalls)
+            return VisitLambdaCall(context, GetKnownLambda(context, called), arguments);
+        }
+
+        /// <param name="context">The context of the formula.</param>
+        /// <param name="lambda">The lambda, or <c>null</c> if only a calculation can find it.</param>
+        /// <param name="arguments">The dependencies of the arguments.</param>
+        private List<SheetArea>? VisitLambdaCall(DependenciesContext context, KnownLambda? lambda, LocalDependency[] arguments)
+        {
+            if (lambda is null || ++context.VisitedLambdaCalls > MaxLambdaCalls)
             {
                 context.AddAllCells();
                 return null;
