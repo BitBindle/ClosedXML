@@ -105,6 +105,104 @@ namespace ClosedXML.Tests
         }
 
         [Test]
+        [Issue("168")]
+        public void InsertData_removes_formulas_of_written_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "1+1";
+            ws.Cell("A2").FormulaA1 = "\"te\"&\"xt\"";
+            ws.Cell("A3").FormulaA1 = "2+2";
+            ws.Cell("B1").FormulaA1 = "A1*10";
+            Assert.AreEqual(20, ws.Cell("B1").Value);
+
+            ws.Cell("A1").InsertData(new object[] { 7, "new" });
+
+            Assert.AreEqual(70, ws.Cell("B1").Value);
+            wb.RecalculateAllFormulas();
+            Assert.AreEqual(7, ws.Cell("A1").Value);
+            Assert.AreEqual("new", ws.Cell("A2").Value);
+            Assert.AreEqual(4, ws.Cell("A3").Value);
+            Assert.IsFalse(ws.Cell("A1").HasFormula);
+            Assert.IsFalse(ws.Cell("A2").HasFormula);
+            Assert.IsTrue(((XLCell)ws.Cell("A2")).ShareString);
+            Assert.IsTrue(ws.Cell("A3").HasFormula);
+        }
+
+        [Test]
+        [Issue("168")]
+        public void InsertData_removes_array_formula_with_written_cell()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+            ws.Range("C1:D3").FormulaArrayA1 = "A1:A3*2";
+            ws.Range("E1:E3").FormulaArrayA1 = "A1:A3*3";
+            Assert.AreEqual(4, ws.Cell("C2").Value);
+
+            ws.Cell("C2").InsertData(new[] { 7 });
+            wb.RecalculateAllFormulas();
+
+            Assert.AreEqual(2, ws.Cell("C1").Value);
+            Assert.AreEqual(7, ws.Cell("C2").Value);
+            Assert.AreEqual(6, ws.Cell("D3").Value);
+            Assert.AreEqual(9, ws.Cell("E3").Value);
+            Assert.IsFalse(ws.Range("C1:D3").Cells().Any(x => x.HasFormula));
+            Assert.IsTrue(ws.Cell("E1").HasArrayFormula);
+        }
+
+        [Test]
+        [Issue("168")]
+        public void InsertData_allows_spill_that_array_formula_blocked()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetDynamicFormulaA1("{1;2;3}");
+            ws.Cell("C1").FormulaA1 = "C1+1";
+            ws.Range("A3:B3").FormulaArrayA1 = "2+5";
+
+            // The cycle stops the recalculation, so the array formula has no values.
+            Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("A1").Value);
+            Assert.AreEqual(XLError.Spill, ws.Cell("A1").CachedValue);
+            ws.Cell("C1").Value = 0;
+
+            ws.Cell("B3").InsertData(new[] { 7 });
+
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+            Assert.AreEqual(3, ws.Cell("A3").Value);
+            Assert.AreEqual(7, ws.Cell("B3").Value);
+        }
+
+        [Test]
+        [Issue("168")]
+        public void InsertTable_removes_formulas_of_written_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A2").FormulaA1 = "1+1";
+            ws.Cell("A1").InsertTable(new[] { 7, 8 });
+            wb.RecalculateAllFormulas();
+            Assert.AreEqual(7, ws.Cell("A2").Value);
+            Assert.IsFalse(ws.Cell("A2").HasFormula);
+        }
+
+        [Test]
+        [Issue("168")]
+        public void ReplaceData_removes_formulas_of_written_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A1").InsertTable(new[] { new { Name = "a", Number = 1 }, new { Name = "b", Number = 2 } });
+            ws.Cell("B2").FormulaA1 = "5+5";
+
+            table.ReplaceData(new[] { new { Name = "c", Number = 3 }, new { Name = "d", Number = 4 } });
+            wb.RecalculateAllFormulas();
+
+            Assert.AreEqual(3, ws.Cell("B2").Value);
+            Assert.IsFalse(ws.Cell("B2").HasFormula);
+        }
+
+        [Test]
         public void InsertData_DoesntTransposeDataOnFalseFlag()
         {
             IXLWorksheet ws = new XLWorkbook().Worksheets.Add("Sheet1");

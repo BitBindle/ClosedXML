@@ -1802,6 +1802,7 @@ namespace ClosedXML.Excel
         {
             var valueSlice = Internals.CellsCollection.ValueSlice;
             var formatSlice = Internals.CellsCollection.FormatSlice;
+            var formulaSlice = Internals.CellsCollection.FormulaSlice;
 
             // A buffer to avoid multiple enumerations of the source.
             var rowBuffer = new List<XLCellValue>();
@@ -1837,18 +1838,9 @@ namespace ClosedXML.Excel
                         formatSlice.Set(point, modifiedStyle);
                     }
 
-                    var formulaSlice = Internals.CellsCollection.FormulaSlice;
-                    if (formulaSlice.Spills.Count > 0)
-                    {
-                        // The next calculation would put the values of the spill in the cells again.
-                        if (formulaSlice.Get(point) is { IsDynamic: true })
-                        {
-                            formulaSlice.Set(point, null);
-                            valueSlice.SetShareString(point, true);
-                        }
-                        else
-                            formulaSlice.Spills.ReleaseCell(point);
-                    }
+                    // The next calculation would put the result of the formula in the cell again.
+                    if (!formulaSlice.IsEmpty)
+                        RemoveFormula(point);
 
                     valueSlice.SetCellValue(point, value);
                     column++;
@@ -1877,6 +1869,36 @@ namespace ClosedXML.Excel
                 insertedArea.FirstPoint.Column,
                 insertedArea.LastPoint.Row,
                 insertedArea.LastPoint.Column);
+
+            void RemoveFormula(Point point)
+            {
+                if (formulaSlice.Get(point) is not { } formula)
+                {
+                    formulaSlice.Spills.ReleaseCell(point);
+                    return;
+                }
+
+                // An array formula writes the results to all cells of its range, so remove it from all of them.
+                // The other cells keep the values of the last calculation.
+                var area = formula.Type == FormulaType.Array ? formula.Range : new Area(point);
+                for (var row = area.TopRow; row <= area.BottomRow; ++row)
+                {
+                    for (var column = area.LeftColumn; column <= area.RightColumn; ++column)
+                    {
+                        var formulaPoint = new Point(row, column);
+                        if (!ReferenceEquals(formulaSlice.Get(formulaPoint), formula))
+                            continue;
+
+                        formulaSlice.Set(formulaPoint, null);
+                        valueSlice.SetShareString(formulaPoint, true);
+                    }
+                }
+
+                // Cells of the array formula outside the inserted area also changed. They can allow a spill that they
+                // blocked before.
+                if (area.Width > 1 || area.Height > 1)
+                    Workbook.CalcEngine.MarkDirty(Worksheet, area);
+            }
         }
 
         /// <summary>

@@ -620,6 +620,21 @@ part of a cycle. A formula of the file that the parser can't read keeps its valu
 deleted sheet gets ``#REF!``, and the formulas of the workbook become dirty. Before, they did not change.
 
 *****************************************
+Formulas of cells that get inserted data
+*****************************************
+
+``IXLCell.InsertData``, ``IXLCell.InsertTable``, ``IXLTable.AppendData`` and ``IXLTable.ReplaceData``
+remove the formulas of the cells that they write. Before, the formula stayed, and the next calculation
+replaced the inserted value.
+
+If a written cell is a part of an array formula, the insert removes that formula from all its cells. The
+other cells keep the values of the last calculation. An ``InsertTable`` that creates a table throws
+instead, as the section "Table over an array formula" says.
+
+A data table has its formula only in its first cell. The insert removes the formula only if it writes
+this cell.
+
+*****************************************
 Text order of the lookup functions
 *****************************************
 
