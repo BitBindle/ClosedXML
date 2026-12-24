@@ -25,6 +25,8 @@ internal class XLColumnTailTests
     [TestCase("""<col min="5" max="16384" width="12" customWidth="1" outlineLevel="2" collapsed="1"/>""", "5-16384 w=12 s=0 level=2 collapsed")]
     [TestCase("""<col min="16384" max="16384" width="12" hidden="1" customWidth="1"/>""", "16384-16384 w=12 s=0 hidden")]
     [TestCase("""<col min="2" max="3" width="12" hidden="1" customWidth="1"/>""", "1-1 w=9.140625 s=0|2-3 w=12 s=0 hidden")]
+    [TestCase("""<col min="1" max="4" width="20" customWidth="1"/><col min="5" max="16384" width="12" style="1" customWidth="1"/>""", "1-4 w=20 s=0|5-16384 w=12 s=1")]
+    [TestCase("""<col min="1" max="4" width="20" customWidth="1"/><col min="5" max="16384" width="12" style="1" hidden="1" customWidth="1"/>""", "1-4 w=20 s=0|5-16384 w=12 s=1 hidden")]
     public void Load_and_save_keep_spans(string cols, string expected)
     {
         using var file = CreateFile(cols);

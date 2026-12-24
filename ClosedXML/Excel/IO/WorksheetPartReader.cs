@@ -188,9 +188,11 @@ internal class WorksheetPartReader
         // is considered a sheet format when all columns have a format and it's in the last column.
         var colSpanFormats = columns.Elements<Column>().Select(c => (MinColumn: c.Min?.Value, MaxColumn: c.Max?.Value, XfId: c.Style?.Value ?? 0)).ToArray();
         var allColsHaveFormat = colSpanFormats.Sum(x => x.MaxColumn - x.MinColumn + 1) == XLHelper.MaxColumnNumber;
+        var sheetHasFormatOfLastSpan = false;
         if (allColsHaveFormat)
         {
             var lastColumnXfId = colSpanFormats.Single(x => x.MaxColumn == XLHelper.MaxColumnNumber).XfId;
+            sheetHasFormatOfLastSpan = lastColumnXfId != 0;
             ApplyStyle(ws, checked((int)lastColumnXfId), ws.Workbook.Styles);
         }
 
@@ -253,6 +255,11 @@ internal class WorksheetPartReader
             if (col.Style?.Value is { } styleIndex)
             {
                 ApplyStyle(xlColumns, checked((int)styleIndex), ws.Workbook.Styles);
+            }
+            else if (sheetHasFormatOfLastSpan)
+            {
+                // Without the attribute, a column has the format 0 and not the format of the last span.
+                ApplyStyle(xlColumns, 0, ws.Workbook.Styles);
             }
         }
     }
