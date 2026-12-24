@@ -292,6 +292,33 @@ public class LetLambdaTests
     }
 
     [Test]
+    public void Long_chain_of_names_does_not_overflow_the_stack()
+    {
+        const int count = 1000;
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        for (var i = 0; i < count; ++i)
+            wb.DefinedNames.Add($"Alias_{i}", $"Alias_{i + 1}");
+
+        wb.DefinedNames.Add($"Alias_{count}", "7");
+
+        // The first evaluation has a large stack. It parses all names.
+        XLCellValue result = Blank.Value;
+        Exception? exception = null;
+        Run(() => result = ws.Evaluate("Alias_0"), 64 * 1024 * 1024);
+        Run(() => exception = Assert.Catch(() => ws.Evaluate("Alias_0")), 256 * 1024);
+        Assert.AreEqual(7, result);
+        Assert.IsInstanceOf<ExpressionParseException>(exception);
+
+        static void Run(ThreadStart action, int stackSize)
+        {
+            var thread = new Thread(action, stackSize);
+            thread.Start();
+            thread.Join();
+        }
+    }
+
+    [Test]
     public void Text_with_many_equals_signs_does_not_overflow_the_stack()
     {
         var formula = new string('=', 100_000);

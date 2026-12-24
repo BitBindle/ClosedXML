@@ -656,6 +656,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="formulaContext">The context of the formula that uses the name.</param>
         internal AnyValue EvaluateName(string nameFormula, XLWorksheet? nameScope, CalcContext formulaContext)
         {
+            FormulaParser.EnsureSufficientStack();
+
             // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula in a scope
             // always gives same result, so a repeated formula is a cycle that would overflow the stack.
             if (!_evaluatedNames.Add((nameScope, nameFormula)))
