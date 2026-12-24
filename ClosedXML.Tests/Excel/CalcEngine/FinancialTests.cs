@@ -385,6 +385,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("XNPV(0.1,{-100,110},{1,366.9})", 0)] // The date is truncated
         [TestCase("XIRR({-100,110},{1,366})", 0.1)]
         [TestCase("XIRR({-100,\"110\"},{1,366})", 0.1)]
+        [TestCase("XIRR({-100,110},{1,366},-0.999999999)", 0.1)] // The guess is near the minimum rate
         [TestCase("XIRR({-1000,10},{1,366})", -0.99)] // The first step of the search goes below the minimum rate
         public void Function_EdgeCases(string formula, double expectedResult)
         {
@@ -437,6 +438,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("XNPV(0.1,{-100,110},{1,\"text\"})", XLError.IncompatibleValue)]
         [TestCase("XIRR({100,110},{1,366})", XLError.NumberInvalid)]
         [TestCase("XIRR({-100,-110},{1,366})", XLError.NumberInvalid)]
+        [TestCase("XIRR({-1000,200,-10},{1,10,20})", XLError.NumberInvalid)] // No rate gives a net present value of zero
+        [TestCase("XIRR({-100,15,-1},{1,2,3})", XLError.NumberInvalid)]
         [TestCase("XIRR({-100,110},{1,366},-1)", XLError.NumberInvalid)]
         [TestCase("XIRR({-100,#N/A},{1,366})", XLError.NoValueAvailable)]
         public void Function_InvalidArgumentReturnsError(string formula, XLError expected)

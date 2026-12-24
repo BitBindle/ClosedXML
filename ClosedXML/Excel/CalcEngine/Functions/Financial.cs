@@ -519,11 +519,16 @@ namespace ClosedXML.Excel.CalcEngine
                 if (double.IsNaN(nextRate) || double.IsInfinity(nextRate))
                     return XLError.NumberInvalid;
 
-                // Go only half of the way to the limit when the step goes past it.
+                // Go only half of the way to the limit when the step goes past it. A shorter step doesn't show that
+                // the rate is near a root.
                 if (nextRate <= minimumRate)
-                    nextRate = (rate + minimumRate) / 2;
+                {
+                    rate = (rate + minimumRate) / 2;
+                    continue;
+                }
 
-                if (Math.Abs(nextRate - rate) < accuracy)
+                // Near the limit, each step is small, also far from a root. So compare the step with the distance.
+                if (Math.Abs(nextRate - rate) < accuracy * Math.Min(1, rate - minimumRate))
                     return nextRate;
 
                 rate = nextRate;
