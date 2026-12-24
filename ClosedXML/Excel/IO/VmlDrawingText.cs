@@ -14,16 +14,30 @@ namespace ClosedXML.Excel.IO
     /// example <c>&lt;br&gt;</c>. The class changes only the comment shapes. The other text stays as it is.
     /// </summary>
     /// <remarks>
-    /// The text has one character for each byte (Latin-1). So the text that stays keeps its bytes in each encoding.
+    /// The text has one character for each byte (Latin-1). So the text that stays keeps its bytes in each encoding that
+    /// has the characters of ASCII. The class changes UTF-16 to UTF-8.
     /// </remarks>
     internal static partial class VmlDrawingText
     {
-        private const string EndOfRoot = "</xml>";
-
         internal static string Read(Stream stream)
         {
-            using var reader = new StreamReader(stream, Encoding.Latin1, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-            return reader.ReadToEnd();
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            var bytes = copy.GetBuffer().AsSpan(0, (int)copy.Length);
+            Encoding utf16;
+            if (bytes.StartsWith(Encoding.Unicode.Preamble))
+                utf16 = Encoding.Unicode;
+            else if (bytes.StartsWith(Encoding.BigEndianUnicode.Preamble))
+                utf16 = Encoding.BigEndianUnicode;
+            else
+                return Encoding.Latin1.GetString(bytes);
+
+            // The XML declaration has the name of the old encoding. A text without a declaration is UTF-8.
+            var text = utf16.GetString(bytes[utf16.Preamble.Length..]);
+            if (text.StartsWith("<?xml ", StringComparison.Ordinal) && text.IndexOf("?>", StringComparison.Ordinal) is > 0 and var end)
+                text = text[(end + 2)..];
+
+            return Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));
         }
 
         internal static void Write(Stream stream, string text)
@@ -61,11 +75,31 @@ namespace ClosedXML.Excel.IO
             return false;
         }
 
+        /// <summary>
+        /// Removes the comment shapes and their shape types. A text box that is not a comment can use such a shape type.
+        /// Then the shape type stays.
+        /// </summary>
         internal static string RemoveCommentShapes(string text)
+        {
+            text = RemoveElements(text, element => IsCommentShape(text, element));
+            var usedTypes = TypeRegex().Matches(text).Select(type => type.Groups["value"].Value[1..^1]).ToHashSet();
+            return RemoveElements(text, element =>
+                IsShapeType(element) &&
+                GetAttribute(element.StartTag, "id") is { } id &&
+                XLWorkbook.IsCommentShapeTypeId(id) &&
+                !usedTypes.Contains("#" + id));
+        }
+
+        internal static bool HasShapeType(string text, string id)
+        {
+            return GetElements(text).Any(element => IsShapeType(element) && GetAttribute(element.StartTag, "id") == id);
+        }
+
+        private static string RemoveElements(string text, Func<Element, bool> isRemoved)
         {
             var otherText = new StringBuilder(text.Length);
             var position = 0;
-            foreach (var element in GetElements(text).Where(IsCommentElement))
+            foreach (var element in GetElements(text).Where(isRemoved))
             {
                 otherText.Append(text, position, element.Start - position);
                 position = element.End;
@@ -79,20 +113,24 @@ namespace ClosedXML.Excel.IO
         /// </summary>
         internal static IEnumerable<XElement> GetCommentShapes(string text)
         {
-            foreach (var element in GetElements(text).Where(IsCommentShape))
+            foreach (var element in GetElements(text).Where(HasCommentShapeType))
             {
-                var shape = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(text[element.Start..element.End]));
-                XElement root;
-                try
-                {
-                    root = XElement.Parse($"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">{shape}</xml>");
-                }
-                catch (XmlException)
-                {
-                    continue;
-                }
+                if (ParseShape(text, element) is { } shape && XLWorkbook.IsCommentShape(shape))
+                    yield return shape;
+            }
+        }
 
-                yield return root.Elements().Single();
+        /// <returns>The shape, or <c>null</c> if it is not valid XML.</returns>
+        private static XElement? ParseShape(string text, Element element)
+        {
+            var shape = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(text[element.Start..element.End]));
+            try
+            {
+                return XElement.Parse($"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">{shape}</xml>").Elements().Single();
+            }
+            catch (XmlException)
+            {
+                return null;
             }
         }
 
@@ -107,20 +145,76 @@ namespace ClosedXML.Excel.IO
         /// <summary>
         /// Adds elements at the end of the root element.
         /// </summary>
-        /// <returns>The new text, or <c>null</c> if the text has no end of the root element.</returns>
-        internal static string? AddElements(string text, Action<XmlWriter> writeElements)
+        /// <remarks>
+        /// If the root element has no end tag, the method finds the first shape without an end. It removes that shape and
+        /// all text after it, because the new elements must not be in that shape. Then it adds the end tag of the root.
+        /// </remarks>
+        /// <param name="text">The text of the part.</param>
+        /// <param name="writeElements">Writes the new elements. The second parameter is the old text that stays.</param>
+        /// <returns>The new text, or <c>null</c> if the text has no root element.</returns>
+        internal static string? AddElements(string text, Action<XmlWriter, string> writeElements)
         {
-            var endOfRoot = text.LastIndexOf(EndOfRoot, StringComparison.OrdinalIgnoreCase);
-            if (endOfRoot < 0)
+            var root = AnyStartTagRegex().Match(text);
+            var endOfRootTag = root.Success ? text.IndexOf('>', root.Index) + 1 : 0;
+            if (endOfRootTag == 0 || text[endOfRootTag - 2] == '/')
                 return null;
+
+            var rootName = root.Value[1..];
+            var endOfRoot = FindLastEndTag(text, "xml") ?? FindLastEndTag(text, rootName);
+            if (endOfRoot is null)
+            {
+                endOfRoot = GetEndOfCompleteShapes(text, endOfRootTag);
+                text = $"{text.AsSpan(0, endOfRoot.Value)}</{rootName}>";
+            }
 
             // The encoding of the text is not known. In ASCII, the writer makes a character reference of each other character.
             using var stream = new MemoryStream();
             var settings = new XmlWriterSettings { Encoding = Encoding.ASCII, ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true };
             using (var writer = XmlWriter.Create(stream, settings))
-                writeElements(writer);
+                writeElements(writer, text);
 
-            return text.Insert(endOfRoot, Encoding.ASCII.GetString(stream.GetBuffer(), 0, (int)stream.Length));
+            return text.Insert(endOfRoot.Value, Encoding.ASCII.GetString(stream.GetBuffer(), 0, (int)stream.Length));
+        }
+
+        /// <summary>
+        /// Gets the position before the first shape without an end tag. If all shapes have an end tag, gets the
+        /// position after the last of them.
+        /// </summary>
+        private static int GetEndOfCompleteShapes(string text, int endOfRootTag)
+        {
+            var endOfShapes = endOfRootTag;
+            var openShapes = new Stack<string>();
+            foreach (Match tag in ShapeTagRegex().Matches(text, endOfRootTag))
+            {
+                var name = tag.Groups["name"].Value;
+                if (!tag.Groups["end"].Success)
+                    openShapes.Push(name);
+
+                var isEnd = tag.Groups["end"].Success || tag.Groups["empty"].Success;
+                if (!isEnd || !openShapes.TryPeek(out var openShape) || openShape != name)
+                    continue;
+
+                openShapes.Pop();
+                if (openShapes.Count == 0)
+                    endOfShapes = tag.Index + tag.Length;
+            }
+
+            return endOfShapes;
+        }
+
+        private static int? FindLastEndTag(string text, string name)
+        {
+            var endTag = "</" + name;
+            var position = text.LastIndexOf(endTag, StringComparison.OrdinalIgnoreCase);
+            while (position >= 0)
+            {
+                if (text.AsSpan(position + endTag.Length).TrimStart().StartsWith('>'))
+                    return position;
+
+                position = position > 0 ? text.LastIndexOf(endTag, position - 1, StringComparison.OrdinalIgnoreCase) : -1;
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -187,28 +281,33 @@ namespace ClosedXML.Excel.IO
             return new Queue<(int Start, int End)>(groups.OrderBy(group => group.Start));
         }
 
-        private static bool IsCommentElement(Element element)
+        private static bool IsCommentShape(string text, Element element)
         {
-            return IsCommentShape(element) || (IsShapeType(element) && XLWorkbook.IsCommentShapeTypeId(GetAttribute(element, "id")));
+            if (!HasCommentShapeType(element))
+                return false;
+
+            if (ParseShape(text, element) is { } shape)
+                return XLWorkbook.IsCommentShape(shape);
+
+            // The search can also find client data that is not a child of the shape. Only valid XML shows the difference.
+            return ClientDataRegex().Match(text, element.Start, element.End - element.Start) is { Success: true } clientData &&
+                   XLWorkbook.IsCommentObjectType(GetAttribute(clientData, "ObjectType"));
         }
 
-        private static bool IsCommentShape(Element element)
+        private static bool HasCommentShapeType(Element element)
         {
-            return !IsShapeType(element) &&
-                   GetAttribute(element, "type") is { } type &&
-                   type.StartsWith('#') &&
-                   XLWorkbook.IsCommentShapeTypeId(type[1..]);
+            return !IsShapeType(element) && XLWorkbook.IsCommentShapeType(GetAttribute(element.StartTag, "type"));
         }
 
         private static bool IsShapeType(Element element) => element.StartTag.Groups["type"].Length > 0;
 
-        private static string? GetAttribute(Element element, string name)
+        private static string? GetAttribute(Match startTag, string name)
         {
-            var names = element.StartTag.Groups["attribute"].Captures;
+            var names = startTag.Groups["attribute"].Captures;
             for (var i = 0; i < names.Count; i++)
             {
                 if (names[i].Value == name)
-                    return element.StartTag.Groups["value"].Captures[i].Value[1..^1];
+                    return startTag.Groups["value"].Captures[i].Value[1..^1];
             }
 
             return null;
@@ -223,17 +322,31 @@ namespace ClosedXML.Excel.IO
         [GeneratedRegex("""</(?<name>(?:[\w.-]+:)?shape(?:type)?)\s*>""", RegexOptions.CultureInvariant)]
         private static partial Regex EndTagRegex();
 
+        [GeneratedRegex(
+            """<(?:[\w.-]+:)?ClientData(?:\s+(?<attribute>[\w:.-]+)\s*=\s*(?<value>"[^"<]*"|'[^'<]*'))*\s*/?>""",
+            RegexOptions.CultureInvariant)]
+        private static partial Regex ClientDataRegex();
+
         // A group without content is not a match.
         [GeneratedRegex(
             """<(?:(?<end>/)(?:[\w.-]+:)?group|(?:[\w.-]+:)?group(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*>""",
             RegexOptions.CultureInvariant)]
         private static partial Regex GroupTagRegex();
 
+        // The shape elements of VML and the layout, because each of them can be a child of the root element.
+        [GeneratedRegex(
+            """<(?<end>/)?(?<name>(?:[\w.-]+:)?(?:shape|shapetype|shapelayout|group|rect|roundrect|oval|line|polyline|curve|arc|image))(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*(?<empty>/)?>""",
+            RegexOptions.CultureInvariant)]
+        private static partial Regex ShapeTagRegex();
+
         [GeneratedRegex("""<(?:[\w.-]+:)?(?<name>[\w.-]+)""", RegexOptions.CultureInvariant)]
         private static partial Regex AnyStartTagRegex();
 
         [GeneratedRegex("""\s(?:id|o:spid)\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
         private static partial Regex IdRegex();
+
+        [GeneratedRegex("""\stype\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
+        private static partial Regex TypeRegex();
 
         /// <param name="StartTag">The start tag with the attributes.</param>
         /// <param name="Start">The index of the first character.</param>

@@ -52,7 +52,11 @@ internal class XLPivotTableAxis : IXLPivotFields
 
     IXLPivotField IXLPivotFields.Add(String sourceName, String? customName) => Add(sourceName, customName);
 
-    void IXLPivotFields.Clear() => Clear();
+    void IXLPivotFields.Clear()
+    {
+        Clear();
+        _pivotTable.EnsureDataFieldOnAxis();
+    }
 
     Boolean IXLPivotFields.Contains(String sourceName) => Contains(sourceName);
 
@@ -91,8 +95,8 @@ internal class XLPivotTableAxis : IXLPivotFields
         if (index == -1)
             return;
 
-        _pivotTable.RemoveFieldFromAxis(_fields[index]);
-        _fields.RemoveAt(index);
+        RemoveAt(index);
+        _pivotTable.EnsureDataFieldOnAxis();
     }
 
     IEnumerator<IXLPivotField> IEnumerable<IXLPivotField>.GetEnumerator() => GetEnumerator();
@@ -145,6 +149,10 @@ internal class XLPivotTableAxis : IXLPivotFields
     {
         var index = _pivotTable.AddFieldToAxis(sourceName, customName, _axis);
         _fields.Add(index);
+        UpdateDataPosition();
+
+        // The axis items of a file don't have a value for the new field.
+        _axisItems.Clear();
         return new XLPivotTableAxisField(_pivotTable, index);
     }
 
@@ -163,6 +171,61 @@ internal class XLPivotTableAxis : IXLPivotFields
 
         _axisItems.Clear();
         _fields.Clear();
+    }
+
+    /// <summary>
+    /// Remove the axis items after the add of a data field. They don't have a value for the new field.
+    /// </summary>
+    internal void OnDataFieldAdded()
+    {
+        if (ContainsDataField)
+            _axisItems.Clear();
+    }
+
+    /// <summary>
+    /// Adjust the axis after the removal of data fields.
+    /// </summary>
+    /// <param name="dataFieldCount">Number of data fields that remain in the pivot table.</param>
+    internal void OnDataFieldsRemoved(int dataFieldCount)
+    {
+        if (!ContainsDataField)
+            return;
+
+        // Excel crashes, when an axis has the 'data' field, but the pivot table has fewer than two values.
+        if (dataFieldCount < 2)
+            RemoveDataField();
+        else
+            _axisItems.Clear();
+    }
+
+    internal void RemoveDataField()
+    {
+        var index = _fields.IndexOf(FieldIndex.DataField);
+        if (index != -1)
+            RemoveAt(index);
+    }
+
+    private void RemoveAt(int index)
+    {
+        _pivotTable.RemoveFieldFromAxis(_fields[index]);
+        _fields.RemoveAt(index);
+
+        // The position of the 'data' field changes, when the removed field was before it.
+        UpdateDataPosition();
+
+        // The axis items have a value for each field of the axis, thus they are no longer valid.
+        // Excel makes them again, when it refreshes the pivot table.
+        _axisItems.Clear();
+    }
+
+    /// <summary>
+    /// Set the position of the 'data' field. The load doesn't set the position.
+    /// </summary>
+    private void UpdateDataPosition()
+    {
+        var dataFieldIndex = _fields.IndexOf(FieldIndex.DataField);
+        if (dataFieldIndex != -1)
+            _pivotTable.DataPosition = dataFieldIndex;
     }
 
     private Int32 IndexOf(String sourceName)
