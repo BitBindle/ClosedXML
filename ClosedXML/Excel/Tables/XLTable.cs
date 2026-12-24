@@ -939,9 +939,10 @@ namespace ClosedXML.Excel
                     newAddress.LastAddress.ColumnNumber);
             }
 
-            var oldArea = Area;
+            // The range of the filter does not have the totals row.
+            Area? oldFilterArea = _autoFilter is not null ? Excel.Area.FromRangeAddress(AutoFilter.RequiredRange.RangeAddress) : null;
             this.RangeAddress = (XLRangeAddress)range.RangeAddress;
-            if (_autoFilter is not null)
+            if (oldFilterArea is { } oldArea)
                 AutoFilter.OnRangeChanged(oldArea);
 
             // The new range can have other columns, so a header without a field is a new field.

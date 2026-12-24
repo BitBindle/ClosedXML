@@ -156,7 +156,6 @@ namespace ClosedXML.Excel
         internal void CopyConditionsFrom(XLAutoFilter other)
         {
             var styles = ((XLWorksheet)RequiredRange.Worksheet).Workbook.Styles;
-            var sortState = other.GetValidSortState();
             foreach (var (columnNumber, column) in other._columns)
                 Column(columnNumber).CopyFrom(column, styles);
 
@@ -164,40 +163,29 @@ namespace ClosedXML.Excel
             Sorted = other.Sorted;
             SortColumn = other.SortColumn;
             SortOrder = other.SortOrder;
-            SortState = sortState?.Copy(styles);
+            SortState = other.SortState?.Copy(styles);
         }
 
         /// <summary>
-        /// Set the sort state of the file and the sort properties for its first condition.
+        /// Set the sort state of the file and the sort properties for its first condition. If the filter does not have the
+        /// column of that condition, the filter has no sort.
         /// </summary>
         /// <param name="sortState">The sort state.</param>
-        /// <param name="firstColumn">The number of the first column of the filter in the sheet.</param>
-        internal void SetSortState(XLSortState sortState, Int32 firstColumn)
+        /// <param name="filterArea">The area of the filter.</param>
+        internal void SetSortState(XLSortState sortState, Area filterArea)
         {
-            var condition = sortState.FirstCondition;
-            Sorted = condition is not null;
-            if (condition is var (area, order))
+            RemoveSort();
+            if (sortState.FirstCondition is var (area, order))
             {
-                SortColumn = area.LeftColumn - firstColumn + 1;
+                if (area.LeftColumn < filterArea.LeftColumn || area.LeftColumn > filterArea.RightColumn)
+                    return;
+
+                Sorted = true;
+                SortColumn = area.LeftColumn - filterArea.LeftColumn + 1;
                 SortOrder = order;
             }
 
             SortState = sortState;
-        }
-
-        /// <summary>
-        /// Get the sort state of the file. If the range of the filter no longer has all sorted cells, the method removes the
-        /// sort state.
-        /// </summary>
-        internal XLSortState? GetValidSortState()
-        {
-            if (SortState is null)
-                return null;
-
-            if (Range is not { RangeAddress.IsValid: true } range || !SortState.IsIn(Area.FromRangeAddress(range.RangeAddress)))
-                RemoveSort();
-
-            return SortState;
         }
 
         /// <summary>
@@ -285,12 +273,19 @@ namespace ClosedXML.Excel
             if (SortState is not { } sortState || !isMoved)
                 return;
 
+            if (shift.Apply(filterArea) is not { } newFilterArea)
+            {
+                RemoveSort();
+                return;
+            }
+
+            if (!shift.IsRowShift && filterArea.HasFullRowWidth)
+                newFilterArea = filterArea;
+
             // The change can remove the first condition.
             var canHaveFirstRow = sortState.FirstRow <= filterArea.TopRow;
-            if (sortState.TryShift(shift) && shift.Apply(filterArea) is { } newFilterArea)
-                UpdateSortState(sortState, !shift.IsRowShift && filterArea.HasFullRowWidth ? filterArea : newFilterArea, canHaveFirstRow);
-            else
-                RemoveSort();
+            var isKept = sortState.TryShift(shift, filterArea, newFilterArea);
+            UpdateSortState(sortState, newFilterArea, isKept, canHaveFirstRow);
         }
 
         /// <summary>
@@ -309,7 +304,7 @@ namespace ClosedXML.Excel
             });
 
             if (SortState is { } sortState)
-                UpdateSortState(sortState, newArea, sortState.FirstRow <= oldArea.TopRow);
+                UpdateSortState(sortState, newArea, sortState.IsKept(oldArea, newArea), sortState.FirstRow <= oldArea.TopRow);
 
             if (hadCondition)
                 OnHiddenRowsChanged();
@@ -320,11 +315,12 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="sortState">The sort state with its new references.</param>
         /// <param name="newArea">The new area of the filter.</param>
+        /// <param name="isKept">Does the filter still have the sorted cells that it had before the change?</param>
         /// <param name="canHaveFirstRow">Can the sorted cells include the first row? If not, the first row has the headers.</param>
-        private void UpdateSortState(XLSortState sortState, Area newArea, Boolean canHaveFirstRow)
+        private void UpdateSortState(XLSortState sortState, Area newArea, Boolean isKept, Boolean canHaveFirstRow)
         {
-            if (sortState.IsIn(newArea) && (canHaveFirstRow || sortState.FirstRow > newArea.TopRow))
-                SetSortState(sortState, newArea.LeftColumn);
+            if (isKept && (canHaveFirstRow || sortState.FirstRow > newArea.TopRow))
+                SetSortState(sortState, newArea);
             else
                 RemoveSort();
         }

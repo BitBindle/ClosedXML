@@ -1892,7 +1892,7 @@ namespace ClosedXML.Excel.IO
                 autoFilter.Append(filterColumn);
             }
 
-            if (xlAutoFilter.GetValidSortState() is { } sortStateOfFile)
+            if (xlAutoFilter.SortState is { } sortStateOfFile)
             {
                 // The table has the element if the autofilter does not.
                 if (!sortStateOfFile.IsInTable)

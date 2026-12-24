@@ -172,7 +172,6 @@ internal class AutoFilterReader
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
             }
-
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {
                 xlFilterColumn.FilterType = XLFilterType.Dynamic;
@@ -195,7 +194,7 @@ internal class AutoFilterReader
     internal static void LoadSortState(SortState? element, bool isInTable, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
         if (element is not null && XLSortState.TryLoad(element, isInTable, styles, out var sortState))
-            autoFilter.SetSortState(sortState, autoFilter.RequiredRange.RangeAddress.FirstAddress.ColumnNumber);
+            autoFilter.SetSortState(sortState, Area.FromRangeAddress(autoFilter.RequiredRange.RangeAddress));
     }
 
     /// <summary>

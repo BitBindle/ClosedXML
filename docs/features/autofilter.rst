@@ -106,8 +106,8 @@ columns. The autofilter loses the conditions of the columns that the new range d
 resize of a table does the same.
 
 The sort state of a loaded file can have more than one condition, or a condition for a color or an icon.
-The properties show only the first condition. A save keeps all conditions until you sort the cells or
-the range of the autofilter no longer has all sorted cells.
+The properties show only the first condition. A save keeps all conditions. ClosedXML removes them if you
+sort the cells, or if a different range does not have all sorted cells that the autofilter had before.
 
 Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
 

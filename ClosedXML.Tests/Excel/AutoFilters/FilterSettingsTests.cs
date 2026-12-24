@@ -300,19 +300,190 @@ public class FilterSettingsTests
         {
             using var file = CreateSortedFile(place, sortState);
             using var wb = new XLWorkbook(file);
+            Assert.AreEqual((false, 0), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn), place.ToString());
             AssertSortState(null, wb, place);
         }
     }
 
     [Test]
     [Issue("248")]
-    public void Absolute_references_of_the_sort_state_are_saved_as_relative_references([Values] SortPlace place)
+    public void Condition_outside_of_the_filter_after_a_valid_condition_is_kept([Values] SortPlace place)
     {
-        using var file = CreateSortedFile(place, SortByColor.Replace("B3:B5", "$B$3:$B$5").Replace("B3:C5", "$B3:C$5"));
+        const string sortState = """<sortState ref="B3:C5"><sortCondition ref="C3:C5" /><sortCondition ref="H3:H5" /></sortState>""";
+        using var file = CreateSortedFile(place, sortState);
         using var wb = new XLWorkbook(file);
-        Assert.AreEqual((true, 1), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
 
-        AssertSortState(SortByColor, wb, place);
+        Assert.AreEqual((true, 2), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+        AssertSortState(sortState, wb, place);
+    }
+
+    [TestCase("$B$3:$B$5", "$B3:C$5", "B3:B5", "B3:C5")]
+    [TestCase("B5:B3", "C5:B3", "B3:B5", "B3:C5")]
+    [TestCase("b3:b5", "b3:c5", "B3:B5", "B3:C5")]
+    [TestCase("B:B", "B:C", "B1:B1048576", "B1:C1048576")]
+    [Issue("248")]
+    public void References_of_other_programs_are_saved_in_the_format_of_Excel(string condition, string sorted, string expectedCondition, string expectedSorted)
+    {
+        foreach (var place in Enum.GetValues<SortPlace>())
+        {
+            using var file = CreateSortedFile(place, $"""<sortState ref="{sorted}"><sortCondition ref="{condition}" /></sortState>""");
+            using var wb = new XLWorkbook(file);
+            Assert.AreEqual((true, 1), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn), place.ToString());
+
+            AssertSortState($"""<sortState ref="{expectedSorted}"><sortCondition ref="{expectedCondition}" /></sortState>""", wb, place);
+        }
+    }
+
+    private const string SortBelowHeader = """<sortState ref="A2:C10"><sortCondition ref="A1" /></sortState>""";
+    private const string SortWithMoreRows = """<sortState ref="A2:C12"><sortCondition ref="B2:B12" /></sortState>""";
+    private const string SortWithMoreColumns = """<sortState ref="A2:D10"><sortCondition ref="B2:B10" /></sortState>""";
+
+    /// <summary>
+    /// Valid sort states with cells that the filter does not have. A table has at least one row below its header row.
+    /// </summary>
+    private static IEnumerable<TestCaseData> SortsOutsideOfFilter
+    {
+        get
+        {
+            yield return new TestCaseData(SortPlace.Sheet, "A1:C1", SortBelowHeader, 1);
+            foreach (var place in Enum.GetValues<SortPlace>())
+            {
+                yield return new TestCaseData(place, "A1:C10", SortWithMoreRows, 2);
+                yield return new TestCaseData(place, "A1:C10", SortWithMoreColumns, 2);
+            }
+        }
+    }
+
+    [TestCaseSource(nameof(SortsOutsideOfFilter))]
+    [Issue("248")]
+    public void Save_and_copy_keep_a_sort_state_with_cells_outside_of_the_filter(SortPlace place, string range, string sortState, int sortColumn)
+    {
+        using var file = CreateSortedFile(place, sortState, range: range);
+        using var wb = new XLWorkbook(file);
+        AssertSort(wb);
+
+        AssertSortState(sortState, wb, place);
+        AssertSort(wb);
+        AssertSortState(sortState, wb, place);
+
+        // The source and the target of a copy have the sort state.
+        using var target = new XLWorkbook();
+        wb.Worksheet(1).CopyTo(target, "Copy");
+        AssertSort(wb);
+        AssertSort(target);
+        AssertSortState(sortState, target, place);
+        AssertSortState(sortState, wb, place);
+
+        using var saved = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(saved);
+        AssertSort(loaded);
+
+        void AssertSort(XLWorkbook workbook)
+        {
+            var filter = GetFilter(workbook, place);
+            Assert.AreEqual((true, sortColumn, XLSortOrder.Ascending), (filter.Sorted, filter.SortColumn, filter.SortOrder));
+        }
+    }
+
+    [TestCaseSource(nameof(SortsOutsideOfFilter))]
+    [Issue("248")]
+    public void Insert_before_the_filter_moves_a_sort_state_with_cells_outside_of_the_filter(SortPlace place, string range, string sortState, int sortColumn)
+    {
+        using var file = CreateSortedFile(place, sortState, range: range);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Row(1).InsertRowsAbove(1);
+        wb.Worksheet(1).Column(1).InsertColumnsBefore(1);
+
+        var filter = GetFilter(wb, place);
+        Assert.AreEqual((true, sortColumn), (filter.Sorted, filter.SortColumn));
+        var expected = Regex.Replace(sortState, "([A-D])(\\d+)", static m => $"{(char)(m.Groups[1].Value[0] + 1)}{int.Parse(m.Groups[2].Value) + 1}");
+        AssertSortState(expected, wb, place);
+    }
+
+    [TestCase("A1:C1", SortBelowHeader, "A1:C1", true)]
+    [TestCase("A1:C1", SortBelowHeader, "A1:C9", true)]
+    [TestCase("A1:C1", SortBelowHeader, "A1:B1", false)]
+    [TestCase("A1:C1", SortBelowHeader, "A5:C5", false)]
+    [TestCase("A1:C10", SortWithMoreRows, "A1:C10", true)]
+    [TestCase("A1:C10", SortWithMoreRows, "A1:D11", true)]
+    [TestCase("A1:C10", SortWithMoreRows, "A1:C9", false)]
+    [TestCase("A1:C10", SortWithMoreRows, "A1:B12", false)]
+    [TestCase("A1:C10", SortWithMoreColumns, "A1:C11", true)]
+    [Issue("248")]
+    public void Different_range_removes_the_sort_state_if_the_filter_loses_a_sorted_cell(string oldRange, string sortState, string newRange, bool isKept)
+    {
+        var places = oldRange == "A1:C1" ? [SortPlace.Sheet] : Enum.GetValues<SortPlace>();
+        foreach (var place in places)
+        {
+            using var file = CreateSortedFile(place, sortState, range: oldRange);
+            using var wb = new XLWorkbook(file);
+
+            ChangeRange(wb, place, newRange);
+
+            Assert.AreEqual(isKept, GetFilter(wb, place).Sorted, place.ToString());
+            AssertSortState(isKept ? sortState : null, wb, place);
+        }
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Delete_of_rows_removes_the_sort_state_if_the_filter_loses_all_sorted_cells()
+    {
+        const SortPlace place = SortPlace.Sheet;
+        using var file = CreateSortedFile(place, SortWithMoreRows, range: "A1:C10");
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Rows(3, 11).Delete();
+        AssertSortState("""<sortState ref="A2:C3"><sortCondition ref="B2:B3" /></sortState>""", wb, place);
+
+        wb.Worksheet(1).Row(2).Delete();
+        Assert.IsFalse(GetFilter(wb, place).Sorted);
+        AssertSortState(null, wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Insert_that_moves_only_the_cells_of_the_filter_keeps_only_their_references([Values] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, SortWithMoreRows, range: "A1:C10");
+        using var wb = new XLWorkbook(file);
+
+        // The rows 11 and 12 of the sorted cells do not move.
+        wb.Worksheet(1).Range("A1:A10").InsertColumnsBefore(1);
+
+        Assert.AreEqual((true, 2), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+        AssertSortState("""<sortState ref="B2:D10"><sortCondition ref="C2:C10" /></sortState>""", wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Insert_into_the_header_row_removes_the_sort_state_if_the_filter_loses_the_sorted_column()
+    {
+        using var file = CreateSortedFile(SortPlace.Sheet, """<sortState ref="A2:C10"><sortCondition ref="A2:A10" /></sortState>""", range: "A1:C1");
+        using var wb = new XLWorkbook(file);
+
+        // The insert moves the filter to B1:D1, but the sorted cells do not move.
+        wb.Worksheet(1).Cell("A1").InsertCellsBefore(1);
+
+        Assert.IsFalse(wb.Worksheet(1).AutoFilter.Sorted);
+        AssertSortState(null, wb, SortPlace.Sheet);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Table_with_a_totals_row_keeps_a_sort_state_with_more_rows([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, SortWithMoreRows, range: "A1:C10");
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+        table.ShowTotalsRow = true;
+        var expected = PackageEditor.ReadElements(PackageEditor.Save(wb), TablePart, "sortState").Single();
+
+        table.Resize(table.RangeAddress.ToString());
+
+        Assert.AreEqual((true, 2), (table.AutoFilter.Sorted, table.AutoFilter.SortColumn));
+        AssertSortState(expected, wb, place);
     }
 
     [TestCase("A2:C5", true, 2)]
@@ -451,24 +622,25 @@ public class FilterSettingsTests
     }
 
     /// <summary>
-    /// Create a file with a filter for <c>B2:C5</c>. The format 0 has the blue color.
+    /// Create a file with a filter. The format 0 has the blue color.
     /// </summary>
     /// <param name="place">The element that has the content.</param>
     /// <param name="filterContent">The children of the filter, or the sort state of the table.</param>
     /// <param name="rootNamespace">A namespace declaration for the root element of the part.</param>
-    private static MemoryStream CreateSortedFile(SortPlace place, string filterContent, string rootNamespace = "")
+    /// <param name="range">The range of the filter.</param>
+    private static MemoryStream CreateSortedFile(SortPlace place, string filterContent, string rootNamespace = "", string range = "B2:C5")
     {
         var file = CreateFile(ws =>
         {
             ws.Range("H1:H2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Blue);
             if (place == SortPlace.Sheet)
-                ws.Range("B2:C5").SetAutoFilter();
+                ws.Range(range).SetAutoFilter();
             else
-                ws.Range("B2:C5").CreateTable("T");
+                ws.Range(range).CreateTable("T");
         });
 
-        const string filter = """<x:autoFilter ref="B2:C5" />""";
-        var content = $"""<x:autoFilter ref="B2:C5" xmlns="{PackageEditor.Main}" xmlns:mc="{Compatibility}">{filterContent}</x:autoFilter>""";
+        var filter = $"""<x:autoFilter ref="{range}" />""";
+        var content = $"""<x:autoFilter ref="{range}" xmlns="{PackageEditor.Main}" xmlns:mc="{Compatibility}">{filterContent}</x:autoFilter>""";
         if (place == SortPlace.Table)
             content = filter + filterContent.Replace("<sortState", $"""<sortState xmlns="{PackageEditor.Main}" """);
 
