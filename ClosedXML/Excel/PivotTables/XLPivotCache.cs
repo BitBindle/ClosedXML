@@ -136,6 +136,11 @@ namespace ClosedXML.Excel
         internal Guid Guid { get; }
 
         /// <summary>
+        /// The workbook that contains the cache.
+        /// </summary>
+        internal XLWorkbook Workbook => _workbook;
+
+        /// <summary>
         /// A source of the in the cache. Can be used to refresh the cache. May not always be
         /// available (e.g. external source)
         /// </summary>
@@ -152,6 +157,25 @@ namespace ClosedXML.Excel
 
             AddField(fieldName, fieldValues);
             return this;
+        }
+
+        /// <summary>
+        /// Create a copy of the cache for another workbook. The copy has no ids of the file, because the
+        /// other workbook has a different file.
+        /// </summary>
+        internal XLPivotCache CopyTo(XLWorkbook workbook)
+        {
+            var copy = new XLPivotCache(Source, workbook)
+            {
+                ItemsToRetainPerField = ItemsToRetainPerField,
+                RefreshDataOnOpen = RefreshDataOnOpen,
+                SaveSourceData = SaveSourceData,
+            };
+
+            for (var i = 0; i < _fieldNames.Count; ++i)
+                copy.AddField(_fieldNames[i], _values[i].Copy());
+
+            return copy;
         }
 
         /// <summary>

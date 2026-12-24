@@ -1,4 +1,6 @@
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -24,6 +26,8 @@ namespace ClosedXML.Excel
         private readonly List<XLPivotConditionalFormat> _conditionalFormats = new();
         private XLPivotCache _cache;
         private int _filterFieldsPageWrap;
+        private XLFilterAreaOrder _filterAreaOrder = XLFilterAreaOrder.DownThenOver;
+        private String? _errorValueReplacement;
         private bool _outline = true;
         private bool _outlineData = false;
         private bool _compact = true;
@@ -48,9 +52,7 @@ namespace ClosedXML.Excel
         {
             get
             {
-                var filterRows = Filters.GetSizeWithGap().Height;
-                var tableCorner = Area.FirstPoint;
-                var targetPoint = tableCorner.ShiftRow(-filterRows);
+                var targetPoint = new Point(GetTopRowWithFilters(), Area.LeftColumn);
                 return _worksheet.Internals.CellsCollection.GetCell(targetPoint);
             }
             set
@@ -68,7 +70,7 @@ namespace ClosedXML.Excel
             set
             {
                 var oldNames = _cache.FieldNames;
-                _cache = value;
+                _cache = Worksheet.Workbook.PivotCachesInternal.GetOrCopy(value);
                 UpdateCacheFields(oldNames);
             }
         }
@@ -144,8 +146,21 @@ namespace ClosedXML.Excel
 
         public IXLPivotTable CopyTo(IXLCell targetCell)
         {
+            return CopyTo(targetCell, PivotCache);
+        }
+
+        /// <summary>
+        /// Copy the pivot table to the <paramref name="targetCell"/>.
+        /// </summary>
+        /// <param name="targetCell">The first cell of the copy, including its filters.</param>
+        /// <param name="targetCache">
+        /// The cache for the copy. It has the same fields as <see cref="PivotCache"/>. If it belongs to
+        /// another workbook than the target cell, the copy of the pivot table uses a copy of the cache.
+        /// </param>
+        internal IXLPivotTable CopyTo(IXLCell targetCell, XLPivotCache targetCache)
+        {
             var addressComparer = new XLAddressComparer(ignoreFixed: true);
-            if (addressComparer.Equals(targetCell.Address, this.TargetCell.Address))
+            if (targetCell.Worksheet == Worksheet && addressComparer.Equals(targetCell.Address, TargetCell.Address))
                 throw new InvalidOperationException("Cannot copy pivot table to the target cell.");
 
             var targetSheet = targetCell.Worksheet;
@@ -160,12 +175,15 @@ namespace ClosedXML.Excel
                 pivotTableName = Name + i.ToInvariantString();
             }
 
-            var newPivotTable = (XLPivotTable)targetSheet.PivotTables.Add(pivotTableName, targetCell, PivotCache);
+            var newPivotTable = (XLPivotTable)targetSheet.PivotTables.Add(pivotTableName, targetCell, targetCache);
 
             newPivotTable.RelId = null;
 
             static void CopyPivotField(IXLPivotField originalPivotField, IXLPivotField newPivotField)
             {
+                // The 'data' field has no properties except its name.
+                if (originalPivotField.SourceName == XLConstants.PivotTable.ValuesSentinalLabel)
+                    return;
                 newPivotField
                     .SetSort(originalPivotField.SortType)
                     .SetSubtotalCaption(originalPivotField.SubtotalCaption)
@@ -182,6 +200,8 @@ namespace ClosedXML.Excel
                 newPivotField.AddSelectedValues(originalPivotField.SelectedValues);
             }
 
+            newPivotTable.FilterAreaOrder = FilterAreaOrder;
+            newPivotTable.FilterFieldsPageWrap = FilterFieldsPageWrap;
             foreach (var rf in ReportFilters)
                 CopyPivotField(rf, newPivotTable.ReportFilters.Add(rf.SourceName, rf.CustomName));
 
@@ -213,9 +233,8 @@ namespace ClosedXML.Excel
             newPivotTable.RowHeaderCaption = RowHeaderCaption;
             newPivotTable.MergeAndCenterWithLabels = MergeAndCenterWithLabels;
             newPivotTable.RowLabelIndent = RowLabelIndent;
-            newPivotTable.FilterAreaOrder = FilterAreaOrder;
-            newPivotTable.FilterFieldsPageWrap = FilterFieldsPageWrap;
             newPivotTable.ErrorValueReplacement = ErrorValueReplacement;
+            newPivotTable.ShowError = ShowError;
             newPivotTable.ShowMissing = ShowMissing;
             newPivotTable.MissingCaption = MissingCaption;
             newPivotTable.AutofitColumns = AutofitColumns;
@@ -881,12 +900,21 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Text to display when in cells that contain error.
         /// </summary>
-        public String? ErrorValueReplacement { get; set; }
+        public String? ErrorValueReplacement
+        {
+            get => _errorValueReplacement;
+            set
+            {
+                // Excel shows the replacement only when the flag is set.
+                _errorValueReplacement = value;
+                ShowError = value is not null;
+            }
+        }
 
         /// <summary>
         /// Flag indicating if <see cref="ErrorValueReplacement"/> should be shown when cell contain an error.
         /// </summary>
-        internal bool ShowError { get; init; } = false;
+        internal bool ShowError { get; set; } = false;
 
         /// <summary>
         /// Test to display for missing items, when <see cref="ShowMissing"/> is <c>true</c>.
@@ -1039,13 +1067,17 @@ namespace ClosedXML.Excel
                 if (value < 0)
                     throw new ArgumentOutOfRangeException();
 
-                _filterFieldsPageWrap = value;
+                ChangeFilterLayout(() => _filterFieldsPageWrap = value);
             }
         }
 
         /// <inheritdoc />
         /// <remarks>Also called <em>PageOverThenDown</em>.</remarks>
-        public XLFilterAreaOrder FilterAreaOrder { get; set; } = XLFilterAreaOrder.DownThenOver;
+        public XLFilterAreaOrder FilterAreaOrder
+        {
+            get => _filterAreaOrder;
+            set => ChangeFilterLayout(() => _filterAreaOrder = value);
+        }
 
         /// <summary>
         /// A flag that indicates whether hidden pivot items should be included in subtotal
@@ -1297,7 +1329,14 @@ namespace ClosedXML.Excel
                     throw new ArgumentException("Data field can be used only on row or column axis.", nameof(sourceName));
 
                 if (RowAxis.ContainsDataField || ColumnAxis.ContainsDataField)
-                    throw new ArgumentException("Data field is already used.", nameof(sourceName));
+                {
+                    // ClosedXML adds the field itself when there are several values, so an add moves the field.
+                    if (DataFields.Count < 2)
+                        throw new ArgumentException("Data field is already used.", nameof(sourceName));
+
+                    RowAxis.RemoveDataField();
+                    ColumnAxis.RemoveDataField();
+                }
 
                 var isRowAxis = axis == XLPivotAxis.AxisRow;
 
@@ -1327,35 +1366,19 @@ namespace ClosedXML.Excel
 
             // If it is an axis, all possible values to field items, because they should be referenced in items.
             // Page field must have default item, otherwise Excel asks for repair.
-            var sharedItems = _cache.GetFieldSharedItems(fieldIndex);
-            for (var i = 0; i < sharedItems.Count; ++i)
-                field.AddItem(new XLPivotFieldItem(field, i));
-
-            // Subtotal items must be synchronized with subtotals. If field has a an item for
-            // subtotal function, but doesn't declare subtotals function, Excel will try to
-            // repair workbook. Subtotal items can be in any order.
-            foreach (var subtotalFunction in field.Subtotals)
-            {
-                var itemType = subtotalFunction switch
-                {
-                    XLSubtotalFunction.Automatic => XLPivotItemType.Default,
-                    XLSubtotalFunction.Sum => XLPivotItemType.Sum,
-                    XLSubtotalFunction.Count => XLPivotItemType.CountA,
-                    XLSubtotalFunction.Average => XLPivotItemType.Avg,
-                    XLSubtotalFunction.Minimum => XLPivotItemType.Min,
-                    XLSubtotalFunction.Maximum => XLPivotItemType.Max,
-                    XLSubtotalFunction.Product => XLPivotItemType.Product,
-                    XLSubtotalFunction.CountNumbers => XLPivotItemType.Count,
-                    XLSubtotalFunction.StandardDeviation => XLPivotItemType.StdDev,
-                    XLSubtotalFunction.PopulationStandardDeviation => XLPivotItemType.StdDevP,
-                    XLSubtotalFunction.Variance => XLPivotItemType.Var,
-                    XLSubtotalFunction.PopulationVariance => XLPivotItemType.VarP,
-                    _ => throw new UnreachableException(),
-                };
-                field.AddItem(new XLPivotFieldItem(field, null) { ItemType = itemType });
-            }
+            field.SynchronizeItems(_cache.GetFieldSharedItems(fieldIndex).Count);
 
             return fieldIndex;
+        }
+
+        /// <summary>
+        /// Add the 'data' field to the column labels, when the pivot table has several values and the field
+        /// is not on an axis. Otherwise, Excel requires a repair.
+        /// </summary>
+        internal void EnsureDataFieldOnAxis()
+        {
+            if (DataFields.Count > 1 && !RowAxis.ContainsDataField && !ColumnAxis.ContainsDataField)
+                ColumnLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
         }
 
         internal void RemoveFieldFromAxis(FieldIndex index)
@@ -1368,11 +1391,8 @@ namespace ClosedXML.Excel
             }
             else
             {
-                var field = _fields[index];
-                field.Name = null;
-                field.Axis = null;
-                field.DataField = false;
-                field.MultipleItemSelectionAllowed = false;
+                // The field can also have a value in the data area, thus keep its data field flag.
+                _fields[index].RemoveFromAxis();
             }
         }
 
@@ -1415,6 +1435,121 @@ namespace ClosedXML.Excel
 
             index = default;
             return false;
+        }
+
+        /// <summary>
+        /// Get the move of the pivot table for an insert above it that moves all its cells. Excel doesn't allow an
+        /// insert that moves only a part of a pivot table, thus the pivot table stays at its place then.
+        /// </summary>
+        internal (int Rows, int Columns) GetOffsetOfInsertAbove(Area insertedArea)
+        {
+            var area = GetAreaWithFilters();
+            var isMoved = insertedArea.LeftColumn <= area.LeftColumn &&
+                          insertedArea.RightColumn >= area.RightColumn &&
+                          insertedArea.TopRow <= area.TopRow &&
+                          area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber;
+            return (isMoved ? insertedArea.Height : 0, 0);
+        }
+
+        /// <inheritdoc cref="GetOffsetOfInsertAbove"/>
+        internal (int Rows, int Columns) GetOffsetOfInsertBefore(Area insertedArea)
+        {
+            var area = GetAreaWithFilters();
+            var isMoved = insertedArea.TopRow <= area.TopRow &&
+                          insertedArea.BottomRow >= area.BottomRow &&
+                          insertedArea.LeftColumn <= area.LeftColumn &&
+                          area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber;
+            return (0, isMoved ? insertedArea.Width : 0);
+        }
+
+        /// <summary>
+        /// Get the move of the pivot table by the number of deleted columns before it. The delete doesn't change the
+        /// size of the pivot table, because Excel sets the size when it refreshes the pivot table.
+        /// </summary>
+        internal (int Rows, int Columns) GetOffsetOfDeleteBefore(Area deletedArea)
+        {
+            var area = GetAreaWithFilters();
+            var isMoved = deletedArea.TopRow <= area.TopRow &&
+                          deletedArea.BottomRow >= area.BottomRow &&
+                          deletedArea.LeftColumn < area.LeftColumn;
+            var deletedBefore = Math.Min(deletedArea.RightColumn, area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
+            return (0, isMoved ? -deletedBefore : 0);
+        }
+
+        /// <summary>
+        /// Get the move of the pivot table by the number of deleted rows above it. The delete doesn't change the
+        /// size of the pivot table, because Excel sets the size when it refreshes the pivot table.
+        /// </summary>
+        internal (int Rows, int Columns) GetOffsetOfDeleteAbove(Area deletedArea)
+        {
+            var area = GetAreaWithFilters();
+            var isMoved = deletedArea.LeftColumn <= area.LeftColumn &&
+                          deletedArea.RightColumn >= area.RightColumn &&
+                          deletedArea.TopRow < area.TopRow;
+            var deletedAbove = Math.Min(deletedArea.BottomRow, area.TopRow - 1) - deletedArea.TopRow + 1;
+            return (isMoved ? -deletedAbove : 0, 0);
+        }
+
+        internal void Move(int rows, int columns)
+        {
+            // The filters move with the pivot table.
+            var movedArea = GetAreaWithFilters();
+            Area = Area.ShiftRows(rows).ShiftColumns(columns);
+
+            // The conditional formats of a pivot table are not in the conditional formats of the sheet.
+            // A formula is relative to the first cell of the areas, so adjust it before the areas.
+            var formats = _conditionalFormats.Select(cf => cf.Format).ToList();
+            var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns);
+            foreach (var format in formats)
+            {
+                var anchor = format.Areas[0].FirstPoint;
+                foreach (var index in format.Values.Where(x => x.Value?.IsFormula == true).Select(x => x.Key).ToList())
+                {
+                    var movedFormula = FormulaConverter.ModifyA1(format.GetRequiredValue(index).Value, _worksheet.Name, anchor.Row, anchor.Column, refMod);
+                    format.Values[index] = new XLFormula(movedFormula) { IsFormula = true };
+                }
+
+                var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
+                format.Areas = new XLAreaList(areas.ToList());
+            }
+        }
+
+        /// <summary>
+        /// Get the first row of the filters, or of the pivot table without filters. A file can have an area
+        /// without enough rows for the filters above it. The filters then start in the first row.
+        /// </summary>
+        private int GetTopRowWithFilters() => GetTopRowWithFilters(Area);
+
+        private int GetTopRowWithFilters(Area area)
+        {
+            return Math.Max(area.TopRow - Filters.GetSizeWithGap().Height, XLHelper.MinRowNumber);
+        }
+
+        /// <summary>
+        /// Get the area that the pivot table and its filters have after a move.
+        /// </summary>
+        internal Area GetAreaWithFilters(int movedRows = 0, int movedColumns = 0)
+        {
+            var area = Area.ShiftRows(movedRows).ShiftColumns(movedColumns);
+
+            // A filter has a column for the name and a column for the value. One blank column is between two filters.
+            var filterColumns = Filters.GetSize().Width * 3 - 1;
+            var rightColumn = Math.Min(area.LeftColumn + filterColumns - 1, XLHelper.MaxColumnNumber);
+            return new Area(GetTopRowWithFilters(area), area.LeftColumn, area.BottomRow, Math.Max(rightColumn, area.RightColumn));
+        }
+
+        /// <summary>
+        /// Change the order or the page wrap of the filters. The first cell of the filters stays the same, thus
+        /// the pivot table moves when the filters need a different number of rows.
+        /// </summary>
+        private void ChangeFilterLayout(Action change)
+        {
+            var topRow = GetTopRowWithFilters();
+            var oldHeight = Filters.GetSizeWithGap().Height;
+            change();
+            var newHeight = Filters.GetSizeWithGap().Height;
+            if (newHeight != oldHeight)
+                Area = Area.ShiftRows(topRow + newHeight - Area.TopRow);
         }
 
         /// <summary>
@@ -1484,9 +1619,11 @@ namespace ClosedXML.Excel
                 var result = new List<string>();
                 foreach (var fieldIndex in fieldIndexes)
                 {
-                    if (fieldIndex.IsDataField && includeDataField)
+                    if (fieldIndex.IsDataField)
                     {
-                        result.Add(XLConstants.PivotTable.ValuesSentinalLabel);
+                        if (includeDataField)
+                            result.Add(XLConstants.PivotTable.ValuesSentinalLabel);
+
                         continue;
                     }
 

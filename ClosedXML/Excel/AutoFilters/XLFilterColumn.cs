@@ -11,6 +11,7 @@ namespace ClosedXML.Excel
         private readonly XLAutoFilter _autoFilter;
         private Int32 _column;
         private readonly List<XLFilter> _filters = new();
+        private XLFilterType _filterType;
 
         public XLFilterColumn(XLAutoFilter autoFilter, Int32 column)
         {
@@ -138,7 +139,19 @@ namespace ClosedXML.Excel
             return AddCustomFilter("*" + value + "*", false, reapply);
         }
 
-        public XLFilterType FilterType { get; set; }
+        public XLFilterType FilterType
+        {
+            get => _filterType;
+            set
+            {
+                if (_filterType == value)
+                    return;
+
+                // The first condition makes each hidden row of the range a row that the filter hides.
+                _filterType = value;
+                _autoFilter.OnHiddenRowsChanged();
+            }
+        }
 
         public Int32 TopBottomValue { get; set; }
         public XLTopBottomType TopBottomType { get; set; }
