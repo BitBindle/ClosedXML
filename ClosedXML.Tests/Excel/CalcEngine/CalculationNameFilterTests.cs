@@ -35,6 +35,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.That(ws.Cell("B3").Value, Is.EqualTo(XLCellValue.FromObject(1))); // The kept value of B1 is blank.
         }
 
+        [Test]
+        public void Call_of_unknown_function_is_not_a_blocked_name()
+        {
+            using var wb = Workbook((_, name) => name == "Rate");
+            var ws = wb.Worksheet("S1");
+            wb.DefinedNames.Add("Blocked", "LAMBDA(x,x)");
+            ws.Cell("B1").FormulaA1 = "UNKNOWN(1)";
+            ws.Cell("B2").FormulaA1 = "Blocked(1)";
+
+            var failed = new List<IXLCell>();
+            wb.RecalculateAllFormulas(failed);
+
+            Assert.That(failed, Is.EqualTo(new[] { ws.Cell("B2") }));
+            Assert.That(ws.Cell("B1").Value, Is.EqualTo((XLCellValue)XLError.NameNotRecognized));
+        }
+
         [TestCase("S1", "Rate", true)] // The blocked sheet name hides the workbook name.
         [TestCase("S1", "S2!Rate", false)]
         [TestCase("S2", "Rate", false)]

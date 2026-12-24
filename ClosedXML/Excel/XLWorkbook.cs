@@ -1,4 +1,5 @@
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Graphics;
 using DocumentFormat.OpenXml;
 using System;
@@ -1356,7 +1357,7 @@ namespace ClosedXML.Excel
         public XLCellValue Evaluate(String expression)
         {
             ThrowIfDisposed();
-            return CalcEngine.EvaluateFormula(expression, this, recursive: true).ToCellValue();
+            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), this, recursive: true).ToCellValue();
         }
 
         /// <summary>
@@ -1457,7 +1458,7 @@ namespace ClosedXML.Excel
         /// </summary>
         public static XLCellValue EvaluateExpr(String expression)
         {
-            return CalcEngineExpr.EvaluateFormula(expression).ToCellValue();
+            return CalcEngineExpr.EvaluateFormula(FormulaTransformation.FixLocalNames(expression)).ToCellValue();
         }
 
         /// <summary>
@@ -1465,7 +1466,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal static XLCellValue EvaluateExprCurrent(String expression)
         {
-            return new XLCalcEngine(CultureInfo.CurrentCulture).EvaluateFormula(expression).ToCellValue();
+            return new XLCalcEngine(CultureInfo.CurrentCulture).EvaluateFormula(FormulaTransformation.FixLocalNames(expression)).ToCellValue();
         }
 
         public String Author { get; set; }
