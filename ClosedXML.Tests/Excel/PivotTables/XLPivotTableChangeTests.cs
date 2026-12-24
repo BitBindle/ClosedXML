@@ -21,6 +21,91 @@ internal class XLPivotTableChangeTests
 
     private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
+    #region Fields
+
+    [Test]
+    [Issue("226")]
+    public void Field_can_be_on_only_one_axis()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Kind", "Type");
+
+        Assert.Throws<ArgumentException>(() => pt.ColumnLabels.Add("City", "Town"));
+        Assert.Throws<ArgumentException>(() => pt.ReportFilters.Add("City", "Town"));
+        Assert.Throws<InvalidOperationException>(() => pt.RowLabels.Add("City"));
+        Assert.Throws<ArgumentException>(() => pt.RowLabels.Add("Kind"));
+
+        Assert.AreEqual(1, pt.RowLabels.Count());
+        Assert.IsEmpty(pt.ColumnLabels);
+        Assert.AreEqual("Type", pt.ReportFilters.Single().CustomName);
+        Assert.AreEqual(XLPivotAxis.AxisRow, GetField(pt, "City").Axis);
+
+        // A field can also have a value, and it can move to a different axis.
+        pt.Values.Add("City", "Cities");
+        pt.RowLabels.Remove("City");
+        pt.ColumnLabels.Add("City");
+        Save(wb).Dispose();
+    }
+
+    [Test]
+    [Issue("226")]
+    public void Captions_can_have_all_characters()
+    {
+        const string text = "a\u000Bb\n_x0041_";
+        using var wb = CreateWorkbook(out var created);
+        var pt = (XLPivotTable)created;
+        pt.Name = text;
+        pt.RowHeaderCaption = text;
+        pt.ColumnHeaderCaption = text;
+        pt.EmptyCellReplacement = text;
+        pt.ErrorValueReplacement = text;
+        pt.DataCaption = text;
+        pt.RowLabels.Single().SubtotalCaption = text;
+
+        using var loadedWorkbook = SaveAndLoad(wb);
+
+        var loaded = (XLPivotTable)loadedWorkbook.Worksheet("P").PivotTables.Single();
+        Assert.AreEqual(text, loaded.Name);
+        Assert.AreEqual(text, loaded.RowHeaderCaption);
+        Assert.AreEqual(text, loaded.ColumnHeaderCaption);
+        Assert.AreEqual(text, loaded.EmptyCellReplacement);
+        Assert.AreEqual(text, loaded.ErrorValueReplacement);
+        Assert.AreEqual(text, loaded.DataCaption);
+        Assert.AreEqual(text, loaded.RowLabels.Single().SubtotalCaption);
+    }
+
+    [TestCase(true, "Values Kind", "0")]
+    [TestCase(true, "Kind Values", null)]
+    [TestCase(false, "Values Kind", "0")]
+    [TestCase(false, "Kind Values", null)]
+    [Issue("226")]
+    public void Load_keeps_the_position_of_the_values_field(bool hasPosition, string fields, string expected)
+    {
+        using var created = CreateWorkbook(out var pt);
+        pt.Values.Add("Price");
+        pt.ColumnLabels.Clear();
+        foreach (var field in fields.Split(' '))
+            pt.ColumnLabels.Add(field == "Values" ? ValuesField : field);
+
+        using var file = Save(created);
+        if (!hasPosition)
+        {
+            using var package = SpreadsheetDocument.Open(file, true);
+            var part = package.WorkbookPart!.WorksheetParts.SelectMany(p => p.PivotTableParts).Single();
+            part.PivotTableDefinition!.DataPosition = null;
+        }
+
+        file.Position = 0;
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(expected, GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
+
+        // The next field goes after the values.
+        wb.Worksheet("P").PivotTables.Single().ColumnLabels.Add("Color");
+        Assert.AreEqual(fields.StartsWith("Values") ? "0" : "1", GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
+    }
+
+    #endregion
+
     #region Delete
 
     [Test]
@@ -628,6 +713,32 @@ internal class XLPivotTableChangeTests
 
     #region Source
 
+    [TestCase(true)]
+    [TestCase(false)]
+    [Issue("226")]
+    public void Table_without_a_header_row_gives_its_field_names_and_all_records(bool showTotalsRow)
+    {
+        using var wb = new XLWorkbook();
+        var table = wb.AddWorksheet("Data").Cell("B3").InsertData(new object[] { ("City", "Amount"), ("Rome", 1), ("Oslo", 2) }).CreateTable("T");
+        table.ShowTotalsRow = showTotalsRow;
+        table.ShowHeaderRow = false;
+
+        var pt = wb.AddWorksheet("P").PivotTables.Add("pt", wb.Worksheet("P").Cell("A5"), table);
+
+        CollectionAssert.AreEqual(new[] { "City", "Amount" }, pt.PivotCache.FieldNames);
+        var cache = (XLPivotCache)pt.PivotCache;
+        Assert.AreEqual(2, cache.GetFieldValues(0).Count);
+        Assert.AreEqual("Rome", cache.GetFieldSharedItems(0)[0].GetText());
+
+        // The next refresh finds the same fields.
+        pt.RowLabels.Add("City");
+        table.ShowHeaderRow = true;
+        pt.PivotCache.Refresh();
+        Assert.AreEqual("City", pt.RowLabels.Single().SourceName);
+        Assert.AreEqual(2, cache.GetFieldValues(0).Count);
+        Save(wb).Dispose();
+    }
+
     [Test]
     public void Table_source_does_not_have_totals_row()
     {
@@ -871,6 +982,59 @@ internal class XLPivotTableChangeTests
 
     #region Copy to another workbook
 
+    [TestCase(false, "rId2", "rId1")]
+    [TestCase(false, "rId1", "rId2")]
+    [TestCase(true, "rId2", "rId1")]
+    [Issue("226")]
+    public void Copy_keeps_the_relationship_to_an_external_workbook(bool isConsolidation, string relId, string recordsRelId)
+    {
+        using var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTable\Sources\PivotTable-AllSources-input.xlsx"));
+        using var wb = new XLWorkbook(stream);
+        var pt = wb.Worksheet("External Workbook - PT").PivotTables.Single();
+        var cache = (XLPivotCache)pt.PivotCache;
+        var relationship = cache.ExternalRelationships.Single();
+        Assert.AreEqual("rId2", relationship.Id);
+
+        // The first relationship of a file can also be the one to the workbook. Two ranges can use the same workbook.
+        cache.ExternalRelationships = [(relId, relationship.Type, relationship.Uri)];
+        var area = new SheetArea("Data", new Area(1, 1, 3, 2));
+        cache.Source = !isConsolidation
+            ? new XLPivotSourceExternalWorkbook(relId, area)
+            : new XLPivotSourceConsolidation
+            {
+                AutoPage = false,
+                Pages = [],
+                RangeSets =
+                [
+                    new XLPivotCacheSourceConsolidationRangeSet { RelId = relId, Area = area },
+                    new XLPivotCacheSourceConsolidationRangeSet { RelId = relId, TableOrName = "Table" },
+                ]
+            };
+
+        using var target = new XLWorkbook();
+        pt.CopyTo(target.AddWorksheet().Cell("B5"));
+
+        using var ms = Save(target);
+        AssertRelationships(ms);
+
+        // A save to a different file and a save to the same file keep the relationship.
+        using var loaded = new XLWorkbook(ms);
+        using var second = Save(loaded);
+        AssertRelationships(second);
+
+        void AssertRelationships(MemoryStream file)
+        {
+            using var package = SpreadsheetDocument.Open(file, false);
+            var part = package.WorkbookPart!.PivotTableCacheDefinitionParts.Single();
+            var external = part.ExternalRelationships.Single();
+            Assert.AreEqual(relId, external.Id);
+            Assert.AreEqual(relationship.Type, external.RelationshipType);
+            Assert.AreEqual("PivotTable-AllSources-external-data.xlsx", external.Uri.ToString());
+            Assert.AreEqual(recordsRelId, part.GetIdOfPart(part.PivotTableCacheRecordsPart!));
+            Assert.AreEqual(recordsRelId, part.PivotCacheDefinition!.Id!.Value);
+        }
+    }
+
     [Test]
     public void Save_of_sheet_copy_in_another_workbook_does_not_change_first_workbook()
     {
@@ -1013,15 +1177,55 @@ internal class XLPivotTableChangeTests
         var format = AddConditionalFormat(pt, "C5:E8", "D6:E8", formula);
         var ws = pt.Worksheet;
 
-        // The references to cells outside the pivot table do not change.
+        // The references to cells of the pivot table move with it. The other references change as in a cell.
         ws.Row(3).InsertRowsAbove(2);
-        AssertFormat(format, "D8:E10", "D8+SUM($D$8:$E$10)+P!D8>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6");
+        AssertFormat(format, "D8:E10", "D8+SUM($D$8:$E$10)+P!D8>A8+$A$1+SUM(D8:D101)+SUM(D:D)+Data!D6");
         ws.Column("B").InsertColumnsBefore(1);
-        AssertFormat(format, "E8:F10", "E8+SUM($E$8:$F$10)+P!E8>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6");
+        AssertFormat(format, "E8:F10", "E8+SUM($E$8:$F$10)+P!E8>A8+$A$1+SUM(E8:E101)+SUM(E:E)+Data!D6");
         ws.Rows(2, 3).Delete();
-        AssertFormat(format, "E6:F8", "E6+SUM($E$6:$F$8)+P!E6>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6");
+        AssertFormat(format, "E6:F8", "E6+SUM($E$6:$F$8)+P!E6>A6+$A$1+SUM(E6:E99)+SUM(E:E)+Data!D6");
         ws.Column("B").Delete();
         AssertFormat(format, "D6:E8", formula);
+    }
+
+    // The formula is B11>$H$1+I11+Data!A1, and the area is B11:F20. The pivot table stays in A10:F20.
+    [TestCase("H1:H1048576", true, false, "B11>$I$1+J11+Data!A1")]
+    [TestCase("H1:J2", true, true, "B11>$H$3+I13+Data!A1")]
+    [TestCase("G1:G1048576", false, false, "B11>$G$1+H11+Data!A1")]
+    [TestCase("H1:H1", false, true, "B11>#REF!+I11+Data!A1")]
+    [TestCase("C15:C15", true, true, "B11>$H$1+I11+Data!A1")]
+    [Issue("226")]
+    public void Formula_of_conditional_format_follows_cells_outside_of_pivot_table(string area, bool isInsert, bool movesRows, string expected)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "A10:F20", "B11:F20", "B11>$H$1+I11+Data!A1");
+        var range = pt.Worksheet.Range(area);
+
+        if (isInsert && movesRows)
+            range.InsertRowsAbove(range.RowCount());
+        else if (isInsert)
+            range.InsertColumnsBefore(range.ColumnCount());
+        else
+            range.Delete(movesRows ? XLShiftDeletedCells.ShiftCellsUp : XLShiftDeletedCells.ShiftCellsLeft);
+
+        Assert.AreEqual("A10:F20", ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, "B11:F20", expected);
+    }
+
+    [Test]
+    [Issue("226")]
+    public void Insert_changes_a_shared_conditional_format_one_time()
+    {
+        // The insert moves only the second pivot table.
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "A10:B20", "B31:B40", "B31>A31+$H$50");
+        var other = (XLPivotTable)pt.Worksheet.PivotTables.Add("other", pt.Worksheet.Cell("A30"), pt.PivotCache);
+        other.Area = Area.Parse("A30:B40");
+        other.AddConditionalFormat(new XLPivotConditionalFormat(format));
+
+        pt.Worksheet.Row(25).InsertRowsAbove(2);
+
+        AssertFormat(format, "B33:B42", "B33>A33+$H$52");
     }
 
     [TestCase("insert cells above some columns")]
@@ -1057,7 +1261,7 @@ internal class XLPivotTableChangeTests
         pt.Worksheet.Rows(5, 7).Delete();
 
         Assert.AreEqual("C5:E8", ((XLPivotTable)pt).Area.ToString());
-        AssertFormat(format, "D7:E8", "D7>A8");
+        AssertFormat(format, "D7:E8", "D7>A5");
     }
 
     [Test]
