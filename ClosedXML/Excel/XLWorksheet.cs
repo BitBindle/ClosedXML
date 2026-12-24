@@ -2070,7 +2070,7 @@ namespace ClosedXML.Excel
         /// <returns>The rows to insert.</returns>
         private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedHeadersRepeatName(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
         {
-            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
+            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.RangeAddress.IsValid && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
             if (tables.Count == 0)
                 return rows;
 

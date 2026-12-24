@@ -234,13 +234,13 @@ namespace ClosedXML.Excel.CalcEngine
                     return true;
                 }
 
-                if (!table.FieldNames.TryGetValue(column, out var field))
+                if (table.GetFieldIndexForCalculation(column) is not { } fieldIndex)
                 {
                     columnNo = default;
                     return false;
                 }
 
-                columnNo = field.Index + table.Area.LeftColumn;
+                columnNo = fieldIndex + table.Area.LeftColumn;
                 return true;
             }
 
