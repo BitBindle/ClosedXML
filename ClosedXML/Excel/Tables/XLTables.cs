@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
     using System.Collections;
 
-    internal class XLTables : IXLTables, IEnumerable<XLTable>
+    internal class XLTables : IXLTables, IEnumerable<XLTable>, ISheetListener, IWorkbookListener
     {
         private readonly Dictionary<String, XLTable> _tables;
 
@@ -120,5 +122,43 @@ namespace ClosedXML.Excel
         }
 
         #endregion IXLTables Members
+
+        #region ISheetListener
+
+        void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
+        {
+            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), true));
+        }
+
+        void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
+        {
+            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), false));
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
+        {
+            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsLeft));
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
+        {
+            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsUp));
+        }
+
+        #endregion ISheetListener
+
+        void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
+        {
+            ModifyHiddenTotalsRowFormulas(new RenameRefModVisitor
+            {
+                Sheets = new Dictionary<string, string?> { { oldSheetName, newSheetName } }
+            });
+        }
+
+        private void ModifyHiddenTotalsRowFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
+        {
+            foreach (var table in _tables.Values)
+                table.ModifyHiddenTotalsRowFormulas(visitor);
+        }
     }
 }

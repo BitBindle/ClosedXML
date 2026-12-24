@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -12,7 +13,7 @@ namespace ClosedXML.Excel
         internal XLTotalsRowFunction totalsRowFunction;
         internal String? totalsRowLabel;
         private readonly XLTable table;
-        private string? hiddenTotalsRowFormulaR1C1;
+        private string? hiddenTotalsRowFormula;
 
         private IXLRangeColumn? _column;
         private Int32 index;
@@ -91,11 +92,16 @@ namespace ClosedXML.Excel
             {
                 if (name == value) return;
 
-                // The rename throws for the name of another field, so it is before the change of the cell.
+                // The table can have new columns before this field. The read of the names updates the index.
+                _ = table.FieldNames;
+
+                // The conversion throws for a text that is too long. The rename throws for the name of another field.
+                // Thus both are before the change of the cell.
+                XLCellValue cellValue = value;
                 table.RenameField(name, value);
 
                 if (table.ShowHeaderRow)
-                    ((XLCell)table.ShownHeadersRow(false).Cell(Index + 1)).SetValue(value, setTableHeader: false, checkMergedRanges: true);
+                    ((XLCell)table.ShownHeadersRow(false).Cell(Index + 1)).SetValue(cellValue, setTableHeader: false, checkMergedRanges: true);
 
                 SetNameFromCell(value);
             }
@@ -206,7 +212,23 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void KeepTotalsRowFormula()
         {
-            hiddenTotalsRowFormulaR1C1 = totalsRowFunction == XLTotalsRowFunction.Custom ? TotalsRowFormulaR1C1 : null;
+            hiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom ? TotalsRowFormulaA1 : null;
+        }
+
+        /// <summary>
+        /// Changes the kept formula like the formula of a cell, because the sheet does not have the formula.
+        /// </summary>
+        internal void ModifyHiddenTotalsRowFormula(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
+        {
+            if (!string.IsNullOrEmpty(hiddenTotalsRowFormula))
+                hiddenTotalsRowFormula = FormulaConverter.ModifyA1(hiddenTotalsRowFormula, table.Worksheet.Name, 1, 1, visitor);
+        }
+
+        internal void CopyTotalsRowFrom(XLTableField field)
+        {
+            totalsRowLabel = field.totalsRowLabel;
+            totalsRowFunction = field.totalsRowFunction;
+            hiddenTotalsRowFormula = field.hiddenTotalsRowFormula;
         }
 
         /// <summary>
@@ -216,10 +238,12 @@ namespace ClosedXML.Excel
         {
             if (!string.IsNullOrEmpty(totalsRowLabel))
                 TotalsRowLabel = totalsRowLabel;
-            else if (totalsRowFunction == XLTotalsRowFunction.Custom && !string.IsNullOrEmpty(hiddenTotalsRowFormulaR1C1))
-                TotalsRowFormulaR1C1 = hiddenTotalsRowFormulaR1C1;
+            else if (totalsRowFunction == XLTotalsRowFunction.Custom && !string.IsNullOrEmpty(hiddenTotalsRowFormula))
+                TotalsRowFormulaA1 = hiddenTotalsRowFormula;
             else
                 UpdateTableFieldTotalsRowFormula();
+
+            hiddenTotalsRowFormula = null;
         }
 
         /// <summary>

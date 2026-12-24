@@ -435,6 +435,164 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(new[] { "Total", null, null, null }, SavedLabels(wb));
         }
 
+        [TestCase("append", "SUM(C2:C4)*Rate!A1", 7)]
+        [TestCase("shorter data", "SUM(C2)*Rate!A1", 3)]
+        [TestCase("move down", "SUM(C4:C6)*Rate!A1", 7)]
+        [TestCase("move right", "SUM(D2:D4)*Rate!A1", 5)]
+        [TestCase("delete of a column", "SUM(B2:B4)*Rate!A1", 5)]
+        [TestCase("delete of cells to the left", "SUM(B2:B4)*Rate!A1", 5)]
+        [TestCase("change of another sheet", "SUM(C2:C4)*Rate!A2", 5)]
+        [TestCase("new name of another sheet", "SUM(C2:C4)*Price!A1", 5)]
+        public void Formula_of_a_hidden_totals_row_changes_like_the_formula_of_a_cell(string change, string expectedFormula, int totalsRow)
+        {
+            // The table with the visible totals row shows how the formula of a cell changes.
+            foreach (var isHidden in new[] { false, true })
+            {
+                using var wb = new XLWorkbook();
+                var table = AddTable(wb, "A", "B", "C");
+                var ws = table.Worksheet;
+                wb.AddWorksheet("Rate");
+                table.ShowTotalsRow = true;
+                table.Field("C").TotalsRowFormulaA1 = "SUM(C2:C4)*Rate!A1";
+                table.ShowTotalsRow = !isHidden;
+
+                if (change == "append")
+                    table.AppendData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 } });
+                else if (change == "shorter data")
+                    table.ReplaceData(new[] { new object[] { 1, 2, 3 } });
+                else if (change == "move down")
+                    ws.Row(1).InsertRowsAbove(2);
+                else if (change == "move right")
+                    ws.Column(1).InsertColumnsBefore(1);
+                else if (change == "delete of a column")
+                    table.Field("B").Delete();
+                else if (change == "delete of cells to the left")
+                    ws.Range("A1:A20").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+                else if (change == "change of another sheet")
+                    wb.Worksheet("Rate").Row(1).InsertRowsAbove(1);
+                else
+                    wb.Worksheet("Rate").Name = "Price";
+
+                table.ShowTotalsRow = true;
+
+                var cell = table.Field("C").TotalsCell;
+                Assert.AreEqual(expectedFormula, cell.FormulaA1);
+                Assert.AreEqual(totalsRow, cell.Address.RowNumber);
+            }
+        }
+
+        [Test]
+        public void Copy_of_a_table_keeps_the_formula_of_the_hidden_totals_row()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            table.ShowTotalsRow = true;
+            table.Field("B").TotalsRowFormulaA1 = "SUM(B2:B4)";
+            table.ShowTotalsRow = false;
+
+            var copy = table.CopyTo(wb.AddWorksheet());
+            copy.ShowTotalsRow = true;
+
+            Assert.AreEqual("SUM(B2:B4)", copy.Field("B").TotalsRowFormulaA1);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Blank_header_cell_keeps_the_total_of_its_field_after_a_move_of_the_table(bool isLoaded)
+        {
+            using var created = new XLWorkbook();
+            var createdTable = AddTable(created, "A", "B");
+            createdTable.ShowTotalsRow = true;
+            createdTable.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+            using var loaded = SaveAndLoad(created);
+            var table = isLoaded ? loaded.Worksheets.Single().Tables.Single() : createdTable;
+            var ws = table.Worksheet;
+
+            // No code reads the fields between the move and the change of the header cell.
+            ws.Row(1).InsertRowsAbove(1);
+            ws.Cell("A2").Value = Blank.Value;
+
+            Assert.AreEqual(new[] { "Column1", "B" }, Names(table));
+            Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field(0).TotalsRowFunction);
+            Assert.AreEqual("SUBTOTAL(109,[Column1])", ws.Cell("A6").FormulaA1);
+            Assert.AreEqual(90, ws.Cell("A6").Value);
+        }
+
+        [Test]
+        public void New_name_of_a_field_goes_to_its_column_after_an_insert_of_a_column()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "X", "Y");
+            table.ShowTotalsRow = true;
+            var field = table.Field("Y");
+            field.TotalsRowFunction = XLTotalsRowFunction.Sum;
+            var ws = table.Worksheet;
+
+            ws.Column(2).InsertColumnsBefore(1);
+            field.Name = "New";
+
+            Assert.AreEqual(new[] { "X", "Column2", "New" }, Names(table));
+            Assert.AreEqual("New", ws.Cell("C1").Value);
+            Assert.AreEqual("SUBTOTAL(109,[New])", ws.Cell("C5").FormulaA1);
+            Assert.False(ws.Cell("B5").HasFormula);
+        }
+
+        [Test]
+        public void Name_that_is_too_long_for_a_cell_does_not_change_the_field()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+
+            Assert.Catch<ArgumentException>(() => table.Field("A").Name = new string('x', 32768));
+
+            Assert.AreEqual("A", table.Field(0).Name);
+            table.Field(0).Name = "Z";
+            Assert.AreEqual(new[] { "Z", "B" }, Names(table));
+        }
+
+        [Test]
+        public void Name_of_a_deleted_column_is_free_in_a_table_without_header_row()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowHeaderRow = false;
+
+            table.Worksheet.Column(3).Delete();
+            table.Field("A").Name = "C";
+
+            Assert.AreEqual(new[] { "C", "B" }, Names(table));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Transposed_records_are_read_one_time(bool isAppend)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            var reads = 0;
+            var data = new[] { Record(1, 2), Record(3) };
+
+            if (isAppend)
+                table.AppendData(data, transpose: true);
+            else
+                table.ReplaceData(data, transpose: true);
+
+            Assert.AreEqual(2, reads);
+            var ws = table.Worksheet;
+            var row = isAppend ? 5 : 2;
+            Assert.AreEqual(1, ws.Cell(row, 1).Value);
+            Assert.AreEqual(3, ws.Cell(row, 2).Value);
+            Assert.AreEqual(2, ws.Cell(row + 1, 1).Value);
+            Assert.AreEqual(row + 1, table.RangeAddress.LastAddress.RowNumber);
+
+            IEnumerable<int> Record(params int[] values)
+            {
+                reads++;
+                foreach (var value in values)
+                    yield return value;
+            }
+        }
+
         [Test]
         public void Function_that_was_set_without_a_totals_row_appears_with_the_row()
         {

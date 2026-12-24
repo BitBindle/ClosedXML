@@ -282,7 +282,8 @@ namespace ClosedXML.Excel
                     String reference = dTable.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
                     // A formula refers to the display name. Another producer can write a different name.
                     String? displayName = dTable.DisplayName?.Value;
-                    String tableName = (String.IsNullOrWhiteSpace(displayName) ? dTable.Name?.Value : displayName) ?? string.Empty;                    if (String.IsNullOrWhiteSpace(tableName))
+                    String tableName = (String.IsNullOrWhiteSpace(displayName) ? dTable.Name?.Value : displayName) ?? string.Empty;
+                    if (String.IsNullOrWhiteSpace(tableName))
                         throw new InvalidDataException("The table name is missing.");
 
                     // Other producers can write a name that breaks a rule of Excel. Keep it as it is.

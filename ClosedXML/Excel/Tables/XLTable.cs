@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using ClosedXML.Excel.InsertData;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -101,6 +102,14 @@ namespace ClosedXML.Excel
             else
             {
                 Int32 colCount = ColumnCount();
+
+                // The delete of a column does not remove its field. A field outside the table must not block its name.
+                foreach (var (name, field) in _fieldNames)
+                {
+                    if (field.Index >= colCount)
+                        _fieldNames.Remove(name);
+                }
+
                 for (Int32 i = 1; i <= colCount; i++)
                 {
                     if (_fieldNames.Values.All(f => f.Index != i - 1))
@@ -166,6 +175,8 @@ namespace ClosedXML.Excel
             if (!ShowHeaderRow || firstPoint.Row != area.TopRow || !HasUniqueHeaderNames())
                 return;
 
+            // Read the header row before the change of the cells. The table finds an existing field by the old name.
+            var fieldNames = FieldNames;
             var firstIndex = firstPoint.Column - area.LeftColumn;
             var newNames = CreateNameSet(Array.Empty<string>());
             for (var i = Math.Max(0, -firstIndex); i < values.Count && firstIndex + i < area.Width; ++i)
@@ -179,7 +190,7 @@ namespace ClosedXML.Excel
                 if (values[i].IsText && name[0] == '\'')
                     name = name.Substring(1);
 
-                var isNameOfOtherField = FieldNames.TryGetValue(name, out var field) &&
+                var isNameOfOtherField = fieldNames.TryGetValue(name, out var field) &&
                                          (field.Index < firstIndex || field.Index >= firstIndex + values.Count);
                 if (isNameOfOtherField || !newNames.Add(name))
                     throw DuplicateFieldName(name);
@@ -1107,6 +1118,15 @@ namespace ClosedXML.Excel
             return CopyTo(sheet);
         }
 
+        /// <summary>
+        /// Changes the formulas of a hidden totals row. The sheet does not have these formulas.
+        /// </summary>
+        internal void ModifyHiddenTotalsRowFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
+        {
+            foreach (var field in _fieldNames.Values)
+                field.ModifyHiddenTotalsRowFormula(visitor);
+        }
+
         internal IXLTable CopyTo(XLWorksheet targetSheet, bool copyData = true)
         {
             if (targetSheet == Worksheet)
@@ -1138,8 +1158,7 @@ namespace ClosedXML.Excel
                 var tField = Field(f) as XLTableField;
                 tableField.Index = tField.Index;
                 tableField.Name = tField.Name;
-                tableField.totalsRowLabel = tField.totalsRowLabel;
-                tableField.totalsRowFunction = tField.totalsRowFunction;
+                tableField.CopyTotalsRowFrom(tField);
             }
             return newTable;
         }
@@ -1157,7 +1176,7 @@ namespace ClosedXML.Excel
             if (!castedData.Any() || data is String)
                 return null;
 
-            var numberOfNewRows = GetInsertedRowCount(castedData, transpose);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose);
             if (numberOfNewRows == 0)
                 return null;
 
@@ -1165,7 +1184,7 @@ namespace ClosedXML.Excel
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var insertedRange = ((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).InsertDataInternal(castedData, transpose);
+            var insertedRange = Worksheet.InsertData(((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).Point, rows, propCount);
 
             PropagateExtraColumns(insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
 
@@ -1207,8 +1226,8 @@ namespace ClosedXML.Excel
 
         public IXLRange ReplaceData(IEnumerable data, bool transpose, Boolean propagateExtraColumns = false)
         {
-            var castedData = data?.Cast<object>().ToArray() ?? Array.Empty<object>();
-            var numberOfNewRows = data is String ? 0 : GetInsertedRowCount(castedData, transpose);
+            var castedData = data is null or String ? Array.Empty<object>() : data.Cast<object>().ToArray();
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose);
             if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
@@ -1236,7 +1255,7 @@ namespace ClosedXML.Excel
                 // Invalidate table fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var replacedRange = ((XLCell)DataRangeOrThrow().FirstCell()).InsertDataInternal(castedData, transpose);
+            var replacedRange = Worksheet.InsertData(((XLCell)DataRangeOrThrow().FirstCell()).Point, rows, propCount);
 
             if (propagateExtraColumns)
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
@@ -1289,14 +1308,14 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Gets the number of rows that the insert of the data fills. A transposed record is a column.
+        /// Gets the rows that the insert of the data writes, and their count. A transposed record is a column. A
+        /// record can allow only one read, so the insert uses the rows that gave the count.
         /// </summary>
-        private static int GetInsertedRowCount(object[] data, bool transpose)
+        private static (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows(object[] data, bool transpose)
         {
-            if (!transpose || data.Length == 0)
-                return data.Length;
-
-            return InsertDataReaderFactory.Instance.CreateReader(data).GetRecords().Max(record => record.Count());
+            var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+            var (rows, propCount) = XLWorksheet.GetInsertedRows(reader, addHeadings: false, transpose);
+            return (rows, propCount, transpose ? rows.Count() : data.Length);
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)
