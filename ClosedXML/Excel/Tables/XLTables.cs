@@ -81,6 +81,7 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(name), $"Unable to delete table because the table name {name} could not be found.");
 
             _tables.Remove(name);
+            table.Worksheet.ForgetTable(table);
 
             // An insert can move the table out of the sheet. Then the table blocks no spill.
             if (table.RangeAddress.IsValid)

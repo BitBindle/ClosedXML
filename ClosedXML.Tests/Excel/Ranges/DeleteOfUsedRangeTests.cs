@@ -213,7 +213,7 @@ public class DeleteOfUsedRangeTests
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("Sheet1");
         var data = new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } };
-        var removedTable = ws.Cell("B2").InsertTable(data, "Removed");
+        ws.Cell("B2").InsertTable(data, "Removed");
         var movedTable = ws.Cell("B12").InsertTable(data, "Moved");
         ws.Tables.Remove("Removed");
 
@@ -223,7 +223,117 @@ public class DeleteOfUsedRangeTests
         ws.Row(1).InsertRowsAbove(1);
 
         Assert.AreEqual("B3:C5", movedTable.RangeAddress.ToString());
-        Assert.IsFalse(removedTable.RangeAddress.IsValid);
+    }
+
+    [Test]
+    public void Table_moves_after_unlisted_table_gets_its_address([Values] bool isRemoved)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertData(new[] { ("A", "B"), ("1", "2"), ("3", "4"), ("5", "6") });
+        var unlisted = ws.Range("B2:C5").AsTable("Unlisted");
+        if (isRemoved)
+        {
+            ws.Tables.Add(unlisted);
+            ws.Tables.Remove("Unlisted");
+        }
+
+        var table = ws.Range("B2:C4").CreateTable("Data");
+
+        ws.Row(5).Delete();
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("B3:C5", table.RangeAddress.ToString());
+        SaveAndLoad(wb, loaded => Assert.AreEqual("B3:C5", loaded.Tables.Single().RangeAddress.ToString()));
+        GC.KeepAlive(unlisted);
+    }
+
+    [Test]
+    public void New_table_at_address_of_removed_table_has_its_own_fields()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var removed = ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 } }, "Removed");
+        Assert.AreEqual(2, removed.Fields.Count());
+        ws.Tables.Remove("Removed");
+
+        var table = ws.Cell("B2").InsertTable(new[] { new { C = 1, D = 2 } }, "Data");
+
+        Assert.AreNotSame(removed, table);
+        SaveAndLoad(wb, loaded => CollectionAssert.AreEqual(new[] { "C", "D" }, loaded.Tables.Single().Fields.Select(field => field.Name)));
+    }
+
+    [Test]
+    public void Delete_of_table_with_totals_row_and_condition_in_first_row_removes_table([Values] bool isOneDelete)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { new { A = "a" }, new { A = "b" } }, "Data");
+        table.ShowTotalsRow = true;
+        table.AutoFilter.Column(1).EqualTo("a");
+        ws.Row(4).Height = 30;
+
+        if (isOneDelete)
+        {
+            ws.Range("A1:A4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        }
+        else
+        {
+            ws.Rows(1, 4).Delete();
+        }
+
+        Assert.IsFalse(ws.Rows(1, 4).Any(row => row.IsHidden));
+        SaveAndLoad(wb, loaded => Assert.IsEmpty(loaded.Tables));
+    }
+
+    [Test]
+    public void Delete_changes_print_area_of_only_one_sheet([Values] bool isDeleteInCopy)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.PrintAreas.Add("B2:C4");
+        var copy = ws.CopyTo("Copy");
+
+        (isDeleteInCopy ? copy : ws).Rows(2, 4).Delete();
+
+        SaveAndLoad(wb, loaded =>
+        {
+            var (deleted, kept) = isDeleteInCopy ? ("Copy", "Sheet1") : ("Sheet1", "Copy");
+            Assert.IsEmpty(loaded.Workbook.Worksheet(deleted).PageSetup.PrintAreas);
+            Assert.AreEqual("B2:C4", loaded.Workbook.Worksheet(kept).PageSetup.PrintAreas.Single().RangeAddress.ToString(XLReferenceStyle.A1, false).Replace("$", ""));
+        });
+    }
+
+    [Test]
+    public void Ranges_that_move_to_the_address_of_deleted_range_still_move()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.PrintAreas.Add("B2:C4");
+        ws.PageSetup.PrintAreas.Add("B5:C7");
+        ws.Range("B5:C7").SetAutoFilter();
+        ws.Range("B5:C7").Merge(false);
+
+        ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("B3:C5", ws.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+        Assert.AreEqual("B3:C5", ws.AutoFilter.Range.RangeAddress.ToString());
+        Assert.AreEqual("B3:C5", ws.MergedRanges.Single().RangeAddress.ToString());
+    }
+
+    [Test]
+    public void Picture_corner_that_moves_to_the_deleted_cell_still_moves()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var picture = AddPicture(ws).MoveTo(ws.Cell("B2"), 1, 2, ws.Cell("D5"), 3, 4);
+
+        ws.Range("B2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("B3", picture.TopLeftCell!.Address.ToString());
+        Assert.AreEqual("D6", picture.BottomRightCell!.Address.ToString());
     }
 
     [Test]

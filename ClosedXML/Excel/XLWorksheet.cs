@@ -1466,14 +1466,31 @@ namespace ClosedXML.Excel
                 marker.MoveTo(rows ? Cell(deletedArea.TopRow, cell.Column) : Cell(cell.Row, deletedArea.LeftColumn), offset);
         }
 
+        /// <summary>
+        /// The repository has only one range for each address. If two ranges get the same address, it loses one of
+        /// them. So the result also has each range that the sheet uses.
+        /// </summary>
+        private IEnumerable<XLRangeBase> GetRangesToShift()
+        {
+            var ranges = new HashSet<XLRangeBase>(_rangeRepository, ReferenceEqualityComparer.Instance);
+            ranges.UnionWith(Tables);
+            ranges.UnionWith(PageSetup.PrintAreas.Cast<XLRangeBase>());
+            if (AutoFilter.Range is XLRangeBase filterRange)
+                ranges.Add(filterRange);
+
+            foreach (var picture in Pictures.Cast<XLPicture>())
+                ranges.UnionWith(picture.Markers.Values.OfType<XLMarker>().Select(marker => marker.Range));
+
+            return ranges.Where(r => r.RangeAddress.IsValid);
+        }
+
         public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
         {
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var markers = rowsShifted < 0 ? BeforeDeleteOfRange(area, rows: true) : [];
 
-            var rangesToShift = _rangeRepository
-                .Where(r => r.RangeAddress.IsValid)
+            var rangesToShift = GetRangesToShift()
                 .OrderBy(r => r.RangeAddress.FirstAddress.RowNumber * -Math.Sign(rowsShifted))
                 .ToList();
 
@@ -1509,8 +1526,7 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var markers = columnsShifted < 0 ? BeforeDeleteOfRange(area, rows: false) : [];
 
-            var rangesToShift = _rangeRepository
-                .Where(r => r.RangeAddress.IsValid)
+            var rangesToShift = GetRangesToShift()
                 .OrderBy(r => r.RangeAddress.FirstAddress.ColumnNumber * -Math.Sign(columnsShifted))
                 .ToList();
 
@@ -2089,10 +2105,22 @@ namespace ClosedXML.Excel
             if (!newAddress.IsValid)
                 return;
 
-            // The repository can still have a removed table with the new address.
+            // A table of the sheet has priority over a table that the sheet doesn't have.
             var newKey = new XLRangeKey(XLRangeType.Table, newAddress);
-            _rangeRepository.Remove(ref newKey);
+            if (Enumerable.Contains(Tables, table))
+                _rangeRepository.Remove(ref newKey);
+
             _rangeRepository.Store(ref newKey, table);
+        }
+
+        /// <summary>
+        /// Remove the table from the repository. Else a new table at the same address gets this table.
+        /// </summary>
+        internal void ForgetTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
+                _rangeRepository.Remove(ref key);
         }
 
         internal void DeleteColumn(int columnNumber)

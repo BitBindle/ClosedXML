@@ -180,7 +180,8 @@ namespace ClosedXML.Excel
                 if (_autoFilter == null)
                     _autoFilter = new XLAutoFilter();
 
-                _autoFilter.Range = ShowTotalsRow ? Range(1, 1, RowCount() - 1, ColumnCount()) : AsRange();
+                // A delete of the totals row doesn't change ShowTotalsRow, so the table can have only one row.
+                _autoFilter.Range = ShowTotalsRow && RowCount() > 1 ? Range(1, 1, RowCount() - 1, ColumnCount()) : AsRange();
                 return _autoFilter;
             }
         }

@@ -15,8 +15,11 @@ namespace ClosedXML.Excel
 
         public XLPrintAreas(XLPrintAreas defaultPrintAreas, XLWorksheet? worksheet)
         {
-            ranges = defaultPrintAreas.ranges.ToList();
             this.worksheet = worksheet;
+
+            // A shift of cells in one sheet must not change the areas of the other sheet.
+            foreach (var address in defaultPrintAreas.ranges.Select(range => range.RangeAddress).Where(address => address.IsValid))
+                Add(address.FirstAddress.RowNumber, address.FirstAddress.ColumnNumber, address.LastAddress.RowNumber, address.LastAddress.ColumnNumber);
         }
 
         /// <summary>
