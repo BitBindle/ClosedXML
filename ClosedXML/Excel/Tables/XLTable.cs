@@ -699,11 +699,11 @@ namespace ClosedXML.Excel
                         f.RestoreTotalsRowFormula();
                         var fieldColumn = f.Index + 1;
                         var c = ShownTotalsRow().Cell(fieldColumn);
-                        if (!String.IsNullOrWhiteSpace(f.TotalsRowLabel))
+                        if (totalsRowChanged < 0 && f.TotalsRowLabelText is { } labelText)
                         {
-                            //Remove previous row's label
+                            // Remove the label of the old totals row. With more rows, the table already deleted that row.
                             var oldTotalsCell = Worksheet.Cell(oldTotalsRowNumber, f.Column.ColumnNumber());
-                            if (oldTotalsCell.Value.Equals(f.TotalsRowLabel))
+                            if (oldTotalsCell.Value.Equals(labelText))
                                 oldTotalsCell.Value = Blank.Value;
                         }
 
@@ -1382,12 +1382,13 @@ namespace ClosedXML.Excel
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)
         {
+            var lastRow = ShowTotalsRow ? Area.BottomRow - 1 : Area.BottomRow;
             for (var i = numberOfNonExtraColumns; i < this.Fields.Count(); i++)
             {
                 var field = this.Field(i);
 
                 var cell = this.Worksheet.Cell(previousLastDataRow, field.Column.ColumnNumber());
-                field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow && !c.Equals(field.TotalsCell))
+                field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow && c.Address.RowNumber <= lastRow)
                     .ForEach(c =>
                     {
                         if (cell.HasDynamicFormula)

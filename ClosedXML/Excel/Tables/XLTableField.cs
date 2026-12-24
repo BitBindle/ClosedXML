@@ -197,16 +197,29 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// The text of the label in the cell, or <c>null</c> without a label. The value of a cell does not have the quote
+        /// prefix of the label.
+        /// </summary>
+        internal string? TotalsRowLabelText
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(totalsRowLabel))
+                    return null;
+
+                return totalsRowLabel[0] == '\'' ? totalsRowLabel[1..] : totalsRowLabel;
+            }
+        }
+
+        /// <summary>
         /// Gets the label for the file. Excel repairs a workbook that has a label in the table part and a different
         /// content in the totals cell. Thus the method returns <c>null</c> when the cell does not have the label.
         /// </summary>
         internal string? GetLabelOfTotalsCell()
         {
-            if (string.IsNullOrWhiteSpace(totalsRowLabel) || !table.ShowTotalsRow)
+            if (TotalsRowLabelText is not { } cellText || !table.ShowTotalsRow)
                 return null;
 
-            // The value of a cell does not have the quote prefix of the label.
-            var cellText = totalsRowLabel[0] == '\'' ? totalsRowLabel[1..] : totalsRowLabel;
             var cell = table.ShownTotalsRow().Cell(Index + 1);
             return !cell.HasFormula && cell.CachedValue.Equals(cellText) ? cellText : null;
         }

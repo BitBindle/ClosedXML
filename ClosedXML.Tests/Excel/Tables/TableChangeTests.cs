@@ -796,6 +796,35 @@ namespace ClosedXML.Tests.Excel
         }
 
         [Test]
+        public void Resize_to_more_rows_keeps_a_cell_below_the_table_that_has_the_text_of_the_label()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowLabel = "Total";
+            table.Worksheet.Cell("A6").Value = "Total";
+
+            table.Resize("A1:B8");
+
+            Assert.AreEqual("Total", table.Worksheet.Cell("A5").Value);
+            Assert.AreEqual("Total", table.Worksheet.Cell("A8").Value);
+        }
+
+        [Test]
+        public void Resize_to_fewer_rows_removes_an_old_label_with_a_quote_prefix()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowLabel = "'2020";
+
+            table.Resize("A1:B3");
+
+            Assert.AreEqual("2020", table.Worksheet.Cell("A3").Value);
+            Assert.AreEqual(1, table.Worksheet.CellsUsed(c => c.Value.Equals("2020")).Count());
+        }
+
+        [Test]
         public void Write_outside_the_header_row_does_not_read_the_header_row()
         {
             using var wb = new XLWorkbook();

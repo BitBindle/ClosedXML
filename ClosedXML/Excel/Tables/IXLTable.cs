@@ -52,6 +52,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
+        /// This applies to the labels and formulas from <see cref="IXLTableField"/>, not to a formula that you set in a cell.
         /// A save with a hidden totals row does not write its labels and formulas to the file.
         /// </remarks>
         Boolean ShowTotalsRow { get; set; }
