@@ -28,7 +28,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Compare as <see cref="SortIgnoreCase"/>, but texts have the order of the language. It is the order of the
-        /// operators <c>&lt;</c> and <c>&gt;</c> and of the sort of a range.
+        /// operators <c>&lt;</c> and <c>&gt;</c> and of the sort of a range. An approximate search needs this order.
         /// </summary>
         public static ScalarValueComparer SortIgnoreCaseWithCulture(CultureInfo culture) => new(StringComparer.Create(culture, CompareOptions.IgnoreCase));
 
