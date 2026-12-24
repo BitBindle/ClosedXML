@@ -614,3 +614,14 @@ formulas kept the values of the file until the first calculation of the workbook
 
 A read of such a formula now calculates the dirty formulas of the workbook. So it can throw an exception,
 if a dirty formula has a function that ClosedXML does not support.
+
+``IXLWorksheets.Delete`` now does the same as ``IXLWorksheet.Delete``. A defined name that refers to the
+deleted sheet gets ``#REF!``, and the formulas of the workbook become dirty. Before, they did not change.
+
+*****************************************
+Text order of the lookup functions
+*****************************************
+
+An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and ``LOOKUP`` compares texts in the order
+of the language. Before, it used the numbers of the characters. The result can change if a text has an
+accent or a symbol. An exact search does not change.
