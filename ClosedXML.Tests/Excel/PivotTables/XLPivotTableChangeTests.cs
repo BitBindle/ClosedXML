@@ -829,7 +829,7 @@ internal class XLPivotTableChangeTests
         var table = AddData(wb).CreateTable("Sales");
         var ws = wb.AddWorksheet("P");
         var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), table);
-        wb.Worksheet("Data").CopyTo("Data2");
+        table.CopyTo(wb.AddWorksheet("Data2"));
         Assert.AreEqual("Sales", wb.Worksheet("Data2").Tables.Single().Name);
 
         wb.Worksheet(renamedSheet).Tables.Single().Name = "Orders";
