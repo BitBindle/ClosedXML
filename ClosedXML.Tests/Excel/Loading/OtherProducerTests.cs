@@ -184,11 +184,89 @@ internal class OtherProducerTests
             PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
     }
 
-    [Test]
-    public void Print_titles_with_formula_do_not_stop_load()
+    [TestCase("$A$1:$B$2,$D$1:$E$2", "")]
+    [TestCase("OFFSET($A$1,0,0,5,2)", "")]
+    [TestCase("OFFSET('S1'!$A$1", "")]
+    [TestCase("'S1'!$A$1:$B$2,$D$1,$E$2", "A1:B2")]
+    public void Print_area_that_is_not_a_valid_name_does_not_stop_load(string formula, string expected)
     {
-        using var file = CreateFileWithDefinedNames("""<definedName name="_xlnm.Print_Titles" localSheetId="0">OFFSET('S1'!$1:$1,0,0,2)</definedName>""");
+        using var file = CreateFileWithDefinedNames($"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""");
+        using var wb = new XLWorkbook(file);
+        AssertAreas(wb);
+        using var saved = PackageEditor.Save(wb);
+        using var reloaded = new XLWorkbook(saved);
+        AssertAreas(reloaded);
+
+        void AssertAreas(XLWorkbook workbook)
+        {
+            var ws = workbook.Worksheet("S1");
+            Assert.AreEqual(expected, string.Join(',', ws.PageSetup.PrintAreas.Select(a => a.RangeAddress.ToStringRelative())));
+            Assert.IsEmpty(ws.DefinedNames);
+        }
+    }
+
+    [Test]
+    public void Print_settings_with_wrong_sheet_index_do_not_stop_load()
+    {
+        using var file = CreateFileWithDefinedNames(
+            """<definedName name="_xlnm.Print_Area" localSheetId="3">'S1'!$A$1:$B$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Area" localSheetId="4">MyArea</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="3">'S1'!$1:$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="4">MyTitles</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual("A1:B2", ws.PageSetup.PrintAreas.Single().RangeAddress.ToStringRelative());
+        Assert.AreEqual((1, 2), (ws.PageSetup.FirstRowToRepeatAtTop, ws.PageSetup.LastRowToRepeatAtTop));
+        Assert.IsEmpty(ws.DefinedNames);
+    }
+
+    [Test]
+    public void Print_area_of_chart_sheet_that_is_not_a_valid_name_does_not_stop_load()
+    {
+        using var file = CreateFileWithChartSheet(position: 0);
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml, """<definedName name="_xlnm.Print_Area" localSheetId="0">$A$1:$B$2</definedName>"""));
         Assert.DoesNotThrow(() => new XLWorkbook(file).Dispose());
+    }
+
+    [TestCase("OFFSET('S1'!$1:$1,0,0,2)")]
+    [TestCase("MyTitles")]
+    [TestCase("'S1'!MyTitles")]
+    [TestCase("'S1'!$1:$2,MyTitles")]
+    public void Print_titles_with_formula_are_kept(string formula)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{formula}</definedName><definedName name="MyTitles">'S1'!$A:$B</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual((0, 0), (ws.PageSetup.FirstRowToRepeatAtTop, ws.PageSetup.FirstColumnToRepeatAtLeft));
+
+        using (var saved = PackageEditor.Save(wb))
+        {
+            Assert.AreEqual(
+                $"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{formula}</definedName>""",
+                PackageEditor.ReadElements(saved, WorkbookPart, "definedName").First());
+            Assert.False(PackageEditor.Read(saved, "docProps/app.xml").Value.Contains("_xlnm"));
+        }
+
+        ws.PageSetup.SetRowsToRepeatAtTop(1, 3);
+        using var changed = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            """<definedName name="_xlnm.Print_Titles" localSheetId="0">'S1'!1:3</definedName>""",
+            PackageEditor.ReadElements(changed, WorkbookPart, "definedName").First());
+    }
+
+    [TestCase("'S1'!$A:$B,'S1'!$2:$3", 1, 2)]
+    [TestCase("'S1'!$2:$3", 0, 2)]
+    [TestCase("'S1'!#REF!,'S1'!$A:$B", 1, 0)]
+    [TestCase("'S1'!$A:$B,$2:$3", 1, 0)]
+    [TestCase("#REF!", 0, 0)]
+    public void Print_titles_with_references_set_rows_and_columns(string formula, int firstColumn, int firstRow)
+    {
+        using var file = CreateFileWithDefinedNames($"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{formula}</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual((firstColumn, firstRow), (ws.PageSetup.FirstColumnToRepeatAtLeft, ws.PageSetup.FirstRowToRepeatAtTop));
+        Assert.IsEmpty(ws.DefinedNames);
     }
 
     #endregion Print area

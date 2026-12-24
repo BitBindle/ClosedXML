@@ -132,7 +132,7 @@ namespace ClosedXML.Excel.IO
             var namedRanges = new List<String>();
             foreach (var sheet in workbook.WorksheetsInternal)
             {
-                namedRanges.AddRange(sheet.DefinedNames.Where<XLDefinedName>(n => n.Name != XLPrintAreas.DefinedName).Select(n => sheet.Name + "!" + n.Name));
+                namedRanges.AddRange(sheet.DefinedNames.Where<XLDefinedName>(n => n.Name is not (XLPrintAreas.DefinedName or XLPageSetup.PrintTitlesName)).Select(n => sheet.Name + "!" + n.Name));
                 namedRanges.Add(sheet.Name + "!Print_Area");
                 namedRanges.Add(sheet.Name + "!Print_Titles");
             }

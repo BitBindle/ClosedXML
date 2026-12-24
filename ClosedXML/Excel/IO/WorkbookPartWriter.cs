@@ -267,8 +267,13 @@ namespace ClosedXML.Excel.IO
                     definedNames.AppendChild(definedName);
                 }
 
+                // The rows and columns of the page setup replace print titles that are a formula.
+                var hasTitles = worksheet.PageSetup.FirstRowToRepeatAtTop > 0 || worksheet.PageSetup.FirstColumnToRepeatAtLeft > 0;
                 foreach (var xlDefinedName in worksheet.DefinedNames.Where<XLDefinedName>(n => n.Name != "_xlnm._FilterDatabase"))
-                    definedNames.AppendChild(CreateDefinedName(xlDefinedName, sheetId));
+                {
+                    if (!hasTitles || xlDefinedName.Name != XLPageSetup.PrintTitlesName)
+                        definedNames.AppendChild(CreateDefinedName(xlDefinedName, sheetId));
+                }
 
                 var definedNameTextRow = String.Empty;
                 var definedNameTextColumn = String.Empty;
@@ -300,7 +305,7 @@ namespace ClosedXML.Excel.IO
 
                 var definedName2 = new DefinedName
                 {
-                    Name = "_xlnm.Print_Titles",
+                    Name = XLPageSetup.PrintTitlesName,
                     LocalSheetId = sheetId,
                     Text = titles
                 };
