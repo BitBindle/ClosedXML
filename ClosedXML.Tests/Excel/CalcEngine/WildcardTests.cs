@@ -110,5 +110,25 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             return new Wildcard(pattern).Search(text.AsSpan());
         }
+
+        [TestCase("a*b", "axbz", 0)]
+        [TestCase("(*)", "f(x) y", 1)]
+        [TestCase("b*z", "xxb y", -1)]
+        [TestCase("*b", "xxb y", 0)]
+        [TestCase("a**b", "xaab ab", 1)]
+        [TestCase("a~**c", "aba*bcd", 2)]
+        [Issue("189")]
+        public void Search_finds_a_match_that_ends_before_the_end_of_the_text(string pattern, string text, int expected)
+        {
+            Assert.AreEqual(expected, SearchWildcard(text, pattern));
+        }
+
+        [TestCase("a*b", "axbz")]
+        [TestCase("a?b", "axbz")]
+        [Issue("189")]
+        public void Matches_needs_the_whole_text(string pattern, string text)
+        {
+            Assert.IsFalse(new Wildcard(pattern).Matches(text.AsSpan()));
+        }
     }
 }

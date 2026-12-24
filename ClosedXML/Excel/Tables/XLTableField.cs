@@ -97,6 +97,9 @@ namespace ClosedXML.Excel
             {
                 if (name == value) return;
 
+                if (string.IsNullOrEmpty(value))
+                    throw new ArgumentException("The name of a field must have at least one character.", nameof(value));
+
                 // The table can have new columns before this field. The read of the names updates the index.
                 _ = table.FieldNames;
 
@@ -277,19 +280,20 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            Delete(true);
+            Delete(() => table.AsRange().ColumnQuick(Index + 1).Delete());
         }
 
-        internal void Delete(Boolean deleteUnderlyingRangeColumn)
+        /// <summary>
+        /// Deletes the cells and the field.
+        /// </summary>
+        /// <param name="deleteCells">
+        /// Deletes the cells of the field. This can already remove the field and change the index of the next fields.
+        /// </param>
+        internal void Delete(Action deleteCells)
         {
             var nextFields = table.Fields.Cast<XLTableField>().Where(f => f.Index > Index).Select(f => (Field: f, f.Index)).ToArray();
 
-            if (deleteUnderlyingRangeColumn)
-            {
-                table.AsRange().ColumnQuick(this.Index + 1).Delete();
-            }
-
-            // The delete of the cells can already change the index.
+            deleteCells();
             foreach (var (field, oldIndex) in nextFields)
                 field.Index = oldIndex - 1;
 

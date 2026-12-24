@@ -554,8 +554,15 @@ namespace ClosedXML.Tests.Excel
         [TestCase("SUM(A4:E5)", "move down", "SUM(A6:E7)")]
         [TestCase("SUM(A4:E5)", "delete of the first two data rows", "SUM(A2:E3)")]
 
-        // Only rows on one side of the totals row remain in the reference.
         [TestCase("SUM(D5:E5)", "delete of the column outside the table", "SUM(D5)")]
+        [TestCase("SUM(A5:E5)", "shorter data; delete of row 5", "SUM(#REF!)")]
+
+        // The reference loses its columns outside the table. The totals row moved before that.
+        [TestCase("SUM(A5:D5)", "append; delete of column D", "SUM(A5:C5)")]
+        [TestCase("SUM(A5:D5)", "append; delete of column D; move down", "SUM(A7:C7)")]
+        [TestCase("SUM(A5:D5)", "append; delete of column D; delete of row 5", "SUM(#REF!)")]
+        [TestCase("SUM(A5:D5)", "shorter data; delete of column D", "SUM(A5:C5)")]
+        [TestCase("SUM(A5:D5)", "shorter data; delete of column D; move down", "SUM(A7:C7)")]
 
         // The sheet gets a new name.
         [TestCase("Main!A5/B5+Main!A8", "new name of the sheet", "'New name'!A5/B5+'New name'!A8")]
@@ -572,7 +579,8 @@ namespace ClosedXML.Tests.Excel
                 table.Field("C").TotalsRowFormulaA1 = formula;
                 table.ShowTotalsRow = !isHidden;
 
-                ChangeSheet(table, change);
+                foreach (var step in change.Split("; "))
+                    ChangeSheet(table, step);
 
                 table.ShowTotalsRow = true;
                 Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
@@ -782,6 +790,99 @@ namespace ClosedXML.Tests.Excel
             ws.Column(2).InsertColumnsBefore(1);
             Assert.AreEqual(new[] { "A", "Column2", "C" }, Names(table));
             Assert.AreEqual(lastValue, table.Field("C").DataCells.First().Value);
+        }
+
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        [TestCase(true, 3)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(false, 3)]
+        public void Delete_of_a_table_column_removes_only_its_field(bool showHeaderRow, int column)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowLabel = "Label";
+            table.Field("B").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field("C").TotalsRowFunction = XLTotalsRowFunction.Maximum;
+            table.ShowHeaderRow = showHeaderRow;
+            if (!showHeaderRow)
+            {
+                // The method finds the field with the text of the first cell.
+                table.DataRange.FirstRow().Cell(column).Value = table.Field(column - 1).Name;
+            }
+
+            var expected = GetFields();
+            expected.RemoveAt(column - 1);
+
+            table.Column(column).Delete();
+
+            CollectionAssert.AreEqual(expected, GetFields());
+            CollectionAssert.AreEqual(new[] { 0, 1 }, table.Fields.Select(f => f.Index));
+            using var loaded = SaveAndLoad(wb);
+            table = loaded.Worksheet(1).Table("T");
+            CollectionAssert.AreEqual(expected, GetFields());
+
+            List<(string, XLTotalsRowFunction, string)> GetFields()
+            {
+                return table.Fields.Select(f => (f.Name, f.TotalsRowFunction, f.TotalsRowLabel)).ToList();
+            }
+        }
+
+        [Test]
+        public void Delete_of_all_columns_of_a_table_removes_the_table([Values] bool showHeaderRow)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A");
+            table.ShowHeaderRow = showHeaderRow;
+            table.FirstRow().Cell(1).Value = "A";
+
+            table.Column(1).Delete();
+
+            Assert.IsFalse(table.RangeAddress.IsValid);
+            Assert.IsFalse(wb.Worksheet(1).Tables.Any());
+        }
+
+        [Test]
+        public void New_first_columns_of_a_table_without_header_row_keep_the_other_fields_at_their_columns()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            table.ShowHeaderRow = false;
+            var lastValue = table.Field("B").DataCells.First().Value;
+
+            table.InsertColumnsBefore(2, true);
+
+            Assert.AreEqual("A2:D4", table.RangeAddress.ToString());
+            Assert.AreEqual(new[] { "Column1", "Column2", "A", "B" }, Names(table));
+            Assert.AreEqual(lastValue, table.Field("B").DataCells.First().Value);
+        }
+
+        [TestCase("")]
+        [TestCase(null)]
+        public void Field_does_not_accept_an_empty_name(string name)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+
+            Assert.Throws<ArgumentException>(() => table.Field(0).Name = name);
+
+            Assert.AreEqual(new[] { "A", "B" }, Names(table));
+            Assert.AreEqual("A", table.Worksheet.Cell("A1").Value);
+        }
+
+        [Test]
+        public void Insert_of_a_column_ignores_a_table_that_is_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Range("A1048575:B1048576").CreateTable("T");
+            table.ShowHeaderRow = false;
+            ws.Row(2).InsertRowsAbove(5);
+            Assert.IsFalse(table.RangeAddress.IsValid);
+
+            Assert.DoesNotThrow(() => ws.Column(1).InsertColumnsBefore(1));
         }
 
         [Test]
@@ -1197,6 +1298,12 @@ namespace ClosedXML.Tests.Excel
                 case "append and shorter data":
                     ChangeSheet(table, "append");
                     table.ReplaceData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 }, new object[] { 7, 8, 9 } });
+                    break;
+                case "delete of column D":
+                    ws.Column(4).Delete();
+                    break;
+                case "delete of row 5":
+                    ws.Row(5).Delete();
                     break;
                 case "delete of the column outside the table":
                     ws.Column(5).Delete();

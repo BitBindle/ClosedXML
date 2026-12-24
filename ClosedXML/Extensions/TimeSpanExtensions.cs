@@ -21,13 +21,21 @@ namespace ClosedXML.Excel
         /// </remarks>
         public static String ToExcelString(this TimeSpan ts, CultureInfo culture)
         {
+            // the ts.Miliseconds property uses whole division and due to serial datetime conversion, it should be rounded instead
+            var ticksOfSecond = ts.Ticks % TimeSpan.TicksPerSecond;
+            var ms = (int)Math.Round(ticksOfSecond * 1000.0 / TimeSpan.TicksPerSecond);
+            if (Math.Abs(ms) == 1000)
+            {
+                // The time rounds to the next full second.
+                ts = TimeSpan.FromTicks(ts.Ticks - ticksOfSecond + Math.Sign(ms) * TimeSpan.TicksPerSecond);
+                ms = 0;
+            }
+
             var timeSep = culture.DateTimeFormat.TimeSeparator;
             var sb = new StringBuilder()
                 .Append(ts.Hours + 24 * ts.Days).Append(timeSep)
                 .AppendFormat("{0:D2}", ts.Minutes).Append(timeSep)
                 .AppendFormat("{0:D2}", ts.Seconds);
-            // the ts.Miliseconds property uses whole division and due to serial datetime conversion, it should be rounded instead
-            var ms = (int)Math.Round((ts.Ticks % TimeSpan.TicksPerSecond) * 1000.0 / (TimeSpan.TicksPerSecond));
             if (ms != 0)
             {
                 sb.Append(culture.NumberFormat.CurrencyDecimalSeparator);

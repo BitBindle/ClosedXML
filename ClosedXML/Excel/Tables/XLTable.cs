@@ -144,6 +144,9 @@ namespace ClosedXML.Excel
                         _fieldNames.Add(name, new XLTableField(this, name) { Index = i - 1 });
                     }
                 }
+
+                // Each change of the columns already set the positions of these fields.
+                _hasMovedFields = false;
             }
         }
 
@@ -195,6 +198,20 @@ namespace ClosedXML.Excel
                 else
                     _fieldNames.Remove(name);
             }
+        }
+
+        /// <summary>
+        /// Keeps the fields of a table without a header row at their columns when the table gets new columns at its left
+        /// side. Call the method before the table gets its new address.
+        /// </summary>
+        internal void ExpandFieldsWithoutHeaderRow(XLRangeAddress newAddress)
+        {
+            if (ShowHeaderRow || !RangeAddress.IsValid)
+                return;
+
+            var newColumns = RangeAddress.FirstAddress.ColumnNumber - newAddress.FirstAddress.ColumnNumber;
+            foreach (var field in FieldNames.Values)
+                field.Index += newColumns;
         }
 
         /// <summary>
@@ -355,6 +372,11 @@ namespace ClosedXML.Excel
                 return _autoFilter;
             }
         }
+
+        /// <summary>
+        /// Does the table show an autofilter with a condition that can hide a row?
+        /// </summary>
+        internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
 
         public override IXLAutoFilter SetAutoFilter()
         {
@@ -1268,7 +1290,11 @@ namespace ClosedXML.Excel
                 var tableField = newTable.Field(f) as XLTableField;
                 var tField = Field(f) as XLTableField;
                 tableField.Index = tField.Index;
-                tableField.Name = tField.Name;
+
+                // A field of a file can have an empty name. The property does not accept it.
+                if (tField.Name.Length > 0)
+                    tableField.Name = tField.Name;
+
                 tableField.CopyTotalsRowFrom(tField);
             }
             return newTable;

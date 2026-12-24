@@ -69,7 +69,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The name.
         /// </value>
-        /// <exception cref="ArgumentException">Another field of the table has the name. The comparison ignores the case.</exception>
+        /// <exception cref="ArgumentException">The name is empty. Or another field of the table has the name. The comparison ignores the case.</exception>
         String Name { get; set; }
 
         /// <summary>

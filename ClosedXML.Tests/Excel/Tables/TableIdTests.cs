@@ -461,6 +461,87 @@ internal class TableIdTests
         }
     }
 
+    private static readonly (string Name, Action<IXLTable> Change, (string Name, uint Id)[] Columns)[] ColumnChanges =
+    [
+        ("delete of the first field", table => table.Field("a").Delete(), [("b", 9)]),
+        ("delete of the last field", table => table.Field("b").Delete(), [("a", 5)]),
+        ("delete of the first table column", table => DeleteTableColumn(table, 0), [("b", 9)]),
+        ("delete of the last table column", table => DeleteTableColumn(table, 1), [("a", 5)]),
+        ("new first columns", table => table.InsertColumnsBefore(2, true), [("Column1", 10), ("Column2", 11), ("a", 5), ("b", 9)]),
+        ("new last column", table => table.InsertColumnsAfter(1, true), [("a", 5), ("b", 9), ("Column3", 10)]),
+        ("new first column and delete of a field", table =>
+        {
+            table.InsertColumnsBefore(1, true);
+            table.Field("a").Delete();
+        }, [("Column1", 10), ("b", 9)]),
+        ("delete of a table column and a new first column", table =>
+        {
+            DeleteTableColumn(table, 0);
+            table.InsertColumnsBefore(1, true);
+        }, [("Column1", 10), ("b", 9)]),
+        ("delete of a new column", table =>
+        {
+            table.InsertColumnsBefore(1, true);
+            table.Field(0).Delete();
+        }, [("a", 5), ("b", 9)]),
+        ("copy over a header cell after the change of the columns", table =>
+        {
+            table.Field("a").Delete();
+            table.InsertColumnsBefore(1, true);
+            table.ShowHeaderRow = true;
+            var ws = table.Worksheet;
+            ws.Cell("F1").Value = "copied";
+            table.HeadersRow().LastCell().CopyFrom("F1");
+        }, [("Column1", 10), ("copied", 9)])
+    ];
+
+    private static readonly TestCaseData[] ColumnChangeCases = ColumnChanges
+        .SelectMany(change => new[] { "shown", "hidden", "hidden in the file" }.Select(headerRow =>
+            new TestCaseData(change.Change, headerRow, change.Columns).SetArgDisplayNames(change.Name, "header row " + headerRow)))
+        .ToArray();
+
+    [TestCaseSource(nameof(ColumnChangeCases))]
+    [Issue("192")]
+    public void Columns_keep_ids_and_formats_after_a_change_of_the_columns(Action<IXLTable> change, string headerRow, (string Name, uint Id)[] columns)
+    {
+        // The fields with the ids 5 and 9 have the formats with the font sizes 12 and 13.
+        using var file = CreateWorkbook(table =>
+        {
+            table.TableColumns!.Elements<TableColumn>().First().DataFormatId = 2;
+            table.TableColumns.Elements<TableColumn>().Last().DataFormatId = 3;
+        });
+        using var changedFile = headerRow == "hidden in the file"
+            ? LoadAndSave(file, wb => wb.Worksheet("S1").Table("T").ShowHeaderRow = false)
+            : file;
+
+        using var saved = LoadAndSave(changedFile, wb =>
+        {
+            var table = wb.Worksheet("S1").Table("T");
+            table.ShowHeaderRow = headerRow == "shown";
+            change(table);
+        });
+
+        AssertTable(saved, "T", 7, columns);
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var formats = document.WorkbookPart!.WorkbookStylesPart!.Stylesheet!.DifferentialFormats!.Elements<DifferentialFormat>().ToList();
+        var savedColumns = document.WorkbookPart.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Single().Table!.TableColumns!.Elements<TableColumn>();
+        foreach (var column in savedColumns)
+        {
+            double? expectedSize = column.Id!.Value switch { 5 => 12, 9 => 13, _ => null };
+            var format = column.DataFormatId is { } id ? formats[(int)id.Value] : null;
+            Assert.AreEqual(expectedSize, format?.Font!.GetFirstChild<FontSize>()!.Val!.Value);
+        }
+    }
+
+    private static void DeleteTableColumn(IXLTable table, int index)
+    {
+        // The method finds the field with the text of the first cell, also in a table without a header row.
+        if (!table.ShowHeaderRow)
+            table.DataRange.FirstRow().Cell(index + 1).Value = table.Field(index).Name;
+
+        table.Column(index + 1).Delete();
+    }
+
     [Test]
     [Issue("192")]
     public void Copy_of_table_gets_new_ids()

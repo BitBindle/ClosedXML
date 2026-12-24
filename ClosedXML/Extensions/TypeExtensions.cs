@@ -36,6 +36,13 @@ namespace ClosedXML.Excel
                    || type == typeof(String)
                    || type == typeof(DateTime)
                    || type == typeof(TimeSpan)
+                   || type == typeof(DateTimeOffset)
+                   || type == typeof(DateOnly)
+                   || type == typeof(TimeOnly)
+                   || type == typeof(Guid)
+                   || type == typeof(XLCellValue)
+                   || type == typeof(Blank)
+                   || type.IsEnum
                    || type.IsNumber();
         }
     }

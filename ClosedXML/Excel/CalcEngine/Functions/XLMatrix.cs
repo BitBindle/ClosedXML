@@ -102,8 +102,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                         k0 = i;
                     }
                 }
+
+                // The matrix is singular. The zero stays on the diagonal of U, so the determinant is 0 and the
+                // inverse has an infinite or an undefined element.
                 if (p == 0)
-                    throw new InvalidOperationException("The matrix is singular!");
+                    continue;
 
                 var pom1 = pi[k];
                 pi[k] = pi[k0];

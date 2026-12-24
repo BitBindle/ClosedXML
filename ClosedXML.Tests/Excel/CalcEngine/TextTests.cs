@@ -291,6 +291,25 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual("$123.54", actual);
         }
 
+        [TestCase("DOLLAR(1E-20,28)", "$0.0000000000000000000100000000")]
+        [TestCase("DOLLAR(1E-20,30)", "$0.000000000000000000010000000000")]
+        [TestCase("DOLLAR(0*-1,14)", "$0.00000000000000")]
+        [TestCase("FIXED(0*-1,2)", "0.00")]
+        [TestCase("FIXED(0*-1,14)", "0.00000000000000")]
+        [TestCase("FIXED(0*-1,30)", "0.000000000000000000000000000000")]
+        [TestCase("FIXED(1E-20,30)", "0.000000000000000000010000000000")]
+        [TestCase("FIXED(1.25E-27,28)", "0.0000000000000000000000000013")]
+        [TestCase("FIXED(6E-29,28)", "0.0000000000000000000000000001")]
+        [TestCase("FIXED(4E-29,28)", "0.0000000000000000000000000000")]
+        [TestCase("VALUE(DOLLAR(1E-20,99))", 1E-20)]
+        [TestCase("VALUE(FIXED(-1.5E-98,99))", -1.5E-98)]
+        [Issue("189")]
+        public void Text_with_many_decimal_places_keeps_a_small_number(string formula, object expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, wb.Evaluate(formula));
+        }
+
         [Test]
         public void Dollar_can_have_at_most_127_decimal_places()
         {
@@ -581,7 +600,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("", 1, 1, ExpectedResult = "")]
         [TestCase("ABC", 2, 2, ExpectedResult = "BC")]
         [TestCase("ABC", 2, 0, ExpectedResult = "")]
-        [TestCase("ABC", 3, 5, ExpectedResult = "")]
+        [TestCase("ABC", 3, 5, ExpectedResult = "C")]
+        [TestCase("ABC", 3, 1, ExpectedResult = "C")]
+        [TestCase("ABC", 4, 1, ExpectedResult = "")]
+        [TestCase("ABC", 2, 2147483647, ExpectedResult = "BC")]
+        [TestCase("A", 1, 1, ExpectedResult = "A")]
         [TestCase(@"abcdef", 3, 2, ExpectedResult = "cd")]
         [TestCase(@"abcdef", 4, 5, ExpectedResult = "def")]
         public string Mid_returns_substring(string text, double start, double length)
@@ -1292,6 +1315,133 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expectedSerialDate, wb.Evaluate("VALUE(\"5-březen-22\")"));
             Assert.AreEqual(expectedSerialDate, wb.Evaluate("VALUE(\"05.03.2022\")"));
             Assert.AreEqual(new DateTime(DateTime.Now.Year, 3, 5).ToSerialDateTime(), wb.Evaluate("VALUE(\"5-březen\")"));
+        }
+
+        // The values are from the comparison with Excel in the class NumberToTextConverter of Apache POI.
+        [TestCase("0.1+0.2", "0.3")]
+        [TestCase("1/3", "0.333333333333333")]
+        [TestCase("2/3", "0.666666666666667")]
+        [TestCase("0*-1", "0")]
+        [TestCase("123.45678901234568", "123.456789012346")]
+        [TestCase("1.2345678901234568E-5", "1.23456789012346E-05")]
+        [TestCase("1.2345678901234567E-4", "0.000123456789012346")]
+        [TestCase("1.23456789E-5", "0.0000123456789")]
+        [TestCase("5.6789012345E-8", "0.000000056789012345")]
+        [TestCase("5.67890123456E-8", "5.67890123456E-08")]
+        [TestCase("2E-50", "2E-50")]
+        [TestCase("1E-18", "0.000000000000000001")]
+        [TestCase("1E-19", "1E-19")]
+        [TestCase("123499.9999999999", "123500")]
+        [TestCase("1.2345678901234567E+14", "123456789012346")]
+        [TestCase("1.2345678901234568E+15", "1234567890123460")]
+        [TestCase("1.2345678901234567E+19", "12345678901234600000")]
+        [TestCase("-1.2345678901234567E+19", "-12345678901234600000")]
+        [TestCase("1.2345678901234568E+20", "1.23456789012346E+20")]
+        [TestCase("-1.2345678901234568E+20", "-1.23456789012346E+20")]
+        [TestCase("1E+100", "1E+100")]
+        [Issue("189")]
+        public void Text_of_a_number_has_15_significant_digits(string number, string expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, wb.Evaluate($"({number})&\"\""));
+            Assert.AreEqual(expected.Length, wb.Evaluate($"LEN({number})"));
+        }
+
+        [TestCase("-1.5&\"\"", "-1,5")]
+        [TestCase("1.5E-50&\"\"", "1,5E-50")]
+        [Issue("189")]
+        [SetCulture("de-DE")]
+        public void Text_of_a_number_uses_the_decimal_separator_of_the_language(string formula, string expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, wb.Evaluate(formula));
+        }
+
+        [TestCase("DOLLAR(2.675)", "$2.68")]
+        [TestCase("DOLLAR(1250,-2)", "$1,300")]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void Dollar_rounds_the_decimal_number(string formula, string expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, wb.Evaluate(formula));
+        }
+
+        [TestCase(">@<", ">abc<")]
+        [TestCase("0;0;0;\"\"T:\"\"@", "T:abc")]
+        [TestCase("0;0;0;\"\"T\"\"", "T")]
+        [TestCase("0.00", "abc")]
+        [TestCase("yyyy-mm-dd", "abc")]
+        [TestCase("General", "abc")]
+        [TestCase("", "abc")]
+        [Issue("189")]
+        public void Text_uses_the_text_section_of_the_format(string format, string expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"TEXT(\"abc\",\"{format}\")"));
+        }
+
+        [TestCase("1%2")]
+        [TestCase("5%%")]
+        [TestCase("%5%")]
+        [TestCase("1E999%")]
+        [TestCase("13-12-20")]
+        [TestCase("January 1850")]
+        [TestCase("1/1/0001")]
+        [TestCase("1/5/0050")]
+        [TestCase("12/31/1899")]
+        [TestCase("January 0001")]
+        [TestCase("January 0050")]
+        [TestCase("1-January-0050")]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void Value_returns_error_for_text_that_is_not_a_number_or_a_date(string text)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate($"VALUE(\"{text}\")"));
+        }
+
+        [TestCase("10-15-20", 44119)]
+        [TestCase("January 2020", 43831)]
+        [TestCase("January 1900", 1)]
+        [TestCase("$5%", 0.05)]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void Value_reads_a_date_with_the_month_first_and_a_percent_of_a_currency(string text, double expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, (double)wb.Evaluate($"VALUE(\"{text}\")"));
+        }
+
+        [Test]
+        [Issue("189")]
+        [SetCulture("fi-FI")]
+        public void Value_reads_a_time_in_the_pattern_of_the_language()
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(0.7, (double)wb.Evaluate("VALUE(\"16.48.00\")"), 1e-15);
+        }
+
+        [Test]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void Value_reads_a_time_with_the_designator_before_the_hour()
+        {
+            // Some languages of India have such a pattern.
+            var culture = (CultureInfo)CultureInfo.CurrentCulture.Clone();
+            culture.DateTimeFormat.LongTimePattern = "tt h.mm.ss";
+            CultureInfo.CurrentCulture = culture;
+            using var wb = new XLWorkbook();
+
+            Assert.AreEqual(0.7, (double)wb.Evaluate("VALUE(\"PM 4.48.00\")"), 1e-15);
+        }
+
+        [Test]
+        [Issue("189")]
+        [SetCulture("cs-CZ")]
+        public void Value_does_not_read_the_month_first_in_a_language_that_writes_the_day_first()
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("VALUE(\"10-15-20\")"));
         }
     }
 }

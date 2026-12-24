@@ -266,6 +266,14 @@ namespace ClosedXML.Excel
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         IXLRangeColumns InsertColumnsAfter(int numberOfColumns);
 
+        /// <summary>
+        /// Inserts X number of columns to the right of this range.
+        /// </summary>
+        /// <param name="numberOfColumns">Number of columns to insert.</param>
+        /// <param name="expandRange">
+        /// If <c>true</c>, this range object also contains the inserted columns. The parts of the sheet with the same area,
+        /// for example a merged range or a print area, do not get larger.
+        /// </param>
         IXLRangeColumns InsertColumnsAfter(int numberOfColumns, Boolean expandRange);
 
         /// <summary>
@@ -275,6 +283,14 @@ namespace ClosedXML.Excel
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         IXLRangeColumns InsertColumnsBefore(int numberOfColumns);
 
+        /// <summary>
+        /// Inserts X number of columns to the left of this range.
+        /// </summary>
+        /// <param name="numberOfColumns">Number of columns to insert.</param>
+        /// <param name="expandRange">
+        /// If <c>true</c>, this range object also contains the inserted columns. The parts of the sheet with the same area,
+        /// for example a merged range or a print area, do not get larger.
+        /// </param>
         IXLRangeColumns InsertColumnsBefore(int numberOfColumns, Boolean expandRange);
 
         /// <summary>
@@ -284,6 +300,14 @@ namespace ClosedXML.Excel
         /// <param name="numberOfRows">Number of rows to insert.</param>
         IXLRangeRows InsertRowsAbove(int numberOfRows);
 
+        /// <summary>
+        /// Inserts X number of rows on top of this range.
+        /// </summary>
+        /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <param name="expandRange">
+        /// If <c>true</c>, this range object also contains the inserted rows. The parts of the sheet with the same area,
+        /// for example a merged range or a print area, do not get larger.
+        /// </param>
         IXLRangeRows InsertRowsAbove(int numberOfRows, Boolean expandRange);
 
         /// <summary>
@@ -293,6 +317,14 @@ namespace ClosedXML.Excel
         /// <param name="numberOfRows">Number of rows to insert.</param>
         IXLRangeRows InsertRowsBelow(int numberOfRows);
 
+        /// <summary>
+        /// Inserts X number of rows below this range.
+        /// </summary>
+        /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <param name="expandRange">
+        /// If <c>true</c>, this range object also contains the inserted rows. The parts of the sheet with the same area,
+        /// for example a merged range or a print area, do not get larger.
+        /// </param>
         IXLRangeRows InsertRowsBelow(int numberOfRows, Boolean expandRange);
 
         /// <summary>
@@ -409,6 +441,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Sort columns in a range. The sorting is done using the values in each column of the range.
         /// </summary>
+        /// <remarks>
+        /// The sort compares the values of all rows of the range, from the first row to the last row. It calculates the
+        /// formulas of the range first, if they need it.
+        /// </remarks>
         /// <param name="sortOrder">In what order should columns be sorted</param>
         /// <param name="matchCase"><inheritdoc cref="Sort(String, XLSortOrder, bool, bool)"/></param>
         /// <param name="ignoreBlanks"><inheritdoc cref="Sort(String, XLSortOrder, bool, bool)"/></param>
@@ -422,10 +458,20 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The clear removes the contents of only part of an array formula or a data table.</exception>
         new IXLRange Clear(XLClearOptions clearOptions = XLClearOptions.All);
 
+        /// <summary>
+        /// Get all used rows of this range.
+        /// </summary>
+        /// <param name="options">The parts of a cell that make it a used cell.</param>
+        /// <param name="predicate">If it is not <c>null</c>, get only the rows that satisfy it.</param>
         IXLRangeRows RowsUsed(XLCellsUsedOptions options, Func<IXLRangeRow, Boolean>? predicate = null);
 
         IXLRangeRows RowsUsed(Func<IXLRangeRow, Boolean>? predicate = null);
 
+        /// <summary>
+        /// Get all used columns of this range.
+        /// </summary>
+        /// <param name="options">The parts of a cell that make it a used cell.</param>
+        /// <param name="predicate">If it is not <c>null</c>, get only the columns that satisfy it.</param>
         IXLRangeColumns ColumnsUsed(XLCellsUsedOptions options, Func<IXLRangeColumn, Boolean>? predicate = null);
 
         IXLRangeColumns ColumnsUsed(Func<IXLRangeColumn, Boolean>? predicate = null);
