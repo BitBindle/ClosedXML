@@ -190,7 +190,7 @@ public class ConditionalFormatShiftTests
         using var source = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTable\Save\Pivot_table_conditional_format.xlsx"));
         using var wb = new XLWorkbook(source);
         var data = wb.AddWorksheet("Data");
-        GetFormat(wb).WhenGreaterThan("=Data!$B$3");
+        GetPivotFormat(wb).WhenGreaterThan("=Data!$B$3");
 
         change(data);
 
@@ -202,13 +202,8 @@ public class ConditionalFormatShiftTests
 
         void AssertFormat(XLWorkbook workbook)
         {
-            Assert.AreEqual(expectedFormula, GetFormat(workbook).Values.Single().Value.Value);
-            Assert.AreEqual("G2:G3", GetFormat(workbook).Ranges.ToSpaceList());
-        }
-
-        static XLConditionalFormat GetFormat(XLWorkbook workbook)
-        {
-            return ((XLWorksheet)workbook.Worksheet("Sheet1")).PivotTables.Single<XLPivotTable>().ConditionalFormats.Single().Format;
+            Assert.AreEqual(expectedFormula, GetPivotFormat(workbook).Values.Single().Value.Value);
+            Assert.AreEqual("G2:G3", GetPivotFormat(workbook).Ranges.ToSpaceList());
         }
     }
 
@@ -258,7 +253,10 @@ public class ConditionalFormatShiftTests
 
     [Test]
     [Issue("221")]
-    public void Loaded_formula_of_a_threshold_follows_the_cells_of_another_sheet([Values] bool isDataBar)
+    public void Formula_of_a_threshold_follows_the_cells_of_another_sheet(
+        [Values(XLConditionalFormatType.ColorScale, XLConditionalFormatType.DataBar, XLConditionalFormatType.IconSet)] XLConditionalFormatType type,
+        [Values("=Data!$B$3", "Data!$B$3")] string formula,
+        [Values] bool isLoaded)
     {
         using var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
@@ -266,16 +264,16 @@ public class ConditionalFormatShiftTests
             var ws = wb.AddWorksheet("Sheet1");
             wb.AddWorksheet("Data");
             var format = ws.Range("A1:A5").AddConditionalFormat();
-            if (isDataBar)
-                format.DataBar(XLColor.Red).Minimum(XLCFContentType.Number, "1").Maximum(XLCFContentType.Formula, "=Data!$B$3");
-            else
-                format.ColorScale().Minimum(XLCFContentType.Number, "1", XLColor.Red).Maximum(XLCFContentType.Formula, "=Data!$B$3", XLColor.Blue);
+            SetThresholds(format, type, formula);
+            if (!isLoaded)
+                wb.Worksheet("Data").Row(1).InsertRowsAbove(2);
 
             wb.SaveAs(ms, validate: true);
         }
 
         using var loaded = new XLWorkbook(ms);
-        loaded.Worksheet("Data").Row(1).InsertRowsAbove(2);
+        if (isLoaded)
+            loaded.Worksheet("Data").Row(1).InsertRowsAbove(2);
 
         AssertThresholds(loaded);
         using var saved = new MemoryStream();
@@ -285,12 +283,53 @@ public class ConditionalFormatShiftTests
 
         static void AssertThresholds(XLWorkbook workbook)
         {
-            var values = workbook.Worksheet("Sheet1").ConditionalFormats.Single().Values;
-            Assert.AreEqual("1", values[1].Value);
-            Assert.IsFalse(values[1].IsFormula);
-            Assert.AreEqual("Data!$B$5", values[2].Value);
-            Assert.IsTrue(values[2].IsFormula);
+            var values = workbook.Worksheet("Sheet1").ConditionalFormats.Single().Values.Values.ToList();
+            Assert.AreEqual(("1", false), (values[0].Value, values[0].IsFormula));
+            Assert.AreEqual(("Data!$B$5", true), (values[1].Value, values[1].IsFormula));
         }
+    }
+
+    [Test]
+    [Issue("221")]
+    public void Loaded_formula_of_a_threshold_of_a_pivot_table_format_follows_the_cells_of_another_sheet()
+    {
+        using var source = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTable\Save\Pivot_table_conditional_format.xlsx"));
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook(source))
+        {
+            wb.AddWorksheet("Data");
+            SetThresholds(GetPivotFormat(wb), XLConditionalFormatType.ColorScale, "Data!$B$3");
+            wb.SaveAs(ms, validate: true);
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        loaded.Worksheet("Data").Row(1).InsertRowsAbove(2);
+
+        Assert.AreEqual(new[] { "1", "Data!$B$5" }, GetPivotFormat(loaded).Values.Values.Select(value => value.Value));
+    }
+
+    private static void SetThresholds(IXLConditionalFormat format, XLConditionalFormatType type, string formula)
+    {
+        switch (type)
+        {
+            case XLConditionalFormatType.ColorScale:
+                format.ColorScale().Minimum(XLCFContentType.Number, "1", XLColor.Red).Maximum(XLCFContentType.Formula, formula, XLColor.Blue);
+                break;
+            case XLConditionalFormatType.DataBar:
+                format.DataBar(XLColor.Red).Minimum(XLCFContentType.Number, "1").Maximum(XLCFContentType.Formula, formula);
+                break;
+            default:
+                format.IconSet(XLIconSetStyle.ThreeTrafficLights1)
+                    .AddValue(XLCFIconSetOperator.EqualOrGreaterThan, "1", XLCFContentType.Number)
+                    .AddValue(XLCFIconSetOperator.EqualOrGreaterThan, formula, XLCFContentType.Formula)
+                    .AddValue(XLCFIconSetOperator.EqualOrGreaterThan, "90", XLCFContentType.Number);
+                break;
+        }
+    }
+
+    private static XLConditionalFormat GetPivotFormat(XLWorkbook workbook)
+    {
+        return ((XLWorksheet)workbook.Worksheet("Sheet1")).PivotTables.Single<XLPivotTable>().ConditionalFormats.Single().Format;
     }
 
     private static IEnumerable<TestCaseData<Action<IXLWorksheet>, string>> GetChangesOfOtherSheet()
