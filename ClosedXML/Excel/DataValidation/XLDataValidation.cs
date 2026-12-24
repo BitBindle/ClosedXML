@@ -363,7 +363,7 @@ namespace ClosedXML.Excel
 
         public void List(IXLRange range, Boolean inCellDropdown)
         {
-            List(range.RangeAddress.ToStringFixed(XLReferenceStyle.A1, true));
+            List(range.RangeAddress.ToStringFixed(XLReferenceStyle.A1, true), inCellDropdown);
         }
 
         /// <summary>
