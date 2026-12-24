@@ -330,19 +330,8 @@ namespace ClosedXML.Excel
 
             if (newArea != area)
                 _areaOfMovedFields = newArea;
-        }
-
-        /// <summary>
-        /// Read the names of the fields again after an insert of columns. The insert does not change the address of a table
-        /// that ends at the last column of the sheet.
-        /// </summary>
-        internal void ForgetReadFieldNames(XLCellShift shift)
-        {
-            if (!shift.IsInsert || shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
-                return;
-
-            var area = Area;
-            if (shift.Area.LeftColumn <= area.RightColumn && shift.Area.TopRow <= area.BottomRow && shift.Area.BottomRow >= area.TopRow)
+            else if (shift.Area.LeftColumn <= area.RightColumn)
+                // The insert does not change the address of a table that ends at the last column of the sheet.
                 _lastRangeAddress = null;
         }
 

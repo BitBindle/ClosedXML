@@ -156,10 +156,7 @@ namespace ClosedXML.Excel
         private void Shift(XLCellShift shift)
         {
             foreach (var table in _tables.Values)
-            {
                 table.ShiftFields(shift);
-                table.ForgetReadFieldNames(shift);
-            }
 
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.Shift(shift);
