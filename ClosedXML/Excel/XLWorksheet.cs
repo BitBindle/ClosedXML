@@ -1583,6 +1583,41 @@ namespace ClosedXML.Excel
                 AfterDeleteOfRange(area, rows: false, markers);
         }
 
+        /// <summary>
+        /// Delete all cells of the sheet and the parts of the sheet that use them. The formulas of other sheets and the
+        /// defined names keep their references to this sheet.
+        /// </summary>
+        /// <param name="rows">Does the caller delete all rows? If not, it deletes all columns.</param>
+        internal void DeleteAllCells(Boolean rows)
+        {
+            Internals.CellsCollection.Clear();
+            Internals.MergedRanges.RemoveAll();
+            SparklineGroupsInternal.RemoveAll();
+
+            var markers = BeforeDeleteOfRange(Excel.Area.Full, rows);
+            var allCells = _rangeFactory.CreateRange(XLRangeAddress.FromSheetRange(this, Excel.Area.Full));
+            if (rows)
+            {
+                ShiftPageBreaksRows(allCells, -XLHelper.MaxRowNumber);
+                ShiftRowNumbers(allCells, -XLHelper.MaxRowNumber);
+            }
+            else
+            {
+                ShiftPageBreaksColumns(allCells, -XLHelper.MaxColumnNumber);
+                ShiftColumnNumbers(allCells, -XLHelper.MaxColumnNumber);
+            }
+
+            Workbook.CalcEngine.OnClearedSheet(this);
+            foreach (var listener in new ISheetListener[] { Hyperlinks, DataValidations, ConditionalFormats })
+                listener.OnDeleteAreaAndShiftUp(this, Excel.Area.Full);
+
+            var ranges = GetRangesToShift(isDelete: true, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
+            foreach (var range in ranges)
+                range.WorksheetRangeShiftedRows(allCells, -XLHelper.MaxRowNumber);
+
+            AfterDeleteOfRange(Excel.Area.Full, rows, markers);
+        }
+
         internal XLRow Row(Int32 rowNumber, Boolean pingCells)
         {
             if (rowNumber <= 0 || rowNumber > XLHelper.MaxRowNumber)
