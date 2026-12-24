@@ -246,9 +246,15 @@ ClosedXML removes the *Values* field from its axis when fewer than two values re
 `IXLPivotTable.Values`. When you add a second value, ClosedXML adds the *Values* field to the column
 labels again.
 
+A pivot table with two or more values needs the *Values* field on an axis. If you remove the field from
+its axis, ClosedXML adds it to the column labels. To move the field, add it to the row labels.
+
 If an insert or a delete of rows or columns moves all cells of a pivot table, the pivot table also
 moves. Its conditional formats move with it. If the change moves only a part of the pivot table, the
-pivot table stays at its place.
+pivot table and its conditional formats stay at their place.
+
+The formulas of these conditional formats follow the move only for references to cells of the pivot
+table. References to other cells stay the same.
 
 Field names
 -----------

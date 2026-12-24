@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -255,6 +256,69 @@ internal class XLPivotTableChangeTests
 
         pt.Values.Add("Price");
         Assert.True(pt.ColumnLabels.Contains(ValuesField));
+    }
+
+    [TestCase("clear columns")]
+    [TestCase("remove from columns")]
+    [TestCase("clear rows")]
+    [TestCase("remove from rows")]
+    public void Values_field_goes_to_column_labels_when_several_values_remain(string change)
+    {
+        // Excel can't open a file with two values and no values field.
+        using var wb = CreateWorkbook(out var pt);
+        pt.ColumnLabels.Add("Kind");
+        var isOnRows = change.EndsWith("rows");
+        if (isOnRows)
+            pt.RowLabels.Add(ValuesField);
+
+        pt.Values.Add("Price");
+
+        var labels = isOnRows ? pt.RowLabels : pt.ColumnLabels;
+        if (change.StartsWith("clear"))
+            labels.Clear();
+        else
+            labels.Remove(ValuesField);
+
+        Assert.False(pt.RowLabels.Contains(ValuesField));
+        var definition = GetPivotTableDefinition(wb);
+        var position = change == "clear columns" ? 0 : 1;
+        var columnFields = definition.Element(Main + "colFields").Elements(Main + "field").Select(f => f.Attribute("x")?.Value).ToList();
+        Assert.AreEqual(position + 1, columnFields.Count);
+        Assert.AreEqual("-2", columnFields[position]);
+        Assert.AreEqual(position.ToString(), definition.Attribute("dataPosition")?.Value);
+        Assert.IsNull(definition.Attribute("dataOnRows"));
+    }
+
+    [Test]
+    public void Add_of_values_field_moves_it_when_pivot_table_has_several_values()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Price");
+
+        pt.ColumnLabels.Remove(ValuesField);
+        pt.RowLabels.Add(ValuesField);
+
+        Assert.IsEmpty(pt.ColumnLabels);
+        CollectionAssert.AreEqual(new[] { "City", ValuesField }, pt.RowLabels.Select(l => l.SourceName));
+        Assert.True(((XLPivotTable)pt).DataOnRows);
+        Assert.AreEqual(1, ((XLPivotTable)pt).DataPosition);
+
+        pt.ColumnLabels.Add("Kind");
+        pt.ColumnLabels.Add(ValuesField);
+
+        CollectionAssert.AreEqual(new[] { "City" }, pt.RowLabels.Select(l => l.SourceName));
+        CollectionAssert.AreEqual(new[] { "Kind", ValuesField }, pt.ColumnLabels.Select(l => l.SourceName));
+    }
+
+    [Test]
+    public void Second_add_of_values_field_throws_when_pivot_table_has_one_value()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.RowLabels.Add(ValuesField);
+
+        Assert.Throws<ArgumentException>(() => pt.ColumnLabels.Add(ValuesField));
+
+        Assert.True(pt.RowLabels.Contains(ValuesField));
     }
 
     [Test]
@@ -605,27 +669,55 @@ internal class XLPivotTableChangeTests
     public void Conditional_format_of_pivot_table_moves_with_it()
     {
         using var wb = CreateWorkbook(out var pt);
-        ((XLPivotTable)pt).Area = Area.Parse("C5:E8");
-        var ws = (XLWorksheet)pt.Worksheet;
-        var format = new XLConditionalFormat(ws, new XLAreaList(Area.Parse("D6:E8")));
-        format.WhenIsTrue("D6>A6+$A$1");
-        ((XLPivotTable)pt).AddConditionalFormat(new XLPivotConditionalFormat(format));
+        const string formula = "D6+SUM($D$6:$E$8)+P!D6>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6";
+        var format = AddConditionalFormat(pt, "C5:E8", "D6:E8", formula);
+        var ws = pt.Worksheet;
 
-        AssertFormat("D6:E8", "D6>A6+$A$1");
+        // The references to cells outside the pivot table do not change.
         ws.Row(3).InsertRowsAbove(2);
-        AssertFormat("D8:E10", "D8>A8+$A$1");
+        AssertFormat(format, "D8:E10", "D8+SUM($D$8:$E$10)+P!D8>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6");
         ws.Column("B").InsertColumnsBefore(1);
-        AssertFormat("E8:F10", "E8>A8+$A$1");
-        ws.Rows(2, 4).Delete();
-        AssertFormat("E5:F7", "E5>A5+$A$1");
+        AssertFormat(format, "E8:F10", "E8+SUM($E$8:$F$10)+P!E8>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6");
+        ws.Rows(2, 3).Delete();
+        AssertFormat(format, "E6:F8", "E6+SUM($E$6:$F$8)+P!E6>A6+$A$1+SUM(D6:D99)+SUM(D:D)+Data!D6");
         ws.Column("B").Delete();
-        AssertFormat("D5:E7", "D5>A5+$A$1");
+        AssertFormat(format, "D6:E8", formula);
+    }
 
-        void AssertFormat(string areas, string formula)
-        {
-            Assert.AreEqual(areas, format.Areas.ToSpaceList());
-            Assert.AreEqual(formula, format.Values.Single().Value.Value);
-        }
+    [TestCase("insert cells above some columns")]
+    [TestCase("insert a row in the table")]
+    [TestCase("delete a row in the table")]
+    [TestCase("delete a column in the table")]
+    public void Conditional_format_of_pivot_table_stays_with_it(string change)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "A10:F20", "B11:F20", "B11>100");
+        var ws = pt.Worksheet;
+
+        if (change == "insert cells above some columns")
+            ws.Range("A1:D1").InsertRowsAbove(2);
+        else if (change == "insert a row in the table")
+            ws.Row(11).InsertRowsAbove(1);
+        else if (change == "delete a row in the table")
+            ws.Row(11).Delete();
+        else
+            ws.Column("B").Delete();
+
+        Assert.AreEqual("A10:F20", ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, "B11:F20", "B11>100");
+    }
+
+    [Test]
+    public void Conditional_format_moves_by_same_offset_as_pivot_table()
+    {
+        // The delete removes one row above the pivot table and two rows of the pivot table.
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "C6:E9", "D8:E9", "D8>A8");
+
+        pt.Worksheet.Rows(5, 7).Delete();
+
+        Assert.AreEqual("C5:E8", ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, "D7:E8", "D7>A8");
     }
 
     [Test]
@@ -728,6 +820,22 @@ internal class XLPivotTableChangeTests
         pivotTable.RowLabels.Add("City");
         pivotTable.Values.Add("Amount");
         return wb;
+    }
+
+    private static XLConditionalFormat AddConditionalFormat(IXLPivotTable pivotTable, string tableArea, string formatArea, string formula)
+    {
+        var table = (XLPivotTable)pivotTable;
+        table.Area = Area.Parse(tableArea);
+        var format = new XLConditionalFormat((XLWorksheet)pivotTable.Worksheet, new XLAreaList(Area.Parse(formatArea)));
+        format.WhenIsTrue(formula);
+        table.AddConditionalFormat(new XLPivotConditionalFormat(format));
+        return format;
+    }
+
+    private static void AssertFormat(XLConditionalFormat format, string areas, string formula)
+    {
+        Assert.AreEqual(areas, format.Areas.ToSpaceList());
+        Assert.AreEqual(formula, format.Values.Single().Value.Value);
     }
 
     private static IXLRange AddData(XLWorkbook wb)

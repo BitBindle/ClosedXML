@@ -119,14 +119,7 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
         };
         AddField(dataField);
 
-        // If there are multiple values, at least axis must contain 'data' field.
-        // Otherwise, Excel requires a repair.
-        if (_fields.Count > 1 &&
-            !_pivotTable.RowAxis.ContainsDataField &&
-            !_pivotTable.ColumnAxis.ContainsDataField)
-        {
-            _pivotTable.ColumnLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
-        }
+        _pivotTable.EnsureDataFieldOnAxis();
 
         return dataField;
     }

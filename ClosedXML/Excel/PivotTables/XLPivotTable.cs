@@ -1,4 +1,5 @@
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1324,7 +1325,14 @@ namespace ClosedXML.Excel
                     throw new ArgumentException("Data field can be used only on row or column axis.", nameof(sourceName));
 
                 if (RowAxis.ContainsDataField || ColumnAxis.ContainsDataField)
-                    throw new ArgumentException("Data field is already used.", nameof(sourceName));
+                {
+                    // ClosedXML adds the field itself when there are several values, so an add moves the field.
+                    if (DataFields.Count < 2)
+                        throw new ArgumentException("Data field is already used.", nameof(sourceName));
+
+                    RowAxis.RemoveDataField();
+                    ColumnAxis.RemoveDataField();
+                }
 
                 var isRowAxis = axis == XLPivotAxis.AxisRow;
 
@@ -1357,6 +1365,16 @@ namespace ClosedXML.Excel
             field.SynchronizeItems(_cache.GetFieldSharedItems(fieldIndex).Count);
 
             return fieldIndex;
+        }
+
+        /// <summary>
+        /// Add the 'data' field to the column labels, when the pivot table has several values and the field
+        /// is not on an axis. Otherwise, Excel requires a repair.
+        /// </summary>
+        internal void EnsureDataFieldOnAxis()
+        {
+            if (DataFields.Count > 1 && !RowAxis.ContainsDataField && !ColumnAxis.ContainsDataField)
+                ColumnLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
         }
 
         internal void RemoveFieldFromAxis(FieldIndex index)
@@ -1475,10 +1493,16 @@ namespace ClosedXML.Excel
 
         private void Shift(int rows, int columns)
         {
+            // The filters move with the pivot table. A file can have an area without enough rows for the filters above it.
+            var topRow = Math.Max(GetTopRowWithFilters(), XLHelper.MinRowNumber);
+            var movedArea = new Area(topRow, Area.LeftColumn, Area.BottomRow, Area.RightColumn);
             Area = Area.ShiftRows(rows).ShiftColumns(columns);
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
-            foreach (var format in _conditionalFormats.Select(cf => cf.Format))
+            // A formula is relative to the first cell of the areas, so adjust it before the areas.
+            var formats = _conditionalFormats.Select(cf => cf.Format).ToList();
+            XLConditionalFormats.AdjustFormulas(formats, _worksheet, new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns));
+            foreach (var format in formats)
             {
                 var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
                 format.Areas = new XLAreaList(areas.ToList());
