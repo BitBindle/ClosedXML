@@ -705,6 +705,25 @@ internal class PictureAnchorTests
 
     [Test]
     [Issue("207")]
+    public void Picture_of_a_template_has_no_macro()
+    {
+        using var ms = CreateWorkbook(TwoCellAnchor(1, 1, Picture(2, "P1", "rId1", descr: "ALT").Replace("<xdr:pic>", "<xdr:pic macro=\"[0]!Macro1\">")));
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, ms.ToArray());
+        using var wb = XLWorkbook.OpenFromTemplate(file.Path);
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+
+        AssertDrawing(saved, (_, drawing) =>
+        {
+            var picture = drawing.Descendants<Xdr.Picture>().Single();
+            Assert.IsNull(picture.Macro);
+            Assert.AreEqual("ALT", picture.NonVisualPictureProperties!.NonVisualDrawingProperties!.Description!.Value);
+        });
+    }
+
+    [Test]
+    [Issue("207")]
     public void Load_reads_a_shared_image_one_time()
     {
         const int size = 1_000_000;

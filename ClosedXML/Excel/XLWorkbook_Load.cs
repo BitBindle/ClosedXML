@@ -84,6 +84,9 @@ namespace ClosedXML.Excel
                 {
                     picture.RelId = null;
                     picture.SavedAnchor = null;
+
+                    // The workbook does not have the VBA project of the template.
+                    picture.Template = picture.Template?.WithoutMacro();
                 }
 
                 foreach (var table in ws.Tables.Cast<XLTable>())
