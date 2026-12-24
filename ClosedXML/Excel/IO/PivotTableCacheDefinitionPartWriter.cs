@@ -172,7 +172,7 @@ namespace ClosedXML.Excel.IO
 
             for (var fieldIdx = 0; fieldIdx < pivotCache.FieldCount; ++fieldIdx)
             {
-                var cacheFieldName = pivotCache.FieldNames[fieldIdx];
+                var cacheFieldName = XmlEncoder.EncodeString(pivotCache.FieldNames[fieldIdx], escapeLineFeed: true);
                 var fieldValues = pivotCache.GetFieldValues(fieldIdx);
                 var xlSharedItems = pivotCache.GetFieldSharedItems(fieldIdx)
                     .GetCellValues()
@@ -307,7 +307,7 @@ namespace ClosedXML.Excel.IO
                         XLDataType.Blank => new MissingItem(),
                         XLDataType.Boolean => new BooleanItem { Val = value.GetBoolean() },
                         XLDataType.Number => new NumberItem { Val = value.GetNumber() },
-                        XLDataType.Text => new StringItem { Val = value.GetText() },
+                        XLDataType.Text => new StringItem { Val = XmlEncoder.EncodeString(value.GetText(), escapeLineFeed: true) },
                         XLDataType.Error => new ErrorItem { Val = value.GetError().ToFileString() },
                         XLDataType.DateTime => new DateTimeItem { Val = value.GetDateTime() },
                         XLDataType.TimeSpan => new DateTimeItem { Val = DateTime.FromOADate(value.GetUnifiedNumber()) },

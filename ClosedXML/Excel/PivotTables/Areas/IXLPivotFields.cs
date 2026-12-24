@@ -17,7 +17,8 @@ public interface IXLPivotFields : IEnumerable<IXLPivotField>
     IXLPivotField Add(String sourceName);
 
     /// <summary>
-    /// Add a field to the axis labels/report filters.
+    /// Add a field to the axis labels/report filters. If the pivot table has several values, an add of the
+    /// <see cref="XLConstants.PivotTable.ValuesSentinalLabel"/> field moves it from its place to the end of this axis.
     /// </summary>
     /// <param name="sourceName">Name of the field in <see cref="IXLPivotCache"/>. The value can
     ///     also be <see cref="XLConstants.PivotTable.ValuesSentinalLabel"/> for
@@ -30,8 +31,10 @@ public interface IXLPivotFields : IEnumerable<IXLPivotField>
     IXLPivotField Add(String sourceName, String? customName);
 
     /// <summary>
-    /// Remove all fields from the axis. It also removes data of removed fields, like custom names and items.
+    /// Remove all fields from the axis. The removed fields lose their custom names and their subtotal functions.
+    /// Their items stay, but lose their hidden and collapsed state.
     /// </summary>
+    /// <remarks><inheritdoc cref="Remove" path="/remarks/node()"/></remarks>
     void Clear();
 
     /// <summary>
@@ -83,6 +86,10 @@ public interface IXLPivotFields : IEnumerable<IXLPivotField>
     /// <summary>
     /// Remove a field from axis. Doesn't throw, if field is not present.
     /// </summary>
+    /// <remarks>
+    /// Excel needs the <see cref="XLConstants.PivotTable.ValuesSentinalLabel"/> field when a pivot table has several
+    /// values. In that case, ClosedXML adds the removed field to the <see cref="IXLPivotTable.ColumnLabels"/> again.
+    /// </remarks>
     /// <param name="sourceName"><see cref="IXLPivotField.SourceName"/> of a field to remove.</param>
     void Remove(String sourceName);
 }
