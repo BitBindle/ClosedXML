@@ -512,6 +512,8 @@ namespace ClosedXML.Excel
                     }
                 }
             }
+
+            CalcEngine.OnLoaded(this);
         }
 
         private void LoadDrawings(WorksheetPart wsPart, XLWorksheet ws)
