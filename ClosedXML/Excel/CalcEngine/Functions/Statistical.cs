@@ -66,7 +66,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("NORMINV", 3, 3, Adapt(NormInv), FunctionFlags.Scalar); // Returns the inverse of the normal cumulative distribution
             ce.RegisterFunction("NORMSDIST", 1, 1, Adapt(NormSDist), FunctionFlags.Scalar); // Returns the standard normal cumulative distribution
             ce.RegisterFunction("NORMSINV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar); // Returns the inverse of the standard normal cumulative distribution
-            ce.RegisterFunction("PEARSON", 2, 2, Adapt(Correl), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
+            ce.RegisterFunction("PEARSON", 2, 2, Adapt(Pearson), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
             ce.RegisterFunction("PERCENTILE", 2, 2, Adapt(Percentile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the k-th percentile of values in a range
             //PERCENTRANK	Returns the percentage rank of a value in a data set
             //PERMUT	Returns the number of permutations for a given number of objects
@@ -229,10 +229,24 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Correl(CalcContext ctx, Array[] arrays)
         {
+            // CORREL and PEARSON have a different error for lists without a number.
+            return GetCorrelation(ctx, arrays, XLError.DivisionByZero);
+        }
+
+        private static AnyValue Pearson(CalcContext ctx, Array[] arrays)
+        {
+            return GetCorrelation(ctx, arrays, XLError.NoValueAvailable);
+        }
+
+        private static AnyValue GetCorrelation(CalcContext ctx, Array[] arrays, XLError emptyError)
+        {
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
-            // A list without a variance or without a number has no correlation.
+            if (sample.Count == 0)
+                return emptyError;
+
+            // A list without a variance has no correlation.
             if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
@@ -640,6 +654,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
+
+            if (sample.Count == 0)
+                return XLError.NoValueAvailable;
 
             if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;

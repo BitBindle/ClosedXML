@@ -29,6 +29,7 @@ public class FunctionsTests
     [TestCase("PERCENTILE({-1E+308,1E+308},0.5)")]
     [TestCase("CORREL({1E+200,-1E+200},{1E+200,-1E+200})")]
     [TestCase("SLOPE({1E+200,-1E+200},{1E+200,-1E+200})")]
+    [TestCase("MMULT({1E+308},{10})")]
     public void Function_result_that_is_not_a_finite_number_is_number_error(string formula)
     {
         using var wb = new XLWorkbook();

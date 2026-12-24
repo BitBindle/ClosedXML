@@ -694,6 +694,9 @@ namespace ClosedXML.Excel.CalcEngine
                         ctx.ThrowIfCancelled();
                         matrixC[i, j] += matrixA[i, k] * matrixB[k, j];
                     }
+
+                    if (!double.IsFinite(matrixC[i, j]))
+                        return XLError.NumberInvalid;
                 }
             }
 
