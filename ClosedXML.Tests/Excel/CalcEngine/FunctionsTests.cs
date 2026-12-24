@@ -18,6 +18,32 @@ public class FunctionsTests
         Assert.AreEqual("Text", actual);
     }
 
+    // A cell can't have a value that is infinite or not a number
+    [TestCase("PMT(12,360,1000)")]
+    [TestCase("IPMT(12,1,360,1000,0,0)")]
+    [TestCase("PPMT(12,1,360,1000)")]
+    [TestCase("PPMT(0.1,1,10000,1000)")]
+    [TestCase("SLN(1E+308,-1E+308,1)")]
+    [TestCase("CONVERT(1E+300,\"Ym\",\"ym\")")]
+    [TestCase("NORMDIST(0,0,1E-310,FALSE)")]
+    [TestCase("PERCENTILE({-1E+308,1E+308},0.5)")]
+    [TestCase("CORREL({1E+200,-1E+200},{1E+200,-1E+200})")]
+    [TestCase("SLOPE({1E+200,-1E+200},{1E+200,-1E+200})")]
+    [TestCase("MMULT({1E+308},{10})")]
+    public void Function_result_that_is_not_a_finite_number_is_number_error(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = formula;
+        ws.Cell("A2").FormulaA1 = $"ERROR.TYPE({formula})";
+        ws.Range("B1:B2").FormulaArrayA1 = formula;
+
+        Assert.AreEqual(XLError.NumberInvalid, ws.Cell("A1").Value);
+        Assert.AreEqual(6, ws.Cell("A2").Value);
+        Assert.AreEqual(XLError.NumberInvalid, ws.Cell("B1").Value);
+        Assert.AreEqual(XLError.NumberInvalid, ws.Cell("B2").Value);
+    }
+
     [Test]
     public void Clean()
     {

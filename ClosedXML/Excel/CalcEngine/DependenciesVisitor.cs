@@ -248,10 +248,11 @@ namespace ClosedXML.Excel.CalcEngine
                 return parametersReference;
             }
 
-            if (XLHelper.FunctionComparer.Equals(node.Name, "SUMIF") && node.Parameters.Count == 3)
+            if (node.Parameters.Count == 3 &&
+                (XLHelper.FunctionComparer.Equals(node.Name, "SUMIF") || XLHelper.FunctionComparer.Equals(node.Name, "AVERAGEIF")))
             {
-                // SUMIF reads the sum range from its first cell in the size of the range,
-                // e.g. SUMIF(A1:A3,">0",B1) reads B1:B3. Add the resized sum range.
+                // SUMIF and AVERAGEIF read the last range from its first cell in the size of the first range,
+                // e.g. SUMIF(A1:A3,">0",B1) reads B1:B3. Add the resized last range.
                 var rangeAreas = node.Parameters[0].Accept(context, this);
                 var criteriaAreas = node.Parameters[1].Accept(context, this);
                 var sumAreas = node.Parameters[2].Accept(context, this);

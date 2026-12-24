@@ -358,6 +358,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(140, ws.Cell("D1").Value);
         }
 
+        [Test]
+        public void Mark_dirty_affects_averageif_with_implicit_average_range()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { new[] { 1, 10 }, new[] { 2, 20 }, new[] { 3, 30 } });
+            ws.Cell("D1").FormulaA1 = "AVERAGEIF(A1:A3,\">0\",B1)";
+            Assert.AreEqual(20, ws.Cell("D1").Value);
+
+            // B2 is outside of the written average range B1, but AVERAGEIF reads B1:B3.
+            ws.Cell("B2").Value = 110;
+            Assert.AreEqual(50, ws.Cell("D1").Value);
+        }
+
         #endregion
 
         #region Rename sheet
