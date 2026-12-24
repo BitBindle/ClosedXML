@@ -53,6 +53,11 @@ namespace ClosedXML.Excel
 
             internal Dictionary<XLDxfValue, uint> DxfMap = new();
 
+            /// <summary>
+            /// The ids of the worksheets with a selected tab.
+            /// </summary>
+            internal HashSet<uint> SelectedTabs { get; } = new();
+
             public uint TableId { get; set; }
 
             /// <summary>

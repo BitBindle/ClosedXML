@@ -177,27 +177,54 @@ internal class WorksheetPartReader
 
         if (sheetProperty.PageSetupProperties != null)
             pageSetupProperties = sheetProperty.PageSetupProperties;
+
+        // The number of pages is in an optional element. The default is one page.
+        if (OpenXmlHelper.GetBooleanValueAsBool(sheetProperty.PageSetupProperties?.FitToPage, false))
+            ws.PageSetup.FitToPages(1, 1);
     }
 
     private static void LoadColumns(XLWorksheet ws, Columns columns)
     {
         if (columns == null) return;
 
-        var wsDefaultColumn =
-            columns.Elements<Column>().FirstOrDefault(c => c.Max?.Value == XLHelper.MaxColumnNumber);
-
-        if (wsDefaultColumn != null && wsDefaultColumn.Width != null)
-            ws.ColumnWidth = wsDefaultColumn.Width - XLConstants.ColumnWidthOffset;
-
         // Sheet doesn't have a format, only column spans have format. When whole sheet is selected
         // to change format, Excel will mark all cols spans as having a particular format. Format
         // is considered a sheet format when all columns have a format and it's in the last column.
         var colSpanFormats = columns.Elements<Column>().Select(c => (MinColumn: c.Min?.Value, MaxColumn: c.Max?.Value, XfId: c.Style?.Value ?? 0)).ToArray();
         var allColsHaveFormat = colSpanFormats.Sum(x => x.MaxColumn - x.MinColumn + 1) == XLHelper.MaxColumnNumber;
+        var sheetHasFormatOfLastSpan = false;
         if (allColsHaveFormat)
         {
             var lastColumnXfId = colSpanFormats.Single(x => x.MaxColumn == XLHelper.MaxColumnNumber).XfId;
+            sheetHasFormatOfLastSpan = lastColumnXfId != 0;
             ApplyStyle(ws, checked((int)lastColumnXfId), ws.Workbook.Styles);
+        }
+
+        var lastSpan = columns.Elements<Column>().FirstOrDefault(c => c.Max?.Value == XLHelper.MaxColumnNumber);
+        if (lastSpan is not null)
+        {
+            var isHidden = lastSpan.Hidden?.Value ?? false;
+            var collapsed = lastSpan.Collapsed?.Value ?? false;
+            var outlineLevel = lastSpan.OutlineLevel?.Value ?? 0;
+
+            // If all columns have a span, the sheet has the width of the last span, as it has its format.
+            // Without a span for each column, the width belongs only to the columns of the last span.
+            if (allColsHaveFormat && !isHidden && lastSpan.Width?.Value is { } lastSpanWidth)
+                ws.ColumnWidth = lastSpanWidth - XLConstants.ColumnWidthOffset;
+
+            // The sheet can't keep the other properties, or the first column of the last span.
+            if (!allColsHaveFormat || isHidden || collapsed || outlineLevel > 0)
+            {
+                var firstColumn = lastSpan.Min?.Value ?? throw PartStructureException.MissingAttribute("min");
+                var width = lastSpan.Width?.Value - XLConstants.ColumnWidthOffset ?? ws.ColumnWidth;
+                ws.Internals.ColumnsCollection.Tail = new XLColumnTail(checked((int)firstColumn), width)
+                {
+                    IsHidden = isHidden,
+                    Collapsed = collapsed,
+                    OutlineLevel = outlineLevel,
+                    FormatValue = lastSpan.Style?.Value is { } styleIndex ? ws.Workbook.Styles.CellFormats[checked((int)styleIndex)] : null,
+                };
+            }
         }
 
         foreach (Column col in columns.Elements<Column>())
@@ -232,6 +259,11 @@ internal class WorksheetPartReader
             if (col.Style?.Value is { } styleIndex)
             {
                 ApplyStyle(xlColumns, checked((int)styleIndex), ws.Workbook.Styles);
+            }
+            else if (sheetHasFormatOfLastSpan)
+            {
+                // Without the attribute, a column has the format 0 and not the format of the last span.
+                ApplyStyle(xlColumns, 0, ws.Workbook.Styles);
             }
         }
     }
@@ -268,6 +300,9 @@ internal class WorksheetPartReader
             }
         }
 
+        // The zoom scale is for the view, so set the view first.
+        if (sheetView.View != null)
+            ws.SheetView.View = sheetView.View.Value.ToClosedXml();
         if (sheetView.ZoomScale != null)
             ws.SheetView.ZoomScale = (int)UInt32Value.ToUInt32(sheetView.ZoomScale);
         if (sheetView.ZoomScaleNormal != null)
@@ -426,6 +461,15 @@ internal class WorksheetPartReader
                 else
                     conditionalFormat.TimePeriod = XLTimePeriod.Yesterday;
             }
+            else if (conditionalFormat.ConditionalFormatType == XLConditionalFormatType.AboveAverage)
+            {
+                conditionalFormat.AverageOptions = new XLCFAverageOptions
+                {
+                    AboveAverage = OpenXmlHelper.GetBooleanValueAsBool(fr.AboveAverage, true),
+                    EqualAverage = OpenXmlHelper.GetBooleanValueAsBool(fr.EqualAverage, false),
+                    StdDev = fr.StdDev?.Value,
+                };
+            }
 
             if (fr.Elements<ColorScale>().Any())
             {
@@ -511,24 +555,57 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.SequenceOfReferences?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
-            foreach (var rangeAddress in txt.Split(' '))
-            {
-                var dvt = ws.DataValidations.Create(Area.Parse(rangeAddress));
-                if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
-                if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
-                if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
-                if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
-                if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
-                if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
-                if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
-                if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
-                if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
-                if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
-                if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                if (dvs.Formula1 != null) dvt.MinValue = DecodeFormula(dvs.Formula1.Text);
-                if (dvs.Formula2 != null) dvt.MaxValue = DecodeFormula(dvs.Formula2.Text);
-            }
+            var dvt = CreateDataValidation(ws, txt, out var firstArea);
+            if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
+            if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
+            if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
+            if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
+            if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
+            if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
+            if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
+            if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
+            if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
+            if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
+            if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
+            SetFormulas(
+                dvt,
+                firstArea,
+                dvs.Formula1 is { } formula1 ? DecodeFormula(formula1.Text) : null,
+                dvs.Formula2 is { } formula2 ? DecodeFormula(formula2.Text) : null);
         }
+    }
+
+    /// <summary>
+    /// Create one data validation for all areas, because the formulas are relative to the first cell of the first area.
+    /// </summary>
+    /// <param name="ws">The sheet of the data validation.</param>
+    /// <param name="sequenceOfReferences">The areas in the file.</param>
+    /// <param name="firstArea">The first area in the file.</param>
+    private static XLDataValidation CreateDataValidation(XLWorksheet ws, string sequenceOfReferences, out Area firstArea)
+    {
+        var areas = sequenceOfReferences.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        firstArea = Area.Parse(areas[0]);
+        var dataValidation = ws.DataValidations.Create(firstArea);
+        foreach (var area in areas.Skip(1))
+            ws.DataValidations.AddArea(dataValidation, Area.Parse(area));
+
+        return dataValidation;
+    }
+
+    /// <summary>
+    /// Set the formulas from the file. They are relative to the first cell of the first area in the file.
+    /// </summary>
+    private static void SetFormulas(XLDataValidation dataValidation, Area firstArea, string? formula1, string? formula2)
+    {
+        dataValidation.SetLoadedFormulas(formula1, formula2);
+        var areas = dataValidation.Areas;
+        if (areas[0].FirstPoint == firstArea.FirstPoint)
+            return;
+
+        // Another area contains the first cell. Move the formulas only if they keep all references.
+        dataValidation.Areas = new XLAreaList([firstArea, .. areas.DeleteWithoutShift(firstArea)]);
+        if (dataValidation.CanMoveFormulas(areas[0].FirstPoint))
+            dataValidation.SetAreas(areas);
     }
 
     private static void LoadHyperlinks(Hyperlinks hyperlinks, WorksheetPart worksheetPart, XLWorksheet ws)
@@ -548,7 +625,7 @@ internal class WorksheetPartReader
             foreach (XLCell xlCell in xlRange.Cells())
             {
                 if (hl.Id?.Value is { } relId)
-                    xlCell.SetCellHyperlink(new XLHyperlink(hyperlinkDictionary[relId], tooltip));
+                    xlCell.SetCellHyperlink(new XLHyperlink(hyperlinkDictionary[relId], tooltip) { ExternalLocation = hl.Location?.Value });
                 else if (hl.Location?.Value is { } location)
                     xlCell.SetCellHyperlink(new XLHyperlink(location, tooltip));
                 else
@@ -599,15 +676,10 @@ internal class WorksheetPartReader
             ws.PageSetup.Scale = ParseInt32(pageSetup.Scale, "scale");
         if (pageSetupProperties != null && pageSetupProperties.FitToPage != null && pageSetupProperties.FitToPage.Value)
         {
-            if (pageSetup.FitToWidth == null)
-                ws.PageSetup.PagesWide = 1;
-            else
-                ws.PageSetup.PagesWide = ParseInt32(pageSetup.FitToWidth, "fitToWidth");
-
-            if (pageSetup.FitToHeight == null)
-                ws.PageSetup.PagesTall = 1;
-            else
-                ws.PageSetup.PagesTall = ParseInt32(pageSetup.FitToHeight, "fitToHeight");
+            // The sheet does not use the scale, so the method also removes it.
+            ws.PageSetup.FitToPages(
+                pageSetup.FitToWidth == null ? 1 : ParseInt32(pageSetup.FitToWidth, "fitToWidth"),
+                pageSetup.FitToHeight == null ? 1 : ParseInt32(pageSetup.FitToHeight, "fitToHeight"));
         }
         if (pageSetup.PageOrder != null)
             ws.PageSetup.PageOrder = pageSetup.PageOrder.Value.ToClosedXml();
@@ -705,23 +777,23 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.ReferenceSequence?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
-            foreach (var rangeAddress in txt.Split(' '))
-            {
-                var dvt = ws.DataValidations.Create(Area.Parse(rangeAddress));
-                if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
-                if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
-                if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
-                if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
-                if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
-                if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
-                if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
-                if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
-                if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
-                if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
-                if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                if (dvs.DataValidationForumla1 != null) dvt.MinValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla1.InnerText);
-                if (dvs.DataValidationForumla2 != null) dvt.MaxValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla2.InnerText);
-            }
+            var dvt = CreateDataValidation(ws, txt, out var firstArea);
+            if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
+            if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
+            if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
+            if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
+            if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
+            if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
+            if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
+            if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
+            if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
+            if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
+            if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
+            SetFormulas(
+                dvt,
+                firstArea,
+                dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.RestoreSpillOperator(formula1.InnerText) : null,
+                dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
         }
 
         foreach (var conditionalFormattingRule in extensions
@@ -804,6 +876,8 @@ internal class WorksheetPartReader
 
     private static XLCFDataBarOptions LoadDataBarOptions(X14.DataBar dataBar)
     {
+        var thresholdTypes = dataBar.Elements<X14.ConditionalFormattingValueObject>().Select(t => t.Type?.Value).ToList();
+
         // The defaults are the schema defaults of [MS-XLSX] CT_DataBar.
         return new XLCFDataBarOptions
         {
@@ -814,6 +888,8 @@ internal class WorksheetPartReader
             NegativeBarColorSameAsPositive = dataBar.NegativeBarColorSameAsPositive?.Value ?? false,
             NegativeBarBorderColorSameAsPositive = dataBar.NegativeBarBorderColorSameAsPositive?.Value ?? true,
             NegativeBorderColor = dataBar.GetFirstChild<X14.NegativeBorderColor>()?.ToClosedXMLColor(),
+            AutomaticMinimum = thresholdTypes.Contains(X14.ConditionalFormattingValueObjectTypeValues.AutoMin),
+            AutomaticMaximum = thresholdTypes.Contains(X14.ConditionalFormattingValueObjectTypeValues.AutoMax),
             Direction = dataBar.Direction?.Value.ToClosedXml() ?? XLCFDataBarDirection.Context,
             AxisPosition = dataBar.AxisPosition?.Value.ToClosedXml() ?? XLCFDataBarAxisPosition.Automatic,
             AxisColor = dataBar.GetFirstChild<X14.BarAxisColor>()?.ToClosedXMLColor(),

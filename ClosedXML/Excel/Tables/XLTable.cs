@@ -187,6 +187,11 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// The autofilter, if something already uses it. The <see cref="XLAutoFilter.Range"/> can be out of date.
+        /// </summary>
+        internal XLAutoFilter? ExistingAutoFilter => _autoFilter;
+
+        /// <summary>
         /// Does the table show an autofilter with a condition that can hide a row?
         /// </summary>
         internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
@@ -730,9 +735,6 @@ namespace ClosedXML.Excel
             _showHeaderRow = true;
             if (setAutofilter)
                 InitializeAutoFilter();
-
-            if (RowCount() == 1)
-                InsertRowsBelow(1);
         }
 
         public void InitializeAutoFilter()
@@ -744,6 +746,9 @@ namespace ClosedXML.Excel
         {
             var uniqueNames = new HashSet<string>();
             _uniqueNames = uniqueNames;
+            if (!_showHeaderRow)
+                return;
+
             Int32 co = 1;
             foreach (var c in Row(1).Cells().OfType<XLCell>())
             {

@@ -4,7 +4,17 @@ using System.Collections.Generic;
 
 namespace ClosedXML.Excel
 {
-    public enum XLFilterDynamicType { AboveAverage, BelowAverage }
+    public enum XLFilterDynamicType
+    {
+        AboveAverage,
+        BelowAverage,
+
+        /// <summary>
+        /// A dynamic filter from a file that ClosedXML does not apply, for example a filter for this month.
+        /// A save writes the filter back.
+        /// </summary>
+        Other
+    }
 
     public enum XLFilterType { None, Regular, Custom, TopBottom, Dynamic }
 
@@ -67,6 +77,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// If <c>true</c>, <see cref="SortColumn"/> and <see cref="SortOrder"/> contain valid values.
+        /// A delete of the sorted column changes the value to <c>false</c>.
         /// </remarks>
         Boolean Sorted { get; }
 

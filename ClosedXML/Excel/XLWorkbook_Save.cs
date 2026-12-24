@@ -458,9 +458,16 @@ namespace ClosedXML.Excel
                 var themePart = workbookPart.AddNewPart<ThemePart>(context.RelIdGenerator.GetNext(RelType.Workbook));
                 ThemePartWriter.GenerateContent(themePart, (XLTheme)Theme);
             }
+            else
+            {
+                ThemePartWriter.UpdateColors(workbookPart.ThemePart, (XLTheme)Theme, SavedTheme);
+            }
+
+            var savedTheme = (XLTheme)Theme with { };
+            context.SourceActions.Add(() => SavedTheme = savedTheme);
 
             // Custom properties
-            if (CustomProperties.Any())
+            if (CustomProperties.Any() || ((XLCustomProperties)CustomProperties).Unsupported.Count > 0)
             {
                 var customFilePropertiesPart =
                     document.CustomFilePropertiesPart ?? document.AddNewPart<CustomFilePropertiesPart>(context.RelIdGenerator.GetNext(RelType.Workbook));
