@@ -1961,6 +1961,7 @@ namespace ClosedXML.Excel.IO
             // Find the anchors before the first change, because a change of the part can change the index of an anchor.
             var anchors = GetSavedAnchors(worksheetPart.DrawingsPart, pictures);
             var writtenPictures = new HashSet<Drawings.XLPicture>();
+            var shapeIds = new DrawingShapeIds();
             try
             {
                 if (worksheetPart.DrawingsPart is { } drawingsPart)
@@ -1968,12 +1969,12 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var picture in pictures)
                 {
-                    anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), context);
+                    anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), shapeIds, context);
                     writtenPictures.Add(picture);
                 }
 
-                if (pictures.Count > 0)
-                    RebaseNonVisualDrawingPropertiesIds(worksheetPart);
+                if (pictures.Count > 0 && worksheetPart.DrawingsPart?.WorksheetDrawing is { } worksheetDrawing)
+                    shapeIds.SetUniqueIds(worksheetDrawing);
             }
             finally
             {
@@ -2039,13 +2040,26 @@ namespace ClosedXML.Excel.IO
         {
             foreach (var picture in deletedPictures)
             {
+                var relIds = new HashSet<String>();
+                if (picture.RelId is { } imageRelId)
+                    relIds.Add(imageRelId);
+
+                // A picture can also have a link or more images, for example an SVG image.
                 if (anchors.TryGetValue(picture, out var anchor))
+                {
+                    relIds.UnionWith(Drawings.XLPictureTemplate.GetRelationshipAttributes(anchor).Select(x => x.Attribute.Value).OfType<String>());
                     anchor.Remove();
+                }
 
                 // An anchor that refers to a deleted image part makes a corrupt file for Excel. A different picture,
                 // a group shape or the fill of a shape can use the same image.
-                if (picture.RelId is { } relId && drawingsPart.HasPartWithId(relId) && !IsRelationshipUsed(drawingsPart, relId))
-                    drawingsPart.DeletePart(relId);
+                foreach (var relId in relIds.Where(relId => !IsRelationshipUsed(drawingsPart, relId)))
+                {
+                    if (drawingsPart.HasPartWithId(relId))
+                        drawingsPart.DeletePart(relId);
+                    else if (drawingsPart.HyperlinkRelationships.Any(r => r.Id == relId) || drawingsPart.ExternalRelationships.Any(r => r.Id == relId))
+                        drawingsPart.DeleteReferenceRelationship(relId);
+                }
             }
 
             static bool IsRelationshipUsed(DrawingsPart drawingsPart, String relId)
@@ -2059,7 +2073,7 @@ namespace ClosedXML.Excel.IO
         /// Write the picture to its existing anchor or to a new anchor.
         /// </summary>
         /// <returns>The anchor of the picture.</returns>
-        private static OpenXmlElement WritePictureAnchor(WorksheetPart worksheetPart, Drawings.XLPicture pic, OpenXmlElement? existingAnchor, SaveContext context)
+        private static OpenXmlElement WritePictureAnchor(WorksheetPart worksheetPart, Drawings.XLPicture pic, OpenXmlElement? existingAnchor, DrawingShapeIds shapeIds, SaveContext context)
         {
             var drawingsPart = worksheetPart.DrawingsPart ??
                                worksheetPart.AddNewPart<DrawingsPart>(context.RelIdGenerator.GetNext(RelType.Workbook));
@@ -2084,7 +2098,8 @@ namespace ClosedXML.Excel.IO
             // Overwrite actual image binary data
             String relId;
             ImagePart imagePart;
-            if (pic.RelId is { } existingRelId && drawingsPart.HasPartWithId(existingRelId))
+            // Without an anchor, the id is not from this drawing part. A different picture can have the same id.
+            if (existingAnchor is not null && pic.RelId is { } existingRelId && drawingsPart.HasPartWithId(existingRelId))
             {
                 relId = existingRelId;
                 imagePart = drawingsPart.GetPartById(relId) as ImagePart ?? throw PartStructureException.ExpectedElementNotFound("image part");
@@ -2114,11 +2129,14 @@ namespace ClosedXML.Excel.IO
             var extentsCy = ConvertToEnglishMetricUnits(pic.Height, wb.DpiY);
 
             // Keep the properties that ClosedXML does not load, for example a crop, a rotation or a link.
-            var hasSavedSize = existingAnchor is not null && savedLayout?.Width == layout.Width && savedLayout.Height == layout.Height;
+            var template = existingPicture is null ? pic.Template : null;
+            var hasSavedSize = template is not null
+                ? template.Width == layout.Width && template.Height == layout.Height
+                : existingAnchor is not null && savedLayout?.Width == layout.Width && savedLayout.Height == layout.Height;
             Xdr.Picture xdrPicture;
-            if (existingPicture is not null)
+            if (existingPicture is not null || template is not null)
             {
-                xdrPicture = (Xdr.Picture)existingPicture.CloneNode(true);
+                xdrPicture = existingPicture is not null ? (Xdr.Picture)existingPicture.CloneNode(true) : CreatePictureFromTemplate(template!);
                 if (!hasSavedSize)
                     SetPictureSize(xdrPicture, extentsCx, extentsCy);
             }
@@ -2127,7 +2145,7 @@ namespace ClosedXML.Excel.IO
                 xdrPicture = CreatePicture();
             }
 
-            var clientData = (Xdr.ClientData?)existingAnchor?.GetFirstChild<Xdr.ClientData>()?.CloneNode(true) ?? new Xdr.ClientData();
+            var clientData = (Xdr.ClientData?)existingAnchor?.GetFirstChild<Xdr.ClientData>()?.CloneNode(true) ?? template?.CreateClientData() ?? new Xdr.ClientData();
             var extent = new Xdr.Extent { Cx = extentsCx, Cy = extentsCy };
             if (hasSavedSize && existingAnchor?.GetFirstChild<Xdr.Extent>() is { } existingExtent)
                 extent = (Xdr.Extent)existingExtent.CloneNode(true);
@@ -2209,12 +2227,22 @@ namespace ClosedXML.Excel.IO
 
             return newAnchor;
 
+            Xdr.Picture CreatePictureFromTemplate(Drawings.XLPictureTemplate template)
+            {
+                var picture = template.CreatePicture(drawingsPart, relId, () => context.RelIdGenerator.GetNext(RelType.Workbook));
+
+                // The load needs the element, so it exists.
+                var properties = picture.NonVisualPictureProperties!.NonVisualDrawingProperties!;
+                properties.Id = shapeIds.GetNewId(worksheetDrawing);
+                properties.Name = pic.Name;
+                return picture;
+            }
+
             Xdr.Picture CreatePicture()
             {
-                var maxId = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>().Select(p => p.Id?.Value ?? 0U).DefaultIfEmpty().Max();
                 return new Xdr.Picture(
                     new Xdr.NonVisualPictureProperties(
-                        new Xdr.NonVisualDrawingProperties { Id = maxId + 1, Name = pic.Name },
+                        new Xdr.NonVisualDrawingProperties { Id = shapeIds.GetNewId(worksheetDrawing), Name = pic.Name },
                         new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
                     ),
                     new Xdr.BlipFill(
@@ -2238,17 +2266,6 @@ namespace ClosedXML.Excel.IO
                 shapeProperties.Transform2D ??= new Transform2D(new Offset { X = 0, Y = 0 });
                 shapeProperties.Transform2D.Extents = new Extents { Cx = cx, Cy = cy };
             }
-        }
-
-        private static void RebaseNonVisualDrawingPropertiesIds(WorksheetPart worksheetPart)
-        {
-            if (worksheetPart.DrawingsPart?.WorksheetDrawing is not { } worksheetDrawing)
-                return;
-
-            var toRebase = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>()
-                .ToList();
-
-            toRebase.ForEach(nvdpr => nvdpr.Id = Convert.ToUInt32(toRebase.IndexOf(nvdpr) + 1));
         }
 
         private static void PopulateTablePartReferences(XLTables xlTables, Worksheet worksheet, XLWorksheetContentManager cm)
@@ -2680,7 +2697,7 @@ namespace ClosedXML.Excel.IO
                 return context.GetStyleId(worksheet.Internals.ColumnsCollection.GetFormat(xlCell.Point.Column) ?? worksheet.FormatValue);
             }
 
-            // Get the label of a cell in the totals row (xor with function). If the label is white space,
+            // Get the label of a cell in the totals row (xor with function). If the cell does not have the label,
             // return null and the writer writes the cell value. The lambdas capture the cell, so they
             // are in a separate method. The compiler allocates the closure for a captured parameter at
             // the start of the method, and WriteCell runs for each cell.
@@ -2688,7 +2705,7 @@ namespace ClosedXML.Excel.IO
             {
                 var table = xlCell.Worksheet.Tables.First<XLTable>(t => t.AsRange().Contains(xlCell));
                 var field = (XLTableField)table.Fields.First(f => f.Column.ColumnNumber() == xlCell.Address.ColumnNumber);
-                return String.IsNullOrWhiteSpace(field.TotalsRowLabel) ? null : field.TotalsRowLabel;
+                return field.GetLabelOfTotalsCell();
             }
         }
 

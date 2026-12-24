@@ -341,9 +341,11 @@ namespace ClosedXML.Excel
             if (_filters.Count == 1)
                 return _filters[0].Condition(cell, this);
 
-            // All filter conditions are connected by a single type of logical condition. Regular
-            // filters use 'Or', custom has up to two clauses connected by 'And'/'Or' and rest is
-            // single clause.
+            if (FilterType == XLFilterType.Regular)
+                return MatchesAnyRegularFilter(cell);
+
+            // All filter conditions are connected by a single type of logical condition. Custom has
+            // up to two clauses connected by 'And'/'Or' and rest is single clause.
             var connector = _filters[1].Connector;
             return connector switch
             {
@@ -351,6 +353,25 @@ namespace ClosedXML.Excel
                 XLConnector.Or => _filters.Any(filter => filter.Condition(cell, this)),
                 _ => throw new NotSupportedException(),
             };
+        }
+
+        /// <summary>
+        /// Regular filters use 'Or'. A column can have many filter values, and the format of a cell value takes longer
+        /// than a comparison. Thus the method formats the cell value one time for all filter values.
+        /// </summary>
+        private bool MatchesAnyRegularFilter(IXLCell cell)
+        {
+            string? content = null;
+            foreach (var filter in _filters)
+            {
+                var isMatch = filter.Value is string filterValue
+                    ? XLFilter.ContentMatches(content ??= XLFilter.GetContent(cell), filterValue)
+                    : filter.Condition(cell, this);
+                if (isMatch)
+                    return true;
+            }
+
+            return false;
         }
     }
 }
