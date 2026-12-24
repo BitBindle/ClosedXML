@@ -49,8 +49,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static double Combin(CalcContext ctx, double n, double k)
         {
-            // The shorter product has the same result, and its intermediate values are never larger than the result
-            // times n. The longer one can overflow, e.g. for C(1000000,999999).
+            // The shorter product has the same result, and it never gets larger than the result. The longer one can
+            // overflow, e.g. for C(1000000,999999).
             k = Math.Min(k, n - k);
             if (k == 0) return 1;
 
@@ -60,10 +60,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             for (var i = 1; i <= k; i++, n--)
             {
                 ctx.ThrowIfCancelled();
-                result *= n;
-                result /= i;
 
-                // The product only grows, so stop when it is infinite.
+                // The product with n can be too large, although the quotient is not, e.g. for C(1029,514). Only then
+                // divide first, because the division can have a remainder.
+                var product = result * n;
+                result = double.IsInfinity(product) ? result / i * n : product / i;
+
+                // The result only grows, so stop when it is infinite.
                 if (double.IsInfinity(result))
                     return result;
             }
@@ -181,12 +184,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var coef = Math.Pow(10, Math.Abs(digits));
             var scaled = digits < 0 ? value / coef : value * coef;
 
+            // The quotient can be too small for a double, but it is not zero. It must round up to 1 and down to 0.
+            if (scaled == 0)
+                scaled = Math.CopySign(double.Epsilon, value);
+
             // The scaled value has all 15 significant digits before the decimal point, so there is nothing to round.
             if (digits > 0 && Math.Abs(scaled) >= 1e15)
                 return value;
 
             // The addition changes a negative zero to a zero.
             var rounded = round(SnapToInteger(scaled)) + 0.0;
+
+            // The power of 10 can be infinite, and its product with zero is not a number.
+            if (rounded == 0)
+                return 0;
+
             return digits < 0 ? rounded * coef : rounded / coef;
         }
 

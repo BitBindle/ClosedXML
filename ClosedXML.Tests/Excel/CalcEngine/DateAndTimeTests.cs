@@ -1179,13 +1179,19 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expected, (double)wb.Evaluate($"DATEVALUE(\"{text}\")"));
         }
 
-        [Test]
+        [TestCase("January 1850")]
+        [TestCase("1/1/0001")]
+        [TestCase("1/5/0050")]
+        [TestCase("12/31/1899")]
+        [TestCase("January 0001")]
+        [TestCase("January 0050")]
+        [TestCase("1-January-0050")]
         [Issue("189")]
         [SetCulture("en-US")]
-        public void DateValue_returns_error_for_a_month_before_1900()
+        public void DateValue_returns_error_for_a_date_before_1900(string text)
         {
             using var wb = new XLWorkbook();
-            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"January 1850\")"));
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate($"DATEVALUE(\"{text}\")"));
         }
     }
 }

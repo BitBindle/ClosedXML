@@ -329,7 +329,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (start >= text.Length)
                 return string.Empty;
 
-            if (start + length >= text.Length)
+            // The sum of the start and the length can be too large for an integer.
+            if (length >= text.Length - start)
                 return text[start..];
 
             return text.Substring(start, length);
@@ -562,7 +563,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // The format of a text is the last section of the format, e.g. ">@<".
                 if (value.IsText && !string.IsNullOrWhiteSpace(format))
-                    return FormatValue(value.GetText());
+                    return FormatValue(new NumberFormat(format), value.GetText());
 
                 return value
                     .ToText(ctx.Culture)
@@ -583,13 +584,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (isDateFormat && (number < 0 || number >= ctx.DateSystemUpperLimit))
                 return XLError.IncompatibleValue;
 
-            return FormatValue(number);
+            return FormatValue(nf, number);
 
-            ScalarValue FormatValue(object formattedValue)
+            ScalarValue FormatValue(NumberFormat numberFormat, object formattedValue)
             {
                 try
                 {
-                    return new NumberFormat(format).Format(formattedValue, ctx.Culture);
+                    return numberFormat.Format(formattedValue, ctx.Culture);
                 }
                 catch
                 {
@@ -714,36 +715,35 @@ namespace ClosedXML.Excel.CalcEngine
         {
             // No idea how Date/Time parsing works, good enough for initial approach
             var cultureFormat = culture.DateTimeFormat;
-            var dateTimeFormats = new[]
+            var dateFormats = new[]
             {
                 cultureFormat.ShortDatePattern,
                 cultureFormat.YearMonthPattern,
-                cultureFormat.ShortTimePattern,
-                cultureFormat.LongTimePattern,
                 // Format 14. The month is first only in a culture that writes it first.
                 cultureFormat.ShortDatePattern.StartsWith('M') ? "MM-dd-yy" : cultureFormat.ShortDatePattern,
                 @"d-MMMM-yy", // format 15
                 // Format 16 'd-mmmm' has no year. TextToNumber above reads it with the year of the clock.
-                @"d-MMM-yyyy",
+                @"d-MMM-yyyy"
+            };
+            const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
+            if (DateTime.TryParseExact(text, dateFormats, culture, dateTimeStyle, out var date))
+            {
+                // Check the year before the conversion, because a date in the years 1 to 99 has no serial date.
+                var hasSerialDate = date.Year >= 1900;
+                serialDate = hasSerialDate ? date.ToSerialDateTime() : default;
+                return hasSerialDate;
+            }
+
+            var timeFormats = new[]
+            {
+                cultureFormat.ShortTimePattern,
+                cultureFormat.LongTimePattern,
                 @"H:mm", // format 20
                 @"H:mm:ss" // format 21
             };
-            const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
-            if (!DateTime.TryParseExact(text, dateTimeFormats, culture, dateTimeStyle, out var parsedDate))
-            {
-                serialDate = default;
-                return false;
-            }
-
-            // A time without a date is on the first day of the .NET calendar.
-            if (parsedDate.Date == DateTime.MinValue)
-            {
-                serialDate = parsedDate.TimeOfDay.ToSerialDateTime();
-                return true;
-            }
-
-            serialDate = parsedDate.ToSerialDateTime();
-            return parsedDate.Year >= 1900;
+            var hasTime = DateTime.TryParseExact(text, timeFormats, culture, dateTimeStyle, out var time);
+            serialDate = time.TimeOfDay.ToSerialDateTime();
+            return hasTime;
         }
 
         private static ScalarValue NumberValue(CalcContext ctx, string text, string decimalSeparator, string groupSeparator)

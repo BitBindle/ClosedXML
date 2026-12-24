@@ -584,6 +584,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ABC", 3, 5, ExpectedResult = "C")]
         [TestCase("ABC", 3, 1, ExpectedResult = "C")]
         [TestCase("ABC", 4, 1, ExpectedResult = "")]
+        [TestCase("ABC", 2, 2147483647, ExpectedResult = "BC")]
         [TestCase("A", 1, 1, ExpectedResult = "A")]
         [TestCase(@"abcdef", 3, 2, ExpectedResult = "cd")]
         [TestCase(@"abcdef", 4, 5, ExpectedResult = "def")]
@@ -1365,6 +1366,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("1E999%")]
         [TestCase("13-12-20")]
         [TestCase("January 1850")]
+        [TestCase("1/1/0001")]
+        [TestCase("1/5/0050")]
+        [TestCase("12/31/1899")]
+        [TestCase("January 0001")]
+        [TestCase("January 0050")]
+        [TestCase("1-January-0050")]
         [Issue("189")]
         [SetCulture("en-US")]
         public void Value_returns_error_for_text_that_is_not_a_number_or_a_date(string text)
@@ -1392,6 +1399,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             using var wb = new XLWorkbook();
             Assert.AreEqual(0.7, (double)wb.Evaluate("VALUE(\"16.48.00\")"), 1e-15);
+        }
+
+        [Test]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void Value_reads_a_time_with_the_designator_before_the_hour()
+        {
+            // Some languages of India have such a pattern.
+            var culture = (CultureInfo)CultureInfo.CurrentCulture.Clone();
+            culture.DateTimeFormat.LongTimePattern = "tt h.mm.ss";
+            CultureInfo.CurrentCulture = culture;
+            using var wb = new XLWorkbook();
+
+            Assert.AreEqual(0.7, (double)wb.Evaluate("VALUE(\"PM 4.48.00\")"), 1e-15);
         }
 
         [Test]

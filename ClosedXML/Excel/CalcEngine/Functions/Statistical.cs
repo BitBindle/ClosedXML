@@ -216,15 +216,6 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static double BinomDist(CalcContext ctx, double x, double n, double p)
         {
-            // Each term is finite, so the numbers of combinations fit into a double: C(1029,514) is 1.4E+308.
-            const int maxTrialsOfProduct = 1029;
-            if (n <= maxTrialsOfProduct)
-            {
-                var product = XLMath.Combin(ctx, n, x) * Math.Pow(p, x) * Math.Pow(1 - p, n - x);
-                if (product > 0 || p is 0 or 1)
-                    return product;
-            }
-
             if (p == 0)
                 return x == 0 ? 1 : 0;
 
@@ -237,9 +228,21 @@ namespace ClosedXML.Excel.CalcEngine
             if (x == n)
                 return Math.Exp(n * Math.Log(p));
 
-            // The number of combinations is infinite or a power is zero. Use the method of Catherine Loader (Fast and
-            // Accurate Computation of Binomial Probabilities). It has no large intermediate values that cancel out.
+            // The product is exact enough only if each factor is a normal number. All numbers of combinations up to
+            // C(1029,514)=1.4E+308 fit into a double. A power that is too small has few digits or is zero.
+            const int maxTrialsOfProduct = 1029;
+            const double minNormalNumber = 2.2250738585072014E-308;
             var failures = n - x;
+            if (n <= maxTrialsOfProduct)
+            {
+                var successPower = Math.Pow(p, x);
+                var failurePower = Math.Pow(1 - p, failures);
+                if (successPower >= minNormalNumber && failurePower >= minNormalNumber)
+                    return XLMath.Combin(ctx, n, x) * successPower * failurePower;
+            }
+
+            // Use the method of Catherine Loader (Fast and Accurate Computation of Binomial Probabilities). It has no
+            // large intermediate values that cancel out.
             var exponent = XLMath.StirlingError(n) - XLMath.StirlingError(x) - XLMath.StirlingError(failures)
                            - Deviance(x, n * p) - Deviance(failures, n * (1 - p));
             return Math.Exp(exponent) * Math.Sqrt(n / (2 * Math.PI * x * failures));

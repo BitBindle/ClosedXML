@@ -3032,17 +3032,43 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("MULTINOMIAL(1000,2)", 501501)]
         [TestCase("MULTINOMIAL(200)", 1)]
         [TestCase("COMBIN(1000000,999999)", 1000000)]
+        [TestCase("COMBIN(1021,510)", 5.60704381885306E+305)]
+        [TestCase("COMBIN(1029,514)", 1.4298206864989E+308)]
+        [TestCase("COMBIN(1029,515)", 1.4298206864989E+308)]
+        [TestCase("COMBINA(511,511)", 5.60704381885306E+305)]
+        [TestCase("MULTINOMIAL(510,511)", 5.60704381885306E+305)]
         [Issue("189")]
         public void Combinations_do_not_overflow_when_the_result_is_a_normal_number(string formula, double expected)
         {
             Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), expected * 1e-13);
         }
 
+        [TestCase("MULTINOMIAL(600,600,600)")]
+        [TestCase("COMBIN(1030,515)")]
+        [Issue("189")]
+        public void Combinations_return_error_when_the_result_is_too_large(string formula)
+        {
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("ROUNDDOWN(5,-309)")]
+        [TestCase("ROUNDDOWN(-5,-309)")]
+        [TestCase("ROUNDDOWN(5,-1E10)")]
+        [TestCase("TRUNC(5,-309)")]
+        [TestCase("TRUNC(1E-300,-100)")]
+        [TestCase("ROUNDUP(0,-309)")]
+        [Issue("189")]
+        public void Rounding_down_to_more_digits_than_a_double_has_is_zero(string formula)
+        {
+            Assert.AreEqual(0, XLWorkbook.EvaluateExpr(formula));
+        }
+
         [Test]
         [Issue("189")]
-        public void Multinomial_returns_error_when_the_result_is_too_large()
+        public void RoundUp_goes_away_from_zero_also_for_a_quotient_that_is_too_small()
         {
-            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("MULTINOMIAL(600,600,600)"));
+            Assert.AreEqual(1E+100, (double)XLWorkbook.EvaluateExpr("ROUNDUP(1E-300,-100)"), 1E+86);
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("ROUNDUP(5,-309)"));
         }
 
         // The documentation of ROMAN: TRUE is the classic form and FALSE is the simplified form.
