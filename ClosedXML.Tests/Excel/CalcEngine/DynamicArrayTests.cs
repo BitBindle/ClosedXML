@@ -353,18 +353,16 @@ public class DynamicArrayTests
     }
 
     [Test]
-    public void Table_without_cells_blocks_no_spill()
+    public void Deleted_table_blocks_no_spill()
     {
         using var wb = new XLWorkbook();
         var ws = CreateSheet(wb, 1, 2, 3);
         ws.Cell("E1").InsertData(new[] { new object[] { "a", "b" }, new object[] { 1, 2 } });
-        var table = ws.Range("E1:F2").CreateTable();
+        ws.Range("E1:F2").CreateTable();
         ws.Range("E1:F2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.IsEmpty(ws.Tables);
         ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
         AssertValues(ws, "C1:C3", 1, 2, 3);
-
-        ws.Tables.Remove(table.Name);
-        Assert.IsEmpty(ws.Tables);
     }
 
     [Test]

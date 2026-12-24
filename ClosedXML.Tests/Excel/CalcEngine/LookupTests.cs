@@ -1279,6 +1279,29 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(2, XLWorkbook.EvaluateExpr("VLOOKUP(4, {1,2; 3,2; 5,3; 7,4}, 2)"));
         }
 
+        // The documentation of INDEX: an array with rows and columns and only one index gives the entire row.
+        [TestCase("SUM(INDEX({1,2;3,4},2))", 7)]
+        [TestCase("INDEX({1,2;3,4},2)", 3)]
+        [TestCase("SUM(INDEX({1,2;3,4},0))", 10)]
+        [TestCase("SUM(INDEX(A1:B2,2))", 7)]
+        [TestCase("INDEX({1,2,3},2)", 2)]
+        [TestCase("INDEX({1;2;3},2)", 2)]
+        [Issue("189")]
+        public void Index_with_one_index_selects_a_row_of_a_two_dimensional_array(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { (1, 2), (3, 4) });
+            Assert.AreEqual(expected, (double)ws.Evaluate(formula));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Index_with_one_index_after_the_last_row_is_an_error()
+        {
+            Assert.AreEqual(XLError.CellReference, XLWorkbook.EvaluateExpr("INDEX({1,2,3;4,5,6},3)"));
+        }
+
         [Test]
         [Issue("190")]
         public void Search_gives_the_same_result_with_and_without_the_blank_cells_at_the_end()

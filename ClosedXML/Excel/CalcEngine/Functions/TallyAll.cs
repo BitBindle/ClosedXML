@@ -44,14 +44,14 @@ internal class TallyAll : ITally
     internal static readonly ITally IncludeErrors = new TallyAll(includeErrors: true);
 
     /// <summary>
-    /// Tally algorithm for <c>SUBTOTAL</c> functions 1..11.
+    /// Tally algorithm for the <c>SUBTOTAL</c> function 3. As <c>COUNTA</c>, it includes errors.
     /// </summary>
-    internal static readonly ITally Subtotal10 = new TallyAll(getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"));
+    internal static readonly ITally Subtotal10 = new TallyAll(includeErrors: true, getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"));
 
     /// <summary>
-    /// Tally algorithm for <c>SUBTOTAL</c> functions 101..111.
+    /// Tally algorithm for the <c>SUBTOTAL</c> function 103. As <c>COUNTA</c>, it includes errors.
     /// </summary>
-    internal static readonly ITally Subtotal100 = new TallyAll(getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true));
+    internal static readonly ITally Subtotal100 = new TallyAll(includeErrors: true, getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true));
 
     private TallyAll(bool ignoreArrayText = true, bool includeErrors = false, Func<CalcContext, Reference, IEnumerable<ScalarValue>>? getNonBlankValues = null)
     {

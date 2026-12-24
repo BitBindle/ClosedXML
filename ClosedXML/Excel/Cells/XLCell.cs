@@ -81,7 +81,7 @@ namespace ClosedXML.Excel
             }
         }
 
-        private XLComment? SliceComment
+        internal XLComment? SliceComment
         {
             get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].Comment;
             set

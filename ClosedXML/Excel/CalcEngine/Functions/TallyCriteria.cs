@@ -75,8 +75,15 @@ internal class TallyCriteria : ITally
             {
                 ctx.ThrowIfCancelled();
                 var origin = area.FirstAddress;
-                var shifted = new Point(origin.RowNumber + rowOfs, origin.ColumnNumber + colOfs);
-                var cellValue = ctx.GetCellValue(area.Worksheet, shifted.Row, shifted.Column);
+                var row = origin.RowNumber + rowOfs;
+                var column = origin.ColumnNumber + colOfs;
+
+                // The tallied area has the size of the criteria area, so it can go past the edge of the sheet.
+                // There are no cells and thus no values.
+                if (row > XLHelper.MaxRowNumber || column > XLHelper.MaxColumnNumber)
+                    continue;
+
+                var cellValue = ctx.GetCellValue(area.Worksheet, row, column);
                 if (_toNumber is not null)
                     state = state.Tally(_toNumber(cellValue));
                 else if (cellValue.TryPickNumber(out var number, out var cellError))
