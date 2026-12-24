@@ -126,7 +126,7 @@ namespace ClosedXML.Excel
         /// Moves the fields of a table without a header row to their new columns. The sheet has no cells with the names, so
         /// the change of the columns is the only source for the new index. Call the method before the table gets its new area.
         /// </summary>
-        internal void ShiftFieldsWithoutHeaderRow(XLAreaShift shift)
+        internal void ShiftFieldsWithoutHeaderRow(XLCellShift shift)
         {
             if (ShowHeaderRow || shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
                 return;
