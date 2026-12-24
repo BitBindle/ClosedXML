@@ -84,6 +84,9 @@ namespace ClosedXML.Excel
                 {
                     picture.RelId = null;
                     picture.SavedAnchor = null;
+
+                    // The workbook does not have the VBA project of the template.
+                    picture.Template = picture.Template?.WithoutMacro();
                 }
 
                 foreach (var table in ws.Tables.Cast<XLTable>())
@@ -267,7 +270,9 @@ namespace ClosedXML.Excel
                     var dTable = tableDefinitionPart.Table ?? throw PartStructureException.RequiredElementIsMissing("table");
 
                     String reference = dTable.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
-                    String tableName = dTable.Name?.Value ?? dTable.DisplayName?.Value ?? string.Empty;
+                    // A formula refers to the display name. Another producer can write a different name.
+                    String? displayName = dTable.DisplayName?.Value;
+                    String tableName = (String.IsNullOrWhiteSpace(displayName) ? dTable.Name?.Value : displayName) ?? string.Empty;
                     if (String.IsNullOrWhiteSpace(tableName))
                         throw new InvalidDataException("The table name is missing.");
 
@@ -345,8 +350,9 @@ namespace ClosedXML.Excel
                             if (tableColumn.TotalsRowFormula != null)
                                 xlField.LoadTotalsRowFormula(FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));
 
-                            if (tableColumn.TotalsRowLabel != null)
-                                xlField.TotalsRowLabel = tableColumn.TotalsRowLabel.Value;
+                            // An earlier version could write a label together with a function. The cell has the function.
+                            if (tableColumn.TotalsRowLabel?.Value is { } totalsRowLabel && xlField.TotalsRowFunction == XLTotalsRowFunction.None)
+                                xlField.TotalsRowLabel = XStringConvert.Decode(totalsRowLabel);
                         }
                         if (xlTable.AutoFilter != null)
                             xlTable.AutoFilter.Range = xlTable.Worksheet.Range(
@@ -512,6 +518,7 @@ namespace ClosedXML.Excel
             {
                 var drawingsPart = wsPart.DrawingsPart;
                 var unnamedPictures = new List<XLPicture>();
+                var partData = new Dictionary<OpenXmlPart, Byte[]>();
 
                 var anchorIndex = -1;
                 foreach (var anchor in worksheetDrawing.ChildElements)
@@ -523,68 +530,70 @@ namespace ClosedXML.Excel
                     if (imgId == null || GetPictureFromAnchor(anchor) is not { } anchorPicture) continue;
 
                     var imagePart = drawingsPart.GetPartById(imgId);
+                    // The picture owns the copy, because the part stream can be forward only. The load closes the stream before
+                    // it opens the related parts, because a template permits only one open stream for each part.
+                    var ms = new MemoryStream();
                     using (var stream = imagePart.GetStream())
-                    {
-                        // The picture owns the copy, because the part stream can be forward only.
-                        var ms = new MemoryStream();
                         stream.CopyTo(ms);
-                        var vsdp = anchorPicture.NonVisualPictureProperties?.NonVisualDrawingProperties ?? throw PartStructureException.RequiredElementIsMissing("cNvPr");
-                        var pictureId = vsdp.Id?.Value ?? throw PartStructureException.MissingAttribute("id");
 
-                        var picture = ((XLPictures)ws.Pictures).AddOwned(ms, vsdp.Name?.Value ?? String.Empty, pictureId);
-                        picture.RelId = imgId;
-                        if (String.IsNullOrEmpty(vsdp.Name))
-                            unnamedPictures.Add(picture);
+                    var vsdp = anchorPicture.NonVisualPictureProperties?.NonVisualDrawingProperties ?? throw PartStructureException.RequiredElementIsMissing("cNvPr");
+                    var pictureId = vsdp.Id?.Value ?? throw PartStructureException.MissingAttribute("id");
 
-                        var spPr = anchorPicture.ShapeProperties ?? throw PartStructureException.RequiredElementIsMissing("spPr");
-                        picture.Placement = XLPicturePlacement.FreeFloating;
+                    var picture = ((XLPictures)ws.Pictures).AddOwned(ms, vsdp.Name?.Value ?? String.Empty, pictureId);
+                    picture.RelId = imgId;
+                    if (String.IsNullOrEmpty(vsdp.Name))
+                        unnamedPictures.Add(picture);
 
-                        if (spPr.Transform2D?.Extents?.Cx?.Value is { } cx)
-                            picture.Width = ConvertFromEnglishMetricUnits(cx, ws.Workbook.DpiX);
+                    var spPr = anchorPicture.ShapeProperties ?? throw PartStructureException.RequiredElementIsMissing("spPr");
+                    picture.Placement = XLPicturePlacement.FreeFloating;
 
-                        if (spPr.Transform2D?.Extents?.Cy?.Value is { } cy)
-                            picture.Height = ConvertFromEnglishMetricUnits(cy, ws.Workbook.DpiY);
+                    if (spPr.Transform2D?.Extents?.Cx?.Value is { } cx)
+                        picture.Width = ConvertFromEnglishMetricUnits(cx, ws.Workbook.DpiX);
 
-                        if (anchor is Xdr.AbsoluteAnchor absoluteAnchor)
+                    if (spPr.Transform2D?.Extents?.Cy?.Value is { } cy)
+                        picture.Height = ConvertFromEnglishMetricUnits(cy, ws.Workbook.DpiY);
+
+                    picture.Template = XLPictureTemplate.Load(drawingsPart, anchorPicture, picture.Width, picture.Height, partData);
+
+                    if (anchor is Xdr.AbsoluteAnchor absoluteAnchor)
+                    {
+                        var position = absoluteAnchor.Position ?? throw PartStructureException.RequiredElementIsMissing("pos");
+                        picture.MoveTo(
+                            ConvertFromEnglishMetricUnits(position.X?.Value ?? throw PartStructureException.MissingAttribute("x"), ws.Workbook.DpiX),
+                            ConvertFromEnglishMetricUnits(position.Y?.Value ?? throw PartStructureException.MissingAttribute("y"), ws.Workbook.DpiY)
+                        );
+                    }
+                    else if (anchor is Xdr.OneCellAnchor oneCellAnchor)
+                    {
+                        var from = LoadMarker(ws, oneCellAnchor.FromMarker ?? throw PartStructureException.RequiredElementIsMissing("from"));
+                        picture.MoveTo(from.Cell, from.Offset);
+                    }
+                    else if (anchor is Xdr.TwoCellAnchor twoCellAnchor)
+                    {
+                        var from = LoadMarker(ws, twoCellAnchor.FromMarker ?? throw PartStructureException.RequiredElementIsMissing("from"));
+                        var to = LoadMarker(ws, twoCellAnchor.ToMarker ?? throw PartStructureException.RequiredElementIsMissing("to"));
+
+                        if (twoCellAnchor.EditAs == null || !twoCellAnchor.EditAs.HasValue || twoCellAnchor.EditAs.Value == Xdr.EditAsValues.TwoCell)
                         {
-                            var position = absoluteAnchor.Position ?? throw PartStructureException.RequiredElementIsMissing("pos");
-                            picture.MoveTo(
-                                ConvertFromEnglishMetricUnits(position.X?.Value ?? throw PartStructureException.MissingAttribute("x"), ws.Workbook.DpiX),
-                                ConvertFromEnglishMetricUnits(position.Y?.Value ?? throw PartStructureException.MissingAttribute("y"), ws.Workbook.DpiY)
-                            );
+                            picture.MoveTo(from.Cell, from.Offset, to.Cell, to.Offset);
                         }
-                        else if (anchor is Xdr.OneCellAnchor oneCellAnchor)
+                        else if (twoCellAnchor.EditAs.Value == Xdr.EditAsValues.Absolute)
                         {
-                            var from = LoadMarker(ws, oneCellAnchor.FromMarker ?? throw PartStructureException.RequiredElementIsMissing("from"));
+                            if (spPr.Transform2D?.Offset is { X.Value: var offsetX, Y.Value: var offsetY })
+                            {
+                                picture.MoveTo(
+                                    ConvertFromEnglishMetricUnits(offsetX, ws.Workbook.DpiX),
+                                    ConvertFromEnglishMetricUnits(offsetY, ws.Workbook.DpiY)
+                                );
+                            }
+                        }
+                        else if (twoCellAnchor.EditAs.Value == Xdr.EditAsValues.OneCell)
+                        {
                             picture.MoveTo(from.Cell, from.Offset);
                         }
-                        else if (anchor is Xdr.TwoCellAnchor twoCellAnchor)
-                        {
-                            var from = LoadMarker(ws, twoCellAnchor.FromMarker ?? throw PartStructureException.RequiredElementIsMissing("from"));
-                            var to = LoadMarker(ws, twoCellAnchor.ToMarker ?? throw PartStructureException.RequiredElementIsMissing("to"));
-
-                            if (twoCellAnchor.EditAs == null || !twoCellAnchor.EditAs.HasValue || twoCellAnchor.EditAs.Value == Xdr.EditAsValues.TwoCell)
-                            {
-                                picture.MoveTo(from.Cell, from.Offset, to.Cell, to.Offset);
-                            }
-                            else if (twoCellAnchor.EditAs.Value == Xdr.EditAsValues.Absolute)
-                            {
-                                if (spPr.Transform2D?.Offset is { X.Value: var offsetX, Y.Value: var offsetY })
-                                {
-                                    picture.MoveTo(
-                                        ConvertFromEnglishMetricUnits(offsetX, ws.Workbook.DpiX),
-                                        ConvertFromEnglishMetricUnits(offsetY, ws.Workbook.DpiY)
-                                    );
-                                }
-                            }
-                            else if (twoCellAnchor.EditAs.Value == Xdr.EditAsValues.OneCell)
-                            {
-                                picture.MoveTo(from.Cell, from.Offset);
-                            }
-                        }
-
-                        picture.SavedAnchor = new XLSavedAnchor(anchorIndex, picture.GetLayout(), XLAnchorCellSizes.Create(ws, anchor));
                     }
+
+                    picture.SavedAnchor = new XLSavedAnchor(anchorIndex, picture.GetLayout(), XLAnchorCellSizes.Create(ws, anchor));
                 }
 
                 // A picture that loads later can have the generated name of an unnamed picture.

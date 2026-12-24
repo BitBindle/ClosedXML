@@ -67,8 +67,7 @@ namespace ClosedXML.Excel
                     throw new InvalidOperationException($"Field {firstCellValue} not found.");
 
                 var field = table.Fields.Cast<XLTableField>().Single(f => f.Name == firstCellValue);
-                field.Delete(false);
-                Delete(XLShiftDeletedCells.ShiftCellsLeft);
+                field.Delete(() => Delete(XLShiftDeletedCells.ShiftCellsLeft));
             }
         }
 
