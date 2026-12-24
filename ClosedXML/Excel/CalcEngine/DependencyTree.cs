@@ -67,6 +67,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private readonly HashSet<XLCellFormula> _formulasWithoutMark = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>
+        /// The formulas whose result can change after a change of a filter, see <see cref="FormulaDependencies.UsesFilteredRows"/>.
+        /// </summary>
+        private readonly Dictionary<XLCellFormula, Dependent> _filterDependents = new(ReferenceEqualityComparer.Instance);
+
         public DependencyTree()
         {
             _visitor = new DependenciesVisitor();
@@ -148,6 +153,8 @@ namespace ClosedXML.Excel.CalcEngine
 
             _dependencies.Add(formula, precedents);
             _tableDependents.Add(formulaArea, formula, precedents);
+            if (precedents.UsesFilteredRows)
+                _filterDependents.Add(formula, new Dependent(formulaArea, formula));
 
             foreach (var precedentArea in precedents.Areas)
             {
@@ -183,6 +190,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             _dependencies.Remove(formula);
             _tableDependents.Remove(formula, dependencies);
+            _filterDependents.Remove(formula);
             foreach (var precedentArea in dependencies.Areas)
             {
                 // The add of a formula ignores a sheet that the workbook doesn't have.
@@ -235,6 +243,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             foreach (var sheetTree in _sheetTrees.Values)
                 sheetTree.RenameSheet(oldSheetName, newSheetName);
+
+            foreach (var (formula, dependent) in _filterDependents.ToList())
+                _filterDependents[formula] = dependent.RenameSheet(oldSheetName, newSheetName);
 
             // A spill area is always in the sheet of its formula.
             _spillTrees.Remove(oldSheetName, out var renamedSpillTree);
@@ -291,25 +302,26 @@ namespace ClosedXML.Excel.CalcEngine
             PropagateDirty(new Queue<SheetArea>(), FindSpills(area, null));
         }
 
-        private IEnumerable<Dependent> FindSpills(SheetArea area, XLCellFormula? spillingFormula)
+        /// <summary>
+        /// Mark the formulas that ignore the rows of a filter as dirty, with their dependents.
+        /// </summary>
+        internal void MarkFilterDependentsDirty()
         {
-            foreach (var spillArea in _spillTrees[area.Name].FindDependentsAreas(area.Area))
-            {
-                foreach (var dependent in spillArea.Dependents)
-                {
-                    if (!ReferenceEquals(dependent.Formula, spillingFormula))
-                        yield return dependent;
-                }
-            }
+            PropagateDirty(new Queue<SheetArea>(), _filterDependents.Values);
         }
 
-        /// <param name="queue">The changed areas. The method marks the formulas that depend on them.</param>
-        /// <param name="dependents">The formulas that become dirty in addition.</param>
-        private bool PropagateDirty(Queue<SheetArea> queue, IEnumerable<Dependent> dependents)
+        private IEnumerable<Dependent> FindSpills(SheetArea dirtyArea, XLCellFormula? spillingFormula)
+        {
+            return _spillTrees[dirtyArea.Name].FindDependentsAreas(dirtyArea.Area)
+                .SelectMany(spillArea => spillArea.Dependents)
+                .Where(dependent => !ReferenceEquals(dependent.Formula, spillingFormula));
+        }
+
+        private bool PropagateDirty(Queue<SheetArea> queue, IEnumerable<Dependent> firstDependents)
         {
             var anyMarked = false;
             var visited = new HashSet<AreaDependents>();
-            foreach (var dependent in dependents)
+            foreach (var dependent in firstDependents)
                 MarkDependent(dependent);
 
             while (queue.Count > 0)
@@ -417,12 +429,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 for (var i = 0; i < _dependents.Count; ++i)
                 {
-                    var dependent = _dependents[i];
-                    if (XLHelper.SheetComparer.Equals(dependent.FormulaArea.Name, oldSheetName))
-                    {
-                        var renamedArea = new SheetArea(newSheetName, dependent.FormulaArea.Area);
-                        _dependents[i] = new Dependent(renamedArea, dependent.Formula);
-                    }
+                    _dependents[i] = _dependents[i].RenameSheet(oldSheetName, newSheetName);
                 }
             }
         }
@@ -459,6 +466,13 @@ namespace ClosedXML.Excel.CalcEngine
             internal XLCellFormula Formula { get; }
 
             internal bool IsDirty => Formula.IsDirty;
+
+            internal Dependent RenameSheet(string oldSheetName, string newSheetName)
+            {
+                return XLHelper.SheetComparer.Equals(_formulaArea.Name, oldSheetName)
+                    ? new Dependent(new SheetArea(newSheetName, _formulaArea.Area), Formula)
+                    : this;
+            }
 
             internal bool MarkDirty() => Formula.IsDirty = true;
         }

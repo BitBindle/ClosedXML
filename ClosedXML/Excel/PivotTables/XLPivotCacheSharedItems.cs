@@ -36,6 +36,17 @@ namespace ClosedXML.Excel
 
         internal int Count => _values.Count;
 
+        internal XLPivotCacheSharedItems Copy()
+        {
+            var copy = new XLPivotCacheSharedItems();
+            copy._values.AddRange(_values);
+            copy._stringStorage.AddRange(_stringStorage);
+            foreach (var (text, index) in _stringMap)
+                copy._stringMap.Add(text, index);
+
+            return copy;
+        }
+
         internal void Add(XLCellValue value)
         {
             switch (value.Type)

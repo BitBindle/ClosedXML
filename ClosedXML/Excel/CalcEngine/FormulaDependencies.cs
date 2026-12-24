@@ -48,6 +48,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal bool HasAllCells { get; set; }
 
+        /// <summary>
+        /// Can the formula call <c>SUBTOTAL</c>? The function ignores the rows that a filter hides, so a change of a
+        /// filter changes its result.
+        /// </summary>
+        internal bool UsesFilteredRows { get; set; }
+
         internal void AddAreas(List<SheetArea> sheetAreas)
         {
             _areas.UnionWith(sheetAreas);
