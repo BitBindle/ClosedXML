@@ -246,6 +246,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         public static double Round(double value, double digits)
         {
+            // A negative zero keeps its sign in a text, e.g. in FIXED(0*-1,14).
+            if (value == 0)
+                return 0;
+
             digits = Math.Truncate(digits);
 
             // The decimal below has 28 digits after the decimal point.
