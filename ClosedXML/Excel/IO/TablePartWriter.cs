@@ -225,6 +225,9 @@ namespace ClosedXML.Excel.IO
                 table.AppendChild(autoFilter1);
             }
 
+            if (xlTable.AutoFilter.GetValidSortState() is { IsInTable: true } sortState)
+                table.AppendChild(sortState.ToElement(context));
+
             table.AppendChild(tableColumns);
             table.AppendChild(tableStyleInfo1);
 

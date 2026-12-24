@@ -39,7 +39,7 @@ internal class XLDxfFillFormat : IXLFill
         set => Modify(static (fill, patternColor) =>
         {
             var pattern = fill.Pattern ?? _default;
-            return new XLDifferentialFillValue(pattern with { PatternColor = patternColor });
+            return new XLDifferentialFillValue(pattern with { PatternColor = patternColor, HasAutomaticPatternColor = false });
         }, value);
     }
 

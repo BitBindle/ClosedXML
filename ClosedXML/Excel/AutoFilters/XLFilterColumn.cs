@@ -170,6 +170,26 @@ namespace ClosedXML.Excel
         #endregion IXLFilterColumn Members
 
         /// <summary>
+        /// Is the button of the column hidden?
+        /// </summary>
+        internal Boolean HiddenButton { get; set; }
+
+        /// <summary>
+        /// Does the column show its button? The specification has this attribute and the <see cref="HiddenButton"/>.
+        /// </summary>
+        internal Boolean ShowButton { get; set; } = true;
+
+        /// <summary>
+        /// Remove the condition and show the button.
+        /// </summary>
+        internal void Reset()
+        {
+            Clear(false);
+            HiddenButton = false;
+            ShowButton = true;
+        }
+
+        /// <summary>
         /// The filter from the file, if the <see cref="FilterType"/> is <see cref="XLFilterType.Other"/> or the
         /// <see cref="DynamicType"/> is <see cref="XLFilterDynamicType.Other"/>.
         /// </summary>
@@ -303,6 +323,8 @@ namespace ClosedXML.Excel
         /// <param name="styles">The styles of the workbook of this column. The other column can be in a different workbook.</param>
         internal void CopyFrom(XLFilterColumn other, XLWorkbookStyles styles)
         {
+            HiddenButton = other.HiddenButton;
+            ShowButton = other.ShowButton;
             _filters.Clear();
             _filters.AddRange(other._filters.Select(static filter => filter.GetCopy()));
             FilterType = other.FilterType;

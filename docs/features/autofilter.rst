@@ -100,6 +100,10 @@ If you insert or delete a column in the range of an autofilter, the conditions a
 with their columns. A delete of a column removes its condition. If you delete the sorted column,
 ``IXLAutoFilter.Sorted`` becomes ``false``.
 
+The sort state of a loaded file can have more than one condition, or a condition for a color or an icon.
+The properties show only the first condition. A save keeps all conditions until you sort the cells or
+the range of the autofilter no longer has all sorted cells.
+
 Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
 
 Filtering

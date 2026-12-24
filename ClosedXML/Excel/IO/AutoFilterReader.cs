@@ -1,10 +1,12 @@
 ﻿using ClosedXML.Utils;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.IO;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
 using System.Globalization;
 using System.Linq;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Excel.IO;
 
@@ -18,7 +20,7 @@ internal class AutoFilterReader
             var range = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
             range.SetAutoFilter();
             var autoFilter = ws.AutoFilter;
-            LoadAutoFilterSort(af, ws, autoFilter);
+            LoadSortState(af.GetFirstChild<SortState>(), isInTable: false, autoFilter, ws.Workbook.Styles);
             LoadAutoFilterColumns(af, autoFilter, ws.Workbook.Styles);
         }
     }
@@ -29,7 +31,15 @@ internal class AutoFilterReader
         {
             Int32 column = (int)(filterColumn.ColumnId?.Value ?? throw PartStructureException.MissingAttribute("colId")) + 1;
             var xlFilterColumn = autoFilter.Column(column);
-            if (filterColumn.CustomFilters is { } customFilters)
+            xlFilterColumn.HiddenButton = OpenXmlHelper.GetBooleanValueAsBool(filterColumn.HiddenButton, false);
+            xlFilterColumn.ShowButton = OpenXmlHelper.GetBooleanValueAsBool(filterColumn.ShowButton, true);
+            if (GetFilterOfExcel2010(filterColumn) is { } newFilter)
+            {
+                // Without the namespaces that the filter requires, the saved file is not valid.
+                if (OpenXmlHelper.TryCopy(newFilter, out var filterCopy))
+                    xlFilterColumn.LoadOtherFilter(filterCopy, null);
+            }
+            else if (filterColumn.CustomFilters is { } customFilters)
             {
                 xlFilterColumn.FilterType = XLFilterType.Custom;
                 var connector = OpenXmlHelper.GetBooleanValueAsBool(customFilters.And, false) ? XLConnector.And : XLConnector.Or;
@@ -195,22 +205,23 @@ internal class AutoFilterReader
         }
     }
 
-    private static void LoadAutoFilterSort(AutoFilter af, XLWorksheet ws, XLAutoFilter autoFilter)
+    /// <summary>
+    /// Load the sort state of an autofilter or of a table.
+    /// </summary>
+    internal static void LoadSortState(SortState? element, bool isInTable, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
-        var sort = af.Elements<SortState>().FirstOrDefault();
-        if (sort != null)
-        {
-            var condition = sort.Elements<SortCondition>().FirstOrDefault();
-            if (condition != null)
-            {
-                var reference = condition.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
-                var sortRange = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
-                Int32 column = sortRange.FirstCell().Address.ColumnNumber - autoFilter.RequiredRange.FirstCell().Address.ColumnNumber + 1;
-                autoFilter.SortColumn = column;
-                autoFilter.Sorted = true;
-                autoFilter.SortOrder = condition.Descending != null && condition.Descending.Value ? XLSortOrder.Descending : XLSortOrder.Ascending;
-            }
-        }
+        if (element is not null && XLSortState.TryLoad(element, isInTable, styles, out var sortState))
+            autoFilter.SetSortState(sortState, autoFilter.RequiredRange.RangeAddress.FirstAddress.ColumnNumber);
     }
 
+    /// <summary>
+    /// Get the filter that only Excel 2010 and later versions can read. In [MS-XLSX], the <c>filterColumn</c> element and
+    /// the <c>filters</c> element can have an alternate content element.
+    /// </summary>
+    private static OpenXmlElement? GetFilterOfExcel2010(FilterColumn filterColumn)
+    {
+        return filterColumn.ChildElements.FirstOrDefault(static filter =>
+            filter is AlternateContent or X14.IconFilter or X14.CustomFilters ||
+            (filter is Filters && filter.Elements<AlternateContent>().Any()));
+    }
 }

@@ -47,6 +47,11 @@ namespace ClosedXML.Excel
 
         public XLSortOrder SortOrder { get; set; }
 
+        /// <summary>
+        /// The sort state of the file. A sort of the cells removes it.
+        /// </summary>
+        internal XLSortState? SortState { get; private set; }
+
         public IEnumerable<IXLRangeRow> VisibleRows => RequiredRange.Rows(r => !r.WorksheetRow().IsHidden);
 
         /// <summary>
@@ -151,6 +156,7 @@ namespace ClosedXML.Excel
         internal void CopyConditionsFrom(XLAutoFilter other)
         {
             var styles = ((XLWorksheet)RequiredRange.Worksheet).Workbook.Styles;
+            var sortState = other.GetValidSortState();
             foreach (var (columnNumber, column) in other._columns)
                 Column(columnNumber).CopyFrom(column, styles);
 
@@ -158,6 +164,55 @@ namespace ClosedXML.Excel
             Sorted = other.Sorted;
             SortColumn = other.SortColumn;
             SortOrder = other.SortOrder;
+            SortState = sortState?.Copy(styles);
+        }
+
+        /// <summary>
+        /// Set the sort state of the file and the sort properties for its first condition.
+        /// </summary>
+        /// <param name="sortState">The sort state.</param>
+        /// <param name="firstColumn">The number of the first column of the filter in the sheet.</param>
+        internal void SetSortState(XLSortState sortState, Int32 firstColumn)
+        {
+            var condition = sortState.FirstCondition;
+            Sorted = condition is not null;
+            if (condition is var (area, order))
+            {
+                SortColumn = area.LeftColumn - firstColumn + 1;
+                SortOrder = order;
+            }
+
+            SortState = sortState;
+        }
+
+        /// <summary>
+        /// Get the sort state of the file. If the range of the filter no longer has all sorted cells, the method removes the
+        /// sort state.
+        /// </summary>
+        internal XLSortState? GetValidSortState()
+        {
+            if (SortState is null)
+                return null;
+
+            if (Range is not { RangeAddress.IsValid: true } range || !SortState.IsIn(Area.FromRangeAddress(range.RangeAddress)))
+                RemoveSort();
+
+            return SortState;
+        }
+
+        /// <summary>
+        /// Remove the sort state of the file after a sort of the area. The cells no longer have that order.
+        /// </summary>
+        internal void OnSorted(Area sortedArea)
+        {
+            if (SortState?.Intersects(sortedArea) == true)
+                RemoveSort();
+        }
+
+        private void RemoveSort()
+        {
+            Sorted = false;
+            SortState = null;
         }
 
         internal XLAutoFilter Clear()
@@ -165,9 +220,9 @@ namespace ClosedXML.Excel
             if (!IsEnabled) return this;
 
             IsEnabled = false;
-            Sorted = false;
+            RemoveSort();
             foreach (var filterColumn in _columns.Values)
-                filterColumn.Clear(false);
+                filterColumn.Reset();
 
             if (Range is not null)
             {
@@ -217,6 +272,26 @@ namespace ClosedXML.Excel
             });
         }
 
+        /// <summary>
+        /// Move the references of the sort state with their cells. Call the method before the filter gets its new area.
+        /// </summary>
+        /// <param name="filterArea">The area of the autofilter before the change.</param>
+        /// <param name="shift">The insert or the delete of cells.</param>
+        internal void ShiftSortState(Area filterArea, XLCellShift shift)
+        {
+            var isMoved = shift.IsRowShift
+                ? shift.Area.LeftColumn <= filterArea.LeftColumn && shift.Area.RightColumn >= filterArea.RightColumn
+                : HasAllRows(filterArea, shift.Area);
+            if (SortState is not { } sortState || !isMoved)
+                return;
+
+            // The change can remove the first condition.
+            if (sortState.TryShift(shift) && shift.Apply(filterArea) is { } newFilterArea)
+                SetSortState(sortState, filterArea.HasFullRowWidth ? filterArea.LeftColumn : newFilterArea.LeftColumn);
+            else
+                RemoveSort();
+        }
+
         private static bool HasAllRows(Area filterArea, Area changedArea)
         {
             return changedArea.TopRow <= filterArea.TopRow && changedArea.BottomRow >= filterArea.BottomRow;
@@ -235,7 +310,8 @@ namespace ClosedXML.Excel
                 _columns.Add(newColumn, filterColumn);
             }
 
-            if (!Sorted)
+            // The sort state of a file can have more than one sorted column.
+            if (!Sorted || SortState is not null)
                 return;
 
             if (getNewColumn(SortColumn) is { } newSortColumn)
@@ -255,9 +331,9 @@ namespace ClosedXML.Excel
         internal void Remove()
         {
             IsEnabled = false;
-            Sorted = false;
+            RemoveSort();
             foreach (var filterColumn in _columns.Values)
-                filterColumn.Clear(false);
+                filterColumn.Reset();
         }
 
         internal XLAutoFilter Set(IXLRangeBase range)
@@ -268,6 +344,10 @@ namespace ClosedXML.Excel
 
             Range = range.AsRange();
             IsEnabled = true;
+
+            // The new range can start at a different column.
+            if (GetValidSortState() is { } sortState)
+                SetSortState(sortState, range.RangeAddress.FirstAddress.ColumnNumber);
 
             // An enabled filter with conditions can get another range.
             OnFilterChanged();
@@ -291,6 +371,7 @@ namespace ClosedXML.Excel
             Sorted = true;
             SortOrder = sortOrder;
             SortColumn = columnToSortBy;
+            SortState = null;
 
             Reapply();
 

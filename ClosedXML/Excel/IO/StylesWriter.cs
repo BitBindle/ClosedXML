@@ -294,6 +294,9 @@ internal class StylesWriter
                 if (column.OtherFilterFormat is { } filterDxf)
                     usedDxf.Add(filterDxf);
             }
+
+            if (autoFilter.SortState is { } sortState)
+                usedDxf.UnionWith(sortState.Formats.Values);
         }
 
         void AddFillAsUsed(XLFillFormatValue format)
@@ -518,10 +521,10 @@ internal class StylesWriter
                 (patternColor, bgColor) = (bgColor, patternColor);
             }
 
-            if (patternColor.HasValue)
+            if (patternColor.HasValue || patternFill.HasAutomaticPatternColor)
                 xml.WriteColor("fgColor", _ns, patternColor);
 
-            if (bgColor.HasValue)
+            if (bgColor.HasValue || patternFill.HasAutomaticBackgroundColor)
                 xml.WriteColor("bgColor", _ns, bgColor);
 
             xml.WriteEndElement();

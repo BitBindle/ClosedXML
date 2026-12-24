@@ -1617,17 +1617,13 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 return null;
 
-            var numberOfNewRows = materializedData.Length;
-
-            if (numberOfNewRows == 0)
-                return null;
-
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var insertedRange = ((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).InsertDataInternal(materializedData, transpose: false);
+            var insertedRange = Worksheet.InsertData(((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).Point, rows, propCount);
 
             PropagateExtraColumns(insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
 
@@ -1691,12 +1687,13 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
-            AddMissingDataRow(materializedData.Length - (DataRange?.RowCount() ?? 1));
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
             // Resize table
-            var sizeDifference = materializedData.Length - DataRangeOrThrow().RowCount();
+            var sizeDifference = numberOfNewRows - DataRangeOrThrow().RowCount();
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -1716,7 +1713,7 @@ namespace ClosedXML.Excel
                 // Invalidate table fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var replacedRange = ((XLCell)DataRangeOrThrow().FirstCell()).InsertDataInternal(materializedData, transpose: false);
+            var replacedRange = Worksheet.InsertData(((XLCell)DataRangeOrThrow().FirstCell()).Point, rows, propCount);
 
             if (propagateExtraColumns)
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
@@ -1765,10 +1762,31 @@ namespace ClosedXML.Excel
         /// Gets the rows that the insert of the data writes, and their count. A transposed record is a column. A
         /// record can allow only one read, so the insert uses the rows that gave the count.
         /// </summary>
-        private static (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows(object[] data, bool transpose)
+        /// <exception cref="ArgumentException">The sheet has no space for all columns of the data.</exception>
+        private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose)
         {
-            var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+            var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
             var (rows, propCount) = XLWorksheet.GetInsertedRows(reader, addHeadings: false, transpose);
+
+            // A record that is a list can have more values than the first record.
+            var columnCount = propCount;
+            if (!transpose && data.Any(static record => record is IEnumerable and not String))
+            {
+                if (data.All(static record => record is ICollection or String or not IEnumerable))
+                {
+                    columnCount = data.OfType<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
+                }
+                else
+                {
+                    var rowList = rows.Select(static row => row.ToList()).ToList();
+                    columnCount = rowList.Aggregate(columnCount, static (max, row) => Math.Max(max, row.Count));
+                    rows = rowList;
+                }
+            }
+
+            if (Area.LeftColumn + columnCount - 1 > XLHelper.MaxColumnNumber)
+                throw new ArgumentException("Data would write out of the sheet.");
+
             return (rows, propCount, transpose ? rows.Count() : data.Length);
         }
 
