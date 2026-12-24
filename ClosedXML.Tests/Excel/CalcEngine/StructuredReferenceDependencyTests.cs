@@ -618,6 +618,24 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(2, formulas.Cell("A1").Value);
     }
 
+    [Test]
+    public void Reference_to_row_outside_table_depends_on_name_from_formula()
+    {
+        // The error of a missing column is different from the error of a row outside the table.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "D1";
+        ws.Cell("D1").Value = "First";
+        wb.RecalculateAllFormulas();
+        ws.Range("A1:A2").CreateTable("Data");
+        ws.Cell("F9").FormulaA1 = "Data[[#This Row],[First]]";
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("F9").Value);
+
+        ws.Cell("D1").Value = "Other";
+
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F9").Value);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void Header_cell_with_formula_can_use_its_table(bool isCalculatedBefore)

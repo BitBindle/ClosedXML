@@ -618,18 +618,25 @@ namespace ClosedXML.Excel.CalcEngine
                     return null;
             }
 
-            if (!table.RangeAddress.IsValid || !node.TryGetRows(table, formulaPoint.Row, out var firstRow, out var lastRow, out _))
+            if (!table.RangeAddress.IsValid)
                 return null;
 
+            // The calculation of the header row can give the name to a different column.
             var area = table.Area;
             var tableSheetName = table.Worksheet.Name;
+            var headerRow = new SheetArea(tableSheetName, area.SliceFromTop(1));
+            var usesHeaderRow = node.FirstColumn is not null && table.HasFieldNameFromFormula();
+
+            // The error for a missing column is different from the error for missing rows.
+            if (!node.TryGetRows(table, formulaPoint.Row, out var firstRow, out var lastRow, out _))
+                return usesHeaderRow ? [headerRow] : null;
+
             var allColumns = new SheetArea(tableSheetName, new Area(firstRow, area.LeftColumn, lastRow, area.RightColumn));
             if (node.FirstColumn is null || node.LastColumn is null)
                 return [allColumns];
 
-            // The calculation of the header row can give the name to a different column.
-            if (table.HasFieldNameFromFormula())
-                return [allColumns, new SheetArea(tableSheetName, area.SliceFromTop(1))];
+            if (usesHeaderRow)
+                return [allColumns, headerRow];
 
             // Without the column, the result is an error until the table changes.
             if (table.GetFieldIndexForCalculation(node.FirstColumn) is not { } firstIndex)
