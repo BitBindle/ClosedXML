@@ -1241,9 +1241,6 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
-        /// </summary>
-        /// <summary>
         /// Keep the custom formulas of the totals row before a change of the sheet removes the row. The method finds the
         /// fields by their header cells. A read of <see cref="Fields"/> can change these cells, and it throws if two of
         /// them have the same name.
@@ -1266,6 +1263,9 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
+        /// </summary>
         internal IEnumerable<XLHiddenTotalsRowFormula> HiddenTotalsRowFormulas => _fieldNames.Values.Select(f => f.HiddenTotalsRowFormula).OfType<XLHiddenTotalsRowFormula>();
 
         internal IXLTable CopyTo(XLWorksheet targetSheet, bool copyData = true)
