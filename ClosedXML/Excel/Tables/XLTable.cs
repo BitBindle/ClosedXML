@@ -1426,7 +1426,8 @@ namespace ClosedXML.Excel
                 }
             }
 
-            if (ShowHeaderRow)
+            // Without unique names, the table has no fields to update. The next write can correct the header row.
+            if (ShowHeaderRow && HasUniqueHeaderNames())
             {
                 var headersRow = Area.SliceFromTop(1);
                 var intersection = headersRow.Intersect(refreshArea);

@@ -228,6 +228,8 @@ A field can't have the name of another field. If a header cell, `IXLTableField.N
 gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
 header cell gets a blank value or an empty text, the field gets a name such as *Column1*.
 
+A new table can have equal names in its header row. The fields get their names when all names are unique.
+
 Individual table fields can be accessed through `IXLTable.Field(string name)` method
 or by `IXLTable.Fields` collection. There isn't an indexer.
 

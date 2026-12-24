@@ -158,10 +158,7 @@ namespace ClosedXML.Excel
 
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
         {
-            var visitor = new RenameRefModVisitor
-            {
-                Sheets = new Dictionary<string, string?> { { oldSheetName, newSheetName } }
-            };
+            var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.RenameSheet(visitor);
         }

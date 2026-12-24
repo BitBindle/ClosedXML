@@ -60,11 +60,10 @@ namespace ClosedXML.Excel
             var text = _text;
             var references = new Dictionary<string, TotalsRowReference>(XLHelper.NameComparer);
             var otherWorkbookReferences = new Dictionary<string, TotalsRowReference>(XLHelper.NameComparer);
-            var sheetName = _table.Worksheet.Name;
             var isInOtherWorkbook = copy.Worksheet.Workbook != _table.Worksheet.Workbook;
             foreach (var (name, reference) in _references)
             {
-                if (!reference.HasSheet || (isInOtherWorkbook && reference.Table == _table && XLHelper.SheetNameEquals(sheetName, copy.Worksheet.Name)))
+                if (!reference.HasSheet || (isInOtherWorkbook && IsPlaceOfCopy(reference.Table)))
                     references.Add(name, reference with { Table = copy });
                 else if (!isInOtherWorkbook)
                     references.Add(name, reference);
@@ -72,16 +71,31 @@ namespace ClosedXML.Excel
                     otherWorkbookReferences.Add(name, reference);
             }
 
-            if (isInOtherWorkbook && !XLHelper.SheetNameEquals(sheetName, copy.Worksheet.Name))
+            if (isInOtherWorkbook)
             {
-                // The sheet with this name in the other workbook has no hidden totals row. Thus the references get the rows
-                // that they have when the table shows the totals row. The visitor changes only references with a sheet name.
-                var totalsRow = _table.Area.SliceFromBottom(1).ShiftRows(1);
-                text = XLCellFormula.ShiftText(text, string.Empty, new Point(1, 1), new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheetName, totalsRow), true));
+                // The sheets with these names in the other workbook have no hidden totals row. Thus the references get the
+                // rows that they have when the table shows the totals row. The visitor changes only references with a sheet
+                // name. After a copy in the workbook, a reference can belong to the table of a different sheet.
+                var tables = otherWorkbookReferences.Values.Select(reference => reference.Table).Append(_table).Distinct();
+                foreach (var table in tables)
+                {
+                    if (table.ShowTotalsRow || !table.RangeAddress.IsValid || IsPlaceOfCopy(table))
+                        continue;
+
+                    var totalsRow = new SheetArea(table.Worksheet.Name, table.Area.SliceFromBottom(1).ShiftRows(1));
+                    text = XLCellFormula.ShiftText(text, string.Empty, new Point(1, 1), new ReferenceShiftOnInsertRefModVisitor(totalsRow, true));
+                }
+
                 text = Modify(text, _table, new ShowVisitor(otherWorkbookReferences, true));
             }
 
             return new XLHiddenTotalsRowFormula(copy, _formula, references, text);
+
+            // In the other workbook, the sheet name of this table then refers to the copy.
+            bool IsPlaceOfCopy(XLTable table)
+            {
+                return XLHelper.SheetNameEquals(table.Worksheet.Name, copy.Worksheet.Name) && table.RangeAddress.IsValid && table.Area == copy.Area;
+            }
         }
 
         /// <summary>
