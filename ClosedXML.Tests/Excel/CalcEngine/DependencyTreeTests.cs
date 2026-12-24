@@ -45,6 +45,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
+        [Issue("197")]
+        public void Spill_range_of_another_sheet_gives_its_sheet_to_the_range()
+        {
+            var dependencies = GetDependencies("Other!F2#:A7", init: wb => wb.AddWorksheet("Other"));
+            CollectionAssert.AreEquivalent(new SheetArea[] { new("Other", Area.Parse("A2:XFD1048576")) }, dependencies.Areas);
+        }
+
+        [Test]
         [TestCaseSource(nameof(AreaDependenciesTestCases))]
         public void Area_dependencies_are_extracted_from_formula(string formula, IReadOnlyList<SheetArea> expectedAreas)
         {
