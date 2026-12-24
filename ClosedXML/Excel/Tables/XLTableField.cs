@@ -13,7 +13,7 @@ namespace ClosedXML.Excel
         internal XLTotalsRowFunction totalsRowFunction;
         internal String? totalsRowLabel;
         private readonly XLTable table;
-        private string? hiddenTotalsRowFormula;
+        private XLHiddenTotalsRowFormula? hiddenTotalsRowFormula;
 
         private IXLRangeColumn? _column;
         private Int32 index;
@@ -203,16 +203,20 @@ namespace ClosedXML.Excel
             if (string.IsNullOrWhiteSpace(totalsRowLabel) || !table.ShowTotalsRow)
                 return null;
 
+            // The value of a cell does not have the quote prefix of the label.
+            var cellText = totalsRowLabel[0] == '\'' ? totalsRowLabel[1..] : totalsRowLabel;
             var cell = table.ShownTotalsRow().Cell(Index + 1);
-            return !cell.HasFormula && cell.CachedValue.Equals(totalsRowLabel) ? totalsRowLabel : null;
+            return !cell.HasFormula && cell.CachedValue.Equals(cellText) ? cellText : null;
         }
 
         /// <summary>
-        /// Keeps the formula of the user, because the table hides its totals row and deletes the cell.
+        /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
         internal void KeepTotalsRowFormula()
         {
-            hiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom ? TotalsRowFormulaA1 : null;
+            hiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
+                ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
+                : null;
         }
 
         /// <summary>
@@ -220,15 +224,22 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ModifyHiddenTotalsRowFormula(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
-            if (!string.IsNullOrEmpty(hiddenTotalsRowFormula))
-                hiddenTotalsRowFormula = FormulaConverter.ModifyA1(hiddenTotalsRowFormula, table.Worksheet.Name, 1, 1, visitor);
+            hiddenTotalsRowFormula?.ModifyReferences(visitor);
+        }
+
+        /// <summary>
+        /// Tells the kept formula that a resize changed the rows of the table.
+        /// </summary>
+        internal void SetTableRowsOfHiddenTotalsRowFormula()
+        {
+            hiddenTotalsRowFormula?.SetTableRows(table.Area);
         }
 
         internal void CopyTotalsRowFrom(XLTableField field)
         {
             totalsRowLabel = field.totalsRowLabel;
             totalsRowFunction = field.totalsRowFunction;
-            hiddenTotalsRowFormula = field.hiddenTotalsRowFormula;
+            hiddenTotalsRowFormula = field.hiddenTotalsRowFormula?.CopyTo(table);
         }
 
         /// <summary>
@@ -238,8 +249,17 @@ namespace ClosedXML.Excel
         {
             if (!string.IsNullOrEmpty(totalsRowLabel))
                 TotalsRowLabel = totalsRowLabel;
-            else if (totalsRowFunction == XLTotalsRowFunction.Custom && !string.IsNullOrEmpty(hiddenTotalsRowFormula))
-                TotalsRowFormulaA1 = hiddenTotalsRowFormula;
+            else
+                RestoreTotalsRowFormula();
+        }
+
+        /// <summary>
+        /// Writes the formula of the function or the kept formula to the new totals cell.
+        /// </summary>
+        internal void RestoreTotalsRowFormula()
+        {
+            if (totalsRowFunction == XLTotalsRowFunction.Custom)
+                hiddenTotalsRowFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
             else
                 UpdateTableFieldTotalsRowFormula();
 

@@ -194,6 +194,14 @@ namespace ClosedXML.Extensions
             return true;
         }
 
+        /// <summary>
+        /// Get a reference to a different area. The reference keeps its absolute and relative axes.
+        /// </summary>
+        public static ReferenceArea WithArea(this ReferenceArea reference, Area area)
+        {
+            return new ReferenceArea(Set(reference.First, area.TopRow, area.LeftColumn), Set(reference.Second, area.BottomRow, area.RightColumn));
+        }
+
         public static string GetDisplayStringA1(this ReferenceArea area, string? sheet)
         {
             var refA1 = area.GetDisplayStringA1();

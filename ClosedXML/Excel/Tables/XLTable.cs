@@ -571,6 +571,9 @@ namespace ClosedXML.Excel
             // Force evaluation of f.Column field
             var tempArray = this.Fields.Select(f => f.Column).ToArray();
 
+            if (totalsRowChanged != 0)
+                Fields.ForEach(f => f.KeepTotalsRowFormula());
+
             var firstRow = range.Row(1);
             var headersRow = ShownHeadersRow(true);
             if (!firstRow.FirstCell().Address.Equals(headersRow.FirstCell().Address)
@@ -618,6 +621,9 @@ namespace ClosedXML.Excel
             RescanFieldNames();
             this.Fields.ForEach(f => f.InvalidateColumn());
 
+            if (!ShowTotalsRow)
+                Fields.ForEach(f => f.SetTableRowsOfHiddenTotalsRowFormula());
+
             if (this.ShowTotalsRow)
             {
                 foreach (var f in this._fieldNames.Values)
@@ -634,7 +640,7 @@ namespace ClosedXML.Excel
                 {
                     foreach (var f in this._fieldNames.Values.Cast<XLTableField>())
                     {
-                        f.UpdateTableFieldTotalsRowFormula();
+                        f.RestoreTotalsRowFormula();
                         var fieldColumn = f.Index + 1;
                         var c = ShownTotalsRow().Cell(fieldColumn);
                         if (!String.IsNullOrWhiteSpace(f.TotalsRowLabel))
@@ -1383,7 +1389,7 @@ namespace ClosedXML.Excel
                         // Convert to text, because headers row of a table can be only
                         // string in OOXML and Excel converts it to string as well.
                         var name = value.ToString(CultureInfo.CurrentCulture);
-                        if (field.Name != name)
+                        if (field.Name != name || !value.IsText)
                             changedNames.Add((field, name));
                     }
 

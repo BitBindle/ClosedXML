@@ -291,6 +291,24 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(new[] { "NAME", "b" }, Names(table));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Header_cell_has_a_text_after_a_write_of_a_number_that_is_the_name(bool isInsert)
+        {
+            // Excel accepts only a text in the header row of a table.
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "2020", "B");
+            var cell = table.Worksheet.Cell("A1");
+
+            if (isInsert)
+                cell.InsertData(new[] { new object[] { 2020, "B" } });
+            else
+                cell.Value = 2020;
+
+            Assert.AreEqual((XLCellValue)"2020", cell.Value);
+            Assert.AreEqual(new[] { "2020", "B" }, Names(table));
+        }
+
         [Test]
         public void Inserted_data_can_swap_the_names_of_fields()
         {
@@ -456,22 +474,12 @@ namespace ClosedXML.Tests.Excel
                 table.Field("C").TotalsRowFormulaA1 = "SUM(C2:C4)*Rate!A1";
                 table.ShowTotalsRow = !isHidden;
 
-                if (change == "append")
-                    table.AppendData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 } });
-                else if (change == "shorter data")
-                    table.ReplaceData(new[] { new object[] { 1, 2, 3 } });
-                else if (change == "move down")
-                    ws.Row(1).InsertRowsAbove(2);
-                else if (change == "move right")
-                    ws.Column(1).InsertColumnsBefore(1);
-                else if (change == "delete of a column")
-                    table.Field("B").Delete();
-                else if (change == "delete of cells to the left")
-                    ws.Range("A1:A20").Delete(XLShiftDeletedCells.ShiftCellsLeft);
-                else if (change == "change of another sheet")
+                if (change == "change of another sheet")
                     wb.Worksheet("Rate").Row(1).InsertRowsAbove(1);
-                else
+                else if (change == "new name of another sheet")
                     wb.Worksheet("Rate").Name = "Price";
+                else
+                    ChangeSheet(table, change);
 
                 table.ShowTotalsRow = true;
 
@@ -481,19 +489,153 @@ namespace ClosedXML.Tests.Excel
             }
         }
 
+        // No change of the sheet.
+        [TestCase("A5/B5", "none", "A5/B5")]
+        [TestCase("$A$5/B5", "none", "$A$5/B5")]
+        [TestCase("SUM(A5:B5)", "none", "SUM(A5:B5)")]
+        [TestCase("SUM(B2:B5)", "none", "SUM(B2:B5)")]
+        [TestCase("SUM(B5:B8)", "none", "SUM(B5:B8)")]
+        [TestCase("SUM(B4:B8)", "none", "SUM(B4:B8)")]
+        [TestCase("A5/A8", "none", "A5/A8")]
+        [TestCase("Main!A5/Main!A8", "none", "Main!A5/Main!A8")]
+
+        // References to more columns than the table has, to a column, to a row and to the same cell of another sheet.
+        [TestCase("SUM(A5:E5)", "none", "SUM(A5:E5)")]
+        [TestCase("SUM(A5:E5)", "move right", "SUM(B5:F5)")]
+        [TestCase("SUM(A4:E5)+SUM(D5:E5)", "none", "SUM(A4:E5)+SUM(D5:E5)")]
+        [TestCase("SUM(A:A)+SUM(5:5)+Rate!A5", "none", "SUM(A:A)+SUM(5:5)+Rate!A5")]
+        [TestCase("SUM(", "none", "SUM(")]
+
+        // The table gets more rows or fewer rows.
+        [TestCase("$A$5/B5+A8", "append", "$A$7/B7+A10")]
+        [TestCase("SUM(B2:B5)", "append", "SUM(B2:B7)")]
+        [TestCase("SUM(B5:B8)", "append", "SUM(B7:B10)")]
+        [TestCase("SUM(", "append", "SUM(")]
+        [TestCase("A5/B5+A8", "shorter data", "A3/B3+A6")]
+        [TestCase("SUM(A2:B5)", "shorter data", "SUM(A2:B3)")]
+
+        // The table moves.
+        [TestCase("A5/B5+A8", "move down", "A7/B7+A10")]
+        [TestCase("SUM(B2:B5)", "move down", "SUM(B4:B7)")]
+        [TestCase("SUM(B5:B8)", "move down", "SUM(B7:B10)")]
+        [TestCase("$A$5/B5+A8", "move right", "$B$5/C5+B8")]
+        [TestCase("SUM(A5:B5)", "move right", "SUM(B5:C5)")]
+        [TestCase("SUM(B4:B8)", "move right", "SUM(C4:C8)")]
+
+        // The table gets or loses a column.
+        [TestCase("A5/B5+A8", "insert of a column", "A5/C5+A8")]
+        [TestCase("SUM(A5:B5)", "insert of a column", "SUM(A5:C5)")]
+        [TestCase("A5/B5+A8", "delete of a column", "A5/#REF!+A8")]
+        [TestCase("SUM(A5:B5)", "delete of a column", "SUM(A5)")]
+        [TestCase("SUM(B5:B8)", "delete of cells below", "SUM(B5:B6)")]
+
+        // The sheet gets a new name.
+        [TestCase("Main!A5/B5+Main!A8", "new name of the sheet", "'New name'!A5/B5+'New name'!A8")]
+        public void Hidden_totals_row_keeps_the_references_to_its_cells(string formula, string change, string expectedFormula)
+        {
+            // The table with the visible totals row shows how the formula of a cell changes.
+            foreach (var isHidden in new[] { false, true })
+            {
+                using var wb = new XLWorkbook();
+                var table = AddTable(wb, "A", "B", "C");
+                table.Worksheet.Name = "Main";
+                wb.AddWorksheet("Rate");
+                table.ShowTotalsRow = true;
+                table.Field("C").TotalsRowFormulaA1 = formula;
+                table.ShowTotalsRow = !isHidden;
+
+                ChangeSheet(table, change);
+
+                table.ShowTotalsRow = true;
+                Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
+                Assert.AreEqual(XLTotalsRowFunction.Custom, table.Field("C").TotalsRowFunction);
+            }
+        }
+
+        [TestCase("A1:C7", "B8/C8+SUM(C2:C8)")]
+        [TestCase("A1:C3", "B4/C4+SUM(C2:C4)")]
+        public void Resize_keeps_the_references_of_the_hidden_totals_row(string area, string expectedFormula)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = "A5/B5+SUM(B2:B5)";
+            table.ShowTotalsRow = false;
+
+            table.Resize(area);
+
+            // An insert that includes only the rows of the table moves its columns.
+            table.AsRange().InsertColumnsBefore(1);
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1);
+        }
+
+        [TestCase("A1:C8", 8, "A8/$B$8+SUM(B2:B8)")]
+        [TestCase("A1:C3", 3, "A3/$B$3+SUM(B2:B3)")]
+        public void Resize_moves_the_formulas_of_the_totals_row(string area, int totalsRow, string expectedFormula)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C", "D");
+            table.Resize("A1:C4");
+            var ws = table.Worksheet;
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field("C").TotalsRowFormulaA1 = "A5/$B$5+SUM(B2:B5)";
+
+            table.Resize(area);
+
+            Assert.AreEqual(expectedFormula, ws.Cell(totalsRow, 3).FormulaA1);
+            Assert.AreEqual("SUBTOTAL(109,[A])", ws.Cell(totalsRow, 1).FormulaA1);
+            using var loaded = SaveAndLoad(wb);
+            Assert.AreEqual(expectedFormula, loaded.Worksheets.Single().Table("T").Field("C").TotalsRowFormulaA1);
+        }
+
+        [TestCase("dynamic")]
+        [TestCase("array")]
+        [TestCase("normal")]
+        public void Totals_row_keeps_the_type_of_a_formula(string type)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            var ws = table.Worksheet;
+            table.ShowTotalsRow = true;
+            table.Field("B").TotalsRowFormulaA1 = "SUM(A2:A4*B2:B4)+A5";
+            var cell = ws.Cell("B5");
+            if (type == "dynamic")
+                cell.SetDynamicFormulaA1(cell.FormulaA1);
+            else if (type == "array")
+                cell.AsRange().FormulaArrayA1 = cell.FormulaA1;
+
+            table.ShowTotalsRow = false;
+            table.ShowTotalsRow = true;
+            table.Resize("A1:B6");
+
+            cell = ws.Cell("B6");
+            Assert.AreEqual("SUM(A2:A4*B2:B4)+A6", cell.FormulaA1);
+            Assert.AreEqual(type == "dynamic", cell.HasDynamicFormula);
+            Assert.AreEqual(type == "array", cell.HasArrayFormula);
+            if (type != "normal")
+                Assert.AreEqual(20 * 21 + 30 * 31 + 40 * 41, cell.Value);
+        }
+
         [Test]
         public void Copy_of_a_table_keeps_the_formula_of_the_hidden_totals_row()
         {
             using var wb = new XLWorkbook();
             var table = AddTable(wb, "A", "B");
             table.ShowTotalsRow = true;
-            table.Field("B").TotalsRowFormulaA1 = "SUM(B2:B4)";
+            table.Field("B").TotalsRowFormulaA1 = "SUM(B2:B4)+A5";
             table.ShowTotalsRow = false;
 
+            // The move of the first table does not change the formula of the copy.
             var copy = table.CopyTo(wb.AddWorksheet());
+            table.Worksheet.Row(1).InsertRowsAbove(1);
+            table.ShowTotalsRow = true;
             copy.ShowTotalsRow = true;
 
-            Assert.AreEqual("SUM(B2:B4)", copy.Field("B").TotalsRowFormulaA1);
+            Assert.AreEqual("SUM(B3:B5)+A6", table.Field("B").TotalsRowFormulaA1);
+            Assert.AreEqual("SUM(B2:B4)+A5", copy.Field("B").TotalsRowFormulaA1);
         }
 
         [TestCase(true)]
@@ -605,6 +747,22 @@ namespace ClosedXML.Tests.Excel
 
             Assert.AreEqual("SUBTOTAL(109,[A])", table.Worksheet.Cell("A5").FormulaA1);
             Assert.IsFalse(table.Worksheet.Cell("B5").HasFormula);
+        }
+
+        [Test]
+        public void Label_with_a_quote_prefix_is_saved_with_the_text_of_the_cell()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowLabel = "'2020";
+
+            Assert.AreEqual(new[] { "2020", null }, SavedLabels(wb));
+            using var loaded = SaveAndLoad(wb);
+            var loadedTable = loaded.Worksheets.Single().Table("T");
+            Assert.AreEqual("2020", loadedTable.Field("A").TotalsRowLabel);
+            Assert.AreEqual("2020", loadedTable.Field("A").TotalsCell.Value);
+            Assert.AreEqual(new[] { "2020", null }, SavedLabels(loaded));
         }
 
         [Test]
@@ -833,6 +991,45 @@ namespace ClosedXML.Tests.Excel
             }
 
             return ws.Range(1, 1, 4, headers.Length).CreateTable("T");
+        }
+
+        private static void ChangeSheet(IXLTable table, string change)
+        {
+            var ws = table.Worksheet;
+            switch (change)
+            {
+                case "none":
+                    break;
+                case "append":
+                    table.AppendData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 } });
+                    break;
+                case "shorter data":
+                    table.ReplaceData(new[] { new object[] { 1, 2, 3 } });
+                    break;
+                case "move down":
+                    ws.Row(1).InsertRowsAbove(2);
+                    break;
+                case "move right":
+                    ws.Column(1).InsertColumnsBefore(1);
+                    break;
+                case "insert of a column":
+                    ws.Column(2).InsertColumnsBefore(1);
+                    break;
+                case "delete of a column":
+                    table.Field("B").Delete();
+                    break;
+                case "delete of cells to the left":
+                    ws.Range("A1:A20").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+                    break;
+                case "delete of cells below":
+                    ws.Range(table.LastRow().RowNumber() + 2, 1, table.LastRow().RowNumber() + 3, 3).Delete(XLShiftDeletedCells.ShiftCellsUp);
+                    break;
+                case "new name of the sheet":
+                    ws.Name = "New name";
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(change));
+            }
         }
 
         private static List<string> Names(IXLTable table) => table.Fields.Select(f => f.Name).ToList();

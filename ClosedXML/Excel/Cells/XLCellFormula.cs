@@ -415,7 +415,10 @@ namespace ClosedXML.Excel
                 _flags |= deletedFlag;
         }
 
-        private static string ShiftText(string formulaA1, string sheetName, Point origin, CopyVisitor refMod)
+        /// <summary>
+        /// Change the references of a formula text.
+        /// </summary>
+        internal static string ShiftText(string formulaA1, string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
         {
             try
             {
