@@ -103,9 +103,12 @@ namespace ClosedXML.Excel.CalcEngine
                     // Create a new range from both operands. It must deal with
                     // situation where there are multiple sheets for both operands,
                     // e.g. `IF(G4,Sheet1!A1,Sheet2!A2):IF(H3,Sheet2!C4,Sheet1!C5)`
-                    // that creates a valid range.
-                    var sheetGroups = leftAreas.Concat(rightAreas)
-                        .GroupBy(area => area.Name, XLHelper.SheetComparer);
+                    // that creates a valid range. The left operand sets the sheet of the range.
+                    // The visitor gives the sheet of the formula to a right operand without a
+                    // sheet. The calculation uses the sheet of the left operand for it, e.g.
+                    // `INDEX(Sheet2!A1:A5,2):B3`.
+                    var formulaSheetName = context.FormulaArea.Name;
+                    var sheetGroups = leftAreas.GroupBy(area => area.Name, XLHelper.SheetComparer);
 
                     // There is no simple way to go through all paths, so try to find
                     // largest possible ranges that could be the result. For normal
@@ -113,13 +116,18 @@ namespace ClosedXML.Excel.CalcEngine
                     // find largest possible range that is a superset of actual result.
                     foreach (var sheetGroup in sheetGroups)
                     {
-                        var sheetAreas = sheetGroup.ToList();
-                        if (sheetAreas.Count == 1)
+                        var rightSheetAreas = rightAreas
+                            .Where(area => XLHelper.SheetComparer.Equals(area.Name, sheetGroup.Key) ||
+                                           XLHelper.SheetComparer.Equals(area.Name, formulaSheetName))
+                            .ToList();
+
+                        // Operands on different sheets give an error.
+                        if (rightSheetAreas.Count == 0)
                             continue;
 
-                        var rangeArea = sheetAreas[0].Area;
-                        for (var i = 1; i < sheetAreas.Count; ++i)
-                            rangeArea = rangeArea.Range(sheetAreas[i].Area);
+                        var rangeArea = rightSheetAreas[0].Area;
+                        foreach (var sheetArea in sheetGroup.Concat(rightSheetAreas))
+                            rangeArea = rangeArea.Range(sheetArea.Area);
 
                         // An operand can be larger than its area, e.g. D1#:F1.
                         if (context.HasSpillReference)
