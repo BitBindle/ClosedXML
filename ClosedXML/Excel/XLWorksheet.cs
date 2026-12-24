@@ -1987,8 +1987,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Throw when the inserted values give two fields of a table the same name. The method reads the rows into a
-        /// list only when the header row of a table is below and to the right of the origin.
+        /// Throw when the inserted values give two fields of a table the same name. The method makes a list only of the
+        /// rows up to the last header row that is below and to the right of the origin.
         /// </summary>
         /// <returns>The rows to insert.</returns>
         private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedHeadersRepeatName(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
@@ -1997,22 +1997,47 @@ namespace ClosedXML.Excel
             if (tables.Count == 0)
                 return rows;
 
-            var rowList = rows.Select(static row => row.ToList()).ToList();
-            foreach (var table in tables)
+            var lastHeaderRow = tables.Max(static t => t.Area.TopRow);
+            var firstRows = new List<List<XLCellValue>>();
+            var remainingRows = rows.GetEnumerator();
+            try
             {
-                var headerRow = table.Area.TopRow;
-                if (headerRow - origin.Row >= rowList.Count)
-                    continue;
+                while (origin.Row + firstRows.Count <= lastHeaderRow && remainingRows.MoveNext())
+                    firstRows.Add(remainingRows.Current.ToList());
 
-                // The insert clears the cells after the last value of a short row.
-                var values = rowList[headerRow - origin.Row];
-                while (values.Count < propCount)
-                    values.Add(Blank.Value);
+                foreach (var table in tables)
+                {
+                    var headerRow = table.Area.TopRow;
+                    if (headerRow - origin.Row >= firstRows.Count)
+                        continue;
 
-                table.ThrowIfHeaderValuesRepeatName(new Point(headerRow, origin.Column), values);
+                    // The insert clears the cells after the last value of a short row.
+                    var values = firstRows[headerRow - origin.Row];
+                    while (values.Count < propCount)
+                        values.Add(Blank.Value);
+
+                    table.ThrowIfHeaderValuesRepeatName(new Point(headerRow, origin.Column), values);
+                }
+            }
+            catch
+            {
+                remainingRows.Dispose();
+                throw;
             }
 
-            return rowList;
+            return Concat(firstRows, remainingRows);
+
+            static IEnumerable<IEnumerable<XLCellValue>> Concat(List<List<XLCellValue>> firstRows, IEnumerator<IEnumerable<XLCellValue>> remainingRows)
+            {
+                using (remainingRows)
+                {
+                    foreach (var row in firstRows)
+                        yield return row;
+
+                    while (remainingRows.MoveNext())
+                        yield return remainingRows.Current;
+                }
+            }
         }
 
         internal XLRange InsertData(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
