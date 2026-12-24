@@ -744,7 +744,7 @@ namespace ClosedXML.Tests.Excel.Ranges
 
         [Test]
         [Issue("205")]
-        public void Hidden_totals_formula_of_a_deleted_table_does_not_throw()
+        public void Hidden_totals_formula_has_an_error_after_the_delete_of_the_first_table()
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet("Main");
@@ -752,11 +752,12 @@ namespace ClosedXML.Tests.Excel.Ranges
             table.ShowTotalsRow = true;
             table.Field(1).TotalsRowFormulaA1 = "Main!B4";
             table.ShowTotalsRow = false;
-            var copy = ws.CopyTo("Copy").Tables.Single();
+            var copySheet = ws.CopyTo("Copy");
 
             ws.Rows(2, 3).Delete();
+            copySheet.Tables.Single().ShowTotalsRow = true;
 
-            Assert.AreEqual("#REF!", copy.Field(1).TotalsRowFormulaA1);
+            Assert.AreEqual("#REF!", copySheet.Cell("C4").FormulaA1);
         }
 
         [Test]

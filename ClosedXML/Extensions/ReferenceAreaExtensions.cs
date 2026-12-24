@@ -57,10 +57,8 @@ namespace ClosedXML.Extensions
             if (area.Style != ReferenceStyle.A1)
                 throw new ArgumentException(nameof(area));
 
-            var row1 = A1ToPosition(area.First.RowType, area.First.RowValue, XLHelper.MinRowNumber);
-            var col1 = A1ToPosition(area.First.ColumnType, area.First.ColumnValue, XLHelper.MinColumnNumber);
-            var row2 = A1ToPosition(area.Second.RowType, area.Second.RowValue, XLHelper.MaxRowNumber);
-            var col2 = A1ToPosition(area.Second.ColumnType, area.Second.ColumnValue, XLHelper.MaxColumnNumber);
+            var (row1, row2) = GetRowsFromA1(area);
+            var (col1, col2) = GetColumnsFromA1(area);
             return ToArea(row1, row2, col1, col2);
         }
 
@@ -69,11 +67,30 @@ namespace ClosedXML.Extensions
             if (area.Style != ReferenceStyle.R1C1)
                 throw new ArgumentException(nameof(area));
 
-            var row1 = R1C1ToPosition(area.First.RowType, area.First.RowValue, anchor.Row, XLHelper.MinRowNumber, XLHelper.MaxRowNumber);
-            var col1 = R1C1ToPosition(area.First.ColumnType, area.First.ColumnValue, anchor.Column, XLHelper.MinColumnNumber, XLHelper.MaxColumnNumber);
-            var row2 = R1C1ToPosition(area.Second.RowType, area.Second.RowValue, anchor.Row, XLHelper.MaxRowNumber, XLHelper.MaxRowNumber);
-            var col2 = R1C1ToPosition(area.Second.ColumnType, area.Second.ColumnValue, anchor.Column, XLHelper.MaxColumnNumber, XLHelper.MaxColumnNumber);
+            var (row1, row2) = GetRowsFromR1C1(area, anchor);
+            var (col1, col2) = GetColumnsFromR1C1(area, anchor);
             return ToArea(row1, row2, col1, col2);
+        }
+
+        /// <summary>
+        /// Is the row of the first corner after the row of the second corner, for example in <c>A3:B1</c>?
+        /// </summary>
+        /// <param name="area">The reference.</param>
+        /// <param name="anchor">The cell of the formula. An A1 reference does not use it.</param>
+        public static bool IsRowOrderReversed(this ReferenceArea area, Point anchor)
+        {
+            var (first, second) = area.First.IsA1 ? GetRowsFromA1(area) : GetRowsFromR1C1(area, anchor);
+            return first > second;
+        }
+
+        /// <summary>
+        /// Is the column of the first corner after the column of the second corner, for example in <c>B1:A3</c>?
+        /// </summary>
+        /// <inheritdoc cref="IsRowOrderReversed"/>
+        public static bool IsColumnOrderReversed(this ReferenceArea area, Point anchor)
+        {
+            var (first, second) = area.First.IsA1 ? GetColumnsFromA1(area) : GetColumnsFromR1C1(area, anchor);
+            return first > second;
         }
 
         /// <summary>
@@ -106,9 +123,7 @@ namespace ClosedXML.Extensions
                 return true;
             }
 
-            var first = Set(reference.First, shifted.Value.TopRow, referenceArea.LeftColumn);
-            var second = Set(reference.Second, shifted.Value.BottomRow, referenceArea.RightColumn);
-            shiftedReference = new ReferenceArea(first, second);
+            shiftedReference = reference.WithArea(shifted.Value);
             return true;
         }
 
@@ -142,9 +157,7 @@ namespace ClosedXML.Extensions
                 return true;
             }
 
-            var first = Set(reference.First, referenceArea.TopRow, shifted.Value.LeftColumn);
-            var second = Set(reference.Second, referenceArea.BottomRow, shifted.Value.RightColumn);
-            shiftedReference = new ReferenceArea(first, second);
+            shiftedReference = reference.WithArea(shifted.Value);
             return true;
         }
 
@@ -171,9 +184,7 @@ namespace ClosedXML.Extensions
                 return true;
             }
 
-            var first = Set(reference.First, shifted.Value.TopRow, shifted.Value.LeftColumn);
-            var second = Set(reference.Second, shifted.Value.BottomRow, shifted.Value.RightColumn);
-            shiftedReference = new ReferenceArea(first, second);
+            shiftedReference = reference.WithArea(shifted.Value);
             return true;
         }
 
@@ -200,18 +211,23 @@ namespace ClosedXML.Extensions
                 return true;
             }
 
-            var first = Set(reference.First, shifted.Value.TopRow, shifted.Value.LeftColumn);
-            var second = Set(reference.Second, shifted.Value.BottomRow, shifted.Value.RightColumn);
-            shiftedReference = new ReferenceArea(first, second);
+            shiftedReference = reference.WithArea(shifted.Value);
             return true;
         }
 
         /// <summary>
-        /// Get a reference to a different area. The reference keeps its absolute and relative axes.
+        /// Get an A1 reference to a different area. The reference keeps its absolute and relative axes and the order of
+        /// its corners.
         /// </summary>
         public static ReferenceArea WithArea(this ReferenceArea reference, Area area)
         {
-            return new ReferenceArea(Set(reference.First, area.TopRow, area.LeftColumn), Set(reference.Second, area.BottomRow, area.RightColumn));
+            var (firstRow, secondRow) = GetRowsFromA1(reference) is var (row1, row2) && row1 > row2
+                ? (area.BottomRow, area.TopRow)
+                : (area.TopRow, area.BottomRow);
+            var (firstColumn, secondColumn) = GetColumnsFromA1(reference) is var (column1, column2) && column1 > column2
+                ? (area.RightColumn, area.LeftColumn)
+                : (area.LeftColumn, area.RightColumn);
+            return new ReferenceArea(Set(reference.First, firstRow, firstColumn), Set(reference.Second, secondRow, secondColumn));
         }
 
         /// <summary>
@@ -244,6 +260,30 @@ namespace ClosedXML.Extensions
             var rowStart = Math.Min(row1, row2);
             var rowEnd = Math.Max(row1, row2);
             return new Area(rowStart, colStart, rowEnd, colEnd);
+        }
+
+        private static (int First, int Second) GetRowsFromA1(ReferenceArea area)
+        {
+            return (A1ToPosition(area.First.RowType, area.First.RowValue, XLHelper.MinRowNumber),
+                A1ToPosition(area.Second.RowType, area.Second.RowValue, XLHelper.MaxRowNumber));
+        }
+
+        private static (int First, int Second) GetColumnsFromA1(ReferenceArea area)
+        {
+            return (A1ToPosition(area.First.ColumnType, area.First.ColumnValue, XLHelper.MinColumnNumber),
+                A1ToPosition(area.Second.ColumnType, area.Second.ColumnValue, XLHelper.MaxColumnNumber));
+        }
+
+        private static (int First, int Second) GetRowsFromR1C1(ReferenceArea area, Point anchor)
+        {
+            return (R1C1ToPosition(area.First.RowType, area.First.RowValue, anchor.Row, XLHelper.MinRowNumber, XLHelper.MaxRowNumber),
+                R1C1ToPosition(area.Second.RowType, area.Second.RowValue, anchor.Row, XLHelper.MaxRowNumber, XLHelper.MaxRowNumber));
+        }
+
+        private static (int First, int Second) GetColumnsFromR1C1(ReferenceArea area, Point anchor)
+        {
+            return (R1C1ToPosition(area.First.ColumnType, area.First.ColumnValue, anchor.Column, XLHelper.MinColumnNumber, XLHelper.MaxColumnNumber),
+                R1C1ToPosition(area.Second.ColumnType, area.Second.ColumnValue, anchor.Column, XLHelper.MaxColumnNumber, XLHelper.MaxColumnNumber));
         }
 
         private static int A1ToPosition(ReferenceAxisType axisType, int position, int defaultPosition)

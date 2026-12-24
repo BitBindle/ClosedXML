@@ -47,6 +47,13 @@ internal readonly record struct XLReference
             secondColAbs = true;
         }
 
+        // The absolute marks belong to the rows and the columns, so they follow them to the normal order of the corners.
+        if (_reference.IsRowOrderReversed(anchor))
+            (firstRowAbs, secondRowAbs) = (secondRowAbs, firstRowAbs);
+
+        if (_reference.IsColumnOrderReversed(anchor))
+            (firstColAbs, secondColAbs) = (secondColAbs, firstColAbs);
+
         return new XLRangeAddress(
             new XLAddress(sheet, area.TopRow, area.LeftColumn, firstRowAbs, firstColAbs),
             new XLAddress(sheet, area.BottomRow, area.RightColumn, secondRowAbs, secondColAbs));
