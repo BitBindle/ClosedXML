@@ -53,6 +53,12 @@ namespace ClosedXML.Excel
             internal Dictionary<XLDxfValue, uint> DxfMap = new();
 
             /// <summary>
+            /// The priorities of the conditional formats in the saved file. The part of a pivot table must have the same
+            /// priority as the rule in the sheet part.
+            /// </summary>
+            internal Dictionary<XLConditionalFormat, int> ConditionalFormatPriorities { get; } = new(ReferenceEqualityComparer.Instance);
+
+            /// <summary>
             /// The ids of the worksheets with a selected tab.
             /// </summary>
             internal HashSet<uint> SelectedTabs { get; } = new();

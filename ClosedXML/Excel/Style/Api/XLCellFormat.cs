@@ -682,7 +682,11 @@ internal partial class XLCellFormat
 
         var rows = worksheet.Internals.RowsCollection.Values;
         foreach (var row in rows)
-            ApplyColRowFormat(row, modifyFormat, worksheet);
+        {
+            // The empty cells of a row without a format have the format of their column. A format of the row would hide it.
+            if (row.FormatValue is not null)
+                ApplyColRowFormat(row, modifyFormat, worksheet);
+        }
 
         ApplyToUsed(Area.Full, modifyFormat, worksheet);
     }

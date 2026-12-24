@@ -67,6 +67,19 @@ namespace ClosedXML.Excel
             return new XLFormula { _value = value ?? String.Empty, IsFormula = false };
         }
 
+        /// <summary>
+        /// Create a threshold of a color scale, a data bar or an icon set. A threshold of the type
+        /// <see cref="XLCFContentType.Formula"/> is also a formula without the equal sign. A file never has the equal sign.
+        /// </summary>
+        internal static XLFormula CreateThreshold(XLCFContentType? type, String? value)
+        {
+            var threshold = new XLFormula(value);
+            if (type == XLCFContentType.Formula && threshold.Value.Length > 0)
+                threshold.IsFormula = true;
+
+            return threshold;
+        }
+
         internal XLFormula GetAdjustedCopy(Point sourceAnchor, Point targetAnchor)
         {
             if (!IsFormula)

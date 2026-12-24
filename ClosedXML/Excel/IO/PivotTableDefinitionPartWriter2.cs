@@ -381,7 +381,7 @@ internal class PivotTableDefinitionPartWriter2
                     xml.WriteAttribute("type", typeAttr);
                 }
 
-                xml.WriteAttribute("priority", conditionalFormat.Format.Priority);
+                xml.WriteAttribute("priority", context.ConditionalFormatPriorities[conditionalFormat.Format]);
                 xml.WriteStartElement("pivotAreas", Main2006SsNs);
                 xml.WriteAttribute("count", conditionalFormat.Areas.Count);
                 foreach (var pivotArea in conditionalFormat.Areas)
