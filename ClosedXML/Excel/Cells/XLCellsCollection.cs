@@ -98,6 +98,8 @@ namespace ClosedXML.Excel
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftLeft(rangeToDelete);
+
+            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, rangeToDelete.BottomRow, XLHelper.MaxColumnNumber));
         }
 
         internal void DeleteAreaAndShiftUp(Area rangeToDelete)
@@ -105,6 +107,8 @@ namespace ClosedXML.Excel
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftUp(rangeToDelete);
+
+            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, XLHelper.MaxRowNumber, rangeToDelete.RightColumn));
         }
 
         internal XLCell GetCell(Point address)
@@ -190,6 +194,8 @@ namespace ClosedXML.Excel
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftDown(insertedRange);
+
+            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, XLHelper.MaxRowNumber, insertedRange.RightColumn));
         }
 
         internal void InsertAreaAndShiftRight(Area insertedRange)
@@ -197,6 +203,8 @@ namespace ClosedXML.Excel
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftRight(insertedRange);
+
+            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, insertedRange.BottomRow, XLHelper.MaxColumnNumber));
         }
 
         internal int LastColumnUsed(Area searchRange, XLCellsUsedOptions options, Func<IXLCell, Boolean>? predicate = null)
@@ -218,6 +226,7 @@ namespace ClosedXML.Excel
         {
             FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.TopRow, SwapRows);
+            UpdateCellsOfComments(sheetRange);
             _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapRows(int prevRowNumber, int currentRowNumber)
@@ -241,6 +250,7 @@ namespace ClosedXML.Excel
         {
             FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.LeftColumn, SwapColumns);
+            UpdateCellsOfComments(sheetRange);
             _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapColumns(int prevColNumber, int currentColNumber)
@@ -367,8 +377,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Swap two cells. The caller removes the spills from the cells first and marks their dependents as dirty at the
-        /// end, one time for all cells.
+        /// Swap two cells. The caller removes the spills from the cells first. At the end, it marks their dependents as
+        /// dirty and updates the cells of the comments, one time for all cells.
         /// </summary>
         internal void SwapCellsContent(Point sp1, Point sp2)
         {
@@ -376,6 +386,17 @@ namespace ClosedXML.Excel
             FormulaSlice.Swap(sp1, sp2);
             FormatSlice.Swap(sp1, sp2);
             MiscSlice.Swap(sp1, sp2);
+        }
+
+        /// <summary>
+        /// Give each comment in the area the cell that it is in now. A comment has a reference to its cell, but a
+        /// move of cells in the slices does not change this reference.
+        /// </summary>
+        internal void UpdateCellsOfComments(Area area)
+        {
+            var enumerator = new Slice<XLMiscSliceContent>.Enumerator(MiscSlice, area);
+            while (enumerator.MoveNext())
+                enumerator.Current.Comment?.MoveTo(GetCell(enumerator.Point));
         }
 
         /// <summary>

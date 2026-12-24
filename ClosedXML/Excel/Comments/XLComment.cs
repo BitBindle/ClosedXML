@@ -9,6 +9,11 @@ namespace ClosedXML.Excel
     {
         private XLCell _cell;
 
+        /// <summary>
+        /// The position beside the cell. A comment has it until the file or the user gives it another position.
+        /// </summary>
+        private (Int32 Column, Double ColumnOffset, Int32 Row, Double RowOffset) _defaultPosition;
+
         private static XLFontFormatValue DefaultCommentFont
         {
             get
@@ -56,7 +61,9 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            _cell.DeleteComment();
+            // The sheet does not have this comment, if the cell was deleted or got another comment.
+            if (_cell.HasComment && ReferenceEquals(_cell.GetComment(), this))
+                _cell.DeleteComment();
         }
 
         #endregion IXLComment Members
@@ -112,6 +119,9 @@ namespace ClosedXML.Excel
             foreach (XLRichString rt in originalComment)
                 comment.AddText(rt.Text, rt);
 
+            comment.Author = originalComment.Author;
+            comment.Visible = originalComment.Visible;
+
             if (originalComment.HasPhonetics)
             {
                 var originalPhonetics = originalComment.Phonetics;
@@ -123,6 +133,36 @@ namespace ClosedXML.Excel
             }
 
             return comment;
+        }
+
+        /// <summary>
+        /// Set the cell of the comment after the cell moved in the sheet.
+        /// </summary>
+        /// <remarks>
+        /// The position moves with the cell. If the position is not the default position and the
+        /// <see cref="IXLDrawingProperties.Positioning"/> is <see cref="XLDrawingAnchor.Absolute"/>, it stays.
+        /// </remarks>
+        internal void MoveTo(XLCell cell)
+        {
+            if (cell.Point == _cell.Point)
+                return;
+
+            var rowShift = cell.Point.Row - _cell.Point.Row;
+            var columnShift = cell.Point.Column - _cell.Point.Column;
+            _cell = cell;
+
+            var hasDefaultPosition = _defaultPosition == (Position.Column, Position.ColumnOffset, Position.Row, Position.RowOffset);
+            _defaultPosition.Row = ShiftRow(_defaultPosition.Row);
+            _defaultPosition.Column = ShiftColumn(_defaultPosition.Column);
+            if (hasDefaultPosition || Style.Properties.Positioning != XLDrawingAnchor.Absolute)
+            {
+                Position.Row = ShiftRow(Position.Row);
+                Position.Column = ShiftColumn(Position.Column);
+            }
+
+            Int32 ShiftRow(Int32 row) => Math.Clamp(row + rowShift, XLHelper.MinRowNumber, XLHelper.MaxRowNumber);
+
+            Int32 ShiftColumn(Int32 column) => Math.Clamp(column + columnShift, XLHelper.MinColumnNumber, XLHelper.MaxColumnNumber);
         }
 
         [MemberNotNull(nameof(_cell), nameof(Author), nameof(Position), nameof(Style))]
@@ -147,11 +187,12 @@ namespace ClosedXML.Excel
 
             Position = new XLDrawingPosition
             {
-                Column = cell.Address.ColumnNumber + 1,
+                Column = Math.Min(cell.Address.ColumnNumber + 1, XLHelper.MaxColumnNumber),
                 ColumnOffset = 2,
                 Row = previousRowNumber,
                 RowOffset = previousRowOffset
             };
+            _defaultPosition = (Position.Column, Position.ColumnOffset, Position.Row, Position.RowOffset);
 
             ZOrder = cell.Worksheet.ZOrder++;
             Style
@@ -176,7 +217,8 @@ namespace ClosedXML.Excel
                 .Alignment.SetAutomaticSize(style.Alignment.AutomaticSize)
                 .Properties.SetPositioning(style.Properties.Positioning)
                 .Protection.SetLocked(style.Protection.Locked)
-                .Protection.SetLockText(style.Protection.LockText);
+                .Protection.SetLockText(style.Protection.LockText)
+                .Web.SetAlternateText(style.Web.AlternateText);
 
             _cell = cell;
             ShapeId = shapeId ?? cell.Worksheet.Workbook.ShapeIdManager.GetNext();

@@ -390,19 +390,20 @@ namespace ClosedXML.Excel
                     var comments = commentList.ChildElements.OfType<Comment>().ToList();
 
                     // **** MAYBE FUTURE SHAPE SIZE SUPPORT
-                    var shapes = GetCommentShapes(worksheetPart);
+                    var shapes = GetCommentShapes(worksheetPart, ws);
+                    var shapesByCell = GetCommentShapesByCell(shapes);
 
                     for (var i = 0; i < comments.Count; i++)
                     {
                         var c = comments[i];
 
-                        XElement? shape = null;
-                        if (i < shapes.Count)
-                            shape = shapes[i];
-
                         // find cell by reference
                         var commentReference = c.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
                         var cell = ws.Cell(commentReference) ?? throw PartStructureException.InvalidAttributeFormat("ref", commentReference);
+
+                        // The order of the shapes has a meaning only for a shape without a cell.
+                        if (!shapesByCell.TryGetValue((cell.Point.Row, cell.Point.Column), out var shape) && i < shapes.Count && GetCellOfCommentShape(shapes[i]) is null)
+                            shape = shapes[i];
 
                         var shapeIdText = (shape?.Attribute("id")?.Value).AsSpan();
                         if (shapeIdText.StartsWith("_x0000_s", StringComparison.Ordinal))
@@ -416,6 +417,11 @@ namespace ClosedXML.Excel
                         ShapeIdManager.Add(xlComment.ShapeId);
 
                         var commentText = c.GetFirstChild<CommentText>() ?? throw PartStructureException.RequiredElementIsMissing("text");
+
+                        // A text without a format is not in a run (CT_Rst, ISO/IEC 29500-1 18.7.7).
+                        if (commentText.Text?.InnerText is { Length: > 0 } plainText)
+                            xlComment.AddText(XStringConvert.Decode(plainText));
+
                         var runs = commentText.Elements<Run>();
                         foreach (var run in runs)
                         {
@@ -619,40 +625,73 @@ namespace ClosedXML.Excel
 
         #region Comment Helpers
 
-        private static IList<XElement> GetCommentShapes(WorksheetPart worksheetPart)
+        /// <summary>
+        /// Gets the VML part of the <c>legacyDrawing</c> element. It has the shapes of the comments and of
+        /// the form controls. The sheet can have a second VML part for the pictures of the header and the footer.
+        /// </summary>
+        private static VmlDrawingPart? GetLegacyDrawingPart(WorksheetPart worksheetPart, XLWorksheet ws)
         {
+            if (String.IsNullOrWhiteSpace(ws.LegacyDrawingId) || !worksheetPart.TryGetPartById(ws.LegacyDrawingId, out var part))
+                return null;
+
+            return part as VmlDrawingPart;
+        }
+
+        private static IReadOnlyList<XElement> GetCommentShapes(WorksheetPart worksheetPart, XLWorksheet ws)
+        {
+            if (GetLegacyDrawingPart(worksheetPart, ws) is not { } vmlPart)
+                return [];
+
             // Cannot get this to return Vml.Shape elements
-            foreach (var vmlPart in worksheetPart.VmlDrawingParts)
+            using var stream = vmlPart.GetStream(FileMode.Open);
+            var root = XDocumentExtensions.Load(stream)?.Root;
+            if (root is null)
+                throw new ArgumentException("Could not load comments file");
+
+            return (root.Element("xml") ?? root).Elements().Where(IsCommentShape).ToList();
+        }
+
+        private static Dictionary<(int Row, int Column), XElement> GetCommentShapesByCell(IReadOnlyList<XElement> shapes)
+        {
+            var shapesByCell = new Dictionary<(int Row, int Column), XElement>();
+            foreach (var shape in shapes)
             {
-                using (var stream = vmlPart.GetStream(FileMode.Open))
-                {
-                    var xdoc = XDocumentExtensions.Load(stream);
-                    if (xdoc == null)
-                        continue;
-
-                    var root = xdoc.Root?.Element("xml") ?? xdoc.Root;
-
-                    if (root == null)
-                        continue;
-
-                    var shapes = root
-                        .Elements(XName.Get("shape", "urn:schemas-microsoft-com:vml"))
-                        .Where(e => e.Attribute("type")?.Value is { } type && IsCommentShapeType(type))
-                        .ToList();
-
-                    if (shapes != null)
-                        return shapes;
-                }
+                if (GetCellOfCommentShape(shape) is { } cell)
+                    shapesByCell.TryAdd(cell, shape);
             }
 
-            throw new ArgumentException("Could not load comments file");
+            return shapesByCell;
+        }
 
-            static bool IsCommentShapeType(string type)
+        /// <summary>
+        /// Gets the row number and the column number from the <c>x:Row</c> and <c>x:Column</c> elements of the shape.
+        /// </summary>
+        private static (int Row, int Column)? GetCellOfCommentShape(XElement shape)
+        {
+            var clientData = shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
+            if (GetIndex(clientData, "Row") is not { } row || GetIndex(clientData, "Column") is not { } column)
+                return null;
+
+            return (row + 1, column + 1);
+
+            static int? GetIndex(XElement? clientData, string elementName)
             {
-                return type.StartsWith('#') &&
-                       (type.AsSpan(1).SequenceEqual(XLConstants.Comment.ShapeTypeId) ||
-                        type.AsSpan(1).SequenceEqual(XLConstants.Comment.AlternateShapeTypeId));
+                var text = clientData?.Elements().FirstOrDefault(e => e.Name.LocalName == elementName)?.Value;
+                return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) ? index : null;
             }
+        }
+
+        private static bool IsCommentShape(XElement element)
+        {
+            return element.Name.LocalName == "shape" &&
+                   element.Attribute("type")?.Value is { } type &&
+                   type.StartsWith('#') &&
+                   IsCommentShapeTypeId(type[1..]);
+        }
+
+        private static bool IsCommentShapeTypeId(string? id)
+        {
+            return id is XLConstants.Comment.ShapeTypeId or XLConstants.Comment.AlternateShapeTypeId;
         }
 
         #endregion Comment Helpers

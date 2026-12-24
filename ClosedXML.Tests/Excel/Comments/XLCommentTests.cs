@@ -100,4 +100,165 @@ internal class XLCommentTests
 
         Assert.False(cell.HasComment);
     }
+
+    [Test]
+    [Issue("179")]
+    public void Delete_removes_comment_after_its_cell_moved()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var comment = ws.Cell("B2").CreateComment();
+        ws.Row(1).InsertRowsAbove(1);
+        ws.Cell("B2").CreateComment().AddText("Other");
+
+        comment.Delete();
+
+        Assert.False(ws.Cell("B3").HasComment);
+        Assert.AreEqual("Other", ws.Cell("B2").GetComment().Text);
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Delete_does_not_remove_the_comment_that_replaced_the_deleted_comment()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var replaced = ws.Cell("B2").CreateComment();
+        var deleted = ws.Cell("B3").CreateComment();
+        ws.Cell("B2").CreateComment().AddText("New");
+        ws.Row(3).Delete();
+        ws.Cell("B4").CreateComment();
+
+        replaced.Delete();
+        deleted.Delete();
+
+        Assert.AreEqual("New", ws.Cell("B2").GetComment().Text);
+        Assert.True(ws.Cell("B4").HasComment);
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Position_moves_with_the_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var comment = ws.Cell("D5").CreateComment();
+
+        ws.Row(1).InsertRowsAbove(30);
+        AssertPosition("D35", 34, 5);
+
+        ws.Column(1).InsertColumnsBefore(2);
+        AssertPosition("F35", 34, 7);
+
+        ws.Rows(1, 10).Delete();
+        AssertPosition("F25", 24, 7);
+
+        ws.Column(1).Delete();
+        AssertPosition("E25", 24, 6);
+
+        ws.Range("E20:E22").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        AssertPosition("E22", 21, 6);
+
+        ws.Range("C22:D22").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+        AssertPosition("C22", 21, 4);
+
+        ws.Range("A22:B22").InsertColumnsAfter(1);
+        AssertPosition("D22", 21, 5);
+
+        ws.Range("D1:D2").InsertRowsAbove(2);
+        AssertPosition("D24", 23, 5);
+
+        void AssertPosition(string address, int row, int column)
+        {
+            Assert.AreSame(comment, ws.Cell(address).GetComment());
+            Assert.AreEqual((row, column), (comment.Position.Row, comment.Position.Column));
+        }
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Sort_and_transpose_move_the_comments()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A2").Value = 3;
+        ws.Cell("A3").Value = 1;
+        ws.Cell("A4").Value = 2;
+        var comment = ws.Cell("A2").CreateComment();
+        ws.Cell("A3").CreateComment().AddText("1");
+        ws.Cell("A4").CreateComment().AddText("2");
+
+        ws.Range("A2:A4").Sort();
+
+        Assert.AreSame(comment, ws.Cell("A4").GetComment());
+        Assert.AreEqual((3, 2), (comment.Position.Row, comment.Position.Column));
+
+        ws.Range("A2:A4").Transpose(XLTransposeOptions.ReplaceCells);
+
+        Assert.AreSame(comment, ws.Cell("C2").GetComment());
+        Assert.AreEqual((1, 4), (comment.Position.Row, comment.Position.Column));
+
+        ws.Range("A2:C2").SortLeftToRight(XLSortOrder.Descending);
+
+        Assert.AreSame(comment, ws.Cell("A2").GetComment());
+        comment.Delete();
+        Assert.False(ws.Cell("A2").HasComment);
+        Assert.AreEqual("2", ws.Cell("B2").GetComment().Text);
+        Assert.AreEqual("1", ws.Cell("C2").GetComment().Text);
+    }
+
+    [TestCase(XLDrawingAnchor.Absolute, 10, 8)]
+    [TestCase(XLDrawingAnchor.MoveWithCells, 12, 9)]
+    [TestCase(XLDrawingAnchor.MoveAndSizeWithCells, 12, 9)]
+    [Issue("179")]
+    public void Position_from_user_moves_unless_the_anchor_is_absolute(XLDrawingAnchor positioning, int row, int column)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var comment = ws.Cell("B2").CreateComment();
+        comment.Position.SetRow(10).SetColumn(8);
+        comment.Style.Properties.SetPositioning(positioning);
+
+        ws.Row(1).InsertRowsAbove(2);
+        ws.Column(1).InsertColumnsBefore(1);
+
+        Assert.AreEqual((row, column), (comment.Position.Row, comment.Position.Column));
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Position_stays_in_the_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var last = ws.Cell("XFD1048576").CreateComment();
+        Assert.AreEqual((1048575, 16384), (last.Position.Row, last.Position.Column));
+
+        var comment = ws.Cell("E9").CreateComment();
+        comment.Position.SetRow(2).SetColumn(1);
+        comment.Style.Properties.SetPositioning(XLDrawingAnchor.MoveWithCells);
+
+        ws.Rows(1, 5).Delete();
+        ws.Columns(1, 3).Delete();
+
+        Assert.AreSame(comment, ws.Cell("B4").GetComment());
+        Assert.AreEqual((1, 1), (comment.Position.Row, comment.Position.Column));
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Copy_of_cell_and_of_sheet_copies_author_visibility_and_alternate_text()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var comment = ws.Cell("B2").CreateComment();
+        comment.SetAuthor("Joe").SetVisible().AddText("Note");
+        comment.Style.Web.SetAlternateText("Alternate");
+
+        var cellCopy = ws.Cell("H50").CopyFrom("B2").GetComment();
+        var sheetCopy = ws.CopyTo("Copy").Cell("B2").GetComment();
+
+        Assert.AreEqual(("Joe", true, "Alternate"), (cellCopy.Author, cellCopy.Visible, cellCopy.Style.Web.AlternateText));
+        Assert.AreEqual(("Joe", true, "Alternate"), (sheetCopy.Author, sheetCopy.Visible, sheetCopy.Style.Web.AlternateText));
+    }
 }
