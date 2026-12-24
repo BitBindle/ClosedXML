@@ -31,13 +31,6 @@ namespace ClosedXML.Excel
             this.SplitColumn = sheetView.SplitColumn;
             this.FreezePanes = sheetView.FreezePanes;
             this.TopLeftCellAddress = new XLAddress(this.Worksheet, sheetView.TopLeftCellAddress.RowNumber, sheetView.TopLeftCellAddress.ColumnNumber, sheetView.TopLeftCellAddress.FixedRow, sheetView.TopLeftCellAddress.FixedColumn);
-
-            // The setter of the zoom scale changes the scale of the view, so set the scales of the views after it.
-            this.View = sheetView.View;
-            this.ZoomScale = sheetView.ZoomScale;
-            this.ZoomScaleNormal = sheetView.ZoomScaleNormal;
-            this.ZoomScalePageLayoutView = sheetView.ZoomScalePageLayoutView;
-            this.ZoomScaleSheetLayoutView = sheetView.ZoomScaleSheetLayoutView;
         }
 
         public Boolean FreezePanes { get; set; }

@@ -969,6 +969,7 @@ namespace ClosedXML.Tests
             ws.SheetView.View = XLSheetViewOptions.PageBreakPreview;
             ws.SheetView.ZoomScale = 70;
             ws.SheetView.ZoomScaleNormal = 80;
+            ws.SheetView.ZoomScalePageLayoutView = 60;
             ws.SheetView.ZoomScaleSheetLayoutView = 90;
             ws.PageSetup.DifferentFirstPageOnHF = true;
             ws.PageSetup.DifferentOddEvenPagesOnHF = true;
@@ -988,7 +989,7 @@ namespace ClosedXML.Tests
             Assert.AreEqual(XLSheetViewOptions.PageBreakPreview, copy.SheetView.View);
             Assert.AreEqual(70, copy.SheetView.ZoomScale);
             Assert.AreEqual(80, copy.SheetView.ZoomScaleNormal);
-            Assert.AreEqual(70, copy.SheetView.ZoomScalePageLayoutView);
+            Assert.AreEqual(60, copy.SheetView.ZoomScalePageLayoutView);
             Assert.AreEqual(90, copy.SheetView.ZoomScaleSheetLayoutView);
             Assert.IsTrue(copy.PageSetup.DifferentFirstPageOnHF);
             Assert.IsTrue(copy.PageSetup.DifferentOddEvenPagesOnHF);
