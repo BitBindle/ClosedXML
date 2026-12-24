@@ -193,10 +193,10 @@ internal class RichTextOfFormulaTests
         ws.Row(1).InsertRowsAbove(1);
         ws.Internals.CellsCollection.ValueSlice.SetCellValue(new Point(2, 2), "a");
 
-        ws.Cell("B4").CreateRichText().AddText("bold").SetBold();
+        ws.Cell("B4").CreateRichText().ClearText().AddText("bold").SetBold();
 
         ws.Cell("B2").Value = "b";        Assert.AreEqual(XLTotalsRowFunction.None, table.Field("b").TotalsRowFunction);
-        Assert.AreEqual("10bold", table.Field("b").TotalsRowLabel);
+        Assert.AreEqual("bold", table.Field("b").TotalsRowLabel);
     }
 
     [Test]
