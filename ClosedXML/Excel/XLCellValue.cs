@@ -233,6 +233,7 @@ namespace ClosedXML.Excel
             {
                 null => Blank.Value,
                 DBNull => Blank.Value,
+                XLCellValue cellValue => cellValue,
                 Blank blankValue => blankValue,
                 Boolean logical => logical,
                 SByte number => number,
@@ -251,6 +252,8 @@ namespace ClosedXML.Excel
                 DateTime date => date,
                 DateTimeOffset dateOfs => dateOfs.DateTime,
                 TimeSpan timeSpan => timeSpan,
+                DateOnly dateOnly => dateOnly.ToDateTime(TimeOnly.MinValue),
+                TimeOnly timeOnly => timeOnly.ToTimeSpan(),
                 _ => value.ToString() // Other things, like chars ect are just turned to string
             };
             return convertedValue;
@@ -586,13 +589,16 @@ namespace ClosedXML.Excel
         ///   <item>Type <see cref="XLDataType.Number"/> and when the number is interpreted is a serial date time, it falls within the DateTime range.</item>
         ///   <item>Type <see cref="XLDataType.TimeSpan"/> and when the number is interpreted is a serial date time, it falls within the DateTime range.</item>
         /// </list>
+        /// The method fails for a serial date time from 60 to 61 (exclusive). It is a time on 1900-02-29, a day that does not exist.
         /// </summary>
         public bool TryConvert(out DateTime value)
         {
             if (IsUnifiedNumber)
             {
                 var number = GetUnifiedNumber();
-                if (number.IsValidOADateNumber())
+
+                // The date 1900-02-29 does not exist, so a DateTime cannot have it.
+                if (number.IsValidOADateNumber() && number is not (>= 60 and < 61))
                 {
                     value = number.ToSerialDateTime();
                     return true;
@@ -608,7 +614,7 @@ namespace ClosedXML.Excel
         /// Method succeeds, when value is
         /// <list type="bullet">
         ///   <item>Type <see cref="XLDataType.TimeSpan"/>.</item>
-        ///   <item>Type <see cref="XLDataType.Number"/>, the number is interpreted is a time span date time.</item>
+        ///   <item>Type <see cref="XLDataType.Number"/>, the number is interpreted is a time span date time and it falls within the TimeSpan range.</item>
         ///   <item>Type <see cref="XLDataType.Text"/> and it can be parsed as a time span (accepts even hours over 24 hours).</item>
         /// </list>
         /// </summary>
@@ -616,16 +622,9 @@ namespace ClosedXML.Excel
         /// <param name="culture">The culture used to get time and decimal separators.</param>
         public bool TryConvert(out TimeSpan value, CultureInfo culture)
         {
-            if (IsTimeSpan)
+            if (IsTimeSpan || IsNumber)
             {
-                value = GetTimeSpan();
-                return true;
-            }
-
-            if (IsNumber)
-            {
-                value = GetUnifiedNumber().ToSerialTimeSpan();
-                return true;
+                return XLHelper.TryGetTimeSpan(GetUnifiedNumber(), out value);
             }
 
             if (IsText && TimeSpanParser.TryParseTime(GetText(), culture, out var ts))

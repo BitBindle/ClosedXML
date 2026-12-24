@@ -49,6 +49,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static double Combin(CalcContext ctx, double n, double k)
         {
+            // The shorter product has the same result, and it never gets larger than the result. The longer one can
+            // overflow, e.g. for C(1000000,999999).
+            k = Math.Min(k, n - k);
             if (k == 0) return 1;
 
             // Don't use recursion, malicious input could exhaust stack.
@@ -57,8 +60,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             for (var i = 1; i <= k; i++, n--)
             {
                 ctx.ThrowIfCancelled();
-                result *= n;
-                result /= i;
+
+                // The product with n can be too large, although the quotient is not, e.g. for C(1029,514). Only then
+                // divide first, because the division can have a remainder.
+                var product = result * n;
+                result = double.IsInfinity(product) ? result / i * n : product / i;
+
+                // The result only grows, so stop when it is infinite.
+                if (double.IsInfinity(result))
+                    return result;
             }
 
             return result;
@@ -78,6 +88,30 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return factorial;
+        }
+
+        /// <summary>
+        /// The natural logarithm of <c>1+x</c>. It is also exact for a value that is so small that <c>1+x</c> loses digits.
+        /// </summary>
+        internal static double LogOnePlus(double x)
+        {
+            // The quotient removes the rounding error of the sum.
+            var sum = 1 + x;
+            return sum == 1 ? x : Math.Log(sum) * x / (sum - 1);
+        }
+
+        /// <summary>
+        /// The difference between the logarithm of a factorial and Stirling's approximation <c>ln(sqrt(2*pi*n)*(n/e)^n)</c>
+        /// for a whole number greater than 0.
+        /// </summary>
+        internal static double StirlingError(double n)
+        {
+            if (n < 16)
+                return Math.Log(Factorial(n)) - (n + 0.5) * Math.Log(n) + n - Math.Log(2 * Math.PI) / 2;
+
+            // The next term of the series is less than 2E-14.
+            var n2 = n * n;
+            return (1 / 12d - (1 / 360d - (1 / 1260d - 1 / 1680d / n2) / n2) / n2) / n;
         }
 
         public static Boolean IsEven(Int32 value)
@@ -119,28 +153,123 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (Math.Abs(left - right) > 1e-13 * Math.Max(Math.Abs(left), Math.Abs(right)))
                 return left.CompareTo(right);
 
-            return RoundTo15Digits(left).CompareTo(RoundTo15Digits(right));
+            return RoundToDigits(left, "G15").CompareTo(RoundToDigits(right, "G15"));
         }
 
-        private static double RoundTo15Digits(double value)
+        /// <summary>
+        /// The text of a number with 17 significant digits has at most 24 characters, e.g. <c>-1.2345678901234567E-308</c>.
+        /// </summary>
+        private const int MaxDoubleTextLength = 32;
+
+        private static double RoundToDigits(double value, string format)
         {
-            return double.Parse(value.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            Span<char> text = stackalloc char[MaxDoubleTextLength];
+            value.TryFormat(text, out var length, format, CultureInfo.InvariantCulture);
+            return double.Parse(text[..length], CultureInfo.InvariantCulture);
         }
 
-        private static decimal ToDecimalAt15Digits(double value)
+        internal static decimal ToDecimalAt15Digits(double value)
         {
-            return decimal.Parse(value.ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+            Span<char> text = stackalloc char[MaxDoubleTextLength];
+            value.TryFormat(text, out var length, "G15", CultureInfo.InvariantCulture);
+            return decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Round down (toward zero) to a number of decimal digits. The error of a binary fraction doesn't change the
+        /// result, e.g. <c>4.35</c> with 2 digits is <c>4.35</c>, although <c>4.35*100</c> is <c>434.99999999999994</c>.
+        /// </summary>
+        internal static double RoundDown(double value, double digits)
+        {
+            return RoundAtDigits(value, digits, Math.Truncate);
+        }
+
+        /// <summary>
+        /// Round up (away from zero) to a number of decimal digits. The error of a binary fraction doesn't change the
+        /// result, e.g. <c>1.1</c> with 2 digits is <c>1.1</c>, although <c>1.1*100</c> is <c>110.00000000000001</c>.
+        /// </summary>
+        internal static double RoundUp(double value, double digits)
+        {
+            return RoundAtDigits(value, digits, static x => x < 0 ? Math.Floor(x) : Math.Ceiling(x));
+        }
+
+        private static double RoundAtDigits(double value, double digits, Func<double, double> round)
+        {
+            digits = Math.Truncate(digits);
+            if (value == 0)
+                return 0;
+
+            // Only a power of 10 with a positive exponent is exact, so divide for negative digits.
+            var coef = Math.Pow(10, Math.Abs(digits));
+            var scaled = digits < 0 ? value / coef : value * coef;
+
+            // The quotient can be too small for a double, but it is not zero. It must round up to 1 and down to 0.
+            if (scaled == 0)
+                scaled = Math.CopySign(double.Epsilon, value);
+
+            // The scaled value has 16 or more digits before the decimal point. There is nothing to round if the value has
+            // only 16 digits, e.g. 4.1, or if the scaled value has no fraction. An infinite value also has no fraction.
+            if (digits > 0 && Math.Abs(scaled) >= 1e15 && (Math.Truncate(scaled) == scaled || RoundToDigits(value, "G16") == value))
+                return value;
+
+            // The addition changes a negative zero to a zero.
+            var rounded = round(SnapToInteger(scaled)) + 0.0;
+
+            // The power of 10 can be infinite, and its product with zero is not a number.
+            if (rounded == 0)
+                return 0;
+
+            return digits < 0 ? rounded * coef : rounded / coef;
+        }
+
+        /// <summary>
+        /// Get the integer that a quotient or a product is without the errors of binary fractions. For example,
+        /// <c>0.7/0.1</c> is <c>6.999999999999999</c>, but the result is <c>7</c>. Another value doesn't change.
+        /// </summary>
+        internal static double SnapToInteger(double value)
+        {
+            // The two operands and the operation have an error of 1.1E-16 each. A number with 15 significant digits
+            // differs by 1E-15 or more from an integer, e.g. 0.999999999999999, so it doesn't change. A large value keeps
+            // its real fraction, e.g. 900000000000000.6.
+            const double relativeError = 5e-16;
+            const double maxError = 0.2;
+            var nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= Math.Min(Math.Abs(value) * relativeError, maxError) ? nearest : value;
+        }
+
+        /// <summary>
+        /// Multiply a step (e.g. a significance) with a whole number. A decimal step gives the decimal result, e.g.
+        /// <c>3*0.1</c> is <c>0.3</c> and not <c>0.30000000000000004</c>.
+        /// </summary>
+        internal static double MultiplyStep(double count, double step)
+        {
+            // The decimal has all digits of a product of two such numbers.
+            var isDecimalStep = Math.Abs(step) is >= 1e-13 and < 1e13 && RoundToDigits(step, "G15") == step;
+            var product = isDecimalStep && Math.Abs(count) < 1e15
+                ? (double)((decimal)count * ToDecimalAt15Digits(step))
+                : count * step;
+
+            // The result has no negative zero.
+            return product == 0 ? 0 : product;
         }
 
         public static double Round(double value, double digits)
         {
+            // A negative zero keeps its sign in a text, e.g. in FIXED(0*-1,14).
+            if (value == 0)
+                return 0;
+
             digits = Math.Truncate(digits);
+
+            // The decimal below has 28 digits after the decimal point.
+            if (digits > 27 || Math.Abs(value) < 1e-13)
+                return RoundMantissa(value, digits);
 
             // Excel rounds the number with 15 significant digits, so ROUND(1.005,2) is 1.01, although
             // the double is 1.00499999999999989. The decimal gets the 15 significant digits from text,
             // because a cast from double is exact since .NET 11. Larger values use the double path to
             // keep their integer digits.
-            if (Math.Abs(value) < 1e15 && digits >= -27 && digits <= 27)
+            if (Math.Abs(value) < 1e15 && digits >= -27)
             {
                 var number = ToDecimalAt15Digits(value);
                 decimal rounded;
@@ -173,6 +302,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Double can store at most 15 digits and anything below that is float artefact
             return Math.Round(value, (int)Math.Min(digits, 15), MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>
+        /// Round the 15 significant digits of a number that is too small or has too many decimal digits for a decimal.
+        /// </summary>
+        private static double RoundMantissa(double value, double digits)
+        {
+            // The text is e.g. 1.23450000000000E-020.
+            var text = value.ToString("E14", CultureInfo.InvariantCulture);
+            var separator = text.IndexOf('E');
+            var exponent = int.Parse(text.AsSpan(separator + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            var mantissaDigits = digits + exponent;
+            if (mantissaDigits >= 14)
+                return value;
+
+            if (mantissaDigits < -1)
+                return 0;
+
+            // Divide by 10, so the rounding can also remove all digits, e.g. 6E-30 to 29 digits is 1E-29.
+            var mantissa = decimal.Parse(text.AsSpan(0, separator), NumberStyles.Float, CultureInfo.InvariantCulture) / 10;
+            var rounded = Math.Round(mantissa, (int)mantissaDigits + 1, MidpointRounding.AwayFromZero);
+            if (rounded == 0)
+                return 0;
+
+            return double.Parse(string.Create(CultureInfo.InvariantCulture, $"{rounded}E{exponent + 1}"), CultureInfo.InvariantCulture);
         }
     }
 }

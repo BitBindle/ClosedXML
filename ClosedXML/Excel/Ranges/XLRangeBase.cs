@@ -26,7 +26,7 @@ namespace ClosedXML.Excel
 
         protected virtual void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            Worksheet.RelocateRange(RangeType, oldAddress, newAddress);
+            Worksheet.RelocateRange(this, oldAddress, newAddress);
         }
 
         #region Public properties
@@ -907,6 +907,37 @@ namespace ClosedXML.Excel
             return cells;
         }
 
+        /// <summary>
+        /// Make this range larger after an insert. The parts of the sheet that use the same range object keep the old area.
+        /// </summary>
+        private void Expand(XLRangeAddress expandedAddress)
+        {
+            if (this is not XLRange range || RangeType != XLRangeType.Range)
+            {
+                RangeAddress = expandedAddress;
+                return;
+            }
+
+            var oldAddress = RangeAddress;
+            if (!oldAddress.IsValid)
+            {
+                // The insert moved the end of the range out of the sheet, so there is no old area to keep.
+                RangeAddress = expandedAddress;
+                return;
+            }
+
+            var collections = new[] { Worksheet.Internals.MergedRanges, (XLRanges)Worksheet.SelectedRanges }
+                .Where(ranges => ranges.GetIntersectedRanges(oldAddress).Any(other => other.RangeAddress.Equals(oldAddress)))
+                .ToList();
+
+            // Another range object can have the same address, so remove the area before the address changes.
+            foreach (var ranges in collections)
+                ranges.Remove(range);
+
+            RangeAddress = expandedAddress;
+            Worksheet.KeepArea(range, oldAddress, collections);
+        }
+
         public IXLRangeColumns InsertColumnsAfter(Int32 numberOfColumns)
         {
             return InsertColumnsAfter(numberOfColumns, true);
@@ -918,7 +949,7 @@ namespace ClosedXML.Excel
             // Adjust the range
             if (expandRange)
             {
-                RangeAddress = new XLRangeAddress(
+                Expand(new XLRangeAddress(
                     new XLAddress(Worksheet,
                                   RangeAddress.FirstAddress.RowNumber,
                                   RangeAddress.FirstAddress.ColumnNumber,
@@ -928,7 +959,7 @@ namespace ClosedXML.Excel
                                   RangeAddress.LastAddress.RowNumber,
                                   RangeAddress.LastAddress.ColumnNumber + numberOfColumns,
                                   RangeAddress.LastAddress.FixedRow,
-                                  RangeAddress.LastAddress.FixedColumn));
+                                  RangeAddress.LastAddress.FixedColumn)));
             }
             return retVal;
         }
@@ -974,7 +1005,7 @@ namespace ClosedXML.Excel
             // Adjust the range
             if (expandRange)
             {
-                RangeAddress = new XLRangeAddress(
+                Expand(new XLRangeAddress(
                     new XLAddress(Worksheet,
                                   RangeAddress.FirstAddress.RowNumber,
                                   RangeAddress.FirstAddress.ColumnNumber - numberOfColumns,
@@ -984,7 +1015,7 @@ namespace ClosedXML.Excel
                                   RangeAddress.LastAddress.RowNumber,
                                   RangeAddress.LastAddress.ColumnNumber,
                                   RangeAddress.LastAddress.FixedRow,
-                                  RangeAddress.LastAddress.FixedColumn));
+                                  RangeAddress.LastAddress.FixedColumn)));
             }
             return retVal;
         }
@@ -1102,7 +1133,7 @@ namespace ClosedXML.Excel
             // Adjust the range
             if (expandRange)
             {
-                RangeAddress = new XLRangeAddress(
+                Expand(new XLRangeAddress(
                     new XLAddress(Worksheet,
                                   RangeAddress.FirstAddress.RowNumber,
                                   RangeAddress.FirstAddress.ColumnNumber,
@@ -1112,7 +1143,7 @@ namespace ClosedXML.Excel
                                   RangeAddress.LastAddress.RowNumber + numberOfRows,
                                   RangeAddress.LastAddress.ColumnNumber,
                                   RangeAddress.LastAddress.FixedRow,
-                                  RangeAddress.LastAddress.FixedColumn));
+                                  RangeAddress.LastAddress.FixedColumn)));
             }
             return retVal;
         }
@@ -1158,7 +1189,7 @@ namespace ClosedXML.Excel
             // Adjust the range
             if (expandRange)
             {
-                RangeAddress = new XLRangeAddress(
+                Expand(new XLRangeAddress(
                     new XLAddress(Worksheet,
                                   RangeAddress.FirstAddress.RowNumber - numberOfRows,
                                   RangeAddress.FirstAddress.ColumnNumber,
@@ -1168,7 +1199,7 @@ namespace ClosedXML.Excel
                                   RangeAddress.LastAddress.RowNumber,
                                   RangeAddress.LastAddress.ColumnNumber,
                                   RangeAddress.LastAddress.FixedRow,
-                                  RangeAddress.LastAddress.FixedColumn));
+                                  RangeAddress.LastAddress.FixedColumn)));
             }
             return retVal;
         }
@@ -1216,7 +1247,9 @@ namespace ClosedXML.Excel
             var insertedRange = new Area(
                 Point.FromAddress(RangeAddress.FirstAddress),
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
-            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange);
+
+            // Only an insert of sheet rows sets this parameter. The new rows get their heights after this move.
+            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange, areRowsMoved: onlyUsedCells);
 
             Int32 firstRowReturn = RangeAddress.FirstAddress.RowNumber;
             Int32 lastRowReturn = RangeAddress.FirstAddress.RowNumber + numberOfRows - 1;
@@ -1316,6 +1349,13 @@ namespace ClosedXML.Excel
 
         public void Delete(XLShiftDeletedCells shiftDeleteCells)
         {
+            Delete(shiftDeleteCells, areRowsMoved: false);
+        }
+
+        /// <param name="shiftDeleteCells">The direction of the move.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
+        internal void Delete(XLShiftDeletedCells shiftDeleteCells, Boolean areRowsMoved)
+        {
             int numberOfRows = RowCount();
             int numberOfColumns = ColumnCount();
 
@@ -1340,7 +1380,7 @@ namespace ClosedXML.Excel
                     break;
 
                 case XLShiftDeletedCells.ShiftCellsUp:
-                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range);
+                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range, areRowsMoved);
                     rowModifier = RowCount();
                     break;
             }
@@ -1353,8 +1393,6 @@ namespace ClosedXML.Excel
                 Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1);
             else
                 Worksheet.NotifyRangeShiftedColumns(shiftedRange, columnModifier * -1);
-
-            Worksheet.DeleteRange(RangeAddress);
         }
 
         public override string ToString()
@@ -1393,19 +1431,18 @@ namespace ClosedXML.Excel
 
             int newRightBoundary = thisRangeAddress.LastAddress.ColumnNumber;
             if (shiftRightBoundary)
-                newRightBoundary += columnsShifted;
+            {
+                // A delete can end after the range. It removes only the columns of the range from the first deleted column.
+                newRightBoundary = Math.Max(newRightBoundary + columnsShifted, shiftedRange.RangeAddress.FirstAddress.ColumnNumber - 1);
+            }
 
             bool destroyedByShift = newRightBoundary < newLeftBoundary;
 
+            if (destroyedByShift)
+                return new XLRangeAddress(Worksheet.InvalidAddress, Worksheet.InvalidAddress);
+
             var firstAddress = (XLAddress)thisRangeAddress.FirstAddress;
             var lastAddress = (XLAddress)thisRangeAddress.LastAddress;
-
-            if (destroyedByShift)
-            {
-                firstAddress = Worksheet.InvalidAddress;
-                lastAddress = Worksheet.InvalidAddress;
-                Worksheet.DeleteRange(RangeAddress);
-            }
 
             if (shiftLeftBoundary)
                 firstAddress = new XLAddress(Worksheet,
@@ -1450,19 +1487,18 @@ namespace ClosedXML.Excel
 
             int newBottomBoundary = thisRangeAddress.LastAddress.RowNumber;
             if (shiftBottomBoundary)
-                newBottomBoundary += rowsShifted;
+            {
+                // A delete can end after the range. It removes only the rows of the range from the first deleted row.
+                newBottomBoundary = Math.Max(newBottomBoundary + rowsShifted, shiftedRange.RangeAddress.FirstAddress.RowNumber - 1);
+            }
 
             bool destroyedByShift = newBottomBoundary < newTopBoundary;
 
+            if (destroyedByShift)
+                return new XLRangeAddress(Worksheet.InvalidAddress, Worksheet.InvalidAddress);
+
             var firstAddress = (XLAddress)thisRangeAddress.FirstAddress;
             var lastAddress = (XLAddress)thisRangeAddress.LastAddress;
-
-            if (destroyedByShift)
-            {
-                firstAddress = Worksheet.InvalidAddress;
-                lastAddress = Worksheet.InvalidAddress;
-                Worksheet.DeleteRange(RangeAddress);
-            }
 
             if (shiftTopBoundary)
                 firstAddress = new XLAddress(Worksheet,
@@ -1603,13 +1639,13 @@ namespace ClosedXML.Excel
         public IXLRangeBase SortLeftToRight(XLSortOrder sortOrder = XLSortOrder.Ascending, Boolean matchCase = false, Boolean ignoreBlanks = true)
         {
             SortRows.Clear();
-            Int32 maxColumn = ColumnCount();
 
             // A range without used cells is sorted by its first row.
-            if (maxColumn == XLHelper.MaxColumnNumber)
-                maxColumn = LastCellUsed(XLCellsUsedOptions.All)?.Address.ColumnNumber ?? 1;
+            var firstRow = RangeAddress.FirstAddress.RowNumber;
+            var lastRowUsed = LastCellUsed(XLCellsUsedOptions.All)?.Address.RowNumber ?? firstRow;
+            var maxRow = lastRowUsed - firstRow + 1;
 
-            for (int i = 1; i <= maxColumn; i++)
+            for (int i = 1; i <= maxRow; i++)
             {
                 SortRows.Add(i, sortOrder, ignoreBlanks, matchCase);
             }
@@ -1635,6 +1671,12 @@ namespace ClosedXML.Excel
             }
 
             var comparer = new XLRangeRowsSortComparer(Worksheet, sortRange, SortColumns);
+            CalculateSortKeys(SortColumns.Select(sortColumn =>
+            {
+                var column = sortRange.LeftColumn + sortColumn.ElementNumber - 1;
+                return new Area(sortRange.TopRow, column, sortRange.BottomRow, column);
+            }));
+
             var rows = new int[sortRange.Height];
             for (var i = 0; i < sortRange.Height; ++i)
                 rows[i] = i + sortRange.TopRow;
@@ -1661,6 +1703,12 @@ namespace ClosedXML.Excel
             }
 
             var comparer = new XLRangeColumnsSortComparer(Worksheet, sortRange, SortRows);
+            CalculateSortKeys(SortRows.Select(sortRow =>
+            {
+                var row = sortRange.TopRow + sortRow.ElementNumber - 1;
+                return new Area(row, sortRange.LeftColumn, row, sortRange.RightColumn);
+            }));
+
             var columns = new int[sortRange.Width];
             for (var i = 0; i < sortRange.Width; ++i)
                 columns[i] = i + sortRange.LeftColumn;
@@ -1668,6 +1716,20 @@ namespace ClosedXML.Excel
             Array.Sort(columns, comparer);
 
             cellsCollection.RemapColumns(columns, sortRange);
+        }
+
+        /// <summary>
+        /// Calculate the formulas of the cells that the sort compares, because the sort reads the stored values.
+        /// </summary>
+        private void CalculateSortKeys(IEnumerable<Area> keyAreas)
+        {
+            var needsCalculation = keyAreas
+                .SelectMany(area => Worksheet.Internals.CellsCollection.GetCells(area, cell => cell.Formula is not null))
+                .Any(cell => cell.NeedsRecalculation);
+
+            // A formula can fail, for example because of a circular reference. The sort then uses its stored value.
+            if (needsCalculation)
+                Worksheet.Workbook.CalcEngine.CalculateFormulas(Worksheet.Workbook);
         }
 
         private IEnumerable<XLSortElement> ParseSortOrder(string columnsToSortBy, XLSortOrder defaultSortOrder, bool matchCase, bool ignoreBlanks)

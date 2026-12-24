@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ClosedXML.Excel.CalcEngine;
 
@@ -90,8 +91,23 @@ namespace ClosedXML.Excel
             value1 = value1?.GetMovedTo(sp1, sp2);
             value2 = value2?.GetMovedTo(sp2, sp1);
 
-            Set(sp1, value2);
-            Set(sp2, value1);
+            Set(sp1, value2, skipUnparsable: true);
+            Set(sp2, value1, skipUnparsable: true);
+        }
+
+        /// <summary>
+        /// Throw before the first change of the cells if a swap can't move a formula.
+        /// </summary>
+        /// <param name="range">The range with the cells.</param>
+        /// <param name="isMoved">Does the swap move the cell?</param>
+        internal void ThrowIfNotMovable(Area range, Func<Point, Boolean> isMoved)
+        {
+            using var enumerator = GetForwardEnumerator(range);
+            while (enumerator.MoveNext())
+            {
+                if (enumerator.Current is { } formula && isMoved(enumerator.Point))
+                    formula.ThrowIfNotMovable();
+            }
         }
 
         internal XLCellFormula? Get(Point point)
@@ -118,7 +134,13 @@ namespace ClosedXML.Excel
             return !ReferenceEquals(_formulas[dataTable.Range.FirstPoint], dataTable);
         }
 
-        internal void Set(Point point, XLCellFormula? formula)
+        /// <param name="point">The cell.</param>
+        /// <param name="formula">The new formula, or <c>null</c> for no formula.</param>
+        /// <param name="skipUnparsable">
+        /// Accept a formula that the parser can't read? The move of a formula must not throw for the text that the cell
+        /// already had.
+        /// </param>
+        internal void Set(Point point, XLCellFormula? formula, bool skipUnparsable = false)
         {
             // Can't ref, because it is an alias for a memory and thus wouldn't hold old formula.
             var original = _formulas[point];
@@ -137,7 +159,7 @@ namespace ClosedXML.Excel
                 _engine.RemoveFormula(bookPoint, original);
 
             if (formula is not null)
-                _engine.AddNormalFormula(bookPoint, _sheet.Name, formula, _sheet.Workbook);
+                _engine.AddNormalFormula(bookPoint, _sheet.Name, formula, _sheet.Workbook, skipUnparsable);
         }
 
         /// <summary>
