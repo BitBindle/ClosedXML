@@ -150,6 +150,9 @@ namespace ClosedXML.Excel
             }
 
             var newRows = Worksheet.Rows(rowNum + 1, rowNum + numberOfRows);
+            var cellFormats = Worksheet.Internals.ColumnsCollection.Keys
+                .Select(column => (Column: column, Format: Worksheet.GetStyleValue(new Point(rowNum, column))))
+                .ToList();
             foreach (var newRow in newRows)
             {
                 var internalRow = Worksheet.Internals.RowsCollection[newRow.RowNumber()];
@@ -161,8 +164,8 @@ namespace ClosedXML.Excel
                 internalRow._outlineLevel = OutlineLevel;
 
                 // A new row gives a format to its cells in the columns that the sheet has. At that time, the row has no format.
-                foreach (var column in Worksheet.Internals.ColumnsCollection.Keys)
-                    Worksheet.Cell(internalRow.RowNumber(), column).FormatValue = Worksheet.GetStyleValue(new Point(rowNum, column));
+                foreach (var (column, format) in cellFormats)
+                    Worksheet.Cell(internalRow.RowNumber(), column).FormatValue = format;
             }
 
             return newRows;

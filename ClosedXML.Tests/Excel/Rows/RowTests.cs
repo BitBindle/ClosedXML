@@ -479,6 +479,7 @@ namespace ClosedXML.Tests.Excel
             ws.Column(4).Style.Fill.BackgroundColor = XLColor.Blue;
             ws.Row(2).Style.Fill.BackgroundColor = XLColor.Red;
             ws.Cell("E2").Style.Fill.BackgroundColor = XLColor.Green;
+            ws.Range("G2:H2").Merge();
             ws.Row(3).Height = 30;
             using var file = PackageEditor.Save(wb);
             using var loaded = new XLWorkbook(file);
@@ -496,7 +497,7 @@ namespace ClosedXML.Tests.Excel
             {
                 for (var row = 2; row <= 4; ++row)
                 {
-                    foreach (var column in new[] { "A", "B", "C", "D", "F", "Z" })
+                    foreach (var column in new[] { "A", "B", "C", "D", "F", "G", "H", "Z" })
                         Assert.AreEqual(XLColor.Red, ws.Cell($"{column}{row}").Style.Fill.BackgroundColor, $"{column}{row}");
 
                     Assert.AreEqual(XLColor.Green, ws.Cell($"E{row}").Style.Fill.BackgroundColor);
@@ -523,6 +524,20 @@ namespace ClosedXML.Tests.Excel
 
             Assert.AreEqual((XLColor.Blue, XLColor.Green), (ws.Cell("C3").Style.Fill.BackgroundColor, ws.Cell("D3").Style.Fill.BackgroundColor));
             Assert.True(ws.Cell("C3").Style.Font.Bold);
+        }
+
+        [Test]
+        [Issue("216")]
+        public void Row_inserted_above_the_last_row_has_the_format_of_the_row_above()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(3).Width = 20;
+            ws.Row(1048575).Style.Fill.BackgroundColor = XLColor.Red;
+
+            ws.Row(1048576).InsertRowsAbove(1);
+
+            Assert.AreEqual((XLColor.Red, XLColor.Red), (ws.Cell("B1048576").Style.Fill.BackgroundColor, ws.Cell("C1048576").Style.Fill.BackgroundColor));
         }
 
         [Test]
