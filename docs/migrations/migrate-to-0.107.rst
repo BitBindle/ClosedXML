@@ -276,28 +276,6 @@ A range copy now copies only the part of a data validation that is in the source
 also put the data validation on cells outside the target. When the copied data validation was after
 the last row or the last column, the copy threw ``ArgumentOutOfRangeException``.
 
-*******************
-Shapes of comments
-*******************
-
-A comment now moves with its cell when the workbook inserts, deletes, sorts or transposes cells.
-``IXLComment.Position`` changes by the same number of rows and columns. The position does not
-change if you or the file set another position and ``Style.Properties.Positioning`` is
-``XLDrawingAnchor.Absolute``. Before, the position never changed. ``IXLComment.Delete`` could also
-delete the comment of another cell. Now it deletes only its own comment.
-
-A copy of a cell or a sheet now copies the author, the visibility and the alternate text of a
-comment. Before, the copy had the author of the target sheet, was hidden and had no alternate text.
-
-A load now connects a comment and its shape by the row and the column in the shape. Before, it used
-the order in the file. It still uses the order if the shape has no row and column. A load also reads
-the text of a comment that has no runs.
-
-A load and a save now use only the drawing part of the ``legacyDrawing`` element for comments. A
-sheet can have a second part for the pictures of the header and the footer. The save no longer
-changes that part. A file with comments and no drawing part now loads. Before, the load threw
-``ArgumentException``.
-
 *********
 New lines
 *********
