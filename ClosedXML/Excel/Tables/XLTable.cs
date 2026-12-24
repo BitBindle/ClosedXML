@@ -180,7 +180,7 @@ namespace ClosedXML.Excel
                 if (_autoFilter == null)
                     _autoFilter = new XLAutoFilter();
 
-                // A delete of the totals row doesn't change ShowTotalsRow, so the table can have only one row.
+                // A delete of the other rows doesn't change ShowTotalsRow, so the table can have only the totals row.
                 _autoFilter.Range = ShowTotalsRow && RowCount() > 1 ? Range(1, 1, RowCount() - 1, ColumnCount()) : AsRange();
                 return _autoFilter;
             }
@@ -539,6 +539,9 @@ namespace ClosedXML.Excel
                 var newAddress = range.RangeAddress;
                 ShownTotalsRow().RowBelow(totalsRowChanged + 1).InsertRowsAbove(1);
                 ShownTotalsRow().AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+                // The last row of the new range replaces the deleted totals row.
+                _showTotalsRow = true;
                 range = Worksheet.Range(
                     newAddress.FirstAddress.RowNumber,
                     newAddress.FirstAddress.ColumnNumber,

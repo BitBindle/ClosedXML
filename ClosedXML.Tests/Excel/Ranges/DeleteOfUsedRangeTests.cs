@@ -822,6 +822,63 @@ public class DeleteOfUsedRangeTests
             : XLShiftDeletedCells.ShiftCellsUp);
     }
 
+    private static readonly TestCaseData[] DeletesOfTotalsRow = new (string Name, Action<IXLWorksheet> Delete, string Table, string Data, bool ShowTotalsRow)[]
+    {
+        ("sheet row", ws => ws.Row(5).Delete(), "B2:C4", "B3:C4", false),
+        ("totals row of the table", ws => ws.Table("T").TotalsRow().Delete(), "B2:C4", "B3:C4", false),
+        ("cells of the row and other cells", ws => ws.Range("A5:D6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:C4", "B3:C4", false),
+        ("totals row and a data row", ws => ws.Rows(4, 5).Delete(), "B2:C3", "B3:C3", false),
+        ("some cells of the row", ws => ws.Range("B5").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:C5", "B3:C4", true),
+        ("cells move to the left", ws => ws.Range("B5:C5").Delete(XLShiftDeletedCells.ShiftCellsLeft), "B2:C5", "B3:C4", true),
+        ("data row", ws => ws.Row(4).Delete(), "B2:C4", "B3:C3", true),
+        ("row below the table", ws => ws.Row(6).Delete(), "B2:C5", "B3:C4", true)
+    }.Select(x => new TestCaseData(x.Delete, x.Table, x.Data, x.ShowTotalsRow).SetArgDisplayNames(x.Name)).ToArray();
+
+    [TestCaseSource(nameof(DeletesOfTotalsRow))]
+    [Issue("209")]
+    public void Table_without_its_totals_row_keeps_all_data_rows(Action<IXLWorksheet> delete, string expectedTable, string expectedData, bool showTotalsRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("B2").InsertTable(new[] { (1, 2), (3, 4) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+        delete(ws);
+
+        AssertTable(table);
+        SaveAndLoad(wb, loaded => AssertTable(loaded.Table("T")));
+
+        // The next change of the property must not remove a data row.
+        table.ShowTotalsRow = false;
+        Assert.AreEqual(expectedData, table.DataRange.RangeAddress.ToString());
+
+        void AssertTable(IXLTable table)
+        {
+            Assert.AreEqual(expectedTable, table.RangeAddress.ToString());
+            Assert.AreEqual(expectedData, table.DataRange.RangeAddress.ToString());
+            Assert.AreEqual(showTotalsRow, table.ShowTotalsRow);
+            Assert.AreEqual(showTotalsRow ? expectedData.Replace("B3", "B2") : expectedTable, table.AutoFilter.Range.RangeAddress.ToString());
+        }
+    }
+
+    [Test]
+    [Issue("209")]
+    public void New_totals_row_after_a_delete_is_below_the_data()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) }, "T");
+        table.ShowTotalsRow = true;
+        ws.Row(4).Delete();
+
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+        Assert.AreEqual("A2:B3", table.DataRange.RangeAddress.ToString());
+        Assert.AreEqual(6, ws.Cell("B4").Value);
+    }
+
     private static void SaveAndLoad(XLWorkbook wb, Action<IXLWorksheet> assert)
     {
         using var stream = new MemoryStream();

@@ -1437,8 +1437,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
-        /// lose their cell.
+        /// Remove the filter, the tables and the print areas that lose all cells. Hide the totals row of the tables that
+        /// lose it. Find the markers of pictures that lose their cell.
         /// </summary>
         /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
         private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
@@ -1459,6 +1459,14 @@ namespace ClosedXML.Excel
                 }
 
                 Tables.Remove(table.Name);
+            }
+
+            // The last row of the table is a data row after the delete of the totals row.
+            foreach (var table in Enumerable.Where<XLTable>(Tables, table => rows && table.ShowTotalsRow && table.RangeAddress.IsValid))
+            {
+                var totalsRow = table.Area.SliceFromBottom(1);
+                if (deletedArea.Contains(totalsRow.FirstPoint) && deletedArea.Contains(totalsRow.LastPoint))
+                    table._showTotalsRow = false;
             }
 
             ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsDeleted);
