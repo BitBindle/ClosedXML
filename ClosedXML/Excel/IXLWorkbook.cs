@@ -132,7 +132,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The calculation always uses the 1900 date system. The save converts the result of a formula only if the
         /// cell has a date format. The 1904 date system has no date before 1904-01-01. If the result of a formula is
-        /// such a date, the save writes its number unchanged, and the load gives a date that is 1462 days later.
+        /// such a date, a load after the save gives a date that is 1462 days later.
         /// </remarks>
         Boolean Use1904DateSystem { get; set; }
 
