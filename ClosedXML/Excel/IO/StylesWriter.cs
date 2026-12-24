@@ -139,8 +139,11 @@ internal class StylesWriter
                 }
             }
 
+            AddFilterFormats(ws.AutoFilter);
             foreach (var table in ws.Tables)
             {
+                if (((XLTable)table).ExistingAutoFilter is { } tableFilter)
+                    AddFilterFormats(tableFilter);
                 usedDxf.UnionWith(table.Formats.All);
 
                 foreach (var field in table.Fields)
@@ -284,6 +287,15 @@ internal class StylesWriter
 
         return;
 
+        void AddFilterFormats(XLAutoFilter autoFilter)
+        {
+            foreach (var column in autoFilter.Columns.Values)
+            {
+                if (column.OtherFilterFormat is { } filterDxf)
+                    usedDxf.Add(filterDxf);
+            }
+        }
+
         void AddFillAsUsed(XLFillFormatValue format)
         {
             if (!styles.Fills.ContainsValue(format))
@@ -396,19 +408,19 @@ internal class StylesWriter
         if (font.Size is { } size)
             WriteFontSize(xml, size);
 
-        if (font.Color is { } color && !color.IsAuto)
+        if (font.Color is { } color)
             xml.WriteColor("color", _ns, color);
 
         if (font.Name is { } name)
             WriteFontName(xml, name);
 
-        if (font.Family is { } family && family != XLFontFamilyNumberingValues.NotApplicable)
+        if (font.Family is { } family)
             WriteFontFamily(xml, family);
 
-        if (font.Charset is { } charset && charset != XLFontCharSet.Ansi)
+        if (font.Charset is { } charset)
             WriteFontCharset(xml, charset);
 
-        if (font.Scheme is { } scheme && scheme != XLFontScheme.None)
+        if (font.Scheme is { } scheme)
             WriteFontScheme(xml, scheme);
 
         xml.WriteEndElement();

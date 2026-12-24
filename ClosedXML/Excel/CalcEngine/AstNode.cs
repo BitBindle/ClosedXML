@@ -520,6 +520,56 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public string? LastColumn { get; }
 
+        /// <summary>
+        /// Get the rows of the reference.
+        /// </summary>
+        /// <param name="table">The table of the reference.</param>
+        /// <param name="formulaRow">The row of the formula. Only a reference to this row uses it.</param>
+        /// <param name="firstRow">The first row on the sheet.</param>
+        /// <param name="lastRow">The last row on the sheet.</param>
+        /// <param name="error">The result of the reference, if the table does not have the rows.</param>
+        internal bool TryGetRows(XLTable table, int formulaRow, out int firstRow, out int lastRow, out XLError error)
+        {
+            // The rows are always continuous, because the grammar doesn't allow [[#Headers],[#Totals]].
+            var area = table.Area;
+            var hasHeaders = table.ShowHeaderRow;
+            var hasTotals = table.ShowTotalsRow;
+            var firstDataRow = hasHeaders ? area.TopRow + 1 : area.TopRow;
+            var lastDataRow = hasTotals ? area.BottomRow - 1 : area.BottomRow;
+            error = XLError.CellReference;
+            switch (Area)
+            {
+                case StructuredReferenceArea.None:
+                case StructuredReferenceArea.Data:
+                    (firstRow, lastRow) = (firstDataRow, lastDataRow);
+                    break;
+                case StructuredReferenceArea.Headers:
+                    (firstRow, lastRow) = (area.TopRow, area.TopRow);
+                    return hasHeaders;
+                case StructuredReferenceArea.Headers | StructuredReferenceArea.Data:
+                    (firstRow, lastRow) = (area.TopRow, lastDataRow);
+                    break;
+                case StructuredReferenceArea.Totals:
+                    (firstRow, lastRow) = (area.BottomRow, area.BottomRow);
+                    return hasTotals;
+                case StructuredReferenceArea.Totals | StructuredReferenceArea.Data:
+                    (firstRow, lastRow) = (firstDataRow, area.BottomRow);
+                    break;
+                case StructuredReferenceArea.All:
+                    (firstRow, lastRow) = (area.TopRow, area.BottomRow);
+                    break;
+                case StructuredReferenceArea.ThisRow:
+                    error = XLError.IncompatibleValue;
+                    (firstRow, lastRow) = (formulaRow, formulaRow);
+                    return firstDataRow <= formulaRow && formulaRow <= lastDataRow;
+                default:
+                    throw new NotSupportedException($"Unexpected value {Area}.");
+            }
+
+            // A table can be without data rows.
+            return firstRow <= lastRow;
+        }
+
         public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
     }
 }
