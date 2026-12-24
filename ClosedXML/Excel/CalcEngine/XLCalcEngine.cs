@@ -34,9 +34,11 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
 
         /// <summary>
-        /// The maximum number of items in <see cref="_pendingChanges"/>, so that the memory does not grow with each change.
+        /// The number of items in <see cref="_pendingChanges"/> that starts a search for areas that can be joined.
         /// </summary>
-        private const int MaxPendingChanges = 4096;
+        private int _pendingChangesLimit = MinPendingChangesLimit;
+
+        private const int MinPendingChangesLimit = 1024;
 
         /// <summary>
         /// Can a formula have a result from a file, while no dependency tree exists? If not, each formula is dirty
@@ -227,15 +229,8 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             _pendingChanges.Add((sheet, area));
-            if (_pendingChanges.Count > MaxPendingChanges)
-            {
-                // One area for each sheet can also mark formulas that no change affects, but the results stay correct.
-                var sheetAreas = _pendingChanges.GroupBy(x => x.Sheet)
-                    .Select(x => (x.Key, x.Select(change => change.Area).Aggregate((first, second) => first.Range(second))))
-                    .ToList();
-                _pendingChanges.Clear();
-                _pendingChanges.AddRange(sheetAreas);
-            }
+            if (_pendingChanges.Count >= _pendingChangesLimit)
+                CompactPendingChanges();
 
             static Area? TryJoin(Area first, Area second)
             {
@@ -254,10 +249,40 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
+        /// <summary>
+        /// Remove duplicates and join the areas of the same columns, so that the memory does not grow with each change.
+        /// The areas contain the same cells as before. A larger area would mark formulas that no change affects.
+        /// </summary>
+        private void CompactPendingChanges()
+        {
+            var changes = _pendingChanges
+                .GroupBy(x => (x.Sheet, x.Area.LeftColumn, x.Area.RightColumn))
+                .SelectMany(x => x.OrderBy(change => change.Area.TopRow))
+                .ToList();
+            _pendingChanges.Clear();
+            foreach (var change in changes)
+            {
+                if (_pendingChanges.Count > 0 && _pendingChanges[^1] is var last && ReferenceEquals(last.Sheet, change.Sheet) &&
+                    last.Area.LeftColumn == change.Area.LeftColumn && last.Area.RightColumn == change.Area.RightColumn &&
+                    change.Area.TopRow <= last.Area.BottomRow + 1)
+                {
+                    _pendingChanges[^1] = (last.Sheet, last.Area.Range(change.Area));
+                }
+                else
+                {
+                    _pendingChanges.Add(change);
+                }
+            }
+
+            // If most of the areas stay, a compaction for each change would be slow.
+            _pendingChangesLimit = Math.Max(MinPendingChangesLimit, 2 * _pendingChanges.Count);
+        }
+
         private void ForgetPendingChanges()
         {
             _hasLoadedResults = false;
             _pendingChanges.Clear();
+            _pendingChangesLimit = MinPendingChangesLimit;
         }
 
         /// <summary>
@@ -331,9 +356,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (_chain is null || _dependencyTree is null)
             {
                 _chain = XLCalculationChain.CreateFrom(wb);
-                _dependencyTree = DependencyTree.CreateFrom(wb, skipUnparsable);
+                _dependencyTree = DependencyTree.CreateFrom(wb, skipUnparsable, _hasLoadedResults);
 
-                _dependencyTree.MarkDirtyThroughDirtyFormulas(_pendingChanges.Select(x => new SheetArea(x.Sheet.Name, x.Area)));
+                foreach (var (sheet, area) in _pendingChanges)
+                    _dependencyTree.MarkDirty(new SheetArea(sheet.Name, area));
+
                 ForgetPendingChanges();
             }
         }

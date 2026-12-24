@@ -56,6 +56,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private readonly Dictionary<XLCellFormula, SheetArea> _spillAreas = new();
 
+        /// <summary>
+        /// The formulas that were already dirty when the tree got them from the workbook, e.g. a formula without a value
+        /// in the file. No tree existed when they became dirty, so their dependents can be clean.
+        /// </summary>
+        private readonly HashSet<XLCellFormula> _formulasWithoutMark = new(ReferenceEqualityComparer.Instance);
+
         public DependencyTree()
         {
             _visitor = new DependenciesVisitor();
@@ -63,7 +69,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal bool IsEmpty => _sheetTrees.All(sheetTree => sheetTree.Value.IsEmpty) && _dependencies.Count == 0;
 
-        internal static DependencyTree CreateFrom(XLWorkbook workbook, bool skipUnparsable = false)
+        /// <param name="workbook">The workbook with the formulas.</param>
+        /// <param name="skipUnparsable">Ignore a formula that the parser can't read?</param>
+        /// <param name="hasCleanFormulas">
+        /// Can a clean formula depend on a dirty formula? This is the case after a load.
+        /// </param>
+        internal static DependencyTree CreateFrom(XLWorkbook workbook, bool skipUnparsable = false, bool hasCleanFormulas = false)
         {
             var tree = new DependencyTree();
 
@@ -79,6 +90,9 @@ namespace ClosedXML.Excel.CalcEngine
                     var formula = enumerator.Current;
                     if (formula is null)
                         continue;
+
+                    if (hasCleanFormulas && formula.IsDirty)
+                        tree._formulasWithoutMark.Add(formula);
 
                     var point = enumerator.Point;
                     try
@@ -152,16 +166,16 @@ namespace ClosedXML.Excel.CalcEngine
         internal void RemoveFormula(XLCellFormula formula)
         {
             RemoveSpillArea(formula);
+            _formulasWithoutMark.Remove(formula);
             if (!_dependencies.TryGetValue(formula, out var dependencies))
                 return;
 
             _dependencies.Remove(formula);
             foreach (var precedentArea in dependencies.Areas)
             {
-                if (!_sheetTrees.TryGetValue(precedentArea.Name, out var sheetTree))
-                    throw new InvalidOperationException($"Dependency tree for sheet '{precedentArea.Name}' not found.");
-
-                sheetTree.RemoveDependent(precedentArea.Area, formula);
+                // The add of a formula ignores a sheet that the workbook doesn't have.
+                if (_sheetTrees.TryGetValue(precedentArea.Name, out var sheetTree))
+                    sheetTree.RemoveDependent(precedentArea.Area, formula);
             }
         }
 
@@ -233,23 +247,7 @@ namespace ClosedXML.Excel.CalcEngine
             // leading to stack overflow => use queue even with extra allocation cost.
             var queue = new Queue<SheetArea>();
             queue.Enqueue(dirtyArea);
-            return PropagateDirty(queue, dirtyArea, spillingFormula, null);
-        }
-
-        /// <summary>
-        /// Mark all formulas that depend on the areas as dirty. Use it for changes from the time before the tree existed.
-        /// A formula that became dirty in that time did not mark its dependents, so the mark also goes through a
-        /// formula that is already dirty.
-        /// </summary>
-        internal void MarkDirtyThroughDirtyFormulas(IEnumerable<SheetArea> dirtyAreas)
-        {
-            var passedFormulas = new HashSet<XLCellFormula>(ReferenceEqualityComparer.Instance);
-            foreach (var dirtyArea in dirtyAreas)
-            {
-                var queue = new Queue<SheetArea>();
-                queue.Enqueue(dirtyArea);
-                PropagateDirty(queue, dirtyArea, null, passedFormulas);
-            }
+            return PropagateDirty(queue, dirtyArea, spillingFormula);
         }
 
         /// <summary>
@@ -257,17 +255,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void MarkSpillsDirty(SheetArea area)
         {
-            PropagateDirty(new Queue<SheetArea>(), area, null, null);
+            PropagateDirty(new Queue<SheetArea>(), area, null);
         }
 
-        /// <param name="queue">The areas whose dependents become dirty.</param>
-        /// <param name="dirtyArea">The changed area.</param>
-        /// <param name="spillingFormula">The formula that changed the area with its spill.</param>
-        /// <param name="passedFormulas">
-        /// If <c>null</c>, the mark stops at a formula that is already dirty. Otherwise the mark goes through each
-        /// formula one time, and the set keeps these formulas.
-        /// </param>
-        private bool PropagateDirty(Queue<SheetArea> queue, SheetArea dirtyArea, XLCellFormula? spillingFormula, HashSet<XLCellFormula>? passedFormulas)
+        private bool PropagateDirty(Queue<SheetArea> queue, SheetArea dirtyArea, XLCellFormula? spillingFormula)
         {
             var anyMarked = false;
             var visited = new HashSet<AreaDependents>();
@@ -300,8 +291,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             void MarkDependent(Dependent dependent)
             {
-                // Ensure we don't end up in an infinite cycle
-                if (passedFormulas is null ? dependent.IsDirty : !passedFormulas.Add(dependent.Formula))
+                // Ensure we don't end up in an infinite cycle. The mark goes one time through a formula that did not
+                // mark its dependents.
+                if (!_formulasWithoutMark.Remove(dependent.Formula) && dependent.IsDirty)
                     return;
 
                 dependent.MarkDirty();

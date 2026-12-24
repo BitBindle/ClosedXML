@@ -291,7 +291,87 @@ public class ChangeAfterLoadTests
     }
 
     [Test]
-    public void Many_changes_calculate_dependents()
+    public void Change_after_build_of_tree_calculates_dependents_of_formula_that_is_dirty_from_load()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("D1").FormulaA1 = "A1*2";
+            ws.Cell("E1").FormulaA1 = "D1+1";
+            ws.Cell("G1").FormulaA1 = "5+5";
+        });
+        var ws = wb.Worksheet(1);
+
+        // The load does this for a formula without a value.
+        ((XLCell)ws.Cell("D1")).Formula!.IsDirty = true;
+        ws.Cell("H1").Value = 1;
+
+        // The read builds the tree, but it calculates nothing.
+        Assert.AreEqual(10, ws.Cell("G1").Value);
+        Assert.IsFalse(wb.CalcEngine.HasPendingChanges);
+
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(11, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void Formula_with_missing_sheet_can_be_replaced_after_change()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "IFERROR(Missing!A1,3)";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(3, ws.Cell("B1").Value);
+        ws.Cell("B1").FormulaA1 = "A1*2";
+        Assert.AreEqual(10, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Many_changes_mark_only_formulas_that_use_changed_cells()
+    {
+        const int rowCount = 3000;
+        using var wb = Load(ws =>
+        {
+            for (var row = 1; row <= rowCount; ++row)
+                ws.Cell(row, 1).Value = 1;
+
+            ws.Cell("E1").FormulaA1 = $"SUM(A1:A{rowCount})";
+            ws.Cell("E2").FormulaA1 = $"SUM(C1:C{rowCount})";
+            ws.Cell("E3").FormulaA1 = $"SUM(B1:B{rowCount})";
+            ws.Cell("E4").FormulaA1 = $"C{rowCount + 1}+1";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("E3").SetSavedValue(99);
+        ws.Cell("E4").SetSavedValue(98);
+        for (var row = 1; row <= rowCount; ++row)
+        {
+            ws.Cell(row, 1).Value = 2;
+            ws.Cell(row, 3).Value = 3;
+        }
+
+        Assert.AreEqual(2 * rowCount, ws.Cell("E1").Value);
+        Assert.AreEqual(3 * rowCount, ws.Cell("E2").Value);
+        Assert.AreEqual(99, ws.Cell("E3").Value);
+        Assert.AreEqual(98, ws.Cell("E4").Value);
+    }
+
+    [Test]
+    public void Many_separate_changes_calculate_dependents()
+    {
+        const int rowCount = 6000;
+        using var wb = Load(ws => ws.Cell("E1").FormulaA1 = $"SUM(A1:A{rowCount})");
+        var ws = wb.Worksheet(1);
+        for (var row = 1; row <= rowCount; row += 2)
+            ws.Cell(row, 1).Value = 1;
+
+        Assert.AreEqual(rowCount / 2, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void Many_changes_of_same_cells_calculate_dependents()
     {
         using var wb = Load(ws =>
         {
