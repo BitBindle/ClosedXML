@@ -228,12 +228,15 @@ namespace ClosedXML.Excel
 
         public XLCellValue Value
         {
-            set { Ranges.ForEach(r => r.Value = value); }
+            set => SetValue(value);
         }
 
         public IXLRanges SetValue(XLCellValue value)
         {
-            Ranges.ForEach(r => r.SetValue(value));
+            // The ranges together must contain all cells of each array formula.
+            using (ArrayFormulaShiftCheck.BeginWrite(Ranges))
+                Ranges.ForEach(r => r.SetValue(value));
+
             return this;
         }
 

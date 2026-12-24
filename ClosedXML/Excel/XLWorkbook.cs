@@ -97,6 +97,11 @@ namespace ClosedXML.Excel
         /// </summary>
         public static XLCellSetValueBehavior CellSetValueBehavior { get; set; }
 
+        /// <summary>
+        /// Create a new workbook with the content of a file. The workbook does not have the sheets of the file that are
+        /// not worksheets, for example chart sheets. If all worksheets are hidden, the first one becomes visible.
+        /// </summary>
+        /// <param name="path">The path of the file. A save does not change the file.</param>
         public static XLWorkbook OpenFromTemplate(String path)
         {
             return new XLWorkbook(path, asTemplate: true);

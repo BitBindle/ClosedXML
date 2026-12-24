@@ -125,9 +125,9 @@ namespace ClosedXML.Excel
             if (_formula.Type == FormulaType.Array)
                 totalsCell.Worksheet.SetArrayFormula(XLCellFormula.Array(text, new Area(totalsCell.Point), _formula.AlwaysCalculateArray));
             else if (_formula.IsDynamic)
-                totalsCell.SetDynamicFormulaA1(text);
+                totalsCell.WriteDynamicFormulaA1(text);
             else
-                totalsCell.FormulaA1 = text;
+                totalsCell.WriteFormulaA1(text);
         }
 
         // The text is an A1 formula, thus its references do not need the position of the cell.

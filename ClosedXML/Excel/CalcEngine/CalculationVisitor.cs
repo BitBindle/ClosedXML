@@ -184,7 +184,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             context.Workbook.ThrowIfBlockedName(null, table.Name);
 
-            // A delete of all cells of the table makes its address invalid.
+            // A delete of all cells of the table, or an insert that moves it out of the sheet, makes its address invalid.
             if (!table.RangeAddress.IsValid)
                 return XLError.CellReference;
 

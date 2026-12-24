@@ -353,6 +353,19 @@ public class AreaTests
         Assert.AreEqual(expectedLeft, left?.ToString());
     }
 
+    [TestCase("A1:B3")]
+    [TestCase("B1:A3")]
+    [TestCase("A3:B1")]
+    [TestCase("B3:A1")]
+    [Issue("173")]
+    public void Range_address_can_have_any_two_opposite_corners(string rangeAddress)
+    {
+        var address = new XLRangeAddress(null, rangeAddress);
+
+        Assert.AreEqual(new Area(1, 1, 3, 2), Area.FromRangeAddress(address));
+        Assert.AreEqual(new Area(1, 1, 3, 2), Area.FromRangeAddress((IXLRangeAddress)address));
+    }
+
     [Test]
     [Issue("ClosedXML/ClosedXML#2881")]
     public void Single_cell_areas_hash_codes_have_few_collisions()

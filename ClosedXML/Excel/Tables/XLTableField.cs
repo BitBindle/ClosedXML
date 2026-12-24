@@ -152,7 +152,7 @@ namespace ClosedXML.Excel
                 var totalsRow = table.ShownTotalsRow();
                 totalsRowFunction = XLTotalsRowFunction.Custom;
                 totalsRowLabel = null;
-                totalsRow.Cell(Index + 1).FormulaA1 = value;
+                ((XLCell)totalsRow.Cell(Index + 1)).WriteFormulaA1(value);
             }
         }
 
@@ -164,7 +164,7 @@ namespace ClosedXML.Excel
                 var totalsRow = table.ShownTotalsRow();
                 totalsRowFunction = XLTotalsRowFunction.Custom;
                 totalsRowLabel = null;
-                totalsRow.Cell(Index + 1).FormulaR1C1 = value;
+                ((XLCell)totalsRow.Cell(Index + 1)).WriteFormulaR1C1(value);
             }
         }
 
@@ -177,7 +177,7 @@ namespace ClosedXML.Excel
             totalsRowFunction = XLTotalsRowFunction.Custom;
             totalsRowLabel = null;
             if (TotalsCell is { } cell && cell.FormulaA1 != formula)
-                cell.FormulaA1 = formula;
+                ((XLCell)cell).WriteFormulaA1(formula);
         }
 
         public XLTotalsRowFunction TotalsRowFunction
@@ -433,7 +433,7 @@ namespace ClosedXML.Excel
                 var (formulaCode, columnReference) = GetTotalsRowFunctionArguments();
                 var prependTableName = columnReference.Contains(" ");
 
-                cell.FormulaA1 = $"SUBTOTAL({formulaCode},{(prependTableName ? table.Name : string.Empty)}{columnReference})";
+                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({formulaCode},{(prependTableName ? table.Name : string.Empty)}{columnReference})");
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)
                 {
