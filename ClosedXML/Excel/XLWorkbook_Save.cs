@@ -435,12 +435,17 @@ namespace ClosedXML.Excel
                 // Remove existing shapes for comments
                 root
                     .Elements()
-                    .Where(e => e.Name.LocalName == "shapetype" && IsCommentShapeTypeId(e.Attribute("id")?.Value))
+                    .Where(IsCommentShape)
                     .Remove();
 
+                // A text box that is not a comment can use the same shape type.
+                var usedTypes = root.Descendants().Select(e => e.Attribute("type")?.Value).ToHashSet();
                 root
                     .Elements()
-                    .Where(IsCommentShape)
+                    .Where(e => e.Name.LocalName == "shapetype" &&
+                                e.Attribute("id")?.Value is { } id &&
+                                IsCommentShapeTypeId(id) &&
+                                !usedTypes.Contains("#" + id))
                     .Remove();
 
                 // The new content can be shorter than the old content.
