@@ -341,6 +341,52 @@ namespace ClosedXML.Tests.Excel.Styles
 
         [Test]
         [Issue("191")]
+        public void Column_without_a_format_has_the_sheet_format_in_a_copy([Values] bool otherWorkbook)
+        {
+            using var source = new XLWorkbook();
+            using var target = new XLWorkbook();
+            var ws = source.AddWorksheet("Sheet");
+            ws.Style.Font.FontName = "Arial";
+            ws.Column(2).Width = 30;
+
+            var copy = ws.CopyTo(otherWorkbook ? target : source, "Copy");
+
+            Assert.AreEqual(30, copy.Column(2).Width);
+            Assert.AreEqual("Arial", copy.Cell("B9").Style.Font.FontName);
+            Assert.AreEqual("Arial", copy.Cell("C9").Style.Font.FontName);
+        }
+
+        [Test]
+        [Issue("191")]
+        public void Column_widths_of_a_file_without_a_normal_style_use_the_normal_style_that_the_load_adds()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                wb.Style.Font.FontSize = 20;
+                wb.AddWorksheet().Cell("A1").Value = 1234567890;
+                wb.SaveAs(ms);
+            }
+
+            using (var package = SpreadsheetDocument.Open(ms, true))
+                package.WorkbookPart!.WorkbookStylesPart!.Stylesheet!.CellStyles!.Remove();
+
+            using var newWorkbook = new XLWorkbook();
+            var expected = newWorkbook.AddWorksheet();
+            expected.Cell("A1").SetValue(1234567890).Style.Font.FontSize = 20;
+            expected.Column(1).AdjustToContents();
+
+            using var loaded = new XLWorkbook(ms);
+            var ws = loaded.Worksheets.First();
+            ws.Column(1).AdjustToContents();
+
+            Assert.AreEqual(20, loaded.Style.Font.FontSize);
+            Assert.AreEqual(newWorkbook.ColumnWidth, loaded.ColumnWidth);
+            Assert.AreEqual(expected.Column(1).Width, ws.Column(1).Width);
+        }
+
+        [Test]
+        [Issue("191")]
         public void Copy_of_a_sheet_to_another_workbook_keeps_the_format_of_the_empty_cells()
         {
             using var ms = new MemoryStream();
