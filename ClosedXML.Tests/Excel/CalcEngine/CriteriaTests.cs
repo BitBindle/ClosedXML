@@ -241,4 +241,19 @@ internal class CriteriaTests
                 => new object[] { s, v, false };
         }
     }
+
+    [TestCase("<=apple", "Apple", true)]
+    [TestCase(">apple", "Apple", false)]
+    [TestCase("<Apple", "apple", false)]
+    [TestCase(">=Apple", "apple", true)]
+    [TestCase(">apple", "Banana", true)]
+    [TestCase("<BANANA", "apple", true)]
+    [Issue("189")]
+    public void Order_of_texts_ignores_the_case(string criteria, string value, bool expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = value;
+        Assert.AreEqual(expected ? 1 : 0, ws.Evaluate($"COUNTIF(A1,\"{criteria}\")"));
+    }
 }

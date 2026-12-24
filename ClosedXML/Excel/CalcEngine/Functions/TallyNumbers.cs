@@ -25,9 +25,19 @@ internal class TallyNumbers : ITally
     internal static readonly TallyNumbers Subtotal10 = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"));
 
     /// <summary>
+    /// Tally algorithm for the <c>SUBTOTAL</c> function 2. As <c>COUNT</c>, it ignores errors.
+    /// </summary>
+    internal static readonly TallyNumbers Subtotal10Count = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"), ignoreErrors: true);
+
+    /// <summary>
     /// Tally algorithm for <c>SUBTOTAL</c> functions 101..111.
     /// </summary>
     internal static readonly TallyNumbers Subtotal100 = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true));
+
+    /// <summary>
+    /// Tally algorithm for the <c>SUBTOTAL</c> function 102. As <c>COUNT</c>, it ignores errors.
+    /// </summary>
+    internal static readonly TallyNumbers Subtotal100Count = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true), ignoreErrors: true);
 
     /// <summary>
     /// Tally numbers. Any error (including conversion), logical, text is ignored and not tallied.

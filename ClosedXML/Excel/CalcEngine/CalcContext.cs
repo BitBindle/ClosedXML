@@ -308,6 +308,13 @@ internal sealed class CalcContext
         }
     }
 
+    /// <summary>
+    /// Get the values of a reference for <c>SUBTOTAL</c>. Skip the cells that call the <paramref name="function"/> and the
+    /// rows that a filter of the sheet or of a table hides.
+    /// </summary>
+    /// <param name="reference">The reference.</param>
+    /// <param name="function">The name of a function. A cell with a formula that calls it has no value.</param>
+    /// <param name="skipHiddenRows">Skip also the other hidden rows.</param>
     internal IEnumerable<ScalarValue> GetFilteredNonBlankValues(Reference reference, string function, bool skipHiddenRows = false)
     {
         // Allocate one per call, because visitor holds info whether function was found in a formula.
@@ -317,7 +324,8 @@ internal sealed class CalcContext
             var sheet = area.Worksheet ?? Worksheet;
             var range = Area.FromRangeAddress(area);
             var currentRow = 0;
-            var rowIsHidden = true;
+            var skipRow = false;
+            var filteredRows = skipHiddenRows ? null : GetFilteredRows(sheet);
 
             // A value can be either in a non-empty value slice or a empty cell with a formula.
             var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(range);
@@ -325,16 +333,17 @@ internal sealed class CalcContext
             {
                 var point = enumerator.Current;
 
-                if (skipHiddenRows)
+                if (skipHiddenRows || filteredRows is not null)
                 {
                     // If row changed, update hidden info about current row
                     if (currentRow != point.Row)
                     {
                         currentRow = point.Row;
-                        rowIsHidden = sheet.Internals.RowsCollection.TryGetValue(currentRow, out var row) && row.IsHidden;
+                        skipRow = sheet.Internals.RowsCollection.TryGetValue(currentRow, out var row) && row.IsHidden &&
+                                  (skipHiddenRows || IsInRows(currentRow, filteredRows));
                     }
 
-                    if (rowIsHidden)
+                    if (skipRow)
                         continue;
                 }
 
@@ -349,6 +358,36 @@ internal sealed class CalcContext
         }
 
         yield break;
+
+        // The first and the last data row of each autofilter with a condition, or null. The sheet doesn't know who hid
+        // a row, so each hidden row of such an autofilter is a row that the filter hides.
+        static List<(int First, int Last)>? GetFilteredRows(XLWorksheet sheet)
+        {
+            List<(int First, int Last)>? rows = null;
+            if (sheet.AutoFilter is { IsEnabled: true, HasCondition: true })
+                AddRows(sheet.AutoFilter, ref rows);
+
+            foreach (var table in sheet.Tables)
+            {
+                if (table.HasFilterCondition)
+                    AddRows(table.AutoFilter, ref rows);
+            }
+
+            return rows;
+
+            static void AddRows(XLAutoFilter autoFilter, ref List<(int First, int Last)>? rows)
+            {
+                // The first row of the range has the headers.
+                var address = autoFilter.RequiredRange.RangeAddress;
+                rows ??= new List<(int First, int Last)>();
+                rows.Add((address.FirstAddress.RowNumber + 1, address.LastAddress.RowNumber));
+            }
+        }
+
+        static bool IsInRows(int row, List<(int First, int Last)>? rows)
+        {
+            return rows is not null && rows.Exists(x => x.First <= row && row <= x.Last);
+        }
 
         static bool CallsFunction(XLCellFormula? formula, FunctionVisitor visitor)
         {

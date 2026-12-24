@@ -91,7 +91,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("RADIANS", 1, 1, Adapt(Radians), FunctionFlags.Scalar);
             ce.RegisterFunction("RAND", 0, 0, Adapt(Rand), FunctionFlags.Scalar | FunctionFlags.Volatile);
             ce.RegisterFunction("RANDBETWEEN", 2, 2, Adapt(RandBetween), FunctionFlags.Scalar | FunctionFlags.Volatile);
-            ce.RegisterFunction("ROMAN", 1, 2, AdaptLastOptional(Roman, 0), FunctionFlags.Scalar);
+            ce.RegisterFunction("ROMAN", 1, 2, AdaptLastOptional(Roman, (ScalarValue)0), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUND", 2, 2, Adapt(Round), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDDOWN", 2, 2, Adapt(RoundDown), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDUP", 2, 2, Adapt(RoundUp), FunctionFlags.Scalar);
@@ -306,10 +306,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (significance < 0 && number > 0)
                 return XLError.NumberInvalid;
 
-            if (number < 0)
-                return -Math.Ceiling(-number / -significance) * -significance;
-
-            return Math.Ceiling(number / significance) * significance;
+            return XLMath.MultiplyStep(Math.Ceiling(XLMath.SnapToInteger(number / significance)), significance);
         }
 
         private static ScalarValue CeilingMath(double number, double significance, double mode)
@@ -318,14 +315,15 @@ namespace ClosedXML.Excel.CalcEngine
                 return 0;
 
             significance = Math.Abs(significance);
+            var quotient = XLMath.SnapToInteger(number / significance);
 
             // Mode 1 very similar to behavior of CEILING function, i.e. ceil
             // away from zero even for negative numbers. Mode 1 is not the same
             // as CEILING, e.g. CEILING(-5.5, 2.1) vs CEILING.MATH(-5.5, 2.1, 1)).
             if (number < 0 && mode != 0)
-                return Math.Floor(number / significance) * significance;
+                return XLMath.MultiplyStep(Math.Floor(quotient), significance);
 
-            return Math.Ceiling(number / significance) * significance;
+            return XLMath.MultiplyStep(Math.Ceiling(quotient), significance);
         }
 
         private static ScalarValue Combin(CalcContext ctx, double number, double numberChosen)
@@ -445,9 +443,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Even(double number)
         {
-            var num = Math.Ceiling(number);
-            var addValue = num >= 0 ? 1 : -1;
-            return XLMath.IsEven(num) ? num : num + addValue;
+            // Round away from zero for both signs.
+            var num = Math.Ceiling(Math.Abs(number));
+            if (!XLMath.IsEven(num))
+                num++;
+
+            return number < 0 ? -num : num;
         }
 
         private static ScalarValue Exp(double number)
@@ -501,10 +502,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (significance == 0)
                 return XLError.DivisionByZero;
 
-            if (significance < 0)
-                return -Math.Floor(-number / -significance) * -significance;
-
-            return Math.Floor(number / significance) * significance;
+            return XLMath.MultiplyStep(Math.Floor(XLMath.SnapToInteger(number / significance)), significance);
         }
 
         private static ScalarValue FloorMath(double number, double significance, double mode)
@@ -513,15 +511,14 @@ namespace ClosedXML.Excel.CalcEngine
                 return 0d;
 
             significance = Math.Abs(significance);
-            if (number >= 0)
-                return Math.Floor(number / significance) * significance;
+            var quotient = XLMath.SnapToInteger(number / significance);
 
             // Mode 0 floors numbers to lower number.
-            if (mode == 0)
-                return Math.Floor(number / significance) * significance;
+            if (number >= 0 || mode == 0)
+                return XLMath.MultiplyStep(Math.Floor(quotient), significance);
 
             // Mode !0 truncates negative number, i.e. closer to zero
-            return Math.Truncate(number / significance) * significance;
+            return XLMath.MultiplyStep(Math.Truncate(quotient), significance);
         }
 
         private static ScalarValue Gcd(CalcContext ctx, List<Array> arrays)
@@ -632,7 +629,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(@base - 1.0) < XLHelper.Epsilon)
                 return XLError.DivisionByZero;
 
-            return Math.Log(x, @base);
+            // The quotient of two logarithms has a rounding error, e.g. it is 2.9999999999999996 for LOG(1000).
+            return @base switch
+            {
+                10 => Math.Log10(x),
+                2 => Math.Log2(x),
+                _ => Math.Log(x, @base),
+            };
         }
 
         private static ScalarValue Log10(double x)
@@ -729,6 +732,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var numbersSum = 0.0;
             var denominator = 1.0;
+            var multinomial = 1.0;
             foreach (var numberCollection in numberCollections)
             {
                 foreach (var scalar in numberCollection)
@@ -746,23 +750,33 @@ namespace ClosedXML.Excel.CalcEngine
                     number = Math.Truncate(number);
                     numbersSum += number;
                     denominator *= XLMath.Factorial(number);
-                    if (double.IsInfinity(denominator))
-                        return XLError.NumberInvalid;
+
+                    // The result is also a product of combinations, e.g. (a+b+c)!/(a!*b!*c!) = C(a+b,b)*C(a+b+c,c).
+                    if (!double.IsInfinity(multinomial))
+                        multinomial *= XLMath.Combin(ctx, numbersSum, number);
                 }
             }
 
-            var numerator = XLMath.Factorial(numbersSum);
-            if (double.IsInfinity(numerator))
+            // The limit of COMBIN also applies here.
+            if (numbersSum >= int.MaxValue)
                 return XLError.NumberInvalid;
 
-            return numerator / denominator;
+            // The factorial of the sum has more digits, but it overflows for a large sum.
+            var numerator = XLMath.Factorial(numbersSum);
+            if (!double.IsInfinity(numerator))
+                return numerator / denominator;
+
+            return double.IsFinite(multinomial) ? multinomial : XLError.NumberInvalid;
         }
 
         private static ScalarValue Odd(double number)
         {
-            var num = Math.Ceiling(number);
-            var addValue = num >= 0 ? 1 : -1;
-            return XLMath.IsOdd(num) ? num : num + addValue;
+            // Round away from zero for both signs.
+            var num = Math.Ceiling(Math.Abs(number));
+            if (!XLMath.IsOdd(num))
+                num++;
+
+            return number < 0 ? -num : num;
         }
 
         private static ScalarValue Pi()
@@ -809,7 +823,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return Math.Truncate(dividend / divisor);
+            return Math.Truncate(XLMath.SnapToInteger(dividend / divisor));
         }
 
         private static ScalarValue Radians(double angle)
@@ -830,19 +844,28 @@ namespace ClosedXML.Excel.CalcEngine
             lowerBound = Math.Ceiling(lowerBound);
             upperBound = Math.Ceiling(upperBound);
 
-            var range = upperBound - lowerBound;
-            return lowerBound + Math.Round(_rnd.NextDouble() * range, MidpointRounding.AwayFromZero);
+            // Each whole number has the same probability. The sum of large numbers can round up past the limit.
+            var count = upperBound - lowerBound + 1;
+            return Math.Min(lowerBound + Math.Floor(_rnd.NextDouble() * count), upperBound);
         }
 
-        private static ScalarValue Roman(CalcContext ctx, double number, double formValue)
+        private static ScalarValue Roman(CalcContext ctx, ScalarValue numberValue, ScalarValue formValue)
         {
+            if (!numberValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var numberError))
+                return numberError;
+
+            // TRUE is the classic form 0 and FALSE is the simplified form 4.
+            var formNumber = formValue.TryPickLogical(out var isClassic) ? (isClassic ? 0 : 4) : formValue;
+            if (!formNumber.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var formOrError, out var formError))
+                return formError;
+
             if (number == 0)
                 return string.Empty;
 
             if (number is < 0 or > 3999)
                 return XLError.IncompatibleValue;
 
-            var form = (int)Math.Truncate(formValue);
+            var form = (int)Math.Truncate(formOrError);
             if (form is < 0 or > 4)
                 return XLError.IncompatibleValue;
 
@@ -869,17 +892,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue RoundDown(CalcContext ctx, double value, double digits)
         {
-            var coef = Math.Pow(10, Math.Truncate(digits));
-            return Math.Truncate(value * coef) / coef;
+            return XLMath.RoundDown(value, digits);
         }
 
         private static ScalarValue RoundUp(CalcContext ctx, double value, double digits)
         {
-            var coef = Math.Pow(10, Math.Truncate(digits));
-            if (value >= 0)
-                return Math.Ceiling(value * coef) / coef;
-
-            return Math.Floor(value * coef) / coef;
+            return XLMath.RoundUp(value, digits);
         }
 
         private static ScalarValue Sec(double angle)
@@ -966,7 +984,7 @@ namespace ClosedXML.Excel.CalcEngine
             return funcNumber switch
             {
                 1 => Statistical.Average(ctx, args, TallyNumbers.Subtotal10),
-                2 => Statistical.Count(ctx, args, TallyNumbers.Subtotal10),
+                2 => Statistical.Count(ctx, args, TallyNumbers.Subtotal10Count),
                 3 => Statistical.Count(ctx, args, TallyAll.Subtotal10),
                 4 => Statistical.Max(ctx, args, TallyNumbers.Subtotal10),
                 5 => Statistical.Min(ctx, args, TallyNumbers.Subtotal10),
@@ -977,7 +995,7 @@ namespace ClosedXML.Excel.CalcEngine
                 10 => Statistical.Var(ctx, args, TallyNumbers.Subtotal10),
                 11 => Statistical.VarP(ctx, args, TallyNumbers.Subtotal10),
                 101 => Statistical.Average(ctx, args, TallyNumbers.Subtotal100),
-                102 => Statistical.Count(ctx, args, TallyNumbers.Subtotal100),
+                102 => Statistical.Count(ctx, args, TallyNumbers.Subtotal100Count),
                 103 => Statistical.Count(ctx, args, TallyAll.Subtotal100),
                 104 => Statistical.Max(ctx, args, TallyNumbers.Subtotal100),
                 105 => Statistical.Min(ctx, args, TallyNumbers.Subtotal100),
@@ -1190,8 +1208,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Trunc(CalcContext ctx, double number, double digits)
         {
-            var scaling = Math.Pow(10, digits);
-            return Math.Truncate(number * scaling) / scaling;
+            return XLMath.RoundDown(number, digits);
         }
 
         private static Dictionary<int, IReadOnlyList<(string Symbol, int Value)>> BuildRomanForms()

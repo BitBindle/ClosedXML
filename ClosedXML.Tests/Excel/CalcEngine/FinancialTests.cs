@@ -460,5 +460,31 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(0.1, (double)ws.Evaluate("XIRR(A1:A2,B1:B2)"), 1e-9);
             Assert.AreEqual(0, (double)ws.Evaluate("XNPV(0.1,A1:A2,B1:B2)"), 1e-9);
         }
+
+        // The expected values are the roots of the equation in the documentation of PV, from a search in an interval.
+        [TestCase("RATE(360,-600,100000)", 0.00500582500676)]
+        [TestCase("RATE(180,-1000,120000)", 0.00483711543717)]
+        [TestCase("RATE(240,-700,100000)", 0.00476122973778)]
+        [TestCase("RATE(360,-600,100000,0,1)", 0.00504500404585)]
+        [TestCase("RATE(360,-200,100000)", -0.00172915358102)] // The payments are smaller than the loan
+        [TestCase("RATE(360,-100,36000)", 0)]
+        [TestCase("RATE(360,0,-1000,20000)", 0.00835619827988)]
+        [TestCase("RATE(1000,-10,900)", 0.01111093452747)]
+        [TestCase("RATE(1000,-30000,100000)", 0.3)] // The rate is larger than the default guess
+        [TestCase("RATE(100000,-10,100,0,0,0.1)", 0.1)] // The guess is the rate
+        [Issue("189")]
+        public void Rate_finds_the_rate_of_a_long_loan(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), 1e-11);
+        }
+
+        [TestCase("RATE(360,-100,-100)")]
+        [TestCase("RATE(360.5,-600,100000,0,0,-1)")]
+        [TestCase("RATE(360.5,-600,100000,0,0,-1.5)")]
+        [Issue("189")]
+        public void Rate_returns_error_when_the_search_has_no_start_or_no_root(string formula)
+        {
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
     }
 }

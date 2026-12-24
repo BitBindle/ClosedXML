@@ -272,7 +272,8 @@ internal partial class SheetDataReader
         {
             // Internally ClosedXML stores cells as standard 1900-based style
             // so if a workbook is in 1904-format, we do that adjustment here and when saving.
-            xlCell.SetOnlyValue(xlCell.GetDateTime().AddDays(1462));
+            // The 1904 date system has no day 1900-02-29, so its serial date needs no correction.
+            xlCell.SetOnlyValue(DateTime.FromOADate(xlCell.CachedValue.GetUnifiedNumber()).AddDays(XLHelper.Calendar1904Offset));
         }
 
         _column = cellAddress.Column + 1;

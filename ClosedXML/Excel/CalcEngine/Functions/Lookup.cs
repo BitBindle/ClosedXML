@@ -194,7 +194,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var colNumber = 0;
             if (p.Count == 1)
             {
-                if (width == 1)
+                // For an array with rows and columns, the only index is the number of a row.
+                if (width == 1 || height > 1)
                     rowNumber = p[0];
 
                 if (height == 1)

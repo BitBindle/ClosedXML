@@ -49,6 +49,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static double Combin(CalcContext ctx, double n, double k)
         {
+            // The shorter product has the same result, and its intermediate values are never larger than the result
+            // times n. The longer one can overflow, e.g. for C(1000000,999999).
+            k = Math.Min(k, n - k);
             if (k == 0) return 1;
 
             // Don't use recursion, malicious input could exhaust stack.
@@ -59,6 +62,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 ctx.ThrowIfCancelled();
                 result *= n;
                 result /= i;
+
+                // The product only grows, so stop when it is infinite.
+                if (double.IsInfinity(result))
+                    return result;
             }
 
             return result;
@@ -78,6 +85,20 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return factorial;
+        }
+
+        /// <summary>
+        /// The difference between the logarithm of a factorial and Stirling's approximation <c>ln(sqrt(2*pi*n)*(n/e)^n)</c>
+        /// for a whole number greater than 0.
+        /// </summary>
+        internal static double StirlingError(double n)
+        {
+            if (n < 16)
+                return Math.Log(Factorial(n)) - (n + 0.5) * Math.Log(n) + n - Math.Log(2 * Math.PI) / 2;
+
+            // The next term of the series is less than 2E-14.
+            var n2 = n * n;
+            return (1 / 12d - (1 / 360d - (1 / 1260d - 1 / 1680d / n2) / n2) / n2) / n;
         }
 
         public static Boolean IsEven(Int32 value)
@@ -127,9 +148,76 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return double.Parse(value.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
         }
 
-        private static decimal ToDecimalAt15Digits(double value)
+        internal static decimal ToDecimalAt15Digits(double value)
         {
             return decimal.Parse(value.ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Round down (toward zero) to a number of decimal digits. The error of a binary fraction doesn't change the
+        /// result, e.g. <c>4.35</c> with 2 digits is <c>4.35</c>, although <c>4.35*100</c> is <c>434.99999999999994</c>.
+        /// </summary>
+        internal static double RoundDown(double value, double digits)
+        {
+            return RoundAtDigits(value, digits, Math.Truncate);
+        }
+
+        /// <summary>
+        /// Round up (away from zero) to a number of decimal digits. The error of a binary fraction doesn't change the
+        /// result, e.g. <c>1.1</c> with 2 digits is <c>1.1</c>, although <c>1.1*100</c> is <c>110.00000000000001</c>.
+        /// </summary>
+        internal static double RoundUp(double value, double digits)
+        {
+            return RoundAtDigits(value, digits, static x => x < 0 ? Math.Floor(x) : Math.Ceiling(x));
+        }
+
+        private static double RoundAtDigits(double value, double digits, Func<double, double> round)
+        {
+            digits = Math.Truncate(digits);
+            if (value == 0)
+                return 0;
+
+            // Only a power of 10 with a positive exponent is exact, so divide for negative digits.
+            var coef = Math.Pow(10, Math.Abs(digits));
+            var scaled = digits < 0 ? value / coef : value * coef;
+
+            // The scaled value has all 15 significant digits before the decimal point, so there is nothing to round.
+            if (digits > 0 && Math.Abs(scaled) >= 1e15)
+                return value;
+
+            // The addition changes a negative zero to a zero.
+            var rounded = round(SnapToInteger(scaled)) + 0.0;
+            return digits < 0 ? rounded * coef : rounded / coef;
+        }
+
+        /// <summary>
+        /// Get the integer that a quotient or a product is without the errors of binary fractions. For example,
+        /// <c>0.7/0.1</c> is <c>6.999999999999999</c>, but the result is <c>7</c>. Another value doesn't change.
+        /// </summary>
+        internal static double SnapToInteger(double value)
+        {
+            // The two operands and the operation have an error of 1.1E-16 each. Leave some space for operands that are
+            // results of a calculation. A large value keeps its real fraction, e.g. 900000000000000.6.
+            const double relativeError = 1e-15;
+            const double maxError = 0.2;
+            var nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= Math.Min(Math.Abs(value) * relativeError, maxError) ? nearest : value;
+        }
+
+        /// <summary>
+        /// Multiply a step (e.g. a significance) with a whole number. A decimal step gives the decimal result, e.g.
+        /// <c>3*0.1</c> is <c>0.3</c> and not <c>0.30000000000000004</c>.
+        /// </summary>
+        internal static double MultiplyStep(double count, double step)
+        {
+            // The decimal has all digits of a product of two such numbers.
+            var isDecimalStep = Math.Abs(step) is >= 1e-13 and < 1e13 && RoundTo15Digits(step) == step;
+            var product = isDecimalStep && Math.Abs(count) < 1e15
+                ? (double)((decimal)count * ToDecimalAt15Digits(step))
+                : count * step;
+
+            // The result has no negative zero.
+            return product == 0 ? 0 : product;
         }
 
         public static double Round(double value, double digits)

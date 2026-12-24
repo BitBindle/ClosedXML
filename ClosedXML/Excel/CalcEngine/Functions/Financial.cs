@@ -13,6 +13,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>The accuracy of IRR and RATE: 0.00001 percent.</summary>
         private const double Accuracy = 1e-7;
 
+        /// <summary>
+        /// RATE uses a series for a rate that is nearer to zero than this value.
+        /// </summary>
+        private const double MinSeriesRate = 1e-9;
+
         public static void Register(FunctionRegistry ce)
         {
             // ACCRINT Returns the accrued interest for a security that pays periodic interest
@@ -377,7 +382,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.NumberInvalid;
 
             var timing = type != 0.0 ? 1 : 0;
-            return FindRate(ctx, guess, rate =>
+            var result = FindRate(ctx, guess, rate =>
             {
                 // pv * (1 + rate)^nper + pmt * (1 + rate * type) * ((1 + rate)^nper - 1) / rate + fv
                 if (rate == 0.0)
@@ -390,6 +395,27 @@ namespace ClosedXML.Excel.CalcEngine
                 var value = presentValue * growth + pmt * (1 + rate * timing) * annuity + futureValue;
                 var derivative = presentValue * growthDerivative + pmt * (timing * annuity + (1 + rate * timing) * annuityDerivative);
                 return (value, derivative);
+            });
+
+            if (!result.TryPickError(out _))
+                return result;
+
+            // For a long loan, the growth is so large that each step of Newton's method is too short. The equation of the
+            // present value has the same roots and the same signs, but its values are not large for a positive rate.
+            return FindRateNearGuess(ctx, guess, rate =>
+            {
+                if (rate < -MinSeriesRate)
+                {
+                    var growth = Math.Pow(1 + rate, numberOfPayments);
+                    return presentValue * growth + pmt * (1 + rate * timing) * (growth - 1) / rate + futureValue;
+                }
+
+                // The quotient loses all its digits for a rate near zero, so use the first terms of its series.
+                var discount = Math.Pow(1 + rate, -numberOfPayments);
+                var annuity = rate < MinSeriesRate
+                    ? numberOfPayments - numberOfPayments * (numberOfPayments + 1) / 2 * rate
+                    : (1 - discount) / rate;
+                return presentValue + pmt * (1 + rate * timing) * annuity + futureValue * discount;
             });
         }
 
@@ -535,6 +561,63 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return XLError.NumberInvalid;
+        }
+
+        /// <summary>
+        /// Find the root of a function that is nearest to the guess. The method looks for a change of the sign on both
+        /// sides of the guess. Then it divides the interval in half until the rate is exact.
+        /// </summary>
+        /// <param name="ctx">Calculation context.</param>
+        /// <param name="guess">The estimate of the rate.</param>
+        /// <param name="function">A continuous function for each rate greater than -1.</param>
+        private static AnyValue FindRateNearGuess(CalcContext ctx, double guess, Func<double, double> function)
+        {
+            if (guess <= -1)
+                return XLError.NumberInvalid;
+
+            var guessValue = function(guess);
+            if (guessValue == 0)
+                return guess;
+
+            // Go through the logarithm of 1+rate, so the steps are short near -1 and long for a large rate.
+            const double firstStep = 0.001;
+            const double stepGrowth = 1.1;
+            const double maxLogarithm = 20;
+            var center = Math.Log(1 + guess);
+            var isPositive = guessValue > 0;
+            var low = guess;
+            var high = guess;
+            for (var distance = firstStep; distance < maxLogarithm; distance = distance * stepGrowth + firstStep)
+            {
+                ctx.ThrowIfCancelled();
+                var nextHigh = Math.Exp(center + distance) - 1;
+                if (function(nextHigh) > 0 != isPositive)
+                    return Bisect(high, nextHigh);
+
+                var nextLow = Math.Exp(center - distance) - 1;
+                if (function(nextLow) > 0 != isPositive)
+                    return Bisect(low, nextLow);
+
+                (low, high) = (nextLow, nextHigh);
+            }
+
+            return XLError.NumberInvalid;
+
+            AnyValue Bisect(double sameSide, double otherSide)
+            {
+                // Stop when the interval is as short as the distance of two doubles.
+                while (Math.Abs(otherSide - sameSide) > 1e-15 * Math.Max(1, Math.Abs(sameSide)))
+                {
+                    var middle = sameSide + (otherSide - sameSide) / 2;
+                    if (function(middle) > 0 == isPositive)
+                        sameSide = middle;
+                    else
+                        otherSide = middle;
+                }
+
+                // The value is not a number when the amounts are too large for a double.
+                return double.IsFinite(function(otherSide)) ? otherSide : XLError.NumberInvalid;
+            }
         }
 
         private readonly record struct NpvState(double Rate, double Sum, int Period) : ITallyState<NpvState>
