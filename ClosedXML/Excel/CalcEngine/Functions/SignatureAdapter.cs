@@ -1286,7 +1286,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         // Each method is named ToSomething and it converts an argument into a desired type (e.g. for ToSomething it should be type Something).
         // Return value is always OneOf<Something, Error>, if there is an error, return it as an error.
 
-        private static OneOf<Boolean, XLError> CoerceToLogical(in AnyValue value, CalcContext ctx)
+        internal static OneOf<Boolean, XLError> CoerceToLogical(in AnyValue value, CalcContext ctx)
         {
             if (!ToScalarValue(in value, ctx).TryPickT0(out var scalar, out var scalarError))
                 return scalarError;
@@ -1299,7 +1299,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return logical;
         }
 
-        private static OneOf<double, XLError> ToNumber(in AnyValue value, CalcContext ctx)
+        internal static OneOf<double, XLError> ToNumber(in AnyValue value, CalcContext ctx)
         {
             if (value.TryPickScalar(out var scalar, out var collection))
                 return scalar.ToNumber(ctx.Culture, ctx.TimeProvider);
@@ -1333,8 +1333,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (value.TryPickScalar(out var scalar, out var collection))
                 return scalar.ToText(ctx.Culture);
 
-            if (collection.TryPickT0(out _, out var reference))
-                throw new NotImplementedException("Array formulas not implemented.");
+            // As for a number, a scalar function uses [0,0] of an array, e.g. LEN(SORT(A1:A4)) in a normal formula.
+            if (collection.TryPickT0(out var array, out var reference))
+                return array[0, 0].ToText(ctx.Culture);
 
             if (reference.TryGetSingleCellValue(out var scalarValue, ctx))
                 return scalarValue.ToText(ctx.Culture);
@@ -1342,7 +1343,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             throw new NotImplementedException("Array formulas not implemented.");
         }
 
-        private static OneOf<ScalarValue, XLError> ToScalarValue(in AnyValue value, CalcContext ctx)
+        internal static OneOf<ScalarValue, XLError> ToScalarValue(in AnyValue value, CalcContext ctx)
         {
             if (value.TryPickScalar(out var scalar, out var collection))
                 return scalar;

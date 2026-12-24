@@ -223,6 +223,27 @@ namespace ClosedXML.Excel.CalcEngine
                 return arrayReference;
             }
 
+            if (XLHelper.FunctionComparer.Equals(node.Name, "XLOOKUP"))
+            {
+                // The result is a reference to a part of the return array, or the value for no match.
+                List<SheetArea>? returnReference = null;
+                for (var i = 0; i < node.Parameters.Count; ++i)
+                {
+                    var argReference = node.Parameters[i].Accept(context, this);
+                    if (argReference is null)
+                        continue;
+
+                    if (i is not (2 or 3))
+                        context.AddAreas(argReference);
+                    else if (returnReference is not null)
+                        returnReference.AddRange(argReference);
+                    else
+                        returnReference = argReference;
+                }
+
+                return returnReference;
+            }
+
             if (XLHelper.FunctionComparer.Equals(node.Name, "CHOOSE"))
             {
                 // Index argument is used to select value, so don't propagate
@@ -272,9 +293,11 @@ namespace ClosedXML.Excel.CalcEngine
                     if (context.HasSpillReference)
                         (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
 
+                    // The first cell of the sum range can be each cell of the area, e.g. SUMIF(A1:A3,">0",INDEX(B1:B3,3)).
+                    var isAnyCellFirst = node.Parameters[2] is not ReferenceNode;
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
-                        .ExtendBelow(Math.Max(0, height - x.Area.Height))
-                        .ExtendRight(Math.Max(0, width - x.Area.Width)))).ToList());
+                        .ExtendBelow(isAnyCellFirst ? height - 1 : Math.Max(0, height - x.Area.Height))
+                        .ExtendRight(isAnyCellFirst ? width - 1 : Math.Max(0, width - x.Area.Width)))).ToList());
                 }
 
                 return null;

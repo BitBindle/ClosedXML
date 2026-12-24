@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace ClosedXML.Excel.CalcEngine
 {
@@ -24,6 +25,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// </list>
         /// </remarks>
         public static ScalarValueComparer SortIgnoreCase { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Compare as <see cref="SortIgnoreCase"/>, but texts have the order of the language. It is the order of the
+        /// operators <c>&lt;</c> and <c>&gt;</c> and of the sort of a range.
+        /// </summary>
+        public static ScalarValueComparer SortIgnoreCaseWithCulture(CultureInfo culture) => new(StringComparer.Create(culture, CompareOptions.IgnoreCase));
 
         private ScalarValueComparer(StringComparer stringComparer)
         {

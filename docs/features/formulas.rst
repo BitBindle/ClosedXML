@@ -125,6 +125,16 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
+* The parser can't read a range operator or an intersection next to ``XLOOKUP``, e.g.
+  ``XLOOKUP(1,A1:A3,B1:B3):B3``.
+* ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of the language for texts,
+  as ``IXLRange.Sort`` does.
+* A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
+  time in the array. It then gives the first or the last of these items. The
+  linear search always gives the first one in its direction.
+* An exact match of a linear search compares the characters of the texts without case.
+  The other searches use the order of the language. This order ignores some
+  characters, e.g. a soft hyphen.
 
 Spill range
 -----------

@@ -1163,6 +1163,31 @@ Future functions
      - _xlfn.SINGLE
      - **Yes**
 
+   * - :rspan:`7` Lookup and Reference
+     - _xlfn.ANCHORARRAY
+     - **Yes**
+
+   * - _xlfn._xlws.FILTER
+     - **Yes**
+
+   * - _xlfn.SEQUENCE
+     - **Yes**
+
+   * - _xlfn._xlws.SORT
+     - **Yes**
+
+   * - _xlfn.SORTBY
+     - **Yes**
+
+   * - _xlfn.UNIQUE
+     - **Yes**
+
+   * - _xlfn.XLOOKUP
+     - **Yes**
+
+   * - _xlfn.XMATCH
+     - **Yes**
+
    * - :rspan:`13` Math and Trig
      - _xlfn.ACOT
      - **Yes**

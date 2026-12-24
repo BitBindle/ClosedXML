@@ -9,6 +9,11 @@ namespace ClosedXML.Excel.CalcEngine
     /// </summary>
     internal class FunctionDefinition
     {
+        /// <summary>
+        /// The argument for a blank value that is not an omitted argument. See <see cref="FunctionFlags.KeepsSingleValue"/>.
+        /// </summary>
+        private static readonly ScalarArray BlankArgument = new(ScalarValue.Blank, 1, 1);
+
         private readonly CalcEngineFunction _function;
 
         private readonly FunctionFlags _flags;
@@ -39,9 +44,25 @@ namespace ClosedXML.Excel.CalcEngine
         public int MaxParams { get; }
 
         /// <summary>
+        /// Index of the parameter with the result for a value without a match, e.g. <c>if_not_found</c> of XLOOKUP. The
+        /// parameter accepts an array. If the function is calculated for each item of another argument, an item gets only
+        /// the value at its position, e.g. <c>XLOOKUP({1;2},{5},{5},{10;20})</c> is <c>{10;20}</c>.
+        /// </summary>
+        public int? FallbackParameter { get; init; }
+
+        /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
         public bool IsArrayParameter(int paramIndex) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex);
+
+        /// <summary>
+        /// Get the argument of the function for a result of the argument expression. Only the caller knows if the
+        /// formula omits the argument.
+        /// </summary>
+        public AnyValue GetArgument(AnyValue value, bool isOmitted)
+        {
+            return value.IsBlank && !isOmitted && _flags.HasFlag(FunctionFlags.KeepsSingleValue) ? BlankArgument : value;
+        }
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
@@ -72,33 +93,40 @@ namespace ClosedXML.Excel.CalcEngine
             // parameters from argument arrays
             var (totalRows, totalColumns) = GetScalarArgsMaxSize(args);
 
+            var keepsSingleValue = _flags.HasFlag(FunctionFlags.KeepsSingleValue);
+            var isOmitted = keepsSingleValue ? new bool[args.Length] : [];
+            for (var i = 0; i < isOmitted.Length; ++i)
+                isOmitted[i] = args[i].IsBlank;
+
             // Step 2: Normalize arguments. Single params are converted to array of same size, multi params are converted from scalars
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
 
                 // A range parameter keeps a reference, e.g. the range of COUNTIF(A1:A3,A1:A3).
-                if (!IsParameterSingleValue(i) && arg.IsReference)
+                if (!IsItemParameter(i) && arg.IsReference)
                     continue;
 
                 // A single value has no array.
                 arg.TryPickSingleOrMultiValue(out var single, out var multi, ctx);
-                if (IsParameterSingleValue(i))
+                if (IsItemParameter(i))
                 {
                     arg = multi is null
                         ? new ScalarArray(single, totalColumns, totalRows)
                         : multi.Broadcast(totalRows, totalColumns);
                 }
-                else
+                else if (multi is not null)
+                {
+                    arg = multi;
+                }
+                else if (!keepsSingleValue)
                 {
                     // 18.17.2.4 When a function expects a multi-valued argument but a single-valued
                     // expression is passed, that single-valued argument is treated as a 1x1 array.
                     // If there is an error as a single value, e.g. reference to a single cell, the SUMIF behaves
                     // as it was converted to 1x1 array and doesn't return error, just because it found an error.
                     // Ergo: for ranges, we don't immediately return error, just because range parameter contains an error
-                    arg = multi is null
-                        ? new ScalarArray(single, 1, 1)
-                        : multi;
+                    arg = new ScalarArray(single, 1, 1);
                 }
             }
 
@@ -112,9 +140,16 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
                         ref var arg = ref args[i];
-                        itemArg[i] = IsParameterSingleValue(i)
-                            ? arg.GetArray()[row, column].ToAnyValue()
-                            : arg;
+                        if (!IsItemParameter(i))
+                        {
+                            itemArg[i] = arg;
+                            continue;
+                        }
+
+                        var item = arg.GetArray()[row, column];
+                        itemArg[i] = keepsSingleValue && item.IsBlank && !isOmitted[i]
+                            ? new ScalarArray(item, 1, 1)
+                            : item.ToAnyValue();
                     }
 
                     var itemResult = Invoke(ctx, itemArg);
@@ -165,7 +200,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsParameterSingleValue(i))
+                if (IsItemParameter(i))
                 {
                     var (argRows, argColumns) = arg.GetArraySize();
                     maxRows = Math.Max(maxRows, argRows);
@@ -181,13 +216,18 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                var isMultiValue = arg.IsArray || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
+                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
                 if (isMultiValue && IsParameterSingleValue(i))
                     return true;
             }
 
             return false;
         }
+
+        /// <summary>
+        /// Does the parameter get one value for each item, when the function is calculated for each item?
+        /// </summary>
+        private bool IsItemParameter(int paramIndex) => IsParameterSingleValue(paramIndex) || paramIndex == FallbackParameter;
 
         private bool IsParameterSingleValue(int paramIndex)
         {
