@@ -397,19 +397,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 // Data should be in ascending order, but Excel doesn't use bisection.
                 var found = -1;
-                for (var i = 0; i < data.Height; ++i)
+                for (var i = 0; i < data.UsedHeight; ++i)
                 {
                     ctx.ThrowIfCancelled();
 
                     // Skip elements with different type
                     var value = data[i, 0];
-                    while (!value.HaveSameType(target))
-                    {
-                        if (i == data.Height - 1)
-                            return found;
-
-                        value = data[++i, 0];
-                    }
+                    if (!value.HaveSameType(target))
+                        continue;
 
                     var compare = comparer.Compare(target, value);
                     if (compare == 0)
@@ -443,7 +438,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// Find index of the greatest element smaller or equal to the <paramref name="target"/>.
         /// </summary>
         /// <param name="ctx">Context to cancel bisection.</param>
-        /// <param name="target">Value to look for.</param>
+        /// <param name="target">Value to look for. It is not blank.</param>
         /// <param name="data">Data in ascending order.</param>
         /// <param name="comparer">A comparator for comparing two values.</param>
         /// <returns>Index of found element. If the <paramref name="data"/> contains
@@ -452,6 +447,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         private static int Bisection(CalcContext ctx, ScalarValue target, Array data, IComparer<ScalarValue> comparer)
         {
             // This should match Excel logic perfectly. Make sure to do some fuzzy testing when changing the code.
+            // The middle positions depend on the full height. Only the reads of the blank rows at the end are skipped.
             var low = 0;
             var high = data.Height - 1;
             while (low < high)
@@ -474,7 +470,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // Final index might point to an element greater than the lookup
             // (e.g. { 1, 2 } with lookup 1.5). The data should be ascending,
             // so just go in the expected order.
-            for (var i = low; i >= 0; --i)
+            for (var i = Math.Min(low, data.UsedHeight - 1); i >= 0; --i)
             {
                 var compare = comparer.Compare(data[i, 0], target);
                 if (data[i, 0].HaveSameType(target) && compare <= 0) // data[i] <= target
@@ -487,7 +483,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 var initial = (low + high) / 2;
                 var middle = initial;
-                while (middle <= high)
+                while (middle <= high && middle < data.UsedHeight)
                 {
                     if (data[middle, 0].HaveSameType(target))
                         return (middle, comparer.Compare(target, data[middle, 0]));
@@ -502,13 +498,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// Find index of a value equal to the <paramref name="target"/> in the first column of <paramref name="data"/>.
-        /// A text target is a wildcard pattern and matches only text values.
+        /// A text target is a wildcard pattern and matches only text values. The target is not blank.
         /// </summary>
         /// <returns>Index of the first matching element or -1, if there is none.</returns>
         private static int ExactSearch(CalcContext ctx, ScalarValue target, Array data)
         {
             var wildcard = target.TryPickText(out var targetText, out _) ? new Wildcard(targetText) : (Wildcard?)null;
-            for (var i = 0; i < data.Height; ++i)
+            for (var i = 0; i < data.UsedHeight; ++i)
             {
                 ctx.ThrowIfCancelled();
                 var value = data[i, 0];

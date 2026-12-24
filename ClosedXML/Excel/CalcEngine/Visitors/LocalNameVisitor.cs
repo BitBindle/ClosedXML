@@ -70,6 +70,11 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
         return new Node(range.Start, null, true, arguments);
     }
 
+    public override object? LambdaCall(string context, SymbolRange range, object? function, IReadOnlyList<object?> arguments)
+    {
+        return new Node(range.Start, null, true, [function, .. arguments]);
+    }
+
     public override object? Name(string context, SymbolRange range, ReadOnlySpan<char> name)
     {
         return new Node(range.Start, name.ToString(), false, []);

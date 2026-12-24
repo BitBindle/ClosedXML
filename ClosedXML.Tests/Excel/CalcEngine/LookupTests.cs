@@ -1,7 +1,9 @@
 // Keep this file CodeMaid organised and cleaned
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 
@@ -1298,6 +1300,159 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Index_with_one_index_after_the_last_row_is_an_error()
         {
             Assert.AreEqual(XLError.CellReference, XLWorkbook.EvaluateExpr("INDEX({1,2,3;4,5,6},3)"));
+        }
+
+        [Test]
+        [Issue("190")]
+        public void Search_gives_the_same_result_with_and_without_the_blank_cells_at_the_end()
+        {
+            // The function FILTER gives an array with all cells of the range. A search in that array reads all
+            // elements, so it shows the result of a search that skips nothing.
+            const int size = 300;
+            var random = new Random(190);
+            for (var round = 0; round < 40; ++round)
+            {
+                using var wb = new XLWorkbook();
+                var sheet = wb.AddWorksheet("Data");
+                var usedSize = random.Next(0, 12);
+                var isSorted = round % 2 == 0;
+                for (var i = 1; i <= usedSize; ++i)
+                {
+                    XLCellValue value = random.Next(7) switch
+                    {
+                        0 => Blank.Value,
+                        1 => random.Next(2) == 0,
+                        2 => new[] { "a", "ab", "B", "b*" }[random.Next(4)],
+                        3 => XLError.DivisionByZero,
+                        _ => isSorted ? i / 2 : random.Next(6),
+                    };
+                    sheet.Cell(i, 1).Value = value;
+                    sheet.Cell(1, i + 1).Value = value;
+                    if (random.Next(4) == 0)
+                    {
+                        sheet.Cell(i, 1).FormulaA1 = "2+1";
+                        sheet.Cell(1, i + 1).FormulaA1 = "2+1";
+                    }
+                }
+
+                var column = $"Data!A1:A{size}";
+                var row = $"Data!B1:{XLHelper.GetColumnLetterFromNumber(size + 1)}1";
+                foreach (var target in new[] { "0", "2", "2.5", "3", "99", "-1", "\"a\"", "\"b*\"", "\"?\"", "\"zz\"", "TRUE", "FALSE", "Data!ZZ99" })
+                {
+                    AssertSame($"VLOOKUP({target},#,1,FALSE)", column);
+                    AssertSame($"VLOOKUP({target},#,1,TRUE)", column);
+                    AssertSame($"HLOOKUP({target},#,1,FALSE)", row);
+                    AssertSame($"HLOOKUP({target},#,1,TRUE)", row);
+                    foreach (var range in new[] { column, row })
+                    {
+                        AssertSame($"LOOKUP({target},#)", range);
+                        foreach (var type in new[] { -1, 0, 1 })
+                            AssertSame($"MATCH({target},#,{type})", range);
+
+                        foreach (var matchMode in new[] { -1, 0, 1, 2 })
+                        {
+                            AssertSame($"XMATCH({target},#,{matchMode},1)", range);
+                            AssertSame($"XMATCH({target},#,{matchMode},-1)", range);
+                            AssertSame($"XLOOKUP({target},#,{range},\"none\",{matchMode},1)", range);
+                            AssertSame($"XLOOKUP({target},#,{range},\"none\",{matchMode},-1)", range);
+                        }
+                    }
+                }
+
+                void AssertSame(string formula, string range)
+                {
+                    var all = range == column ? $"SEQUENCE({size})>0" : $"SEQUENCE(1,{size})>0";
+                    var expected = sheet.Evaluate(formula.Replace("#", $"FILTER({range},{all})"));
+                    Assert.AreEqual(expected, sheet.Evaluate(formula.Replace("#", range)), $"Round {round}: {formula} in {range}");
+                }
+            }
+        }
+
+        // The middle positions of the binary search depend on the size of the range, also when the data are not sorted.
+        [TestCase("MATCH(3,A:A,0)", 2)]
+        [TestCase("MATCH(9,A:A,1)", 4)]
+        [TestCase("MATCH(5,A:A,-1)", 1)]
+        [TestCase("MATCH(\"x*\",A:A,0)", 5)]
+        [TestCase("MATCH(7,A:A,0)", XLError.NoValueAvailable)]
+        [TestCase("MATCH(3,1:1,0)", 3)]
+        [TestCase("VLOOKUP(3,A:B,2,FALSE)", 20)]
+        [TestCase("VLOOKUP(9,A:B,2)", 40)]
+        [TestCase("HLOOKUP(3,1:2,2,FALSE)", 30)]
+        [TestCase("LOOKUP(9,A:A,B:B)", 40)]
+        [TestCase("XLOOKUP(3,A:A,B:B)", 20)]
+        [TestCase("XLOOKUP(3,A:A,B:B,,0,-1)", 40)]
+        [TestCase("XLOOKUP(7,A:A,B:B,\"none\")", "none")]
+        [TestCase("XMATCH(3,A:A)", 2)]
+        [TestCase("XMATCH(3,A:A,0,-1)", 4)]
+        [TestCase("XMATCH(\"x*\",A:A,2,-1)", 5)]
+        [TestCase("XMATCH(4,A:A,1,-1)", 1)]
+        [TestCase("XMATCH(D9,A:A)", 3)]
+        [TestCase("XMATCH(D9,A:A,0,-1)", XLHelper.MaxRowNumber)]
+        [TestCase("MATCH(3,F:F,0)", XLError.NoValueAvailable)]
+        [Issue("190")]
+        public void Search_in_a_whole_column_or_row(string formula, object expected)
+        {
+            using var wb = new XLWorkbook();
+            var sheet = wb.AddWorksheet();
+            sheet.Cell("A1").Value = 5;
+            sheet.Cell("A2").Value = 3;
+            sheet.Cell("A4").FormulaA1 = "1+2";
+            sheet.Cell("A5").Value = "xyz";
+            sheet.Cell("B1").Value = 10;
+            sheet.Cell("B2").Value = 20;
+            sheet.Cell("B4").Value = 40;
+            sheet.Cell("C1").Value = 3;
+            sheet.Cell("C2").Value = 30;
+
+            Assert.AreEqual(expected, sheet.Evaluate(formula));
+        }
+
+        [TestCase("MATCH(20,A:A,0)", 20)]
+        [TestCase("XMATCH(20,A:A)", 20)]
+        [TestCase("MATCH(20,A:A,1)", 20)]
+        [Issue("190")]
+        public void Search_finds_a_value_that_the_calculation_puts_after_the_used_rows(string formula, int expected)
+        {
+            using var wb = new XLWorkbook();
+            var sheet = wb.AddWorksheet();
+            sheet.Cell("A1").SetDynamicFormulaA1("SEQUENCE(20)");
+            sheet.Cell("C1").FormulaA1 = formula;
+
+            Assert.AreEqual(expected, sheet.Cell("C1").Value);
+        }
+
+        [Test]
+        [Issue("190")]
+        public void Used_size_of_a_range_ends_at_the_last_cell_with_a_value_or_a_formula()
+        {
+            using var wb = new XLWorkbook();
+            var sheet = (XLWorksheet)wb.AddWorksheet();
+            var ctx = new CalcContext(sheet.Workbook.CalcEngine, CultureInfo.InvariantCulture, sheet.Workbook, sheet, null);
+            AssertUsedSize("A1:XFD1048576", 0, 0);
+
+            // A cell with a style and without a value is not a used cell.
+            sheet.Cell("Z99").Style.Font.Bold = true;
+            sheet.Cell("B3").Value = 1;
+            AssertUsedSize("A1:XFD1048576", 2, 3);
+
+            sheet.Cell("D7").FormulaA1 = "Z1";
+            AssertUsedSize("A1:XFD1048576", 4, 7);
+            AssertUsedSize("B3:XFD1048576", 3, 5);
+            AssertUsedSize("B3:C4", 2, 2);
+            AssertUsedSize("E8:F9", 0, 0);
+
+            sheet.Cell("F9").SetDynamicFormulaA1("SEQUENCE(3,2)");
+            wb.RecalculateAllFormulas();
+            sheet.Cell("F9").InvalidateFormula();
+            AssertUsedSize("A1:XFD1048576", 7, 11);
+
+            void AssertUsedSize(string range, int width, int height)
+            {
+                var array = new ReferenceArray((XLRangeAddress)sheet.Range(range).RangeAddress, ctx);
+                Assert.AreEqual((width, height), (array.UsedWidth, array.UsedHeight));
+                var transposed = new TransposedArray(array);
+                Assert.AreEqual((height, width), (transposed.UsedWidth, transposed.UsedHeight));
+            }
         }
     }
 }
