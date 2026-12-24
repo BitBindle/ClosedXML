@@ -29,6 +29,15 @@ namespace ClosedXML.Excel.Drawings
             this.Offset = offset;
         }
 
+        /// <summary>
+        /// Use a different range object for the position if the marker uses <paramref name="oldRange"/>.
+        /// </summary>
+        internal void ReplaceRange(IXLRange oldRange, IXLRange newRange)
+        {
+            if (ReferenceEquals(rangeCell, oldRange))
+                rangeCell = newRange;
+        }
+
         public IXLCell Cell { get => rangeCell.FirstCell(); }
         public Int32 ColumnNumber { get => rangeCell.RangeAddress.FirstAddress.ColumnNumber; }
         public System.Drawing.Point Offset { get; set; }

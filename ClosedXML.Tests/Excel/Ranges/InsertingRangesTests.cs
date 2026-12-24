@@ -1,7 +1,10 @@
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 
 namespace ClosedXML.Tests
 {
@@ -293,6 +296,95 @@ namespace ClosedXML.Tests
                     Assert.AreEqual(0, duplicates.Count);
                 }
             }
+        }
+
+        [Test, Issue("188")]
+        public void Insert_with_expanded_range_keeps_the_areas_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var other = wb.AddWorksheet();
+            ws.PageSetup.PrintAreas.Add("F1:G2");
+            ws.PageSetup.PrintAreas.Add("A1:A3");
+            ws.Range("A1:A3").SetAutoFilter();
+            ws.Range("A1:A3").Select();
+            var group = other.SparklineGroups.Add("A1", "Sheet1!A1:B1");
+            group.SetDateRange(ws.Range("A1:A3"));
+            var range = ws.Range("A1:A3");
+
+            range.InsertRowsBelow(1);
+
+            Assert.AreEqual("A1:A4", range.RangeAddress.ToString());
+            CollectionAssert.AreEqual(new[] { "F1:G2", "A1:A3" }, ws.PageSetup.PrintAreas.Select(area => area.RangeAddress.ToString()));
+            Assert.AreEqual("A1:A3", ws.AutoFilter.Range.RangeAddress.ToString());
+            Assert.AreEqual("A1:A3", ws.SelectedRanges.Single().RangeAddress.ToString());
+            Assert.AreEqual("A1:A3", group.DateRange.RangeAddress.ToString());
+        }
+
+        [TestCaseSource(nameof(GetInsertsAtTheEndOfTheSheet))]
+        [Issue("188")]
+        public void Insert_with_expanded_range_at_the_end_of_the_sheet_moves_the_cells(string address, Action<IXLRange> insert, string merged, string picture)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("C4:D5").Merge();
+            ws.Cell("C4").Value = "Merged";
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.ImageHandling.png");
+            var movedPicture = ws.AddPicture(stream).MoveTo(ws.Cell("A3"));
+
+            insert(ws.Range(address));
+
+            Assert.AreEqual(merged, ws.MergedRanges.Single().RangeAddress.ToString());
+            Assert.AreEqual("Merged", ws.Range(merged).FirstCell().Value);
+            Assert.AreEqual(picture, movedPicture.TopLeftCell.Address.ToString());
+
+            using var ms = new MemoryStream();
+            Assert.DoesNotThrow(() => wb.SaveAs(ms, validate: true));
+        }
+
+        private static IEnumerable<TestCaseData<string, Action<IXLRange>, string, string>> GetInsertsAtTheEndOfTheSheet()
+        {
+            yield return new("A2:D1048576", range => range.InsertRowsAbove(1, true), "C5:D6", "A4");
+            yield return new("A:B", range => range.InsertRowsAbove(1, true), "C4:D5", "A4");
+            yield return new("2:3", range => range.InsertColumnsBefore(1, true), "C4:D5", "B3");
+            yield return new("A2:B1048576", range => range.InsertRowsBelow(1), "C4:D5", "A3");
+            yield return new("C1:XFD5", range => range.InsertColumnsAfter(1), "C4:D5", "A3");
+        }
+
+        [Test]
+        [Issue("188")]
+        public void Insert_can_move_the_end_of_the_merged_range_of_the_caller_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A2").Value = "Merged";
+            var range = ws.Range("A2:B1048576");
+            range.Merge();
+
+            Assert.DoesNotThrow(() => range.InsertRowsAbove(1, true));
+
+            Assert.AreEqual("Merged", ws.Cell("A3").Value);
+        }
+
+        [TestCase(true, "B3", "D4")]
+        [TestCase(false, "C2", "D4")]
+        [Issue("188")]
+        public void Insert_with_expanded_range_moves_a_picture_with_its_cell(bool rows, string topLeft, string bottomRight)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.ImageHandling.png");
+            var picture = ws.AddPicture(stream).MoveTo(ws.Cell("B2"), new System.Drawing.Point(3, 4), ws.Cell("D4"), new System.Drawing.Point(5, 6));
+
+            if (rows)
+                ws.Range("B2").InsertRowsAbove(1, true);
+            else
+                ws.Range("B2").InsertColumnsBefore(1, true);
+
+            Assert.AreEqual(topLeft, picture.TopLeftCell.Address.ToString());
+            Assert.AreEqual(3, picture.Left);
+            Assert.AreEqual(4, picture.Top);
+            Assert.AreEqual(bottomRight, picture.BottomRightCell.Address.ToString());
         }
     }
 }

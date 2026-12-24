@@ -228,6 +228,7 @@ namespace ClosedXML.Excel
         /// <param name="sheetRange">Sheet that should have its rows rearranged.</param>
         internal void RemapRows(IList<int> map, Area sheetRange)
         {
+            FormulaSlice.ThrowIfNotMovable(sheetRange, point => map[point.Row - sheetRange.TopRow] != point.Row);
             FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.TopRow, SwapRows);
             UpdateCellsOfComments(sheetRange);
@@ -252,6 +253,7 @@ namespace ClosedXML.Excel
         /// <param name="sheetRange">Sheet that should have its columns rearranged.</param>
         internal void RemapColumns(IList<int> map, Area sheetRange)
         {
+            FormulaSlice.ThrowIfNotMovable(sheetRange, point => map[point.Column - sheetRange.LeftColumn] != point.Column);
             FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.LeftColumn, SwapColumns);
             UpdateCellsOfComments(sheetRange);

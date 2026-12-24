@@ -18,8 +18,6 @@ namespace ClosedXML.Excel
     {
         #region Fields
 
-        private readonly Dictionary<Int32, Int32> _columnOutlineCount = new Dictionary<Int32, Int32>();
-        private readonly Dictionary<Int32, Int32> _rowOutlineCount = new Dictionary<Int32, Int32>();
         private readonly XLRangeFactory _rangeFactory;
         private readonly XLRangeRepository _rangeRepository;
         private readonly List<IXLRangeIndex> _rangeIndices;
@@ -516,32 +514,32 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet CollapseRows()
         {
-            Enumerable.Range(1, 8).ForEach(i => CollapseRows(i));
+            Enumerable.Range(1, XLHelper.MaxOutlineLevel).ForEach(i => CollapseRows(i));
             return this;
         }
 
         public IXLWorksheet CollapseColumns()
         {
-            Enumerable.Range(1, 8).ForEach(i => CollapseColumns(i));
+            Enumerable.Range(1, XLHelper.MaxOutlineLevel).ForEach(i => CollapseColumns(i));
             return this;
         }
 
         public IXLWorksheet ExpandRows()
         {
-            Enumerable.Range(1, 8).ForEach(i => ExpandRows(i));
+            Enumerable.Range(1, XLHelper.MaxOutlineLevel).ForEach(i => ExpandRows(i));
             return this;
         }
 
         public IXLWorksheet ExpandColumns()
         {
-            Enumerable.Range(1, 8).ForEach(i => ExpandColumns(i));
+            Enumerable.Range(1, XLHelper.MaxOutlineLevel).ForEach(i => ExpandColumns(i));
             return this;
         }
 
         public IXLWorksheet CollapseRows(Int32 outlineLevel)
         {
-            if (outlineLevel < 1 || outlineLevel > 8)
-                throw new ArgumentOutOfRangeException("outlineLevel", "Outline level must be between 1 and 8.");
+            if (outlineLevel is < 1 or > XLHelper.MaxOutlineLevel)
+                throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.RowsCollection.Values.Where(r => r.OutlineLevel == outlineLevel).ForEach(r => r.Collapse());
             return this;
@@ -549,8 +547,8 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet CollapseColumns(Int32 outlineLevel)
         {
-            if (outlineLevel < 1 || outlineLevel > 8)
-                throw new ArgumentOutOfRangeException("outlineLevel", "Outline level must be between 1 and 8.");
+            if (outlineLevel is < 1 or > XLHelper.MaxOutlineLevel)
+                throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Collapse());
             return this;
@@ -558,8 +556,8 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet ExpandRows(Int32 outlineLevel)
         {
-            if (outlineLevel < 1 || outlineLevel > 8)
-                throw new ArgumentOutOfRangeException("outlineLevel", "Outline level must be between 1 and 8.");
+            if (outlineLevel is < 1 or > XLHelper.MaxOutlineLevel)
+                throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.RowsCollection.Values.Where(r => r.OutlineLevel == outlineLevel).ForEach(r => r.Expand());
             return this;
@@ -567,8 +565,8 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet ExpandColumns(Int32 outlineLevel)
         {
-            if (outlineLevel < 1 || outlineLevel > 8)
-                throw new ArgumentOutOfRangeException("outlineLevel", "Outline level must be between 1 and 8.");
+            if (outlineLevel is < 1 or > XLHelper.MaxOutlineLevel)
+                throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Expand());
             return this;
@@ -1106,57 +1104,14 @@ namespace ClosedXML.Excel
 
         #region Outlines
 
-        public void IncrementColumnOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_columnOutlineCount.TryGetValue(level, out Int32 value))
-                _columnOutlineCount[level] = value + 1;
-            else
-                _columnOutlineCount.Add(level, 1);
-        }
-
-        public void DecrementColumnOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_columnOutlineCount.TryGetValue(level, out Int32 value))
-            {
-                if (value > 0)
-                    _columnOutlineCount[level] = value - 1;
-            }
-            else
-                _columnOutlineCount.Add(level, 0);
-        }
-
         public Int32 GetMaxColumnOutline()
         {
-            var list = _columnOutlineCount.Where(kp => kp.Value > 0).ToList();
-            return list.Count == 0 ? 0 : list.Max(kp => kp.Key);
-        }
-
-        public void IncrementRowOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_rowOutlineCount.TryGetValue(level, out Int32 value))
-                _rowOutlineCount[level] = value + 1;
-            else
-                _rowOutlineCount.Add(level, 0);
-        }
-
-        public void DecrementRowOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_rowOutlineCount.TryGetValue(level, out Int32 value))
-            {
-                if (value > 0)
-                    _rowOutlineCount[level] = level - 1;
-            }
-            else
-                _rowOutlineCount.Add(level, 0);
+            return Internals.ColumnsCollection.Values.Select(column => column.OutlineLevel).DefaultIfEmpty(0).Max();
         }
 
         public Int32 GetMaxRowOutline()
         {
-            return _rowOutlineCount.Count == 0 ? 0 : _rowOutlineCount.Where(kp => kp.Value > 0).Max(kp => kp.Key);
+            return Internals.RowsCollection.Values.Select(row => row.OutlineLevel).DefaultIfEmpty(0).Max();
         }
 
         #endregion Outlines
@@ -2077,6 +2032,40 @@ namespace ClosedXML.Excel
             {
                 if (rangeIndex.MatchesType(range.RangeType))
                     rangeIndex.Relocate(range, oldAddress);
+            }
+        }
+
+        /// <summary>
+        /// Keep the old area for the parts of the sheet that use a range, after a change of the address of the range.
+        /// </summary>
+        /// <param name="range">The changed range. It already has the new address.</param>
+        /// <param name="oldAddress">The old address of the range.</param>
+        /// <param name="collections">The collections of this sheet that had an area with the old address before the change.</param>
+        internal void KeepArea(XLRange range, XLRangeAddress oldAddress, IReadOnlyList<XLRanges> collections)
+        {
+            var oldRange = Range(oldAddress);
+            foreach (var ranges in collections)
+                ranges.Add(oldRange);
+
+            ((XLPrintAreas)PageSetup.PrintAreas).Replace(range, oldRange);
+
+            if (ReferenceEquals(AutoFilter.Range, range))
+                AutoFilter.Range = oldRange;
+
+            foreach (var picture in Pictures.Cast<XLPicture>())
+            {
+                foreach (var marker in picture.Markers.Values)
+                    marker?.ReplaceRange(range, oldRange);
+            }
+
+            // The date range can be on another sheet than the sparklines.
+            foreach (var sheet in Workbook.WorksheetsInternal)
+            {
+                foreach (var sparklineGroup in sheet.SparklineGroupsInternal)
+                {
+                    if (ReferenceEquals(sparklineGroup.DateRange, range))
+                        sparklineGroup.DateRange = oldRange;
+                }
             }
         }
 
