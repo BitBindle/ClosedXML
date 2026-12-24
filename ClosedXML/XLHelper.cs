@@ -43,6 +43,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal const int Calendar1904UpperLimit = 2957004;
 
+        /// <summary>
+        /// The serial date of 1904-01-01 in the 1900 calendar. It is the serial date 0 of the 1904 calendar.
+        /// </summary>
+        internal const int Calendar1904Offset = 1462;
+
         public static Encoding NoBomUTF8 = new UTF8Encoding(false);
 
         public static String LastCell { get { return $"{MaxColumnLetter}{MaxRowNumber}"; } }

@@ -861,7 +861,8 @@ internal class SheetDataReaderTests
     }
 
     [Test]
-    public void Date1904_shifts_datetime()
+    [Issue("189")]
+    public void Date1904_shifts_only_a_serial_date()
     {
         using var wb = new XLWorkbook();
         wb.Use1904DateSystem = true;
@@ -872,12 +873,17 @@ internal class SheetDataReaderTests
             """
             <sheetData>
               <row r="1">
-                <c r="A1" t="d"><v>2006-01-01</v></c>
+                <c r="A1" t="d"><v>37256</v></c>
+                <c r="B1" t="d"><v>2006-01-01</v></c>
+                <c r="C1" t="d"><v>2006-01-01T12:00:00</v></c>
               </row>
             </sheetData>
             """);
 
-        Assert.AreEqual(new DateTime(2006, 1, 1).AddDays(1462), ws.Cell("A1").GetDateTime());
+        // The serial date depends on the date system, but the ISO 8601 text has the date itself.
+        Assert.AreEqual(new DateTime(2006, 1, 1), ws.Cell("A1").GetDateTime());
+        Assert.AreEqual(new DateTime(2006, 1, 1), ws.Cell("B1").GetDateTime());
+        Assert.AreEqual(new DateTime(2006, 1, 1, 12, 0, 0), ws.Cell("C1").GetDateTime());
     }
 
     [Test]

@@ -126,6 +126,21 @@ namespace ClosedXML.Excel.Ranges.Index
             return _quadTree.Remove(rangeAddress);
         }
 
+        public void Relocate(IXLAddressable range, IXLRangeAddress oldAddress)
+        {
+            // The list reads the address of the range, so only the tree needs a change.
+            if (_quadTree == null || !ReferenceEquals(_quadTree.Find(oldAddress), range))
+                return;
+
+            _quadTree.Remove(oldAddress);
+            if (!range.RangeAddress.IsValid)
+                return;
+
+            // Two ranges can get the same address. The index needs only one of them.
+            _quadTree.Remove(range.RangeAddress);
+            _quadTree.Add(range);
+        }
+
         public int RemoveAll(Predicate<IXLAddressable>? predicate = null)
         {
             predicate = predicate ?? (_ => true);

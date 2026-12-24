@@ -826,6 +826,7 @@ namespace ClosedXML.Excel
                 }
             }
 
+            Worksheet.Internals.CellsCollection.UpdateCellsOfComments(square);
             Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, square);
         }
 
