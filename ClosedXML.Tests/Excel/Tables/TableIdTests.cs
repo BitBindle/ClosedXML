@@ -542,6 +542,26 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
+    public void New_column_gets_the_total_of_its_totals_cell([Values] bool isFormula)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum);
+        var ws = table.Worksheet;
+        if (isFormula)
+            ws.Cell("G1").FormulaA1 = "1+2";
+        else
+            ws.Cell("G1").Value = "label";
+
+        ws.Column(2).InsertColumnsBefore(1);
+        ws.Cell("B4").CopyFrom("H1");
+
+        var field = table.Field(1);
+        Assert.AreEqual(isFormula ? (XLTotalsRowFunction.Custom, null) : (XLTotalsRowFunction.None, "label"), (field.TotalsRowFunction, field.TotalsRowLabel));
+        Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("a").TotalsRowFunction);
+    }
+
+    [Test]
+    [Issue("192")]
     public void Removed_table_outside_the_sheet_can_come_back([Values] bool hasHeaderRow)
     {
         using var wb = new XLWorkbook();

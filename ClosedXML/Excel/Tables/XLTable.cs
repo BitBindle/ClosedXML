@@ -242,11 +242,13 @@ namespace ClosedXML.Excel
             var names = GetFieldNames(headerCells);
             var fieldsByIndex = _fieldNames.Values.ToLookup(field => field.Index);
             var newFieldNames = CreateFieldNames();
+            var isNewField = new bool[names.Count];
             for (var i = 0; i < names.Count; ++i)
             {
                 // Some methods write a header cell and do not change the field. The field has the old name, but it
                 // stays at its position. After some changes of the columns, only the name can find the field.
                 var field = _hasMovedFields ? _fieldNames.GetValueOrDefault(names[i]) : fieldsByIndex[i].FirstOrDefault();
+                isNewField[i] = field is null;
                 newFieldNames.Add(names[i], field ?? new XLTableField(this, names[i]) { Index = i });
             }
 
@@ -259,6 +261,8 @@ namespace ClosedXML.Excel
                 field.Index = i;
                 if (field.Name != name)
                     field.SetNameFromCell(name);
+                else if (isNewField[i] && ShowTotalsRow)
+                    field.ReadTotalFromCell();
 
                 // Field names are the source of the truth that is projected
                 // to the cells and field names can be only text. Fix the cell,
