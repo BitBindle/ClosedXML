@@ -7,6 +7,11 @@ namespace ClosedXML.Excel
     internal class TableNameGenerator
     {
         /// <summary>
+        /// The maximum number of characters in the name of a table.
+        /// </summary>
+        private const int MaxNameLength = 255;
+
+        /// <summary>
         /// Generate a non conflicting table name for the workbook
         /// </summary>
         /// <param name="workbook">Workbook to generate name for</param>
@@ -50,18 +55,29 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Add a number to the name of a table.
+        /// Add a number to the name of a table. The method shortens a name that is too long for the number.
         /// </summary>
         internal static string AddNumber(string tableName, int number)
         {
-            var name = tableName + number.ToInvariantString();
+            var suffix = number.ToInvariantString();
+            var name = Shorten(tableName, MaxNameLength - suffix.Length) + suffix;
 
             // A number after some names makes a cell reference, for example AB1. Excel rejects
             // such a name, so the name gets an underscore before the number.
             if (XLHelper.IsValidA1Address(name) || XLHelper.IsValidRCAddress(name))
-                name = tableName + "_" + number.ToInvariantString();
+                name = tableName + "_" + suffix;
 
             return name;
+        }
+
+        private static string Shorten(string tableName, int maxLength)
+        {
+            if (tableName.Length <= maxLength)
+                return tableName;
+
+            // Some letters have two UTF-16 code units. Do not keep only the first one.
+            var length = char.IsHighSurrogate(tableName[maxLength - 1]) ? maxLength - 1 : maxLength;
+            return tableName[..length];
         }
     }
 }

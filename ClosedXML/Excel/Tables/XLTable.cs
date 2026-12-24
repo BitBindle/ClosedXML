@@ -725,6 +725,20 @@ namespace ClosedXML.Excel
             ShowAutoFilter = true;
         }
 
+        /// <summary>
+        /// Set the header row of a new table. The sheet can return an unused table object of the same cells, for example
+        /// from <see cref="IXLRange.AsTable()"/>. The fields of that object can have different names.
+        /// </summary>
+        internal void InitializeHeaderRow(Boolean hasHeaderRow)
+        {
+            if (hasHeaderRow && _showHeaderRow)
+                return;
+
+            _showHeaderRow = hasHeaderRow;
+            _fieldNames = CreateFieldNames();
+            _lastRangeAddress = null;
+        }
+
         internal void OnAddedToTables()
         {
             // The first row of a table without a header row has data, not names.

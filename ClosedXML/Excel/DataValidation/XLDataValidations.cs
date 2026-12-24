@@ -197,18 +197,9 @@ namespace ClosedXML.Excel
                 if (!dataValidation.Areas.IntersectsWith(areaToDelete))
                     continue;
 
-                var remainingAreas = dataValidation.Areas.DeleteWithoutShift(areaToDelete);
-                if (remainingAreas.Count == 0)
-                {
+                dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(areaToDelete));
+                if (dataValidation.Areas.Count == 0)
                     _dataValidations.RemoveAt(i);
-                    continue;
-                }
-
-                // A formula is relative to the first cell, so move it when that cell goes away.
-                var origin = dataValidation.Areas[0].FirstPoint;
-                remainingAreas = remainingAreas.WithFirstPoint(origin);
-                dataValidation.MoveFormulas(origin, remainingAreas[0].FirstPoint);
-                dataValidation.Areas = remainingAreas;
             }
         }
 
@@ -219,7 +210,9 @@ namespace ClosedXML.Excel
 
         internal void Consolidate()
         {
-            Func<IXLDataValidation, IXLDataValidation, bool> areEqual = (dv1, dv2) =>
+            // The text of a relative formula depends on the first cell of the rule, so compare the R1C1 formulas.
+            var formulas = _dataValidations.ToDictionary(dv => dv, dv => dv.GetFormulasR1C1());
+            Func<XLDataValidation, XLDataValidation, bool> areEqual = (dv1, dv2) =>
             {
                 return
                     dv1.IgnoreBlanks == dv2.IgnoreBlanks &&
@@ -233,9 +226,7 @@ namespace ClosedXML.Excel
                     dv1.ErrorStyle == dv2.ErrorStyle &&
                     dv1.AllowedValues == dv2.AllowedValues &&
                     dv1.Operator == dv2.Operator &&
-                    dv1.MinValue == dv2.MinValue &&
-                    dv1.MaxValue == dv2.MaxValue &&
-                    dv1.Value == dv2.Value;
+                    formulas[dv1] == formulas[dv2];
             };
 
             var rules = _dataValidations.ToList();
@@ -254,8 +245,11 @@ namespace ClosedXML.Excel
 
                 consolidatedRanges = consolidatedRanges.Consolidate();
 
+                var origin = consRule.Areas.Count > 0 ? consRule.Areas[0].FirstPoint : (Point?)null;
                 consRule.ClearRanges();
                 consRule.AddRanges(consolidatedRanges);
+                if (origin is not null)
+                    consRule.MoveFormulas(origin.Value, consRule.Areas[0].FirstPoint);
             }
         }
 
@@ -281,7 +275,7 @@ namespace ClosedXML.Excel
                 if (dataValidation == modifiedDataValidation)
                     continue;
 
-                dataValidation.Areas = dataValidation.Areas.DeleteWithoutShift(addedArea);
+                dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(addedArea));
                 if (dataValidation.Areas.Count == 0)
                 {
                     _dataValidations.RemoveAt(i);
@@ -290,7 +284,7 @@ namespace ClosedXML.Excel
 
             // Ensure the modifiedDV area list contains only disjunct areas to ensure
             // the "one DV per cell" invariant.
-            modifiedDataValidation.Areas = modifiedDataValidation.Areas.DeleteWithoutShift(addedArea).With(addedArea);
+            modifiedDataValidation.SetAreas(modifiedDataValidation.Areas.DeleteWithoutShift(addedArea).With(addedArea));
         }
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area area)

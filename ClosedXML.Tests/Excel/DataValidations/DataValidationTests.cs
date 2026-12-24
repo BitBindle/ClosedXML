@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
@@ -465,6 +467,115 @@ namespace ClosedXML.Tests.Excel.DataValidations
             Assert.IsFalse(ws.Cell("B1").HasDataValidation);
             Assert.IsTrue(ws.Cell("C1").HasDataValidation);
             Assert.IsTrue(ws.Cell("B2").HasDataValidation);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_range_to_the_first_cell_moves_the_formula_of_the_other_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().Custom("B1>5");
+
+            ws.Range("C1:C1").CopyTo(ws.Cell("A1"));
+
+            var validation = ws.DataValidations.Single();
+            Assert.AreEqual("A2:A10", validation.Ranges.ToSpaceList());
+            Assert.AreEqual("B2>5", validation.Value);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("184")]
+        public void Copy_of_a_range_over_its_own_data_validation_keeps_the_formula_of_each_cell(bool consolidate)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A4").CreateDataValidation().Custom("B1>5");
+
+            ws.Range("A2:A4").CopyTo(ws.Cell("A1"));
+
+            Assert.AreEqual("B1>5", ws.Cell("A3").GetDataValidation().Value);
+            Assert.AreEqual("B4>5", ws.Cell("A4").GetDataValidation().Value);
+
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms, new SaveOptions { ConsolidateDataValidationRanges = consolidate });
+            using var loaded = new XLWorkbook(ms);
+            var validations = loaded.Worksheets.Single().DataValidations.Select(dv => dv.Ranges.ToSpaceList() + " " + dv.Value);
+            CollectionAssert.AreEquivalent(consolidate ? new[] { "A1:A4 B1>5" } : new[] { "A1:A3 B1>5", "A4:A4 B4>5" }, validations);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Clear_of_the_first_cell_moves_the_formula_of_a_data_validation([Values] bool clearCell)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().WholeNumber.Between("B1", "$C$1+C1");
+
+            if (clearCell)
+                ws.Cell("A1").Clear();
+            else
+                ws.Range("A1:B1").Clear();
+
+            var validation = ws.DataValidations.Single();
+            Assert.AreEqual("A2:A10", validation.Ranges.ToSpaceList());
+            Assert.AreEqual("B2", validation.MinValue);
+            Assert.AreEqual("$C$1+C2", validation.MaxValue);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void New_data_validation_of_the_first_cell_moves_the_formula_of_the_other_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().Custom("B1>5");
+
+            ws.Cell("A1").CreateDataValidation().Custom("B1>9");
+
+            Assert.AreEqual("B1>9", ws.Cell("A1").GetDataValidation().Value);
+            Assert.AreEqual("B2>5", ws.Cell("A2").GetDataValidation().Value);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Remove_of_the_first_range_moves_the_formula_of_a_data_validation()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var validation = ws.Range("A1:A2").CreateDataValidation();
+            validation.AddRange(ws.Range("C5:C6"));
+            validation.Custom("B1>5");
+
+            Assert.IsTrue(validation.RemoveRange(ws.Range("A1:A2")));
+
+            Assert.AreEqual("D5>5", validation.Value);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("184")]
+        public void Copy_and_save_keep_the_formula_of_ranges_in_a_different_order(bool consolidate)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var validation = ws.Cell("C5").CreateDataValidation();
+            validation.AddRange(ws.Cell("A1").AsRange());
+            validation.Custom("D5>5");
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual("B1>5", copy.DataValidations.Single().Value);
+            Assert.AreEqual("A1:A1", copy.DataValidations.Single().Ranges.First().RangeAddress.ToString());
+
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms, new SaveOptions { ConsolidateDataValidationRanges = consolidate });
+            using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+            using var reader = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var xml = reader.ReadToEnd();
+            var expected = consolidate ? "sqref=\"A1:A1 C5:C5\"><x:formula1>B1&gt;5<" : "sqref=\"C5:C5 A1:A1\"><x:formula1>D5&gt;5<";
+            StringAssert.Contains(expected, xml);
         }
 
         [Test]

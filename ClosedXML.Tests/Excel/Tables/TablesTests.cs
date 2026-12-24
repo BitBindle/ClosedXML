@@ -1776,6 +1776,126 @@ namespace ClosedXML.Tests.Excel
             Assert.IsTrue(copy.Row(3).IsHidden);
         }
 
+        [Test]
+        [Issue("184")]
+        public void Table_without_a_header_row_can_be_copied_again_after_a_remove()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var ws2 = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), (20, 1), (30, 2) });
+            var table = ws.Range("A1:B3").CreateTable("T");
+            table.ShowHeaderRow = false;
+            var copy = table.CopyTo(ws2);
+            ws2.Tables.Remove("T");
+
+            var secondCopy = table.CopyTo(ws2);
+
+            Assert.AreNotSame(copy, secondCopy);
+            Assert.IsFalse(secondCopy.ShowHeaderRow);
+            CollectionAssert.AreEqual(new[] { "A", "B" }, secondCopy.Fields.Select(field => field.Name));
+        }
+
+        [Test]
+        [Issue("184")]
+        public void New_table_with_a_header_row_can_replace_a_table_without_a_header_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), ("C", "D"), ("x", "y") });
+            var table = ws.Range("A1:B3").CreateTable("T");
+            table.ShowHeaderRow = false;
+            ws.Tables.Remove("T");
+
+            var newTable = ws.Range("A2:B3").CreateTable("T");
+
+            Assert.IsTrue(newTable.ShowHeaderRow);
+            CollectionAssert.AreEqual(new[] { "C", "D" }, newTable.Fields.Select(field => field.Name));
+            GC.KeepAlive(table);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Issue("184")]
+        public void New_table_does_not_use_the_header_row_of_an_unused_table_object(bool hasHeaderRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var ws2 = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), ("C", "D"), ("x", "y") });
+            ws2.Cell("A1").InsertData(new object[] { ("E", "F"), ("C", "D"), ("x", "y") });
+
+            // The object is not a table of the sheet, but it has the cells A2:B3.
+            var unusedTable = ws2.Range("A1:B3").AsTable();
+            unusedTable.ShowHeaderRow = false;
+            var table = ws.Range(hasHeaderRow ? "A2:B3" : "A1:B3").CreateTable("T");
+            table.ShowHeaderRow = hasHeaderRow;
+
+            var copy = table.CopyTo(ws2);
+
+            Assert.AreEqual("A2:B3", copy.RangeAddress.ToString());
+            Assert.AreEqual(hasHeaderRow, copy.ShowHeaderRow);
+            CollectionAssert.AreEqual(hasHeaderRow ? new[] { "C", "D" } : new[] { "A", "B" }, copy.Fields.Select(field => field.Name));
+            GC.KeepAlive(unusedTable);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Load_of_a_table_with_only_one_data_row_does_not_insert_a_row()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Cell("A1").InsertData(new object[] { ("A", "B"), (20, 1) });
+                ws.Range("A1:B2").CreateTable("T").ShowHeaderRow = false;
+                ws.Cell("B2").Value = Blank.Value;
+                ws.Cell("A3").Value = "End";
+                wb.SaveAs(ms, validate: true);
+            }
+
+            using var loaded = new XLWorkbook(ms);
+            var sheet = loaded.Worksheets.Single();
+            var table = sheet.Tables.Single();
+            Assert.AreEqual("A2:B2", table.RangeAddress.ToString());
+            Assert.IsFalse(table.ShowHeaderRow);
+            CollectionAssert.AreEqual(new[] { "A", "B" }, table.Fields.Select(field => field.Name));
+            Assert.AreEqual(20, sheet.Cell("A2").Value);
+            Assert.AreEqual(Blank.Value, sheet.Cell("B2").Value);
+            Assert.AreEqual("End", sheet.Cell("A3").Value);
+        }
+
+        [TestCase(255, 254)]
+        [TestCase(254, 254)]
+        [Issue("184")]
+        public void Copy_of_a_sheet_shortens_a_table_name_that_is_too_long(int length, int keptLength)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var name = new string('T', length);
+            ws.Range("A1:B3").CreateTable(name);
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual(name[..keptLength] + "1", copy.Tables.Single().Name);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_does_not_split_a_letter_of_a_table_name()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+
+            // The last letter has two UTF-16 code units.
+            var start = new string('T', 253);
+            ws.Range("A1:B3").CreateTable(start + "\U00020000");
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual(start + "1", copy.Tables.Single().Name);
+        }
+
         private static void AssertTablesAreEqual(IXLTable table1, IXLTable table2)
         {
             Assert.AreEqual(table1.RangeAddress.ToString(XLReferenceStyle.A1, false), table2.RangeAddress.ToString(XLReferenceStyle.A1, false));

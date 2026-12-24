@@ -44,7 +44,8 @@ namespace ClosedXML.Excel
         {
             if (dataValidation == this) return;
 
-            if (Areas.Count == 0)
+            var addRanges = Areas.Count == 0;
+            if (addRanges)
                 AddRanges(dataValidation.Ranges);
 
             IgnoreBlanks = dataValidation.IgnoreBlanks;
@@ -62,6 +63,25 @@ namespace ClosedXML.Excel
             // A moved formula can be longer than the limit of the setter, so set the fields.
             minValue = dataValidation.MinValue;
             maxValue = dataValidation.MaxValue;
+
+            // The ranges can have a different order than the areas.
+            if (addRanges && dataValidation is XLDataValidation { Areas.Count: > 0 } original && Areas.Count > 0)
+                MoveFormulas(original.Areas[0].FirstPoint, Areas[0].FirstPoint);
+        }
+
+        /// <summary>
+        /// Set the areas. Each cell that stays in the data validation keeps the meaning of the formulas.
+        /// </summary>
+        internal void SetAreas(XLAreaList areas)
+        {
+            if (Areas.Count > 0 && areas.Count > 0)
+            {
+                var origin = Areas[0].FirstPoint;
+                areas = areas.WithFirstPoint(origin);
+                MoveFormulas(origin, areas[0].FirstPoint);
+            }
+
+            Areas = areas;
         }
 
         /// <summary>
@@ -80,17 +100,43 @@ namespace ClosedXML.Excel
             maxValue = MoveFormula(maxValue, origin, destination);
         }
 
+        /// <summary>
+        /// Get the formulas in the R1C1 notation. Two data validations with the same texts do the same check, although
+        /// they have different cells.
+        /// </summary>
+        internal (string MinValue, string MaxValue) GetFormulasR1C1()
+        {
+            if (Areas.Count == 0)
+                return (minValue, maxValue);
+
+            var origin = Areas[0].FirstPoint;
+            return (GetFormulaR1C1(minValue, origin) ?? minValue, GetFormulaR1C1(maxValue, origin) ?? maxValue);
+        }
+
         private static string MoveFormula(string formula, Point origin, Point destination)
         {
+            return GetFormulaR1C1(formula, origin) is { } formulaR1C1
+                ? XLCellFormula.GetFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination)
+                : formula;
+        }
+
+        /// <summary>
+        /// Get the formula in the R1C1 notation. The result is null when the value is not a formula.
+        /// </summary>
+        private static string? GetFormulaR1C1(string formula, Point origin)
+        {
+            formula = formula.Trim();
+            if (formula is "" or "=")
+                return null;
+
             try
             {
-                var formulaR1C1 = XLCellFormula.GetFormula(formula.Trim(), FormulaConversionType.A1ToR1C1, origin);
-                return XLCellFormula.GetFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination);
+                return XLCellFormula.GetFormula(formula, FormulaConversionType.A1ToR1C1, origin);
             }
             catch (ParsingException)
             {
-                // The value can be a text that is not a formula. Keep it.
-                return formula;
+                // The value can be a text that is not a formula.
+                return null;
             }
         }
 
@@ -294,7 +340,7 @@ namespace ClosedXML.Excel
 
             var areaToDelete = SheetArea.From(range).Area;
             var originalAreas = Areas;
-            Areas = Areas.Without(areaToDelete);
+            this.SetAreas(Areas.Without(areaToDelete));
             var deleted = originalAreas.Count > Areas.Count;
             return deleted;
         }

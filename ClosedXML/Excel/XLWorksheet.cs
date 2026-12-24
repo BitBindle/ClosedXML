@@ -1538,9 +1538,10 @@ namespace ClosedXML.Excel
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
-            if (hasHeaderRow && range.RowCount() == 1)
+
+            // A table with a header row needs a data row. The only row of a table without a header row is a data row.
+            if (range.Rows().Count() == 1 && hasHeaderRow)
             {
-                // A table with a header row has at least one data row.
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
             }
@@ -1549,8 +1550,10 @@ namespace ClosedXML.Excel
 
             var rangeKey = new XLRangeKey(XLRangeType.Table, rangeAddress);
             var table = (XLTable)_rangeRepository.GetOrCreate(ref rangeKey);
-            if (!hasHeaderRow)
-                table._showHeaderRow = false;
+
+            // Set the field before the table goes to the collection, because the collection writes the names of blank header cells.
+            if (addToTables && !Tables.Contains(table))
+                table.InitializeHeaderRow(hasHeaderRow);
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);
@@ -2034,6 +2037,16 @@ namespace ClosedXML.Excel
                     rangeIndex.Add(range);
                 }
             }
+        }
+
+        /// <summary>
+        /// Remove the table from the repository. Else a new table at the same address gets this table.
+        /// </summary>
+        internal void ForgetTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
+                _rangeRepository.Remove(ref key);
         }
 
         internal void DeleteColumn(int columnNumber)

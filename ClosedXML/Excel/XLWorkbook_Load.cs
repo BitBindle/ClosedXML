@@ -286,24 +286,18 @@ namespace ClosedXML.Excel
 
                     // Other producers can write a name that breaks a rule of Excel. Keep it as it is.
                     var tableRange = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
-                    var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false);
+                    var hasHeaderRow = dTable.HeaderRowCount is null || dTable.HeaderRowCount.Value != 0;
+                    var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false, hasHeaderRow);
                     var tableColumns = dTable.TableColumns ?? throw PartStructureException.RequiredElementIsMissing("tableColumns");
                     xlTable.RelId = relId;
 
                     // Add columns to the table
-                    var hasHeaderRow = dTable.HeaderRowCount is null || dTable.HeaderRowCount.Value != 0;
                     var xlFields = GetTableColumnNames(tableColumns, xlTable, hasHeaderRow)
                         .Select(xlTable.AddField)
                         .ToList();
 
-                    if (dTable.HeaderRowCount != null && dTable.HeaderRowCount == 0)
-                    {
-                        xlTable._showHeaderRow = false;
-                    }
-                    else
-                    {
+                    if (hasHeaderRow)
                         xlTable.InitializeAutoFilter();
-                    }
 
                     // The load finds each field by its position, because the name of a field can be
                     // different from the name in the table part.
