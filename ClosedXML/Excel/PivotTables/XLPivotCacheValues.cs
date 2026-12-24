@@ -71,6 +71,16 @@ namespace ClosedXML.Excel
             _maxDateTicks = stats.MaxDate?.Ticks;
         }
 
+        private XLPivotCacheValues(XLPivotCacheValues original)
+            : this(original._sharedItems.Copy(), original.Stats)
+        {
+            _values.AddRange(original._values);
+            _stringStorage.AddRange(original._stringStorage);
+            Formula = original.Formula;
+            IsDatabaseField = original.IsDatabaseField;
+            FieldGroupXml = original.FieldGroupXml;
+        }
+
         internal XLPivotCacheValuesStats Stats
         {
             get
@@ -130,6 +140,8 @@ namespace ClosedXML.Excel
         internal int SharedCount => _sharedItems.Count;
 
         internal XLPivotCacheSharedItems SharedItems => _sharedItems;
+
+        internal XLPivotCacheValues Copy() => new(this);
 
         internal void AddMissing()
         {

@@ -207,8 +207,11 @@ internal class XLPivotTableField
 
     internal void AddSubtotal(XLSubtotalFunction value)
     {
-        Subtotals.Add(value);
-        var subtotalItemType = GetItemTypeForSubtotal(value);;
+        // The items must not have two items for one subtotal function.
+        if (!Subtotals.Add(value))
+            return;
+
+        var subtotalItemType = GetItemTypeForSubtotal(value);
         _items.Add(new XLPivotFieldItem(this, null) { ItemType = subtotalItemType });
     }
 
@@ -217,6 +220,55 @@ internal class XLPivotTableField
         Subtotals.Remove(value);
         var subtotalItemType = GetItemTypeForSubtotal(value);
         _items.RemoveAll(item => item.ItemType == subtotalItemType);
+    }
+
+    /// <summary>
+    /// Set the items to the items of a field on an axis: an item for each shared item and for each
+    /// subtotal function. The method keeps the existing data items and their order, because formats
+    /// use the position of an item.
+    /// </summary>
+    /// <param name="sharedItemsCount">Number of shared items of the field in the pivot cache.</param>
+    internal void SynchronizeItems(int sharedItemsCount)
+    {
+        _items.RemoveAll(static item => item.ItemType != XLPivotItemType.Data);
+
+        var existingIndexes = _items.Select(static item => item.ItemIndex).ToHashSet();
+        for (var i = 0; i < sharedItemsCount; ++i)
+        {
+            if (!existingIndexes.Contains(i))
+                _items.Add(new XLPivotFieldItem(this, i));
+        }
+
+        // Subtotal items must be synchronized with subtotals. If a field has an item for
+        // subtotal function, but doesn't declare subtotals function, Excel will try to
+        // repair workbook. Subtotal items can be in any order.
+        foreach (var subtotalFunction in Subtotals)
+            _items.Add(new XLPivotFieldItem(this, null) { ItemType = GetItemTypeForSubtotal(subtotalFunction) });
+    }
+
+    /// <summary>
+    /// Remove the properties that a field has only on an axis. A field without an axis can keep its items,
+    /// but a hidden item of such a field filters the data of the pivot table.
+    /// </summary>
+    internal void RemoveFromAxis()
+    {
+        Name = null;
+        Axis = null;
+        MultipleItemSelectionAllowed = false;
+
+        foreach (var item in _items)
+        {
+            item.Hidden = false;
+            item.ShowDetails = true;
+        }
+
+        // The automatic subtotal is the default of a field. The items must have an item for it, otherwise
+        // Excel repairs the workbook. A page field also needs that item, thus don't keep other subtotals.
+        // A field of a file can have the automatic subtotal without its item, so also add that one again.
+        foreach (var subtotal in Subtotals.ToList())
+            RemoveSubtotal(subtotal);
+
+        AddSubtotal(XLSubtotalFunction.Automatic);
     }
 
     internal void SetLayout(XLPivotLayout value)

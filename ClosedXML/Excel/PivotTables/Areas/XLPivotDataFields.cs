@@ -38,9 +38,9 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
 
     public void Clear()
     {
+        var removedFields = _fields.ToArray();
         _fields.Clear();
-        foreach (var field in _fields)
-            _pivotTable.RemoveFieldFromAxis(field.Field);
+        OnFieldsRemoved(removedFields);
     }
 
     public bool Contains(string customName)
@@ -86,8 +86,8 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
             return;
 
         var dataField = _fields[index];
-        _pivotTable.RemoveFieldFromAxis(dataField.Field);
-        _fields.Remove(dataField);
+        _fields.RemoveAt(index);
+        OnFieldsRemoved(dataField);
     }
 
     IEnumerator<IXLPivotValue> IEnumerable<IXLPivotValue>.GetEnumerator()
@@ -119,14 +119,9 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
         };
         AddField(dataField);
 
-        // If there are multiple values, at least axis must contain 'data' field.
-        // Otherwise, Excel requires a repair.
-        if (_fields.Count > 1 &&
-            !_pivotTable.RowAxis.ContainsDataField &&
-            !_pivotTable.ColumnAxis.ContainsDataField)
-        {
-            _pivotTable.ColumnLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
-        }
+        _pivotTable.EnsureDataFieldOnAxis();
+        _pivotTable.RowAxis.OnDataFieldAdded();
+        _pivotTable.ColumnAxis.OnDataFieldAdded();
 
         return dataField;
     }
@@ -136,6 +131,20 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
         // Excel invariant - data field must have the flag if and only if it is in the data fields collection.
         _fields.Add(dataField);
         _pivotTable.PivotFields[dataField.Field].DataField = true;
+    }
+
+    private void OnFieldsRemoved(params ReadOnlySpan<XLPivotDataField> removedFields)
+    {
+        // A pivot field can have several values. It can also be on an axis at the same time. The
+        // removal of a value does not change the axis.
+        foreach (var removedField in removedFields)
+        {
+            var isStillUsed = _fields.Exists(f => f.Field == removedField.Field);
+            _pivotTable.PivotFields[removedField.Field].DataField = isStillUsed;
+        }
+
+        _pivotTable.RowAxis.OnDataFieldsRemoved(_fields.Count);
+        _pivotTable.ColumnAxis.OnDataFieldsRemoved(_fields.Count);
     }
 
     public IEnumerator<XLPivotDataField> GetEnumerator()
