@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
+using ClosedXML.Utils;
 
 namespace ClosedXML.Excel;
 
@@ -48,20 +49,14 @@ internal partial class XLCellFormat
     private IReadOnlyList<SheetArea> Areas { get; init; } = Array.Empty<SheetArea>();
 
     /// <summary>
-    /// Formatting is updated for used cells within these areas. Unused cells are ignored.
-    /// </summary>
-    private IReadOnlyList<SheetArea> UsedAreas { get; init; } = Array.Empty<SheetArea>();
-
-    /// <summary>
-    /// Formatting is updated for these columns. This doesn't update cells within the columns, only
-    /// the columns themselves. The values are unique columns, sorted by column number in ascending
-    /// order.
+    /// Formatting is updated for these columns and their cells. An empty cell gets its own format only
+    /// if its row has a format. The values are unique columns, sorted by column number in ascending order.
     /// </summary>
     private XLColumnArea[] Columns { get; init; } = Array.Empty<XLColumnArea>();
 
     /// <summary>
-    /// Formatting is updated for these rows. This doesn't update cells within the rows, only
-    /// the rows themselves. The values are unique rows, sorted by row number in ascending order.
+    /// Formatting is updated for these rows and their cells. An empty cell gets its own format only if its
+    /// column has a different format. The values are unique rows, sorted by row number in ascending order.
     /// </summary>
     private XLRowArea[] Rows { get; init; } = Array.Empty<XLRowArea>();
 
@@ -112,7 +107,6 @@ internal partial class XLCellFormat
         var formatValue = new Hierarchy(workbook, columnArea.Name, columnArea.ColumNumber, null, null);
         return new XLCellFormat(workbook, formatValue)
         {
-            UsedAreas = new[] { columnArea.Area },
             Columns = new[] { columnArea }
         };
     }
@@ -123,8 +117,7 @@ internal partial class XLCellFormat
         var formatValue = new Hierarchy(workbook, formatValueSheet?.Name, null, null, null);
         return new XLCellFormat(workbook, formatValue)
         {
-            Columns = columnAreas,
-            UsedAreas = columnAreas.Select(x => x.Area).ToArray()
+            Columns = columnAreas
         };
     }
 
@@ -135,7 +128,6 @@ internal partial class XLCellFormat
         var formatValue = new Hierarchy(workbook, rowArea.Name, null, rowArea.RowNumber, null);
         return new XLCellFormat(workbook, formatValue)
         {
-            UsedAreas = new[] { rowArea.Area },
             Rows = new[] { rowArea }
         };
     }
@@ -146,8 +138,7 @@ internal partial class XLCellFormat
         var formatValue = new Hierarchy(workbook, formatValueSheet?.Name, null, null, null);
         return new XLCellFormat(workbook, formatValue)
         {
-            Rows = rowAreas,
-            UsedAreas = rowAreas.Select(x => x.Area).ToArray()
+            Rows = rowAreas
         };
     }
 
@@ -157,7 +148,6 @@ internal partial class XLCellFormat
         var formatValue = new Hierarchy(workbook, worksheet.Name, null, null, null);
         return new XLCellFormat(workbook, formatValue)
         {
-            UsedAreas = new[] { worksheet.Area },
             Worksheets = new[] { worksheet.Name }
         };
     }
@@ -336,17 +326,17 @@ internal partial class XLCellFormat
             Top = modify(border.Top, value),
             Bottom = modify(border.Bottom, value),
         }, styles);
-        ModifyRowsBorder(Rows, setTopAndBottom);
+        ModifyRows(Rows, setTopAndBottom);
 
         var setLeftAndRight = GetModifyBorderFunc(border => border with
         {
             Left = modify(border.Left, value),
             Right = modify(border.Right, value),
         }, styles);
-        ModifyColumnsBorder(Columns, setLeftAndRight);
+        ModifyColumns(Columns, setLeftAndRight);
 
         // A normal path for range API object (except XLCells). Set outer border to areas.
-        // Don't use UsedAreas, they are for columns/rows. Worksheet doesn't have an outer border.
+        // Worksheet doesn't have an outer border.
         var setLeft = GetModifyBorderFunc(border => border with { Left = modify(border.Left, value) }, styles);
         var setTop = GetModifyBorderFunc(border => border with { Top = modify(border.Top, value) }, styles);
         var setRight = GetModifyBorderFunc(border => border with { Right = modify(border.Right, value) }, styles);
@@ -503,33 +493,78 @@ internal partial class XLCellFormat
             var rowSpanHeight = endIndex - startIndex + 1;
             if (rowSpanHeight > 1)
             {
-                ModifyRowsBorder(Rows.AsSpan(startIndex, 1), setLeftRightBottom);
-                ModifyRowsBorder(Rows.AsSpan(startIndex + 1, rowSpanHeight - 2), setAll);
-                ModifyRowsBorder(Rows.AsSpan(endIndex, 1), setLeftTopRight);
+                ModifyRows(Rows.AsSpan(startIndex, 1), setLeftRightBottom);
+                ModifyRows(Rows.AsSpan(startIndex + 1, rowSpanHeight - 2), setAll);
+                ModifyRows(Rows.AsSpan(endIndex, 1), setLeftTopRight);
             }
             else
             {
-                ModifyRowsBorder(Rows.AsSpan(startIndex, 1), setLeftAndRight);
+                ModifyRows(Rows.AsSpan(startIndex, 1), setLeftAndRight);
             }
         }
     }
 
-    private void ModifyRowsBorder(ReadOnlySpan<XLRowArea> rows, Func<XLCellFormatValue, XLCellFormatValue> modifyBorder)
+    /// <summary>
+    /// Modify the format of the rows and of their cells.
+    /// </summary>
+    private void ModifyRows(ReadOnlySpan<XLRowArea> rows, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
     {
+        XLWorksheet? crossSheet = null;
+        var crossFormats = new List<KeyValuePair<int, XLCellFormatValue>>();
         foreach (var rowArea in rows)
         {
             if (!_workbook.TryGetWorksheet(rowArea.Name, out XLWorksheet? worksheet))
                 continue;
 
-            // Row style is used by non-materialized cells in a row...
+            // A used cell without a format has the format of its row or column, so modify the cells before the row.
             var row = worksheet.Row(rowArea.RowNumber);
-            ApplyColRowFormat(row, modifyBorder, worksheet);
+            ApplyToUsed(rowArea.Area.Area, modifyFormat, worksheet);
 
-            // ... and materialized cells in a row have format explicitly set.
-            var formatResolver = new FormatResolver(worksheet);
-            var cellsCollection = worksheet.Internals.CellsCollection;
-            cellsCollection.ApplyFormatOnUsed(rowArea.Area.Area, modifyBorder, formatResolver.Resolve);
+            // The new format of the row would hide the format of the columns. The empty cells of a row that has a format
+            // already have the format of the row.
+            if (row.FormatValue is null)
+            {
+                if (crossSheet != worksheet)
+                {
+                    crossSheet = worksheet;
+                    crossFormats = GetColumnCrossFormats(worksheet, modifyFormat);
+                }
+
+                var formatSlice = worksheet.Internals.CellsCollection.FormatSlice;
+                foreach (var (columnNumber, format) in crossFormats)
+                    SetEmptyCellFormat(formatSlice, new Point(rowArea.RowNumber, columnNumber), format);
+            }
+
+            ApplyColRowFormat(row, modifyFormat, worksheet);
         }
+    }
+
+    /// <summary>
+    /// Get the modified formats of the empty cells that a modified row has in the columns with a different format. The last
+    /// columns of the sheet without an <see cref="XLColumn"/> are not in the result, because each row would get up to 16 384 cells.
+    /// </summary>
+    private static List<KeyValuePair<int, XLCellFormatValue>> GetColumnCrossFormats(XLWorksheet worksheet, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
+    {
+        var rowFormat = modifyFormat(worksheet.GetFormat());
+        var crossFormats = new List<KeyValuePair<int, XLCellFormatValue>>();
+        foreach (var (columnNumber, column) in worksheet.Internals.ColumnsCollection)
+        {
+            if (column.FormatValue is not { } columnFormat)
+                continue;
+
+            var format = modifyFormat(columnFormat);
+            if (!XLCellFormatValue.AreSame(format, rowFormat))
+                crossFormats.Add(new(columnNumber, format));
+        }
+
+        return crossFormats;
+    }
+
+    private static void SetEmptyCellFormat(FormatSlice formatSlice, Point point, XLCellFormatValue format)
+    {
+        // A cell with a format already has the modification.
+        if (formatSlice.GetFormat(point) is null)
+            formatSlice.Set(point, format);
     }
 
     private void ModifyInsideBordersOfColumns<TProperty>(XLWorkbookStyles styles, Func<XLBorderLine, TProperty, XLBorderLine> modify, TProperty value)
@@ -582,38 +617,75 @@ internal partial class XLCellFormat
             var colspanWidth = endIndex - startIndex + 1;
             if (colspanWidth > 1)
             {
-                ModifyColumnsBorder(Columns.AsSpan(startIndex, 1), setTopRightBottom);
-                ModifyColumnsBorder(Columns.AsSpan(startIndex + 1, colspanWidth - 2), setAll);
-                ModifyColumnsBorder(Columns.AsSpan(endIndex, 1), setLeftTopBottom);
+                ModifyColumns(Columns.AsSpan(startIndex, 1), setTopRightBottom);
+                ModifyColumns(Columns.AsSpan(startIndex + 1, colspanWidth - 2), setAll);
+                ModifyColumns(Columns.AsSpan(endIndex, 1), setLeftTopBottom);
             }
             else
             {
-                ModifyColumnsBorder(Columns.AsSpan(startIndex, 1), setTopAndBottom);
+                ModifyColumns(Columns.AsSpan(startIndex, 1), setTopAndBottom);
             }
         }
     }
 
-    private void ModifyColumnsBorder(ReadOnlySpan<XLColumnArea> columns, Func<XLCellFormatValue, XLCellFormatValue> modifyBorder)
+    /// <summary>
+    /// Modify the format of the columns and of their cells.
+    /// </summary>
+    private void ModifyColumns(ReadOnlySpan<XLColumnArea> columns, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
     {
+        XLWorksheet? crossSheet = null;
+        var crossFormats = new List<KeyValuePair<int, XLCellFormatValue>>();
         foreach (var columnArea in columns)
         {
             if (!_workbook.TryGetWorksheet(columnArea.Name, out XLWorksheet? worksheet))
                 continue;
 
-            // Column style is used by non-materialized cells in a column...
+            // A used cell without a format has the format of its row or column, so modify the cells before the column.
             var column = worksheet.Column(columnArea.ColumNumber);
-            ApplyColRowFormat(column, modifyBorder, worksheet);
+            ApplyToUsed(columnArea.Area.Area, modifyFormat, worksheet);
 
-            // ... and materialized cells in a column have format explicitly set.
-            var formatResolver = new FormatResolver(worksheet);
-            var cellsCollection = worksheet.Internals.CellsCollection;
-            cellsCollection.ApplyFormatOnUsed(columnArea.Area.Area, modifyBorder, formatResolver.Resolve);
+            // The format of a row hides the new format of the column.
+            if (crossSheet != worksheet)
+            {
+                crossSheet = worksheet;
+                crossFormats = GetRowCrossFormats(worksheet, modifyFormat);
+            }
+
+            var formatSlice = worksheet.Internals.CellsCollection.FormatSlice;
+            foreach (var (rowNumber, format) in crossFormats)
+                SetEmptyCellFormat(formatSlice, new Point(rowNumber, columnArea.ColumNumber), format);
+
+            ApplyColRowFormat(column, modifyFormat, worksheet);
         }
+    }
+
+    /// <summary>
+    /// Get the modified formats of the empty cells that a modified column has in the rows with a format.
+    /// </summary>
+    private static List<KeyValuePair<int, XLCellFormatValue>> GetRowCrossFormats(XLWorksheet worksheet, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
+    {
+        var modifiedFormats = new Dictionary<XLCellFormatValue, XLCellFormatValue>(ReferenceEqualityComparer<XLCellFormatValue>.Instance);
+        var crossFormats = new List<KeyValuePair<int, XLCellFormatValue>>();
+        foreach (var (rowNumber, row) in worksheet.Internals.RowsCollection)
+        {
+            if (row.FormatValue is not { } rowFormat)
+                continue;
+
+            if (!modifiedFormats.TryGetValue(rowFormat, out var format))
+            {
+                format = modifyFormat(rowFormat);
+                modifiedFormats.Add(rowFormat, format);
+            }
+
+            if (!XLCellFormatValue.AreSame(format, rowFormat))
+                crossFormats.Add(new(rowNumber, format));
+        }
+
+        return crossFormats;
     }
 
     private void Modify(Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
     {
-        // TODO Styles: Deal with cross points
         var styles = _workbook.Styles;
         if (DefaultFormat)
         {
@@ -632,31 +704,8 @@ internal partial class XLCellFormat
             ApplyToWorksheet(worksheet, modifyFormat, styles);
         }
 
-        foreach (var columnArea in Columns)
-        {
-            if (!_workbook.TryGetWorksheet(columnArea.Name, out XLWorksheet? worksheet))
-                continue;
-
-            var column = worksheet.Column(columnArea.ColumNumber);
-            ApplyColRowFormat(column, modifyFormat, worksheet);
-        }
-
-        foreach (var rowArea in Rows)
-        {
-            if (!_workbook.TryGetWorksheet(rowArea.Name, out XLWorksheet? worksheet))
-                continue;
-
-            var row = worksheet.Row(rowArea.RowNumber);
-            ApplyColRowFormat(row, modifyFormat, worksheet);
-        }
-
-        foreach (var (sheetName, area) in UsedAreas)
-        {
-            if (!_workbook.TryGetWorksheet(sheetName, out XLWorksheet? worksheet))
-                continue;
-
-            ApplyToUsed(area, modifyFormat, worksheet);
-        }
+        ModifyColumns(Columns, modifyFormat);
+        ModifyRows(Rows, modifyFormat);
 
         foreach (var (sheetName, area) in Areas)
         {

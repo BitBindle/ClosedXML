@@ -1453,6 +1453,9 @@ namespace ClosedXML.Excel
             foreach (var conditionalFormat in prepared.ConditionalFormats)
                 Worksheet.ConditionalFormats.Add(conditionalFormat);
 
+            if (asRange.Worksheet != Worksheet)
+                EmptyCellFormatCopy.Copy(asRange.Worksheet, asRange.SheetRange, Worksheet, targetRange.SheetRange);
+
             ReadTableFieldsAfterCopy(targetRange.SheetRange);
             return this;
         }
