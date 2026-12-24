@@ -8,7 +8,8 @@ namespace ClosedXML.Excel.Drawings
     [DebuggerDisplay("{Address} {Offset}")]
     internal class XLMarker
     {
-        // An insert or a delete changes the address of the range.
+        // Using a range to store the location so that it gets added to the range repository
+        // and hence will be adjusted when there are insertions / deletions
         private IXLRange rangeCell;
 
         internal XLMarker(IXLCell cell)
@@ -27,8 +28,6 @@ namespace ClosedXML.Excel.Drawings
             this.rangeCell = rangeCell;
             this.Offset = offset;
         }
-
-        internal XLRangeBase Range => (XLRangeBase)rangeCell;
 
         public IXLCell Cell { get => rangeCell.FirstCell(); }
         public Int32 ColumnNumber { get => rangeCell.RangeAddress.FirstAddress.ColumnNumber; }

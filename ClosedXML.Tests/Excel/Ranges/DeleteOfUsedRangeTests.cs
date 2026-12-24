@@ -312,14 +312,100 @@ public class DeleteOfUsedRangeTests
         ws.PageSetup.PrintAreas.Add("B2:C4");
         ws.PageSetup.PrintAreas.Add("B5:C7");
         ws.Range("B5:C7").SetAutoFilter();
-        ws.Range("B5:C7").Merge(false);
 
         ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp);
         ws.Row(1).InsertRowsAbove(1);
 
         Assert.AreEqual("B3:C5", ws.PageSetup.PrintAreas.Single().RangeAddress.ToString());
         Assert.AreEqual("B3:C5", ws.AutoFilter.Range.RangeAddress.ToString());
+    }
+
+    [Test]
+    public void Merged_range_and_formats_that_move_to_the_address_of_deleted_range_still_move()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Range("B5:C7").Merge();
+        ws.Range("B5:C7").AddConditionalFormat().WhenIsTrue("TRUE").Fill.SetBackgroundColor(XLColor.Red);
+        ws.Range("B2:C4").AddConditionalFormat().WhenIsTrue("TRUE").Fill.SetBackgroundColor(XLColor.Blue);
+
+        ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Row(1).InsertRowsAbove(1);
+
         Assert.AreEqual("B3:C5", ws.MergedRanges.Single().RangeAddress.ToString());
+        Assert.AreEqual("B3:C5", ws.ConditionalFormats.Single().Ranges.Single().RangeAddress.ToString());
+    }
+
+    [Test]
+    public void Range_has_its_own_address_after_two_ranges_get_the_same_address()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Range("B5:C7").SetAutoFilter();
+        ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.PageSetup.PrintAreas.Add("B2:C5");
+        ws.Cell("B4").Value = "kept";
+
+        ws.Row(3).Delete();
+        Assert.AreEqual("B2:C3", ws.AutoFilter.Range.RangeAddress.ToString());
+        Assert.AreEqual("B2:C4", ws.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+
+        foreach (var address in new[] { "B2:C2", "B2:C3", "B2:C4", "B2:C5" })
+            Assert.AreEqual(address, ws.Range(address).RangeAddress.ToString());
+
+        ws.Range("B2:C2").Clear();
+        Assert.AreEqual("kept", ws.Cell("B3").Value);
+    }
+
+    [Test]
+    public void New_table_does_not_get_settings_of_unlisted_table_with_the_same_address([Values("B2:C4", "B2:C5")] string unlistedAddress)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertData(new[] { ("A", "B"), ("1", "2"), ("3", "4"), ("5", "6") });
+        var unlisted = ws.Range(unlistedAddress).AsTable("Unlisted");
+        unlisted.Theme = XLTableTheme.TableStyleDark1;
+        ws.Range(unlistedAddress == "B2:C4" ? "B2:C5" : "B2:C4").CreateTable("Data");
+        ws.Row(unlistedAddress == "B2:C4" ? 4 : 5).Delete();
+        ws.Tables.Remove("Data");
+
+        var table = ws.Cell("B2").InsertTable(new[] { new { C = 1, D = 2 }, new { C = 3, D = 4 } }, "New");
+
+        Assert.AreNotSame(unlisted, table);
+        Assert.AreNotEqual(XLTableTheme.TableStyleDark1, table.Theme);
+    }
+
+    [Test]
+    public void Deleted_table_and_its_range_have_no_valid_address()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } });
+        var range = ws.Range("B2:C4");
+        var next = ws.Range("B5:C7");
+
+        range.Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.IsFalse(table.RangeAddress.IsValid);
+        Assert.IsFalse(range.RangeAddress.IsValid);
+        Assert.AreEqual("B2:C4", next.RangeAddress.ToString());
+    }
+
+    [Test]
+    public void Delete_of_table_after_its_totals_row_shows_all_rows()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { new { A = "a" }, new { A = "b" } }, "Data");
+        table.ShowTotalsRow = true;
+        table.AutoFilter.Column(1).EqualTo("a");
+        Assert.IsTrue(ws.Row(3).IsHidden);
+
+        ws.Row(4).Delete();
+        ws.Column(1).Delete();
+
+        Assert.IsEmpty(ws.Tables);
+        Assert.IsFalse(ws.Row(3).IsHidden);
     }
 
     [Test]

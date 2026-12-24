@@ -26,7 +26,7 @@ namespace ClosedXML.Excel
 
         protected virtual void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            Worksheet.RelocateRange(RangeType, oldAddress, newAddress);
+            Worksheet.RelocateRange(this, oldAddress, newAddress);
         }
 
         #region Public properties
@@ -1353,8 +1353,6 @@ namespace ClosedXML.Excel
                 Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1);
             else
                 Worksheet.NotifyRangeShiftedColumns(shiftedRange, columnModifier * -1);
-
-            Worksheet.DeleteRange(RangeAddress);
         }
 
         public override string ToString()
@@ -1404,7 +1402,6 @@ namespace ClosedXML.Excel
             {
                 firstAddress = Worksheet.InvalidAddress;
                 lastAddress = Worksheet.InvalidAddress;
-                Worksheet.DeleteRange(RangeAddress);
             }
 
             if (shiftLeftBoundary)
@@ -1461,7 +1458,6 @@ namespace ClosedXML.Excel
             {
                 firstAddress = Worksheet.InvalidAddress;
                 lastAddress = Worksheet.InvalidAddress;
-                Worksheet.DeleteRange(RangeAddress);
             }
 
             if (shiftTopBoundary)
