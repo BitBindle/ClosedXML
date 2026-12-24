@@ -252,6 +252,17 @@ cleared the formula from some cells only. The other cells kept the formula with 
 ``IXLRangeBase.Merge(false)`` does not do this check. It does not clear cells. The load of a
 workbook and the copy of cells use it, so a file with such a merged range still loads.
 
+************************************
+Style and column width of a workbook
+************************************
+
+A change of ``XLWorkbook.Style`` now also applies to the sheets that you add after the change. The
+property then gives the new value. Before, it gave the format from before the change, and a new sheet
+used that format. After a save and a load, the cells without a format had the changed format.
+
+If you set ``XLWorkbook.ColumnWidth``, a save now writes the width for each sheet that you add later.
+Before, the file did not have the width.
+
 *****************
 Equality methods
 *****************

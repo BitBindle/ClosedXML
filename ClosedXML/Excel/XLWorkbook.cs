@@ -107,6 +107,8 @@ namespace ClosedXML.Excel
 
         private readonly IXLGraphicEngine? _graphicEngine;
 
+        private double _columnWidth;
+
         /// <summary>
         /// The engine that measures text and reads pictures.
         /// </summary>
@@ -263,7 +265,20 @@ namespace ClosedXML.Excel
         ///   Gets or sets the default column width for the workbook.
         ///   <para>All new worksheets will use this column width.</para>
         /// </summary>
-        public Double ColumnWidth { get; set; }
+        public Double ColumnWidth
+        {
+            get => _columnWidth;
+            set
+            {
+                ColumnWidthChanged = true;
+                _columnWidth = value;
+            }
+        }
+
+        /// <summary>
+        /// Did the user set <see cref="ColumnWidth"/>? If not, a file does not need the width for a new sheet.
+        /// </summary>
+        internal bool ColumnWidthChanged { get; private set; }
 
         /// <summary>
         ///   Gets or sets the default page options for the workbook.
@@ -1164,7 +1179,7 @@ namespace ClosedXML.Excel
             Styles = new XLWorkbookStyles();
             Styles.Initialize();
             RowHeight = DefaultRowHeight;
-            ColumnWidth = DefaultColumnWidth;
+            _columnWidth = DefaultColumnWidth;
             PageOptions = DefaultPageOptions;
             Outline = DefaultOutline;
             Properties = new XLWorkbookProperties();

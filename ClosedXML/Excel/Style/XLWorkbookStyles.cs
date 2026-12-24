@@ -108,9 +108,10 @@ internal class XLWorkbookStyles
     /// A cell format that is used when an element doesn't explicitly define formatting. This
     /// format must be saved at index 0 in a file. The likely reason is that when an element
     /// (e.g., a cell) in a XML doesn't explicitly define index of a format, the default value
-    /// is 0 = this format.
+    /// is 0 = this format. A change of the style of the workbook sets a new default format. The new
+    /// format has another index in <see cref="CellFormats"/>, and the save writes it at index 0.
     /// </summary>
-    internal XLCellFormatValue DefaultCellFormat => _cellFormats[0];
+    internal XLCellFormatValue DefaultCellFormat => DefaultFormat;
 
     internal XLWorkbookStyles()
     {
@@ -173,7 +174,7 @@ internal class XLWorkbookStyles
 
     /// <summary>
     /// A default format values used when format doesn't have a value in a property. All props in
-    /// the default format must have a value. The default is set on load and not changed later.
+    /// the default format must have a value. The load sets the default. The style of the workbook changes it.
     /// Nearly all props are equivalent of "zero", except things that can't be like that, e.g. font
     /// name or font size.
     /// </summary>
