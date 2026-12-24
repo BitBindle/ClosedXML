@@ -230,6 +230,7 @@ namespace ClosedXML.Excel
             }
 
             var commentsWithoutShapeId = new List<XLComment>();
+            var readVmlParts = new HashSet<VmlDrawingPart>();
             foreach (var dSheet in sheets.OfType<Sheet>())
             {
                 var sheetName = dSheet.Name?.Value ?? throw PartStructureException.MissingAttribute("name");
@@ -374,8 +375,11 @@ namespace ClosedXML.Excel
                     var comments = commentList.ChildElements.OfType<Comment>().ToList();
 
                     // **** MAYBE FUTURE SHAPE SIZE SUPPORT
-                    // A shape without client data is a text box.
-                    var shapes = GetCommentShapes(worksheetPart, ws).Where(shape => GetClientData(shape) is not null).ToList();
+                    var legacyDrawingPart = GetLegacyDrawingPart(worksheetPart, ws);
+                    if (legacyDrawingPart is not null)
+                        readVmlParts.Add(legacyDrawingPart);
+
+                    var shapes = GetCommentShapes(legacyDrawingPart);
                     var shapesByCell = GetCommentShapesByCell(shapes);
 
                     for (var i = 0; i < comments.Count; i++)
@@ -439,7 +443,8 @@ namespace ClosedXML.Excel
                 #endregion LoadComments
             }
 
-            // The load has the ids of all shapes on the sheets with comments now. A new id is not one of them.
+            // After this, the manager has the ids of all shapes. A new id is not one of them.
+            AddIdsOfOtherShapes(workbookPart, readVmlParts);
             foreach (var xlComment in commentsWithoutShapeId)
                 xlComment.ShapeId = ShapeIdManager.GetNext();
 
@@ -631,11 +636,11 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Gets the comment shapes of the sheet. The method registers the ids of all shapes of the VML part.
+        /// Gets the comment shapes of the VML part. The method registers the ids of all shapes of the part.
         /// </summary>
-        private IReadOnlyList<XElement> GetCommentShapes(WorksheetPart worksheetPart, XLWorksheet ws)
+        private IReadOnlyList<XElement> GetCommentShapes(VmlDrawingPart? vmlPart)
         {
-            if (GetLegacyDrawingPart(worksheetPart, ws) is not { } vmlPart)
+            if (vmlPart is null)
                 return [];
 
             // Cannot get this to return Vml.Shape elements
@@ -657,7 +662,29 @@ namespace ClosedXML.Excel
                 .SelectMany(shape => new[] { shape.Attribute("id"), shape.Attribute(office + "spid") })
                 .Select(id => GetShapeId(id?.Value))
                 .OfType<int>());
-            return (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape" && IsCommentShape(e)).ToList();
+            return GetVmlRoot(root).Elements().Where(IsCommentShape).ToList();
+        }
+
+        /// <summary>
+        /// Registers the ids of the shapes in the VML parts that the load of the comments did not read. An example is the
+        /// part of a sheet with form controls and without comments. The method searches only for the ids and makes no XML
+        /// tree.
+        /// </summary>
+        private void AddIdsOfOtherShapes(WorkbookPart workbookPart, HashSet<VmlDrawingPart> readVmlParts)
+        {
+            // A chart sheet and a dialog sheet can also have VML parts.
+            var vmlParts = workbookPart.Parts
+                .SelectMany(sheet => sheet.OpenXmlPart.Parts)
+                .Select(part => part.OpenXmlPart)
+                .OfType<VmlDrawingPart>();
+            foreach (var vmlPart in vmlParts)
+            {
+                if (!readVmlParts.Add(vmlPart))
+                    continue;
+
+                using var stream = vmlPart.GetStream(FileMode.Open);
+                ShapeIdManager.Add(VmlDrawingText.GetShapeIds(VmlDrawingText.Read(stream)).Select(GetShapeId).OfType<int>());
+            }
         }
 
         /// <summary>
@@ -707,11 +734,34 @@ namespace ClosedXML.Excel
             return shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
         }
 
-        private static bool IsCommentShape(XElement element)
+        /// <summary>
+        /// Get the element that has the shapes. The root of a VML part can contain a second root.
+        /// </summary>
+        private static XElement GetVmlRoot(XElement root) => root.Element("xml") ?? root;
+
+        internal static bool IsCommentShape(XElement element)
         {
-            return element.Attribute("type")?.Value is { } type &&
-                   type.StartsWith('#') &&
-                   IsCommentShapeTypeId(type[1..]);
+            return element.Name.LocalName == "shape" &&
+                   IsCommentShapeType(element.Attribute("type")?.Value) &&
+                   GetClientData(element) is { } clientData &&
+                   IsCommentObjectType(clientData.Attribute("ObjectType")?.Value);
+        }
+
+        /// <summary>
+        /// Can a shape with this <c>type</c> attribute be the shape of a comment? Each text box can have such a type.
+        /// </summary>
+        internal static bool IsCommentShapeType(string? type)
+        {
+            return type is not null && type.StartsWith('#') && IsCommentShapeTypeId(type[1..]);
+        }
+
+        /// <summary>
+        /// Is the shape with this <c>ObjectType</c> attribute in its client data a comment? The attribute is required.
+        /// A shape without it stays a comment.
+        /// </summary>
+        internal static bool IsCommentObjectType(string? objectType)
+        {
+            return objectType is null or "Note";
         }
 
         internal static bool IsCommentShapeTypeId(string? id)
