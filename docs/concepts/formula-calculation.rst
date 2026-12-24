@@ -86,6 +86,11 @@ formula reads. The first read of a formula value after the first change parses
 all formulas of the workbook one time to find the dependencies. A load, a change
 and a save without evaluation don't need this step.
 
+A change of a table cell doesn't mark a formula that uses the cell only through a
+structured reference, e.g. ``SUM(Table1[Value])``. Use
+``IXLWorkbook.MarkDependentsDirty`` for a range of a table only if the formula
+has a normal reference. Otherwise, use ``IXLCell.InvalidateFormula()``.
+
 Transitive nature
 -----------------
 

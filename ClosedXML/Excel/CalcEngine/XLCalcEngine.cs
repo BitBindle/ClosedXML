@@ -34,6 +34,11 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
 
         /// <summary>
+        /// The maximum number of items in <see cref="_pendingChanges"/>, so that the memory does not grow with each change.
+        /// </summary>
+        private const int MaxPendingChanges = 4096;
+
+        /// <summary>
         /// Can a formula have a result from a file, while no dependency tree exists? If not, each formula is dirty
         /// until the engine builds the tree.
         /// </summary>
@@ -222,6 +227,15 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             _pendingChanges.Add((sheet, area));
+            if (_pendingChanges.Count > MaxPendingChanges)
+            {
+                // One area for each sheet can also mark formulas that no change affects, but the results stay correct.
+                var sheetAreas = _pendingChanges.GroupBy(x => x.Sheet)
+                    .Select(x => (x.Key, x.Select(change => change.Area).Aggregate((first, second) => first.Range(second))))
+                    .ToList();
+                _pendingChanges.Clear();
+                _pendingChanges.AddRange(sheetAreas);
+            }
 
             static Area? TryJoin(Area first, Area second)
             {
@@ -319,9 +333,7 @@ namespace ClosedXML.Excel.CalcEngine
                 _chain = XLCalculationChain.CreateFrom(wb);
                 _dependencyTree = DependencyTree.CreateFrom(wb, skipUnparsable);
 
-                foreach (var (sheet, area) in _pendingChanges)
-                    _dependencyTree.MarkDirty(new SheetArea(sheet.Name, area));
-
+                _dependencyTree.MarkDirtyThroughDirtyFormulas(_pendingChanges.Select(x => new SheetArea(x.Sheet.Name, x.Area)));
                 ForgetPendingChanges();
             }
         }

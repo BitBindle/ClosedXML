@@ -215,6 +215,139 @@ public class ChangeAfterLoadTests
     }
 
     [Test]
+    public void Change_calculates_dependents_of_formula_that_is_already_dirty()
+    {
+        // The recalculation of the sheet marks B1 as dirty before the engine builds the dependency tree.
+        using (var wb = LoadTwoSheets())
+        {
+            var ws = wb.Worksheet(1);
+            ws.Cell("A1").Value = 5;
+            ws.RecalculateAllFormulas();
+            Assert.AreEqual(50, wb.Worksheet("Second").Cell("A1").Value);
+            Assert.AreEqual(50, ws.Cell("C1").Value);
+        }
+
+        using (var wb = LoadTwoSheets())
+        {
+            var ws = wb.Worksheet(1);
+            ws.Cell("A1").Value = 5;
+            ws.Cell("B1").InvalidateFormula();
+            Assert.AreEqual(50, ws.Cell("C1").Value);
+            Assert.AreEqual(50, wb.Worksheet("Second").Cell("A1").Value);
+        }
+
+        static XLWorkbook LoadTwoSheets() => Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+            ws.Cell("C1").FormulaA1 = "B1";
+            ws.Workbook.AddWorksheet("Second").Cell("A1").FormulaA1 = $"{ws.Name}!B1";
+        });
+    }
+
+    [Test]
+    public void Change_calculates_dependents_of_formula_that_is_dirty_from_load()
+    {
+        // The load marks a dynamic array formula with the value #VALUE! as dirty.
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = "text";
+            ws.Cell("D1").SetDynamicFormulaA1("A1*2");
+            ws.Cell("F1").FormulaA1 = "D1+1";
+        });
+        var ws = wb.Worksheet(1);
+        Assert.IsTrue(ws.Cell("D1").NeedsRecalculation);
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(11, ws.Cell("F1").Value);
+    }
+
+    [Test]
+    public void Change_before_cycle_marks_each_formula_one_time()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1+1";
+            ws.Cell("C1").FormulaA1 = "B1+1";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        ws.Cell("B1").FormulaA1 = "A1+C1";
+        Assert.IsTrue(ws.Cell("C1").NeedsRecalculation);
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("C1").Value);
+    }
+
+    [Test]
+    public void Evaluation_of_workbook_expression_uses_changed_value()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(51, wb.Evaluate($"{ws.Name}!B1+1"));
+    }
+
+    [Test]
+    public void Many_changes_calculate_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("C3").Value = 1;
+            ws.Cell("D1").FormulaA1 = "A1+C3";
+            ws.Cell("E1").FormulaA1 = "SUM(Second!B1:B3)";
+            ws.Workbook.AddWorksheet("Second").Cell("B2").Value = 1;
+        });
+        var ws = wb.Worksheet(1);
+        wb.Worksheet("Second").Cell("B2").Value = 9;
+
+        // The areas are not next to each other, so the engine can't join them.
+        for (var i = 1; i <= 3000; ++i)
+        {
+            ws.Cell("A1").Value = i;
+            ws.Cell("C3").Value = i;
+        }
+
+        Assert.AreEqual(6000, ws.Cell("D1").Value);
+        Assert.AreEqual(9, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void New_array_formula_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("D1").FormulaA1 = "SUM(B1:B3)";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Range("B1:B3").FormulaArrayA1 = "A1*2";
+        Assert.AreEqual(6, ws.Cell("D1").Value);
+        ws.Range("B1:B3").FormulaArrayA1 = "A1*3";
+        Assert.AreEqual(9, ws.Cell("D1").Value);
+    }
+
+    [Test]
+    public void Change_in_workbook_with_name_that_refers_to_itself_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+            ws.Cell("C1").FormulaA1 = "IF(TRUE,1,2)";
+        });
+        var ws = wb.Worksheet(1);
+        wb.DefinedNames.Add("Cycle", "Cycle+1");
+        ws.Cell("C1").FormulaA1 = "Cycle";
+        ((XLCell)ws.Cell("C1")).Formula!.IsDirty = false;
+        ws.Cell("A1").Value = 5;
+        Assert.IsTrue(ws.Cell("B1").NeedsRecalculation);
+    }
+
+    [Test]
     public void Insert_of_row_forgets_changes()
     {
         using var wb = Load(ws =>

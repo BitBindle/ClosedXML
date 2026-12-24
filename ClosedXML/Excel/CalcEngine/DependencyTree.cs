@@ -233,7 +233,23 @@ namespace ClosedXML.Excel.CalcEngine
             // leading to stack overflow => use queue even with extra allocation cost.
             var queue = new Queue<SheetArea>();
             queue.Enqueue(dirtyArea);
-            return PropagateDirty(queue, dirtyArea, spillingFormula);
+            return PropagateDirty(queue, dirtyArea, spillingFormula, null);
+        }
+
+        /// <summary>
+        /// Mark all formulas that depend on the areas as dirty. Use it for changes from the time before the tree existed.
+        /// A formula that became dirty in that time did not mark its dependents, so the mark also goes through a
+        /// formula that is already dirty.
+        /// </summary>
+        internal void MarkDirtyThroughDirtyFormulas(IEnumerable<SheetArea> dirtyAreas)
+        {
+            var passedFormulas = new HashSet<XLCellFormula>(ReferenceEqualityComparer.Instance);
+            foreach (var dirtyArea in dirtyAreas)
+            {
+                var queue = new Queue<SheetArea>();
+                queue.Enqueue(dirtyArea);
+                PropagateDirty(queue, dirtyArea, null, passedFormulas);
+            }
         }
 
         /// <summary>
@@ -241,10 +257,17 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void MarkSpillsDirty(SheetArea area)
         {
-            PropagateDirty(new Queue<SheetArea>(), area, null);
+            PropagateDirty(new Queue<SheetArea>(), area, null, null);
         }
 
-        private bool PropagateDirty(Queue<SheetArea> queue, SheetArea dirtyArea, XLCellFormula? spillingFormula)
+        /// <param name="queue">The areas whose dependents become dirty.</param>
+        /// <param name="dirtyArea">The changed area.</param>
+        /// <param name="spillingFormula">The formula that changed the area with its spill.</param>
+        /// <param name="passedFormulas">
+        /// If <c>null</c>, the mark stops at a formula that is already dirty. Otherwise the mark goes through each
+        /// formula one time, and the set keeps these formulas.
+        /// </param>
+        private bool PropagateDirty(Queue<SheetArea> queue, SheetArea dirtyArea, XLCellFormula? spillingFormula, HashSet<XLCellFormula>? passedFormulas)
         {
             var anyMarked = false;
             var visited = new HashSet<AreaDependents>();
@@ -278,7 +301,7 @@ namespace ClosedXML.Excel.CalcEngine
             void MarkDependent(Dependent dependent)
             {
                 // Ensure we don't end up in an infinite cycle
-                if (dependent.IsDirty)
+                if (passedFormulas is null ? dependent.IsDirty : !passedFormulas.Add(dependent.Formula))
                     return;
 
                 dependent.MarkDirty();

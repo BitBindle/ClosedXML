@@ -699,6 +699,7 @@ namespace ClosedXML.Excel
 
             // All cells of the range share the formula, so this marks all cells.
             arrayFormula.IsDirty = true;
+            Workbook.CalcEngine.MarkDirty(this, range);
         }
 
         /// <summary>
