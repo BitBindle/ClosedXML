@@ -399,5 +399,19 @@ namespace ClosedXML.Tests.Excel.DataValidations
                 Assert.AreSame(range1, dv.Ranges.Single());
             }
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("188")]
+        public void List_with_a_range_uses_the_in_cell_dropdown_parameter(bool inCellDropdown)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var dv = ws.Cell("A1").CreateDataValidation();
+
+            dv.List(ws.Range("C1:C3"), inCellDropdown);
+
+            Assert.AreEqual(inCellDropdown, dv.InCellDropdown);
+        }
     }
 }

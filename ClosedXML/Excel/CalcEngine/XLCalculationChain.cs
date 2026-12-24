@@ -177,6 +177,8 @@ namespace ClosedXML.Excel.CalcEngine
                 _tail = point;
         }
 
+        internal bool Contains(SheetPoint point) => _nodeMap.ContainsKey(point);
+
         /// <summary>
         /// Remove point from the chain.
         /// </summary>

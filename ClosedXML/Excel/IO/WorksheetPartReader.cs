@@ -229,7 +229,7 @@ internal class WorksheetPartReader
 
             if (col.OutlineLevel != null)
             {
-                var outlineLevel = col.OutlineLevel;
+                var outlineLevel = Math.Min((int)col.OutlineLevel.Value, XLHelper.MaxOutlineLevel);
                 xlColumns.ForEach(c => c.OutlineLevel = outlineLevel);
             }
 
