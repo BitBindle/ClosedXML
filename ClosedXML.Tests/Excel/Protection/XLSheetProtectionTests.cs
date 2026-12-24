@@ -119,7 +119,7 @@ namespace ClosedXML.Tests.Excel.Worksheets
                 var p1 = ws1.Protection.CastTo<XLSheetProtection>();
                 Assert.IsTrue(p1.IsProtected);
 
-                var ws2 = ws1.CopyTo("New worksheet");
+                var ws2 = wb.AddWorksheet("New worksheet");
                 Assert.IsFalse(ws2.Protection.IsProtected);
                 var p2 = ws2.Protection.CopyFrom(p1).CastTo<XLSheetProtection>();
 
