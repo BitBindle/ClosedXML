@@ -101,11 +101,11 @@ namespace ClosedXML.Excel
         {
             set
             {
-                Cells().ForEach(c =>
-                                    {
-                                        c.FormulaA1 = value;
-                                        c.FormulaReference = RangeAddress;
-                                    });
+                ChangeCells(c =>
+                {
+                    c.FormulaA1 = value;
+                    SetFormulaReference(c);
+                });
             }
         }
 
@@ -113,20 +113,25 @@ namespace ClosedXML.Excel
         {
             set
             {
+                // An insert can move a merged range or a table out of the sheet. The address is then not valid.
                 var range = Area.FromRangeAddress(RangeAddress);
-                if (Worksheet.MergedRanges.Any(mr => mr.Intersects(this)))
+                if (Worksheet.Internals.MergedRanges.Any<XLRange>(mergedRange => mergedRange.RangeAddress.IsValid && mergedRange.SheetRange.Intersects(range)))
                     throw new InvalidOperationException("Can't create array function over a merged range.");
 
                 // Excel allows an array formula in one cell of a table.
-                if ((range.Width > 1 || range.Height > 1) && Worksheet.Tables.Any<XLTable>(t => t.Intersects(this)))
+                if ((range.Width > 1 || range.Height > 1) && Worksheet.Tables.Any<XLTable>(t => t.RangeAddress.IsValid && t.Area.Intersects(range)))
                     throw new InvalidOperationException("Can't create array function over a table.");
 
-                if (Cells(false).Any<XLCell>(c => c.HasArrayFormula && c.FormulaReference is { } formulaReference && !RangeAddress.ContainsWhole(formulaReference)))
+                if (Cells(false).Any<XLCell>(c => c.Formula is { Type: FormulaType.Array } formula && !range.Covers(formula.Range)))
                     throw new InvalidOperationException("Can't create array function that partially covers another array function.");
+
+                if (Worksheet.Internals.CellsCollection.FormulaSlice.GetDataTables().Any(dataTable => dataTable.Range.Intersects(range) && !range.Covers(dataTable.Range)))
+                    throw new InvalidOperationException("Can't create array function that partially covers a data table.");
 
                 var formula = value.TrimFormulaEqual();
                 var fixedFunctionsFormula = FormulaTransformation.FixFutureFunctions(formula, Worksheet.Name, SheetRange.FirstPoint);
                 var arrayFormula = XLCellFormula.Array(fixedFunctionsFormula, range, false);
+                Worksheet.Workbook.CalcEngine.ThrowIfNotAddable(arrayFormula);
                 Worksheet.SetArrayFormula(arrayFormula);
             }
         }
@@ -135,10 +140,10 @@ namespace ClosedXML.Excel
         {
             set
             {
-                Cells().ForEach(c =>
+                ChangeCells(c =>
                 {
                     c.FormulaR1C1 = value;
-                    c.FormulaReference = RangeAddress;
+                    SetFormulaReference(c);
                 });
             }
         }
@@ -150,7 +155,7 @@ namespace ClosedXML.Excel
 
         public XLCellValue Value
         {
-            set { Cells().ForEach(c => c.Value = value); }
+            set { ChangeCells(c => c.Value = value); }
         }
 
         #endregion IXLRangeBase Members
@@ -491,8 +496,24 @@ namespace ClosedXML.Excel
 
         public IXLRangeBase SetValue(XLCellValue value)
         {
-            Cells().ForEach(c => c.SetValue(value));
+            ChangeCells(c => c.SetValue(value));
             return this;
+        }
+
+        /// <summary>
+        /// Write a value or a formula to each cell. The range must contain all cells of each array formula.
+        /// </summary>
+        private void ChangeCells(Action<IXLCell> change)
+        {
+            using (ArrayFormulaShiftCheck.BeginWrite([this]))
+                Cells().ForEach(change);
+        }
+
+        private void SetFormulaReference(IXLCell cell)
+        {
+            // An empty text removes the formula. A merged cell can keep a different formula, because the write skips it.
+            if (((XLCell)cell).Formula is { Type: FormulaType.Normal, IsDynamic: false })
+                cell.FormulaReference = RangeAddress;
         }
 
         public Boolean IsMerged()
