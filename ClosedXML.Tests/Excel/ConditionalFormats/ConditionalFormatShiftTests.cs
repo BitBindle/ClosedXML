@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System.Linq;
@@ -180,6 +181,45 @@ public class ConditionalFormatShiftTests
         another.Row(1).InsertRowsAbove(2);
 
         Assert.AreEqual("Another!B4", sheet.ConditionalFormats.Single().Values.Single().Value.Value);
+    }
+
+    [TestCaseSource(nameof(GetChangesOfOtherSheet))]
+    [Issue("221")]
+    public void Formula_of_a_pivot_table_format_follows_the_cells_of_another_sheet(Action<IXLWorksheet> change, string expectedFormula)
+    {
+        using var source = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTable\Save\Pivot_table_conditional_format.xlsx"));
+        using var wb = new XLWorkbook(source);
+        var data = wb.AddWorksheet("Data");
+        GetFormat(wb).WhenGreaterThan("=Data!$B$3");
+
+        change(data);
+
+        AssertFormat(wb);
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        AssertFormat(loaded);
+
+        void AssertFormat(XLWorkbook workbook)
+        {
+            Assert.AreEqual(expectedFormula, GetFormat(workbook).Values.Single().Value.Value);
+            Assert.AreEqual("G2:G3", GetFormat(workbook).Ranges.ToSpaceList());
+        }
+
+        static XLConditionalFormat GetFormat(XLWorkbook workbook)
+        {
+            return ((XLWorksheet)workbook.Worksheet("Sheet1")).PivotTables.Single<XLPivotTable>().ConditionalFormats.Single().Format;
+        }
+    }
+
+    private static IEnumerable<TestCaseData<Action<IXLWorksheet>, string>> GetChangesOfOtherSheet()
+    {
+        yield return new(ws => ws.Name = "New name", "'New name'!$B$3");
+        yield return new(ws => ws.Row(1).InsertRowsAbove(2), "Data!$B$5");
+        yield return new(ws => ws.Column(1).InsertColumnsBefore(1), "Data!$C$3");
+        yield return new(ws => ws.Row(2).Delete(), "Data!$B$2");
+        yield return new(ws => ws.Column(1).Delete(), "Data!$A$3");
+        yield return new(ws => ws.Row(3).Delete(), "#REF!");
     }
 
     private static IEnumerable<TestCaseData<string, Action<IXLWorksheet>, string>> GetSplitTestCases()

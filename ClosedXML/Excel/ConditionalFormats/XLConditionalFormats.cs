@@ -317,6 +317,7 @@ namespace ClosedXML.Excel
         private void Shift(XLAreaShift shift)
         {
             shift.Shift(_worksheet, _conditionalFormats);
+            shift.ShiftFormulasOfOtherSheet(_worksheet, GetPivotTableFormats());
         }
 
         #endregion
@@ -324,10 +325,22 @@ namespace ClosedXML.Excel
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
         {
             var refMod = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
-            foreach (var conditionalFormat in _conditionalFormats)
+            foreach (var conditionalFormat in _conditionalFormats.Concat(GetPivotTableFormats()))
             {
                 var origin = conditionalFormat.Areas.Count > 0 ? conditionalFormat.Areas[0].FirstPoint : new Point(1, 1);
                 conditionalFormat.ModifyFormulas(_worksheet.Name, origin, refMod);
+            }
+        }
+
+        /// <summary>
+        /// Get the formats of the pivot tables of the sheet. Their formulas can also refer to any worksheet.
+        /// </summary>
+        private IEnumerable<XLConditionalFormat> GetPivotTableFormats()
+        {
+            foreach (var pivotTable in _worksheet.PivotTables)
+            {
+                foreach (var conditionalFormat in pivotTable.ConditionalFormats)
+                    yield return conditionalFormat.Format;
             }
         }
     }
