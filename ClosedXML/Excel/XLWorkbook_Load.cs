@@ -71,6 +71,7 @@ namespace ClosedXML.Excel
                 // Ensure unique sheetId for each sheet. 
                 ws.SheetId = sheetId++;
                 ws.RelId = null;
+                ws.LegacyDrawingId = null;
 
                 foreach (var pt in ws.PivotTables.Cast<XLPivotTable>())
                 {
@@ -244,6 +245,7 @@ namespace ClosedXML.Excel
                     ws.Visibility = dSheet.State.Value.ToClosedXml();
             }
 
+            var commentsWithoutShapeId = new List<XLComment>();
             foreach (var dSheet in sheets.OfType<Sheet>())
             {
                 var sheetName = dSheet.Name?.Value ?? throw PartStructureException.MissingAttribute("name");
@@ -388,32 +390,36 @@ namespace ClosedXML.Excel
                     var comments = commentList.ChildElements.OfType<Comment>().ToList();
 
                     // **** MAYBE FUTURE SHAPE SIZE SUPPORT
-                    var shapes = GetCommentShapes(worksheetPart);
+                    // A shape without client data is a text box.
+                    var shapes = GetCommentShapes(worksheetPart, ws).Where(shape => GetClientData(shape) is not null).ToList();
+                    var shapesByCell = GetCommentShapesByCell(shapes);
 
                     for (var i = 0; i < comments.Count; i++)
                     {
                         var c = comments[i];
 
-                        XElement? shape = null;
-                        if (i < shapes.Count)
-                            shape = shapes[i];
-
                         // find cell by reference
                         var commentReference = c.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
                         var cell = ws.Cell(commentReference) ?? throw PartStructureException.InvalidAttributeFormat("ref", commentReference);
 
-                        var shapeIdText = (shape?.Attribute("id")?.Value).AsSpan();
-                        if (shapeIdText.StartsWith("_x0000_s", StringComparison.Ordinal))
-                            shapeIdText = shapeIdText[8..];
+                        // The order of the shapes has a meaning only for a shape without a cell.
+                        if (!shapesByCell.TryGetValue((cell.Point.Row, cell.Point.Column), out var shape) && i < shapes.Count && GetCellOfCommentShape(shapes[i]) is null)
+                            shape = shapes[i];
 
-                        int? shapeId = int.TryParse(shapeIdText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sid) ? sid : null;
-                        var xlComment = cell.CreateComment(shapeId);
+                        var shapeId = GetShapeId(shape?.Attribute("id")?.Value);
+                        var xlComment = cell.CreateComment(shapeId ?? 0);
+                        if (shapeId is null)
+                            commentsWithoutShapeId.Add(xlComment);
 
                         var authorId = c.AuthorId?.Value ?? throw PartStructureException.MissingAttribute("authorId");
                         xlComment.Author = XStringConvert.Decode(authors[(int)authorId].InnerText);
-                        ShapeIdManager.Add(xlComment.ShapeId);
 
                         var commentText = c.GetFirstChild<CommentText>() ?? throw PartStructureException.RequiredElementIsMissing("text");
+
+                        // A text without a format is not in a run (CT_Rst, ISO/IEC 29500-1 18.7.7).
+                        if (commentText.Text?.InnerText is { Length: > 0 } plainText)
+                            xlComment.AddText(XStringConvert.Decode(plainText));
+
                         var runs = commentText.Elements<Run>();
                         foreach (var run in runs)
                         {
@@ -428,8 +434,7 @@ namespace ClosedXML.Excel
                         {
                             LoadShapeProperties(xlComment, shape);
 
-                            var clientData = shape.Elements().First(e => e.Name.LocalName == "ClientData");
-                            LoadClientData(xlComment, clientData);
+                            LoadClientData(xlComment, GetClientData(shape)!);
 
                             // The textbox element is optional (CT_Shape of VML).
                             var textBox = shape.Elements().FirstOrDefault(e => e.Name.LocalName == "textbox");
@@ -449,6 +454,10 @@ namespace ClosedXML.Excel
 
                 #endregion LoadComments
             }
+
+            // The load has the ids of all shapes on the sheets with comments now. A new id is not one of them.
+            foreach (var xlComment in commentsWithoutShapeId)
+                xlComment.ShapeId = ShapeIdManager.GetNext();
 
             var bookViews = workbook.BookViews;
             if (bookViews != null && bookViews.FirstOrDefault() is WorkbookView workbookView)
@@ -622,40 +631,105 @@ namespace ClosedXML.Excel
 
         #region Comment Helpers
 
-        private static IList<XElement> GetCommentShapes(WorksheetPart worksheetPart)
+        /// <summary>
+        /// Gets the VML part of the <c>legacyDrawing</c> element. It has the shapes of the comments and of
+        /// the form controls. The sheet can have a second VML part for the pictures of the header and the footer.
+        /// </summary>
+        private static VmlDrawingPart? GetLegacyDrawingPart(WorksheetPart worksheetPart, XLWorksheet ws)
         {
+            if (String.IsNullOrWhiteSpace(ws.LegacyDrawingId) || !worksheetPart.TryGetPartById(ws.LegacyDrawingId, out var part))
+                return null;
+
+            return part as VmlDrawingPart;
+        }
+
+        /// <summary>
+        /// Gets the comment shapes of the sheet. The method registers the ids of all shapes of the VML part.
+        /// </summary>
+        private IReadOnlyList<XElement> GetCommentShapes(WorksheetPart worksheetPart, XLWorksheet ws)
+        {
+            if (GetLegacyDrawingPart(worksheetPart, ws) is not { } vmlPart)
+                return [];
+
             // Cannot get this to return Vml.Shape elements
-            foreach (var vmlPart in worksheetPart.VmlDrawingParts)
+            XElement? root;
+            using (var stream = vmlPart.GetStream(FileMode.Open))
+                root = XDocumentExtensions.Load(stream)?.Root;
+
+            if (root is null)
             {
-                using (var stream = vmlPart.GetStream(FileMode.Open))
-                {
-                    var xdoc = XDocumentExtensions.Load(stream);
-                    if (xdoc == null)
-                        continue;
-
-                    var root = xdoc.Root?.Element("xml") ?? xdoc.Root;
-
-                    if (root == null)
-                        continue;
-
-                    var shapes = root
-                        .Elements(XName.Get("shape", "urn:schemas-microsoft-com:vml"))
-                        .Where(e => e.Attribute("type")?.Value is { } type && IsCommentShapeType(type))
-                        .ToList();
-
-                    if (shapes != null)
-                        return shapes;
-                }
+                // The stream of a part cannot go back to its start, and a template permits only one open stream.
+                using var stream = vmlPart.GetStream(FileMode.Open);
+                var text = VmlDrawingText.Read(stream);
+                ShapeIdManager.Add(VmlDrawingText.GetShapeIds(text).Select(GetShapeId).OfType<int>());
+                return VmlDrawingText.GetCommentShapes(text).ToList();
             }
 
-            throw new ArgumentException("Could not load comments file");
+            XNamespace office = "urn:schemas-microsoft-com:office:office";
+            ShapeIdManager.Add(root.Descendants()
+                .SelectMany(shape => new[] { shape.Attribute("id"), shape.Attribute(office + "spid") })
+                .Select(id => GetShapeId(id?.Value))
+                .OfType<int>());
+            return (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape" && IsCommentShape(e)).ToList();
+        }
 
-            static bool IsCommentShapeType(string type)
+        /// <summary>
+        /// Gets the number in the id of the shape, for example 1025 from <c>_x0000_s1025</c>.
+        /// </summary>
+        private static int? GetShapeId(string? shapeId)
+        {
+            var id = shapeId.AsSpan();
+            if (id.StartsWith("_x0000_s", StringComparison.Ordinal))
+                id = id[8..];
+
+            return int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : null;
+        }
+
+        private static Dictionary<(int Row, int Column), XElement> GetCommentShapesByCell(IReadOnlyList<XElement> shapes)
+        {
+            var shapesByCell = new Dictionary<(int Row, int Column), XElement>();
+            foreach (var shape in shapes)
             {
-                return type.StartsWith('#') &&
-                       (type.AsSpan(1).SequenceEqual(XLConstants.Comment.ShapeTypeId) ||
-                        type.AsSpan(1).SequenceEqual(XLConstants.Comment.AlternateShapeTypeId));
+                if (GetCellOfCommentShape(shape) is { } cell)
+                    shapesByCell.TryAdd(cell, shape);
             }
+
+            return shapesByCell;
+        }
+
+        /// <summary>
+        /// Gets the row number and the column number from the <c>x:Row</c> and <c>x:Column</c> elements of the shape.
+        /// </summary>
+        private static (int Row, int Column)? GetCellOfCommentShape(XElement shape)
+        {
+            var clientData = GetClientData(shape);
+            if (GetIndex(clientData, "Row") is not { } row || GetIndex(clientData, "Column") is not { } column)
+                return null;
+
+            return (row + 1, column + 1);
+
+            static int? GetIndex(XElement? clientData, string elementName)
+            {
+                var text = clientData?.Elements().FirstOrDefault(e => e.Name.LocalName == elementName)?.Value;
+                return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) ? index : null;
+            }
+        }
+
+        private static XElement? GetClientData(XElement shape)
+        {
+            return shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
+        }
+
+        private static bool IsCommentShape(XElement element)
+        {
+            return element.Attribute("type")?.Value is { } type &&
+                   type.StartsWith('#') &&
+                   IsCommentShapeTypeId(type[1..]);
+        }
+
+        internal static bool IsCommentShapeTypeId(string? id)
+        {
+            return id is XLConstants.Comment.ShapeTypeId or XLConstants.Comment.AlternateShapeTypeId;
         }
 
         #endregion Comment Helpers
@@ -902,13 +976,19 @@ namespace ClosedXML.Excel
             LoadDrawingPositioning<T>(drawing, clientData);
             LoadDrawingProtection<T>(drawing, clientData);
 
-            var visible = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "Visible");
-            drawing.Visible = visible != null &&
-                              (string.IsNullOrEmpty(visible.Value) ||
-                               visible.Value.StartsWith("t", StringComparison.OrdinalIgnoreCase));
+            drawing.Visible = IsClientDataTrue(clientData, "Visible");
 
             LoadDrawingHAlignment<T>(drawing, clientData);
             LoadDrawingVAlignment<T>(drawing, clientData);
+        }
+
+        /// <summary>
+        /// Does the client data have the element with the value true? An empty element is true.
+        /// </summary>
+        private static bool IsClientDataTrue(XElement clientData, string elementName)
+        {
+            return clientData.Elements().FirstOrDefault(e => e.Name.LocalName == elementName) is { } element &&
+                   (string.IsNullOrEmpty(element.Value) || element.Value.StartsWith("t", StringComparison.OrdinalIgnoreCase));
         }
 
         private void LoadDrawingHAlignment<T>(IXLDrawing<T> drawing, XElement clientData)
@@ -927,20 +1007,15 @@ namespace ClosedXML.Excel
 
         private void LoadDrawingProtection<T>(IXLDrawing<T> drawing, XElement clientData)
         {
-            var lockedElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "Locked");
-            var lockTextElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "LockText");
-            var locked = string.Equals(lockedElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            var lockText = string.Equals(lockTextElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            drawing.Style.Protection.Locked = locked;
-            drawing.Style.Protection.LockText = lockText;
+            drawing.Style.Protection.Locked = IsClientDataTrue(clientData, "Locked");
+            drawing.Style.Protection.LockText = IsClientDataTrue(clientData, "LockText");
         }
 
         private static void LoadDrawingPositioning<T>(IXLDrawing<T> drawing, XElement clientData)
         {
-            var moveWithCellsElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "MoveWithCells");
-            var sizeWithCellsElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "SizeWithCells");
-            var moveWithCells = !string.Equals(moveWithCellsElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            var sizeWithCells = !string.Equals(sizeWithCellsElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
+            // The value true means that the drawing does not move or does not change its size.
+            var moveWithCells = !IsClientDataTrue(clientData, "MoveWithCells");
+            var sizeWithCells = !IsClientDataTrue(clientData, "SizeWithCells");
             if (moveWithCells && !sizeWithCells)
                 drawing.Style.Properties.Positioning = XLDrawingAnchor.MoveWithCells;
             else if (moveWithCells && sizeWithCells)

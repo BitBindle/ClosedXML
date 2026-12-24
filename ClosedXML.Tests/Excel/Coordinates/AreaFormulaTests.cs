@@ -464,6 +464,23 @@ public class AreaFormulaTests
     }
 
     [Test]
+    public void Consolidation_of_equal_conditional_formats_writes_each_area_once()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+
+        // For the cell A1, the reference is outside of the sheet, so the areas can't become A1:B10.
+        AddConditionalFormat(ws, "B1:B10 A1:A10", "A1>5");
+        AddConditionalFormat(ws, "B1:B10 A1:A10", "A1>5");
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, new SaveOptions { ConsolidateConditionalFormatRanges = true, ValidatePackage = true });
+
+        using var loaded = new XLWorkbook(ms);
+
+        Assert.AreEqual("B1:B10 A1:A10 A1>5", GetConditionalFormats(loaded.Worksheets.Single()));
+    }
+
+    [Test]
     public void Save_keeps_the_cells_of_a_data_validation_that_is_equal_to_one_without_areas(
         [Values] bool isEmptyFirst, [Values] bool clearRanges, [Values] bool consolidate)
     {
