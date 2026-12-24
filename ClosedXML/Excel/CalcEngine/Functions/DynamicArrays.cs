@@ -9,7 +9,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal static class DynamicArrays
 {
-    private const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.Future;
+    private const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future;
 
     public static void Register(FunctionRegistry ce)
     {
@@ -19,7 +19,7 @@ internal static class DynamicArrays
         ce.RegisterFunction("SORTBY", 2, 255, SortBy, ArrayFlags, AllowRange.All); // Sorts the rows or columns of an array by other arrays
         ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
         ce.RegisterFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
-        ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
+        ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
     }
 
     private static AnyValue Filter(CalcContext ctx, Span<AnyValue> args)
@@ -31,8 +31,9 @@ internal static class DynamicArrays
         if (!filterRows && !(include.Height == 1 && include.Width == array.Width))
             return XLError.IncompatibleValue;
 
-        var included = new List<int>();
         var count = filterRows ? include.Height : include.Width;
+        var included = ctx.AllocateArray<int>(count);
+        var includedCount = 0;
         for (var i = 0; i < count; ++i)
         {
             ctx.ThrowIfCancelled();
@@ -41,11 +42,11 @@ internal static class DynamicArrays
                 return error;
 
             if (isIncluded)
-                included.Add(i);
+                included[includedCount++] = i;
         }
 
-        if (included.Count > 0)
-            return Select(array, included, filterRows);
+        if (includedCount > 0)
+            return Select(array, new ArraySegment<int>(included, 0, includedCount), filterRows);
 
         return args.Length > 2 && !args[2].IsBlank ? args[2] : XLError.Calculation;
     }
@@ -168,23 +169,43 @@ internal static class DynamicArrays
             return error;
 
         var lines = byColumn ? new TransposedArray(array) : array;
-        var firstLines = new Dictionary<int, int>(new LineComparer(lines));
+        var comparer = new LineComparer(lines);
+
+        // A hash table of the first line of each group of equal lines. The arrays use the memory limit of the
+        // calculation, but a dictionary does not. The table has the line number + 1, so 0 is the end of a chain.
+        var chains = ctx.AllocateArray<int>(lines.Height);
+        var next = ctx.AllocateArray<int>(lines.Height);
+        var hashCodes = ctx.AllocateArray<int>(lines.Height);
+        var counts = ctx.AllocateArray<int>(lines.Height);
         for (var i = 0; i < lines.Height; ++i)
         {
             ctx.ThrowIfCancelled();
-            firstLines[i] = firstLines.GetValueOrDefault(i) + 1;
+            hashCodes[i] = comparer.GetHashCode(i);
+            ref var chain = ref chains[(int)((uint)hashCodes[i] % (uint)chains.Length)];
+            var first = chain;
+            while (first != 0 && (hashCodes[first - 1] != hashCodes[i] || !comparer.Equals(first - 1, i)))
+                first = next[first - 1];
+
+            if (first != 0)
+            {
+                ++counts[first - 1];
+                continue;
+            }
+
+            counts[i] = 1;
+            next[i] = chain;
+            chain = i + 1;
         }
 
-        var selected = new List<int>(firstLines.Count);
-        foreach (var (line, count) in firstLines)
+        var selected = ctx.AllocateArray<int>(lines.Height);
+        var selectedCount = 0;
+        for (var i = 0; i < counts.Length; ++i)
         {
-            if (!exactlyOnce || count == 1)
-                selected.Add(line);
+            if (exactlyOnce ? counts[i] == 1 : counts[i] > 0)
+                selected[selectedCount++] = i;
         }
 
-        // A dictionary doesn't promise an order.
-        selected.Sort();
-        return selected.Count > 0 ? Select(array, selected, !byColumn) : XLError.Calculation;
+        return selectedCount > 0 ? Select(array, new ArraySegment<int>(selected, 0, selectedCount), !byColumn) : XLError.Calculation;
     }
 
     private static AnyValue XMatch(CalcContext ctx, Span<AnyValue> args)
@@ -215,7 +236,7 @@ internal static class DynamicArrays
             return XLError.IncompatibleValue;
 
         if (index < 0)
-            return args.Length > 3 && !IsOmitted(args[3]) ? args[3] : XLError.NoValueAvailable;
+            return args.Length > 3 && !args[3].IsBlank ? args[3] : XLError.NoValueAvailable;
 
         if (!hasArea)
         {
@@ -229,9 +250,6 @@ internal static class DynamicArrays
             ? new Area(first.Row + index, first.Column, first.Row + index, first.Column + width - 1)
             : new Area(first.Row, first.Column + index, first.Row + height - 1, first.Column + index);
         return new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, item));
-
-        // An array calculation changes an argument without a value to an array.
-        static bool IsOmitted(in AnyValue arg) => arg.IsBlank || (arg.TryPickArray(out var array) && array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank);
     }
 
     /// <summary>
@@ -478,7 +496,7 @@ internal static class DynamicArrays
     /// <summary>
     /// Compares two rows of an array. The case of a text does not matter.
     /// </summary>
-    private sealed class LineComparer : IEqualityComparer<int>
+    private sealed class LineComparer
     {
         private readonly Array _lines;
 

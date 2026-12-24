@@ -89,16 +89,18 @@ namespace ClosedXML.Excel.CalcEngine
                         ? new ScalarArray(single, totalColumns, totalRows)
                         : multi.Broadcast(totalRows, totalColumns);
                 }
-                else
+                else if (multi is not null)
+                {
+                    arg = multi;
+                }
+                else if (!_flags.HasFlag(FunctionFlags.KeepsSingleValue))
                 {
                     // 18.17.2.4 When a function expects a multi-valued argument but a single-valued
                     // expression is passed, that single-valued argument is treated as a 1x1 array.
                     // If there is an error as a single value, e.g. reference to a single cell, the SUMIF behaves
                     // as it was converted to 1x1 array and doesn't return error, just because it found an error.
                     // Ergo: for ranges, we don't immediately return error, just because range parameter contains an error
-                    arg = multi is null
-                        ? new ScalarArray(single, 1, 1)
-                        : multi;
+                    arg = new ScalarArray(single, 1, 1);
                 }
             }
 

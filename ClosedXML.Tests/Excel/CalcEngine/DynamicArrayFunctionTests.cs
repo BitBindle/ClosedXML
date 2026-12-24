@@ -48,6 +48,8 @@ public class DynamicArrayFunctionTests
     [TestCase("SORT(B1:B4)", "2;5;7;0")] // A blank cell is the last one
     [TestCase("SORT(B1:B4,1,-1)", "7;5;2;0")]
     [TestCase("SORT(5)", "5")]
+    [TestCase("SORT({3;1;2},,-1,{FALSE})", "3")]
+    [TestCase("SORT(NA(),1,1,{FALSE,FALSE})", "#N/A,#N/A")]
     [TestCase("SORT({1;2},0)", "#VALUE!")]
     [TestCase("SORT({1;2},2)", "#VALUE!")]
     [TestCase("SORT({1;2},\"a\")", "#VALUE!")]
@@ -143,6 +145,8 @@ public class DynamicArrayFunctionTests
     [TestCase("XMATCH(1,#REF!)", "#REF!")]
     [TestCase("XMATCH(1,{1,2},#REF!)", "#REF!")]
     [TestCase("XMATCH({2;1;9},{1,2})", "2;1;#N/A")]
+    [TestCase("XMATCH({2;1},#REF!)", "#REF!;#REF!")]
+    [TestCase("XMATCH({2;1},2)", "1;#N/A")]
     // XLOOKUP
     [TestCase("XLOOKUP(\"fig\",A1:A4,B1:B4)", "7")]
     [TestCase("XLOOKUP(7,B1:B4,A1:A4)", "fig")]
@@ -160,6 +164,9 @@ public class DynamicArrayFunctionTests
     [TestCase("XLOOKUP({\"fig\";\"x\"},A1:A4,B1:B4,)", "7;#N/A")]
     [TestCase("XLOOKUP({\"fig\";\"x\"},A1:A4,B1:B4,0)", "7;0")]
     [TestCase("XLOOKUP({\"fig\";\"pear\"},A1:A4,A1:B4)", "fig;pear")] // One value for each lookup value
+    [TestCase("XLOOKUP({1;2},#REF!,{1;2},\"none\")", "#REF!;#REF!")]
+    [TestCase("XLOOKUP({1;2},{1;2},#REF!)", "#REF!;#REF!")]
+    [TestCase("XLOOKUP({1;2},FILTER(A1:A4,B1:B4>9),B1:B3,\"none\")", "#CALC!;#CALC!")]
     [TestCase("ROW(XLOOKUP(\"fig\",A1:A4,B1:B4))", "3")]
     [TestCase("XLOOKUP(5,B2:C2,A3:B4)", "fig;kiwi")]
     [TestCase("XLOOKUP(\"fig\",A1:A4,B1:B3)", "#VALUE!")]
@@ -174,6 +181,17 @@ public class DynamicArrayFunctionTests
 
         Assert.AreEqual(expected, GetSpill(ws.Cell("E1")));
         Assert.IsFalse(ws.Cell("E1").FormulaA1.Contains("_xlfn._xlfn"));
+    }
+
+    [Test]
+    public void Unique_finds_each_value_of_long_list()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(Enumerable.Range(0, 5000).Select(x => x * 7 % 1000));
+        Assert.AreEqual(1000, ws.Evaluate("ROWS(UNIQUE(A1:A5000))"));
+        Assert.AreEqual(499500, ws.Evaluate("SUM(UNIQUE(A1:A5000))"));
+        Assert.AreEqual(XLError.Calculation, ws.Evaluate("UNIQUE(A1:A5000,,TRUE)"));
     }
 
     [Test]

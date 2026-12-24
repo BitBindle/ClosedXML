@@ -53,6 +53,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// the first parameter of INDEX. Their arguments are evaluated as an array formula, even in a normal formula,
         /// so operators don't do implicit intersection, e.g. <c>SUMPRODUCT(A1:A3*B1:B3)</c>.
         /// </summary>
-        ArrayParameters = 32
+        ArrayParameters = 32,
+
+        /// <summary>
+        /// A parameter that accepts a range gets an argument with a single value as it is, not as a 1x1 array, when the
+        /// function is calculated for each item of another argument. So the function finds an error and an omitted
+        /// argument, e.g. <c>XMATCH({1;2},#REF!)</c> is <c>#REF!</c>. Without the flag, the error is an item of the
+        /// array, as SUMIF needs it.
+        /// </summary>
+        KeepsSingleValue = 64
     }
 }
