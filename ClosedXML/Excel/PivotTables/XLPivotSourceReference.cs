@@ -76,10 +76,14 @@ namespace ClosedXML.Excel
                 // TODO: Named ranges are currently unusable, so only check tables.
                 if (workbook.TryGetTable(Name, out var table))
                 {
-                    sheet = table.Worksheet;
                     // The name of a table means the header and the data, without the totals row.
-                    sheetArea = table.ShowTotalsRow ? table.Area.SliceFromTop(table.Area.Height - 1) : table.Area;
-                    return true;
+                    var height = table.Area.Height - (table.ShowTotalsRow ? 1 : 0);
+                    if (height > 0)
+                    {
+                        sheet = table.Worksheet;
+                        sheetArea = table.Area.SliceFromTop(height);
+                        return true;
+                    }
                 }
 
                 sheet = null;

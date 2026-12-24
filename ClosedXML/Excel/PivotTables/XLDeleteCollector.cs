@@ -99,6 +99,13 @@ namespace ClosedXML.Excel
         /// <returns><c>false</c> if the delete moves only a part of the area.</returns>
         internal bool TryApply(Area area, out Area? shifted)
         {
+            // An area of entire columns or rows has all lines of the sheet, so the shift does not change it.
+            if (MovesCellsUp ? area.HasFullColumnHeight : area.HasFullRowWidth)
+            {
+                shifted = area;
+                return true;
+            }
+
             return MovesCellsUp
                 ? area.TryDeleteAreaAndShiftUp(Area, out shifted)
                 : area.TryDeleteAreaAndShiftLeft(Area, out shifted);

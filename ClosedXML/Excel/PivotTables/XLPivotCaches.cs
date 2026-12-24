@@ -103,12 +103,13 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            ShiftSourceAreas(sheet, area => area.TryInsertAreaAndShiftDown(insertedArea, out var shifted) ? shifted : null);
+            // An area of entire columns has all rows of the sheet, so a shift of rows does not change it.
+            ShiftSourceAreas(sheet, area => !area.HasFullColumnHeight && area.TryInsertAreaAndShiftDown(insertedArea, out var shifted) ? shifted : null);
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            ShiftSourceAreas(sheet, area => area.TryInsertAreaAndShiftRight(insertedArea, out var shifted) ? shifted : null);
+            ShiftSourceAreas(sheet, area => !area.HasFullRowWidth && area.TryInsertAreaAndShiftRight(insertedArea, out var shifted) ? shifted : null);
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Excel.Exceptions;
 using DocumentFormat.OpenXml.Packaging;
 using NUnit.Framework;
 
@@ -1228,6 +1229,43 @@ internal class XLPivotTableChangeTests
     }
 
     #endregion
+
+    [Test]
+    public void Refresh_throws_if_the_source_table_has_only_its_totals_row()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddData(wb).CreateTable("T");
+        table.ShowTotalsRow = true;
+        var pt = wb.AddWorksheet("P").PivotTables.Add("pt", wb.Worksheet("P").Cell("A5"), table);
+        table.ShowHeaderRow = false;
+        table.DataRange.Rows().Delete();
+        Assert.AreEqual(1, table.RowCount());
+
+        Assert.Throws<InvalidReferenceException>(() => pt.PivotCache.Refresh());
+    }
+
+    [TestCase("A1:E1048576", true)]
+    [TestCase("A1:XFD4", false)]
+    public void Source_of_entire_lines_stays_the_same_after_a_shift_of_these_lines(string source, bool isColumns)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        ((XLPivotCache)pt.PivotCache).Source = new XLPivotSourceReference(new SheetArea("Data", Area.Parse(source)));
+        var before = GetSource(pt);
+        var data = wb.Worksheet("Data");
+
+        if (isColumns)
+        {
+            data.Row(5).Delete();
+            data.Row(1).InsertRowsAbove(1);
+        }
+        else
+        {
+            data.Column(6).Delete();
+            data.Column(1).InsertColumnsBefore(1);
+        }
+
+        Assert.AreEqual(before, GetSource(pt));
+    }
 
     private static XLWorkbook CreateWorkbook(out IXLPivotTable pivotTable)
     {
