@@ -67,6 +67,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// If <c>true</c>, <see cref="SortColumn"/> and <see cref="SortOrder"/> contain valid values.
+        /// A delete of the sorted column changes the value to <c>false</c>.
         /// </remarks>
         Boolean Sorted { get; }
 

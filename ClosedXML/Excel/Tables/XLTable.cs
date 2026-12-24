@@ -186,6 +186,11 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// The autofilter, if something already uses it. The <see cref="XLAutoFilter.Range"/> can be out of date.
+        /// </summary>
+        internal XLAutoFilter? ExistingAutoFilter => _autoFilter;
+
         public override IXLAutoFilter SetAutoFilter()
         {
             return AutoFilter;

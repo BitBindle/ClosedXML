@@ -876,6 +876,10 @@ namespace ClosedXML.Excel.IO
 
             foreach (var dv in xlWorksheet.DataValidations)
             {
+                // The user can remove all areas of a data validation, but a rule in the file must have one.
+                if (dv.Areas.Count == 0)
+                    continue;
+
                 var (minReferencesAnotherSheet, minValue) = UsesExternalSheet(xlWorksheet, dv.MinValue);
                 var (maxReferencesAnotherSheet, maxValue) = UsesExternalSheet(xlWorksheet, dv.MaxValue);
 

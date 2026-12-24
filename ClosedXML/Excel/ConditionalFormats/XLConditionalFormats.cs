@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using ClosedXML.Excel.CalcEngine.Visitors;
-using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -12,7 +11,7 @@ namespace ClosedXML.Excel
     /// a collection of <see cref="XLConditionalFormat"/>. Doesn't contain pivot table formats,
     /// they are in pivot table <see cref="XLPivotTable.ConditionalFormats"/>,
     /// </summary>
-    internal class XLConditionalFormats : IXLConditionalFormats, IEnumerable<XLConditionalFormat>, ISheetListener
+    internal class XLConditionalFormats : IXLConditionalFormats, IEnumerable<XLConditionalFormat>, ISheetListener, IWorkbookListener
     {
         private readonly XLWorksheet _worksheet;
         private readonly List<XLConditionalFormat> _conditionalFormats = new();
@@ -91,7 +90,7 @@ namespace ClosedXML.Excel
                 var remainingAreas = conditionalFormat.Areas.Excluding(area);
                 if (remainingAreas.Count > 0)
                 {
-                    conditionalFormat.Areas = remainingAreas;
+                    conditionalFormat.SetAreas(remainingAreas);
                 }
                 else
                 {
@@ -192,7 +191,7 @@ namespace ClosedXML.Excel
                 {
                     var sameFormatCount = --remainingCounts[formatId];
                     var (rulesToConsolidate, areasWithSameFormat) = GetConsolidatableRules(formats, ids, sameFormatCount);
-                    var consolidatedAreas = areasWithSameFormat.GetConsolidated();
+                    var consolidatedAreas = format.GetConsolidatedAreas(areasWithSameFormat);
                     var consolidatedCf = new XLConditionalFormat(_worksheet, format, consolidatedAreas)
                     {
                         Priority = format.Priority
@@ -297,75 +296,39 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            var inserted = new SheetArea(sheet.Name, insertedArea);
-            var refMod = new ReferenceShiftOnInsertRefModVisitor(inserted, true);
-            AdjustFormulas(refMod);
-
-            AdjustConditionalFormatAreas(sheet, inserted.Area, static (sqref, insertedArea) => sqref.InsertAndShiftDown(insertedArea));
+            Shift(XLAreaShift.InsertDown(sheet, insertedArea));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            var inserted = new SheetArea(sheet.Name, insertedArea);
-            var refMod = new ReferenceShiftOnInsertRefModVisitor(inserted, false);
-            AdjustFormulas(refMod);
-
-            AdjustConditionalFormatAreas(sheet, inserted.Area, static (sqref, insertedArea) => sqref.InsertAndShiftRight(insertedArea));
+            Shift(XLAreaShift.InsertRight(sheet, insertedArea));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
-            var deleted = new SheetArea(sheet.Name, deletedArea);
-            var refMod = new ReferenceShiftOnDeleteRefModVisitor(deleted, XLShiftDeletedCells.ShiftCellsLeft);
-            AdjustFormulas(refMod);
-
-            AdjustConditionalFormatAreas(sheet, deleted.Area, static (sqref, deletedArea) => sqref.DeleteAndShiftLeft(deletedArea));
+            Shift(XLAreaShift.DeleteLeft(sheet, deletedArea));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
-            var deleted = new SheetArea(sheet.Name, deletedArea);
-            var refMod = new ReferenceShiftOnDeleteRefModVisitor(deleted, XLShiftDeletedCells.ShiftCellsUp);
-            AdjustFormulas(refMod);
-
-            AdjustConditionalFormatAreas(sheet, deleted.Area, static (sqref, deletedArea) => sqref.DeleteAndShiftUp(deletedArea));
+            Shift(XLAreaShift.DeleteUp(sheet, deletedArea));
         }
 
-        private void AdjustFormulas(CopyVisitor refMod)
+        private void Shift(XLAreaShift shift)
         {
-            foreach (var conditionalFormat in _conditionalFormats)
-            {
-                var anchor = conditionalFormat.Areas[0].FirstPoint;
-                var formulaIndexes = conditionalFormat.Values.Where(x => x.Value?.IsFormula == true).Select(x => x.Key).ToArray();
-                foreach (var index in formulaIndexes)
-                {
-                    var originalFormula = conditionalFormat.GetRequiredValue(index);
-                    var shiftedFormula = FormulaConverter.ModifyA1(originalFormula.Value, _worksheet.Name, anchor.Row, anchor.Column, refMod);
-                    conditionalFormat.Values[index] = new XLFormula(shiftedFormula) { IsFormula = true };
-                }
-            }
-        }
-
-        private void AdjustConditionalFormatAreas(XLWorksheet sheet, Area affectedRange, Func<XLAreaList, Area, XLAreaList> adjustAreas)
-        {
-            if (sheet != _worksheet)
-                return;
-
-            for (var i = _conditionalFormats.Count - 1; i >= 0; --i)
-            {
-                var conditionalFormat = _conditionalFormats[i];
-                var modifiedAreaList = adjustAreas(conditionalFormat.Areas, affectedRange);
-                if (modifiedAreaList.Count == 0)
-                {
-                    _conditionalFormats.RemoveAt(i);
-                }
-                else
-                {
-                    conditionalFormat.Areas = modifiedAreaList;
-                }
-            }
+            shift.Shift(_worksheet, _conditionalFormats);
         }
 
         #endregion
+
+        void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
+        {
+            var refMod = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
+            foreach (var conditionalFormat in _conditionalFormats)
+            {
+                var origin = conditionalFormat.Areas.Count > 0 ? conditionalFormat.Areas[0].FirstPoint : new Point(1, 1);
+                conditionalFormat.ModifyFormulas(_worksheet.Name, origin, refMod);
+            }
+        }
     }
 }

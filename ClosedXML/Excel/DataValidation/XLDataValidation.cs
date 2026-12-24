@@ -6,7 +6,7 @@ using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
-    internal class XLDataValidation : IXLDataValidation
+    internal class XLDataValidation : IXLDataValidation, IXLAreaFormulas
     {
         private readonly XLWorksheet _worksheet;
 
@@ -35,18 +35,23 @@ namespace ClosedXML.Excel
 
         internal XLAreaList Areas { get; set; } = XLAreaList.Empty;
 
+        XLAreaList IXLAreaFormulas.Areas
+        {
+            get => Areas;
+            set => Areas = value;
+        }
+
         public void Clear()
         {
             Initialize();
         }
 
+        /// <summary>
+        /// Copy the settings and the texts of the formulas. The method does not change the areas.
+        /// </summary>
         internal void CopyFrom(IXLDataValidation dataValidation)
         {
             if (dataValidation == this) return;
-
-            var addRanges = Areas.Count == 0;
-            if (addRanges)
-                AddRanges(dataValidation.Ranges);
 
             IgnoreBlanks = dataValidation.IgnoreBlanks;
             InCellDropdown = dataValidation.InCellDropdown;
@@ -63,34 +68,10 @@ namespace ClosedXML.Excel
             // A moved formula can be longer than the limit of the setter, so set the fields.
             minValue = dataValidation.MinValue;
             maxValue = dataValidation.MaxValue;
-
-            // The ranges can have a different order than the areas.
-            if (addRanges && dataValidation is XLDataValidation { Areas.Count: > 0 } original && Areas.Count > 0)
-                MoveFormulas(original.Areas[0].FirstPoint, Areas[0].FirstPoint);
         }
 
-        /// <summary>
-        /// Set the areas. Each cell that stays in the data validation keeps the meaning of the formulas.
-        /// </summary>
-        internal void SetAreas(XLAreaList areas)
-        {
-            if (Areas.Count > 0 && areas.Count > 0)
-            {
-                var origin = Areas[0].FirstPoint;
-                areas = areas.WithFirstPoint(origin);
-                MoveFormulas(origin, areas[0].FirstPoint);
-            }
-
-            Areas = areas;
-        }
-
-        /// <summary>
-        /// Change the relative references of the formulas for a new first cell. A formula is relative to the first
-        /// cell of the first area.
-        /// </summary>
-        /// <param name="origin">The old first cell.</param>
-        /// <param name="destination">The new first cell.</param>
-        internal void MoveFormulas(Point origin, Point destination)
+        /// <inheritdoc/>
+        public void MoveFormulas(Point origin, Point destination)
         {
             if (origin == destination)
                 return;
@@ -98,6 +79,13 @@ namespace ClosedXML.Excel
             // The formula can become longer than the limit of the setter, so set the fields.
             minValue = MoveFormula(minValue, origin, destination);
             maxValue = MoveFormula(maxValue, origin, destination);
+        }
+
+        /// <inheritdoc/>
+        public void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            minValue = ModifyFormula(minValue, sheetName, origin, refMod);
+            maxValue = ModifyFormula(maxValue, sheetName, origin, refMod);
         }
 
         /// <summary>
@@ -113,6 +101,29 @@ namespace ClosedXML.Excel
             return (
                 ConvertFormula(minValue, FormulaConversionType.A1ToR1C1, origin) ?? minValue,
                 ConvertFormula(maxValue, FormulaConversionType.A1ToR1C1, origin) ?? maxValue);
+        }
+
+        /// <inheritdoc/>
+        IReadOnlyList<string> IXLAreaFormulas.GetRelativeFormulas()
+        {
+            var formulas = GetFormulasR1C1();
+            return [formulas.MinValue, formulas.MaxValue];
+        }
+
+        /// <inheritdoc/>
+        IXLAreaFormulas IXLAreaFormulas.CreateCopy(XLAreaList areas)
+        {
+            return new XLDataValidation(_worksheet, this, areas);
+        }
+
+        /// <summary>
+        /// Set the formulas from a file. The limit of the setters is only for a formula of the user, because a change of
+        /// the sheet can make a formula longer.
+        /// </summary>
+        internal void SetLoadedFormulas(string? formula1, string? formula2)
+        {
+            minValue = formula1 ?? minValue;
+            maxValue = formula2 ?? maxValue;
         }
 
         private static string MoveFormula(string formula, Point origin, Point destination)
@@ -140,6 +151,29 @@ namespace ClosedXML.Excel
             {
                 // The value can be a text that is not a formula.
                 return null;
+            }
+        }
+
+        private static string ModifyFormula(string formula, string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            // A user can write the formula with an equal sign. It is not a part of the formula.
+            var formulaStart = formula.Length - formula.AsSpan().TrimStart().Length;
+            if (formulaStart < formula.Length && formula[formulaStart] == '=')
+                formulaStart++;
+
+            var formulaA1 = formula[formulaStart..].Trim();
+            if (formulaA1.Length == 0)
+                return formula;
+
+            try
+            {
+                var modified = FormulaConverter.ModifyA1(formulaA1, sheetName, origin.Row, origin.Column, refMod);
+                return modified == formulaA1 ? formula : formula[..formulaStart] + modified;
+            }
+            catch (ParsingException)
+            {
+                // The value can be a text that is not a formula. Keep it.
+                return formula;
             }
         }
 

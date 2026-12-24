@@ -239,6 +239,12 @@ namespace ClosedXML.Excel
                 {
                     yield return definedName;
                 }
+
+                yield return sheet.DataValidations;
+                yield return sheet.ConditionalFormats;
+
+                foreach (var sparklineGroup in sheet.SparklineGroupsInternal)
+                    yield return sparklineGroup;
             }
         }
 

@@ -580,16 +580,16 @@ namespace ClosedXML.Tests.Excel.DataValidations
 
             var copy = ws.CopyTo("Copy");
 
-            Assert.AreEqual("B1>5", copy.DataValidations.Single().Value);
-            Assert.AreEqual("A1:A1", copy.DataValidations.Single().Ranges.First().RangeAddress.ToString());
+            Assert.AreEqual("D5>5", copy.DataValidations.Single().Value);
 
             using var ms = new MemoryStream();
             wb.SaveAs(ms, new SaveOptions { ConsolidateDataValidationRanges = consolidate });
             using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
-            using var reader = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
-            var xml = reader.ReadToEnd();
-            var expected = consolidate ? "sqref=\"A1:A1 C5:C5\"><x:formula1>B1&gt;5<" : "sqref=\"C5:C5 A1:A1\"><x:formula1>D5&gt;5<";
-            StringAssert.Contains(expected, xml);
+            foreach (var sheet in new[] { "sheet1", "sheet2" })
+            {
+                using var reader = new StreamReader(archive.GetEntry($"xl/worksheets/{sheet}.xml")!.Open());
+                StringAssert.Contains("sqref=\"C5:C5 A1:A1\"><x:formula1>D5&gt;5<", reader.ReadToEnd());
+            }
         }
 
         [Test]

@@ -10,7 +10,7 @@ using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
-    internal class XLSparklineGroup : IXLSparklineGroup, ISheetListener
+    internal class XLSparklineGroup : IXLSparklineGroup, ISheetListener, IWorkbookListener
     {
         private readonly XLWorksheet _worksheet;
         private readonly Dictionary<Point, SparklineFormula?> _sparklines = new();
@@ -508,6 +508,11 @@ namespace ClosedXML.Excel
             AdjustSourceData(refMod);
         }
 
+        void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
+        {
+            AdjustSourceData(RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
+        }
+
         private void ShiftLocation(SheetArea shiftedRange, Func<Point, Area, Point?> shiftLocation)
         {
             // If shift was on another worksheet, there is no way to affect sparklines for this worksheet of this group
@@ -527,7 +532,7 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void AdjustSourceData(CopyVisitor refMod)
+        private void AdjustSourceData(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
         {
             // Can't modify dictionary while iterating over it, make a copy.
             var locationsCopy = new List<Point>(_sparklines.Keys);
@@ -536,8 +541,15 @@ namespace ClosedXML.Excel
                 var originalSourceData = _sparklines[location];
                 if (originalSourceData is not null)
                 {
-                    var shiftedSourceData = FormulaConverter.ModifyA1(originalSourceData.Value.Text, _worksheet.Name, location.Row, location.Column, refMod);
-                    _sparklines[location] = new SparklineFormula(shiftedSourceData);
+                    try
+                    {
+                        var shiftedSourceData = FormulaConverter.ModifyA1(originalSourceData.Value.Text, _worksheet.Name, location.Row, location.Column, refMod);
+                        _sparklines[location] = new SparklineFormula(shiftedSourceData);
+                    }
+                    catch (ParsingException)
+                    {
+                        // A loaded formula can be invalid. Keep it, so the change of the sheet does not stop in the middle.
+                    }
                 }
             }
         }
