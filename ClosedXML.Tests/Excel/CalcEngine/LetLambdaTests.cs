@@ -102,8 +102,6 @@ public class LetLambdaTests
     [TestCase("COUNT({0})", 0)]
     [TestCase("COUNTA({0})", 1)]
     [TestCase("ROWS({0})", 1)]
-    [TestCase("IFERROR({0},1)(5)", 5)]
-    [TestCase("IFERROR(1/0,{0})(5)", 5)]
     [TestCase("INDEX({0},1)(5)", 5)]
     [TestCase("CHOOSE(1,{0})(5)", 5)]
     [TestCase("ERROR.TYPE({0})", XLError.NoValueAvailable)]
@@ -131,10 +129,22 @@ public class LetLambdaTests
     [TestCase("SEQUENCE({0})", XLError.IncompatibleValue)]
     [TestCase("IF(TRUE,{0})", XLError.Calculation)]
     [TestCase("IFERROR({0},1)", XLError.Calculation)]
-    [TestCase("IFERROR(1/0,{0})", XLError.Calculation)]
     [TestCase("INDEX({0},1)", XLError.Calculation)]
     [TestCase("TRANSPOSE({0})", XLError.Calculation)]
+
+    // Excel did not calculate these formulas. They follow from the results above.
     [TestCase("SINGLE({0})", XLError.Calculation)]
+    [TestCase("IFERROR({0},1)(5)", 5)]
+    [TestCase("IFERROR(1/0,{0})", XLError.Calculation)]
+    [TestCase("IFERROR(1/0,{0})(5)", 5)]
+    [TestCase("XLOOKUP(9,{1;2},{3;4},{0})", XLError.Calculation)]
+    [TestCase("XLOOKUP(9,{1;2},{3;4},{0})(5)", 5)]
+    [TestCase("XLOOKUP(1,{1},{0})(5)", 5)]
+    [TestCase("SORT({0})(5)", 5)]
+    [TestCase("UNIQUE({0})(5)", 5)]
+    [TestCase("FILTER({0},TRUE)(5)", 5)]
+    [TestCase("FILTER({1;2},{FALSE;FALSE},{0})(5)", 5)]
+    [TestCase("ISERROR(XLOOKUP(9,{1;2},{3;4},{0}))", false)]
     [Issue("254")]
     public void Lambda_is_not_an_error(string formula, object expected)
     {
@@ -158,6 +168,29 @@ public class LetLambdaTests
             ws.Range("C2:C3").FormulaArrayA1 = text;
             Assert.AreEqual(value, ws.Cell("C3").Value, text);
         }
+    }
+
+    [TestCase("IF({TRUE;FALSE},LAMBDA(x,x),1)", XLError.Calculation, 1)]
+    [TestCase("CHOOSE({1;2},LAMBDA(x,x),1)", XLError.Calculation, 1)]
+    [TestCase("IFERROR({1;#N/A},LAMBDA(x,x))", 1, XLError.Calculation)]
+    [TestCase("IFERROR(LAMBDA(x,x),{1;2})", XLError.Calculation, XLError.Calculation)]
+    [TestCase("XLOOKUP({1;9},{1;2},{3;4},LAMBDA(x,x))", 3, XLError.Calculation)]
+    [TestCase("{1;2}+LAMBDA(x,x)", XLError.IncompatibleValue, XLError.IncompatibleValue)]
+    [TestCase("ROUND({1;2},LAMBDA(x,x))", XLError.IncompatibleValue, XLError.IncompatibleValue)]
+    [Issue("254")]
+    public void Item_that_is_a_lambda_is_an_error(string formula, object first, object second)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B2").SetDynamicFormulaA1(formula);
+        ws.Range("C2:C3").FormulaArrayA1 = formula;
+        foreach (var column in new[] { "B", "C" })
+        {
+            Assert.AreEqual(ToValue(first), ws.Cell($"{column}2").Value);
+            Assert.AreEqual(ToValue(second), ws.Cell($"{column}3").Value);
+        }
+
+        static XLCellValue ToValue(object value) => value is int number ? number : (XLCellValue)(XLError)value;
     }
 
     [Test]
