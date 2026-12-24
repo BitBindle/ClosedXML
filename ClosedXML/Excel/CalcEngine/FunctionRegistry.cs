@@ -24,6 +24,8 @@ namespace ClosedXML.Excel.CalcEngine
     {
         private readonly Dictionary<string, FunctionDefinition> _func = new(StringComparer.InvariantCultureIgnoreCase);
 
+        internal IEnumerable<string> Names => _func.Keys;
+
         public bool TryGetFunc(string name, [NotNullWhen(true)] out FunctionDefinition? func)
         {
             return _func.TryGetValue(name, out func);
@@ -45,11 +47,11 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Register a function with a <see cref="FunctionDefinition.FallbackParameter"/>.
+        /// Register a function with <see cref="FunctionDefinition.ResultParameters"/>.
         /// </summary>
-        public void RegisterLookupFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, int fallbackParameter, AllowRange allowRanges, params int[] markedParams)
+        public void RegisterResultFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, (int First, int Last) resultParameters, AllowRange allowRanges, params int[] markedParams)
         {
-            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { FallbackParameter = fallbackParameter });
+            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { ResultParameters = resultParameters });
         }
 
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)

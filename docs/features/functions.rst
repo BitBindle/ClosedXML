@@ -1159,6 +1159,13 @@ Future functions
    * - _xlfn.ISOWEEKNUM
      - **Yes**
 
+   * - :rspan:`1` Logical
+     - _xlfn.LAMBDA
+     - **Yes**
+
+   * - _xlfn.LET
+     - **Yes**
+
    * - Lookup and Reference
      - _xlfn.SINGLE
      - **Yes**
