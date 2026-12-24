@@ -532,6 +532,7 @@ namespace ClosedXML.Excel
             {
                 var drawingsPart = wsPart.DrawingsPart;
                 var unnamedPictures = new List<XLPicture>();
+                var partData = new Dictionary<OpenXmlPart, Byte[]>();
 
                 var anchorIndex = -1;
                 foreach (var anchor in worksheetDrawing.ChildElements)
@@ -565,7 +566,7 @@ namespace ClosedXML.Excel
                         if (spPr.Transform2D?.Extents?.Cy?.Value is { } cy)
                             picture.Height = ConvertFromEnglishMetricUnits(cy, ws.Workbook.DpiY);
 
-                        picture.Template = XLPictureTemplate.Load(drawingsPart, anchorPicture, picture.Width, picture.Height);
+                        picture.Template = XLPictureTemplate.Load(drawingsPart, anchorPicture, picture.Width, picture.Height, partData);
 
                         if (anchor is Xdr.AbsoluteAnchor absoluteAnchor)
                         {

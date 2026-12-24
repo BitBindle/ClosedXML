@@ -115,8 +115,8 @@ namespace ClosedXML.Excel
             finally
             {
                 // The dispose writes the changed parts to the package, also after an exception.
-                if (isSaved || isSource)
-                    context.SourceActions.ForEach(action => action());
+                var actions = isSaved || isSource ? context.SourceActions : context.UndoActions;
+                actions.ForEach(action => action());
             }
         }
 
@@ -131,10 +131,46 @@ namespace ClosedXML.Excel
             if (context.IncompleteSheetPart is { } worksheetPart)
                 workbookPart.DeletePart(worksheetPart);
 
-            var incompleteSheets = workbookPart.Workbook?.Sheets?.Elements<Sheet>()
+            if (workbookPart.Workbook is not { Sheets: { } sheets } workbook)
+                return;
+
+            var oldSheets = sheets.Elements<Sheet>().ToList();
+            var incompleteSheets = oldSheets
                 .Where(sheet => sheet.Id?.Value is { Length: > 0 } relId && !workbookPart.HasPartWithId(relId))
                 .ToList();
-            incompleteSheets?.ForEach(sheet => sheet.Remove());
+            if (incompleteSheets.Count == 0)
+                return;
+
+            incompleteSheets.ForEach(sheet => sheet.Remove());
+
+            // The workbook part refers to a sheet by its index. A load throws for the index of a removed sheet.
+            var newSheets = sheets.Elements<Sheet>().ToList();
+            foreach (var definedName in workbook.DefinedNames?.Elements<DefinedName>().ToList() ?? [])
+            {
+                if (definedName.LocalSheetId?.Value is not { } index)
+                    continue;
+
+                if (GetNewIndex(index) is { } newIndex)
+                    definedName.LocalSheetId = newIndex;
+                else
+                    definedName.Remove();
+            }
+
+            var firstVisibleIndex = (UInt32)Math.Max(0, newSheets.FindIndex(sheet => sheet.State is null || sheet.State.Value == SheetStateValues.Visible));
+            foreach (var view in workbook.BookViews?.Elements<WorkbookView>() ?? [])
+            {
+                if (view.ActiveTab?.Value is { } activeTab)
+                    view.ActiveTab = GetNewIndex(activeTab) ?? firstVisibleIndex;
+
+                if (view.FirstSheet?.Value is { } firstSheet)
+                    view.FirstSheet = GetNewIndex(firstSheet) ?? firstVisibleIndex;
+            }
+
+            UInt32? GetNewIndex(UInt32 oldIndex)
+            {
+                var newIndex = oldIndex < oldSheets.Count ? newSheets.IndexOf(oldSheets[(Int32)oldIndex]) : -1;
+                return newIndex >= 0 ? (UInt32)newIndex : null;
+            }
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
@@ -368,8 +404,16 @@ namespace ClosedXML.Excel
 
                 if (!hasAnyVmlElements && vmlDrawingPart is not null)
                 {
+                    // The source of the workbook still has the part after a failed save to a different package.
+                    var sourceId = worksheet.LegacyDrawingId;
+                    context.UndoActions.Add(() => worksheet.LegacyDrawingId = sourceId);
                     worksheet.LegacyDrawingId = null;
                     worksheetPart.DeletePart(vmlDrawingPart);
+                }
+                else if (worksheet.LegacyDrawingId is { } legacyDrawingId && !worksheetPart.HasPartWithId(legacyDrawingId))
+                {
+                    // After a failed save, the sheet can have the id of a part that the package does not have.
+                    worksheet.LegacyDrawingId = null;
                 }
 
                 var xlTables = worksheet.Tables;

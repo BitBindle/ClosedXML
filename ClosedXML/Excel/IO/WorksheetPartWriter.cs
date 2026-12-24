@@ -1920,6 +1920,7 @@ namespace ClosedXML.Excel.IO
             // Find the anchors before the first change, because a change of the part can change the index of an anchor.
             var anchors = GetSavedAnchors(worksheetPart.DrawingsPart, pictures);
             var writtenPictures = new HashSet<Drawings.XLPicture>();
+            var shapeIds = new DrawingShapeIds();
             try
             {
                 if (worksheetPart.DrawingsPart is { } drawingsPart)
@@ -1927,12 +1928,12 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var picture in pictures)
                 {
-                    anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), context);
+                    anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), shapeIds, context);
                     writtenPictures.Add(picture);
                 }
 
-                if (pictures.Count > 0)
-                    SetUniqueShapeIds(worksheetPart);
+                if (pictures.Count > 0 && worksheetPart.DrawingsPart?.WorksheetDrawing is { } worksheetDrawing)
+                    shapeIds.SetUniqueIds(worksheetDrawing);
             }
             finally
             {
@@ -2018,7 +2019,7 @@ namespace ClosedXML.Excel.IO
         /// Write the picture to its existing anchor or to a new anchor.
         /// </summary>
         /// <returns>The anchor of the picture.</returns>
-        private static OpenXmlElement WritePictureAnchor(WorksheetPart worksheetPart, Drawings.XLPicture pic, OpenXmlElement? existingAnchor, SaveContext context)
+        private static OpenXmlElement WritePictureAnchor(WorksheetPart worksheetPart, Drawings.XLPicture pic, OpenXmlElement? existingAnchor, DrawingShapeIds shapeIds, SaveContext context)
         {
             var drawingsPart = worksheetPart.DrawingsPart ??
                                worksheetPart.AddNewPart<DrawingsPart>(context.RelIdGenerator.GetNext(RelType.Workbook));
@@ -2178,7 +2179,7 @@ namespace ClosedXML.Excel.IO
 
                 // The load needs the element, so it exists.
                 var properties = picture.NonVisualPictureProperties!.NonVisualDrawingProperties!;
-                properties.Id = GetNewShapeId(worksheetDrawing);
+                properties.Id = shapeIds.GetNewId(worksheetDrawing);
                 properties.Name = pic.Name;
                 return picture;
             }
@@ -2187,7 +2188,7 @@ namespace ClosedXML.Excel.IO
             {
                 return new Xdr.Picture(
                     new Xdr.NonVisualPictureProperties(
-                        new Xdr.NonVisualDrawingProperties { Id = GetNewShapeId(worksheetDrawing), Name = pic.Name },
+                        new Xdr.NonVisualDrawingProperties { Id = shapeIds.GetNewId(worksheetDrawing), Name = pic.Name },
                         new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
                     ),
                     new Xdr.BlipFill(
@@ -2211,38 +2212,6 @@ namespace ClosedXML.Excel.IO
                 shapeProperties.Transform2D ??= new Transform2D(new Offset { X = 0, Y = 0 });
                 shapeProperties.Transform2D.Extents = new Extents { Cx = cx, Cy = cy };
             }
-        }
-
-        /// <summary>
-        /// Give a new id to each shape that has no id or has the id of a different shape. The other shapes keep their ids,
-        /// because a connector refers to the ids of its shapes.
-        /// </summary>
-        private static void SetUniqueShapeIds(WorksheetPart worksheetPart)
-        {
-            if (worksheetPart.DrawingsPart?.WorksheetDrawing is not { } worksheetDrawing)
-                return;
-
-            // A fallback is a second form of the same shape, so it can have the same id.
-            var usedIds = new HashSet<UInt32>();
-            var shapesWithoutId = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>()
-                .Where(properties => !properties.Ancestors<AlternateContentFallback>().Any())
-                .Where(properties => properties.Id?.Value is not { } id || !usedIds.Add(id))
-                .ToList();
-            foreach (var properties in shapesWithoutId)
-                properties.Id = GetNewShapeId(worksheetDrawing);
-        }
-
-        /// <summary>
-        /// Get an id that no shape of the drawing has. A shape can have a different namespace, for example an ink shape.
-        /// </summary>
-        private static UInt32 GetNewShapeId(Xdr.WorksheetDrawing worksheetDrawing)
-        {
-            var usedIds = worksheetDrawing.Descendants()
-                .Where(element => element.LocalName == "cNvPr")
-                .Select(element => UInt32.TryParse(element.GetAttributes().FirstOrDefault(a => a.LocalName == "id").Value, CultureInfo.InvariantCulture, out var id) ? id : 0)
-                .ToHashSet();
-            var maxId = usedIds.DefaultIfEmpty().Max();
-            return maxId < Int32.MaxValue ? maxId + 1 : Enumerable.Range(1, Int32.MaxValue).Select(id => (UInt32)id).First(id => !usedIds.Contains(id));
         }
 
         private static void PopulateTablePartReferences(XLTables xlTables, Worksheet worksheet, XLWorksheetContentManager cm)

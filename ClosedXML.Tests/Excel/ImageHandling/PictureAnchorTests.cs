@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using ClosedXML.Excel.Exceptions;
@@ -563,20 +564,106 @@ internal class PictureAnchorTests
     [Issue("207")]
     public void Save_gives_a_new_id_only_to_a_shape_with_the_id_of_a_different_shape()
     {
-        // The two forms of a shape in an alternate content have one id.
-        const string alternateContent =
-            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" Requires=\"a14\">{0}</mc:Choice><mc:Fallback>{0}</mc:Fallback></mc:AlternateContent>";
         using var ms = CreateWorkbook(
             TwoCellAnchor(0, 0, Picture(4294967295, "P1", "rId1")) +
             TwoCellAnchor(3, 3, Picture(1, "P2", "rId1")) +
             TwoCellAnchor(6, 6, Shape(1, "Same")) +
-            TwoCellAnchor(9, 9, string.Format(alternateContent, Shape(3, "Alternate"))));
+            TwoCellAnchor(9, 9, AlternateContent(Shape(3, "Alternate"))));
 
         using var saved = LoadAndSave(ms);
 
         AssertDrawing(saved, (_, drawing) => CollectionAssert.AreEqual(
             new[] { ("P1", 4294967295U), ("P2", 1U), ("Same", 2U), ("Alternate", 3U), ("Alternate", 3U) },
             GetShapeIds(drawing)));
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Save_gives_the_same_new_id_to_the_two_forms_of_a_shape()
+    {
+        using var ms = CreateWorkbook(
+            TwoCellAnchor(0, 0, Picture(3, "P1", "rId1")) +
+            TwoCellAnchor(3, 3, AlternateContent(Shape(3, "A"))) +
+            TwoCellAnchor(6, 6, AlternateContent(Group(Shape(8, "B") + Shape(8, "C")))));
+
+        using var saved = LoadAndSave(ms);
+
+        AssertDrawing(saved, (_, drawing) => CollectionAssert.AreEqual(
+            new[] { ("P1", 3U), ("A", 9U), ("A", 9U), ("Group", 10U), ("B", 8U), ("C", 11U), ("Group", 10U), ("B", 8U), ("C", 11U) },
+            GetShapeIds(drawing)));
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Load_reads_a_shared_image_one_time()
+    {
+        const int size = 1_000_000;
+        const int pictures = 20;
+        using var ms = CreateWorkbook(string.Concat(Enumerable.Range(0, pictures).Select(i => TwoCellAnchor(i, i, PictureWithPhoto(i + 2, $"P{i}")))));
+        AddPhoto(ms, new byte[size]);
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        using var wb = new XLWorkbook(ms);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+        Assert.AreEqual(pictures, wb.Worksheets.Single().Pictures.Count);
+        Assert.Less(allocated, size * pictures / 2);
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Copies_of_a_picture_can_be_saved_at_the_same_time()
+    {
+        const int saves = 3000;
+        var photo = new byte[] { 1, 2, 3 };
+        using var ms = CreateWorkbook(TwoCellAnchor(1, 1, PictureWithPhoto(2, "P1")));
+        AddPhoto(ms, photo);
+        using var wb = new XLWorkbook(ms);
+
+        // Each copy has this template, also in a different workbook.
+        var template = ((XLPicture)wb.Worksheets.Single().Picture("P1")).Template!;
+        var correctSaves = 0;
+        var threads = Enumerable.Range(0, 4).Select(_ => new Thread(SaveCopies)).ToArray();
+        Array.ForEach(threads, thread => thread.Start());
+        Array.ForEach(threads, thread => thread.Join());
+
+        Assert.AreEqual(saves * threads.Length, correctSaves);
+
+        void SaveCopies()
+        {
+            using var document = SpreadsheetDocument.Create(new MemoryStream(), SpreadsheetDocumentType.Workbook);
+            var drawingsPart = document.AddWorkbookPart().AddNewPart<WorksheetPart>().AddNewPart<DrawingsPart>();
+            for (var i = 0; i < saves; ++i)
+            {
+                template.CreatePicture(drawingsPart, "rId1", () => "rId2");
+                if (ReadPart(drawingsPart.GetPartById("rId2")).AsSpan().SequenceEqual(photo))
+                    Interlocked.Increment(ref correctSaves);
+
+                drawingsPart.DeletePart("rId2");
+            }
+        }
+    }
+
+    private static string PictureWithPhoto(long id, string name)
+    {
+        return Picture(id, name, "rId1").Replace("<a:blip r:embed=\"rId1\"/>",
+            "<a:blip r:embed=\"rId1\"><a:extLst><a:ext uri=\"{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}\"><a14:imgProps xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\"><a14:imgLayer r:embed=\"rIdPhoto\"/></a14:imgProps></a:ext></a:extLst></a:blip>");
+    }
+
+    private static void AddPhoto(MemoryStream workbook, byte[] photo)
+    {
+        using var document = SpreadsheetDocument.Open(workbook, true);
+        var drawingsPart = document.WorkbookPart!.WorksheetParts.Single().DrawingsPart!;
+        drawingsPart.AddExtendedPart(PhotoRelationship, "image/vnd.ms-photo", ".wdp", "rIdPhoto").FeedData(new MemoryStream(photo));
+    }
+
+    /// <summary>
+    /// Create a shape that has two forms. The two forms have one id.
+    /// </summary>
+    private static string AlternateContent(string shape)
+    {
+        return "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">" +
+               $"<mc:Choice xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" Requires=\"a14\">{shape}</mc:Choice><mc:Fallback>{shape}</mc:Fallback></mc:AlternateContent>";
     }
 
     [Test]
@@ -677,7 +764,7 @@ internal class PictureAnchorTests
     [Issue("207")]
     public void Save_after_a_failed_save_writes_a_new_sheet(
         [Values("file", "stream", "different stream", "new workbook")] string source,
-        [Values("keep", "delete", "add table")] string change)
+        [Values("keep", "delete", "delete comment", "add table")] string change)
     {
         using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "P1", "rId1")));
         using var file = new TemporaryFile();
@@ -710,6 +797,8 @@ internal class PictureAnchorTests
             ws.Pictures.Delete("Broken");
             if (change == "delete")
                 ws.Delete();
+            else if (change == "delete comment")
+                ws.Cell("F1").GetComment().Delete();
             else if (change == "add table")
                 ws.Cell("A20").InsertTable(new[] { new { Text = "a" } }, "Data2");
 
@@ -731,11 +820,124 @@ internal class PictureAnchorTests
             return;
 
         Assert.AreEqual(change == "add table" ? 2 : 1, sheet.Tables.Count());
-        Assert.AreEqual("Comment", sheet.Cell("F1").GetComment().Text);
+        Assert.AreEqual(change == "delete comment" ? "" : "Comment", sheet.Cell("F1").HasComment ? sheet.Cell("F1").GetComment().Text : "");
         Assert.AreEqual(1, sheet.PivotTables.Count());
         CollectionAssert.AreEqual(new[] { ("First", "C5"), ("Second", "D9") }, sheet.Pictures.Select(p => (p.Name, p.TopLeftCell!.Address.ToString())));
         CollectionAssert.AreEqual(ReadAll(image), sheet.Picture("First").ImageStream.ToArray());
         CollectionAssert.AreEqual(ReadAll(otherImage), sheet.Picture("Second").ImageStream.ToArray());
+
+        // Excel cannot open a sheet with a reference to a VML part that does not exist.
+        using var document = SpreadsheetDocument.Open(savedStream, false);
+        var workbookPart = document.WorkbookPart!;
+        var sheetId = workbookPart.Workbook!.Descendants<Spreadsheet.Sheet>().Single(s => s.Name == "New").Id!.Value!;
+        var worksheetPart = (WorksheetPart)workbookPart.GetPartById(sheetId);
+        CollectionAssert.AreEqual(
+            worksheetPart.VmlDrawingParts.Select(part => worksheetPart.GetIdOfPart(part)),
+            worksheetPart.Worksheet!.Elements<Spreadsheet.LegacyDrawing>().Select(drawing => drawing.Id!.Value));
+        Assert.AreEqual(change == "delete comment" ? 0 : 1, worksheetPart.VmlDrawingParts.Count());
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Save_after_a_failed_save_gives_a_new_pivot_table_its_own_part([Values] bool isLoaded, [Range(0, 4)] int tables)
+    {
+        using var ms = CreateWorkbook("");
+        using var result = new MemoryStream();
+        using (var wb = isLoaded ? new XLWorkbook(ms) : new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("New");
+            ws.Cell("A1").InsertData(new object[] { ("Name", "Number"), ("a", 1), ("b", 2) });
+            var range = ws.Range("A1:B3");
+            ws.PivotTables.Add("P1", ws.Cell("D1"), range).RowLabels.Add("Name");
+            ws.PivotTables.Add("P2", ws.Cell("H1"), range).RowLabels.Add("Name");
+            var broken = wb.AddWorksheet("Broken");
+            using var image = GetImage();
+            broken.AddPicture(image, "Broken").ImageStream.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => wb.SaveAs(new MemoryStream()));
+
+            broken.Delete();
+            ws.PivotTables.Delete("P1");
+            for (var i = 0; i < tables; ++i)
+                ws.Cell(20 + 5 * i, 1).InsertTable(new[] { new { Text = "a" } }, $"Data{i}");
+
+            ws.PivotTables.Add("P0", ws.Cell("L1"), range).RowLabels.Add("Name");
+            wb.SaveAs(result, validate: true);
+        }
+
+        using var saved = new XLWorkbook(result);
+        CollectionAssert.AreEquivalent(new[] { ("P0", "L1"), ("P2", "H1") }, saved.Worksheet("New").PivotTables.Select(pt => (pt.Name, pt.TargetCell.Address.ToString())));
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Save_after_a_failed_save_removes_the_shapes_of_deleted_comments()
+    {
+        using var ms = CreateWorkbook("", ws => ws.Cell("F1").CreateComment().AddText("Comment"));
+        using var result = new MemoryStream();
+        using (var wb = new XLWorkbook(ms))
+        {
+            var ws = wb.Worksheets.Single();
+            ws.Cell("F1").GetComment().Delete();
+            using var image = GetImage();
+            ws.AddPicture(image, "Broken").ImageStream.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => wb.SaveAs(new MemoryStream()));
+
+            ws.Pictures.Delete("Broken");
+            wb.SaveAs(result, validate: true);
+        }
+
+        using var document = SpreadsheetDocument.Open(result, false);
+        var worksheetPart = document.WorkbookPart!.WorksheetParts.Single();
+        CollectionAssert.IsEmpty(worksheetPart.VmlDrawingParts);
+        CollectionAssert.IsEmpty(worksheetPart.Worksheet!.Elements<Spreadsheet.LegacyDrawing>());
+    }
+
+    [TestCase("First", false, "First")]
+    [TestCase("New", false, "First")]
+    [TestCase("New", true, "Last")]
+    [TestCase("Last", false, "Last")]
+    [Issue("207")]
+    public void File_of_a_failed_save_has_no_reference_to_a_removed_sheet(string activeSheet, bool isFirstHidden, string expectedActiveSheet)
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet("First");
+            wb.AddWorksheet("Last");
+            wb.SaveAs(ms);
+        }
+
+        using (var wb = new XLWorkbook(ms))
+        {
+            var ws = wb.AddWorksheet("New", 2);
+            foreach (var sheet in wb.Worksheets)
+                sheet.DefinedNames.Add($"Name{sheet.Name}", sheet.Range("A1:B2"));
+
+            wb.DefinedNames.Add("Global", ws.Range("A1:B2"));
+            ws.PageSetup.PrintAreas.Add("A1:C3");
+            ws.PageSetup.SetRowsToRepeatAtTop(1, 2);
+            wb.Worksheet(activeSheet).SetTabActive();
+            if (isFirstHidden)
+                wb.Worksheet("First").Hide();
+
+            using var image = GetImage();
+            ws.AddPicture(image, "Broken").ImageStream.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => wb.Save());
+            AssertNames(expectedActiveSheet, "First", "Last");
+
+            // The next save writes the names of the new sheet again.
+            ws.Pictures.Delete("Broken");
+            wb.Save(validate: true);
+            AssertNames(activeSheet, "First", "New", "Last");
+        }
+
+        void AssertNames(string expectedActive, params string[] expectedSheets)
+        {
+            using var saved = new XLWorkbook(new MemoryStream(ms.ToArray()));
+            CollectionAssert.AreEqual(expectedSheets.Select(name => (name, $"Name{name}")), saved.Worksheets.Select(sheet => (sheet.Name, sheet.DefinedNames.Single().Name)));
+            Assert.AreEqual(expectedActive, saved.Worksheets.Single(sheet => sheet.TabActive).Name);
+            Assert.AreEqual(1, saved.DefinedNames.Count());
+        }
     }
 
     private static byte[] ReadAll(Stream stream)
@@ -792,14 +994,14 @@ internal class PictureAnchorTests
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, ReadPart(photoPart));
 
         string GetEmbeddedId(string element) => blip.Descendants().Single(e => e.LocalName == element).GetAttributes().Single(a => a.LocalName == "embed").Value;
+    }
 
-        static byte[] ReadPart(OpenXmlPart part)
-        {
-            using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
-            var copy = new MemoryStream();
-            stream.CopyTo(copy);
-            return copy.ToArray();
-        }
+    private static byte[] ReadPart(OpenXmlPart part)
+    {
+        using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
+        var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 
     private static (string Name, uint Id)[] GetShapeIds(Xdr.WorksheetDrawing drawing)
