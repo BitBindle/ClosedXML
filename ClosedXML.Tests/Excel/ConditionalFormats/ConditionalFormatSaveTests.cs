@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -141,6 +142,87 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
                 using var saved = new MemoryStream();
                 Assert.AreEqual(new[] { "top10", "uniqueValues", "cellIs" }, Save(wb, saved, consolidate));
             }
+        }
+
+        // The formats 1 and 3 are equal. At an equal priority, the format of the pivot table is after the format of the sheet.
+        [TestCase("A2:A2", 2, new[] { "A1:A1", "A2:A2 pivot", "A2:A2" })]
+        [TestCase("A1:A1", 2, new[] { "A1:A1", "A1:A1 pivot", "A2:A2" })]
+        [TestCase("A2:F9", 2, new[] { "A1:A1", "A2:F9 pivot", "A2:A2" })]
+        [TestCase("F2:F9", 2, new[] { "A1:A2", "F2:F9 pivot" })]
+        [TestCase("A2:A2", 1, new[] { "A1:A1", "A2:A2 pivot", "A2:A2" })]
+        [TestCase("A2:A2", 3, new[] { "A1:A2", "A2:A2 pivot" })]
+        [Issue("202")]
+        public void Consolidation_does_not_join_formats_over_a_pivot_table_format(string pivotArea, int pivotPriority, string[] expected)
+        {
+            using var original = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = (XLWorksheet)wb.AddWorksheet();
+                ws.Cell("J1").InsertData(new[] { ("Name", "Value"), ("a", "1"), ("b", "2") });
+                var pivotTable = (XLPivotTable)ws.PivotTables.Add("Pivot", ws.Cell("M1"), ws.Range("J1:K3"));
+                pivotTable.RowLabels.Add("Name");
+                pivotTable.Values.Add("Value");
+
+                ws.Range("A1").AddConditionalFormat().WhenGreaterThan(5).Fill.SetBackgroundColor(XLColor.Green);
+                ws.Range("A2").AddConditionalFormat().WhenGreaterThan(5).Fill.SetBackgroundColor(XLColor.Green);
+                ws.ConditionalFormats.Last<XLConditionalFormat>().Priority = 3;
+                var pivotFormat = new XLConditionalFormat(ws, new XLAreaList(Area.Parse(pivotArea))) { Priority = pivotPriority };
+                pivotFormat.WhenGreaterThan(1).Fill.SetBackgroundColor(XLColor.Yellow);
+                pivotTable.AddConditionalFormat(new XLPivotConditionalFormat(pivotFormat));
+                wb.SaveAs(original, new SaveOptions { ConsolidateConditionalFormatRanges = true, ValidatePackage = true });
+            }
+
+            Assert.AreEqual(expected, GetAreas(original));
+
+            using var loaded = new XLWorkbook(original);
+            using var saved = new MemoryStream();
+            loaded.SaveAs(saved, new SaveOptions { ConsolidateConditionalFormatRanges = true, ValidatePackage = true });
+            Assert.AreEqual(expected, GetAreas(saved));
+
+            static IEnumerable<string> GetAreas(MemoryStream stream)
+            {
+                using var package = SpreadsheetDocument.Open(stream, false);
+                return package.WorkbookPart!.WorksheetParts.Single().Worksheet!
+                    .Descendants<ConditionalFormattingRule>()
+                    .OrderBy(rule => rule.Priority!.Value)
+                    .Select(rule => (ConditionalFormatting)rule.Parent!)
+                    .Select(element => element.SequenceOfReferences!.InnerText + (element.Pivot is not null ? " pivot" : string.Empty))
+                    .ToList();
+            }
+        }
+
+        private static readonly object[] ChangesOfInvalidFormula =
+        {
+            new object[] { "C1:C10", 1, (Action<IXLWorksheet>)(ws => ws.Range("A1:A10").CopyTo(ws.Cell("C1"))) },
+            new object[] { "C1:C1", 1, (Action<IXLWorksheet>)(ws => ws.Cell("C1").CopyFrom(ws.Cell("B1"))) },
+            new object[] { "A1:A10", 2, (Action<IXLWorksheet>)(ws => ws.CopyTo("Copy")) },
+            new object[] { "A2:A11", 1, (Action<IXLWorksheet>)(ws => ws.Row(1).InsertRowsAbove(1)) },
+            new object[] { "A1:A9", 1, (Action<IXLWorksheet>)(ws => ws.Row(1).Delete()) },
+            new object[] { "B1:B10", 1, (Action<IXLWorksheet>)(ws => ws.Column(1).InsertColumnsBefore(1)) },
+        };
+
+        [TestCaseSource(nameof(ChangesOfInvalidFormula))]
+        [Issue("202")]
+        public void Copy_and_shift_keep_the_text_of_an_invalid_formula(string expectedArea, int sheet, Action<IXLWorksheet> change)
+        {
+            using var original = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Range("A1:A10").AddConditionalFormat().WhenIsTrue("SUM(A1").Fill.SetBackgroundColor(XLColor.Red);
+                ws.Range("B1:B1").AddConditionalFormat().WhenIsTrue("SUM(A1").Fill.SetBackgroundColor(XLColor.Red);
+                wb.SaveAs(original);
+            }
+
+            using var loaded = new XLWorkbook(original);
+            change(loaded.Worksheet(1));
+            using var saved = new MemoryStream();
+            loaded.SaveAs(saved);
+
+            using var reloaded = new XLWorkbook(saved);
+            var formats = reloaded.Worksheet(sheet).ConditionalFormats.ToList();
+            Assert.That(formats.SelectMany(format => format.Ranges).Select(range => range.RangeAddress.ToString()), Has.Member(expectedArea));
+            Assert.That(formats.Select(format => format.Values[1].Value), Is.All.EqualTo("SUM(A1"));
         }
 
         [Test]
