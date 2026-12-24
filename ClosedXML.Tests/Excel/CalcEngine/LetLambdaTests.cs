@@ -6,6 +6,7 @@ using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Excel.Exceptions;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -36,6 +37,8 @@ public class LetLambdaTests
     [TestCase("LET(twice,LAMBDA(f,x,f(f(x))),g,LAMBDA(n,n*3),twice(g,2))", 18)]
     [TestCase("LET(f,IF(TRUE,LAMBDA(x,x+1),LAMBDA(x,x-1)),f(1))", 2)]
     [TestCase("LET(sum,LAMBDA(x,x*100),sum(2))", 200)]
+    [TestCase("LET(f,LAMBDA(x,x*100),sum,f,sum(2))", 200)]
+    [TestCase("LET(f,2,sum,f,sum(sum,3))", 5)]
     [TestCase("LET(x,5,f,LAMBDA(x,x+1),f(1)+x)", 7)]
     [TestCase("LET(f,LAMBDA(x,IF(x>1,\"a\",1/0)),IF(f(2)=\"a\",1,2))", 1)]
     public void Formula_uses_local_names(string formula, double expected)
@@ -229,6 +232,63 @@ public class LetLambdaTests
         ws.Cell("C1").FormulaA1 = formula;
         Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C1").Value);
         Assert.AreEqual(XLError.NameNotRecognized, ws.Evaluate(formula));
+    }
+
+    [Test]
+    public void Name_of_other_sheet_uses_names_of_its_sheet([Values] bool hasWorkbookName)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var other = wb.AddWorksheet("Sheet2");
+        other.Cell("A1").Value = 1;
+        other.DefinedNames.Add("First", "Sheet2!$A$1");
+        other.DefinedNames.Add("Factorial", "LAMBDA(n,IF(n<2,First,n*Factorial(n-1)))");
+        other.DefinedNames.Add("Same", "First+1");
+        if (hasWorkbookName)
+        {
+            wb.DefinedNames.Add("First", "100");
+            wb.DefinedNames.Add("Factorial", "LAMBDA(n,-n)");
+            ws.DefinedNames.Add("First", "Sheet2!Same");
+            ws.DefinedNames.Add("Same", "First+1");
+        }
+
+        ws.Cell("A1").FormulaA1 = "Sheet2!Factorial(3)";
+        ws.Cell("A2").FormulaA1 = "LET(f,Sheet2!Factorial,f(3))+Sheet2!Same";
+        ws.Cell("A3").FormulaA1 = "IFERROR(Same,3)";
+        Assert.AreEqual(6, ws.Cell("A1").Value);
+        Assert.AreEqual(8, ws.Cell("A2").Value);
+        Assert.AreEqual(3, ws.Cell("A3").Value);
+
+        // The formula depends on the cell of the name in the other sheet.
+        other.Cell("A1").Value = 2;
+        Assert.AreEqual(12, ws.Cell("A1").Value);
+        Assert.AreEqual(15, ws.Cell("A2").Value);
+    }
+
+    [Test]
+    public void Lambda_of_defined_name_can_use_cell_of_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        wb.DefinedNames.Add("Zebra", "LAMBDA(n,MOD(ROW(),n))");
+        wb.DefinedNames.Add("ThisColumn", "COLUMN()");
+        ws.Cell("A3").FormulaA1 = "Zebra(2)";
+        ws.Cell("C4").FormulaA1 = "Zebra(2)+ThisColumn";
+        Assert.AreEqual(1, ws.Cell("A3").Value);
+        Assert.AreEqual(3, ws.Cell("C4").Value);
+    }
+
+    [Test]
+    public void Calls_of_lambda_share_the_memory_limit()
+    {
+        using var wb = new XLWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 100_000 });
+        var ws = wb.AddWorksheet("Sheet1");
+        wb.DefinedNames.Add("Grow", "LAMBDA(n,IF(n<1,0,SUM(SEQUENCE(100)*1)+Grow(n-1)))");
+        ws.Cell("A1").FormulaA1 = "Grow(2)";
+        Assert.AreEqual(10100, ws.Cell("A1").Value);
+
+        ws.Cell("A2").FormulaA1 = "Grow(500)";
+        Assert.Throws<LimitExceededException>(() => _ = ws.Cell("A2").Value);
     }
 
     [Test]

@@ -367,7 +367,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static KnownLambda? GetKnownLambda(DependenciesContext context, ValueNode node)
         {
             if (node is LambdaNode lambdaNode)
-                return new KnownLambda(lambdaNode, context.LocalNames);
+                return new KnownLambda(lambdaNode, context.LocalNames, context.NameScope);
 
             if (node is not NameNode nameNode || nameNode.Prefix?.File is not null)
                 return null;
@@ -378,7 +378,7 @@ namespace ClosedXML.Excel.CalcEngine
             return TryGetName(context, nameNode, out var definedName, out var scope) &&
                    !context.Workbook.IsBlockedName(scope, definedName.Name) &&
                    context.GetNameNode(definedName.RefersTo) is LambdaNode nameLambda
-                ? new KnownLambda(nameLambda, null)
+                ? new KnownLambda(nameLambda, null, scope)
                 : null;
         }
 
@@ -433,17 +433,17 @@ namespace ClosedXML.Excel.CalcEngine
                 return null;
             }
 
-            var outerNames = context.LocalNames;
+            var (outerNames, outerScope) = (context.LocalNames, context.NameScope);
             var localNames = lambda.LocalNames;
             for (var i = 0; i < arguments.Length; ++i)
                 localNames = new LocalNames<LocalDependency>(localNames, parameters[i], arguments[i]);
 
             var call = new LambdaCall(lambda, arguments);
-            context.LocalNames = localNames;
+            (context.LocalNames, context.NameScope) = (localNames, lambda.NameScope);
             context.LambdaCalls.Push(call);
             var result = lambda.Node.Result.Accept(context, this);
             context.LambdaCalls.Pop();
-            context.LocalNames = outerNames;
+            (context.LocalNames, context.NameScope) = (outerNames, outerScope);
 
             // The result used the inner call as a value without areas. If the call gives a reference, this is not correct.
             if (call.IsRecursive && result is not null)
@@ -512,21 +512,21 @@ namespace ClosedXML.Excel.CalcEngine
                 return null;
 
             // The formula of the name uses the name itself, e.g. the name `N` with the formula `N(1)+1`.
-            if (!context.VisitedNames.Add(definedName.RefersTo))
+            if (!context.VisitedNames.Add((scope, definedName.RefersTo)))
             {
                 context.AddAllCells();
                 return null;
             }
 
             // The formula of the name does not see the names of LET and the parameters of LAMBDA.
-            var outerNames = context.LocalNames;
-            context.LocalNames = null;
+            var (outerNames, outerScope) = (context.LocalNames, context.NameScope);
+            (context.LocalNames, context.NameScope) = (null, scope);
 
             // If the formula returned a reference, propagate it, rather
             // than add to the context (required for `A1:name` ).
             var nameReferences = context.GetNameNode(definedName.RefersTo).Accept(context, this);
-            context.LocalNames = outerNames;
-            context.VisitedNames.Remove(definedName.RefersTo);
+            (context.LocalNames, context.NameScope) = (outerNames, outerScope);
+            context.VisitedNames.Remove((scope, definedName.RefersTo));
             return nameReferences;
         }
 
@@ -535,7 +535,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static bool TryGetName(DependenciesContext context, NameNode node, [NotNullWhen(true)] out XLDefinedName? definedName, out XLWorksheet? scope)
         {
-            var sheetName = node.Prefix?.Sheet ?? context.FormulaArea.Name;
+            var sheetName = node.Prefix?.Sheet ?? context.NameScope?.Name ?? context.FormulaArea.Name;
             if (context.Workbook.TryGetWorksheet(sheetName, out XLWorksheet? sheet) &&
                 sheet.DefinedNames.TryGetScopedValue(node.Name, out definedName))
             {

@@ -46,9 +46,15 @@ namespace ClosedXML.Excel.CalcEngine
         internal LocalNames<LocalDependency>? LocalNames { get; set; }
 
         /// <summary>
-        /// The formulas of the defined names that contain the visited part of the formula.
+        /// The sheet of the defined name that contains the visited part of the formula. A name without a sheet in this
+        /// part is first a name of this sheet.
         /// </summary>
-        internal HashSet<string> VisitedNames { get; } = new();
+        internal XLWorksheet? NameScope { get; set; }
+
+        /// <summary>
+        /// The scopes and the formulas of the defined names that contain the visited part of the formula.
+        /// </summary>
+        internal HashSet<(XLWorksheet? Scope, string Formula)> VisitedNames { get; } = new();
 
         /// <summary>
         /// The lambda calls that contain the visited part of the formula.

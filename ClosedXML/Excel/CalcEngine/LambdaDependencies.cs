@@ -12,11 +12,15 @@ internal sealed record LocalDependency(List<SheetArea>? Areas, KnownLambda? Lamb
 /// <summary>
 /// A <c>LAMBDA</c> function and the names that its result can use.
 /// </summary>
-internal sealed record KnownLambda(LambdaNode Node, LocalNames<LocalDependency>? LocalNames)
+/// <param name="Node">The function.</param>
+/// <param name="LocalNames">The local names that the result can use.</param>
+/// <param name="NameScope">The sheet of the defined name that contains the function.</param>
+internal sealed record KnownLambda(LambdaNode Node, LocalNames<LocalDependency>? LocalNames, XLWorksheet? NameScope)
 {
     internal bool IsSame(KnownLambda? other)
     {
-        return other is not null && ReferenceEquals(Node, other.Node) && ReferenceEquals(LocalNames, other.LocalNames);
+        return other is not null && ReferenceEquals(Node, other.Node) && ReferenceEquals(LocalNames, other.LocalNames) &&
+               ReferenceEquals(NameScope, other.NameScope);
     }
 }
 

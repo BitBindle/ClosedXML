@@ -406,7 +406,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return localValue;
 
             var ctxWs = context.Worksheet;
-            var worksheet = ctxWs;
+            var worksheet = context.NameScope ?? ctxWs;
             if (Prefix is not null)
             {
                 if (!Prefix.GetWorksheet(ctxWs.Workbook).TryPickT0(out var ws, out var err))
@@ -429,7 +429,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Parser needs an equal sign for a union of ranges (or braces around formula)
             var nameFormula = definedName.RefersTo;
             nameFormula = nameFormula.StartsWith("=") ? nameFormula : "=" + nameFormula;
-            return context.CalcEngine.EvaluateName(nameFormula, context);
+            return context.CalcEngine.EvaluateName(nameFormula, scope, context);
         }
 
         internal bool TryGetNameRange(IXLWorksheet ws, [NotNullWhen(true)] out IXLDefinedName? definedName)

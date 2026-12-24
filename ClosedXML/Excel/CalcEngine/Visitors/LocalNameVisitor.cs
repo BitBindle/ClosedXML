@@ -130,11 +130,21 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
                 FindPositions(value, names, positions);
 
                 // If the name has the prefix, the text is from a file. A call of the lambda then has the prefix too.
-                isLambdaName = !LocalName.HasPrefix(localName) && value is { IsFunction: true } && IsFunction(value.Name, "LAMBDA");
+                isLambdaName = !LocalName.HasPrefix(localName) && IsLambda(value, names);
             }
 
             names = new LocalNames<bool>(names, LocalName.RemovePrefix(localName), isLambdaName);
         }
+    }
+
+    private static bool IsLambda(Node? value, LocalNames<bool>? names)
+    {
+        if (value?.Name is not { } name)
+            return false;
+
+        return value.IsFunction
+            ? IsFunction(name, "LAMBDA")
+            : LocalNames<bool>.TryGetValue(names, name, out var isLambda) && isLambda;
     }
 
     private static bool IsFunction(string? name, string function)

@@ -26,7 +26,7 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly CalculationVisitor _visitor;
         private DependencyTree? _dependencyTree;
         private XLCalculationChain? _chain;
-        private HashSet<string> _evaluatedNames = new();
+        private HashSet<(XLWorksheet? Scope, string Formula)> _evaluatedNames = new();
 
         /// <summary>
         /// The nodes of the formulas of defined names. A lambda that calls itself evaluates its name for each call.
@@ -276,7 +276,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The evaluation of a name can calculate the workbook. A cell can use the same name without a cycle.
             var outerEvaluatedNames = _evaluatedNames;
-            _evaluatedNames = new HashSet<string>();
+            _evaluatedNames = new HashSet<(XLWorksheet? Scope, string Formula)>();
             try
             {
                 var dynamicFormulaCount = wb.WorksheetsInternal.Sum<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count);
@@ -651,30 +651,23 @@ namespace ClosedXML.Excel.CalcEngine
             return node;
         }
 
-        internal AnyValue EvaluateName(string nameFormula, CalcContext formulaContext)
+        /// <param name="nameFormula">The formula of the name.</param>
+        /// <param name="nameScope">The sheet of the name, or <c>null</c> for a name with the scope of the workbook.</param>
+        /// <param name="formulaContext">The context of the formula that uses the name.</param>
+        internal AnyValue EvaluateName(string nameFormula, XLWorksheet? nameScope, CalcContext formulaContext)
         {
-            // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula
+            // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula in a scope
             // always gives same result, so a repeated formula is a cycle that would overflow the stack.
-            if (!_evaluatedNames.Add(nameFormula))
+            if (!_evaluatedNames.Add((nameScope, nameFormula)))
                 throw new InvalidOperationException($"Name formula '{nameFormula}' is part of a cycle.");
 
             try
             {
-                // The name reads the cells with the same rules as the formula that uses it.
-                var ws = formulaContext.Worksheet;
-                var ctx = new CalcContext(this, _culture, ws.Workbook, ws, null, formulaContext.IsRecursive)
-                {
-                    // The name has no cell, so an implicit intersection of a range is not possible.
-                    IsArrayCalculation = true,
-                    RecalculateSheetName = formulaContext.RecalculateSheetName,
-                    LambdaDepth = formulaContext.LambdaDepth
-                };
-
-                return GetNameNode(nameFormula).Accept(ctx, _visitor);
+                return GetNameNode(nameFormula).Accept(new CalcContext(formulaContext, nameScope), _visitor);
             }
             finally
             {
-                _evaluatedNames.Remove(nameFormula);
+                _evaluatedNames.Remove((nameScope, nameFormula));
             }
         }
 
