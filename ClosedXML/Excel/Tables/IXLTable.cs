@@ -114,6 +114,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The table's data range.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange ReplaceData(IEnumerable data, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -125,6 +129,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The table's data range.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange ReplaceData(IEnumerable data, Boolean transpose, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -135,6 +143,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The table's data range.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange ReplaceData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -146,6 +158,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The table's data range.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange ReplaceData<T>(IEnumerable<T> data, Boolean propagateExtraColumns = false);
 
         /// <summary>

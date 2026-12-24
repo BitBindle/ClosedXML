@@ -1881,7 +1881,7 @@ namespace ClosedXML.Excel
                 }
 
                 // An array formula writes the results to all cells of its range, so remove it from all of them.
-                // The other cells keep their values.
+                // The other cells keep the values of the last calculation.
                 var area = formula.Type == FormulaType.Array ? formula.Range : new Area(point);
                 for (var row = area.TopRow; row <= area.BottomRow; ++row)
                 {
@@ -1895,6 +1895,9 @@ namespace ClosedXML.Excel
                         valueSlice.SetShareString(formulaPoint, true);
                     }
                 }
+
+                // The cells outside the inserted area also changed. They can allow a spill that they blocked before.
+                Workbook.CalcEngine.MarkDirty(Worksheet, area);
             }
         }
 

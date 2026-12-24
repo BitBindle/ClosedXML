@@ -153,6 +153,41 @@ namespace ClosedXML.Tests
 
         [Test]
         [Issue("168")]
+        public void InsertData_allows_spill_that_array_formula_blocked()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetDynamicFormulaA1("{1;2;3}");
+            ws.Cell("C1").FormulaA1 = "C1+1";
+            ws.Range("A3:B3").FormulaArrayA1 = "2+5";
+
+            // The cycle stops the recalculation, so the array formula has no values.
+            Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("A1").Value);
+            Assert.AreEqual(XLError.Spill, ws.Cell("A1").CachedValue);
+            ws.Cell("C1").Value = 0;
+
+            ws.Cell("B3").InsertData(new[] { 7 });
+
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+            Assert.AreEqual(3, ws.Cell("A3").Value);
+            Assert.AreEqual(7, ws.Cell("B3").Value);
+        }
+
+        [Test]
+        [Issue("168")]
+        public void InsertTable_removes_formulas_of_written_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A2").FormulaA1 = "1+1";
+            ws.Cell("A1").InsertTable(new[] { 7, 8 });
+            wb.RecalculateAllFormulas();
+            Assert.AreEqual(7, ws.Cell("A2").Value);
+            Assert.IsFalse(ws.Cell("A2").HasFormula);
+        }
+
+        [Test]
+        [Issue("168")]
         public void ReplaceData_removes_formulas_of_written_cells()
         {
             using var wb = new XLWorkbook();
