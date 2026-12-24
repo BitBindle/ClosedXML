@@ -352,6 +352,21 @@ public class DynamicArrayTests
     }
 
     [Test]
+    public void Table_without_cells_blocks_no_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("E1").InsertData(new[] { new object[] { "a", "b" }, new object[] { 1, 2 } });
+        var table = ws.Range("E1:F2").CreateTable();
+        ws.Range("E1:F2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Tables.Remove(table.Name);
+        Assert.IsEmpty(ws.Tables);
+    }
+
+    [Test]
     public void Blank_cells_of_table_block_spill()
     {
         using var wb = new XLWorkbook();
@@ -609,6 +624,43 @@ public class DynamicArrayTests
 
         wb.RecalculateAllFormulas();
         AssertValues(other, "A1:A3", 2, 4, 20);
+    }
+
+    [Test]
+    public void Calculation_of_one_sheet_with_name_uses_values_of_other_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("D1").FormulaA1 = "A1+1";
+        wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
+        wb.DefinedNames.Add("sum", "Sheet1!$D$1+1");
+        var other = wb.AddWorksheet("Other");
+        other.Cell("A1").FormulaA1 = "SUM(spill)";
+        other.Cell("A2").FormulaA1 = "sum";
+        other.RecalculateAllFormulas();
+        Assert.AreEqual(0, other.Cell("A1").CachedValue);
+        Assert.AreEqual(1, other.Cell("A2").CachedValue);
+
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual(6, other.Cell("A1").CachedValue);
+        Assert.AreEqual(3, other.Cell("A2").CachedValue);
+    }
+
+    [Test]
+    public void Evaluated_name_calculates_dirty_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        wb.DefinedNames.Add("sum", "Sheet1!$D$1+1");
+        ws.Cell("D1").FormulaA1 = "A1+1";
+        ws.Cell("E1").FormulaA1 = "sum";
+        Assert.AreEqual(3, ws.Evaluate("sum"));
+        Assert.AreEqual(3, ws.Cell("E1").Value);
+
+        ws.Cell("C1").SetDynamicFormulaA1("SUM(C1:C3)");
+        wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
+        Assert.Throws<InvalidOperationException>(() => ws.Evaluate("SUM(spill)"));
     }
 
     [Test]

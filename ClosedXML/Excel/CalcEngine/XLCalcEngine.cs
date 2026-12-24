@@ -25,7 +25,7 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly CalculationVisitor _visitor;
         private DependencyTree? _dependencyTree;
         private XLCalculationChain? _chain;
-        private readonly HashSet<string> _evaluatedNames = new();
+        private HashSet<string> _evaluatedNames = new();
 
         /// <summary>
         /// Is a recalculation in progress? Code of the caller can evaluate a formula during a recalculation.
@@ -267,6 +267,10 @@ namespace ClosedXML.Excel.CalcEngine
             OnContentChanged();
             var isOuterRecalculating = _isRecalculating;
             _isRecalculating = true;
+
+            // The evaluation of a name can calculate the workbook. A cell can use the same name without a cycle.
+            var outerEvaluatedNames = _evaluatedNames;
+            _evaluatedNames = new HashSet<string>();
             try
             {
                 var dynamicFormulaCount = wb.WorksheetsInternal.Sum<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count);
@@ -275,6 +279,7 @@ namespace ClosedXML.Excel.CalcEngine
             finally
             {
                 _isRecalculating = isOuterRecalculating;
+                _evaluatedNames = outerEvaluatedNames;
             }
         }
 
@@ -622,7 +627,7 @@ namespace ClosedXML.Excel.CalcEngine
             return multi;
         }
 
-        internal AnyValue EvaluateName(string nameFormula, XLWorksheet ws)
+        internal AnyValue EvaluateName(string nameFormula, CalcContext formulaContext)
         {
             // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula
             // always gives same result, so a repeated formula is a cycle that would overflow the stack.
@@ -631,7 +636,12 @@ namespace ClosedXML.Excel.CalcEngine
 
             try
             {
-                var ctx = new CalcContext(this, _culture, ws.Workbook, ws, null);
+                // The name reads the cells with the same rules as the formula that uses it.
+                var ws = formulaContext.Worksheet;
+                var ctx = new CalcContext(this, _culture, ws.Workbook, ws, null, formulaContext.IsRecursive)
+                {
+                    RecalculateSheetName = formulaContext.RecalculateSheetName
+                };
                 return EvaluateFormula(nameFormula, ctx);
             }
             finally

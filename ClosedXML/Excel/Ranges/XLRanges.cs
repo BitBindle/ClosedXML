@@ -76,7 +76,7 @@ namespace ClosedXML.Excel
             if (GetRangeIndex(range.Worksheet).Add(range))
             {
                 Count++;
-                _onChanged?.Invoke(range.SheetRange);
+                OnChanged(range.RangeAddress);
             }
         }
 
@@ -95,11 +95,18 @@ namespace ClosedXML.Excel
             if (GetRangeIndex(range.Worksheet).Remove(range.RangeAddress))
             {
                 Count--;
-                _onChanged?.Invoke(Area.FromRangeAddress(range.RangeAddress));
+                OnChanged(range.RangeAddress);
                 return true;
             }
 
             return false;
+        }
+
+        private void OnChanged(IXLRangeAddress address)
+        {
+            // A delete of all cells of a range makes its address invalid.
+            if (address.IsValid)
+                _onChanged?.Invoke(Area.FromRangeAddress(address));
         }
 
         /// <summary>

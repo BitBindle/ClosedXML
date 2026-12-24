@@ -353,8 +353,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
 
-        public AnyValue GetValue(XLWorksheet ctxWs, XLCalcEngine engine)
+        public AnyValue GetValue(CalcContext context)
         {
+            var ctxWs = context.Worksheet;
             var worksheet = ctxWs;
             if (Prefix is not null)
             {
@@ -376,7 +377,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Parser needs an equal sign for a union of ranges (or braces around formula)
             var nameFormula = definedName.RefersTo;
             nameFormula = nameFormula.StartsWith("=") ? nameFormula : "=" + nameFormula;
-            return engine.EvaluateName(nameFormula, ctxWs);
+            return context.CalcEngine.EvaluateName(nameFormula, context);
         }
 
         internal bool TryGetNameRange(IXLWorksheet ws, [NotNullWhen(true)] out IXLDefinedName? definedName)

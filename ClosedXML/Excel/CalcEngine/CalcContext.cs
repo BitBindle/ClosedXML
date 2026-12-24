@@ -14,7 +14,6 @@ namespace ClosedXML.Excel.CalcEngine;
 
 internal sealed class CalcContext
 {
-    private readonly bool _recursive;
     private long _allocatedBytes;
 
     public CalcContext(XLCalcEngine calcEngine, CultureInfo culture, XLCell cell)
@@ -29,7 +28,7 @@ internal sealed class CalcContext
         Worksheet = worksheet;
         FormulaAddress = formulaAddress;
         HasFormulaAddress = formulaAddress is not null;
-        _recursive = recursive;
+        IsRecursive = recursive;
         Culture = culture;
 
         // If workbook is null, the context is from XLWorkbook.EvaluateExpr. Ignore limits in such case.
@@ -60,6 +59,11 @@ internal sealed class CalcContext
     /// Is the formula calculated for a cell? E.g. a formula of a defined name isn't.
     /// </summary>
     internal bool HasFormulaAddress { get; }
+
+    /// <summary>
+    /// Does a read of a dirty cell calculate the cell? Only an evaluation outside the calculation chain does it.
+    /// </summary>
+    internal bool IsRecursive { get; }
 
     /// <summary>
     /// A culture used for comparisons and conversions (e.g. text to number).
@@ -211,7 +215,7 @@ internal sealed class CalcContext
         // A special branch for functions out of cells (e.g. worksheet.Evaluate("A1+2")).
         // These functions are not a part of calculation chain and thus reordering a chain
         // for them doesn't make sense.
-        if (_recursive)
+        if (IsRecursive)
         {
             var cell = sheet.GetCell(point);
             return cell?.Value ?? Blank.Value;

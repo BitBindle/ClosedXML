@@ -216,7 +216,7 @@ internal sealed class SpillTracker
 
         foreach (var table in _sheet.Tables)
         {
-            if (table.Area.Intersects(area))
+            if (table.RangeAddress.IsValid && table.Area.Intersects(area))
                 return true;
         }
 

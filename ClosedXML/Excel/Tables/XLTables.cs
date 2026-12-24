@@ -38,7 +38,8 @@ namespace ClosedXML.Excel
             var xlTable = (XLTable)table;
             _tables.Add(table.Name, xlTable);
             xlTable.OnAddedToTables();
-            xlTable.Worksheet.InvalidateSpills(xlTable.Area);
+            if (xlTable.RangeAddress.IsValid)
+                xlTable.Worksheet.InvalidateSpills(xlTable.Area);
         }
 
         public IXLTables Clear(XLClearOptions clearOptions = XLClearOptions.All)
@@ -75,7 +76,10 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(name), $"Unable to delete table because the table name {name} could not be found.");
 
             _tables.Remove(name);
-            table.Worksheet.InvalidateSpills(table.Area);
+
+            // A delete of all cells of the table makes the range invalid. Then the table blocks no spill.
+            if (table.RangeAddress.IsValid)
+                table.Worksheet.InvalidateSpills(table.Area);
 
             var relId = table.RelId;
 
