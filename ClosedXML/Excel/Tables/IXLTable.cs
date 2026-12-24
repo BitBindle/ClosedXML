@@ -61,6 +61,8 @@ namespace ClosedXML.Excel
         /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
         /// This applies to the labels and formulas from <see cref="IXLTableField"/>, not to a formula that you set in a cell.
         /// A save with a hidden totals row does not write its labels and formulas to the file.
+        /// A delete of the full totals row that moves cells up has the same effect as the value <c>false</c>. An example is a
+        /// delete of its sheet row.
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -100,8 +102,9 @@ namespace ClosedXML.Excel
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -118,8 +121,9 @@ namespace ClosedXML.Excel
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -134,8 +138,9 @@ namespace ClosedXML.Excel
         /// The range of the new rows, or <c>null</c> if the data table has no rows.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -151,8 +156,9 @@ namespace ClosedXML.Excel
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -167,8 +173,9 @@ namespace ClosedXML.Excel
         /// The table's data range.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -185,8 +192,9 @@ namespace ClosedXML.Excel
         /// The table's data range.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -201,8 +209,9 @@ namespace ClosedXML.Excel
         /// The table's data range.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -218,8 +227,9 @@ namespace ClosedXML.Excel
         /// The table's data range.
         /// </returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>

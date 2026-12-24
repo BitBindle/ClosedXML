@@ -1521,25 +1521,20 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Keep the formulas of the totals rows that a delete removes, so a table can show its totals row again.
-        /// Call it before the delete changes the cells.
+        /// Keep the formulas of the totals rows that lose their cells, so a table can show its totals row again.
+        /// Call it before the cells change.
         /// </summary>
-        internal void KeepFormulasOfDeletedTotalsRows(Area deletedArea)
+        /// <param name="lostArea">The deleted cells.</param>
+        internal void KeepFormulasOfLostTotalsRows(Area lostArea)
         {
             // A table that loses all its cells goes away.
-            foreach (var table in GetTablesWithTotalsRowIn(deletedArea).Where(table => !deletedArea.Contains(table.Area.FirstPoint)))
+            foreach (var table in GetTablesWithTotalsRowIn(lostArea).Where(table => !lostArea.Contains(table.Area.FirstPoint)))
                 table.KeepTotalsRowFormulas();
         }
 
         private List<XLTable> GetTablesWithTotalsRowIn(Area area)
         {
-            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && IsTotalsRowIn(table)).ToList();
-
-            bool IsTotalsRowIn(XLTable table)
-            {
-                var totalsRow = table.Area.SliceFromBottom(1);
-                return area.Contains(totalsRow.FirstPoint) && area.Contains(totalsRow.LastPoint);
-            }
+            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && area.Covers(table.Area.SliceFromBottom(1))).ToList();
         }
 
         /// <summary>
@@ -2140,7 +2135,8 @@ namespace ClosedXML.Excel
 
         internal IXLTable InsertTable(Point origin, IInsertDataReader reader, String? tableName, Boolean createTable, Boolean addHeadings, Boolean transpose)
         {
-            if (createTable && Tables.Any<XLTable>(t => t.Area.Contains(origin)))
+            // An insert can move a table out of the sheet.
+            if (createTable && Tables.Any<XLTable>(t => t.RangeAddress.IsValid && t.Area.Contains(origin)))
                 throw new InvalidOperationException($"This cell '{origin}' is already part of a table.");
 
             var (rows, propCount) = GetInsertedRows(reader, addHeadings, transpose);
@@ -2374,33 +2370,47 @@ namespace ClosedXML.Excel
 
             void RemoveFormula(Point point)
             {
-                if (formulaSlice.Get(point) is not { } formula)
+                RemoveFormulaOfRange(point);
+                if (formulaSlice.Get(point) is null)
                 {
                     formulaSlice.Spills.ReleaseCell(point);
                     return;
                 }
 
-                // An array formula writes the results to all cells of its range, so remove it from all of them.
-                // The other cells keep the values of the last calculation.
-                var area = formula.Type == FormulaType.Array ? formula.Range : new Area(point);
-                for (var row = area.TopRow; row <= area.BottomRow; ++row)
-                {
-                    for (var column = area.LeftColumn; column <= area.RightColumn; ++column)
-                    {
-                        var formulaPoint = new Point(row, column);
-                        if (!ReferenceEquals(formulaSlice.Get(formulaPoint), formula))
-                            continue;
-
-                        formulaSlice.Set(formulaPoint, null);
-                        valueSlice.SetShareString(formulaPoint, true);
-                    }
-                }
-
-                // Cells of the array formula outside the inserted area also changed. They can allow a spill that they
-                // blocked before.
-                if (area.Width > 1 || area.Height > 1)
-                    Workbook.CalcEngine.MarkDirty(Worksheet, area);
+                formulaSlice.Set(point, null);
+                valueSlice.SetShareString(point, true);
             }
+        }
+
+        /// <summary>
+        /// Remove the array formula or the data table that has the cell in its range. Such a formula writes its results
+        /// to all cells of the range, so remove it from all of them. The cells keep the values of the last calculation.
+        /// </summary>
+        /// <param name="point">The cell.</param>
+        /// <param name="replacement">The new formula of the cell. If the calculation engine can't read it, the method throws
+        /// before the first change.</param>
+        internal void RemoveFormulaOfRange(Point point, XLCellFormula? replacement = null)
+        {
+            var formulaSlice = Internals.CellsCollection.FormulaSlice;
+            var formula = formulaSlice.Get(point) is { Type: FormulaType.Array } arrayFormula ? arrayFormula : formulaSlice.GetDataTable(point);
+            if (formula is null)
+                return;
+
+            if (replacement is not null)
+                Workbook.CalcEngine.ThrowIfNotAddable(replacement);
+
+            var area = formula.Range;
+            foreach (var formulaPoint in area)
+            {
+                if (!ReferenceEquals(formulaSlice.Get(formulaPoint), formula))
+                    continue;
+
+                formulaSlice.Set(formulaPoint, null);
+                Internals.CellsCollection.ValueSlice.SetShareString(formulaPoint, true);
+            }
+
+            // The other cells of the range can allow a spill that they blocked before.
+            Workbook.CalcEngine.MarkDirty(Worksheet, area);
         }
 
         /// <summary>

@@ -125,9 +125,9 @@ namespace ClosedXML.Excel
             if (_formula.Type == FormulaType.Array)
                 totalsCell.Worksheet.SetArrayFormula(XLCellFormula.Array(text, new Area(totalsCell.Point), _formula.AlwaysCalculateArray));
             else if (_formula.IsDynamic)
-                totalsCell.SetDynamicFormulaA1(text);
+                totalsCell.WriteDynamicFormulaA1(text);
             else
-                totalsCell.FormulaA1 = text;
+                totalsCell.WriteFormulaA1(text);
         }
 
         // The text is an A1 formula, thus its references do not need the position of the cell.
@@ -209,16 +209,18 @@ namespace ClosedXML.Excel
             /// Get the text of the reference.
             /// </summary>
             /// <param name="showHiddenRow">
-            /// If true, a hidden totals row gets the row that it has when it appears again. If false, a reference to a
-            /// hidden totals row is an error, like the reference of a cell.
+            /// If true, a hidden totals row gets the row that it has when it appears again. If false, the reference has only
+            /// the cells of the sheet, like the reference of a cell. A reference to only a hidden totals row is an error.
             /// </param>
             internal string GetText(bool showHiddenRow)
             {
-                var isHidden = Kind == RowKind.Totals && !Table.ShowTotalsRow && !showHiddenRow;
-                if (IsDeleted || isHidden || !Table.RangeAddress.IsValid)
+                if (IsDeleted || !Table.RangeAddress.IsValid)
                     return XLHelper.RefError;
 
-                return Reference.WithArea(GetShownArea()).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);
+                var area = showHiddenRow || Table.ShowTotalsRow ? GetShownArea() : GetAreaWithoutTotalsRow();
+                return area is not null
+                    ? Reference.WithArea(area.Value).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null)
+                    : XLHelper.RefError;
             }
 
             private TotalsRowReference ShiftRows(XLCellShift shift)
@@ -243,15 +245,18 @@ namespace ClosedXML.Excel
                         if (includesTotalsRow && isPartial)
                             return this;
 
-                        // The delete also removes the cells of the reference in the totals row, so the reference follows that row.
-                        if (includesTotalsRow && Table.ShowTotalsRow && !shift.IsInsert)
+                        // The delete removes the shown totals row and the cells of the reference in it, so the reference
+                        // follows the new totals row. A delete of only some columns of the table does not remove the row.
+                        var includesTableColumns = shift.Area.LeftColumn <= Table.Area.LeftColumn && shift.Area.RightColumn >= Table.Area.RightColumn;
+                        if (includesTotalsRow && includesTableColumns && Table.ShowTotalsRow && !shift.IsInsert)
                             return shift.Apply(Table.Area) is { } newTableArea ? WithNewTotalsRow(shift, newTableArea.BottomRow + 1) : this;
 
                         // The delete of all rows of the reference in only some columns removes these columns.
                         if (shift.Apply(GetSheetArea()) is { } wideArea)
                             return WithRows(wideArea) with { LeftColumn = wideArea.LeftColumn, RightColumn = wideArea.RightColumn };
 
-                        return refersToTotalsRow && shift.Apply(Table.Area)?.BottomRow + HiddenRows is { } newTotalsRow
+                        // An insert can leave no space for the totals row below the table.
+                        return refersToTotalsRow && shift.Apply(Table.Area)?.BottomRow + HiddenRows is { } newTotalsRow and <= XLHelper.MaxRowNumber
                             ? this with { FirstRow = newTotalsRow, LastRow = newTotalsRow }
                             : this with { IsDeleted = true };
 
@@ -272,6 +277,14 @@ namespace ClosedXML.Excel
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)
             {
+                // The sheet can have no space for the hidden totals row, so no area has its rows. Only the columns change.
+                if (Kind != RowKind.Wide && Math.Max(TotalsRow, LastRow + HiddenRows ?? 0) > XLHelper.MaxRowNumber)
+                {
+                    return shift.Apply(GetShownArea()) is { } newArea
+                        ? this with { LeftColumn = newArea.LeftColumn, RightColumn = newArea.RightColumn }
+                        : this with { IsDeleted = true };
+                }
+
                 // Use the area that the change has in a sheet with the totals row. A change of all rows of the table also
                 // moves the cells of the totals row.
                 var tableArea = Table.Area;
@@ -289,7 +302,8 @@ namespace ClosedXML.Excel
             private Area GetSheetArea() => new(FirstRow ?? TotalsRow, LeftColumn, LastRow ?? TotalsRow, RightColumn);
 
             /// <summary>
-            /// Get the area of the reference in a sheet with the totals row.
+            /// Get the area of the reference in a sheet with the totals row. It ends at the last row of the sheet if the sheet
+            /// has no space for the totals row.
             /// </summary>
             private Area GetShownArea()
             {
@@ -297,12 +311,29 @@ namespace ClosedXML.Excel
                 if (Kind == RowKind.Wide)
                     return GetSheetArea();
 
-                if (Kind == RowKind.Other)
-                    return FirstRow >= totalsRow ? GetSheetArea().ShiftRows(HiddenRows) : GetSheetArea();
+                if (Kind == RowKind.Other && FirstRow < totalsRow)
+                    return GetSheetArea();
 
-                var topRow = Math.Min(FirstRow ?? totalsRow, totalsRow);
+                var topRow = Kind == RowKind.Other ? FirstRow + HiddenRows ?? totalsRow : Math.Min(FirstRow ?? totalsRow, totalsRow);
                 var bottomRow = Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow);
-                return new Area(topRow, LeftColumn, bottomRow, RightColumn);
+                return new Area(Math.Min(topRow, XLHelper.MaxRowNumber), LeftColumn, Math.Min(bottomRow, XLHelper.MaxRowNumber), RightColumn);
+            }
+
+            /// <summary>
+            /// Get the area of the reference in a sheet with a hidden totals row.
+            /// </summary>
+            /// <returns><c>null</c> if the reference has only the totals row.</returns>
+            private Area? GetAreaWithoutTotalsRow()
+            {
+                if (Kind != RowKind.Totals)
+                    return GetSheetArea();
+
+                if (FirstRow is null && LastRow is null)
+                    return null;
+
+                // The first row below the table has the number of the hidden totals row.
+                var bottomRow = LastRow ?? TotalsRow - 1;
+                return new Area(Math.Min(FirstRow ?? TotalsRow, bottomRow), LeftColumn, bottomRow, RightColumn);
             }
 
             private TotalsRowReference WithRows(Area area) => this with { FirstRow = area.TopRow, LastRow = area.BottomRow };

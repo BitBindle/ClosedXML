@@ -753,17 +753,11 @@ namespace ClosedXML.Excel
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
-                if (_showTotalsRow)
-                {
-                    if (isChanged)
-                        this.Fields.ForEach(f => f.RestoreTotalsCell());
+                if (_showTotalsRow && isChanged)
+                    this.Fields.ForEach(f => f.RestoreTotalsCell());
 
-                    AutoFilter.Range = Worksheet.Range(
-                        RangeAddress.FirstAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber,
-                        RangeAddress.LastAddress.RowNumber - 1, RangeAddress.LastAddress.ColumnNumber);
-                }
-                else
-                    AutoFilter.Range = Worksheet.Range(RangeAddress);
+                // The getter sets the range, so a filter that the caller holds also gets the new range.
+                _ = AutoFilter;
             }
         }
 
@@ -982,11 +976,11 @@ namespace ClosedXML.Excel
                             // Remove the label of the old totals row. With more rows, the table already deleted that row.
                             var oldTotalsCell = Worksheet.Cell(oldTotalsRowNumber, f.Column.ColumnNumber());
                             if (oldTotalsCell.Value.Equals(labelText))
-                                oldTotalsCell.Value = Blank.Value;
+                                oldTotalsCell.SetValue(Blank.Value, setTableHeader: true, checkMergedRanges: true);
                         }
 
                         if (!string.IsNullOrEmpty(f.TotalsRowLabel))
-                            c.SetValue(f.TotalsRowLabel);
+                            ((XLCell)c).SetValue(f.TotalsRowLabel, setTableHeader: true, checkMergedRanges: true);
                     }
                 }
             }
@@ -1271,7 +1265,7 @@ namespace ClosedXML.Excel
                         if (String.IsNullOrWhiteSpace(c.GetString()))
                         {
                             var name = GetUniqueName(usedNames, co);
-                            c.Value = name;
+                            ((XLCell)c).SetValue(name, setTableHeader: true, checkMergedRanges: true);
                             usedNames.Add(name);
                         }
 
@@ -1322,7 +1316,7 @@ namespace ClosedXML.Excel
                     }
 
                     foreach (var f in Fields)
-                        rangeRow.Cell(f.Index + 1).SetValue(f.Name);
+                        ((XLCell)rangeRow.Cell(f.Index + 1)).SetValue(f.Name, setTableHeader: true, checkMergedRanges: true);
                 }
 
                 _showHeaderRow = value;
@@ -1804,9 +1798,9 @@ namespace ClosedXML.Excel
                         if (cell.HasDynamicFormula)
                             ((XLCell)c).CopyFormulaFrom((XLCell)cell);
                         else if (cell.HasFormula)
-                            c.FormulaR1C1 = cell.FormulaR1C1;
+                            ((XLCell)c).WriteFormulaR1C1(cell.FormulaR1C1);
                         else
-                            c.Value = cell.Value;
+                            ((XLCell)c).SetValue(cell.Value, setTableHeader: true, checkMergedRanges: true);
                     });
             }
         }

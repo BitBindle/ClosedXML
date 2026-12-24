@@ -1149,6 +1149,55 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(expected, ws.Cell(totalsCell).FormulaA1);
     }
 
+    [Test]
+    [Issue("209")]
+    public void Formula_of_a_hidden_totals_row_without_space_in_the_sheet_does_not_stop_a_change_of_the_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Range("B1048573:C1048575").CreateTable("T");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFormulaA1 = "SUM(A1048576:C1048576)";
+        table.ShowTotalsRow = false;
+
+        ws.Row(5).InsertRowsAbove(1);
+        ws.Column(5).InsertColumnsBefore(1);
+        ws.Row(5).Delete();
+
+        table.ShowTotalsRow = true;
+        Assert.AreEqual("SUM(#REF!)", table.Field(1).TotalsRowFormulaA1);
+    }
+
+    [TestCase("B1048576*2", "B1048576*2")]
+    [TestCase("SUM(B1048574:B1048576)", "SUM(B1048574:B1048576)")]
+    [TestCase("SUM(Main!B2:B1048576)", "SUM(Main!B2:B1048576)")]
+    [Issue("209")]
+    public void Formula_of_a_hidden_totals_row_without_space_in_the_sheet_follows_the_columns(string formula, string expected)
+    {
+        foreach (var isDeleted in new[] { true, false })
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Main");
+            var table = ws.Range("B1048573:C1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field(1).TotalsRowFormulaA1 = formula;
+            if (isDeleted)
+                ws.Row(1048576).Delete();
+            else
+                table.ShowTotalsRow = false;
+
+            // The table now ends at the last row of the sheet.
+            ws.Row(1048000).InsertRowsAbove(1);
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Column(6).InsertColumnsBefore(1);
+            ws.Column(1).Delete();
+            ws.Row(1048000).Delete();
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(expected, table.Field(1).TotalsRowFormulaA1);
+        }
+    }
+
     [TestCase("Main!A5:E5", 2, "Main!A5:E5")]
     [TestCase("Main!A5:E5", 1, "Main!A4:E4")]
     [TestCase("Main!A4:E5", 2, "Main!A4:E5")]
@@ -1207,6 +1256,89 @@ public class DeleteOfUsedRangeTests
         copy.ShowTotalsRow = true;
 
         Assert.AreEqual(expected, copy.Field(2).TotalsRowFormulaA1);
+    }
+
+    [TestCase("Main!B2:E4", "B4:E4", "SUM(Main!B2:E3)")]
+    [TestCase("Main!B2:E4", "B3:E4", "SUM(Main!B2:E2)")]
+    [TestCase("Main!B2:E4", "A4:E4", "SUM(Main!B2:E4)")]
+    [TestCase("Main!B4:E4", "B4:E4", "SUM(Main!B4:E4)")]
+    [TestCase("Main!B4:E4", "A4:E4", "SUM(Main!B4:E4)")]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_does_not_follow_the_totals_row_if_the_delete_has_only_some_columns_of_the_table(string reference, string deletedCells, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowFormulaA1 = $"SUM({reference})";
+        table.ShowTotalsRow = false;
+        var copy = ws.CopyTo("Copy").Tables.Single();
+        table.ShowTotalsRow = true;
+
+        ws.Range(deletedCells).Delete(XLShiftDeletedCells.ShiftCellsUp);
+        copy.ShowTotalsRow = true;
+
+        Assert.AreEqual(expected, copy.Field(0).TotalsRowFormulaA1);
+    }
+
+    [TestCase("Main!A2:B4", "SUM(Main!A2:B3)")]
+    [TestCase("Main!A4:B6", "SUM(Main!A4:B5)")]
+    [TestCase("Main!A2:B6", "SUM(Main!A2:B5)")]
+    [TestCase("Main!A4:B4", "SUM(#REF!)")]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_has_the_rows_that_stay_without_the_totals_row(string reference, string expected)
+    {
+        foreach (var isDeleted in new[] { true, false })
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Main");
+            var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+            table.ShowTotalsRow = true;
+            table.Field(2).TotalsRowFormulaA1 = $"SUM({reference})";
+            table.ShowTotalsRow = false;
+            var copy = ws.CopyTo("Copy").Tables.Single();
+            table.ShowTotalsRow = true;
+            var usualCell = wb.AddWorksheet("Other").Cell("A1");
+            usualCell.FormulaA1 = $"SUM({reference})";
+
+            if (isDeleted)
+                ws.Row(4).Delete();
+            else
+                table.ShowTotalsRow = false;
+
+            copy.ShowTotalsRow = true;
+
+            Assert.AreEqual(expected, copy.Field(2).TotalsRowFormulaA1);
+            Assert.AreEqual(expected, usualCell.FormulaA1);
+        }
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_to_cells_below_the_table_changes_like_a_cell_after_a_resize([Values] bool isDeleted)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(2).TotalsRowFormulaA1 = "SUM(Main!A5:E5)";
+        table.ShowTotalsRow = false;
+        var copy = ws.CopyTo("Copy").Tables.Single();
+        table.ShowTotalsRow = true;
+        table.ReplaceData(new[] { (1, 1, 1) });
+        table.Resize("A1:E3");
+        var usualCell = wb.AddWorksheet("Other").Cell("A1");
+        usualCell.FormulaA1 = "SUM(Main!A5:E5)";
+
+        if (isDeleted)
+            ws.Row(3).Delete();
+        else
+            table.ShowTotalsRow = false;
+
+        copy.ShowTotalsRow = true;
+
+        Assert.AreEqual("SUM(Main!A4:E4)", copy.Field(2).TotalsRowFormulaA1);
+        Assert.AreEqual(usualCell.FormulaA1, copy.Field(2).TotalsRowFormulaA1);
     }
 
     [Test]

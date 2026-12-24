@@ -376,7 +376,7 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue GetReference(CalcContext ctx)
         {
             if (Prefix is null)
-                return new Reference(new XLRangeAddress(null, Address));
+                return new Reference(GetNormalAddress(null));
 
             if (Prefix is { File: null, FirstSheet: not null, LastSheet: not null })
             {
@@ -385,14 +385,22 @@ namespace ClosedXML.Excel.CalcEngine
                 if (sheets is null)
                     return XLError.CellReference;
 
-                return new Reference(sheets.Select(sheet => new XLRangeAddress(sheet, Address)).ToList());
+                return new Reference(sheets.Select(GetNormalAddress).ToList());
             }
 
             if (!Prefix.GetWorksheet(ctx.Workbook).TryPickT0(out var ws, out var err))
                 return err;
 
             // TODO: XLRangeAddress can parse all types of reference item type, utilize known type for faster parsing + cache
-            return new Reference(new XLRangeAddress((XLWorksheet)ws!, Address));
+            return new Reference(GetNormalAddress((XLWorksheet)ws!));
+        }
+
+        /// <summary>
+        /// The formula keeps the text of the user, for example <c>B1:A3</c>. The calculation uses the area <c>A1:B3</c>.
+        /// </summary>
+        private XLRangeAddress GetNormalAddress(XLWorksheet? sheet)
+        {
+            return new XLRangeAddress(sheet, Address).Normalize();
         }
     }
 
