@@ -278,10 +278,11 @@ namespace ClosedXML.Tests
             rangeAddress = (XLRangeAddress)ws.Range(ws.Cell("A1"), ws.Cell("C3")).RangeAddress;
             Assert.IsTrue(rangeAddress.IsNormalized);
 
-            rangeAddress = (XLRangeAddress)ws.Range(ws.Cell("C3"), ws.Cell("A1")).RangeAddress;
+            // The sheet normalizes the address of a range, so create these addresses without a range.
+            rangeAddress = new XLRangeAddress((XLWorksheet)ws, "C3:A1");
             Assert.IsFalse(rangeAddress.IsNormalized);
 
-            rangeAddress = (XLRangeAddress)ws.Range("B2:B1").RangeAddress;
+            rangeAddress = new XLRangeAddress((XLWorksheet)ws, "B2:B1");
             Assert.IsFalse(rangeAddress.IsNormalized);
 
             rangeAddress = (XLRangeAddress)ws.Range("B2:B10").RangeAddress;
