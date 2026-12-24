@@ -808,6 +808,8 @@ namespace ClosedXML.Excel
         {
             var rowOffset = RangeAddress.FirstAddress.RowNumber - 1;
             var colOffset = RangeAddress.FirstAddress.ColumnNumber - 1;
+            var square = new Area(rowOffset + 1, colOffset + 1, rowOffset + squareSide, colOffset + squareSide);
+            Worksheet.Internals.CellsCollection.FormulaSlice.Spills.RetractAll(square);
             for (var row = 1; row <= squareSide; ++row)
             {
                 for (var col = row + 1; col <= squareSide; ++col)
@@ -818,7 +820,7 @@ namespace ClosedXML.Excel
                 }
             }
 
-            Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, new Area(rowOffset + 1, colOffset + 1, rowOffset + squareSide, colOffset + squareSide));
+            Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, square);
         }
 
         private void TransposeMerged(Int32 squareSide)

@@ -266,6 +266,11 @@ namespace ClosedXML.Excel.CalcEngine
                     // Range operator across sheets can return an empty list.
                     var height = rangeAreas?.Select(x => x.Area.Height).DefaultIfEmpty(1).Max() ?? 1;
                     var width = rangeAreas?.Select(x => x.Area.Width).DefaultIfEmpty(1).Max() ?? 1;
+
+                    // The range can be larger than its area, e.g. SUMIF(C1#,">0",D1).
+                    if (context.HasSpillReference)
+                        (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
                         .ExtendBelow(Math.Max(0, height - x.Area.Height))
                         .ExtendRight(Math.Max(0, width - x.Area.Width)))).ToList());

@@ -129,7 +129,7 @@ internal static partial class FormulaTransformation
     {
         for (var i = 1; i < formula.Length; ++i)
         {
-            if (formula[i] == '#' && (char.IsLetterOrDigit(formula[i - 1]) || formula[i - 1] is ')' or ']' or '_' or '.'))
+            if (formula[i] == '#' && (char.IsLetterOrDigit(formula[i - 1]) || formula[i - 1] is ')' or ']' or '_' or '.' or '?' or '\\'))
                 return true;
         }
 

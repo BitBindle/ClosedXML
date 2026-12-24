@@ -662,6 +662,23 @@ public class DynamicArrayTests
         Assert.AreEqual(expected, ws.Cell("F1").Value);
     }
 
+    [TestCase("SUMIF(C1#,\">0\",D1)")]
+    [TestCase("SUMIF(_xlfn.ANCHORARRAY(C1),\">0\",D1)")]
+    [TestCase("SUMIF(spill,\">0\",D1)")]
+    public void Sum_range_of_sumif_has_size_of_spill_range(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("D1").InsertData(new[] { 10, 20, 30 });
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
+        ws.Cell("F1").FormulaA1 = formula;
+        Assert.AreEqual(60, ws.Cell("F1").Value);
+
+        ws.Cell("D3").Value = 100;
+        Assert.AreEqual(130, ws.Cell("F1").Value);
+    }
+
     [TestCase("SUM(A1#)")] // A value
     [TestCase("SUM(D1#)")] // A legacy formula
     [TestCase("SUM(C2#)")] // A spill cell without the formula

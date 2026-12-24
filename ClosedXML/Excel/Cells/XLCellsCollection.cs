@@ -216,6 +216,7 @@ namespace ClosedXML.Excel
         /// <param name="sheetRange">Sheet that should have its rows rearranged.</param>
         internal void RemapRows(IList<int> map, Area sheetRange)
         {
+            FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.TopRow, SwapRows);
             _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
@@ -238,6 +239,7 @@ namespace ClosedXML.Excel
         /// <param name="sheetRange">Sheet that should have its columns rearranged.</param>
         internal void RemapColumns(IList<int> map, Area sheetRange)
         {
+            FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.LeftColumn, SwapColumns);
             _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
@@ -364,10 +366,12 @@ namespace ClosedXML.Excel
             return false;
         }
 
+        /// <summary>
+        /// Swap two cells. The caller removes the spills from the cells first and marks their dependents as dirty at the
+        /// end, one time for all cells.
+        /// </summary>
         internal void SwapCellsContent(Point sp1, Point sp2)
         {
-            FormulaSlice.Spills.RetractAll(new Area(sp1));
-            FormulaSlice.Spills.RetractAll(new Area(sp2));
             ValueSlice.Swap(sp1, sp2);
             FormulaSlice.Swap(sp1, sp2);
             FormatSlice.Swap(sp1, sp2);

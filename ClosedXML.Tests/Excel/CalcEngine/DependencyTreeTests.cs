@@ -37,6 +37,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("F2#:A7", "A2:XFD1048576")]
         [TestCase("SUM(F2#)", "F2")]
         [TestCase("SUM(F2# F3:G4)", "F2", "F3:G4")]
+        [TestCase("SUMIF(F2#,1,G3)", "F2", "G3:XFD1048576")]
         public void Spill_range_operator_depends_on_formula_cell(string formula, params string[] expectedAreas)
         {
             var dependencies = GetDependencies(formula);

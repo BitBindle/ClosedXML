@@ -339,7 +339,7 @@ namespace ClosedXML.Excel.CalcEngine
                         try
                         {
                             // The records of an array formula go to its first cell, the cell with the formula.
-                            recorder?.BeginCell(sheetInfo.Sheet, cellFormula.Type == FormulaType.Array ? cellFormula.Range.FirstPoint : current.Point);
+                            recorder?.BeginCell(sheetInfo.Sheet, GetFormulaCell(cellFormula, current).Point);
                             if (cellFormula.IsDynamic)
                             {
                                 var (oldRange, newRange) = ApplyDynamicFormula(cellFormula, current.Point, sheetInfo.Sheet, recalculateSheetName);
@@ -375,7 +375,7 @@ namespace ClosedXML.Excel.CalcEngine
                             break;
                         }
 
-                        passes?.Failed.Remove(current);
+                        passes?.Failed.Remove(GetFormulaCell(cellFormula, current));
                         if (recorder is not null)
                             WriteRecords(recorder.TakeCell());
 
@@ -432,7 +432,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (passes is null)
                 failed.Add(cell);
             else
-                passes.Failed[new SheetPoint(sheet.Name, point)] = cell;
+                passes.Failed[GetFormulaCell(formula, new SheetPoint(sheet.Name, point))] = cell;
+        }
+
+        /// <summary>
+        /// Get the cell that has the formula. An array formula can be calculated through each cell of its range.
+        /// </summary>
+        private static SheetPoint GetFormulaCell(XLCellFormula formula, SheetPoint current)
+        {
+            return formula.Type == FormulaType.Array ? new SheetPoint(current.SheetName, formula.Range.FirstPoint) : current;
         }
 
         /// <summary>

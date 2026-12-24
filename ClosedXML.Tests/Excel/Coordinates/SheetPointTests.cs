@@ -6,6 +6,14 @@ namespace ClosedXML.Tests.Excel.Coordinates;
 
 internal class SheetPointTests
 {
+    [Test]
+    public void Row_and_column_are_from_point()
+    {
+        var point = new SheetPoint("Sheet", 3, 7);
+        Assert.AreEqual(3, point.Row);
+        Assert.AreEqual(7, point.Column);
+    }
+
     [TestCase(null)]
     [TestCase("")]
     public void Ctor_sheet_must_be_valid(string invalidSheetName)
