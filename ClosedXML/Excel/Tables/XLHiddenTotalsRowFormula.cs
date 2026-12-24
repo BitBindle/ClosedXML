@@ -186,6 +186,12 @@ namespace ClosedXML.Excel
 
             private bool IsDeleted { get; init; }
 
+            /// <summary>
+            /// Did a delete remove the totals row and the cells of the reference in it? Only <see cref="RowKind.Wide"/> uses
+            /// it. The rows are then only the other rows of the reference. They are <c>null</c> if no other row is left.
+            /// </summary>
+            private bool HasDeletedTotalsRow { get; init; }
+
             private int HiddenRows => Table.ShowTotalsRow ? 0 : 1;
 
             private int TotalsRow => Table.Area.BottomRow + HiddenRows;
@@ -201,7 +207,12 @@ namespace ClosedXML.Excel
                     return this;
 
                 // The table can have more columns after a resize.
-                var reference = Kind == RowKind.Wide ? WithShownArea(GetShownArea(), Table.Area) : this;
+                var reference = this;
+                if (HasDeletedTotalsRow && !Table.ShowTotalsRow)
+                    reference = WithoutOtherColumns();
+                else if (Kind == RowKind.Wide)
+                    reference = WithShownArea(GetShownArea(), Table.Area);
+
                 return shift.IsRowShift ? reference.ShiftRows(shift) : reference.ShiftColumns(shift);
             }
 
@@ -242,14 +253,14 @@ namespace ClosedXML.Excel
                         var refersToTotalsRow = FirstRow <= TotalsRow && LastRow >= TotalsRow;
                         var includesTotalsRow = refersToTotalsRow && shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
                         var isPartial = shift.Area.LeftColumn > LeftColumn || shift.Area.RightColumn < RightColumn;
-                        if (includesTotalsRow && isPartial)
+                        if (!HasDeletedTotalsRow && includesTotalsRow && isPartial)
                             return this;
 
                         // The delete removes the shown totals row and the cells of the reference in it, so the reference
                         // follows the new totals row. A delete of only some columns of the table does not remove the row.
                         var includesTableColumns = shift.Area.LeftColumn <= Table.Area.LeftColumn && shift.Area.RightColumn >= Table.Area.RightColumn;
-                        if (includesTotalsRow && includesTableColumns && Table.ShowTotalsRow && !shift.IsInsert)
-                            return shift.Apply(Table.Area) is { } newTableArea ? WithNewTotalsRow(shift, newTableArea.BottomRow + 1) : this;
+                        if (HasDeletedTotalsRow || (includesTotalsRow && includesTableColumns && Table.ShowTotalsRow && !shift.IsInsert))
+                            return ShiftOtherRows(shift);
 
                         // The delete of all rows of the reference in only some columns removes these columns.
                         if (shift.Apply(GetSheetArea()) is { } wideArea)
@@ -266,19 +277,38 @@ namespace ClosedXML.Excel
             }
 
             /// <summary>
-            /// Get the reference after a delete of the shown totals row. The other rows change like the rows of a cell formula.
+            /// Get the reference after the delete of the totals row. The other rows change like the rows of a cell formula.
             /// </summary>
-            private TotalsRowReference WithNewTotalsRow(XLCellShift shift, int newTotalsRow)
+            private TotalsRowReference ShiftOtherRows(XLCellShift shift)
             {
-                var above = FirstRow < TotalsRow ? shift.Apply(new Area(FirstRow.Value, LeftColumn, TotalsRow - 1, RightColumn)) : null;
-                var below = LastRow > TotalsRow ? shift.Apply(new Area(TotalsRow + 1, LeftColumn, LastRow.Value, RightColumn)) : null;
-                return this with { FirstRow = above?.TopRow ?? newTotalsRow, LastRow = Math.Max(below?.BottomRow ?? 0, newTotalsRow) };
+                var hasOtherRows = FirstRow is not null;
+                return hasOtherRows && shift.Apply(GetSheetArea()) is { } area
+                    ? WithRows(area) with { LeftColumn = area.LeftColumn, RightColumn = area.RightColumn, HasDeletedTotalsRow = true }
+                    : this with { FirstRow = null, LastRow = null, HasDeletedTotalsRow = true };
+            }
+
+            /// <summary>
+            /// Change the kind of the reference after the delete of the totals row, if it has no column outside the table.
+            /// </summary>
+            private TotalsRowReference WithoutOtherColumns()
+            {
+                if (LeftColumn < Table.Area.LeftColumn || RightColumn > Table.Area.RightColumn)
+                    return this;
+
+                return this with
+                {
+                    Kind = RowKind.Totals,
+                    HasDeletedTotalsRow = false,
+                    FirstRow = FirstRow < TotalsRow ? FirstRow : null,
+                    LastRow = LastRow >= TotalsRow ? LastRow : null,
+                };
             }
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)
             {
-                // The sheet can have no space for the hidden totals row, so no area has its rows. Only the columns change.
-                if (Kind != RowKind.Wide && Math.Max(TotalsRow, LastRow + HiddenRows ?? 0) > XLHelper.MaxRowNumber)
+                // A sheet without space for the hidden totals row has no area with its rows. After a delete of the totals row,
+                // the reference has only its other rows. In these cases, only the columns change.
+                if (HasDeletedTotalsRow || (Kind != RowKind.Wide && Math.Max(TotalsRow, LastRow + HiddenRows ?? 0) > XLHelper.MaxRowNumber))
                 {
                     return shift.Apply(GetShownArea()) is { } newArea
                         ? this with { LeftColumn = newArea.LeftColumn, RightColumn = newArea.RightColumn }
@@ -308,14 +338,16 @@ namespace ClosedXML.Excel
             private Area GetShownArea()
             {
                 var totalsRow = TotalsRow;
-                if (Kind == RowKind.Wide)
+                if (Kind == RowKind.Wide && !HasDeletedTotalsRow)
                     return GetSheetArea();
 
                 if (Kind == RowKind.Other && FirstRow < totalsRow)
                     return GetSheetArea();
 
-                var topRow = Kind == RowKind.Other ? FirstRow + HiddenRows ?? totalsRow : Math.Min(FirstRow ?? totalsRow, totalsRow);
-                var bottomRow = Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow);
+                // A new totals row does not move the cells outside the table.
+                var movedRows = Kind == RowKind.Wide ? 0 : HiddenRows;
+                var topRow = Kind == RowKind.Other ? FirstRow + movedRows ?? totalsRow : Math.Min(FirstRow ?? totalsRow, totalsRow);
+                var bottomRow = Math.Max(LastRow + movedRows ?? totalsRow, totalsRow);
                 return new Area(Math.Min(topRow, XLHelper.MaxRowNumber), LeftColumn, Math.Min(bottomRow, XLHelper.MaxRowNumber), RightColumn);
             }
 
@@ -325,11 +357,14 @@ namespace ClosedXML.Excel
             /// <returns><c>null</c> if the reference has only the totals row.</returns>
             private Area? GetAreaWithoutTotalsRow()
             {
-                if (Kind != RowKind.Totals)
+                if (Kind != RowKind.Totals && !HasDeletedTotalsRow)
                     return GetSheetArea();
 
                 if (FirstRow is null && LastRow is null)
                     return null;
+
+                if (Kind == RowKind.Wide)
+                    return GetSheetArea();
 
                 // The first row below the table has the number of the hidden totals row.
                 var bottomRow = LastRow ?? TotalsRow - 1;
@@ -343,7 +378,7 @@ namespace ClosedXML.Excel
             /// </summary>
             private TotalsRowReference WithShownArea(Area area, Area tableArea)
             {
-                var reference = this with { LeftColumn = area.LeftColumn, RightColumn = area.RightColumn };
+                var reference = this with { LeftColumn = area.LeftColumn, RightColumn = area.RightColumn, HasDeletedTotalsRow = false };
                 if (area.LeftColumn < tableArea.LeftColumn || area.RightColumn > tableArea.RightColumn)
                     return reference.WithRows(area) with { Kind = RowKind.Wide };
 
