@@ -226,12 +226,12 @@ namespace ClosedXML.Tests.Excel
         public void New_column_of_a_table_without_header_row_gets_a_unique_name()
         {
             using var wb = new XLWorkbook();
-            var table = AddTable(wb, "X", "Column3");
+            var table = AddTable(wb, "X", "Column2");
             table.ShowHeaderRow = false;
 
             table.Worksheet.Column(2).InsertColumnsBefore(1);
 
-            Assert.AreEqual(new[] { "X", "Column3", "Column4" }, Names(table));
+            Assert.AreEqual(new[] { "X", "Column3", "Column2" }, Names(table));
         }
 
         [Test]
@@ -506,6 +506,11 @@ namespace ClosedXML.Tests.Excel
         [TestCase("SUM(A:A)+SUM(5:5)+Rate!A5", "none", "SUM(A:A)+SUM(5:5)+Rate!A5")]
         [TestCase("SUM(", "none", "SUM(")]
 
+        // The spill of a reference, and a defined name that is equal to the internal name of a reference.
+        [TestCase("SUM(B5#)", "none", "SUM(B5#)")]
+        [TestCase("SUM(B5#)", "delete of a column", "SUM(#REF!)")]
+        [TestCase("A5+_ClosedXML.TotalsRow.1+B5", "append", "A7+_ClosedXML.TotalsRow.1+B7")]
+
         // The table gets more rows or fewer rows.
         [TestCase("$A$5/B5+A8", "append", "$A$7/B7+A10")]
         [TestCase("SUM(B2:B5)", "append", "SUM(B2:B7)")]
@@ -528,6 +533,29 @@ namespace ClosedXML.Tests.Excel
         [TestCase("A5/B5+A8", "delete of a column", "A5/#REF!+A8")]
         [TestCase("SUM(A5:B5)", "delete of a column", "SUM(A5)")]
         [TestCase("SUM(B5:B8)", "delete of cells below", "SUM(B5:B6)")]
+        [TestCase("SUM(A5:B5)", "insert of cells in the table", "SUM(B5:C5)")]
+        [TestCase("SUM(B2:B5)", "delete of the first two data rows", "SUM(B2:B3)")]
+        [TestCase("B5/B8", "delete of rows below", "B5/#REF!")]
+
+        // The table has no header row during the change or after it.
+        [TestCase("A5/B5+A8", "delete of a column without a header row", "A5/#REF!+A8")]
+        [TestCase("SUM(A5:B5)", "delete of a column without a header row", "SUM(A5)")]
+        [TestCase("$A$5/B5", "insert of cells without a header row", "$B$5/C5")]
+        [TestCase("SUM(B2:B5)", "insert of cells without a header row", "SUM(C2:C5)")]
+        [TestCase("A5/B5", "delete of a column after the header row is back", "A5/#REF!")]
+        [TestCase("A5/B5", "delete of a column after an append", "A7/#REF!")]
+
+        // References with columns outside the table. The hide of the totals row does not move these columns.
+        [TestCase("SUM(A5:E5)", "append", "SUM(A5:E5)")]
+        [TestCase("SUM(A5:E5)", "delete of a column", "SUM(A5:D5)")]
+        [TestCase("SUM(A5:E5)", "insert of a column", "SUM(A5:F5)")]
+        [TestCase("SUM(C5:D5)", "append and shorter data", "SUM(D5)")]
+        [TestCase("SUM(D4:E8)", "insert of cells in the table", "SUM(D4:E8)")]
+        [TestCase("SUM(A4:E5)", "move down", "SUM(A6:E7)")]
+        [TestCase("SUM(A4:E5)", "delete of the first two data rows", "SUM(A2:E3)")]
+
+        // Only rows on one side of the totals row remain in the reference.
+        [TestCase("SUM(D5:E5)", "delete of the column outside the table", "SUM(D5)")]
 
         // The sheet gets a new name.
         [TestCase("Main!A5/B5+Main!A8", "new name of the sheet", "'New name'!A5/B5+'New name'!A8")]
@@ -636,6 +664,140 @@ namespace ClosedXML.Tests.Excel
 
             Assert.AreEqual("SUM(B3:B5)+A6", table.Field("B").TotalsRowFormulaA1);
             Assert.AreEqual("SUM(B2:B4)+A5", copy.Field("B").TotalsRowFormulaA1);
+        }
+
+        [TestCase("sheet", "A5/A8")]
+        [TestCase("sheet", "Main!A5/Main!A8")]
+        [TestCase("sheet", "SUM(B2:B5)+Main!$B$5+A5")]
+        [TestCase("table", "A5/A8")]
+        [TestCase("table", "Main!A5/Main!A8")]
+        [TestCase("table", "SUM(B2:B5)+Main!$B$5+A5")]
+        [TestCase("sheet with the same name in another workbook", "A5/A8")]
+        [TestCase("sheet with the same name in another workbook", "Main!A5/Main!A8")]
+        [TestCase("table in another workbook", "A5/A8")]
+        [TestCase("table in another workbook", "Main!A5/Main!A8+SUM(Main!B2:B5)")]
+        public void Copy_with_a_hidden_totals_row_has_the_formula_of_a_copy_with_a_visible_totals_row(string copyType, string formula)
+        {
+            // An explicit sheet name stays, also in a sheet with a different name.
+            foreach (var isHidden in new[] { false, true })
+            {
+                using var wb = new XLWorkbook();
+                using var otherWorkbook = new XLWorkbook();
+                var table = AddTable(wb, "A", "B", "C");
+                table.Worksheet.Name = "Main";
+                table.ShowTotalsRow = true;
+                table.Field("C").TotalsRowFormulaA1 = formula;
+                table.ShowTotalsRow = !isHidden;
+
+                var copy = copyType switch
+                {
+                    "sheet" => table.Worksheet.CopyTo("Copy").Tables.Single(),
+                    "table" => table.CopyTo(wb.AddWorksheet("Copy")),
+                    "sheet with the same name in another workbook" => table.Worksheet.CopyTo(otherWorkbook).Tables.Single(),
+                    _ => table.CopyTo(otherWorkbook.AddWorksheet("Copy")),
+                };
+                table.ShowTotalsRow = true;
+                copy.ShowTotalsRow = true;
+
+                Assert.AreEqual(formula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
+                Assert.AreEqual(formula, copy.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
+            }
+        }
+
+        [Test]
+        public void Copy_of_a_formula_follows_the_totals_row_of_the_first_table()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.Worksheet.Name = "Main";
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = "Main!A5+A5";
+            table.ShowTotalsRow = false;
+            var copy = table.Worksheet.CopyTo("Copy").Tables.Single();
+
+            table.Worksheet.Row(1).InsertRowsAbove(1);
+            table.Worksheet.Name = "New name";
+
+            // The first table has no totals row now, so its cell does not exist.
+            copy.ShowTotalsRow = true;
+            Assert.AreEqual("#REF!+A5", copy.Field("C").TotalsRowFormulaA1);
+
+            table.ShowTotalsRow = true;
+            Assert.AreEqual("'New name'!A6+A6", table.Field("C").TotalsRowFormulaA1);
+        }
+
+        [Test]
+        public void Copy_of_a_formula_refers_to_the_totals_row_that_the_first_table_shows_again()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.Worksheet.Name = "Main";
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = "Main!A5+A5";
+            table.ShowTotalsRow = false;
+            var copy = table.Worksheet.CopyTo("Copy").Tables.Single();
+
+            table.Worksheet.Row(1).InsertRowsAbove(1);
+            table.ShowTotalsRow = true;
+            table.Worksheet.Name = "New name";
+            copy.ShowTotalsRow = true;
+
+            Assert.AreEqual("'New name'!A6+A5", copy.Field("C").TotalsRowFormulaA1);
+        }
+
+        [Test]
+        public void Append_of_fewer_values_keeps_the_totals_of_the_other_columns()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C", "D");
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = "SUM(C2:C4)";
+            table.Field("D").TotalsRowLabel = "Total";
+
+            table.AppendData(new[] { new object[] { 1, 2 } });
+
+            Assert.AreEqual("SUM(C2:C4)", table.Field("C").TotalsRowFormulaA1);
+            Assert.AreEqual("SUM(C2:C4)", table.Worksheet.Cell("C6").FormulaA1);
+            Assert.AreEqual("Total", table.Worksheet.Cell("D6").Value);
+        }
+
+        [Test]
+        public void Fields_without_a_header_row_go_with_their_columns()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowHeaderRow = false;
+            var ws = table.Worksheet;
+            var lastValue = ws.Cell("C2").Value;
+
+            // Cells of only some rows of the table do not move a field.
+            ws.Range("A2:A3").InsertColumnsBefore(1);
+            Assert.AreEqual(new[] { "A", "B", "C" }, Names(table));
+            ws.Range("A2:A3").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+            ws.Column(2).Delete();
+            Assert.AreEqual(new[] { "A", "C" }, Names(table));
+            Assert.AreEqual(lastValue, table.Field("C").DataCells.First().Value);
+
+            ws.Column(2).InsertColumnsBefore(1);
+            Assert.AreEqual(new[] { "A", "Column2", "C" }, Names(table));
+            Assert.AreEqual(lastValue, table.Field("C").DataCells.First().Value);
+        }
+
+        [Test]
+        public void Fields_are_correct_when_two_changes_give_the_first_area_again()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            var ws = table.Worksheet;
+            Assert.AreEqual(new[] { "A", "B", "C" }, Names(table));
+
+            // No code reads the fields between the two changes.
+            ws.Column(1).Delete();
+            ws.Column(2).InsertColumnsBefore(1);
+
+            Assert.AreEqual("A1:C4", table.RangeAddress.ToString());
+            Assert.AreEqual(new[] { "B", "Column2", "C" }, Names(table));
         }
 
         [TestCase(true)]
@@ -1011,6 +1173,41 @@ namespace ClosedXML.Tests.Excel
                     break;
                 case "move right":
                     ws.Column(1).InsertColumnsBefore(1);
+                    break;
+                case "insert of cells in the table":
+                    table.AsRange().InsertColumnsBefore(1);
+                    break;
+                case "insert of cells without a header row":
+                    table.ShowHeaderRow = false;
+                    table.AsRange().InsertColumnsBefore(1);
+                    break;
+                case "delete of a column without a header row":
+                    table.ShowHeaderRow = false;
+                    table.Field("B").Delete();
+                    break;
+                case "delete of a column after the header row is back":
+                    table.ShowHeaderRow = false;
+                    table.ShowHeaderRow = true;
+                    table.Field("B").Delete();
+                    break;
+                case "delete of a column after an append":
+                    ChangeSheet(table, "append");
+                    table.Field("B").Delete();
+                    break;
+                case "append and shorter data":
+                    ChangeSheet(table, "append");
+                    table.ReplaceData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 }, new object[] { 7, 8, 9 } });
+                    break;
+                case "delete of the column outside the table":
+                    ws.Column(5).Delete();
+                    break;
+                case "delete of the first two data rows":
+                    ws.Row(2).Delete();
+                    ws.Row(2).Delete();
+                    break;
+                case "delete of rows below":
+                    // The hidden totals row has no row in the sheet, so the row below has the number 7.
+                    ws.Row(table.ShowTotalsRow ? 8 : 7).Delete();
                     break;
                 case "insert of a column":
                     ws.Column(2).InsertColumnsBefore(1);

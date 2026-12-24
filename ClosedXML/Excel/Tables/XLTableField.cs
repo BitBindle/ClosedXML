@@ -13,7 +13,6 @@ namespace ClosedXML.Excel
         internal XLTotalsRowFunction totalsRowFunction;
         internal String? totalsRowLabel;
         private readonly XLTable table;
-        private XLHiddenTotalsRowFormula? hiddenTotalsRowFormula;
 
         private IXLRangeColumn? _column;
         private Int32 index;
@@ -220,32 +219,21 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void KeepTotalsRowFormula()
         {
-            hiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
+            HiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
                 ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
                 : null;
         }
 
         /// <summary>
-        /// Changes the kept formula like the formula of a cell, because the sheet does not have the formula.
+        /// The custom formula of the user while the sheet does not have the totals cell.
         /// </summary>
-        internal void ModifyHiddenTotalsRowFormula(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
-        {
-            hiddenTotalsRowFormula?.ModifyReferences(visitor);
-        }
-
-        /// <summary>
-        /// Tells the kept formula that a resize changed the rows of the table.
-        /// </summary>
-        internal void SetTableRowsOfHiddenTotalsRowFormula()
-        {
-            hiddenTotalsRowFormula?.SetTableRows(table.Area);
-        }
+        internal XLHiddenTotalsRowFormula? HiddenTotalsRowFormula { get; private set; }
 
         internal void CopyTotalsRowFrom(XLTableField field)
         {
             totalsRowLabel = field.totalsRowLabel;
             totalsRowFunction = field.totalsRowFunction;
-            hiddenTotalsRowFormula = field.hiddenTotalsRowFormula?.CopyTo(table);
+            HiddenTotalsRowFormula = field.HiddenTotalsRowFormula?.CopyTo(table);
         }
 
         /// <summary>
@@ -265,11 +253,11 @@ namespace ClosedXML.Excel
         internal void RestoreTotalsRowFormula()
         {
             if (totalsRowFunction == XLTotalsRowFunction.Custom)
-                hiddenTotalsRowFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
+                HiddenTotalsRowFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
             else
                 UpdateTableFieldTotalsRowFormula();
 
-            hiddenTotalsRowFormula = null;
+            HiddenTotalsRowFormula = null;
         }
 
         /// <summary>
@@ -294,14 +282,17 @@ namespace ClosedXML.Excel
 
         internal void Delete(Boolean deleteUnderlyingRangeColumn)
         {
-            var fields = table.Fields.Cast<XLTableField>().ToArray();
+            var nextFields = table.Fields.Cast<XLTableField>().Where(f => f.Index > Index).Select(f => (Field: f, f.Index)).ToArray();
 
             if (deleteUnderlyingRangeColumn)
             {
                 table.AsRange().ColumnQuick(this.Index + 1).Delete();
             }
 
-            fields.Where(f => f.Index > this.Index).ForEach(f => f.Index--);
+            // The delete of the cells can already change the index.
+            foreach (var (field, oldIndex) in nextFields)
+                field.Index = oldIndex - 1;
+
             table.FieldNames.Remove(this.Name);
         }
 

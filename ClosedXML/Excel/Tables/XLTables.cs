@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
-using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -134,38 +133,43 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), true));
+            Shift(new XLAreaShift(sheet, insertedArea, true, true));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), false));
+            Shift(new XLAreaShift(sheet, insertedArea, true, false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
-            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsLeft));
+            Shift(new XLAreaShift(sheet, deletedArea, false, false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
-            ModifyHiddenTotalsRowFormulas(new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsUp));
+            Shift(new XLAreaShift(sheet, deletedArea, false, true));
+        }
+
+        private void Shift(XLAreaShift shift)
+        {
+            foreach (var table in _tables.Values)
+                table.ShiftFieldsWithoutHeaderRow(shift);
+
+            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.Shift(shift);
         }
 
         #endregion ISheetListener
 
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
         {
-            ModifyHiddenTotalsRowFormulas(new RenameRefModVisitor
+            var visitor = new RenameRefModVisitor
             {
                 Sheets = new Dictionary<string, string?> { { oldSheetName, newSheetName } }
-            });
-        }
-
-        private void ModifyHiddenTotalsRowFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
-        {
-            foreach (var table in _tables.Values)
-                table.ModifyHiddenTotalsRowFormulas(visitor);
+            };
+            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.RenameSheet(visitor);
         }
     }
 }

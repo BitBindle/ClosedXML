@@ -174,6 +174,30 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Moves the fields of a table without a header row to their new columns. The sheet has no cells with the names, so
+        /// the change of the columns is the only source for the new index. Call the method before the table gets its new area.
+        /// </summary>
+        internal void ShiftFieldsWithoutHeaderRow(XLAreaShift shift)
+        {
+            if (ShowHeaderRow || shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
+                return;
+
+            var area = Area;
+            var isPartial = shift.Area.TopRow > area.TopRow || shift.Area.BottomRow < area.BottomRow;
+            if (isPartial || shift.Apply(area) is not { } newArea)
+                return;
+
+            foreach (var (name, field) in FieldNames.ToList())
+            {
+                var column = area.LeftColumn + field.Index;
+                if (shift.Apply(new Area(area.TopRow, column, area.BottomRow, column)) is { } newColumn)
+                    field.Index = newColumn.LeftColumn - newArea.LeftColumn;
+                else
+                    _fieldNames.Remove(name);
+            }
+        }
+
+        /// <summary>
         /// Gets the field name that the header cell at the <paramref name="position"/> gives. The
         /// name is the same as the name that the table gets when it reads the header row.
         /// </summary>
@@ -706,9 +730,6 @@ namespace ClosedXML.Excel
             RescanFieldNames();
             this.Fields.ForEach(f => f.InvalidateColumn());
 
-            if (!ShowTotalsRow)
-                Fields.ForEach(f => f.SetTableRowsOfHiddenTotalsRowFormula());
-
             if (this.ShowTotalsRow)
             {
                 foreach (var f in this._fieldNames.Values)
@@ -1213,13 +1234,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Changes the formulas of a hidden totals row. The sheet does not have these formulas.
+        /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
         /// </summary>
-        internal void ModifyHiddenTotalsRowFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
-        {
-            foreach (var field in _fieldNames.Values)
-                field.ModifyHiddenTotalsRowFormula(visitor);
-        }
+        internal IEnumerable<XLHiddenTotalsRowFormula> HiddenTotalsRowFormulas => _fieldNames.Values.Select(f => f.HiddenTotalsRowFormula).OfType<XLHiddenTotalsRowFormula>();
 
         internal IXLTable CopyTo(XLWorksheet targetSheet, bool copyData = true)
         {
@@ -1419,7 +1436,7 @@ namespace ClosedXML.Excel
                 var field = this.Field(i);
 
                 var cell = this.Worksheet.Cell(previousLastDataRow, field.Column.ColumnNumber());
-                field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow)
+                field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow && !c.Equals(field.TotalsCell))
                     .ForEach(c =>
                     {
                         if (cell.HasDynamicFormula)

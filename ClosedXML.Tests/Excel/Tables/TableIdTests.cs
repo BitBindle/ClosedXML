@@ -247,16 +247,18 @@ internal class TableIdTests
         Assert.AreEqual("b", ws.Cell("A1").Value);
     }
 
-    [Test]
+    [TestCase(true)]
+    [TestCase(false)]
     [Issue("192")]
-    public void Change_of_a_cell_after_an_insert_moved_a_table_out_of_the_sheet_does_not_throw()
+    public void Change_of_a_cell_after_an_insert_moved_a_table_out_of_the_sheet_does_not_throw(bool showHeaderRow)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
-        ws.Cell("E1").Value = "copied";
-        ws.Range("A1048575:B1048576").CreateTable("T");
+        ws.Cell("D1").Value = "copied";
+        ws.Range("A1048575:B1048576").CreateTable("T").ShowHeaderRow = showHeaderRow;
         ws.Row(2).InsertRowsAbove(5);
 
+        ws.Column(1).InsertColumnsBefore(1);
         ws.Cell("D1").CopyFrom("E1");
         ws.Cell("D2").Value = "value";
         ws.Cell("D3").InsertData(new[] { "inserted" });
@@ -422,6 +424,27 @@ internal class TableIdTests
 
         AssertTable(resized, "T", 7, ("a", 5), ("b", 9), ("Column3", 10));
         AssertTable(withoutHeader, "T", 7, ("a", 5), ("b", 9));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("192")]
+    public void Table_without_a_header_row_keeps_ids_after_a_change_of_its_columns(bool showHeaderRowAgain)
+    {
+        using var file = CreateWorkbook();
+
+        using var inserted = LoadAndSave(file, wb => Change(wb.Worksheet("S1"), ws => ws.Column(2).InsertColumnsBefore(1)));
+        using var deleted = LoadAndSave(file, wb => Change(wb.Worksheet("S1"), ws => ws.Column(1).Delete()));
+
+        AssertTable(inserted, "T", 7, ("a", 5), ("Column2", 10), ("b", 9));
+        AssertTable(deleted, "T", 7, ("b", 9));
+
+        void Change(IXLWorksheet ws, Action<IXLWorksheet> changeColumns)
+        {
+            ws.Table("T").ShowHeaderRow = false;
+            changeColumns(ws);
+            ws.Table("T").ShowHeaderRow = showHeaderRowAgain;
+        }
     }
 
     [Test]
