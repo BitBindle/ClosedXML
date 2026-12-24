@@ -204,13 +204,34 @@ namespace ClosedXML.Excel.Drawings
         internal XLSavedAnchor? SavedAnchor { get; set; }
 
         /// <summary>
+        /// The elements of the loaded picture. The value is null, if the picture is not from a file.
+        /// </summary>
+        internal XLPictureTemplate? Template { get; set; }
+
+        /// <summary>
         /// Create a copy of the picture on a different worksheet.
         /// </summary>
         /// <param name="targetSheet">The worksheet to which the picture will be copied.</param>
         /// <returns>A created copy of the picture.</returns>
         public IXLPicture CopyTo(IXLWorksheet targetSheet)
         {
-            return CopyTo((XLWorksheet)targetSheet);
+            targetSheet ??= Worksheet;
+            var newPicture = targetSheet == Worksheet
+                ? targetSheet.AddPicture(ImageStream, Format)
+                : targetSheet.AddPicture(ImageStream, Format, Name);
+            CopyPropertiesTo((XLPicture)newPicture);
+            return newPicture;
+        }
+
+        /// <summary>
+        /// Create a copy of the picture for a copy of its worksheet. A loaded worksheet can have two pictures with one name,
+        /// so the copy can have two of them too.
+        /// </summary>
+        internal void CopyToSheetCopy(XLWorksheet targetSheet)
+        {
+            var newPicture = (XLPicture)targetSheet.AddPicture(ImageStream, Format);
+            newPicture.SetName(Name);
+            CopyPropertiesTo(newPicture);
         }
 
         public void Delete()
@@ -323,33 +344,23 @@ namespace ClosedXML.Excel.Drawings
             _disposed = true;
         }
 
-        internal IXLPicture CopyTo(XLWorksheet targetSheet)
+        private void CopyPropertiesTo(XLPicture newPicture)
         {
-            ThrowIfDisposed();
-            if (targetSheet == null)
-                targetSheet = (XLWorksheet)Worksheet;
-
-            IXLPicture newPicture;
-            if (targetSheet == Worksheet)
-                newPicture = targetSheet.AddPicture(ImageStream, Format);
-            else
-                newPicture = targetSheet.AddPicture(ImageStream, Format, Name);
-
-            newPicture = newPicture
+            var targetSheet = newPicture.Worksheet;
+            newPicture.Template = targetSheet.Workbook == Worksheet.Workbook ? Template : Template?.WithoutMacro();
+            newPicture
                     .WithPlacement(XLPicturePlacement.FreeFloating)
                     .WithSize(Width, Height)
                     .WithPlacement(Placement);
 
             // A new picture has no markers until the first move.
             var layout = GetLayout();
-            var newMarkers = ((XLPicture)newPicture).Markers;
+            var newMarkers = newPicture.Markers;
             if (layout.TopLeft is var (topRow, leftColumn, topLeftOffset))
                 newMarkers[XLMarkerPosition.TopLeft] = new XLMarker(targetSheet.Cell(topRow, leftColumn), topLeftOffset);
 
             if (layout.BottomRight is var (bottomRow, rightColumn, bottomRightOffset))
                 newMarkers[XLMarkerPosition.BottomRight] = new XLMarker(targetSheet.Cell(bottomRow, rightColumn), bottomRightOffset);
-
-            return newPicture;
         }
 
         /// <summary>

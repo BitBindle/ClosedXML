@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 using System;
 using System.Linq;
@@ -465,6 +466,101 @@ namespace ClosedXML.Tests.Excel
             Assert.Throws<ArgumentOutOfRangeException>(() => ws.CollapseColumns(8));
             Assert.Throws<ArgumentOutOfRangeException>(() => ws.ExpandRows(8));
             Assert.Throws<ArgumentOutOfRangeException>(() => ws.ExpandColumns(8));
+        }
+
+        [Test]
+        [Issue("216")]
+        public void Inserted_rows_have_the_format_of_the_row_above([Values] bool insertAbove, [Values] bool isLoaded)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 1;
+            ws.Column(3).Width = 20;
+            ws.Column(4).Style.Fill.BackgroundColor = XLColor.Blue;
+            ws.Row(2).Style.Fill.BackgroundColor = XLColor.Red;
+            ws.Cell("E2").Style.Fill.BackgroundColor = XLColor.Green;
+            ws.Range("G2:H2").Merge();
+            ws.Row(3).Height = 30;
+            using var file = PackageEditor.Save(wb);
+            using var loaded = new XLWorkbook(file);
+            var sheet = (isLoaded ? loaded : wb).Worksheet(1);
+
+            var rows = insertAbove ? sheet.Row(3).InsertRowsAbove(2) : sheet.Row(2).InsertRowsBelow(2);
+
+            Assert.AreEqual(new[] { 3, 4 }, rows.Select(row => row.RowNumber()).ToArray());
+            AssertFormats(sheet);
+            using var saved = PackageEditor.Save(sheet.Workbook);
+            using var reloaded = new XLWorkbook(saved);
+            AssertFormats(reloaded.Worksheet(1));
+
+            static void AssertFormats(IXLWorksheet ws)
+            {
+                for (var row = 2; row <= 4; ++row)
+                {
+                    foreach (var column in new[] { "A", "B", "C", "D", "F", "G", "H", "Z" })
+                        Assert.AreEqual(XLColor.Red, ws.Cell($"{column}{row}").Style.Fill.BackgroundColor, $"{column}{row}");
+
+                    Assert.AreEqual(XLColor.Green, ws.Cell($"E{row}").Style.Fill.BackgroundColor);
+                }
+
+                Assert.AreEqual(30, ws.Row(5).Height);
+                Assert.AreEqual(XLColor.Blue, ws.Cell("D5").Style.Fill.BackgroundColor);
+                Assert.AreEqual(ws.Style.Fill.BackgroundColor, ws.Cell("C5").Style.Fill.BackgroundColor);
+            }
+        }
+
+        [Test]
+        [Issue("216")]
+        public void Inserted_row_below_a_row_without_a_format_has_the_format_of_the_columns()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(3).Style.Fill.BackgroundColor = XLColor.Blue;
+            ws.Column(4).Style.Fill.BackgroundColor = XLColor.Blue;
+            ws.Cell("D2").Style.Fill.BackgroundColor = XLColor.Green;
+
+            ws.Row(2).InsertRowsBelow(1);
+            ws.Row(3).Style.Font.Bold = true;
+
+            Assert.AreEqual((XLColor.Blue, XLColor.Green), (ws.Cell("C3").Style.Fill.BackgroundColor, ws.Cell("D3").Style.Fill.BackgroundColor));
+            Assert.True(ws.Cell("C3").Style.Font.Bold);
+        }
+
+        [Test]
+        [Issue("216")]
+        public void Row_inserted_above_the_last_row_has_the_format_of_the_row_above()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(3).Width = 20;
+            ws.Row(1048575).Style.Fill.BackgroundColor = XLColor.Red;
+
+            ws.Row(1048576).InsertRowsAbove(1);
+
+            Assert.AreEqual((XLColor.Red, XLColor.Red), (ws.Cell("B1048576").Style.Fill.BackgroundColor, ws.Cell("C1048576").Style.Fill.BackgroundColor));
+        }
+
+        [Test]
+        [Issue("216")]
+        public void Insert_above_the_first_row_keeps_the_format_of_the_moved_row([Values] bool isLoaded)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(3).Width = 20;
+            ws.Column(4).Style.Fill.BackgroundColor = XLColor.Blue;
+            ws.Row(1).Style.Fill.BackgroundColor = XLColor.Red;
+            using var file = PackageEditor.Save(wb);
+            using var loaded = new XLWorkbook(file);
+            var sheet = (isLoaded ? loaded : wb).Worksheet(1);
+
+            sheet.Row(1).InsertRowsAbove(2);
+
+            foreach (var column in new[] { "A", "C", "D", "Z" })
+                Assert.AreEqual(XLColor.Red, sheet.Cell($"{column}3").Style.Fill.BackgroundColor, column);
+
+            Assert.AreEqual(sheet.Style.Fill.BackgroundColor, sheet.Cell("C1").Style.Fill.BackgroundColor);
+            Assert.AreEqual(XLColor.Blue, sheet.Cell("D2").Style.Fill.BackgroundColor);
+            Assert.AreEqual(XLColor.Blue, sheet.Cell("D4").Style.Fill.BackgroundColor);
         }
     }
 }
