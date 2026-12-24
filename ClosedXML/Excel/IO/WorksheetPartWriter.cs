@@ -1675,6 +1675,12 @@ namespace ClosedXML.Excel.IO
                         break;
 
                     case XLFilterType.Dynamic:
+                        if (xlFilterColumn.OtherDynamicFilter is { } otherDynamicFilter)
+                        {
+                            filterColumn.Append(otherDynamicFilter.CloneNode(true));
+                            break;
+                        }
+
                         var dynamicFilter = new DynamicFilter
                         {
                             Type = xlFilterColumn.DynamicType.ToOpenXml(),

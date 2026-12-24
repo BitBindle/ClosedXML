@@ -426,6 +426,15 @@ internal class WorksheetPartReader
                 else
                     conditionalFormat.TimePeriod = XLTimePeriod.Yesterday;
             }
+            else if (conditionalFormat.ConditionalFormatType == XLConditionalFormatType.AboveAverage)
+            {
+                conditionalFormat.AverageOptions = new XLCFAverageOptions
+                {
+                    AboveAverage = OpenXmlHelper.GetBooleanValueAsBool(fr.AboveAverage, true),
+                    EqualAverage = OpenXmlHelper.GetBooleanValueAsBool(fr.EqualAverage, false),
+                    StdDev = fr.StdDev?.Value,
+                };
+            }
 
             if (fr.Elements<ColorScale>().Any())
             {
@@ -804,6 +813,8 @@ internal class WorksheetPartReader
 
     private static XLCFDataBarOptions LoadDataBarOptions(X14.DataBar dataBar)
     {
+        var thresholdTypes = dataBar.Elements<X14.ConditionalFormattingValueObject>().Select(t => t.Type?.Value).ToList();
+
         // The defaults are the schema defaults of [MS-XLSX] CT_DataBar.
         return new XLCFDataBarOptions
         {
@@ -814,6 +825,8 @@ internal class WorksheetPartReader
             NegativeBarColorSameAsPositive = dataBar.NegativeBarColorSameAsPositive?.Value ?? false,
             NegativeBarBorderColorSameAsPositive = dataBar.NegativeBarBorderColorSameAsPositive?.Value ?? true,
             NegativeBorderColor = dataBar.GetFirstChild<X14.NegativeBorderColor>()?.ToClosedXMLColor(),
+            AutomaticMinimum = thresholdTypes.Contains(X14.ConditionalFormattingValueObjectTypeValues.AutoMin),
+            AutomaticMaximum = thresholdTypes.Contains(X14.ConditionalFormattingValueObjectTypeValues.AutoMax),
             Direction = dataBar.Direction?.Value.ToClosedXml() ?? XLCFDataBarDirection.Context,
             AxisPosition = dataBar.AxisPosition?.Value.ToClosedXml() ?? XLCFDataBarAxisPosition.Automatic,
             AxisColor = dataBar.GetFirstChild<X14.BarAxisColor>()?.ToClosedXMLColor(),

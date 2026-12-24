@@ -718,9 +718,6 @@ namespace ClosedXML.Excel
             _showHeaderRow = true;
             if (setAutofilter)
                 InitializeAutoFilter();
-
-            if (RowCount() == 1)
-                InsertRowsBelow(1);
         }
 
         public void InitializeAutoFilter()
@@ -732,6 +729,9 @@ namespace ClosedXML.Excel
         {
             var uniqueNames = new HashSet<string>();
             _uniqueNames = uniqueNames;
+            if (!_showHeaderRow)
+                return;
+
             Int32 co = 1;
             foreach (var c in Row(1).Cells().OfType<XLCell>())
             {

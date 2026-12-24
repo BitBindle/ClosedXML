@@ -231,7 +231,7 @@ namespace ClosedXML.Excel.IO
 
                 if (worksheet.PageSetup.PrintAreas.Any())
                 {
-                    var definedName = new DefinedName { Name = "_xlnm.Print_Area", LocalSheetId = sheetId };
+                    var definedName = new DefinedName { Name = XLPrintAreas.DefinedName, LocalSheetId = sheetId };
                     var worksheetName = worksheet.Name;
                     var definedNameText = worksheet.PageSetup.PrintAreas.Aggregate(String.Empty,
                         (current, printArea) =>
@@ -268,21 +268,7 @@ namespace ClosedXML.Excel.IO
                 }
 
                 foreach (var xlDefinedName in worksheet.DefinedNames.Where<XLDefinedName>(n => n.Name != "_xlnm._FilterDatabase"))
-                {
-                    var definedName = new DefinedName
-                    {
-                        Name = xlDefinedName.Name,
-                        LocalSheetId = sheetId,
-                        Text = FormulaTransformation.ReplaceDynamicArrayOperators(xlDefinedName.RefersTo)
-                    };
-
-                    if (!xlDefinedName.Visible)
-                        definedName.Hidden = BooleanValue.FromBoolean(true);
-
-                    if (!String.IsNullOrWhiteSpace(xlDefinedName.Comment))
-                        definedName.Comment = xlDefinedName.Comment;
-                    definedNames.AppendChild(definedName);
-                }
+                    definedNames.AppendChild(CreateDefinedName(xlDefinedName, sheetId));
 
                 var definedNameTextRow = String.Empty;
                 var definedNameTextColumn = String.Empty;
@@ -322,21 +308,14 @@ namespace ClosedXML.Excel.IO
                 definedNames.AppendChild(definedName2);
             }
 
-            foreach (var xlDefinedName in xlWorkbook.DefinedNamesInternal)
+            foreach (var unsupportedSheet in xlWorkbook.UnsupportedSheets)
             {
-                var definedName = new DefinedName
-                {
-                    Name = xlDefinedName.Name,
-                    Text = FormulaTransformation.ReplaceDynamicArrayOperators(xlDefinedName.RefersTo)
-                };
-
-                if (!xlDefinedName.Visible)
-                    definedName.Hidden = BooleanValue.FromBoolean(true);
-
-                if (!String.IsNullOrWhiteSpace(xlDefinedName.Comment))
-                    definedName.Comment = xlDefinedName.Comment;
-                definedNames.AppendChild(definedName);
+                foreach (var xlDefinedName in unsupportedSheet.DefinedNames)
+                    definedNames.AppendChild(CreateDefinedName(xlDefinedName, (UInt32)unsupportedSheet.Position - 1));
             }
+
+            foreach (var xlDefinedName in xlWorkbook.DefinedNamesInternal)
+                definedNames.AppendChild(CreateDefinedName(xlDefinedName, null));
 
             // The text of a defined name is an ST_Formula. It is an ST_Xstring, so encode special characters.
             foreach (var definedName in definedNames.Elements<DefinedName>())
@@ -363,5 +342,22 @@ namespace ClosedXML.Excel.IO
             if (xlWorkbook.FullPrecision) workbook.CalculationProperties.FullPrecision = xlWorkbook.FullPrecision;
         }
 
+        private static DefinedName CreateDefinedName(XLDefinedName xlDefinedName, UInt32? localSheetId)
+        {
+            var definedName = new DefinedName
+            {
+                Name = xlDefinedName.Name,
+                LocalSheetId = localSheetId,
+                Text = FormulaTransformation.ReplaceDynamicArrayOperators(xlDefinedName.RefersTo)
+            };
+
+            if (!xlDefinedName.Visible)
+                definedName.Hidden = BooleanValue.FromBoolean(true);
+
+            if (!String.IsNullOrWhiteSpace(xlDefinedName.Comment))
+                definedName.Comment = xlDefinedName.Comment;
+
+            return definedName;
+        }
     }
 }

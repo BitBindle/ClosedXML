@@ -6,6 +6,12 @@ namespace ClosedXML.Excel
 {
     internal class XLPrintAreas : IXLPrintAreas
     {
+        /// <summary>
+        /// The name that the file uses for a print area. If the print area is a formula and not a list of
+        /// ranges, the sheet has a defined name with this name.
+        /// </summary>
+        internal const string DefinedName = "_xlnm.Print_Area";
+
         List<IXLRange> ranges = new List<IXLRange>();
         private readonly XLWorksheet? worksheet;
         public XLPrintAreas(XLWorksheet? worksheet)
@@ -27,26 +33,34 @@ namespace ClosedXML.Excel
         public void Clear()
         {
             ranges.Clear();
+            worksheet?.DefinedNames.Delete(DefinedName);
+        }
+
+        private void AddRange(IXLRange range)
+        {
+            // The ranges replace a print area that is a formula.
+            ranges.Add(range);
+            RequiredWorksheet.DefinedNames.Delete(DefinedName);
         }
 
         public void Add(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn)
         {
-            ranges.Add(RequiredWorksheet.Range(firstCellRow, firstCellColumn, lastCellRow, lastCellColumn));
+            AddRange(RequiredWorksheet.Range(firstCellRow, firstCellColumn, lastCellRow, lastCellColumn));
         }
 
         public void Add(string rangeAddress)
         {
-            ranges.Add(RequiredWorksheet.Range(rangeAddress) ?? throw new ArgumentException($"The range '{rangeAddress}' is not valid.", nameof(rangeAddress)));
+            AddRange(RequiredWorksheet.Range(rangeAddress) ?? throw new ArgumentException($"The range '{rangeAddress}' is not valid.", nameof(rangeAddress)));
         }
 
         public void Add(string firstCellAddress, string lastCellAddress)
         {
-            ranges.Add(RequiredWorksheet.Range(firstCellAddress, lastCellAddress));
+            AddRange(RequiredWorksheet.Range(firstCellAddress, lastCellAddress));
         }
 
         public void Add(IXLAddress firstCellAddress, IXLAddress lastCellAddress)
         {
-            ranges.Add(RequiredWorksheet.Range(firstCellAddress, lastCellAddress));
+            AddRange(RequiredWorksheet.Range(firstCellAddress, lastCellAddress));
         }
 
         public IEnumerator<IXLRange> GetEnumerator()
