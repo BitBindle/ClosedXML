@@ -10,11 +10,16 @@ namespace ClosedXML.Excel
 
     internal class XLTables : IXLTables, IEnumerable<XLTable>, ISheetListener, IWorkbookListener
     {
+        /// <summary>
+        /// The comparer of table names.
+        /// </summary>
+        internal static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
+
         private readonly Dictionary<String, XLTable> _tables;
 
         public XLTables()
         {
-            _tables = new Dictionary<String, XLTable>(StringComparer.OrdinalIgnoreCase);
+            _tables = new Dictionary<String, XLTable>(NameComparer);
             Deleted = new HashSet<String>();
         }
 
@@ -53,6 +58,8 @@ namespace ClosedXML.Excel
             xlTable.OnFilteredRowsChanged();
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.InvalidateSpills(xlTable.Area);
+
+            OnChanged(xlTable, xlTable.Name);
         }
 
         public IXLTables Clear(XLClearOptions clearOptions = XLClearOptions.All)
@@ -96,6 +103,8 @@ namespace ClosedXML.Excel
             if (table.RangeAddress.IsValid)
                 table.Worksheet.InvalidateSpills(table.Area);
 
+            OnChanged(table, name);
+
             var relId = table.RelId;
 
             if (relId is not null)
@@ -109,6 +118,18 @@ namespace ClosedXML.Excel
         {
             _tables.Remove(oldName);
             _tables.Add(table.Name, table);
+            OnChanged(table, oldName);
+            OnChanged(table, table.Name);
+        }
+
+        /// <summary>
+        /// Call after a change of a table of the sheet. The formulas with a reference to the table become dirty.
+        /// </summary>
+        internal static void OnChanged(XLTable table, String name)
+        {
+            // An invalid address keeps its sheet.
+            var sheet = table.Worksheet;
+            sheet.Workbook.CalcEngine.OnTableChanged(sheet, name);
         }
 
         public IXLTable Table(Int32 index)
@@ -127,6 +148,24 @@ namespace ClosedXML.Excel
         internal bool TryGetTable(string tableName, [NotNullWhen(true)] out XLTable? table)
         {
             return _tables.TryGetValue(tableName, out table);
+        }
+
+        /// <summary>
+        /// Try to find the table that contains the cell.
+        /// </summary>
+        internal bool TryGetTable(Point point, [NotNullWhen(true)] out XLTable? table)
+        {
+            foreach (var sheetTable in _tables.Values)
+            {
+                if (sheetTable.RangeAddress.IsValid && sheetTable.Area.Contains(point))
+                {
+                    table = sheetTable;
+                    return true;
+                }
+            }
+
+            table = null;
+            return false;
         }
 
         #endregion IXLTables Members
