@@ -281,6 +281,53 @@ public class DynamicArrayTests
     }
 
     [Test]
+    public void New_merged_range_removes_block_of_intersected_merged_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Range("C3:D3").Merge();
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+
+        ws.Range("D3:E3").Merge();
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Remove_from_collection_of_merged_ranges_allows_spill(bool removeAll)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Range("C3:D3").Merge();
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+
+        if (removeAll)
+            ws.MergedRanges.RemoveAll();
+        else
+            ws.MergedRanges.Remove(ws.MergedRanges.Single());
+
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Expanded_table_blocks_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("D1").Value = "Header";
+        ws.Cell("D2").Value = 1;
+        var table = ws.Range("D1:D2").CreateTable();
+        ws.Cell("C4").SetDynamicFormulaA1("{1,2}");
+        AssertValues(ws, "C4:D4", 1, 2);
+
+        // The new rows move the cells below the table, but not the formula in the other column.
+        table.InsertRowsBelow(2);
+        Assert.AreEqual(XLError.Spill, ws.Cell("C4").Value);
+    }
+
+    [Test]
     public void Table_blocks_spill()
     {
         using var wb = new XLWorkbook();
@@ -487,6 +534,22 @@ public class DynamicArrayTests
         Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("C3").Value);
     }
 
+    [TestCase("array formula")]
+    [TestCase("dynamic formula")]
+    public void Read_of_blank_cell_keeps_dependents_of_failed_formula_dirty(string failure)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Range("D1:D3").FormulaArrayA1 = "A1:A3";
+        ws.Cell("E1").FormulaA1 = failure == "array formula" ? "D3+1" : "C3+1";
+        Assert.AreEqual(4, ws.Cell("E1").Value);
+
+        ws.Cell("A3").FormulaA1 = failure == "array formula" ? "D1" : "C1";
+        AssertBlank(ws, "H1");
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("E1").Value);
+    }
+
     [Test]
     public void Evaluated_expression_reads_spill_range()
     {
@@ -611,6 +674,11 @@ public class DynamicArrayTests
             wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
             ws.Cell("I1").CreateDataValidation().List("C1#");
             ws.Cell("I2").AddConditionalFormat().WhenIsTrue("SUM(C1#)>1").Font.SetBold();
+            ws.Cell("I3").AddConditionalFormat().ColorScale()
+                .LowestValue(XLColor.Red).HighestValue(XLColor.Green);
+            ws.Cell("I4").AddConditionalFormat().ColorScale()
+                .Minimum(XLCFContentType.Formula, "MIN(C1#)", XLColor.Red)
+                .Maximum(XLCFContentType.Number, "5", XLColor.Green);
             Assert.AreEqual("SUM(C1#,_xlfn.CONCAT(C1#))", ws.Cell("F1").FormulaA1);
             wb.SaveAs(stream);
         }
@@ -625,6 +693,9 @@ public class DynamicArrayTests
         var sheet = ReadPart(stream, "xl/worksheets/sheet1.xml");
         Assert.AreEqual("_xlfn.ANCHORARRAY(C1)", sheet.Descendants(MainNs + "formula1").Single().Value);
         Assert.AreEqual("SUM(_xlfn.ANCHORARRAY(C1))>1", sheet.Descendants(MainNs + "formula").Single().Value);
+        CollectionAssert.AreEqual(
+            new[] { "MIN(_xlfn.ANCHORARRAY(C1))", "5" },
+            sheet.Descendants(MainNs + "cfvo").Select(x => x.Attribute("val")?.Value).Where(x => x is not null));
         Assert.AreEqual("_xlfn.ANCHORARRAY(Sheet1!$C$1)", ReadPart(stream, "xl/workbook.xml").Descendants(MainNs + "definedName").Single().Value);
 
         using var loaded = new XLWorkbook(stream);
@@ -755,6 +826,23 @@ public class DynamicArrayTests
     #endregion
 
     #region Copy
+
+    [Test]
+    public void Appended_table_row_gets_formula_of_extra_column()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { new object[] { "a", "b", "c", "d" }, new object[] { 1, 2 } });
+        var table = ws.Range("A1:D2").CreateTable();
+        ws.Range("C2:C2").FormulaArrayA1 = "A2*2";
+        ws.Cell("D2").SetDynamicFormulaA1("@A2*3");
+
+        table.AppendData(new[] { new { a = 5, b = 6 } }, propagateExtraColumns: true);
+        Assert.AreEqual("A3*2", ws.Cell("C3").FormulaA1);
+        Assert.AreEqual(10, ws.Cell("C3").Value);
+        Assert.IsTrue(ws.Cell("D3").HasDynamicFormula);
+        Assert.AreEqual("@A3*3", ws.Cell("D3").FormulaA1);
+    }
 
     [Test]
     public void Copied_cell_and_range_have_own_spill()

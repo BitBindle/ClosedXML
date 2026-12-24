@@ -145,6 +145,9 @@ These rules apply to the spill range:
 * The cells of the spill range keep the values. A read of
   ``IXLCell.Value`` calculates the formula first, if it is necessary. This is also
   the case for a blank cell, because a dynamic array formula can put a value in it.
+* ``CellsUsed``, ``RangeUsed``, ``IXLCell.IsEmpty`` and ``IXLCell.CachedValue`` do not
+  calculate. Call ``IXLWorkbook.RecalculateAllFormulas`` first, if the spill cells
+  must be in their result.
 * A change of a cell in the spill range, except the cell of the formula, removes
   all values of the spill. The next calculation gives ``#SPILL!`` if the cell is
   not blank. If the cell is blank, the formula spills again.

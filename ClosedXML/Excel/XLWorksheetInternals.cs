@@ -52,10 +52,10 @@ internal sealed class XLWorksheetInternals : IDisposable
             return;
 
         CellsCollection.ValueSlice.DereferenceSlice();
+        MergedRanges.RemoveAll();
         CellsCollection.Clear();
         ColumnsCollection.Clear();
         RowsCollection.Clear();
-        MergedRanges.RemoveAll();
         _disposed = true;
     }
 

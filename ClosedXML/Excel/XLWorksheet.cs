@@ -76,7 +76,7 @@ namespace ClosedXML.Excel
                 CellsCollection = new XLCellsCollection(this),
                 ColumnsCollection = new XLColumnsCollection(),
                 RowsCollection = new XLRowsCollection(),
-                MergedRanges = new XLRanges(this)
+                MergedRanges = new XLRanges(this, InvalidateSpills)
             };
             PageSetup = new XLPageSetup((XLPageSetup)workbook.PageOptions, this);
             Outline = new XLOutline(workbook.Outline);

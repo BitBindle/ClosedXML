@@ -192,7 +192,12 @@ namespace ClosedXML.Excel
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            //Do nothing for table
+            // The table can block a spill in the new area and allow one in the old area.
+            foreach (var address in new[] { oldAddress, newAddress })
+            {
+                if (address.IsValid)
+                    Worksheet.InvalidateSpills(Excel.Area.FromRangeAddress(address));
+            }
         }
 
         #region IXLTable Members
@@ -524,10 +529,7 @@ namespace ClosedXML.Excel
                     newAddress.LastAddress.ColumnNumber);
             }
 
-            var oldArea = Area;
             this.RangeAddress = (XLRangeAddress)range.RangeAddress;
-            Worksheet.InvalidateSpills(oldArea);
-            Worksheet.InvalidateSpills(Area);
             RescanFieldNames();
 
             if (this.ShowTotalsRow)
@@ -1211,8 +1213,10 @@ namespace ClosedXML.Excel
                 field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow)
                     .ForEach(c =>
                     {
-                        if (cell.HasFormula)
+                        if (cell.HasDynamicFormula)
                             ((XLCell)c).CopyFormulaFrom((XLCell)cell);
+                        else if (cell.HasFormula)
+                            c.FormulaR1C1 = cell.FormulaR1C1;
                         else
                             c.Value = cell.Value;
                     });

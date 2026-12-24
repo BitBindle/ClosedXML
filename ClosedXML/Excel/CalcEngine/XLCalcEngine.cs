@@ -191,10 +191,18 @@ namespace ClosedXML.Excel.CalcEngine
                 foreach (var cell in failed)
                 {
                     var xlCell = (XLCell)cell;
-                    if (xlCell.Formula is { } formula)
-                        formula.IsDirty = true;
+                    var formula = xlCell.Formula;
+                    if (formula is null)
+                        continue;
 
-                    MarkDirty(xlCell.Worksheet, xlCell.Point);
+                    // A dependent can use each cell of the formula, not only the first one.
+                    formula.IsDirty = true;
+                    MarkDirty(xlCell.Worksheet, formula switch
+                    {
+                        { IsDynamic: true } => formula.GetSpillRange(xlCell.Point),
+                        { Type: FormulaType.Array } => formula.Range,
+                        _ => new Area(xlCell.Point)
+                    });
                 }
             }
 
