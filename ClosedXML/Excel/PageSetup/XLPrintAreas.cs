@@ -32,6 +32,11 @@ namespace ClosedXML.Excel
             ranges.Clear();
         }
 
+        internal void RemoveAll(Predicate<IXLRange> predicate)
+        {
+            ranges.RemoveAll(predicate);
+        }
+
         public void Add(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn)
         {
             ranges.Add(RequiredWorksheet.Range(firstCellRow, firstCellColumn, lastCellRow, lastCellColumn));

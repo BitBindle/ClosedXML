@@ -26,7 +26,7 @@ namespace ClosedXML.Excel
 
         protected virtual void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            Worksheet.RelocateRange(RangeType, oldAddress, newAddress);
+            Worksheet.RelocateRange(this, oldAddress, newAddress);
         }
 
         #region Public properties
@@ -1353,8 +1353,6 @@ namespace ClosedXML.Excel
                 Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1);
             else
                 Worksheet.NotifyRangeShiftedColumns(shiftedRange, columnModifier * -1);
-
-            Worksheet.DeleteRange(RangeAddress);
         }
 
         public override string ToString()
@@ -1393,19 +1391,18 @@ namespace ClosedXML.Excel
 
             int newRightBoundary = thisRangeAddress.LastAddress.ColumnNumber;
             if (shiftRightBoundary)
-                newRightBoundary += columnsShifted;
+            {
+                // A delete can end after the range. It removes only the columns of the range from the first deleted column.
+                newRightBoundary = Math.Max(newRightBoundary + columnsShifted, shiftedRange.RangeAddress.FirstAddress.ColumnNumber - 1);
+            }
 
             bool destroyedByShift = newRightBoundary < newLeftBoundary;
 
+            if (destroyedByShift)
+                return new XLRangeAddress(Worksheet.InvalidAddress, Worksheet.InvalidAddress);
+
             var firstAddress = (XLAddress)thisRangeAddress.FirstAddress;
             var lastAddress = (XLAddress)thisRangeAddress.LastAddress;
-
-            if (destroyedByShift)
-            {
-                firstAddress = Worksheet.InvalidAddress;
-                lastAddress = Worksheet.InvalidAddress;
-                Worksheet.DeleteRange(RangeAddress);
-            }
 
             if (shiftLeftBoundary)
                 firstAddress = new XLAddress(Worksheet,
@@ -1450,19 +1447,18 @@ namespace ClosedXML.Excel
 
             int newBottomBoundary = thisRangeAddress.LastAddress.RowNumber;
             if (shiftBottomBoundary)
-                newBottomBoundary += rowsShifted;
+            {
+                // A delete can end after the range. It removes only the rows of the range from the first deleted row.
+                newBottomBoundary = Math.Max(newBottomBoundary + rowsShifted, shiftedRange.RangeAddress.FirstAddress.RowNumber - 1);
+            }
 
             bool destroyedByShift = newBottomBoundary < newTopBoundary;
 
+            if (destroyedByShift)
+                return new XLRangeAddress(Worksheet.InvalidAddress, Worksheet.InvalidAddress);
+
             var firstAddress = (XLAddress)thisRangeAddress.FirstAddress;
             var lastAddress = (XLAddress)thisRangeAddress.LastAddress;
-
-            if (destroyedByShift)
-            {
-                firstAddress = Worksheet.InvalidAddress;
-                lastAddress = Worksheet.InvalidAddress;
-                Worksheet.DeleteRange(RangeAddress);
-            }
 
             if (shiftTopBoundary)
                 firstAddress = new XLAddress(Worksheet,
