@@ -1215,15 +1215,15 @@ namespace ClosedXML.Excel
 
         internal sealed class UnsupportedSheet
         {
+            public Boolean IsActive;
+            public UInt32 SheetId;
+            public Int32 Position;
+
             public UnsupportedSheet(XLWorkbook workbook, String name)
             {
                 Name = name;
                 DefinedNames = new XLDefinedNames(workbook);
             }
-
-            public Boolean IsActive;
-            public UInt32 SheetId;
-            public Int32 Position;
 
             public String Name { get; }
 
