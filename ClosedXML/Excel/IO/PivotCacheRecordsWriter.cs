@@ -2,6 +2,7 @@
 using System.IO;
 using System.Xml;
 using ClosedXML.Extensions;
+using ClosedXML.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using static ClosedXML.Excel.IO.OpenXmlConst;
 
@@ -60,7 +61,7 @@ namespace ClosedXML.Excel.IO
                             break;
                         case XLPivotCacheValueType.String:
                             xml.WriteStartElement("s");
-                            xml.WriteAttribute("v", fieldValues.GetText(value));
+                            xml.WriteAttribute("v", XmlEncoder.EncodeString(fieldValues.GetText(value), escapeLineFeed: true));
                             xml.WriteEndElement();
                             break;
                         case XLPivotCacheValueType.DateTime:

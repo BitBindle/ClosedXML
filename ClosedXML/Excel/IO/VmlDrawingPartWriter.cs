@@ -7,6 +7,7 @@ using Locked = DocumentFormat.OpenXml.Vml.Spreadsheet.Locked;
 using Vml = DocumentFormat.OpenXml.Vml;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Xml;
 
@@ -27,7 +28,14 @@ namespace ClosedXML.Excel.IO
                 {
                     // The old content is not valid XML, for example the text of a button with <br>. Keep its text.
                     ms.Position = 0;
-                    var newText = VmlDrawingText.AddElements(VmlDrawingText.Read(ms), writer => WriteComments(writer, xlWorksheet));
+                    var oldText = VmlDrawingText.Read(ms);
+                    var newText = VmlDrawingText.AddElements(oldText, (writer, keptText) =>
+                    {
+                        if (!VmlDrawingText.HasShapeType(keptText, XLConstants.Comment.ShapeTypeId))
+                            WriteShapeType(writer);
+
+                        WriteComments(writer, xlWorksheet);
+                    });
                     if (newText is not null)
                     {
                         VmlDrawingText.Write(stream, newText);
@@ -40,10 +48,16 @@ namespace ClosedXML.Excel.IO
                 var writer = new XmlTextWriter(stream, Encoding.UTF8);
 
                 writer.WriteStartElement("xml");
+                WriteShapeType(writer);
                 var hasAnyVmlElements = WriteComments(writer, xlWorksheet);
                 if (oldRoot is not null)
                 {
-                    oldRoot.Elements().ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
+                    // The load reads only the second root of a part with two roots, so the new part has only one root.
+                    // A text box can use the shape type of the comments. The root element must have the shape type only one time.
+                    oldRoot.Elements()
+                        .SelectMany(e => e.Name == "xml" ? e.Elements() : [e])
+                        .Where(e => e.Name.LocalName != "shapetype" || e.Attribute("id")?.Value != XLConstants.Comment.ShapeTypeId)
+                        .ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
                     hasAnyVmlElements |= oldRoot.HasElements;
                 }
 
@@ -55,7 +69,7 @@ namespace ClosedXML.Excel.IO
             }
         }
 
-        private static bool WriteComments(XmlWriter writer, XLWorksheet xlWorksheet)
+        private static void WriteShapeType(XmlWriter writer)
         {
             // https://docs.microsoft.com/en-us/dotnet/api/documentformat.openxml.vml.shapetype?view=openxml-2.8.1#remarks
             // This element defines a shape template that can be used to create other shapes.
@@ -76,7 +90,10 @@ namespace ClosedXML.Excel.IO
                 EdgePath = "m,l,21600r21600,l21600,xe",
             }
                 .WriteTo(writer);
+        }
 
+        private static bool WriteComments(XmlWriter writer, XLWorksheet xlWorksheet)
+        {
             var cellWithComments = xlWorksheet.Internals.CellsCollection.GetCells(c => c.HasComment);
 
             var hasAnyVmlElements = false;
