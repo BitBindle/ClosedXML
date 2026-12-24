@@ -753,6 +753,48 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual("'New name'!A6+A5", copy.Field("C").TotalsRowFormulaA1);
         }
 
+        [TestCase("Main!A5+A5", "Copy")]
+        [TestCase("Main!A5/Main!A8", "Copy")]
+        [TestCase("Main!A5/Main!A8+A5", "Second copy")]
+        [TestCase("Main!A5/Main!A8+SUM(B2:B5)", "Main")]
+        [TestCase("SUM(Main!B2:B5)+Main!C1", "Copy", true)]
+        public void Copy_of_a_copy_in_another_workbook_keeps_the_references_to_the_first_table(string formula, string sheetName, bool isFirstTableShown = false)
+        {
+            foreach (var isHidden in new[] { false, true })
+            {
+                using var wb = new XLWorkbook();
+                using var otherWorkbook = new XLWorkbook();
+                var table = AddTable(wb, "A", "B", "C");
+                table.Worksheet.Name = "Main";
+                table.ShowTotalsRow = true;
+                table.Field("C").TotalsRowFormulaA1 = formula;
+                table.ShowTotalsRow = !isHidden;
+
+                var copy = table.Worksheet.CopyTo("Copy");
+                if (isFirstTableShown)
+                    table.ShowTotalsRow = true;
+
+                var secondCopy = copy.CopyTo(otherWorkbook, sheetName).Tables.Single();
+                secondCopy.ShowTotalsRow = true;
+
+                Assert.AreEqual(formula, secondCopy.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
+            }
+        }
+
+        [Test]
+        public void Write_to_a_header_row_with_three_equal_names_does_not_throw()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:C1").Value = "A";
+            var table = ws.Range("A1:C3").CreateTable();
+
+            ws.Cell("B1").Value = "B";
+            ws.Cell("C1").Value = "C";
+
+            Assert.AreEqual(new[] { "A", "B", "C" }, Names(table));
+        }
+
         [Test]
         public void Append_of_fewer_values_keeps_the_totals_of_the_other_columns()
         {
