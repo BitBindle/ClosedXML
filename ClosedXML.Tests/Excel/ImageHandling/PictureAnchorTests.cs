@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using ClosedXML.Excel.Exceptions;
@@ -611,6 +613,98 @@ internal class PictureAnchorTests
 
     [Test]
     [Issue("207")]
+    public void Save_gives_one_id_to_all_forms_of_a_shape()
+    {
+        const string choice = "<mc:Choice xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" Requires=\"a14\">";
+        var withoutId = Shape(0, "B").Replace("id=\"0\" ", "");
+        using var ms = CreateWorkbook(
+            TwoCellAnchor(0, 0, Picture(3, "P1", "rId1")) +
+            TwoCellAnchor(3, 3, AlternateContent(Shape(5, "A")).Replace("<mc:Fallback>", choice + Shape(5, "A") + "</mc:Choice><mc:Fallback>")) +
+            TwoCellAnchor(6, 6, AlternateContent(withoutId)) +
+            TwoCellAnchor(9, 9, AlternateContent(Shape(8, "C")).Replace("<mc:Fallback>" + Shape(8, "C"), "<mc:Fallback>" + Shape(-1, "C"))));
+
+        using var saved = LoadAndSave(ms);
+
+        AssertDrawing(saved, (_, drawing) => CollectionAssert.AreEqual(
+            new[] { ("P1", 3U), ("A", 5U), ("A", 5U), ("A", 5U), ("B", 9U), ("B", 9U), ("C", 8U), ("C", 10U) },
+            GetShapeIds(drawing)));
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Template_can_have_two_relationships_to_one_image()
+    {
+        using var ms = CreateWorkbookWithAllProperties();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            using var stream = zip.Entries.Single(entry => entry.FullName.Contains("drawings/_rels/")).Open();
+            var xml = XDocument.Load(stream);
+            var targets = xml.Root!.Elements().ToDictionary(e => e.Attribute("Id")!.Value, e => e.Attribute("Target")!);
+            targets["rIdSvg"].Value = targets["rId1"].Value;
+            stream.SetLength(0);
+            xml.Save(stream);
+        }
+
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, ms.ToArray());
+        using var wb = XLWorkbook.OpenFromTemplate(file.Path);
+
+        Assert.AreEqual(1, wb.Worksheets.Single().Pictures.Count);
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Delete_of_a_saved_copy_removes_its_relationships()
+    {
+        using var ms = CreateWorkbookWithAllProperties();
+        using (var wb = new XLWorkbook(ms))
+        {
+            var ws = wb.Worksheets.Single();
+            var relationships = CountRelationships();
+            var copy = ws.Picture("P1").Duplicate();
+            wb.Save();
+            Assert.Greater(CountRelationships(), relationships);
+
+            copy.Delete();
+            wb.Save();
+            Assert.AreEqual(relationships, CountRelationships());
+
+            // The second image has no picture.
+            ws.Picture("P1").Delete();
+            wb.Save();
+            Assert.AreEqual(1, CountRelationships());
+        }
+
+        int CountRelationships()
+        {
+            using var document = SpreadsheetDocument.Open(new MemoryStream(ms.ToArray()), false);
+            var drawingsPart = document.WorkbookPart!.WorksheetParts.Single().DrawingsPart!;
+            return drawingsPart.Parts.Count() + drawingsPart.HyperlinkRelationships.Count() + drawingsPart.ExternalRelationships.Count();
+        }
+    }
+
+    [TestCase(false, "[0]!Macro1")]
+    [TestCase(true, null)]
+    [Issue("207")]
+    public void Copy_of_picture_has_the_macro_only_in_the_same_workbook(bool isOtherWorkbook, string expectedMacro)
+    {
+        using var ms = CreateWorkbook(TwoCellAnchor(1, 1, Picture(2, "P1", "rId1").Replace("<xdr:pic>", "<xdr:pic macro=\"[0]!Macro1\">")));
+        using var wb = new XLWorkbook(ms);
+        using var other = new XLWorkbook();
+        var target = isOtherWorkbook ? other : wb;
+        var copy = wb.Worksheets.Single().CopyTo(target, "Copy");
+        wb.Worksheets.First().Delete();
+        if (isOtherWorkbook)
+            Assert.AreEqual(0, wb.Worksheets.Count);
+
+        using var saved = new MemoryStream();
+        ((XLWorksheet)copy).Workbook.SaveAs(saved);
+
+        AssertDrawing(saved, (_, drawing) => Assert.AreEqual(expectedMacro, drawing.Descendants<Xdr.Picture>().Single().Macro?.Value));
+    }
+
+    [Test]
+    [Issue("207")]
     public void Load_reads_a_shared_image_one_time()
     {
         const int size = 1_000_000;
@@ -938,7 +1032,7 @@ internal class PictureAnchorTests
     [TestCase("New", true, "Last")]
     [TestCase("Last", false, "Last")]
     [Issue("207")]
-    public void File_of_a_failed_save_has_no_reference_to_a_removed_sheet(string activeSheet, bool isFirstHidden, string expectedActiveSheet)
+    public void File_of_a_failed_save_has_no_index_of_a_removed_sheet(string activeSheet, bool isFirstHidden, string expectedActiveSheet)
     {
         using var ms = new MemoryStream();
         using (var wb = new XLWorkbook())

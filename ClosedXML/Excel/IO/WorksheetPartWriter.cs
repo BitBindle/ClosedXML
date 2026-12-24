@@ -2035,13 +2035,26 @@ namespace ClosedXML.Excel.IO
         {
             foreach (var picture in deletedPictures)
             {
+                var relIds = new HashSet<String>();
+                if (picture.RelId is { } imageRelId)
+                    relIds.Add(imageRelId);
+
+                // A picture can also have a link or more images, for example an SVG image.
                 if (anchors.TryGetValue(picture, out var anchor))
+                {
+                    relIds.UnionWith(Drawings.XLPictureTemplate.GetRelationshipAttributes(anchor).Select(x => x.Attribute.Value).OfType<String>());
                     anchor.Remove();
+                }
 
                 // An anchor that refers to a deleted image part makes a corrupt file for Excel. A different picture,
                 // a group shape or the fill of a shape can use the same image.
-                if (picture.RelId is { } relId && drawingsPart.HasPartWithId(relId) && !IsRelationshipUsed(drawingsPart, relId))
-                    drawingsPart.DeletePart(relId);
+                foreach (var relId in relIds.Where(relId => !IsRelationshipUsed(drawingsPart, relId)))
+                {
+                    if (drawingsPart.HasPartWithId(relId))
+                        drawingsPart.DeletePart(relId);
+                    else if (drawingsPart.HyperlinkRelationships.Any(r => r.Id == relId) || drawingsPart.ExternalRelationships.Any(r => r.Id == relId))
+                        drawingsPart.DeleteReferenceRelationship(relId);
+                }
             }
 
             static bool IsRelationshipUsed(DrawingsPart drawingsPart, String relId)

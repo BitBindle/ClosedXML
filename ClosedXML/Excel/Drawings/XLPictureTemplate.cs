@@ -69,6 +69,19 @@ namespace ClosedXML.Excel.Drawings
         }
 
         /// <summary>
+        /// Get the template for a different workbook. That workbook does not have the macro of the picture.
+        /// </summary>
+        internal XLPictureTemplate WithoutMacro()
+        {
+            if (_picture.Macro is null)
+                return this;
+
+            var picture = (Xdr.Picture)_picture.CloneNode(true);
+            picture.Macro = null;
+            return new XLPictureTemplate(picture, _clientData, Width, Height, _relationships);
+        }
+
+        /// <summary>
         /// Create the picture element for a drawing part. The method adds the necessary relationships to the part.
         /// </summary>
         /// <param name="drawingsPart">The drawing part of the new picture.</param>
@@ -100,7 +113,7 @@ namespace ClosedXML.Excel.Drawings
             return (Xdr.ClientData?)_clientData?.CloneNode(true);
         }
 
-        private static List<(OpenXmlElement Element, OpenXmlAttribute Attribute)> GetRelationshipAttributes(Xdr.Picture picture)
+        internal static List<(OpenXmlElement Element, OpenXmlAttribute Attribute)> GetRelationshipAttributes(OpenXmlElement picture)
         {
             return picture.Descendants()
                 .SelectMany(element => element.GetAttributes()

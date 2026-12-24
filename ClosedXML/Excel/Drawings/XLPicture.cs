@@ -347,7 +347,7 @@ namespace ClosedXML.Excel.Drawings
         private void CopyPropertiesTo(XLPicture newPicture)
         {
             var targetSheet = newPicture.Worksheet;
-            newPicture.Template = Template;
+            newPicture.Template = targetSheet.Workbook == Worksheet.Workbook ? Template : Template?.WithoutMacro();
             newPicture
                     .WithPlacement(XLPicturePlacement.FreeFloating)
                     .WithSize(Width, Height)
