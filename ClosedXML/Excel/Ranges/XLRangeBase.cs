@@ -767,6 +767,11 @@ namespace ClosedXML.Excel
             return GetRange(newFirstCellAddress, newLastCellAddress);
         }
 
+        /// <summary>
+        /// Get the range between two opposite corners. Each address of a caller goes through this method. All other ranges
+        /// come from the address of an existing range. So all members of a range can use the first address as the top left
+        /// cell.
+        /// </summary>
         private XLRange GetRange(XLAddress newFirstCellAddress, XLAddress newLastCellAddress)
         {
             if (!this.Worksheet.Equals(newFirstCellAddress.Worksheet))
@@ -776,20 +781,16 @@ namespace ClosedXML.Excel
                 throw new ArgumentException("The address refers to a different worksheet.", nameof(newLastCellAddress));
 
             var newRangeAddress = new XLRangeAddress(newFirstCellAddress, newLastCellAddress);
-            if (
-                newFirstCellAddress.RowNumber < RangeAddress.FirstAddress.RowNumber
-                || newFirstCellAddress.RowNumber > RangeAddress.LastAddress.RowNumber
+
+            // For corners in the normal order, these comparisons are sufficient. The second corner limits the first corner.
+            if (newFirstCellAddress.RowNumber > newLastCellAddress.RowNumber
+                || newFirstCellAddress.ColumnNumber > newLastCellAddress.ColumnNumber
+                || newFirstCellAddress.RowNumber < RangeAddress.FirstAddress.RowNumber
                 || newLastCellAddress.RowNumber > RangeAddress.LastAddress.RowNumber
                 || newFirstCellAddress.ColumnNumber < RangeAddress.FirstAddress.ColumnNumber
-                || newFirstCellAddress.ColumnNumber > RangeAddress.LastAddress.ColumnNumber
-                || newLastCellAddress.ColumnNumber > RangeAddress.LastAddress.ColumnNumber
-            )
+                || newLastCellAddress.ColumnNumber > RangeAddress.LastAddress.ColumnNumber)
             {
-                throw new ArgumentOutOfRangeException(String.Format(
-                    "The cells {0} and {1} are outside the range '{2}'.",
-                    newFirstCellAddress,
-                    newLastCellAddress,
-                    ToString()));
+                newRangeAddress = GetNormalAddressInRange(newRangeAddress);
             }
 
             if (newFirstCellAddress.Worksheet != null)
@@ -798,6 +799,31 @@ namespace ClosedXML.Excel
                 return Worksheet.GetOrCreateRange(newRangeAddress);
             else
                 return new XLRange(newRangeAddress, Style);
+        }
+
+        /// <summary>
+        /// Get the address with the normal order of the corners.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The address is outside this range.</exception>
+        private XLRangeAddress GetNormalAddressInRange(XLRangeAddress address)
+        {
+            // An invalid corner does not have a position, so it stays at its place.
+            if (address.IsValid)
+                address = address.Normalize();
+
+            var first = address.FirstAddress;
+            var last = address.LastAddress;
+            if (first.RowNumber < RangeAddress.FirstAddress.RowNumber
+                || first.RowNumber > RangeAddress.LastAddress.RowNumber
+                || last.RowNumber > RangeAddress.LastAddress.RowNumber
+                || first.ColumnNumber < RangeAddress.FirstAddress.ColumnNumber
+                || first.ColumnNumber > RangeAddress.LastAddress.ColumnNumber
+                || last.ColumnNumber > RangeAddress.LastAddress.ColumnNumber)
+            {
+                throw new ArgumentOutOfRangeException($"The cells {first} and {last} are outside the range '{ToString()}'.");
+            }
+
+            return address;
         }
 
         public XLRange Range(String firstCellAddress, String lastCellAddress)
