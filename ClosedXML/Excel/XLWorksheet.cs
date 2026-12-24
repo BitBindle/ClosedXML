@@ -551,6 +551,9 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Collapse());
+            if (Internals.ColumnsCollection.Tail is { } tail && tail.OutlineLevel == outlineLevel)
+                tail.Collapse();
+
             return this;
         }
 
@@ -569,6 +572,9 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Expand());
+            if (Internals.ColumnsCollection.Tail is { } tail && tail.OutlineLevel == outlineLevel)
+                tail.Expand();
+
             return this;
         }
 
@@ -635,8 +641,22 @@ namespace ClosedXML.Excel
 
             // The copy of the cells below copies the cells of the rows and columns. A copy of the cells
             // of one row can have only part of an array formula, so copy only the properties here.
-            Internals.ColumnsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Column(kp.Key)));
-            Internals.RowsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Row(kp.Key)));
+            foreach (var (columnNumber, column) in Internals.ColumnsCollection)
+            {
+                var targetColumn = targetSheet.Column(columnNumber);
+                column.CopyPropertiesTo(targetColumn);
+                targetColumn.OutlineLevel = column.OutlineLevel;
+                targetColumn.Collapsed = column.Collapsed;
+            }
+
+            foreach (var (rowNumber, row) in Internals.RowsCollection)
+            {
+                var targetRow = targetSheet.Row(rowNumber);
+                row.CopyPropertiesTo(targetRow);
+                targetRow.OutlineLevel = row.OutlineLevel;
+                targetRow.Collapsed = row.Collapsed;
+            }
+
             Internals.CellsCollection.GetCells().ForEach(c =>
             {
                 var targetCell = targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber);
@@ -644,6 +664,7 @@ namespace ClosedXML.Excel
                 targetCell.RemoveCopiedSpillValue(c, Excel.Area.Full);
             });
             ArrayFormulaCopy.CopyAll(this, targetSheet);
+            Internals.ColumnsCollection.Tail?.CopyTo(targetSheet);
             foreach (var dataValidation in DataValidations)
             {
                 targetSheet.DataValidations.CopyFrom(dataValidation);
@@ -970,6 +991,12 @@ namespace ClosedXML.Excel
                 {
                     foreach (XLWorksheet ws in Worksheet.Workbook.WorksheetsInternal)
                         ws._tabActive = false;
+
+                    foreach (var unsupportedSheet in Workbook.UnsupportedSheets.Where(us => us.IsActive))
+                    {
+                        unsupportedSheet.IsActive = false;
+                        unsupportedSheet.IsReplaced = true;
+                    }
                 }
                 _tabActive = value;
             }
@@ -1210,6 +1237,9 @@ namespace ClosedXML.Excel
                 Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
 
                 column = RangeFactory.CreateColumn(columnNumber);
+                if (Internals.ColumnsCollection.Tail is { } tail && tail.Contains(columnNumber))
+                    tail.CopyPropertiesTo(column);
+
                 Internals.ColumnsCollection.Add(columnNumber, column);
             }
 
@@ -1245,6 +1275,7 @@ namespace ClosedXML.Excel
             }
 
             ShiftPageBreaksColumns(range, columnsShifted);
+            ShiftColumnNumbers(range, columnsShifted);
 
             var sheetListeners = GetSheetListeners();
 
@@ -1312,6 +1343,7 @@ namespace ClosedXML.Excel
             }
 
             ShiftPageBreaksRows(range, rowsShifted);
+            ShiftRowNumbers(range, rowsShifted);
 
             var sheetListeners = GetSheetListeners();
 
@@ -1332,6 +1364,57 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Shift the parts of the sheet that have row numbers instead of ranges.
+        /// </summary>
+        private void ShiftRowNumbers(XLRange range, int rowsShifted)
+        {
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            if (!area.HasFullRowWidth)
+                return;
+
+            var pageSetup = (XLPageSetup)PageSetup;
+            if (rowsShifted > 0)
+                pageSetup.InsertRows(area.TopRow, rowsShifted);
+            else
+                pageSetup.DeleteRows(area.TopRow, -rowsShifted);
+        }
+
+        /// <summary>
+        /// Shift the parts of the sheet that have column numbers instead of ranges.
+        /// </summary>
+        private void ShiftColumnNumbers(XLRange range, int columnsShifted)
+        {
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            if (area.HasFullColumnHeight)
+            {
+                var pageSetup = (XLPageSetup)PageSetup;
+                if (columnsShifted > 0)
+                    pageSetup.InsertColumns(area.LeftColumn, columnsShifted);
+                else
+                    pageSetup.DeleteColumns(area.LeftColumn, -columnsShifted);
+            }
+
+            // The ranges of the filters have not been shifted yet.
+            if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
+                ShiftFilter(AutoFilter, filterRange.RangeAddress);
+
+            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
+            {
+                if (table.ExistingAutoFilter is { } tableFilter)
+                    ShiftFilter(tableFilter, table.RangeAddress);
+            }
+
+            void ShiftFilter(XLAutoFilter filter, IXLRangeAddress filterAddress)
+            {
+                var filterArea = Excel.Area.FromRangeAddress(filterAddress);
+                if (columnsShifted > 0)
+                    filter.InsertColumns(filterArea, area.SliceFromLeft(1).ExtendRight(columnsShifted - 1));
+                else
+                    filter.DeleteColumns(filterArea, area);
+            }
+        }
+
         private List<ISheetListener> GetSheetListeners()
         {
             var sheetListeners = new List<ISheetListener>
@@ -1339,18 +1422,22 @@ namespace ClosedXML.Excel
                 Workbook.CalcEngine,
                 Hyperlinks,
                 Workbook.DefinedNamesInternal,
-                DataValidations,
                 Workbook.PivotCachesInternal,
                 PivotTables,
             };
+            foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
+                sheetListeners.Add(unsupportedSheet.DefinedNames);
+
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.DefinedNames);
 
-            sheetListeners.AddRange(SparklineGroupsInternal);
-
-            // CF can contain formulas for any worksheet, notify about all changes
+            // Their formulas can refer to any worksheet, notify about all changes
             foreach (var worksheet in Workbook.WorksheetsInternal)
+            {
+                sheetListeners.Add(worksheet.DataValidations);
+                sheetListeners.AddRange(worksheet.SparklineGroupsInternal);
                 sheetListeners.Add(worksheet.ConditionalFormats);
+            }
 
             return sheetListeners;
         }
@@ -1546,11 +1633,13 @@ namespace ClosedXML.Excel
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
 
-        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules)
+        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true)
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
-            if (range.Rows().Count() == 1)
+
+            // A table with a header row needs a data row. The only row of a table without a header row is a data row.
+            if (range.Rows().Count() == 1 && hasHeaderRow)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
@@ -1560,6 +1649,10 @@ namespace ClosedXML.Excel
 
             var rangeKey = new XLRangeKey(XLRangeType.Table, rangeAddress);
             var table = (XLTable)_rangeRepository.GetOrCreate(ref rangeKey);
+
+            // Set the field before the table goes to the collection, because the collection writes the names of blank header cells.
+            if (!hasHeaderRow)
+                table._showHeaderRow = false;
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);
@@ -2128,15 +2221,7 @@ namespace ClosedXML.Excel
         internal void DeleteColumn(int columnNumber)
         {
             Internals.ColumnsCollection.Remove(columnNumber);
-
-            var columnsToMove = new List<Int32>(Internals.ColumnsCollection.Where(c => c.Key > columnNumber).Select(c => c.Key).OrderBy(c => c));
-            foreach (int column in columnsToMove)
-            {
-                Internals.ColumnsCollection.Add(column - 1, Internals.ColumnsCollection[column]);
-                Internals.ColumnsCollection.Remove(column);
-
-                Internals.ColumnsCollection[column - 1].SetColumnNumber(column - 1);
-            }
+            Internals.ColumnsCollection.ShiftColumnsLeft(columnNumber);
         }
 
         internal void DeleteRow(int rowNumber)
@@ -2177,8 +2262,8 @@ namespace ClosedXML.Excel
             if (Internals.RowsCollection.TryGetValue(point.Row, out var row) && row.FormatValue is not null)
                 return row.FormatValue;
 
-            if (Internals.ColumnsCollection.TryGetValue(point.Column, out var column) && column.FormatValue is not null)
-                return column.FormatValue;
+            if (Internals.ColumnsCollection.GetFormat(point.Column) is { } columnFormat)
+                return columnFormat;
 
             var sheetFormat = FormatValue;
             if (sheetFormat is not null)

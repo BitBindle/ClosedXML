@@ -1226,6 +1226,10 @@ namespace ClosedXML.Excel
 
             var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
 
+            // The clear of the target can remove data validations and conditional formats of the source.
+            var dataValidations = Worksheet.DataValidations.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
+            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
+
             if (!(asRange is XLRow || asRange is XLColumn))
             {
                 targetRange.Clear();
@@ -1270,33 +1274,12 @@ namespace ClosedXML.Excel
 
             rangesToMerge.ForEach(r => r.Merge(false));
 
-            var dataValidations = asRange.Worksheet.DataValidations
-                .GetAllInRange(asRange.RangeAddress)
-                .ToList();
-
             foreach (var dataValidation in dataValidations)
-            {
-                XLDataValidation? newDataValidation = null;
-                foreach (var dvRange in dataValidation.Ranges.Where(r => r.Intersects(asRange)))
-                {
-                    // Copy only the part of the validation in the source. The copy of an empty cell can be after
-                    // the last row or the last column, so remove that part of the validation.
-                    var copiedArea = Area.FromRangeAddress(dvRange.RangeAddress).Intersect(asRange.SheetRange);
-                    if (copiedArea?.ShiftAndClip(_rowNumber - minRow, _columnNumber - minColumn) is not { } dvTargetArea)
-                        continue;
+                Worksheet.DataValidations.Add(dataValidation);
 
-                    var dvTargetRange = Worksheet.Range(dvTargetArea.TopRow, dvTargetArea.LeftColumn, dvTargetArea.BottomRow, dvTargetArea.RightColumn);
-                    if (newDataValidation == null)
-                    {
-                        newDataValidation = dvTargetRange.CreateDataValidation();
-                        newDataValidation.CopyFrom(dataValidation);
-                    }
-                    else
-                        newDataValidation.AddRange(dvTargetRange);
-                }
-            }
+            foreach (var conditionalFormat in conditionalFormats)
+                Worksheet.ConditionalFormats.Add(conditionalFormat);
 
-            Worksheet.ConditionalFormats.CopyFrom(asRange.Worksheet, asRange.SheetRange, Point);
             return this;
         }
 
@@ -1492,20 +1475,20 @@ namespace ClosedXML.Excel
         private void CopyDataValidationFrom(XLCell otherCell)
         {
             if (otherCell.HasDataValidation)
-                CopyDataValidation(otherCell, otherCell.GetDataValidation());
-            else if (HasDataValidation)
-            {
+                CopyDataValidation(otherCell.GetDataValidation());
+            else
                 Worksheet.DataValidations.Delete(new Area(Point));
-            }
         }
 
-        internal void CopyDataValidation(XLCell otherCell, IXLDataValidation otherDv)
+        private void CopyDataValidation(IXLDataValidation otherDv)
         {
-            var thisDv = (XLDataValidation)GetDataValidation();
-            thisDv.CopyFrom(otherDv);
-            thisDv.Value = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.Value));
-            thisDv.MinValue = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.MinValue));
-            thisDv.MaxValue = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.MaxValue));
+            // The cells already have the same data validation.
+            if (ReferenceEquals(FindDataValidation(), otherDv))
+                return;
+
+            // The current validation can belong to other cells too. The copy takes only this cell from it.
+            var copy = new XLDataValidation(Worksheet, (XLDataValidation)otherDv, new XLAreaList(new Area(Point)));
+            Worksheet.DataValidations.Add(copy);
         }
 
         /// <summary>

@@ -137,7 +137,8 @@ public class ConditionalFormatShiftTests
 
         shiftAction(ws);
 
-        Assert.AreEqual(shiftedFormula, ws.ConditionalFormats.Single().Values.Single().Value.Value);
+        // A shift of some cells can split the format. The first format has the original first cell.
+        Assert.AreEqual(shiftedFormula, ws.ConditionalFormats.First().Values.Single().Value.Value);
     }
 
     [Test]

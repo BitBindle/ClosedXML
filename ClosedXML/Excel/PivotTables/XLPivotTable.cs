@@ -1,5 +1,6 @@
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1498,9 +1499,16 @@ namespace ClosedXML.Excel
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
             var formats = _conditionalFormats.Select(cf => cf.Format).ToList();
-            XLConditionalFormats.AdjustFormulas(formats, _worksheet, new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns));
+            var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns);
             foreach (var format in formats)
             {
+                var anchor = format.Areas[0].FirstPoint;
+                foreach (var index in format.Values.Where(x => x.Value?.IsFormula == true).Select(x => x.Key).ToList())
+                {
+                    var movedFormula = FormulaConverter.ModifyA1(format.GetRequiredValue(index).Value, _worksheet.Name, anchor.Row, anchor.Column, refMod);
+                    format.Values[index] = new XLFormula(movedFormula) { IsFormula = true };
+                }
+
                 var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
                 format.Areas = new XLAreaList(areas.ToList());
             }

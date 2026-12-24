@@ -27,7 +27,8 @@ namespace ClosedXML.Excel
                 {XLConditionalFormatType.Top10, new XLCFTopConverter()},
                 {XLConditionalFormatType.DataBar, new XLCFDataBarConverter()},
                 {XLConditionalFormatType.IconSet, new XLCFIconSetConverter()},
-                {XLConditionalFormatType.TimePeriod, new XLCFDatesOccurringConverter()}
+                {XLConditionalFormatType.TimePeriod, new XLCFDatesOccurringConverter()},
+                {XLConditionalFormatType.AboveAverage, new XLCFAverageConverter()}
             };
         }
 

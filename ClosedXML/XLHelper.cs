@@ -306,7 +306,26 @@ namespace ClosedXML.Excel
             if (String.IsNullOrWhiteSpace(rangeAddress))
                 return false;
 
-            return A1SimpleRegex.IsMatch(rangeAddress);
+            if (!A1SimpleRegex.IsMatch(rangeAddress))
+                return false;
+
+            // The pattern does not check the limits of a sheet. A text after the last column, for example YTD2024, is a name.
+            var area = rangeAddress.AsSpan()[(rangeAddress.LastIndexOf('!') + 1)..];
+            foreach (var part in area.Split(':'))
+            {
+                if (!IsInSheet(area[part].TrimStart('$')))
+                    return false;
+            }
+
+            return true;
+
+            static bool IsInSheet(ReadOnlySpan<char> address)
+            {
+                if (!address.ContainsAnyInRange('0', '9'))
+                    return IsValidColumn(address);
+
+                return char.IsAsciiDigit(address[0]) ? IsValidRow(address) : IsValidA1Address(address);
+            }
         }
 
         public static Boolean IsValidRangeAddress(IXLRangeAddress rangeAddress)
