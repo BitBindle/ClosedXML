@@ -1320,36 +1320,7 @@ namespace ClosedXML.Excel.IO
 
             #region Drawings
 
-            if (worksheetPart.DrawingsPart != null)
-            {
-                var xlPictures = xlWorksheet.Pictures as Drawings.XLPictures;
-                foreach (var removedPicture in xlPictures.Deleted)
-                {
-                    // An anchor that refers to a deleted image part makes a corrupt file for Excel.
-                    // Two anchors can refer to one image part. A picture that stays with that
-                    // image gets a new image part and a new anchor below.
-                    var worksheetDrawing = worksheetPart.DrawingsPart.WorksheetDrawing;
-                    if (worksheetDrawing is not null)
-                    {
-                        var anchors = worksheetDrawing.Elements()
-                            .Where(anchor => anchor.Descendants<Xdr.BlipFill>().Any(blipFill => blipFill.Blip?.Embed?.Value == removedPicture))
-                            .ToList();
-                        foreach (var anchor in anchors)
-                            anchor.Remove();
-                    }
-
-                    worksheetPart.DrawingsPart.DeletePart(removedPicture);
-                }
-                xlPictures.Deleted.Clear();
-            }
-
-            foreach (var pic in xlWorksheet.Pictures)
-            {
-                AddPictureAnchor(worksheetPart, pic, context);
-            }
-
-            if (xlWorksheet.Pictures.Count > 0)
-                RebaseNonVisualDrawingPropertiesIds(worksheetPart);
+            WritePictures(worksheetPart, xlWorksheet.Pictures, context);
 
             var tableParts = worksheet.Elements<TableParts>().First();
             if (xlWorksheet.Pictures.Count > 0 && !worksheet.OfType<Drawing>().Any())
@@ -1889,9 +1860,82 @@ namespace ClosedXML.Excel.IO
             return reader.Read() && reader.ReadFirstChild();
         }
 
-        private static void AddPictureAnchor(WorksheetPart worksheetPart, Drawings.IXLPicture picture, SaveContext context)
+        private static void WritePictures(WorksheetPart worksheetPart, Drawings.XLPictures pictures, SaveContext context)
         {
-            var pic = (Drawings.XLPicture)picture;
+            // Do not load the DOM of the drawing part without a need. A loaded DOM makes the save write the part again.
+            if (pictures.Count == 0 && pictures.Deleted.Count == 0)
+                return;
+
+            // Find the anchors before the first change, because a change of the part can change the index of an anchor.
+            var anchors = GetSavedAnchors(worksheetPart.DrawingsPart, pictures);
+            if (worksheetPart.DrawingsPart is { } drawingsPart)
+                DeletePictures(drawingsPart, pictures.Deleted, anchors);
+
+            pictures.Deleted.Clear();
+            if (pictures.Count == 0)
+                return;
+
+            foreach (var picture in pictures)
+                anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), context);
+
+            RebaseNonVisualDrawingPropertiesIds(worksheetPart);
+
+            // The next save starts from this drawing part.
+            var anchorIndexes = worksheetPart.DrawingsPart!.WorksheetDrawing!.ChildElements
+                .Select((anchor, index) => (anchor, index))
+                .ToDictionary(x => x.anchor, x => x.index);
+            foreach (var picture in pictures)
+                picture.SavedAnchor = (anchorIndexes[anchors[picture]], picture.GetLayout());
+        }
+
+        /// <summary>
+        /// Get the anchors that the pictures had in the drawing part at the last load or save. Two pictures can use one
+        /// image, so the relationship of the image does not identify the anchor.
+        /// </summary>
+        private static Dictionary<Drawings.XLPicture, OpenXmlElement> GetSavedAnchors(DrawingsPart? drawingsPart, Drawings.XLPictures pictures)
+        {
+            var anchors = new Dictionary<Drawings.XLPicture, OpenXmlElement>();
+            if (drawingsPart?.WorksheetDrawing is not { } worksheetDrawing)
+                return anchors;
+
+            var elements = worksheetDrawing.ChildElements.ToArray();
+            foreach (var picture in pictures.Concat(pictures.Deleted))
+            {
+                if (picture.SavedAnchor is var (index, _) &&
+                    index < elements.Length &&
+                    GetImageRelIdFromAnchor(elements[index]) == picture.RelId)
+                    anchors.Add(picture, elements[index]);
+            }
+
+            return anchors;
+        }
+
+        private static void DeletePictures(DrawingsPart drawingsPart, IEnumerable<Drawings.XLPicture> deletedPictures, Dictionary<Drawings.XLPicture, OpenXmlElement> anchors)
+        {
+            foreach (var picture in deletedPictures)
+            {
+                if (anchors.TryGetValue(picture, out var anchor))
+                    anchor.Remove();
+
+                // An anchor that refers to a deleted image part makes a corrupt file for Excel. A different picture,
+                // a group shape or the fill of a shape can use the same image.
+                if (picture.RelId is { } relId && drawingsPart.HasPartWithId(relId) && !IsRelationshipUsed(drawingsPart, relId))
+                    drawingsPart.DeletePart(relId);
+            }
+
+            static bool IsRelationshipUsed(DrawingsPart drawingsPart, String relId)
+            {
+                return drawingsPart.WorksheetDrawing is { } worksheetDrawing &&
+                       worksheetDrawing.Descendants().Any(e => e.GetAttributes().Any(a => a.Value == relId && a.NamespaceUri == RelationshipsNs));
+            }
+        }
+
+        /// <summary>
+        /// Write the picture to its existing anchor or to a new anchor.
+        /// </summary>
+        /// <returns>The anchor of the picture.</returns>
+        private static OpenXmlElement WritePictureAnchor(WorksheetPart worksheetPart, Drawings.XLPicture pic, OpenXmlElement? existingAnchor, SaveContext context)
+        {
             var drawingsPart = worksheetPart.DrawingsPart ??
                                worksheetPart.AddNewPart<DrawingsPart>(context.RelIdGenerator.GetNext(RelType.Workbook));
 
@@ -1929,60 +1973,59 @@ namespace ClosedXML.Excel.IO
             imagePart.FeedData(pic.ImageStream);
             /////////
 
-            // Clear current anchors
-            var existingAnchor = GetAnchorFromImageId(drawingsPart, relId);
+            var existingPicture = existingAnchor is not null ? GetPictureFromAnchor(existingAnchor) : null;
+            if (existingPicture?.NonVisualPictureProperties?.NonVisualDrawingProperties is { } existingProperties && existingProperties.Name?.Value != pic.Name)
+                existingProperties.Name = pic.Name;
+
+            var layout = pic.GetLayout();
+            var savedLayout = pic.SavedAnchor?.Layout;
+            if (existingAnchor is not null && savedLayout == layout)
+                return existingAnchor;
 
             var wb = pic.Worksheet.Workbook;
             var extentsCx = ConvertToEnglishMetricUnits(pic.Width, wb.DpiX);
             var extentsCy = ConvertToEnglishMetricUnits(pic.Height, wb.DpiY);
 
-            var nvps = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>();
-            var nvpId = nvps.Any() ?
-                (UInt32Value)worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>().Max(p => p.Id?.Value ?? 0U) + 1 :
-                1U;
+            // Keep the properties that ClosedXML does not load, for example a crop, a rotation or a link.
+            var hasSavedSize = existingAnchor is not null && savedLayout?.Width == layout.Width && savedLayout.Height == layout.Height;
+            Xdr.Picture xdrPicture;
+            if (existingPicture is not null)
+            {
+                xdrPicture = (Xdr.Picture)existingPicture.CloneNode(true);
+                if (!hasSavedSize)
+                    SetPictureSize(xdrPicture, extentsCx, extentsCy);
+            }
+            else
+            {
+                xdrPicture = CreatePicture();
+            }
 
+            var clientData = (Xdr.ClientData?)existingAnchor?.GetFirstChild<Xdr.ClientData>()?.CloneNode(true) ?? new Xdr.ClientData();
+            var extent = hasSavedSize && existingAnchor?.GetFirstChild<Xdr.Extent>() is { } existingExtent
+                ? (Xdr.Extent)existingExtent.CloneNode(true)
+                : new Xdr.Extent { Cx = extentsCx, Cy = extentsCy };
+
+            OpenXmlElement newAnchor;
             Xdr.FromMarker fMark;
             Xdr.ToMarker tMark;
-            switch (pic.Placement)
+            switch (layout.Placement)
             {
                 case Drawings.XLPicturePlacement.FreeFloating:
-                    var absoluteAnchor = new Xdr.AbsoluteAnchor(
+                    newAnchor = new Xdr.AbsoluteAnchor(
                         new Xdr.Position
                         {
                             X = ConvertToEnglishMetricUnits(pic.Left, wb.DpiX),
                             Y = ConvertToEnglishMetricUnits(pic.Top, wb.DpiY)
                         },
-                        new Xdr.Extent
-                        {
-                            Cx = extentsCx,
-                            Cy = extentsCy
-                        },
-                        new Xdr.Picture(
-                            new Xdr.NonVisualPictureProperties(
-                                    new Xdr.NonVisualDrawingProperties { Id = nvpId, Name = pic.Name },
-                                    new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
-                            ),
-                            new Xdr.BlipFill(
-                                new Blip { Embed = drawingsPart.GetIdOfPart(imagePart), CompressionState = BlipCompressionValues.Print },
-                                new Stretch(new FillRectangle())
-                            ),
-                            new Xdr.ShapeProperties(
-                                new Transform2D(
-                                    new Offset { X = 0, Y = 0 },
-                                    new Extents { Cx = extentsCx, Cy = extentsCy }
-                                ),
-                                new PresetGeometry { Preset = ShapeTypeValues.Rectangle }
-                            )
-                        ),
-                        new Xdr.ClientData()
+                        extent,
+                        xdrPicture,
+                        clientData
                     );
-
-                    AttachAnchor(absoluteAnchor, existingAnchor);
                     break;
 
                 case Drawings.XLPicturePlacement.MoveAndSize:
                     var moveAndSizeFromMarker = pic.Markers[Drawings.XLMarkerPosition.TopLeft];
-                    if (moveAndSizeFromMarker == null) moveAndSizeFromMarker = new Drawings.XLMarker(picture.Worksheet.Cell("A1"));
+                    if (moveAndSizeFromMarker == null) moveAndSizeFromMarker = new Drawings.XLMarker(pic.Worksheet.Cell("A1"));
                     fMark = new Xdr.FromMarker
                     {
                         ColumnId = new Xdr.ColumnId((moveAndSizeFromMarker.ColumnNumber - 1).ToInvariantString()),
@@ -1992,7 +2035,7 @@ namespace ClosedXML.Excel.IO
                     };
 
                     var moveAndSizeToMarker = pic.Markers[Drawings.XLMarkerPosition.BottomRight];
-                    if (moveAndSizeToMarker == null) moveAndSizeToMarker = new Drawings.XLMarker(picture.Worksheet.Cell("A1"), new System.Drawing.Point(picture.Width, picture.Height));
+                    if (moveAndSizeToMarker == null) moveAndSizeToMarker = new Drawings.XLMarker(pic.Worksheet.Cell("A1"), new System.Drawing.Point(pic.Width, pic.Height));
                     tMark = new Xdr.ToMarker
                     {
                         ColumnId = new Xdr.ColumnId((moveAndSizeToMarker.ColumnNumber - 1).ToInvariantString()),
@@ -2001,35 +2044,18 @@ namespace ClosedXML.Excel.IO
                         RowOffset = new Xdr.RowOffset(ConvertToEnglishMetricUnits(moveAndSizeToMarker.Offset.Y, wb.DpiY).ToInvariantString())
                     };
 
-                    var twoCellAnchor = new Xdr.TwoCellAnchor(
+                    newAnchor = new Xdr.TwoCellAnchor(
                         fMark,
                         tMark,
-                        new Xdr.Picture(
-                            new Xdr.NonVisualPictureProperties(
-                                new Xdr.NonVisualDrawingProperties { Id = nvpId, Name = pic.Name },
-                                new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
-                            ),
-                            new Xdr.BlipFill(
-                                new Blip { Embed = drawingsPart.GetIdOfPart(imagePart), CompressionState = BlipCompressionValues.Print },
-                                new Stretch(new FillRectangle())
-                            ),
-                            new Xdr.ShapeProperties(
-                                new Transform2D(
-                                    new Offset { X = 0, Y = 0 },
-                                    new Extents { Cx = extentsCx, Cy = extentsCy }
-                                ),
-                                new PresetGeometry { Preset = ShapeTypeValues.Rectangle }
-                            )
-                        ),
-                        new Xdr.ClientData()
+                        xdrPicture,
+                        clientData
                     );
-
-                    AttachAnchor(twoCellAnchor, existingAnchor);
                     break;
 
                 case Drawings.XLPicturePlacement.Move:
+                default:
                     var moveFromMarker = pic.Markers[Drawings.XLMarkerPosition.TopLeft];
-                    if (moveFromMarker == null) moveFromMarker = new Drawings.XLMarker(picture.Worksheet.Cell("A1"));
+                    if (moveFromMarker == null) moveFromMarker = new Drawings.XLMarker(pic.Worksheet.Cell("A1"));
                     fMark = new Xdr.FromMarker
                     {
                         ColumnId = new Xdr.ColumnId((moveFromMarker.ColumnNumber - 1).ToInvariantString()),
@@ -2038,47 +2064,50 @@ namespace ClosedXML.Excel.IO
                         RowOffset = new Xdr.RowOffset(ConvertToEnglishMetricUnits(moveFromMarker.Offset.Y, wb.DpiY).ToInvariantString())
                     };
 
-                    var oneCellAnchor = new Xdr.OneCellAnchor(
+                    newAnchor = new Xdr.OneCellAnchor(
                         fMark,
-                        new Xdr.Extent
-                        {
-                            Cx = extentsCx,
-                            Cy = extentsCy
-                        },
-                        new Xdr.Picture(
-                            new Xdr.NonVisualPictureProperties(
-                                new Xdr.NonVisualDrawingProperties { Id = nvpId, Name = pic.Name },
-                                new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
-                            ),
-                            new Xdr.BlipFill(
-                                new Blip { Embed = drawingsPart.GetIdOfPart(imagePart), CompressionState = BlipCompressionValues.Print },
-                                new Stretch(new FillRectangle())
-                            ),
-                            new Xdr.ShapeProperties(
-                                new Transform2D(
-                                    new Offset { X = 0, Y = 0 },
-                                    new Extents { Cx = extentsCx, Cy = extentsCy }
-                                ),
-                                new PresetGeometry { Preset = ShapeTypeValues.Rectangle }
-                            )
-                        ),
-                        new Xdr.ClientData()
+                        extent,
+                        xdrPicture,
+                        clientData
                     );
-
-                    AttachAnchor(oneCellAnchor, existingAnchor);
                     break;
             }
 
-            void AttachAnchor(OpenXmlElement pictureAnchor, OpenXmlElement? existingAnchor)
+            if (existingAnchor is not null)
+                worksheetDrawing.ReplaceChild(newAnchor, existingAnchor);
+            else
+                worksheetDrawing.Append(newAnchor);
+
+            return newAnchor;
+
+            Xdr.Picture CreatePicture()
             {
-                if (existingAnchor is not null)
-                {
-                    worksheetDrawing.ReplaceChild(pictureAnchor, existingAnchor);
-                }
-                else
-                {
-                    worksheetDrawing.Append(pictureAnchor);
-                }
+                var maxId = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>().Select(p => p.Id?.Value ?? 0U).DefaultIfEmpty().Max();
+                return new Xdr.Picture(
+                    new Xdr.NonVisualPictureProperties(
+                        new Xdr.NonVisualDrawingProperties { Id = maxId + 1, Name = pic.Name },
+                        new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
+                    ),
+                    new Xdr.BlipFill(
+                        new Blip { Embed = relId, CompressionState = BlipCompressionValues.Print },
+                        new Stretch(new FillRectangle())
+                    ),
+                    new Xdr.ShapeProperties(
+                        new Transform2D(
+                            new Offset { X = 0, Y = 0 },
+                            new Extents { Cx = extentsCx, Cy = extentsCy }
+                        ),
+                        new PresetGeometry { Preset = ShapeTypeValues.Rectangle }
+                    )
+                );
+            }
+
+            static void SetPictureSize(Xdr.Picture picture, Int64 cx, Int64 cy)
+            {
+                // The load needs the element, so it exists.
+                var shapeProperties = picture.ShapeProperties!;
+                shapeProperties.Transform2D ??= new Transform2D(new Offset { X = 0, Y = 0 });
+                shapeProperties.Transform2D.Extents = new Extents { Cx = cx, Cy = cy };
             }
         }
 
