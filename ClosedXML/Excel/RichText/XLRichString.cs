@@ -30,8 +30,18 @@ namespace ClosedXML.Excel
             get => _text;
             set
             {
+                var oldText = _text;
                 _text = value;
-                _onChange();
+                try
+                {
+                    _onChange();
+                }
+                catch
+                {
+                    // The owner refuses the change, for example because the text is too long.
+                    _text = oldText;
+                    throw;
+                }
             }
         }
 

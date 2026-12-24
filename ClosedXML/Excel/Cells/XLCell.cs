@@ -213,9 +213,12 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Write a rich text to the cell. As for a new value, the rich text replaces the formula.
         /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The text has more characters than the limit of a cell.</exception>
         /// <exception cref="InvalidOperationException">The cell is only a part of an array formula or a data table.</exception>
         internal void ReplaceWithRichText(XLImmutableRichText richText)
         {
+            // The slice accepts a longer text, but each later read of the value throws. So check it before the first write.
+            XLCellValue.ThrowIfTooLong(richText.Text);
             ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
             SliceRichText = richText;
             if (GetValueFormula() is not null)

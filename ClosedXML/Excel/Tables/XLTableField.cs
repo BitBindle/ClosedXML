@@ -225,6 +225,10 @@ namespace ClosedXML.Excel
         {
             totalsRowFunction = XLTotalsRowFunction.None;
 
+            // Keep the label of the user, for example with a quote prefix, if the cell already shows it.
+            if (text == (TotalsRowLabelText ?? string.Empty))
+                return;
+
             // A label has a quote prefix, if its text starts with a quote.
             totalsRowLabel = text.StartsWith('\'') ? "'" + text : text;
         }

@@ -15,7 +15,7 @@ namespace ClosedXML.Excel
         /// Font used for a new rich text run, never modified. It is generally provided by a container of the formatted text.
         /// </summary>
         private readonly XLFontFormatValue _defaultFont;
-        private readonly List<XLRichString> _richTexts = new();
+        private List<XLRichString> _richTexts = new();
         private XLPhonetics? _phonetics;
 
         protected XLFormattedText(XLFontFormatValue defaultFont, XLWorkbookStyles styles)
@@ -29,7 +29,17 @@ namespace ClosedXML.Excel
 
         public Int32 Count => _richTexts.Count;
 
-        public int Length { get; private set; }
+        public int Length
+        {
+            get
+            {
+                var length = 0;
+                foreach (var richText in _richTexts)
+                    length += richText.Text.Length;
+
+                return length;
+            }
+        }
 
         public String Text => ToString();
 
@@ -45,8 +55,7 @@ namespace ClosedXML.Excel
         public IXLRichString AddText(String text)
         {
             var richText = new XLRichString(text, _defaultFont, this, Styles, OnContentChanged);
-            AddText(richText);
-            OnContentChanged();
+            AddChangedText(richText);
             return richText;
         }
 
@@ -54,8 +63,7 @@ namespace ClosedXML.Excel
         {
             var richFont = XLFontFormatValue.FromFontBase(font, Styles);
             var richText = new XLRichString(text, richFont, this, Styles, OnContentChanged);
-            AddText(richText);
-            OnContentChanged();
+            AddChangedText(richText);
             return richText;
         }
 
@@ -141,15 +149,26 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> CopyFrom(IXLFormattedText<T> original)
         {
-            ClearContent();
+            var oldRichTexts = _richTexts;
+            var newRichTexts = new List<XLRichString>(original.Count);
             foreach (var richText in original)
             {
                 var copyFont = XLFontFormatValue.FromFontBase(richText, Styles);
                 var copyText = new XLRichString(richText.Text, copyFont, this, Styles, OnContentChanged);
-                AddText(copyText);
+                newRichTexts.Add(copyText);
             }
 
-            OnContentChanged();
+            _richTexts = newRichTexts;
+            try
+            {
+                OnContentChanged();
+            }
+            catch
+            {
+                _richTexts = oldRichTexts;
+                throw;
+            }
+
             return this;
         }
 
@@ -206,7 +225,24 @@ namespace ClosedXML.Excel
         protected void AddText(XLRichString richText)
         {
             _richTexts.Add(richText);
-            Length += richText.Text.Length;
+        }
+
+        /// <summary>
+        /// Add the text and use the change. If the owner refuses the change, for example because the text is too long, the
+        /// formatted text stays as it was.
+        /// </summary>
+        private void AddChangedText(XLRichString richText)
+        {
+            AddText(richText);
+            try
+            {
+                OnContentChanged();
+            }
+            catch
+            {
+                _richTexts.RemoveAt(_richTexts.Count - 1);
+                throw;
+            }
         }
 
         /// <summary>
@@ -228,7 +264,6 @@ namespace ClosedXML.Excel
         private void ClearContent()
         {
             _richTexts.Clear();
-            Length = 0;
         }
     }
 }

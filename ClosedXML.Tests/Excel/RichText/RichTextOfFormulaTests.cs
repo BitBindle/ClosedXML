@@ -180,6 +180,129 @@ internal class RichTextOfFormulaTests
         }
     }
 
+    private static readonly Dictionary<string, Action<IXLRichText>> LongTexts = new()
+    {
+        { "AddText", r => r.AddText(new string('b', 20000)) },
+        { "AddText with font", r => r.AddText(new string('b', 20000), new XLWorkbook().Style.Font) },
+        { "AddText of a string", r => r.First().AddText(new string('b', 20000)) },
+        { "Text of a string", r => r.First().Text = new string('b', 32768) },
+        { "CopyFrom", r =>
+            {
+                // The constructor does not write the text to the cell, so it does not check the limit.
+                using var wb = new XLWorkbook();
+                var source = new XLRichText((XLCell)wb.AddWorksheet().Cell("A1"), ((XLCell)wb.Worksheet(1).Cell("A1")).GetFormat().Font, new string('b', 32768));
+                r.CopyFrom(source);
+            }
+        },
+    };
+
+    private static IEnumerable<string> LongTextNames => LongTexts.Keys;
+
+    [Test]
+    [Issue("246")]
+    public void Too_long_text_does_not_change_the_cell([ValueSource(nameof(LongTextNames))] string change, [Values("formula", "spill", "totals", "header", "rich text")] string kind)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var text = new string('a', 20000);
+        const string formula = "REPT(\"a\",20000)";
+        var cell = (XLCell)ws.Cell("B1");
+        IXLTable table = null;
+        switch (kind)
+        {
+            case "formula":
+                cell.FormulaA1 = formula;
+                break;
+            case "spill":
+                ws.Cell("A1").SetDynamicFormulaA1("REPT(\"a\",{1,20000})");
+                break;
+            case "rich text":
+                cell.CreateRichText().AddText(text).SetBold();
+                break;
+            default:
+                table = ws.Cell("B1").InsertTable(new[] { new { a = 1 } }, "Data");
+                table.ShowTotalsRow = true;
+                cell = (XLCell)ws.Cell(kind == "header" ? "B1" : "B3");
+                if (kind == "header")
+                    cell.FormulaA1 = formula;
+                else
+                    table.Field(0).TotalsRowFormulaA1 = formula;
+                break;
+        }
+
+        wb.RecalculateAllFormulas();
+        var oldFormula = cell.GetValueFormula();
+        var oldRichText = cell.RichText;
+        var richText = cell.GetRichText();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => LongTexts[change](richText));
+
+        // The object also keeps its text, so the next change can be correct.
+        Assert.AreEqual(text, richText.Text);
+        Assert.AreEqual(text.Length, richText.Length);
+        Assert.AreEqual(1, richText.Count);
+        Assert.AreSame(oldFormula, cell.GetValueFormula());
+        Assert.AreEqual(kind != "rich text", oldFormula is not null);
+        Assert.AreEqual(oldRichText, cell.RichText);
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual(text, cell.Value);
+        if (kind == "totals")
+            Assert.AreEqual(XLTotalsRowFunction.Custom, table.Field(0).TotalsRowFunction);
+
+        using var stream = new MemoryStream();
+        Assert.DoesNotThrow(() => wb.SaveAs(stream));
+
+        richText.AddText("bold").SetBold();
+        Assert.AreEqual(text + "bold", cell.Value);
+        Assert.IsTrue(cell.HasRichText);
+        Assert.IsNull(cell.GetValueFormula());
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Longest_text_of_a_cell_can_replace_the_formula()
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = "REPT(\"a\",20000)";
+
+        cell.GetRichText().AddText(new string('b', 12767)).SetBold();
+
+        Assert.AreEqual(32767, cell.GetText().Length);
+        Assert.IsFalse(cell.HasFormula);
+    }
+
+    [TestCase("'30", "30")]
+    [TestCase("total", "total")]
+    [TestCase(null, "")]
+    [Issue("246")]
+    public void Read_of_a_totals_cell_keeps_the_label(string label, string text)
+    {
+        using var wb = new XLWorkbook();
+        var table = wb.AddWorksheet().Cell("A1").InsertTable(new[] { new { a = 1 } }, "Data");
+        table.ShowTotalsRow = true;
+        if (label is not null)
+            table.Field("a").TotalsRowLabel = label;
+
+        Assert.AreEqual(text, table.Field("a").TotalsCell.GetRichText().Text);
+        Assert.AreEqual(label, table.Field("a").TotalsRowLabel);
+
+        table.Field("a").TotalsCell.GetRichText().AddText("!");
+        Assert.AreEqual(text + "!", table.Field("a").TotalsRowLabel);
+    }
+
+    [Test]
+    public void Length_changes_with_the_text_of_a_string()
+    {
+        using var wb = new XLWorkbook();
+        var richText = wb.AddWorksheet().Cell("A1").SetValue("a").CreateRichText();
+
+        richText.First().Text = "abc";
+
+        Assert.AreEqual(3, richText.Length);
+        Assert.AreEqual("bc", richText.Substring(1).Text);
+    }
+
     [Test]
     [Issue("246")]
     public void Totals_cell_is_a_label_also_with_equal_header_texts()
@@ -189,13 +312,15 @@ internal class RichTextOfFormulaTests
         var table = ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 10 } }, "Data");
         table.ShowTotalsRow = true;
         table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+
         // The move of the table makes the names of its fields out of date. With equal texts, the table can't read them again.
         ws.Row(1).InsertRowsAbove(1);
         ws.Internals.CellsCollection.ValueSlice.SetCellValue(new Point(2, 2), "a");
 
         ws.Cell("B4").CreateRichText().ClearText().AddText("bold").SetBold();
 
-        ws.Cell("B2").Value = "b";        Assert.AreEqual(XLTotalsRowFunction.None, table.Field("b").TotalsRowFunction);
+        ws.Cell("B2").Value = "b";
+        Assert.AreEqual(XLTotalsRowFunction.None, table.Field("b").TotalsRowFunction);
         Assert.AreEqual("bold", table.Field("b").TotalsRowLabel);
     }
 
