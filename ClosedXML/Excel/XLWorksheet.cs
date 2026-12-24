@@ -1,5 +1,6 @@
 using ClosedXML.Excel.Caching;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Drawings;
 using ClosedXML.Excel.Ranges.Index;
 using System;
@@ -1630,13 +1631,13 @@ namespace ClosedXML.Excel
         public XLCellValue Evaluate(String expression, string? formulaAddress = null)
         {
             IXLAddress? address = formulaAddress is not null ? XLAddress.Create(formulaAddress) : null;
-            return CalcEngine.EvaluateFormula(expression, Workbook, this, address, true).ToCellValue();
+            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), Workbook, this, address, true).ToCellValue();
         }
 
         public XLFormulaResult EvaluateFormula(String expression, string? formulaAddress = null)
         {
             IXLAddress? address = formulaAddress is not null ? XLAddress.Create(formulaAddress) : null;
-            var result = CalcEngine.EvaluateFormulaWithoutIntersection(expression, this, address);
+            var result = CalcEngine.EvaluateFormulaWithoutIntersection(FormulaTransformation.FixLocalNames(expression), this, address);
             return XLFormulaResult.From(result, this);
         }
 
