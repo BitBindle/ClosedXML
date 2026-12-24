@@ -187,11 +187,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal void OnAddedSheet(XLWorksheet sheet)
         {
-            // The load adds a sheet after it read the results of the sheets before it.
-            if (_formulasCalculatedInLoad is not null)
-                ForgetChainAndTree();
-            else
-                Purge(sheet.Workbook.WorksheetsInternal);
+            Purge(sheet.Workbook.WorksheetsInternal);
         }
 
         internal void OnDeletingSheet(XLWorksheet sheet)

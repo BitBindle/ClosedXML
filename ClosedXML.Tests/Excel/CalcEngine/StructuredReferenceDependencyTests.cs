@@ -636,6 +636,37 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(XLError.CellReference, ws.Cell("F9").Value);
     }
 
+    [Test]
+    public void Reference_to_row_outside_table_in_an_intersection_depends_on_name_from_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("G1").Value = "First";
+        ws.Cell("A1").FormulaA1 = "G1";
+        ws.Cell("A2").Value = 1;
+        ws.Range("A1:A2").CreateTable("Data");
+        ws.Cell("C9").FormulaA1 = "SUM(Data[[#This Row],[First]] E1:E9)";
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C9").Value);
+
+        ws.Cell("G1").Value = "Other";
+
+        Assert.AreEqual(XLError.CellReference, ws.Cell("C9").Value);
+    }
+
+    [Test]
+    public void Missing_name_waits_for_each_header_cell_with_a_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "X9";
+        ws.Cell("A2").Value = 1;
+        ws.Range("A1:A2").CreateTable("Data");
+        ws.Cell("X9").FormulaA1 = "SUM(Data[Missing])";
+
+        // The formula can give the missing name, so the two cells need each other.
+        Assert.Throws<InvalidOperationException>(() => wb.RecalculateAllFormulas());
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void Header_cell_with_formula_can_use_its_table(bool isCalculatedBefore)

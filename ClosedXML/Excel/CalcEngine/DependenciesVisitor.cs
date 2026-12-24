@@ -627,9 +627,15 @@ namespace ClosedXML.Excel.CalcEngine
             var headerRow = new SheetArea(tableSheetName, area.SliceFromTop(1));
             var usesHeaderRow = node.FirstColumn is not null && table.HasFieldNameFromFormula();
 
-            // The error for a missing column is different from the error for missing rows.
             if (!node.TryGetRows(table, formulaPoint.Row, out var firstRow, out var lastRow, out _))
-                return usesHeaderRow ? [headerRow] : null;
+            {
+                // The error for a missing column is different from the error for missing rows. An operator can ignore the
+                // area of the reference, but the formula always depends on the header row.
+                if (usesHeaderRow)
+                    context.AddAreas([headerRow]);
+
+                return null;
+            }
 
             var allColumns = new SheetArea(tableSheetName, new Area(firstRow, area.LeftColumn, lastRow, area.RightColumn));
             if (node.FirstColumn is null || node.LastColumn is null)
