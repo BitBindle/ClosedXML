@@ -582,14 +582,14 @@ public class DeleteOfUsedRangeTests
         columns.Delete(XLShiftDeletedCells.ShiftCellsUp);
 
         Assert.IsFalse(columns.RangeAddress.IsValid);
-        Assert.AreEqual("D1:E1048576", otherColumns.RangeAddress.ToString());
+        Assert.AreEqual("D:E", otherColumns.RangeAddress.ToString());
 
         var rows = ws.Range("1:2");
         var otherRows = ws.Range("4:5");
         rows.Delete(XLShiftDeletedCells.ShiftCellsLeft);
 
         Assert.IsFalse(rows.RangeAddress.IsValid);
-        Assert.AreEqual("A4:XFD5", otherRows.RangeAddress.ToString());
+        Assert.AreEqual("4:5", otherRows.RangeAddress.ToString());
     }
 
     [Test]
