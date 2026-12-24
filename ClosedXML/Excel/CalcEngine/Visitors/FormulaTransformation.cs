@@ -56,6 +56,10 @@ internal static partial class FormulaTransformation
         if (!MightContainSpillOperator(formula) && !(isDynamic && formula.Contains('@')))
             return formula;
 
+        // A formula of a data validation can start with the equals sign.
+        if (formula.StartsWith('='))
+            return "=" + ReplaceDynamicArrayOperators(formula[1..], isDynamic);
+
         try
         {
             // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.

@@ -361,7 +361,7 @@ namespace ClosedXML.Excel
                                 xlField.TotalsRowFunction = tableColumn.TotalsRowFunction.Value.ToClosedXml();
 
                             if (tableColumn.TotalsRowFormula != null)
-                                xlField.TotalsRowFormulaA1 = XStringConvert.Decode(tableColumn.TotalsRowFormula.Text);
+                                xlField.LoadTotalsRowFormula(FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));
 
                             if (tableColumn.TotalsRowLabel != null)
                                 xlField.TotalsRowLabel = tableColumn.TotalsRowLabel.Value;

@@ -403,6 +403,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Returns the value of the cell if it formatted as a rich text.
         /// </summary>
+        /// <remarks>
+        /// If the cell has no rich text, the method writes the value to the cell as a rich text. In a spill range, use
+        /// <see cref="GetFormattedString"/>, because a write to a cell of the range removes the spill.
+        /// </remarks>
         IXLRichText GetRichText();
 
         IXLCells InsertCellsAbove(int numberOfRows);

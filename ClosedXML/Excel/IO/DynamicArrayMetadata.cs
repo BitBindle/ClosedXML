@@ -34,7 +34,7 @@ internal static class DynamicArrayMetadata
     internal static HashSet<uint> GetIndexes(WorkbookPart workbookPart)
     {
         return workbookPart.CellMetadataPart is { } part
-            ? GetIndexes(Load(part))
+            ? GetIndexes(Load(part), static _ => true)
             : new HashSet<uint>();
     }
 
@@ -48,7 +48,8 @@ internal static class DynamicArrayMetadata
         var root = part is null ? null : Load(part);
         if (root is not null)
         {
-            var indexes = GetIndexes(root);
+            // The writer can't find if a formula is collapsed, so it doesn't use such a block.
+            var indexes = GetIndexes(root, static properties => !IsTrue(properties, "fCollapsed"));
             if (indexes.Count > 0)
                 return indexes.Min();
         }
@@ -70,7 +71,7 @@ internal static class DynamicArrayMetadata
         return XElement.Load(reader);
     }
 
-    private static HashSet<uint> GetIndexes(XElement root)
+    private static HashSet<uint> GetIndexes(XElement root, Func<XElement, bool> isIncluded)
     {
         var ns = root.Name.Namespace;
         var typeIndex = GetTypeIndex(root);
@@ -96,12 +97,17 @@ internal static class DynamicArrayMetadata
 
         return indexes;
 
-        static bool IsDynamic(XElement futureBlock)
+        bool IsDynamic(XElement futureBlock)
         {
             return futureBlock
                 .Descendants(DynamicArrayNs + "dynamicArrayProperties")
-                .Any(x => (string?)x.Attribute("fDynamic") is "1" or "true");
+                .Any(x => IsTrue(x, "fDynamic") && isIncluded(x));
         }
+    }
+
+    private static bool IsTrue(XElement properties, string attribute)
+    {
+        return (string?)properties.Attribute(attribute) is "1" or "true";
     }
 
     private static uint AddBlock(XElement root)

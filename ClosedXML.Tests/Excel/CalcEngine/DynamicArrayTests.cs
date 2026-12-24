@@ -788,6 +788,60 @@ public class DynamicArrayTests
     }
 
     [Test]
+    public void Table_formulas_have_function_form_in_file()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("H1").SetDynamicFormulaA1("{1;2;3}");
+            ws.Cell("A1").InsertData(new object[] { ("A", "B", "C", "D"), (1, 0, 0, 0), (2, 0, 0, 0) });
+            var table = ws.Range("A1:D3").CreateTable("Data");
+            table.SetShowTotalsRow();
+            ws.Cell("B2").FormulaA1 = "SUM($H$1#)+A2";
+            ws.Cell("B3").FormulaA1 = "SUM($H$1#)+A3";
+            ws.Cell("C2").SetDynamicFormulaA1("@A2*3");
+            ws.Cell("C3").SetDynamicFormulaA1("@A3*3");
+            table.Field("B").TotalsRowFormulaA1 = "MAX($H$1#)";
+            table.Field("C").TotalsRowFunction = XLTotalsRowFunction.Custom;
+            ws.Cell("C4").SetDynamicFormulaA1("@A2+MIN($H$1#)");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        AssertTableFormulas();
+
+        // The load reads the function form and the second save writes it again.
+        using (var wb = new XLWorkbook(stream))
+        {
+            var ws = wb.Worksheet(1);
+            Assert.AreEqual("SUM($H$1#)+A2", ws.Cell("B2").FormulaA1);
+            Assert.AreEqual("MAX($H$1#)", ws.Table("Data").Field("B").TotalsRowFormulaA1);
+            Assert.IsFalse(ws.Cell("B4").HasDynamicFormula);
+            Assert.IsTrue(ws.Cell("C4").HasDynamicFormula);
+            AssertValues(ws, "B2:B4", 7, 8, 3);
+            AssertValues(ws, "C2:C4", 3, 6, 2);
+            wb.Save(validate: true);
+        }
+
+        AssertTableFormulas();
+
+        void AssertTableFormulas()
+        {
+            var columns = ReadPart(stream, "xl/tables/table").Descendants(MainNs + "tableColumn").ToList();
+            var calculated = columns.Select(x => x.Element(MainNs + "calculatedColumnFormula")).ToList();
+            var totals = columns.Select(x => x.Element(MainNs + "totalsRowFormula")).ToList();
+            Assert.AreEqual("SUM(_xlfn.ANCHORARRAY($H$1))+A2", calculated[1]?.Value);
+            Assert.IsNull(calculated[1]?.Attribute("array"));
+            Assert.AreEqual("_xlfn.SINGLE(A2)*3", calculated[2]?.Value);
+            Assert.AreEqual("1", calculated[2]?.Attribute("array")?.Value);
+            Assert.AreEqual("MAX(_xlfn.ANCHORARRAY($H$1))", totals[1]?.Value);
+            Assert.IsNull(totals[1]?.Attribute("array"));
+            Assert.AreEqual("_xlfn.SINGLE(A2)+MIN(_xlfn.ANCHORARRAY($H$1))", totals[2]?.Value);
+            Assert.AreEqual("1", totals[2]?.Attribute("array")?.Value);
+        }
+    }
+
+    [Test]
     public void Workbook_expression_reads_spill_range()
     {
         using var wb = new XLWorkbook();
@@ -810,7 +864,9 @@ public class DynamicArrayTests
             ws.Cell("H3").FormulaA1 = "C1#+";
             ws.Cell("H4").FormulaA1 = "-C1#%";
             wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
+            ws.DefinedNames.Add("sheetSpill", "=Sheet1!$C$1#");
             ws.Cell("I1").CreateDataValidation().List("C1#");
+            ws.Cell("I6").CreateDataValidation().List("=C1#");
             wb.AddWorksheet("Sheet2");
             ws.Cell("I5").CreateDataValidation().WholeNumber.Between("Sheet2!A1", "MAX(C1#)");
             ws.Cell("I2").AddConditionalFormat().WhenIsTrue("SUM(C1#)>1").Font.SetBold();
@@ -831,12 +887,16 @@ public class DynamicArrayTests
         Assert.AreEqual("C1#+", cells["H3"].Element(MainNs + "f")?.Value);
         Assert.AreEqual("-_xlfn.ANCHORARRAY(C1)%", cells["H4"].Element(MainNs + "f")?.Value);
         var sheet = ReadPart(stream, "xl/worksheets/sheet1.xml");
-        Assert.AreEqual("_xlfn.ANCHORARRAY(C1)", sheet.Descendants(MainNs + "formula1").Single().Value);
+        CollectionAssert.AreEquivalent(
+            new[] { "_xlfn.ANCHORARRAY(C1)", "=_xlfn.ANCHORARRAY(C1)" },
+            sheet.Descendants(MainNs + "formula1").Select(x => x.Value));
         Assert.AreEqual("SUM(_xlfn.ANCHORARRAY(C1))>1", sheet.Descendants(MainNs + "formula").Single().Value);
         CollectionAssert.AreEqual(
             new[] { "MIN(_xlfn.ANCHORARRAY(C1))", "5" },
             sheet.Descendants(MainNs + "cfvo").Select(x => x.Attribute("val")?.Value).Where(x => x is not null));
-        Assert.AreEqual("_xlfn.ANCHORARRAY(Sheet1!$C$1)", ReadPart(stream, "xl/workbook.xml").Descendants(MainNs + "definedName").Single().Value);
+        var names = ReadPart(stream, "xl/workbook.xml").Descendants(MainNs + "definedName").ToDictionary(x => x.Attribute("name")!.Value, x => x.Value);
+        Assert.AreEqual("_xlfn.ANCHORARRAY(Sheet1!$C$1)", names["spill"]);
+        Assert.AreEqual("_xlfn.ANCHORARRAY(Sheet1!$C$1)", names["sheetSpill"]);
 
         XNamespace excel = "http://schemas.microsoft.com/office/excel/2006/main";
         CollectionAssert.AreEqual(new[] { "Sheet2!A1", "MAX(_xlfn.ANCHORARRAY(C1))" }, sheet.Descendants(excel + "f").Select(x => x.Value));
@@ -850,6 +910,7 @@ public class DynamicArrayTests
         Assert.IsTrue(loadedSheet.ConditionalFormats.Any(x => x.Values.Values.Any(v => v?.Value == "SUM(C1#)>1")));
         Assert.IsTrue(loadedSheet.ConditionalFormats.Any(x => x.Values.Values.Any(v => v?.Value == "MIN(C1#)")));
         Assert.AreEqual("Sheet1!$C$1#", loaded.DefinedName("spill")!.RefersTo);
+        Assert.AreEqual("Sheet1!$C$1#", loadedSheet.DefinedNames.Single().RefersTo);
         loaded.Worksheet(1).Cell("H1").FormulaA1 = "SUM(spill)";
         loaded.Worksheet(1).Range("H2:H3").Clear();
         AssertValues(loaded.Worksheet(1), "F2:F4", 3, 4, 5);
@@ -1291,6 +1352,30 @@ public class DynamicArrayTests
     }
 
     [Test]
+    public void Formula_does_not_use_property_of_collapsed_formula()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet().Cell("C1").SetDynamicFormulaA1("{1;2}");
+            wb.SaveAs(stream);
+        }
+
+        ChangePart(stream, "xl/metadata", xml => xml.Replace("fCollapsed=\"0\"", "fCollapsed=\"1\""));
+        using (var wb = new XLWorkbook(stream))
+        {
+            Assert.IsTrue(wb.Worksheet(1).Cell("C1").HasDynamicFormula);
+            wb.Save(validate: true);
+        }
+
+        Assert.AreEqual("2", ReadCells(stream)["C1"].Attribute("cm")?.Value);
+        XNamespace dynamicArray = "http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray";
+        CollectionAssert.AreEqual(
+            new[] { "1", "0" },
+            ReadMetadata(stream).Descendants(dynamicArray + "dynamicArrayProperties").Select(x => x.Attribute("fCollapsed")?.Value));
+    }
+
+    [Test]
     public void Property_is_added_to_metadata_of_other_features()
     {
         using var input = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\Cubes\CubeFromRange-Input.xlsx"));
@@ -1367,10 +1452,12 @@ public class DynamicArrayTests
             .ToDictionary(x => x.Attribute("r")!.Value);
     }
 
-    private static void ChangeSheet(Stream stream, Func<string, string> change)
+    private static void ChangeSheet(Stream stream, Func<string, string> change) => ChangePart(stream, "xl/worksheets/sheet1.xml", change);
+
+    private static void ChangePart(Stream stream, string namePrefix, Func<string, string> change)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Update, true);
-        var entry = archive.GetEntry("xl/worksheets/sheet1.xml")!;
+        var entry = archive.Entries.Single(x => x.FullName.StartsWith(namePrefix, StringComparison.Ordinal));
         string xml;
         using (var reader = new StreamReader(entry.Open()))
             xml = reader.ReadToEnd();
