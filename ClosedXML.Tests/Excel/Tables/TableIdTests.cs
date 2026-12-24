@@ -380,6 +380,99 @@ internal class TableIdTests
         Assert.NotNull(column.DataFormatId);
     }
 
+    private static readonly TestCaseData[] CopiedTotals = new (string Name, Action<IXLCell> SetTotal, string Label, string Function)[]
+    {
+        ("number", cell => cell.Value = 100, null, null),
+        ("text", cell => cell.Value = "total", "total", null),
+        ("blank", cell => cell.Value = Blank.Value, null, null),
+        ("formula", cell => cell.FormulaA1 = "AVERAGE(F2:F3)", null, "custom"),
+        ("formula of the function", cell => cell.FormulaA1 = "SUBTOTAL(109,T[a])", null, "sum")
+    }.SelectMany(total => new[] { "copy", "copy with an empty header", "return of the table" }.Select(change =>
+        new TestCaseData(total.SetTotal, change, total.Label, total.Function).SetArgDisplayNames(total.Name, change))).ToArray();
+
+    [TestCaseSource(nameof(CopiedTotals))]
+    [Issue("192")]
+    public void New_contents_of_the_header_row_and_the_totals_row_stay(Action<IXLCell> setTotal, string change, string label, string function)
+    {
+        using var file = CreateWorkbook(table =>
+        {
+            table.Reference = "A1:B4";
+            table.TotalsRowCount = 1;
+            table.TableColumns!.Elements<TableColumn>().First().TotalsRowFunction = TotalsRowFunctionValues.Sum;
+        });
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            var table = ws.Table("T");
+            ws.Cell("F1").Value = change == "copy with an empty header" ? Blank.Value : "x";
+            ws.Cell("G1").Value = "y";
+            setTotal(ws.Cell("F4"));
+            if (change == "return of the table")
+                ws.Tables.Remove("T");
+
+            ws.Range("F1:G4").CopyTo(ws.Cell("A1"));
+            if (change == "return of the table")
+                ws.Tables.Add(table);
+
+            // The function has the old name, so only the read of the name changes its formula.
+            var (value, formula) = (ws.Cell("A4").Value, ws.Cell("A4").FormulaA1);
+            Assert.AreEqual("y", table.Field(1).Name);
+            if (function == "sum")
+                Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field(0).TotalsRowFunction);
+            else
+                Assert.AreEqual((value, formula), (ws.Cell("A4").Value, ws.Cell("A4").FormulaA1));
+        });
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var column = document.WorkbookPart!.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Single().Table!.TableColumns!.Elements<TableColumn>().First();
+        Assert.AreEqual((5, label, function), (column.Id!.Value, column.TotalsRowLabel?.Value, column.TotalsRowFunction?.InnerText));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Column_that_left_the_table_does_not_come_back_with_its_id()
+    {
+        using var file = CreateWorkbook();
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            // The table is in B1:C3 with the columns a and b.
+            var ws = wb.Worksheet("S1");
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Cell("A1").Value = "aa";
+            ws.Cell("D1").Value = "A1";
+
+            // The new order of the columns is A1, a, b, and b leaves the table.
+            ws.Range("B1:D3").SortLeftToRight();
+            CollectionAssert.AreEqual(new[] { "a", "A1", "b" }, ws.Cells("B1:D1").Select(c => c.GetText()));
+            ws.Cell("A1").Value = "a2";
+            ws.Range("A1:C3").SortLeftToRight();
+            CollectionAssert.AreEqual(new[] { "a", "A1", "a2" }, ws.Cells("A1:C1").Select(c => c.GetText()));
+        });
+
+        AssertTable(saved, "T", 7, ("A1", 10), ("a2", 11));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Sort_of_a_removed_table_moves_its_ids()
+    {
+        using var file = CreateWorkbookWithColumnFormats();
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            var table = ws.Table("T");
+            ws.Tables.Remove("T");
+            ws.Range("A1:B3").SortLeftToRight(XLSortOrder.Descending);
+            ws.Tables.Add(table);
+        });
+
+        AssertTable(saved, "T", 7, ("b", 9), ("a", 5));
+        AssertColumnFormats(saved);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     [Issue("192")]

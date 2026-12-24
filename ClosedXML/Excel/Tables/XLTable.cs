@@ -85,11 +85,29 @@ namespace ClosedXML.Excel
             // The next read finds each field by its position.
             _lastRangeAddress = null;
 
+            // A new name changes the formula of the total. Do not change a copied total.
+            ReadTotals(writtenArea);
+
             // A read puts a name in an empty cell and in a cell with a formula. Do not change the copied cells.
-            if (ShownHeadersRow(false).Cells().Cast<XLCell>().Any(cell => cell.HasFormula || cell.CachedValue.IsBlank) || !HasUniqueHeaderNames())
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+            if (headerCells.Any(cell => cell.HasFormula || cell.CachedValue.IsBlank) || !HasUniqueNames(headerCells))
                 return;
 
-            _ = FieldNames;
+            ReadHeaderRow(headerCells);
+            _lastRangeAddress = RangeAddress;
+        }
+
+        /// <summary>
+        /// Change the totals of the fields to the contents of their totals cells in the area.
+        /// </summary>
+        private void ReadTotals(Area changedArea)
+        {
+            if (!ShowTotalsRow || !HasFieldPositions || Area.SliceFromBottom(1).Intersect(changedArea) is not { } totals)
+                return;
+
+            var firstIndex = totals.LeftColumn - Area.LeftColumn;
+            foreach (var field in _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index < firstIndex + totals.Width))
+                field.ReadTotalFromCell();
         }
 
         /// <summary>
@@ -103,14 +121,18 @@ namespace ClosedXML.Excel
             if (!_hasMovedFields)
             {
                 var area = Area;
-                var fieldsByColumn = _fieldNames.Values.ToLookup(field => area.LeftColumn + field.Index);
+                var fieldsByColumn = _fieldNames.ToLookup(pair => area.LeftColumn + pair.Value.Index);
                 for (var i = 0; i < oldColumns.Count; ++i)
                 {
-                    // A field that leaves the table gets a position that no column has. The next read removes the field.
                     var newColumn = sortedArea.LeftColumn + i;
                     var isInTable = newColumn >= area.LeftColumn && newColumn <= area.RightColumn;
-                    foreach (var field in fieldsByColumn[oldColumns[i]])
-                        field.Index = isInTable ? newColumn - area.LeftColumn : -1;
+                    foreach (var (name, field) in fieldsByColumn[oldColumns[i]])
+                    {
+                        if (isInTable)
+                            field.Index = newColumn - area.LeftColumn;
+                        else
+                            _fieldNames.Remove(name);
+                    }
                 }
             }
 
@@ -130,37 +152,7 @@ namespace ClosedXML.Excel
         {
             if (ShowHeaderRow)
             {
-                var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
-                var names = GetFieldNames(headerCells);
-                var fieldsByIndex = _fieldNames.Values.ToLookup(field => field.Index);
-                var newFieldNames = CreateFieldNames();
-                for (var i = 0; i < names.Count; ++i)
-                {
-                    // Some methods write a header cell and do not change the field. The field has the old name, but it
-                    // stays at its position. After a change of the columns, only the name can find the field.
-                    var field = _hasMovedFields ? _fieldNames.GetValueOrDefault(names[i]) : fieldsByIndex[i].FirstOrDefault();
-                    newFieldNames.Add(names[i], field ?? new XLTableField(this, names[i]) { Index = i });
-                }
-
-                _fieldNames = newFieldNames;
-                _hasMovedFields = false;
-                var index = 0;
-                foreach (var name in names)
-                {
-                    var field = newFieldNames[name];
-                    field.Index = index;
-                    if (field.Name != name)
-                        field.SetNameFromCell(name);
-
-                    // Field names are the source of the truth that is projected
-                    // to the cells and field names can be only text. Fix the cell,
-                    // so cell fulfills its job of being dependent on the field name.
-                    var cell = headerCells[index];
-                    if (!cell.CachedValue.Equals(name))
-                        cell.SetValue(name, false, false);
-
-                    index++;
-                }
+                ReadHeaderRow(ShownHeadersRow(false).Cells().Cast<XLCell>().ToList());
             }
             else
             {
@@ -185,6 +177,38 @@ namespace ClosedXML.Excel
 
                 // Each change of the columns already set the positions of these fields.
                 _hasMovedFields = false;
+            }
+        }
+
+        private void ReadHeaderRow(IReadOnlyList<XLCell> headerCells)
+        {
+            var names = GetFieldNames(headerCells);
+            var fieldsByIndex = _fieldNames.Values.ToLookup(field => field.Index);
+            var newFieldNames = CreateFieldNames();
+            for (var i = 0; i < names.Count; ++i)
+            {
+                // Some methods write a header cell and do not change the field. The field has the old name, but it
+                // stays at its position. After some changes of the columns, only the name can find the field.
+                var field = _hasMovedFields ? _fieldNames.GetValueOrDefault(names[i]) : fieldsByIndex[i].FirstOrDefault();
+                newFieldNames.Add(names[i], field ?? new XLTableField(this, names[i]) { Index = i });
+            }
+
+            _fieldNames = newFieldNames;
+            _hasMovedFields = false;
+            for (var i = 0; i < names.Count; ++i)
+            {
+                var name = names[i];
+                var field = newFieldNames[name];
+                field.Index = i;
+                if (field.Name != name)
+                    field.SetNameFromCell(name);
+
+                // Field names are the source of the truth that is projected
+                // to the cells and field names can be only text. Fix the cell,
+                // so cell fulfills its job of being dependent on the field name.
+                var cell = headerCells[i];
+                if (!cell.CachedValue.Equals(name))
+                    cell.SetValue(name, false, false);
             }
         }
 
@@ -231,9 +255,8 @@ namespace ClosedXML.Excel
 
             foreach (var (name, field) in GetFieldsToMove().ToList())
             {
-                // A sort can move a field out of the table.
                 var column = area.LeftColumn + field.Index;
-                if (field.Index >= 0 && shift.Apply(new Area(area.TopRow, column, area.BottomRow, column)) is { } newColumn)
+                if (shift.Apply(new Area(area.TopRow, column, area.BottomRow, column)) is { } newColumn)
                     field.Index = newColumn.LeftColumn - newArea.LeftColumn;
                 else
                     _fieldNames.Remove(name);
@@ -355,7 +378,12 @@ namespace ClosedXML.Excel
         /// </summary>
         private bool HasUniqueHeaderNames()
         {
-            var names = ShownHeadersRow(false).Cells()
+            return HasUniqueNames(ShownHeadersRow(false).Cells());
+        }
+
+        private static bool HasUniqueNames(IEnumerable<IXLCell> headerCells)
+        {
+            var names = headerCells
                 .Select(c => c.CachedValue.ToString(CultureInfo.CurrentCulture))
                 .Where(name => name.Length > 0)
                 .ToList();
@@ -1035,11 +1063,20 @@ namespace ClosedXML.Excel
         {
             // The header cells of a removed table can change.
             _lastRangeAddress = null;
-
             if (!_showHeaderRow)
+            {
+                ReadTotals(Area);
                 return;
+            }
 
             var headerCells = Row(1).Cells().OfType<XLCell>().ToList();
+
+            // A sort does not move the fields of a removed table. Then all names are the same, but in a different order.
+            var fields = headerCells.Select(c => _fieldNames.GetValueOrDefault(c.GetString())).OfType<XLTableField>().Distinct().ToList();
+            if (fields.Count == _fieldNames.Count && fields.Count == headerCells.Count && fields.Where((field, i) => field.Index != i).Any())
+                _hasMovedFields = true;
+
+            ReadTotals(Area);
             var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
             Int32 co = 1;
             foreach (var c in headerCells)
