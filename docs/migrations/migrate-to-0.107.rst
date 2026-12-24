@@ -88,26 +88,6 @@ after ``EnableBuffering``. Copy such a stream to a ``MemoryStream`` first.
 The work on the package stays synchronous, because the OpenXML SDK has no asynchronous API. The
 methods are not on ``IXLWorkbook``, so other implementations of the interface do not break.
 
-**************************
-Files from another program
-**************************
-
-A load and a save now keep some valid content that ClosedXML itself does not write.
-
-* If a new worksheet or a new name of a worksheet is the same as the name of a chart sheet, ClosedXML
-  throws ``ArgumentException``. Before, the save wrote two sheets with the same name.
-* A custom property with a text keeps the type text after a load and a save. Before, the save changed
-  the text ``12`` to a number. ``IXLWorkbook.CustomProperties`` now also contains the properties with
-  an integer or a decimal number. The value of these properties is a ``Double``.
-* If the print area of a file is a formula and not a list of ranges, ``IXLPageSetup.PrintAreas`` is
-  empty. The formula is the defined name ``_xlnm.Print_Area`` of the worksheet. The method ``Add`` or
-  ``Clear`` of the print areas removes this name. Before, a reference to a table column gave the range of
-  the whole table.
-* ``XLFilterDynamicType`` has the new member ``Other``. It is the type of a dynamic filter that ClosedXML
-  does not apply, for example a filter for this month. A save keeps the filter.
-* The Excel 2010 rule of a data bar has the same type of the lowest and highest value as the older rule.
-  Before, the type was always a number. For example, Excel used 10 percent as the number 10.
-
 **********************
 Text from GetValue
 **********************

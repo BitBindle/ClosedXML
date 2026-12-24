@@ -82,6 +82,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Gets an object to manage the print areas of the worksheet.
         /// </summary>
+        /// <remarks>
+        /// The print area of a file can be a formula, for example a function or a reference to a table column. Then the object has no ranges, and the worksheet has the defined name <c>_xlnm.Print_Area</c> with
+        /// the formula. The methods <c>Add</c> and <c>Clear</c> of the object remove this name.
+        /// </remarks>
         IXLPrintAreas PrintAreas { get; }
         /// <summary>
         /// Gets the first row that will repeat on the top of the printed pages.
