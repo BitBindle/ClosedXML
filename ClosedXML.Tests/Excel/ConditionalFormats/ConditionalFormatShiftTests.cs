@@ -212,6 +212,64 @@ public class ConditionalFormatShiftTests
         }
     }
 
+    [Test]
+    [Issue("221")]
+    public void Format_that_a_pivot_table_uses_two_times_changes_one_time([Values] bool isRename)
+    {
+        using var source = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTable\Save\Pivot_table_conditional_format.xlsx"));
+        using var wb = new XLWorkbook(source);
+        var data = wb.AddWorksheet("Data");
+        var pivotTable = ((XLWorksheet)wb.Worksheet("Sheet1")).PivotTables.Single<XLPivotTable>();
+        var format = pivotTable.ConditionalFormats.Single().Format;
+        pivotTable.AddConditionalFormat(new XLPivotConditionalFormat(format));
+        format.WhenGreaterThan("=Data!$B$3");
+
+        if (isRename)
+            data.Name = "New";
+        else
+            data.Row(1).InsertRowsAbove(2);
+
+        Assert.AreEqual(2, pivotTable.ConditionalFormats.Count);
+        Assert.AreEqual(isRename ? "New!$B$3" : "Data!$B$5", format.Values.Single().Value.Value);
+    }
+
+    [Test]
+    [Issue("221")]
+    public void Loaded_formula_of_a_threshold_follows_the_cells_of_another_sheet([Values] bool isDataBar)
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("Sheet1");
+            wb.AddWorksheet("Data");
+            var format = ws.Range("A1:A5").AddConditionalFormat();
+            if (isDataBar)
+                format.DataBar(XLColor.Red).Minimum(XLCFContentType.Number, "1").Maximum(XLCFContentType.Formula, "=Data!$B$3");
+            else
+                format.ColorScale().Minimum(XLCFContentType.Number, "1", XLColor.Red).Maximum(XLCFContentType.Formula, "=Data!$B$3", XLColor.Blue);
+
+            wb.SaveAs(ms, validate: true);
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        loaded.Worksheet("Data").Row(1).InsertRowsAbove(2);
+
+        AssertThresholds(loaded);
+        using var saved = new MemoryStream();
+        loaded.SaveAs(saved, validate: true);
+        using var reloaded = new XLWorkbook(saved);
+        AssertThresholds(reloaded);
+
+        static void AssertThresholds(XLWorkbook workbook)
+        {
+            var values = workbook.Worksheet("Sheet1").ConditionalFormats.Single().Values;
+            Assert.AreEqual("1", values[1].Value);
+            Assert.IsFalse(values[1].IsFormula);
+            Assert.AreEqual("Data!$B$5", values[2].Value);
+            Assert.IsTrue(values[2].IsFormula);
+        }
+    }
+
     private static IEnumerable<TestCaseData<Action<IXLWorksheet>, string>> GetChangesOfOtherSheet()
     {
         yield return new(ws => ws.Name = "New name", "'New name'!$B$3");

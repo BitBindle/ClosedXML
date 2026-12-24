@@ -337,11 +337,10 @@ namespace ClosedXML.Excel
         /// </summary>
         private IEnumerable<XLConditionalFormat> GetPivotTableFormats()
         {
-            foreach (var pivotTable in _worksheet.PivotTables)
-            {
-                foreach (var conditionalFormat in pivotTable.ConditionalFormats)
-                    yield return conditionalFormat.Format;
-            }
+            // Two elements of the pivot tables can use the same format, but a change must apply to a formula only one time.
+            return _worksheet.PivotTables
+                .SelectMany<XLPivotTable, XLConditionalFormat>(pivotTable => pivotTable.ConditionalFormats.Select(cf => cf.Format))
+                .Distinct();
         }
     }
 }

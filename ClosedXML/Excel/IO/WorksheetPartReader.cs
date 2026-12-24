@@ -532,7 +532,15 @@ internal class WorksheetPartReader
             if (c.Type != null)
                 conditionalFormat.ContentTypes.Add(c.Type.Value.ToClosedXml());
             if (c.Val?.Value is { } threshold)
-                conditionalFormat.Values.Add(new XLFormula { Value = FormulaTransformation.RestoreSpillOperator(threshold) });
+            {
+                var formula = new XLFormula { Value = FormulaTransformation.RestoreSpillOperator(threshold) };
+
+                // The file has the formula of a threshold without the equal sign.
+                if (c.Type?.Value == ConditionalFormatValueObjectValues.Formula && formula.Value.Length > 0)
+                    formula.IsFormula = true;
+
+                conditionalFormat.Values.Add(formula);
+            }
             else
                 conditionalFormat.Values.Add(null);
 
