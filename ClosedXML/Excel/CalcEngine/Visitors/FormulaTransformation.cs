@@ -51,13 +51,12 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixLocalNames(string formula)
     {
-        // The parser doesn't accept the equals sign, but the evaluation does.
-        if (formula.StartsWith('='))
-            return "=" + FixLocalNames(formula[1..]);
-
         try
         {
-            return LocalNameVisitor.AddPrefixes(formula);
+            // The parser doesn't accept the equals sign, but the evaluation does.
+            return formula.StartsWith('=')
+                ? "=" + LocalNameVisitor.AddPrefixes(formula[1..])
+                : LocalNameVisitor.AddPrefixes(formula);
         }
         catch (Exception ex) when (ex is ParsingException or ExpressionParseException)
         {
@@ -77,14 +76,13 @@ internal static partial class FormulaTransformation
         if (!MightContainOperator(formula))
             return formula;
 
-        // A formula of a data validation can start with the equals sign.
-        if (formula.StartsWith('='))
-            return "=" + ReplaceDynamicArrayOperators(formula[1..]);
-
         try
         {
+            // A formula of a data validation can start with the equals sign.
             // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
-            return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, ReplaceOperators);
+            return formula.StartsWith('=')
+                ? "=" + FormulaConverter.ModifyA1(formula[1..], string.Empty, 1, 1, ReplaceOperators)
+                : FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, ReplaceOperators);
         }
         catch (ParsingException)
         {

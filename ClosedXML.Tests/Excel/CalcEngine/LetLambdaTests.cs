@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -215,6 +216,27 @@ public class LetLambdaTests
         Assert.AreEqual(expected, ws.EvaluateFormula(formula).Value);
         Assert.AreEqual(expected, ws.Evaluate("=" + formula));
         Assert.AreEqual(expected, ws.EvaluateFormula("=" + formula).Value);
+    }
+
+    [TestCase("LET(trend,1,TREND(trend))")]
+    [TestCase("_xlfn.LET(_xlpm.trend,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),TREND(4))")]
+    [TestCase("PRICE(4)")]
+    public void Function_without_calculation_is_not_a_call_of_a_name(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddNumbers(wb);
+        wb.DefinedNames.Add("Price", "LAMBDA(x,x*2)");
+        ws.Cell("C1").FormulaA1 = formula;
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C1").Value);
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Evaluate(formula));
+    }
+
+    [Test]
+    public void Text_with_many_equals_signs_does_not_overflow_the_stack()
+    {
+        var formula = new string('=', 100_000);
+        Assert.Catch<Exception>(() => XLWorkbook.EvaluateExpr(formula));
+        Assert.AreEqual(formula + "D1#", FormulaTransformation.ReplaceDynamicArrayOperators(formula + "D1#"));
     }
 
     [TestCase("SUM(Round2(A1:A3))", 6.76)]

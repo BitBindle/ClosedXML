@@ -384,7 +384,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static bool IsLambdaCall(DependenciesContext context, FunctionNode node)
         {
-            return !context.Workbook.CalcEngine.HasFunction(node.Name);
+            // The result of a function that the calculation doesn't have is #NAME?, also if a name has the same text.
+            return !context.Workbook.CalcEngine.HasFunction(node.Name) && !FunctionNames.IsFunction(node.Name);
         }
 
         private List<SheetArea>? VisitLambdaCall(DependenciesContext context, FunctionNode node)

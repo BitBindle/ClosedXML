@@ -81,6 +81,10 @@ namespace ClosedXML.Excel.CalcEngine
             var parameters = functionNode.Parameters;
             if (!_functions.TryGetFunc(functionNode.Name, out var fn))
             {
+                // A name can have the text of a function that the calculation doesn't have. The function has priority.
+                if (FunctionNames.IsFunction(functionNode.Name))
+                    return XLError.NameNotRecognized;
+
                 if (functionNode.Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, functionNode.Name, out var local))
                     return CallLambda(context, local, parameters);
 
