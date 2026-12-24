@@ -222,6 +222,15 @@ namespace ClosedXML.Excel
             if (checkMergedRanges && IsInferiorMergedCell())
                 return this;
 
+            if (setTableHeader)
+            {
+                foreach (var table in Worksheet.Tables)
+                {
+                    if (table.ShowHeaderRow && table.Area.SliceFromTop(1).Contains(Point))
+                        table.ThrowIfHeaderValuesRepeatName(Point, [value]);
+                }
+            }
+
             // Mimic Excel behavior: When a value is set to a a certain types (e.g. timespan or
             // a date), the format of a cell is changed.
             var valueRequiredFormat = Worksheet.GetStyleForValue(value, Point);

@@ -1762,7 +1762,9 @@ namespace ClosedXML.Excel
 
             if (transpose)
             {
-                rows = TransposeJaggedArray(rows);
+                // Each record is a column of the transposed data.
+                var records = rows.ToList();
+                return (TransposeJaggedArray(records), records.Count);
             }
 
             return (rows, propCount);
@@ -1800,8 +1802,39 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Throw when the inserted values give two fields of a table the same name. The method reads the rows into a
+        /// list only when the header row of a table is below and to the right of the origin.
+        /// </summary>
+        /// <returns>The rows to insert.</returns>
+        private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedHeadersRepeatName(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
+        {
+            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
+            if (tables.Count == 0)
+                return rows;
+
+            var rowList = rows.Select(static row => row.ToList()).ToList();
+            foreach (var table in tables)
+            {
+                var headerRow = table.Area.TopRow;
+                if (headerRow - origin.Row >= rowList.Count)
+                    continue;
+
+                // The insert clears the cells after the last value of a short row.
+                var values = rowList[headerRow - origin.Row];
+                while (values.Count < propCount)
+                    values.Add(Blank.Value);
+
+                table.ThrowIfHeaderValuesRepeatName(new Point(headerRow, origin.Column), values);
+            }
+
+            return rowList;
+        }
+
         private XLRange InsertData(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
         {
+            rows = ThrowIfInsertedHeadersRepeatName(origin, rows, propCount);
+
             var valueSlice = Internals.CellsCollection.ValueSlice;
             var formatSlice = Internals.CellsCollection.FormatSlice;
 

@@ -202,7 +202,8 @@ and will always display header by default (though it can be hidden).
 
 Field names must be of type `string`. Field name can be changed either through
 `IXLTableField.Name` property or by setting a cell value, provided header column
-is shown. Cell value is converted to string though.
+is shown. Cell value is converted to string though. A field can't have the name of another
+field, so ClosedXML throws `ArgumentException` for such a name.
 
 Individual table fields can be accessed through `IXLTable.Field(string name)` method
 or by `IXLTable.Fields` collection. There isn't an indexer.
@@ -274,6 +275,8 @@ show totals row.
 It's also possible to use a custom formula through `IXLTableField.TotalsRowFormulaA1`
 property. Formula should reference table fields through structured
 references to ensure correctness even after table resizing.
+
+A field has a label or a formula in the totals row. If you set one, ClosedXML removes the other one.
 
 Auto Filter
 ===========

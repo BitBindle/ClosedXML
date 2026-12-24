@@ -7,6 +7,7 @@ using System.Dynamic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using ClosedXML.Excel.InsertData;
 
 namespace ClosedXML.Excel
 {
@@ -15,7 +16,6 @@ namespace ClosedXML.Excel
     {
         private string? _name;
         internal bool _showTotalsRow;
-        internal HashSet<String>? _uniqueNames;
 
         /// <summary>
         /// The direct constructor should only be used in <see cref="XLWorksheet.RangeFactory"/>.
@@ -40,9 +40,10 @@ namespace ClosedXML.Excel
                 if (_lastRangeAddress != null && _lastRangeAddress.Equals(RangeAddress))
                     return _fieldNames;
 
-                _lastRangeAddress = RangeAddress;
-
                 RescanFieldNames();
+
+                // If the scan throws, the next read scans the header row again.
+                _lastRangeAddress = RangeAddress;
 
                 return _fieldNames;
             }
@@ -58,18 +59,21 @@ namespace ClosedXML.Excel
             if (ShowHeaderRow)
             {
                 var oldFieldNames = _fieldNames;
-                _fieldNames = CreateFieldNames();
-                var headersRow = ShownHeadersRow(false);
+                var newFieldNames = CreateFieldNames();
+                var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+                var usedNames = CreateNameSet(headerCells.Select(c => c.CachedValue.ToString(CultureInfo.CurrentCulture)));
                 Int32 cellPos = 0;
-                foreach (XLCell cell in headersRow.Cells())
+                foreach (var cell in headerCells)
                 {
                     var cellValue = cell.CachedValue;
                     var name = cellValue.ToString(CultureInfo.CurrentCulture);
 
                     if (oldFieldNames.TryGetValue(name, out var tableField))// && tableField.Column.ColumnNumber() == cell.Address.ColumnNumber)
                     {
+                        if (!newFieldNames.TryAdd(name, tableField))
+                            throw DuplicateFieldName(name);
+
                         tableField.Index = cellPos;
-                        _fieldNames.Add(name, tableField);
                         cellPos++;
                         continue;
                     }
@@ -77,12 +81,11 @@ namespace ClosedXML.Excel
                     // Be careful here. Fields names may actually be whitespace, but not empty
                     if (String.IsNullOrEmpty(name))
                     {
-                        name = GetUniqueName("Column", cellPos + 1, true);
+                        name = GetUniqueName(usedNames, cellPos + 1);
+                        usedNames.Add(name);
                     }
-                    if (_fieldNames.ContainsKey(name))
-                        throw new ArgumentException("The header row contains more than one field name '" + name + "'.");
-
-                    _fieldNames.Add(name, new XLTableField(this, name) { Index = cellPos++ });
+                    if (!newFieldNames.TryAdd(name, new XLTableField(this, name) { Index = cellPos++ }))
+                        throw DuplicateFieldName(name);
 
                     // Field names are the source of the truth that is projected
                     // to the cells and field names can be only text. Fix the cell,
@@ -92,6 +95,8 @@ namespace ClosedXML.Excel
                         cell.SetValue(name, false, false);
                     }
                 }
+
+                _fieldNames = newFieldNames;
             }
             else
             {
@@ -100,7 +105,7 @@ namespace ClosedXML.Excel
                 {
                     if (_fieldNames.Values.All(f => f.Index != i - 1))
                     {
-                        var name = "Column" + i;
+                        var name = GetUniqueName(_fieldNames.Keys, i);
 
                         _fieldNames.Add(name, new XLTableField(this, name) { Index = i - 1 });
                     }
@@ -141,8 +146,70 @@ namespace ClosedXML.Excel
             if (!_fieldNames.TryGetValue(oldName, out var field))
                 throw new ArgumentException("The field does not exist in this table", "oldName");
 
+            // A change of only the case finds the field itself.
+            if (_fieldNames.TryGetValue(newName, out var fieldWithNewName) && fieldWithNewName != field)
+                throw DuplicateFieldName(newName);
+
             _fieldNames.Remove(oldName);
             _fieldNames.Add(newName, field);
+        }
+
+        /// <summary>
+        /// Throws when new values of the header cells give two fields the same name. The caller calls the method before
+        /// it changes the cells.
+        /// </summary>
+        /// <param name="firstPoint">The cell that gets the first value.</param>
+        /// <param name="values">The values for the cells from the <paramref name="firstPoint"/> to the right.</param>
+        internal void ThrowIfHeaderValuesRepeatName(Point firstPoint, IReadOnlyList<XLCellValue> values)
+        {
+            var area = Area;
+            if (!ShowHeaderRow || firstPoint.Row != area.TopRow || !HasUniqueHeaderNames())
+                return;
+
+            var firstIndex = firstPoint.Column - area.LeftColumn;
+            var newNames = CreateNameSet(Array.Empty<string>());
+            for (var i = Math.Max(0, -firstIndex); i < values.Count && firstIndex + i < area.Width; ++i)
+            {
+                // The table gives a unique name to a header without a text.
+                var name = values[i].ToString(CultureInfo.CurrentCulture);
+                if (name.Length == 0)
+                    continue;
+
+                // The cell does not keep the quote prefix.
+                if (values[i].IsText && name[0] == '\'')
+                    name = name.Substring(1);
+
+                var isNameOfOtherField = FieldNames.TryGetValue(name, out var field) &&
+                                         (field.Index < firstIndex || field.Index >= firstIndex + values.Count);
+                if (isNameOfOtherField || !newNames.Add(name))
+                    throw DuplicateFieldName(name);
+            }
+        }
+
+        /// <summary>
+        /// A new table can have two header cells with the same text. The table has no fields until a change of a cell
+        /// corrects the header row.
+        /// </summary>
+        private bool HasUniqueHeaderNames()
+        {
+            if (_lastRangeAddress != null && _lastRangeAddress.Equals(RangeAddress))
+                return true;
+
+            var names = ShownHeadersRow(false).Cells()
+                .Select(c => c.CachedValue.ToString(CultureInfo.CurrentCulture))
+                .Where(name => name.Length > 0)
+                .ToList();
+            return CreateNameSet(names).Count == names.Count;
+        }
+
+        private static ArgumentException DuplicateFieldName(string name)
+        {
+            return new ArgumentException($"The header row contains more than one field name '{name}'.");
+        }
+
+        private static HashSet<string> CreateNameSet(IEnumerable<string> names)
+        {
+            return new HashSet<string>(names, StringComparer.CurrentCultureIgnoreCase);
         }
 
         internal String? RelId { get; set; }
@@ -336,10 +403,14 @@ namespace ClosedXML.Excel
             get { return _showTotalsRow; }
             set
             {
-                if (value && !_showTotalsRow)
+                var isChanged = _showTotalsRow != value;
+                if (value && isChanged)
                     InsertRowsBelow(1);
-                else if (!value && _showTotalsRow)
+                else if (isChanged)
+                {
+                    this.Fields.ForEach(f => f.KeepTotalsRowFormula());
                     ShownTotalsRow().Delete();
+                }
 
                 _showTotalsRow = value;
 
@@ -348,6 +419,9 @@ namespace ClosedXML.Excel
 
                 if (_showTotalsRow)
                 {
+                    if (isChanged)
+                        this.Fields.ForEach(f => f.RestoreTotalsCell());
+
                     AutoFilter.Range = Worksheet.Range(
                         RangeAddress.FirstAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber,
                         RangeAddress.LastAddress.RowNumber - 1, RangeAddress.LastAddress.ColumnNumber);
@@ -491,16 +565,16 @@ namespace ClosedXML.Excel
             if (!firstRow.FirstCell().Address.Equals(headersRow.FirstCell().Address)
                 || !firstRow.LastCell().Address.Equals(headersRow.LastCell().Address))
             {
-                var uniqueNames = _uniqueNames ??= new HashSet<string>();
-                uniqueNames.Clear();
+                var headerCells = firstRow.Cells().Cast<XLCell>().ToList();
+                var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
                 var co = 1;
-                foreach (var c in firstRow.Cells())
+                foreach (var c in headerCells)
                 {
                     if (c.IsEmpty(XLCellsUsedOptions.Contents))
-                        c.Value = GetUniqueName("Column", co, true);
+                        c.SetValue(GetUniqueName(usedNames, co), false, false);
 
                     var header = c.GetString();
-                    uniqueNames.Add(header);
+                    usedNames.Add(header);
 
                     if (!existingHeaders.Contains(header))
                         newHeaders.Add(header);
@@ -531,6 +605,7 @@ namespace ClosedXML.Excel
 
             this.RangeAddress = (XLRangeAddress)range.RangeAddress;
             RescanFieldNames();
+            this.Fields.ForEach(f => f.InvalidateColumn());
 
             if (this.ShowTotalsRow)
             {
@@ -672,18 +747,19 @@ namespace ClosedXML.Excel
             var toSortBy = new StringBuilder();
             foreach (string coPairTrimmed in columnsToSortBy.Split(',').Select(coPair => coPair.Trim()))
             {
-                String coString;
-                String order;
-                if (coPairTrimmed.Contains(' '))
+                var coString = coPairTrimmed;
+                var order = sortOrder == XLSortOrder.Ascending ? "ASC" : "DESC";
+
+                // A field name can have spaces and can end with the text of an order.
+                if (!FieldNames.ContainsKey(coString))
                 {
-                    var pair = coPairTrimmed.Split(' ');
-                    coString = pair[0];
-                    order = pair[1];
-                }
-                else
-                {
-                    coString = coPairTrimmed;
-                    order = sortOrder == XLSortOrder.Ascending ? "ASC" : "DESC";
+                    var lastSpace = coString.LastIndexOf(' ');
+                    var lastWord = coString.Substring(lastSpace + 1).ToUpperInvariant();
+                    if (lastSpace >= 0 && lastWord is "ASC" or "DESC")
+                    {
+                        coString = coString.Substring(0, lastSpace).TrimEnd();
+                        order = lastWord;
+                    }
                 }
 
                 if (!Int32.TryParse(coString, out Int32 co))
@@ -730,15 +806,19 @@ namespace ClosedXML.Excel
 
         internal void OnAddedToTables()
         {
-            var uniqueNames = new HashSet<string>();
-            _uniqueNames = uniqueNames;
+            var headerCells = Row(1).Cells().OfType<XLCell>().ToList();
+            var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
             Int32 co = 1;
-            foreach (var c in Row(1).Cells().OfType<XLCell>())
+            foreach (var c in headerCells)
             {
                 // Be careful here. Fields names may actually be whitespace, but not empty
                 if (c.IsEmpty(XLCellsUsedOptions.Contents))
-                    c.SetValue(GetUniqueName("Column", co, true), false, false);
-                uniqueNames.Add(c.GetString());
+                {
+                    var name = GetUniqueName(usedNames, co);
+                    c.SetValue(name, false, false);
+                    usedNames.Add(name);
+                }
+
                 co++;
             }
         }
@@ -748,18 +828,18 @@ namespace ClosedXML.Excel
             return new Dictionary<string, XLTableField>(StringComparer.CurrentCultureIgnoreCase);
         }
 
-        private String GetUniqueName(String originalName, Int32 initialOffset, Boolean enforceOffset)
+        /// <summary>
+        /// Gets a name for a field that has no text in its header cell.
+        /// </summary>
+        /// <param name="usedNames">The names of the other fields. The collection ignores the case of a name.</param>
+        /// <param name="position">The position of the field in the table, from 1. It is the first number for the name.</param>
+        private static String GetUniqueName(ICollection<string> usedNames, Int32 position)
         {
-            String name = String.Concat(originalName, enforceOffset ? initialOffset.ToInvariantString() : string.Empty);
-            if (_uniqueNames is { } uniqueNames && uniqueNames.Contains(name))
+            var name = "Column" + position.ToInvariantString();
+            while (usedNames.Contains(name))
             {
-                Int32 i = initialOffset;
-                name = originalName + i.ToInvariantString();
-                while (uniqueNames.Contains(name))
-                {
-                    i++;
-                    name = originalName + i.ToInvariantString();
-                }
+                position++;
+                name = "Column" + position.ToInvariantString();
             }
 
             return name;
@@ -785,14 +865,18 @@ namespace ClosedXML.Excel
                 if (_showHeaderRow)
                 {
                     var headersRow = ShownHeadersRow(true);
-                    var uniqueNames = new HashSet<string>();
-                    _uniqueNames = uniqueNames;
+                    var headerCells = headersRow.Cells().ToList();
+                    var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
                     Int32 co = 1;
-                    foreach (IXLCell c in headersRow.Cells())
+                    foreach (var c in headerCells)
                     {
                         if (String.IsNullOrWhiteSpace(c.GetString()))
-                            c.Value = GetUniqueName("Column", co, true);
-                        uniqueNames.Add(c.GetString());
+                        {
+                            var name = GetUniqueName(usedNames, co);
+                            c.Value = name;
+                            usedNames.Add(name);
+                        }
+
                         co++;
                     }
 
@@ -806,14 +890,16 @@ namespace ClosedXML.Excel
                 }
                 else
                 {
+                    // No row is above a table in the first row, so the table moves down.
+                    var isInFirstRow = RangeAddress.FirstAddress.RowNumber == 1;
                     var asRange = Worksheet.Range(
-                        RangeAddress.FirstAddress.RowNumber - 1,
+                        isInFirstRow ? 1 : RangeAddress.FirstAddress.RowNumber - 1,
                         RangeAddress.FirstAddress.ColumnNumber,
                         RangeAddress.LastAddress.RowNumber,
                         RangeAddress.LastAddress.ColumnNumber);
                     var firstRow = asRange.FirstRow();
                     IXLRangeRow rangeRow;
-                    if (firstRow.IsEmpty(XLCellsUsedOptions.All))
+                    if (!isInFirstRow && firstRow.IsEmpty(XLCellsUsedOptions.All))
                     {
                         rangeRow = firstRow;
                         RangeAddress = new XLRangeAddress(
@@ -829,19 +915,15 @@ namespace ClosedXML.Excel
                         var fAddress = RangeAddress.FirstAddress;
                         //var lAddress = RangeAddress.LastAddress;
 
-                        rangeRow = firstRow.InsertRowsBelow(1, false).First();
+                        rangeRow = (isInFirstRow ? firstRow.InsertRowsAbove(1, false) : firstRow.InsertRowsBelow(1, false)).First();
 
                         RangeAddress = new XLRangeAddress(
                             fAddress,
                             RangeAddress.LastAddress);
                     }
 
-                    Int32 co = 1;
-                    foreach (var name in FieldNames.Values.Select(f => f.Name))
-                    {
-                        rangeRow.Cell(co).SetValue(name);
-                        co++;
-                    }
+                    foreach (var f in Fields)
+                        rangeRow.Cell(f.Index + 1).SetValue(f.Name);
                 }
 
                 _showHeaderRow = value;
@@ -1075,7 +1157,9 @@ namespace ClosedXML.Excel
             if (!castedData.Any() || data is String)
                 return null;
 
-            var numberOfNewRows = castedData.Length;
+            var numberOfNewRows = GetInsertedRowCount(castedData, transpose);
+            if (numberOfNewRows == 0)
+                return null;
 
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
@@ -1124,14 +1208,15 @@ namespace ClosedXML.Excel
         public IXLRange ReplaceData(IEnumerable data, bool transpose, Boolean propagateExtraColumns = false)
         {
             var castedData = data?.Cast<object>().ToArray() ?? Array.Empty<object>();
-            if (!castedData.Any() || data is String)
+            var numberOfNewRows = data is String ? 0 : GetInsertedRowCount(castedData, transpose);
+            if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
             // Resize table
-            var sizeDifference = castedData.Length - DataRangeOrThrow().RowCount();
+            var sizeDifference = numberOfNewRows - DataRangeOrThrow().RowCount();
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -1203,6 +1288,17 @@ namespace ClosedXML.Excel
             return replacedRange;
         }
 
+        /// <summary>
+        /// Gets the number of rows that the insert of the data fills. A transposed record is a column.
+        /// </summary>
+        private static int GetInsertedRowCount(object[] data, bool transpose)
+        {
+            if (!transpose || data.Length == 0)
+                return data.Length;
+
+            return InsertDataReaderFactory.Instance.CreateReader(data).GetRecords().Max(record => record.Count());
+        }
+
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)
         {
             for (var i = numberOfNonExtraColumns; i < this.Fields.Count(); i++)
@@ -1258,6 +1354,7 @@ namespace ClosedXML.Excel
                 {
                     var headersRowNumber = headersRow.TopRow;
                     var valueSlice = Worksheet.Internals.CellsCollection.ValueSlice;
+                    var changedNames = new List<(XLTableField Field, string Name)>();
                     for (var column = intersection.Value.LeftColumn; column <= intersection.Value.RightColumn; ++column)
                     {
                         var fieldIndex = column - headersRow.LeftColumn;
@@ -1266,9 +1363,33 @@ namespace ClosedXML.Excel
 
                         // Convert to text, because headers row of a table can be only
                         // string in OOXML and Excel converts it to string as well.
-                        field.Name = value.ToString(CultureInfo.CurrentCulture);
+                        var name = value.ToString(CultureInfo.CurrentCulture);
+                        if (field.Name != name)
+                            changedNames.Add((field, name));
                     }
+
+                    RenameFieldsFromCells(changedNames);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Renames the fields after a change of their header cells. The fields can swap their names.
+        /// </summary>
+        private void RenameFieldsFromCells(List<(XLTableField Field, string Name)> changedNames)
+        {
+            foreach (var (field, _) in changedNames)
+                _fieldNames.Remove(field.Name);
+
+            // A field must have a name, so a field without a text in its cell gets one. The other names are first.
+            foreach (var (field, text) in changedNames.OrderBy(change => change.Name.Length == 0))
+            {
+                var name = text.Length > 0 ? text : GetUniqueName(_fieldNames.Keys, field.Index + 1);
+                _fieldNames.Add(name, field);
+
+                // The cell can have a value that is not a text, for example a number.
+                ((XLCell)ShownHeadersRow(false).Cell(field.Index + 1)).SetValue(name, setTableHeader: false, checkMergedRanges: true);
+                field.SetNameFromCell(name);
             }
         }
 

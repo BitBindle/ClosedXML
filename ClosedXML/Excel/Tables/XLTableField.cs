@@ -12,6 +12,7 @@ namespace ClosedXML.Excel
         internal XLTotalsRowFunction totalsRowFunction;
         internal String? totalsRowLabel;
         private readonly XLTable table;
+        private string? hiddenTotalsRowFormulaR1C1;
 
         private IXLRangeColumn? _column;
         private Int32 index;
@@ -90,12 +91,25 @@ namespace ClosedXML.Excel
             {
                 if (name == value) return;
 
+                // The rename throws for the name of another field, so it is before the change of the cell.
+                table.RenameField(name, value);
+
                 if (table.ShowHeaderRow)
                     ((XLCell)table.ShownHeadersRow(false).Cell(Index + 1)).SetValue(value, setTableHeader: false, checkMergedRanges: true);
 
-                table.RenameField(name, value);
-                name = value;
+                SetNameFromCell(value);
             }
+        }
+
+        /// <summary>
+        /// Sets the name when the header cell and the table already have it.
+        /// </summary>
+        internal void SetNameFromCell(string newName)
+        {
+            name = newName;
+
+            // The formula of the total refers to the name.
+            UpdateTableFieldTotalsRowFormula();
         }
 
         public IXLTable Table { get { return table; } }
@@ -118,6 +132,7 @@ namespace ClosedXML.Excel
             {
                 var totalsRow = table.ShownTotalsRow();
                 totalsRowFunction = XLTotalsRowFunction.Custom;
+                totalsRowLabel = null;
                 totalsRow.Cell(Index + 1).FormulaA1 = value;
             }
         }
@@ -129,6 +144,7 @@ namespace ClosedXML.Excel
             {
                 var totalsRow = table.ShownTotalsRow();
                 totalsRowFunction = XLTotalsRowFunction.Custom;
+                totalsRowLabel = null;
                 totalsRow.Cell(Index + 1).FormulaR1C1 = value;
             }
         }
@@ -140,6 +156,7 @@ namespace ClosedXML.Excel
         internal void LoadTotalsRowFormula(string formula)
         {
             totalsRowFunction = XLTotalsRowFunction.Custom;
+            totalsRowLabel = null;
             if (TotalsCell is { } cell && cell.FormulaA1 != formula)
                 cell.FormulaA1 = formula;
         }
@@ -150,6 +167,11 @@ namespace ClosedXML.Excel
             set
             {
                 totalsRowFunction = value;
+
+                // The totals cell has a label or a formula, not both.
+                if (value != XLTotalsRowFunction.None)
+                    totalsRowLabel = null;
+
                 UpdateTableFieldTotalsRowFormula();
             }
         }
@@ -164,6 +186,40 @@ namespace ClosedXML.Excel
                 ((XLCell)totalsRow.Cell(Index + 1)).SetValue(value, setTableHeader: false, checkMergedRanges: true);
                 totalsRowLabel = value;
             }
+        }
+
+        /// <summary>
+        /// Gets the label for the file. Excel repairs a workbook that has a label in the table part and a different
+        /// content in the totals cell. Thus the method returns <c>null</c> when the cell does not have the label.
+        /// </summary>
+        internal string? GetLabelOfTotalsCell()
+        {
+            if (string.IsNullOrWhiteSpace(totalsRowLabel) || !table.ShowTotalsRow)
+                return null;
+
+            var cell = table.ShownTotalsRow().Cell(Index + 1);
+            return !cell.HasFormula && cell.CachedValue.Equals(totalsRowLabel) ? totalsRowLabel : null;
+        }
+
+        /// <summary>
+        /// Keeps the formula of the user, because the table hides its totals row and deletes the cell.
+        /// </summary>
+        internal void KeepTotalsRowFormula()
+        {
+            hiddenTotalsRowFormulaR1C1 = totalsRowFunction == XLTotalsRowFunction.Custom ? TotalsRowFormulaR1C1 : null;
+        }
+
+        /// <summary>
+        /// Writes the label or the formula to the new totals cell.
+        /// </summary>
+        internal void RestoreTotalsCell()
+        {
+            if (!string.IsNullOrEmpty(totalsRowLabel))
+                TotalsRowLabel = totalsRowLabel;
+            else if (totalsRowFunction == XLTotalsRowFunction.Custom && !string.IsNullOrEmpty(hiddenTotalsRowFormulaR1C1))
+                TotalsRowFormulaR1C1 = hiddenTotalsRowFormulaR1C1;
+            else
+                UpdateTableFieldTotalsRowFormula();
         }
 
         /// <summary>
@@ -250,7 +306,11 @@ namespace ClosedXML.Excel
             return distinctStyles.Count() == 1;
         }
 
-        private static IEnumerable<String> QuotedTableFieldCharacters = new[] { "'", "#" };
+        /// <summary>
+        /// The characters of a field name that need a <c>'</c> before them in a structured reference. The first one is
+        /// <c>'</c>, so the replacement does not change the new <c>'</c> characters.
+        /// </summary>
+        private static readonly String[] QuotedTableFieldCharacters = { "'", "#", "[", "]" };
 
         internal void UpdateTableFieldTotalsRowFormula()
         {
