@@ -217,7 +217,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
+                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
                 if (isMultiValue && IsParameterSingleValue(i))
                     return true;
             }

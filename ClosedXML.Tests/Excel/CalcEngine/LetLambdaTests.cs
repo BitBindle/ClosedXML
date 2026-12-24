@@ -58,8 +58,8 @@ public class LetLambdaTests
     }
 
     [TestCase("LAMBDA(x,x+1)", XLError.Calculation)]
-    [TestCase("LAMBDA(x,x+1)+1", XLError.Calculation)]
-    [TestCase("SUM(LAMBDA(x,x+1))", XLError.Calculation)]
+    [TestCase("LAMBDA(x,x+1)+1", XLError.IncompatibleValue)]
+    [TestCase("SUM(LAMBDA(x,x+1))", XLError.IncompatibleValue)]
     [TestCase("LET(f,LAMBDA(x,x+1),f)", XLError.Calculation)]
     [TestCase("LET(f,LAMBDA(x,x+1),f(1,2))", XLError.IncompatibleValue)]
     [TestCase("LET(f,LAMBDA(x,x+1),f())", XLError.IncompatibleValue)]
@@ -86,6 +86,103 @@ public class LetLambdaTests
         Assert.AreEqual(expected, ws.Evaluate(formula));
         ws.Cell("B2").FormulaA1 = formula;
         Assert.AreEqual(expected, ws.Cell("B2").Value);
+    }
+
+    // Excel 16 gave each result.
+    [TestCase("ISERROR({0})", false)]
+    [TestCase("ISERR({0})", false)]
+    [TestCase("ISNA({0})", false)]
+    [TestCase("ISBLANK({0})", false)]
+    [TestCase("ISNUMBER({0})", false)]
+    [TestCase("ISTEXT({0})", false)]
+    [TestCase("ISLOGICAL({0})", false)]
+    [TestCase("ISREF({0})", false)]
+    [TestCase("ISNONTEXT({0})", true)]
+    [TestCase("TYPE({0})", 128)]
+    [TestCase("COUNT({0})", 0)]
+    [TestCase("COUNTA({0})", 1)]
+    [TestCase("ROWS({0})", 1)]
+    [TestCase("IFERROR({0},1)(5)", 5)]
+    [TestCase("IFERROR(1/0,{0})(5)", 5)]
+    [TestCase("INDEX({0},1)(5)", 5)]
+    [TestCase("CHOOSE(1,{0})(5)", 5)]
+    [TestCase("ERROR.TYPE({0})", XLError.NoValueAvailable)]
+    [TestCase("MATCH(1,{0},0)", XLError.NoValueAvailable)]
+    [TestCase("ERROR.TYPE({0}+1)", 3)]
+    [TestCase("ERROR.TYPE(SUM({0}))", 3)]
+    [TestCase("ERROR.TYPE(IF({0},1))", 3)]
+    [TestCase("-{0}", XLError.IncompatibleValue)]
+    [TestCase("{0}&\"a\"", XLError.IncompatibleValue)]
+    [TestCase("{0}=1", XLError.IncompatibleValue)]
+    [TestCase("{0}={0}", XLError.IncompatibleValue)]
+    [TestCase("SUM({0},1)", XLError.IncompatibleValue)]
+    [TestCase("IF({0},1,2)", XLError.IncompatibleValue)]
+    [TestCase("AND({0})", XLError.IncompatibleValue)]
+    [TestCase("NOT({0})", XLError.IncompatibleValue)]
+    [TestCase("N({0})", XLError.IncompatibleValue)]
+    [TestCase("T({0})", XLError.IncompatibleValue)]
+    [TestCase("ABS({0})", XLError.IncompatibleValue)]
+    [TestCase("LEN({0})", XLError.IncompatibleValue)]
+    [TestCase("MAX({0},1)", XLError.IncompatibleValue)]
+    [TestCase("AVERAGE({0},1)", XLError.IncompatibleValue)]
+    [TestCase("SUMPRODUCT({0})", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,{0})", XLError.IncompatibleValue)]
+    [TestCase("CONCAT({0})", XLError.IncompatibleValue)]
+    [TestCase("SEQUENCE({0})", XLError.IncompatibleValue)]
+    [TestCase("IF(TRUE,{0})", XLError.Calculation)]
+    [TestCase("IFERROR({0},1)", XLError.Calculation)]
+    [TestCase("IFERROR(1/0,{0})", XLError.Calculation)]
+    [TestCase("INDEX({0},1)", XLError.Calculation)]
+    [TestCase("TRANSPOSE({0})", XLError.Calculation)]
+    [TestCase("SINGLE({0})", XLError.Calculation)]
+    [Issue("254")]
+    public void Lambda_is_not_an_error(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("Same", "LAMBDA(x,x)");
+        var value = expected switch
+        {
+            int number => number,
+            bool logical => logical,
+            _ => (XLCellValue)(XLError)expected
+        };
+
+        foreach (var lambda in new[] { "LAMBDA(x,x)", "Same", "LET(f,LAMBDA(x,x),f)" })
+        {
+            var text = formula.Replace("{0}", lambda);
+            ws.Cell("B2").FormulaA1 = text;
+            Assert.AreEqual(value, ws.Cell("B2").Value, text);
+            ws.Cell("B4").SetDynamicFormulaA1(text);
+            Assert.AreEqual(value, ws.Cell("B4").Value, text);
+            ws.Range("C2:C3").FormulaArrayA1 = text;
+            Assert.AreEqual(value, ws.Cell("C3").Value, text);
+        }
+    }
+
+    [Test]
+    [Issue("254")]
+    public void Result_that_is_a_lambda_is_a_value()
+    {
+        using var wb = new XLWorkbook();
+        var result = wb.AddWorksheet().EvaluateFormula("LAMBDA(x,x)");
+        Assert.AreEqual(XLFormulaResultType.Value, result.Type);
+        Assert.AreEqual(XLError.Calculation, result.Value);
+    }
+
+    [TestCase("IFERROR(5,1)", 5)]
+    [TestCase("IFERROR(1/0,1)", 1)]
+    [TestCase("IFERROR((A1,B1),1)", 1)]
+    [TestCase("IFERROR(1/0,(A1,B1))", XLError.IncompatibleValue)]
+    [TestCase("ERROR.TYPE((A1,B1))", 3)]
+    [Issue("254")]
+    public void Value_without_a_lambda_keeps_its_result(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var value = expected is int number ? number : (XLCellValue)(XLError)expected;
+        ws.Cell("D5").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(value, ws.Cell("D5").Value);
     }
 
     [TestCase("LET(x,1)")]

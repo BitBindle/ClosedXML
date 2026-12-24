@@ -240,7 +240,9 @@ Local names and lambdas
   first in the sheet of the name, not in the sheet of the cell.
 * ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't, and it gives
   ``#NAME?``.
-* A cell with a lambda that nothing calls is ``#CALC!``.
+* A cell with a lambda that nothing calls is ``#CALC!``. A lambda in a formula is not an error: ``ISERROR`` gives
+  ``FALSE`` and ``TYPE`` gives ``128``. An operator or a function that needs a value gives ``#VALUE!``, e.g.
+  ``SUM(LAMBDA(x,x))``.
 * A call with a wrong number of arguments is ``#VALUE!``.
 * A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used
   argument, so it can stop the calls. The other functions calculate all their arguments. A call is
