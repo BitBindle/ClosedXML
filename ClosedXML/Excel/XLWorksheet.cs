@@ -689,7 +689,7 @@ namespace ClosedXML.Excel
             targetSheet.SelectedRanges.RemoveAll();
 
             foreach (var picture in Pictures)
-                picture.CopyTo(targetSheet);
+                picture.CopyToSheetCopy(targetSheet);
 
             Tables.ForEach<XLTable>(t => t.CopyTo(targetSheet, false));
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
