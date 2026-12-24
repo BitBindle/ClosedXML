@@ -995,7 +995,7 @@ internal class OtherProducerTests
     [Test]
     [Issue("220")]
     public void Table_does_not_change_if_the_sheet_has_no_space_for_new_rows(
-        [Values("append", "append table", "replace", "replace table", "insert rows", "insert table rows")] string change,
+        [Values("append", "append table", "replace", "replace table")] string change,
         [Values(0, 1)] int rowsBelow, [Values] bool hasTotalsRow)
     {
         AssertNoSpaceAtEndOfSheet(change, rowsBelow, hasTotalsRow);
@@ -1037,8 +1037,6 @@ internal class OtherProducerTests
                 case "append table": table.AppendData(data); break;
                 case "replace": table.ReplaceData(items); break;
                 case "replace table": table.ReplaceData(data); break;
-                case "insert rows": table.DataRange.LastRow().InsertRowsBelow(1); break;
-                case "insert table rows": table.DataRange.InsertRowsBelow(1); break;
             }
         });
 
@@ -1123,39 +1121,6 @@ internal class OtherProducerTests
         Assert.AreEqual("A1:B4", table.RangeAddress.ToString());
         Assert.AreEqual(("below", "last"), (ws.Cell("A5").GetText(), ws.Cell("A1048576").GetText()));
         Assert.AreEqual("A5", ws.Cell("D1").FormulaA1);
-    }
-
-    [Test]
-    [Issue("220")]
-    public void Resize_to_fewer_rows_does_not_change_a_table_if_the_sheet_has_no_space([Values(0, 1)] int rowsBelow)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet();
-        var firstRow = XLHelper.MaxRowNumber - rowsBelow - 3;
-        var table = ws.Cell(firstRow, 1).InsertTable(new[] { new { A = "a1", B = "b1" }, new { A = "a2", B = "b2" } }, "T");
-        table.ShowTotalsRow = true;
-        table.Field(0).TotalsRowLabel = "Total";
-        ws.Cell(XLHelper.MaxRowNumber, 2).Value = "last";
-
-        Assert.Throws<InvalidOperationException>(() => table.Resize(firstRow, 1, firstRow + 2, 2));
-
-        Assert.AreEqual($"A{firstRow}:B{firstRow + 3}", table.RangeAddress.ToString());
-        Assert.AreEqual(("a2", "Total", "last"), (ws.Cell(firstRow + 2, 1).GetText(), ws.Cell(firstRow + 3, 1).GetText(), ws.Cell(XLHelper.MaxRowNumber, 2).GetText()));
-    }
-
-    [TestCase("A1048576:B1048576")]
-    [TestCase("A1048575:B1048575")]
-    [Issue("220")]
-    public void New_table_with_only_a_header_row_needs_space_for_a_data_row(string area)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet();
-        ws.Range(area).Value = "header";
-        ws.Range("A1048576:B1048576").Value = "last";
-
-        Assert.Throws<InvalidOperationException>(() => ws.Range(area).CreateTable("T"));
-
-        Assert.AreEqual((0, "last"), (ws.Tables.Count(), ws.Cell("B1048576").GetText()));
     }
 
     [Test]

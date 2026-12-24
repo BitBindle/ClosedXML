@@ -1647,7 +1647,6 @@ namespace ClosedXML.Excel
             // row would move the cells below the copy.
             if (range.Rows().Count() == 1 && hasHeaderRow && !keepArea)
             {
-                ThrowIfNoSpaceBelow(ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress), 1);
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
             }
@@ -1681,22 +1680,6 @@ namespace ClosedXML.Excel
                 table.InitializeAutoFilter();
 
             return table;
-        }
-
-        /// <summary>
-        /// Check that an insert of rows does not move a cell of the area or a value below it out of the sheet.
-        /// </summary>
-        /// <param name="area">The insert moves the cells in the columns of this area.</param>
-        /// <param name="rows">The number of new rows. The check does nothing, if the number is not positive.</param>
-        internal void ThrowIfNoSpaceBelow(Area area, int rows)
-        {
-            if (rows <= 0)
-                return;
-
-            var firstRemovedRow = (long)XLHelper.MaxRowNumber - rows + 1;
-            if (area.BottomRow >= firstRemovedRow ||
-                !Range(new Area((int)firstRemovedRow, area.LeftColumn, XLHelper.MaxRowNumber, area.RightColumn)).IsEmpty(XLCellsUsedOptions.AllContents))
-                throw new InvalidOperationException($"The sheet '{Name}' has no space for {rows} new rows below '{area}'.");
         }
 
         private void CheckRangeNotOverlappingOtherEntities(XLRange range)

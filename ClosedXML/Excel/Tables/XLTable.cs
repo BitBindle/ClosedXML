@@ -655,13 +655,6 @@ namespace ClosedXML.Excel
             var totalsRowChanged = this.ShowTotalsRow ? range.LastRow().RowNumber() - ShownTotalsRow().RowNumber() : 0;
             var oldTotalsRowNumber = this.ShowTotalsRow ? ShownTotalsRow().RowNumber() : -1;
 
-            // Fewer rows insert a new totals row above the old one.
-            if (totalsRowChanged < 0)
-            {
-                var newRange = range.RangeAddress;
-                Worksheet.ThrowIfNoSpaceBelow(new Area(oldTotalsRowNumber, newRange.FirstAddress.ColumnNumber, oldTotalsRowNumber, newRange.LastAddress.ColumnNumber), 1);
-            }
-
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
 
@@ -1056,7 +1049,7 @@ namespace ClosedXML.Excel
                     }
                     else
                     {
-                        Worksheet.ThrowIfNoSpaceBelow(Area, 1);
+                        ThrowIfNoSpaceBelow(1);
                         var fAddress = RangeAddress.FirstAddress;
                         //var lAddress = RangeAddress.LastAddress;
 
@@ -1463,18 +1456,33 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The sheet has no space for all new rows. The table did not change.</exception>
         private void AddMissingDataRow(int otherNewRows)
         {
-            var area = Area;
             var isMissing = IsLoadedWithoutData && ShowHeaderRow;
-            Worksheet.ThrowIfNoSpaceBelow(area, isMissing ? otherNewRows + 1 : otherNewRows);
+            ThrowIfNoSpaceBelow(isMissing ? otherNewRows + 1 : otherNewRows);
             if (!isMissing)
                 return;
 
             // The insert above a totals row expands the table.
-            Worksheet.Range(area.SliceFromTop(1)).InsertRowsBelow(1);
+            Worksheet.Range(Area.SliceFromTop(1)).InsertRowsBelow(1);
             if (!ShowTotalsRow)
                 ExpandTableRows(1);
 
             Fields.ForEach(f => f.InvalidateColumn());
+        }
+
+        /// <summary>
+        /// Check that new rows do not move a row of the table or a value below the table out of the sheet.
+        /// </summary>
+        /// <param name="rows">The number of new rows. The check does nothing, if the number is not positive.</param>
+        private void ThrowIfNoSpaceBelow(int rows)
+        {
+            if (rows <= 0)
+                return;
+
+            var area = Area;
+            var firstLostRow = XLHelper.MaxRowNumber - rows + 1;
+            if (area.BottomRow >= firstLostRow ||
+                !Worksheet.Range(new Area(firstLostRow, area.LeftColumn, XLHelper.MaxRowNumber, area.RightColumn)).IsEmpty(XLCellsUsedOptions.AllContents))
+                throw new InvalidOperationException($"The sheet has no space for {rows} new rows of the table '{Name}'.");
         }
 
         /// <summary>
