@@ -1336,9 +1336,6 @@ namespace ClosedXML.Excel
                         // string in OOXML and Excel converts it to string as well.
                         field.Name = value.ToString(CultureInfo.CurrentCulture);
                     }
-
-                    // The read of the field can set the new name already.
-                    OnChanged();
                 }
             }
         }

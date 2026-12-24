@@ -244,6 +244,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal void MarkDirty(XLWorksheet sheet, Area area)
         {
             OnContentChanged();
+            OnHeaderCellsChanged(sheet, area);
             if (_dependencyTree is not null)
             {
                 var bookArea = new SheetArea(sheet.Name, area);
@@ -252,6 +253,22 @@ namespace ClosedXML.Excel.CalcEngine
             else if (_hasLoadedResults)
             {
                 AddPendingChange(sheet, area);
+            }
+        }
+
+        /// <summary>
+        /// A header cell has the name of a column, so its change can change the areas of the structured references.
+        /// </summary>
+        private void OnHeaderCellsChanged(XLWorksheet sheet, Area area)
+        {
+            // The calculation can correct a header cell when it reads the fields, but it already uses the new name.
+            if (_isRecalculating)
+                return;
+
+            foreach (var table in sheet.Tables)
+            {
+                if (table.ShowHeaderRow && table.RangeAddress.IsValid && table.Area.SliceFromTop(1).Intersects(area))
+                    OnTableChanged(sheet, table.Name);
             }
         }
 

@@ -243,6 +243,28 @@ internal class StructuredReferenceDependencyTests
     }
 
     [Test]
+    public void Copy_to_header_cell_after_load_recalculates_formula_with_loaded_value()
+    {
+        using var ms = new MemoryStream();
+        using (var source = CreateWorkbook(out _, out var sourceFormulas))
+        {
+            sourceFormulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
+            sourceFormulas.Cell("B1").Value = "Other";
+            source.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        ms.Position = 0;
+        using var wb = new XLWorkbook(ms);
+        var formulas = wb.Worksheet("Formulas");
+        Assert.AreEqual(60, formulas.Cell("A1").CachedValue);
+
+        formulas.Cell("B1").CopyTo(wb.Worksheet("Table").Cell("D4"));
+
+        Assert.True(formulas.Cell("A1").NeedsRecalculation);
+        Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
+    }
+
+    [Test]
     public void Added_table_recalculates_formula_that_uses_its_name()
     {
         using var wb = new XLWorkbook();
@@ -290,6 +312,27 @@ internal class StructuredReferenceDependencyTests
         ws.Cell("C8").Value = 4;
         table.Resize(ws.Range("C4:E8"));
         Assert.AreEqual(10, ws.Cell("E7").Value);
+    }
+
+    [Test]
+    public void Renamed_sheet_in_tree_keeps_formula_without_table_name()
+    {
+        using var wb = CreateWorkbook(out var table, out _);
+        table.ShowTotalsRow = false;
+        var ws = (XLWorksheet)wb.Worksheet("Table");
+        ws.Cell("E7").FormulaA1 = "SUM([First])";
+        var formula = ws.Cell("E7").Formula!;
+        var tree = DependencyTree.CreateFrom(wb);
+
+        ws.Name = "Renamed";
+        tree.RenameSheet("Table", "Renamed");
+        formula.IsDirty = false;
+        tree.OnTablesChanged(["Data"], [ws], wb);
+        Assert.True(formula.IsDirty);
+
+        formula.IsDirty = false;
+        tree.MarkDirty(new SheetArea("Renamed", Area.Parse("C5")));
+        Assert.True(formula.IsDirty);
     }
 
     [Test]
