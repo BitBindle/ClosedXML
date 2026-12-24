@@ -59,7 +59,7 @@ namespace ClosedXML.Excel
                 {
                     VTLPWSTR or VTLPSTR or VTBString => text,
                     VTFileTime or VTDate => ReadDateTime(text),
-                    VTBool => XmlConvert.ToBoolean(text),
+                    VTBool vtBool => ReadBoolean(vtBool),
                     VTDouble or VTFloat or VTDecimal or
                         VTByte or VTShort or VTInt32 or VTInt64 or VTInteger or
                         VTUnsignedByte or VTUnsignedShort or VTUnsignedInt32 or VTUnsignedInt64 or VTUnsignedInteger => XmlConvert.ToDouble(text),
@@ -70,6 +70,13 @@ namespace ClosedXML.Excel
             {
                 // The text does not have the format of the type. Keep the property, but it has no value.
                 return null;
+            }
+
+            static bool ReadBoolean(VTBool element)
+            {
+                // Some programs write True. The save must write the lower case text, because only this text is valid.
+                element.Text = element.Text.ToLowerInvariant();
+                return XmlConvert.ToBoolean(element.Text);
             }
 
             static DateTime ReadDateTime(string text)

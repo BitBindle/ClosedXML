@@ -108,10 +108,15 @@ internal class OtherProducerTests
     [TestCase("'S1'!MyArea")]
     [TestCase("'S1'!$A$1:$B$2,MyArea")]
     [TestCase("[1]Sheet1!$A$1:$B$2")]
+    // The column YTD is after the last column XFD, so this text is a name.
+    [TestCase("YTD2024")]
+    [TestCase("S1!YTD2024")]
+    [TestCase("'S1'!YTD2024")]
     public void Print_area_with_formula_is_kept(string formula)
     {
         using var file = CreateFileWithDefinedNames(
-            $"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName><definedName name="MyArea">'S1'!$A$1:$B$5</definedName>""");
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""" +
+            """<definedName name="MyArea">'S1'!$A$1:$B$5</definedName><definedName name="YTD2024">'S1'!$A$1:$B$5</definedName>""");
         using var wb = new XLWorkbook(file);
         var ws = wb.Worksheet("S1");
         Assert.IsEmpty(ws.PageSetup.PrintAreas);
@@ -208,6 +213,73 @@ internal class OtherProducerTests
         }
     }
 
+    [TestCase("S1!$A$1:$ZZZ$5")]
+    [TestCase("S1!$A$1:$B$1048577")]
+    [TestCase("S1!$A:$ZZZ")]
+    [TestCase("S1!$1:$1048577")]
+    [TestCase("S1!$A$0")]
+    public void Area_outside_of_sheet_does_not_stop_load(string area)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="0">{area},S1!$A$1:$B$2</definedName>""" +
+            $"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{area},S1!$1:$2</definedName>""");
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(0, wb.Worksheet("S1").PageSetup.PrintAreas.Count(a => a.RangeAddress.ToStringRelative() != "A1:B2"));
+        using var saved = PackageEditor.Save(wb);
+        Assert.DoesNotThrow(() => new XLWorkbook(saved).Dispose());
+    }
+
+    [Test]
+    public void Name_with_scope_of_sheet_has_priority_for_print_settings([Values] bool isOwnNameFirst, [Values] bool isFormula)
+    {
+        var ownArea = isFormula ? "OFFSET('S2'!$A$1,0,0,5,2)" : "'S2'!$C$3:$D$4";
+        var ownTitles = isFormula ? "OFFSET('S2'!$1:$1,0,0,2)" : "'S2'!$5:$6";
+
+        // The names of S1 refer to S2, and no sheet has the index 7.
+        var otherNames =
+            """<definedName name="_xlnm.Print_Area" localSheetId="0">'S2'!$A$1:$B$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="0">'S2'!$1:$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Area" localSheetId="7">'S2'!$A$1:$B$3</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="7">'S2'!$1:$3</definedName>""";
+        var ownNames =
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="1">{ownArea}</definedName>""" +
+            $"""<definedName name="_xlnm.Print_Titles" localSheetId="1">{ownTitles}</definedName>""";
+
+        using var file = CreateFile(ws => ws.Workbook.AddWorksheet("S2"));
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml, isOwnNameFirst ? ownNames + otherNames : otherNames + ownNames));
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            new[]
+            {
+                $"""<definedName name="_xlnm.Print_Area" localSheetId="1">{ownArea}</definedName>""",
+                $"""<definedName name="_xlnm.Print_Titles" localSheetId="1">{ownTitles.Replace("'S2'!$5:$6", "'S2'!5:6")}</definedName>""",
+            },
+            PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+    }
+
+    [Test]
+    public void Save_writes_one_print_area_for_two_names_with_same_scope([Values] bool isFormulaFirst)
+    {
+        const string formula = """<definedName name="_xlnm.Print_Area" localSheetId="0">OFFSET('S1'!$A$1,0,0,5,2)</definedName>""";
+        const string area = """<definedName name="_xlnm.Print_Area" localSheetId="0">'S1'!$A$1:$B$2</definedName>""";
+        using var file = CreateFileWithDefinedNames(isFormulaFirst ? formula + area : area + formula);
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { area }, PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+    }
+
+    [TestCase("3")]
+    [TestCase("4294967295")]
+    public void Name_with_wrong_sheet_index_does_not_stop_load(string index)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="Lost" localSheetId="{index}">'S1'!$A$1</definedName><definedName name="Kept" localSheetId="0">'S1'!$A$1</definedName>""");
+        using var wb = new XLWorkbook(file);
+        Assert.IsEmpty(wb.DefinedNames);
+        Assert.AreEqual(new[] { "Kept" }, wb.Worksheet("S1").DefinedNames.Select(n => n.Name).ToArray());
+    }
+
     [Test]
     public void Print_settings_with_wrong_sheet_index_do_not_stop_load()
     {
@@ -260,6 +332,7 @@ internal class OtherProducerTests
 
     [TestCase("'S1'!$A:$B,'S1'!$2:$3", 1, 2)]
     [TestCase("'S1'!$2:$3", 0, 2)]
+    [TestCase("S1!$3:$2,S1!$B:$A", 1, 2)]
     [TestCase("'S1'!#REF!,'S1'!$A:$B", 1, 0)]
     [TestCase("'S1'!$A:$B,$2:$3", 1, 0)]
     [TestCase("#REF!", 0, 0)]
@@ -389,6 +462,17 @@ internal class OtherProducerTests
 
         using var saved = PackageEditor.Save(wb);
         Assert.AreEqual(text, PackageEditor.Read(saved, CustomPropertiesPart).Value);
+    }
+
+    [TestCase("True", true)]
+    [TestCase("FALSE", false)]
+    public void Boolean_custom_property_ignores_case(string text, bool expected)
+    {
+        using var file = CreateFileWithCustomProperty($"<vt:bool>{text}</vt:bool>");
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(expected, wb.CustomProperty("Prop").Value);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(expected ? "true" : "false", PackageEditor.Read(saved, CustomPropertiesPart).Value);
     }
 
     [Test]
