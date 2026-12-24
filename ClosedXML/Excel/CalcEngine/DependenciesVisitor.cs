@@ -322,6 +322,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (XLHelper.FunctionComparer.Equals(node.Name, "SINGLE") && node.Parameters.Count == 1)
                 return node.Parameters[0].Accept(context, this);
 
+            if (XLHelper.FunctionComparer.Equals(node.Name, "SUBTOTAL"))
+                context.Dependencies.UsesFilteredRows = true;
+
             // All other functions can have references as arguments, but not as an output value.
             foreach (var parameterNode in node.Parameters)
             {

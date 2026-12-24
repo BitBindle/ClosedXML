@@ -67,16 +67,17 @@ property. Cells without formulas are never dirty.
 Use ``IXLCell.InvalidateFormula()`` to mark the formula as dirty.
 
 Some changes don't set a value of a cell, so they don't mark a formula as
-dirty. Examples are a hide of a row for ``SUBTOTAL(109, ...)``, a filter for
-each ``SUBTOTAL`` and a new time for ``NOW()``. Use
-``IXLWorkbook.MarkDependentsDirty(range)`` to mark the formulas that read the
-range as dirty:
+dirty. Examples are a hide of a row for ``SUBTOTAL(109, ...)`` and a new time
+for ``NOW()``. Use ``IXLWorkbook.MarkDependentsDirty(range)`` to mark the
+formulas that read the range as dirty:
 
 .. code-block:: csharp
 
    ws.Row(2).Hide();
    wb.MarkDependentsDirty(ws.Row(2));
    wb.RecalculateDirtyFormulas();
+
+A change of an autofilter marks each formula with ``SUBTOTAL`` as dirty.
 
 The mark doesn't go past a formula that is already dirty. After
 ``IXLCell.InvalidateFormula()``, call ``MarkDependentsDirty(cell.AsRange())``

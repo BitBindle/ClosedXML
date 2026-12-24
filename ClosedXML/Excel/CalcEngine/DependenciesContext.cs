@@ -68,7 +68,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Add all cells of the workbook to the areas the formula depends on. Use it if the areas are known only
-        /// after the calculation.
+        /// after the calculation. The part of the formula that the visitor does not know can also call <c>SUBTOTAL</c>.
         /// </summary>
         internal void AddAllCells()
         {
@@ -76,6 +76,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return;
 
             _hasAllCells = true;
+            Dependencies.UsesFilteredRows = true;
             foreach (var sheet in Workbook.WorksheetsInternal)
                 AddAreas(new List<SheetArea> { new(sheet.Name, Area.Full) });
         }

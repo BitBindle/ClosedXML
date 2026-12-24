@@ -13,6 +13,8 @@ namespace ClosedXML.Excel
         /// </summary>
         private readonly Dictionary<Int32, XLFilterColumn> _columns = new();
 
+        private Boolean _isEnabled;
+
         internal IReadOnlyDictionary<Int32, XLFilterColumn> Columns => _columns;
 
         /// <summary>
@@ -24,7 +26,18 @@ namespace ClosedXML.Excel
 
         public IEnumerable<IXLRangeRow> HiddenRows => RequiredRange.Rows(r => r.WorksheetRow().IsHidden);
 
-        public Boolean IsEnabled { get; set; }
+        public Boolean IsEnabled
+        {
+            get => _isEnabled;
+            set
+            {
+                if (_isEnabled == value)
+                    return;
+
+                _isEnabled = value;
+                OnHiddenRowsChanged();
+            }
+        }
 
         public IXLRange? Range { get; set; }
 
@@ -84,10 +97,20 @@ namespace ClosedXML.Excel
                 if (!rowMatch) row.WorksheetRow().Hide();
             }
 
+            OnHiddenRowsChanged();
             return this;
         }
 
         #endregion IXLAutoFilter Members
+
+        /// <summary>
+        /// Tell the calculation engine about a change of the rows that the filter hides. A filter without a range hides no row.
+        /// </summary>
+        internal void OnHiddenRowsChanged()
+        {
+            if (Range is { } range)
+                ((XLWorkbook)range.Worksheet.Workbook).CalcEngine.OnFilterChanged();
+        }
 
         internal XLFilterColumn Column(String columnLetter)
         {
@@ -217,6 +240,9 @@ namespace ClosedXML.Excel
 
             Range = range.AsRange();
             IsEnabled = true;
+
+            // An enabled filter with conditions can get another range.
+            OnHiddenRowsChanged();
             return this;
         }
 
