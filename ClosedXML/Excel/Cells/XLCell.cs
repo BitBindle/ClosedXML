@@ -223,11 +223,12 @@ namespace ClosedXML.Excel
             if (checkMergedRanges && IsInferiorMergedCell())
                 return this;
 
+            var cellRange = new Area(Point, Point);
             if (setTableHeader)
             {
                 foreach (var table in Worksheet.Tables)
                 {
-                    if (table.ShowHeaderRow && table.Area.SliceFromTop(1).Contains(Point))
+                    if (table.IsHeaderRowIn(cellRange))
                         table.ThrowIfHeaderValuesRepeatName(Point, [value]);
                 }
             }
@@ -254,7 +255,6 @@ namespace ClosedXML.Excel
 
             if (setTableHeader)
             {
-                var cellRange = new Area(Point, Point);
                 foreach (var table in Worksheet.Tables)
                     table.RefreshFieldsFromCells(cellRange);
             }
@@ -1394,6 +1394,7 @@ namespace ClosedXML.Excel
             foreach (var conditionalFormat in prepared.ConditionalFormats)
                 Worksheet.ConditionalFormats.Add(conditionalFormat);
 
+            ReadTableFieldsAfterCopy(targetRange.SheetRange);
             return this;
         }
 
@@ -1589,7 +1590,14 @@ namespace ClosedXML.Excel
             if (arrayFormulaCopy is not null)
                 Worksheet.SetArrayFormula(arrayFormulaCopy);
 
+            ReadTableFieldsAfterCopy(new Area(Point));
             return this;
+        }
+
+        private void ReadTableFieldsAfterCopy(Area copiedArea)
+        {
+            foreach (var table in Worksheet.Tables)
+                table.ReadFieldsAfterCopy(copiedArea);
         }
 
         private void CopyDataValidationFrom(XLCell otherCell)

@@ -310,6 +310,30 @@ internal class ConditionalFormatDataBarTests
         return ms;
     }
 
+    private static readonly XLColor[][] ColorsWithoutRgb =
+    [
+        [XLColor.FromTheme(XLThemeColor.Accent1, 0.4), XLColor.FromTheme(XLThemeColor.Accent2, -0.25)],
+        [XLColor.FromIndex(10), XLColor.FromIndex(12)],
+        [XLColor.Automatic, XLColor.FromIndex(12)],
+    ];
+
+    [TestCaseSource(nameof(ColorsWithoutRgb))]
+    [Issue("202")]
+    public void Colors_stay_the_same_after_a_save_and_a_load(XLColor positive, XLColor negative)
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet().Range("A1:A3").AddConditionalFormat().DataBar(positive, negative).LowestValue().HighestValue();
+            wb.SaveAs(ms, validate: true);
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        var colors = loaded.Worksheet(1).ConditionalFormats.Single().Colors;
+        Assert.AreEqual(positive, colors[1]);
+        Assert.AreEqual(negative, colors[2]);
+    }
+
     /// <summary>
     /// Create a file with a data bar that has the id in uppercase and the <paramref name="gradient"/> attribute of the extension.
     /// </summary>

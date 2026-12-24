@@ -1689,6 +1689,53 @@ namespace ClosedXML.Excel
                 AfterDeleteOfRange(area, rows: false, markers);
         }
 
+        /// <summary>
+        /// Delete all cells of the sheet and the parts of the sheet that use them. The formulas of other sheets and the
+        /// defined names keep their references to this sheet.
+        /// </summary>
+        /// <param name="rows">Does the caller delete all rows? If not, it deletes all columns.</param>
+        internal void DeleteAllCells(Boolean rows)
+        {
+            Internals.CellsCollection.Clear();
+            Internals.MergedRanges.RemoveAll();
+            SparklineGroupsInternal.RemoveAll();
+
+            var markers = BeforeDeleteOfRange(Excel.Area.Full, rows);
+            var allCells = _rangeFactory.CreateRange(XLRangeAddress.FromSheetRange(this, Excel.Area.Full));
+            if (rows)
+            {
+                ShiftPageBreaksRows(allCells, -XLHelper.MaxRowNumber);
+                ShiftRowNumbers(allCells, -XLHelper.MaxRowNumber);
+            }
+            else
+            {
+                ShiftPageBreaksColumns(allCells, -XLHelper.MaxColumnNumber);
+                ShiftColumnNumbers(allCells, -XLHelper.MaxColumnNumber);
+            }
+
+            Workbook.CalcEngine.OnClearedSheet(this);
+            ((ISheetListener)Hyperlinks).OnDeleteAreaAndShiftUp(this, Excel.Area.Full);
+
+            // A shift does not remove the rules of full rows and full columns.
+            DataValidations.Delete(Excel.Area.Full);
+            ConditionalFormats.RemoveAll();
+
+            var otherDateRanges = Workbook.WorksheetsInternal
+                .SelectMany<XLWorksheet, IXLSparklineGroup>(sheet => sheet.SparklineGroupsInternal)
+                .Where(group => ReferenceEquals(group.DateRange?.Worksheet, this) && group.DateRange.RangeAddress.IsValid)
+                .Select(group => (Group: group, Address: (XLRangeAddress)group.DateRange!.RangeAddress))
+                .ToList();
+            var ranges = GetRangesToShift(isDelete: true, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
+            foreach (var range in ranges)
+                range.WorksheetRangeShiftedRows(allCells, -XLHelper.MaxRowNumber);
+
+            AfterDeleteOfRange(Excel.Area.Full, rows, markers);
+
+            // The sparklines of other sheets keep the reference to their dates, as the formulas do.
+            foreach (var (group, address) in otherDateRanges)
+                group.DateRange = Range(address);
+        }
+
         internal XLRow Row(Int32 rowNumber, Boolean pingCells)
         {
             if (rowNumber <= 0 || rowNumber > XLHelper.MaxRowNumber)
@@ -2097,7 +2144,7 @@ namespace ClosedXML.Excel
         /// <returns>The rows to insert.</returns>
         private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedHeadersRepeatName(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
         {
-            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
+            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.RangeAddress.IsValid && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
             if (tables.Count == 0)
                 return rows;
 
