@@ -80,6 +80,52 @@ public class DeleteOfUsedRangeTests
         SaveAndLoad(wb, loaded => Assert.AreEqual("$B$3:$C$6", loaded.PageSetup.PrintAreas.Single().RangeAddress.ToString()));
     }
 
+    [TestCase(XLShiftDeletedCells.ShiftCellsUp, "B5:C7")]
+    [TestCase(XLShiftDeletedCells.ShiftCellsLeft, "D2:E4")]
+    public void Delete_of_print_area_keeps_next_area_with_same_size(XLShiftDeletedCells shift, string next)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.PageSetup.PrintAreas.Add("B2:C4");
+        ws.PageSetup.PrintAreas.Add(next);
+
+        ws.Range("B2:C4").Delete(shift);
+
+        SaveAndLoad(wb, loaded => Assert.AreEqual("$B$2:$C$4", loaded.PageSetup.PrintAreas.Single().RangeAddress.ToString()));
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Delete_of_table_shows_rows_that_its_filter_hides(bool hasCondition, bool isHidden)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } }, "Data");
+        if (hasCondition)
+            table.AutoFilter.Column(1).EqualTo(1);
+        else
+            ws.Row(4).Hide();
+
+        Assert.IsTrue(ws.Row(4).IsHidden);
+        ws.Columns(2, 3).Delete();
+
+        Assert.AreEqual(isHidden, ws.Row(4).IsHidden);
+    }
+
+    [Test]
+    public void New_filter_after_delete_of_sorted_filter_has_no_sort()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertData(new[] { ("A", "B", "C"), ("1", "2", "3") });
+        ws.Range("B2:D3").SetAutoFilter().Sort(3);
+
+        ws.Range("B2:D3").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Range("F1:G3").SetAutoFilter();
+
+        SaveAndLoad(wb, loaded => Assert.IsFalse(loaded.AutoFilter.Sorted));
+    }
+
     [TestCaseSource(nameof(Deletes))]
     public void Delete_of_all_cells_of_filter_removes_filter(Action<IXLWorksheet> delete)
     {
@@ -152,6 +198,31 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(expectedFirst, picture.TopLeftCell!.Address.ToString());
         Assert.AreEqual(expectedLast, picture.BottomRightCell!.Address.ToString());
         SaveAndLoad(wb, loaded => Assert.AreEqual(expectedLast, loaded.Pictures.Single().BottomRightCell!.Address.ToString()));
+    }
+
+    [TestCase("1:1")]
+    [TestCase("A:A")]
+    public void Delete_does_not_move_free_floating_picture(string deleted)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var picture = AddPicture(ws).MoveTo(100, 200);
+
+        Delete(ws, deleted);
+
+        Assert.AreEqual((100, 200), (picture.Left, picture.Top));
+        SaveAndLoad(wb, loaded => Assert.AreEqual((100, 200), (loaded.Pictures.Single().Left, loaded.Pictures.Single().Top)));
+    }
+
+    [Test]
+    public void Delete_with_picture_after_the_last_row_does_not_throw()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        AddPicture(ws).MoveTo(ws.Cell(XLHelper.MaxRowNumber, 3));
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.DoesNotThrow(() => ws.Row(5).Delete());
     }
 
     private static IXLPicture AddPicture(IXLWorksheet ws)

@@ -112,6 +112,7 @@ namespace ClosedXML.Excel
             if (!IsEnabled) return this;
 
             IsEnabled = false;
+            Sorted = false;
             foreach (var filterColumn in _columns.Values)
                 filterColumn.Clear(false);
 

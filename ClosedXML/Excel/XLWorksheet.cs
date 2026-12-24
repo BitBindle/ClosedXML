@@ -1383,44 +1383,70 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Remove the filter of a deleted range. Find the markers of pictures that lose their cell.
+        /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
+        /// lose their cell.
         /// </summary>
-        /// <returns>Each marker with the row and the column of its cell.</returns>
-        private List<(XLMarker Marker, Int32 Row, Int32 Column)> BeforeDeleteOfRange(XLRange deletedRange)
+        /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
+        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
         {
-            if (AutoFilter.Range is XLRangeBase { RangeAddress: { IsValid: true } filterAddress } &&
-                deletedRange.Contains(filterAddress.FirstAddress, filterAddress.LastAddress))
+            if (IsDeleted(AutoFilter.Range))
             {
                 AutoFilter.Clear();
                 AutoFilter.Range = null;
             }
 
-            return Pictures
-                .Cast<XLPicture>()
-                .SelectMany(picture => picture.Markers.Values)
-                .OfType<XLMarker>()
-                .Where(marker => deletedRange.Contains(marker.Cell))
-                .Select(marker => (marker, marker.RowNumber, marker.ColumnNumber))
-                .ToList();
+            foreach (var table in Enumerable.Where<XLTable>(Tables, IsDeleted).ToList())
+            {
+                // Without a condition, the filter hides no row.
+                if (table.ShowAutoFilter && table.AutoFilter.Columns.Values.Any(column => column.FilterType != XLFilterType.None))
+                    table.AutoFilter.Clear();
+
+                Tables.Remove(table.Name);
+            }
+
+            ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsDeleted);
+
+            var markers = new List<(XLMarker, Point, System.Drawing.Point)>();
+            foreach (var picture in Pictures.Cast<XLPicture>())
+            {
+                foreach (var marker in picture.Markers.Values.OfType<XLMarker>())
+                {
+                    // An insert can move a marker out of the sheet.
+                    if (marker.RowNumber > XLHelper.MaxRowNumber || marker.ColumnNumber > XLHelper.MaxColumnNumber)
+                        continue;
+
+                    var cell = new Point(marker.RowNumber, marker.ColumnNumber);
+                    if (!deletedArea.Contains(cell))
+                        continue;
+
+                    // The offset of a free-floating picture is the position in the sheet.
+                    var offset = marker.Offset;
+                    if (picture.Placement != XLPicturePlacement.FreeFloating)
+                        offset = rows ? offset with { Y = 0 } : offset with { X = 0 };
+
+                    markers.Add((marker, cell, offset));
+                }
+            }
+
+            return markers;
+
+            bool IsDeleted(IXLRangeBase? range)
+            {
+                if (range is not { RangeAddress.IsValid: true })
+                    return false;
+
+                var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                return deletedArea.Contains(area.FirstPoint) && deletedArea.Contains(area.LastPoint);
+            }
         }
 
         /// <summary>
-        /// Remove the tables and the print areas that lost all cells. Move the markers to the cell that replaces the deleted cell.
+        /// Move the markers to the cell that replaces the deleted cell.
         /// </summary>
-        private void AfterDeleteOfRange(Area deletedArea, Boolean rows, List<(XLMarker Marker, Int32 Row, Int32 Column)> markers)
+        private void AfterDeleteOfRange(Area deletedArea, Boolean rows, List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> markers)
         {
-            foreach (var (marker, row, column) in markers)
-            {
-                if (rows)
-                    marker.MoveTo(Cell(deletedArea.TopRow, column), marker.Offset with { Y = 0 });
-                else
-                    marker.MoveTo(Cell(row, deletedArea.LeftColumn), marker.Offset with { X = 0 });
-            }
-
-            foreach (var table in Enumerable.Where<XLTable>(Tables, t => !t.RangeAddress.IsValid).ToList())
-                Tables.Remove(table.Name);
-
-            ((XLPrintAreas)PageSetup.PrintAreas).RemoveInvalid();
+            foreach (var (marker, cell, offset) in markers)
+                marker.MoveTo(rows ? Cell(deletedArea.TopRow, cell.Column) : Cell(cell.Row, deletedArea.LeftColumn), offset);
         }
 
         public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
@@ -1431,7 +1457,7 @@ namespace ClosedXML.Excel
                 .ToList();
 
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
-            var markers = rowsShifted < 0 ? BeforeDeleteOfRange(range) : [];
+            var markers = rowsShifted < 0 ? BeforeDeleteOfRange(area, rows: true) : [];
 
             WorksheetRangeShiftedRows(range, rowsShifted);
 
@@ -1467,7 +1493,7 @@ namespace ClosedXML.Excel
                 .ToList();
 
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
-            var markers = columnsShifted < 0 ? BeforeDeleteOfRange(range) : [];
+            var markers = columnsShifted < 0 ? BeforeDeleteOfRange(area, rows: false) : [];
 
             WorksheetRangeShiftedColumns(range, columnsShifted);
 

@@ -36,6 +36,8 @@ A delete of rows, columns or cells can remove all cells of a table, a filter or 
 now removes the table, the filter or the print area too. The hidden rows of the filter become visible.
 Before, the save threw an exception, or the file was not valid.
 
+``IXLAutoFilter.Clear`` now also removes the sort of the filter.
+
 If a delete removes the cell of a picture corner, the corner moves to the cell that replaces the
 deleted cell. Before, the file had a negative row or column.
 
