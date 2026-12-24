@@ -21,8 +21,11 @@ namespace ClosedXML.Excel
 
         public XLPrintAreas(XLPrintAreas defaultPrintAreas, XLWorksheet? worksheet)
         {
-            ranges = defaultPrintAreas.ranges.ToList();
             this.worksheet = worksheet;
+
+            // A shift of cells in one sheet must not change the areas of the other sheet.
+            foreach (var address in defaultPrintAreas.ranges.Select(range => range.RangeAddress).Where(address => address.IsValid))
+                Add(address.FirstAddress.RowNumber, address.FirstAddress.ColumnNumber, address.LastAddress.RowNumber, address.LastAddress.ColumnNumber);
         }
 
         /// <summary>
@@ -41,6 +44,11 @@ namespace ClosedXML.Excel
             // The ranges replace a print area that is a formula.
             ranges.Add(range);
             RequiredWorksheet.DefinedNames.Delete(DefinedName);
+        }
+
+        internal void RemoveAll(Predicate<IXLRange> predicate)
+        {
+            ranges.RemoveAll(predicate);
         }
 
         public void Add(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn)

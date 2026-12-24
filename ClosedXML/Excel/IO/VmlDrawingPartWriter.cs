@@ -21,51 +21,30 @@ namespace ClosedXML.Excel.IO
             using (var stream = vmlDrawingPart.GetStream(FileMode.OpenOrCreate))
             {
                 stream.CopyTo(ms);
-                stream.Position = 0;
+                ms.Position = 0;
+                var oldRoot = ms.Length > 0 ? XDocumentExtensions.Load(ms)?.Root : null;
+                if (ms.Length > 0 && oldRoot is null)
+                {
+                    // The old content is not valid XML, for example the text of a button with <br>. Keep its text.
+                    ms.Position = 0;
+                    var newText = VmlDrawingText.AddElements(VmlDrawingText.Read(ms), writer => WriteComments(writer, xlWorksheet));
+                    if (newText is not null)
+                    {
+                        VmlDrawingText.Write(stream, newText);
+                        return true;
+                    }
+                }
+
+                // The new content can be shorter than the old content.
+                stream.SetLength(0);
                 var writer = new XmlTextWriter(stream, Encoding.UTF8);
 
                 writer.WriteStartElement("xml");
-
-                // https://docs.microsoft.com/en-us/dotnet/api/documentformat.openxml.vml.shapetype?view=openxml-2.8.1#remarks
-                // This element defines a shape template that can be used to create other shapes.
-                // Shapetype is identical to the shape element(§14.1.2.19) except it cannot reference another shapetype element.
-                // The type attribute shall not be used with shapetype.
-                // Attributes defined in the shape override any that appear in the shapetype positioning attributes
-                // (such as top, width, z-index, rotation, flip) are not passed to a shape from a shapetype.
-                // To use this element, create a shapetype with a specific id attribute.
-                // Then create a shape and reference the shapetype's id using the type attribute.
-                new Vml.Shapetype(
-                    new Vml.Stroke { JoinStyle = Vml.StrokeJoinStyleValues.Miter },
-                    new Vml.Path { AllowGradientShape = true, ConnectionPointType = ConnectValues.Rectangle }
-                    )
+                var hasAnyVmlElements = WriteComments(writer, xlWorksheet);
+                if (oldRoot is not null)
                 {
-                    Id = XLConstants.Comment.ShapeTypeId,
-                    CoordinateSize = "21600,21600",
-                    OptionalNumber = 202,
-                    EdgePath = "m,l,21600r21600,l21600,xe",
-                }
-                    .WriteTo(writer);
-
-                var cellWithComments = xlWorksheet.Internals.CellsCollection.GetCells(c => c.HasComment);
-
-                var hasAnyVmlElements = false;
-
-                foreach (var c in cellWithComments)
-                {
-                    GenerateCommentShape(c).WriteTo(writer);
-                    hasAnyVmlElements |= true;
-                }
-
-                if (ms.Length > 0)
-                {
-                    ms.Position = 0;
-                    // The writer does not copy old VML content that is not valid XML.
-                    var xdoc = XDocumentExtensions.Load(ms);
-                    if (xdoc?.Root is { } root)
-                    {
-                        root.Elements().ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
-                        hasAnyVmlElements |= root.HasElements;
-                    }
+                    oldRoot.Elements().ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
+                    hasAnyVmlElements |= oldRoot.HasElements;
                 }
 
                 writer.WriteEndElement();
@@ -74,6 +53,41 @@ namespace ClosedXML.Excel.IO
 
                 return hasAnyVmlElements;
             }
+        }
+
+        private static bool WriteComments(XmlWriter writer, XLWorksheet xlWorksheet)
+        {
+            // https://docs.microsoft.com/en-us/dotnet/api/documentformat.openxml.vml.shapetype?view=openxml-2.8.1#remarks
+            // This element defines a shape template that can be used to create other shapes.
+            // Shapetype is identical to the shape element(§14.1.2.19) except it cannot reference another shapetype element.
+            // The type attribute shall not be used with shapetype.
+            // Attributes defined in the shape override any that appear in the shapetype positioning attributes
+            // (such as top, width, z-index, rotation, flip) are not passed to a shape from a shapetype.
+            // To use this element, create a shapetype with a specific id attribute.
+            // Then create a shape and reference the shapetype's id using the type attribute.
+            new Vml.Shapetype(
+                new Vml.Stroke { JoinStyle = Vml.StrokeJoinStyleValues.Miter },
+                new Vml.Path { AllowGradientShape = true, ConnectionPointType = ConnectValues.Rectangle }
+                )
+            {
+                Id = XLConstants.Comment.ShapeTypeId,
+                CoordinateSize = "21600,21600",
+                OptionalNumber = 202,
+                EdgePath = "m,l,21600r21600,l21600,xe",
+            }
+                .WriteTo(writer);
+
+            var cellWithComments = xlWorksheet.Internals.CellsCollection.GetCells(c => c.HasComment);
+
+            var hasAnyVmlElements = false;
+
+            foreach (var c in cellWithComments)
+            {
+                GenerateCommentShape(c).WriteTo(writer);
+                hasAnyVmlElements |= true;
+            }
+
+            return hasAnyVmlElements;
         }
 
         // VML Shape for Comment
@@ -192,32 +206,40 @@ namespace ClosedXML.Excel.IO
         {
             var c = cell.GetComment();
             var cWidth = c.Style.Size.Width;
-            var fcNumber = c.Position.Column - 1;
-            var fcOffset = Convert.ToInt32(c.Position.ColumnOffset * 7.5);
-            var widthFromColumns = cell.Worksheet.Column(c.Position.Column).Width - c.Position.ColumnOffset;
-            var lastCell = cell.CellRight(c.Position.Column - cell.Address.ColumnNumber);
-            while (widthFromColumns <= cWidth)
+            var column = Math.Min(c.Position.Column, XLHelper.MaxColumnNumber);
+            var fcNumber = column - 1;
+            var columnWidth = cell.Worksheet.Column(column).Width;
+
+            // The shape starts in its first column and row, also if they are smaller than the offsets.
+            var columnOffset = Math.Min(c.Position.ColumnOffset, columnWidth);
+            var fcOffset = Convert.ToInt32(columnOffset * 7.5);
+            var widthFromColumns = columnWidth - columnOffset;
+            while (widthFromColumns <= cWidth && column < XLHelper.MaxColumnNumber)
             {
-                lastCell = lastCell.CellRight();
-                widthFromColumns += lastCell.WorksheetColumn().Width;
+                columnWidth = cell.Worksheet.Column(++column).Width;
+                widthFromColumns += columnWidth;
             }
 
-            var lcNumber = lastCell.WorksheetColumn().ColumnNumber() - 1;
-            var lcOffset = Convert.ToInt32((lastCell.WorksheetColumn().Width - (widthFromColumns - cWidth)) * 7.5);
+            // The shape stops at the end of the last column of the sheet.
+            var lcNumber = column - 1;
+            var lcOffset = Convert.ToInt32((columnWidth - Math.Max(0, widthFromColumns - cWidth)) * 7.5);
 
             var cHeight = c.Style.Size.Height; //c.Style.Size.Height * 72.0;
-            var frNumber = c.Position.Row - 1;
-            var frOffset = Convert.ToInt32(c.Position.RowOffset);
-            var heightFromRows = cell.Worksheet.Row(c.Position.Row).Height - c.Position.RowOffset;
-            lastCell = cell.CellBelow(c.Position.Row - cell.Address.RowNumber);
-            while (heightFromRows <= cHeight)
+            var row = Math.Min(c.Position.Row, XLHelper.MaxRowNumber);
+            var frNumber = row - 1;
+            var rowHeight = cell.Worksheet.Row(row).Height;
+            var rowOffset = Math.Min(c.Position.RowOffset, rowHeight);
+            var frOffset = Convert.ToInt32(rowOffset);
+            var heightFromRows = rowHeight - rowOffset;
+            while (heightFromRows <= cHeight && row < XLHelper.MaxRowNumber)
             {
-                lastCell = lastCell.CellBelow();
-                heightFromRows += lastCell.WorksheetRow().Height;
+                rowHeight = cell.Worksheet.Row(++row).Height;
+                heightFromRows += rowHeight;
             }
 
-            var lrNumber = lastCell.WorksheetRow().RowNumber() - 1;
-            var lrOffset = Convert.ToInt32(lastCell.WorksheetRow().Height - (heightFromRows - cHeight));
+            // The shape stops at the end of the last row of the sheet.
+            var lrNumber = row - 1;
+            var lrOffset = Convert.ToInt32(rowHeight - Math.Max(0, heightFromRows - cHeight));
             return new Anchor
             {
                 Text = string.Concat(

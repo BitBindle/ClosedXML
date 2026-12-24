@@ -201,7 +201,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!value.TryPickText(out var text, out var error))
                 return error;
 
-            if (!ScalarValue.ToSerialDateTime(text, ctx.Culture, ctx.TimeProvider, out var serialDateTime))
+            // VALUE also reads the texts of the second method, e.g. "January 2020".
+            if (!ScalarValue.ToSerialDateTime(text, ctx.Culture, ctx.TimeProvider, out var serialDateTime) &&
+                !Text.TryParseLongDate(text, ctx.Culture, out serialDateTime))
                 return XLError.IncompatibleValue;
 
             return Math.Truncate(serialDateTime);
@@ -696,11 +698,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (basis is < 0 or >= 5)
                 return XLError.NumberInvalid;
 
+            // The order of the dates has no effect.
+            if (startDate > endDate)
+                (startDate, endDate) = (endDate, startDate);
+
             var option = checked((int)Math.Truncate(basis));
             var yearFrac = option switch
             {
                 0 => Days360(ctx, startDate, endDate, false) / 360.0,                 // US 30/360
-                1 => (endDate - startDate) / GetYearAverage(ctx, startDate, endDate), // Actual/Actual
+                1 => (endDate - startDate) / GetYearLength(ctx, startDate, endDate),  // Actual/Actual
                 2 => (endDate - startDate) / 360.0,                                   // Actual/360
                 3 => (endDate - startDate) / 365.0,                                   // Actual/365
                 _ => Days360(ctx, startDate, endDate, true) / 360.0,                  // EU 30/360
@@ -708,10 +714,28 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             return Math.Abs(yearFrac);
 
-            static double GetYearAverage(CalcContext ctx, int startDate, int endDate)
+            static double GetYearLength(CalcContext ctx, int startDate, int endDate)
             {
-                var startYear = DateParts.From(ctx, startDate).Year;
-                var endYear = DateParts.From(ctx, endDate).Year;
+                var start = DateParts.From(ctx, startDate);
+                var end = DateParts.From(ctx, endDate);
+                var startYear = start.Year;
+                var endYear = end.Year;
+
+                // A period of one year or less uses the length of one year. It is a leap year only if the period has
+                // February 29 or if the period is in one leap year.
+                if (startYear == endYear)
+                    return DateTime.IsLeapYear(startYear) ? 366 : 365;
+
+                var startsBeforeMarch = start.Month < 3;
+                var endsAfterFebruary28 = end.Month > 2 || end is { Month: 2, Day: 29 };
+                var isYearOrLess = startYear + 1 == endYear && (start.Month > end.Month || (start.Month == end.Month && start.Day >= end.Day));
+                if (isYearOrLess)
+                {
+                    var hasLeapDay = (DateTime.IsLeapYear(startYear) && startsBeforeMarch) ||
+                                     (DateTime.IsLeapYear(endYear) && endsAfterFebruary28);
+                    return hasLeapDay ? 366 : 365;
+                }
+
                 var totalDays = 0;
                 for (var year = startYear; year <= endYear; year++)
                 {

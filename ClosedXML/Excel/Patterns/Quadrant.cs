@@ -199,6 +199,17 @@ namespace ClosedXML.Excel.Patterns
         }
 
         /// <summary>
+        /// Find the range with the specified address in the quadrant or in child quadrants (recursively).
+        /// </summary>
+        public IXLAddressable? Find(IXLRangeAddress rangeAddress)
+        {
+            var childQuadrant = Children?.FirstOrDefault(child => child.Covers(rangeAddress));
+            return childQuadrant is not null
+                ? childQuadrant.Find(rangeAddress)
+                : _ranges?.GetValueOrDefault(rangeAddress);
+        }
+
+        /// <summary>
         /// Remove the range from the quadrant or from child quadrants (recursively).
         /// </summary>
         /// <returns>True if the range was removed, false if it does not exist in the QuadTree.</returns>

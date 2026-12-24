@@ -55,6 +55,10 @@ ClosedXML can evaluate formula functions.
    The database functions, for example ``DSUM``, do not calculate a criterion that is a formula.
    The result is then ``#VALUE!``. Excel calculates such a criterion for each record.
 
+.. note::
+   The second argument of ``ROMAN`` can be a logical value. ``TRUE`` gives the classic form
+   and ``FALSE`` gives the simplified form.
+
 Standard functions
 ##################
 

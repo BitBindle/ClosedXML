@@ -98,13 +98,19 @@ namespace ClosedXML.Excel
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftLeft(rangeToDelete);
+
+            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, rangeToDelete.BottomRow, XLHelper.MaxColumnNumber));
         }
 
-        internal void DeleteAreaAndShiftUp(Area rangeToDelete)
+        /// <param name="rangeToDelete">The deleted area.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
+        internal void DeleteAreaAndShiftUp(Area rangeToDelete, bool areRowsMoved)
         {
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftUp(rangeToDelete);
+
+            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, XLHelper.MaxRowNumber, rangeToDelete.RightColumn), areRowsMoved);
         }
 
         internal XLCell GetCell(Point address)
@@ -185,11 +191,15 @@ namespace ClosedXML.Excel
             return FindUsedRow(searchRange, options, predicate, false);
         }
 
-        internal void InsertAreaAndShiftDown(Area insertedRange)
+        /// <param name="insertedRange">The inserted area.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
+        internal void InsertAreaAndShiftDown(Area insertedRange, bool areRowsMoved)
         {
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftDown(insertedRange);
+
+            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, XLHelper.MaxRowNumber, insertedRange.RightColumn), areRowsMoved);
         }
 
         internal void InsertAreaAndShiftRight(Area insertedRange)
@@ -197,6 +207,8 @@ namespace ClosedXML.Excel
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftRight(insertedRange);
+
+            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, insertedRange.BottomRow, XLHelper.MaxColumnNumber));
         }
 
         internal int LastColumnUsed(Area searchRange, XLCellsUsedOptions options, Func<IXLCell, Boolean>? predicate = null)
@@ -218,6 +230,7 @@ namespace ClosedXML.Excel
         {
             FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.TopRow, SwapRows);
+            UpdateCellsOfComments(sheetRange);
             _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapRows(int prevRowNumber, int currentRowNumber)
@@ -241,6 +254,7 @@ namespace ClosedXML.Excel
         {
             FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.LeftColumn, SwapColumns);
+            UpdateCellsOfComments(sheetRange);
             _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapColumns(int prevColNumber, int currentColNumber)
@@ -367,8 +381,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Swap two cells. The caller removes the spills from the cells first and marks their dependents as dirty at the
-        /// end, one time for all cells.
+        /// Swap two cells. The caller removes the spills from the cells first. At the end, it marks their dependents as
+        /// dirty and updates the cells of the comments, one time for all cells.
         /// </summary>
         internal void SwapCellsContent(Point sp1, Point sp2)
         {
@@ -376,6 +390,30 @@ namespace ClosedXML.Excel
             FormulaSlice.Swap(sp1, sp2);
             FormatSlice.Swap(sp1, sp2);
             MiscSlice.Swap(sp1, sp2);
+        }
+
+        /// <summary>
+        /// Give each comment in the area the cell that it is in now. A comment has a reference to its cell, but a
+        /// move of cells in the slices does not change this reference.
+        /// </summary>
+        /// <param name="area">The area with the comments.</param>
+        /// <param name="areRowsMoved">Did the cells move with their rows?</param>
+        internal void UpdateCellsOfComments(Area area, bool areRowsMoved = false)
+        {
+            var enumerator = new Slice<XLMiscSliceContent>.Enumerator(MiscSlice, area);
+            while (enumerator.MoveNext())
+                enumerator.Current.Comment?.MoveTo(GetCell(enumerator.Point), areRowsMoved);
+        }
+
+        /// <summary>
+        /// Keep the comments of the row in the row above it after a change of the row above it.
+        /// </summary>
+        internal void LimitRowOffsetsOfComments(int row)
+        {
+            var area = new Area(row, XLHelper.MinColumnNumber, row, XLHelper.MaxColumnNumber);
+            var enumerator = new Slice<XLMiscSliceContent>.Enumerator(MiscSlice, area);
+            while (enumerator.MoveNext())
+                enumerator.Current.Comment?.LimitDefaultRowOffset();
         }
 
         /// <summary>
