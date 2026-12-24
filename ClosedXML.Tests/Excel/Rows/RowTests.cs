@@ -1,3 +1,5 @@
+using System.IO;
+using System.IO.Compression;
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
@@ -342,6 +344,127 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(30, ws.Row(3).Height, XLHelper.Epsilon);
             Assert.AreEqual(defaultRowHeight, ws.Row(11).Height, XLHelper.Epsilon);
             Assert.AreEqual(defaultRowHeight, ws.RowHeight, XLHelper.Epsilon);
+        }
+
+        [Test, Issue("188")]
+        public void Group_of_rows_sets_the_outline_level_of_the_rows()
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            Assert.AreEqual(0, ws.GetMaxRowOutline());
+
+            ws.Rows(2, 4).Group();
+            ws.Rows(2, 3).Group();
+
+            Assert.AreEqual(2, ws.GetMaxRowOutline());
+            Assert.AreEqual(0, ws.GetMaxColumnOutline());
+
+            ws.Rows(2, 3).Ungroup();
+            Assert.AreEqual(1, ws.GetMaxRowOutline());
+
+            ws.Rows(2, 4).Ungroup();
+            Assert.AreEqual(0, ws.GetMaxRowOutline());
+        }
+
+        [Test, Issue("188")]
+        public void Maximum_outline_level_of_a_row_is_7()
+        {
+            using var wb = new XLWorkbook();
+            var row = wb.AddWorksheet().Row(1);
+            row.OutlineLevel = 7;
+            row.Group();
+
+            Assert.AreEqual(7, row.OutlineLevel);
+            Assert.Throws<ArgumentOutOfRangeException>(() => row.OutlineLevel = 8);
+            Assert.Throws<ArgumentOutOfRangeException>(() => row.OutlineLevel = -1);
+        }
+
+        [Test, Issue("188")]
+        public void Load_changes_a_too_large_outline_level_to_the_maximum()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Row(1).OutlineLevel = 7;
+                ws.Column(1).OutlineLevel = 7;
+                wb.SaveAs(ms);
+            }
+
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Update, true))
+            {
+                var entry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
+                string xml;
+                using (var reader = new StreamReader(entry.Open()))
+                    xml = reader.ReadToEnd();
+
+                entry.Delete();
+                Assert.AreEqual(3, xml.Split("outlineLevel=\"7\"").Length);
+                using var writer = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
+                writer.Write(xml.Replace("outlineLevel=\"7\"", "outlineLevel=\"8\""));
+            }
+
+            ms.Position = 0;
+            using var loaded = new XLWorkbook(ms);
+            Assert.AreEqual(7, loaded.Worksheets.First().Row(1).OutlineLevel);
+            Assert.AreEqual(7, loaded.Worksheets.First().Column(1).OutlineLevel);
+        }
+
+        [Test, Issue("188")]
+        public void Inserted_rows_keep_the_height_after_a_save()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Row(2).Height = 40;
+                ws.Row(2).InsertRowsBelow(1);
+                Assert.AreEqual(40, ws.Row(3).Height);
+                wb.SaveAs(ms);
+            }
+
+            using var loaded = new XLWorkbook(ms);
+            Assert.AreEqual(40, loaded.Worksheets.First().Row(3).Height);
+        }
+
+        [TestCase(-90, 90)]
+        [TestCase(-45, 45)]
+        [Issue("188")]
+        public void Height_for_negative_text_rotation_is_the_height_for_the_positive_rotation(int rotation, int positiveRotation)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetValue("A long text for a cell").Style.Alignment.TextRotation = rotation;
+            ws.Cell("A2").SetValue("A long text for a cell").Style.Alignment.TextRotation = positiveRotation;
+
+            ws.Rows(1, 2).AdjustToContents();
+
+            Assert.AreEqual(ws.Row(2).Height, ws.Row(1).Height);
+            Assert.That(ws.Row(1).Height, Is.GreaterThan(3 * ws.RowHeight));
+        }
+
+        [Test, Issue("188")]
+        public void Collapse_and_expand_accept_the_outline_levels_of_the_file_format()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Row(1).OutlineLevel = 7;
+            ws.Column(1).OutlineLevel = 7;
+
+            ws.CollapseRows();
+            ws.CollapseColumns();
+            Assert.IsTrue(ws.Row(1).IsHidden);
+            Assert.IsTrue(ws.Column(1).IsHidden);
+
+            ws.ExpandRows();
+            ws.ExpandColumns();
+            Assert.IsFalse(ws.Row(1).IsHidden);
+            Assert.IsFalse(ws.Column(1).IsHidden);
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.CollapseRows(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.CollapseColumns(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.ExpandRows(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.ExpandColumns(8));
         }
     }
 }

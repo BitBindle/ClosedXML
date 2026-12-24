@@ -153,7 +153,7 @@ internal partial class SheetDataReader
             xlRow.Collapsed = true;
 
         if (outlineLevel > 0)
-            xlRow.OutlineLevel = outlineLevel;
+            xlRow.OutlineLevel = Math.Min((int)outlineLevel, XLHelper.MaxOutlineLevel);
 
         if (ph)
             xlRow.ShowPhonetic = true;
