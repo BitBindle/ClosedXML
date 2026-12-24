@@ -239,7 +239,7 @@ internal class XLPivotTableField
                 _items.Add(new XLPivotFieldItem(this, i));
         }
 
-        // Subtotal items must be synchronized with subtotals. If field has a an item for
+        // Subtotal items must be synchronized with subtotals. If a field has an item for
         // subtotal function, but doesn't declare subtotals function, Excel will try to
         // repair workbook. Subtotal items can be in any order.
         foreach (var subtotalFunction in Subtotals)

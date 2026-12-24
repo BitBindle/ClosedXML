@@ -1437,67 +1437,59 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Move the pivot table, when an insert above it moves all its cells. Excel doesn't allow an insert
-        /// that moves only a part of a pivot table, thus the pivot table stays at its place then.
+        /// Get the move of the pivot table for an insert above it that moves all its cells. Excel doesn't allow an
+        /// insert that moves only a part of a pivot table, thus the pivot table stays at its place then.
         /// </summary>
-        internal void OnInsertAreaAndShiftDown(Area insertedArea)
+        internal (int Rows, int Columns) GetOffsetOfInsertAbove(Area insertedArea)
         {
             var area = GetAreaWithFilters();
-            if (insertedArea.LeftColumn <= area.LeftColumn &&
-                insertedArea.RightColumn >= area.RightColumn &&
-                insertedArea.TopRow <= area.TopRow &&
-                area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber)
-            {
-                Shift(insertedArea.Height, 0);
-            }
+            var isMoved = insertedArea.LeftColumn <= area.LeftColumn &&
+                          insertedArea.RightColumn >= area.RightColumn &&
+                          insertedArea.TopRow <= area.TopRow &&
+                          area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber;
+            return (isMoved ? insertedArea.Height : 0, 0);
         }
 
-        /// <inheritdoc cref="OnInsertAreaAndShiftDown"/>
-        internal void OnInsertAreaAndShiftRight(Area insertedArea)
+        /// <inheritdoc cref="GetOffsetOfInsertAbove"/>
+        internal (int Rows, int Columns) GetOffsetOfInsertBefore(Area insertedArea)
         {
             var area = GetAreaWithFilters();
-            if (insertedArea.TopRow <= area.TopRow &&
-                insertedArea.BottomRow >= area.BottomRow &&
-                insertedArea.LeftColumn <= area.LeftColumn &&
-                area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber)
-            {
-                Shift(0, insertedArea.Width);
-            }
+            var isMoved = insertedArea.TopRow <= area.TopRow &&
+                          insertedArea.BottomRow >= area.BottomRow &&
+                          insertedArea.LeftColumn <= area.LeftColumn &&
+                          area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber;
+            return (0, isMoved ? insertedArea.Width : 0);
         }
 
         /// <summary>
-        /// Move the pivot table by the number of deleted columns before it. The delete doesn't change the
+        /// Get the move of the pivot table by the number of deleted columns before it. The delete doesn't change the
         /// size of the pivot table, because Excel sets the size when it refreshes the pivot table.
         /// </summary>
-        internal void OnDeleteAreaAndShiftLeft(Area deletedArea)
+        internal (int Rows, int Columns) GetOffsetOfDeleteBefore(Area deletedArea)
         {
             var area = GetAreaWithFilters();
-            if (deletedArea.TopRow <= area.TopRow &&
-                deletedArea.BottomRow >= area.BottomRow &&
-                deletedArea.LeftColumn < area.LeftColumn)
-            {
-                var deletedBefore = Math.Min(deletedArea.RightColumn, area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
-                Shift(0, -deletedBefore);
-            }
+            var isMoved = deletedArea.TopRow <= area.TopRow &&
+                          deletedArea.BottomRow >= area.BottomRow &&
+                          deletedArea.LeftColumn < area.LeftColumn;
+            var deletedBefore = Math.Min(deletedArea.RightColumn, area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
+            return (0, isMoved ? -deletedBefore : 0);
         }
 
         /// <summary>
-        /// Move the pivot table by the number of deleted rows above it. The delete doesn't change the
+        /// Get the move of the pivot table by the number of deleted rows above it. The delete doesn't change the
         /// size of the pivot table, because Excel sets the size when it refreshes the pivot table.
         /// </summary>
-        internal void OnDeleteAreaAndShiftUp(Area deletedArea)
+        internal (int Rows, int Columns) GetOffsetOfDeleteAbove(Area deletedArea)
         {
             var area = GetAreaWithFilters();
-            if (deletedArea.LeftColumn <= area.LeftColumn &&
-                deletedArea.RightColumn >= area.RightColumn &&
-                deletedArea.TopRow < area.TopRow)
-            {
-                var deletedAbove = Math.Min(deletedArea.BottomRow, area.TopRow - 1) - deletedArea.TopRow + 1;
-                Shift(-deletedAbove, 0);
-            }
+            var isMoved = deletedArea.LeftColumn <= area.LeftColumn &&
+                          deletedArea.RightColumn >= area.RightColumn &&
+                          deletedArea.TopRow < area.TopRow;
+            var deletedAbove = Math.Min(deletedArea.BottomRow, area.TopRow - 1) - deletedArea.TopRow + 1;
+            return (isMoved ? -deletedAbove : 0, 0);
         }
 
-        private void Shift(int rows, int columns)
+        internal void Move(int rows, int columns)
         {
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
@@ -1518,20 +1510,24 @@ namespace ClosedXML.Excel
         /// Get the first row of the filters, or of the pivot table without filters. A file can have an area
         /// without enough rows for the filters above it. The filters then start in the first row.
         /// </summary>
-        private int GetTopRowWithFilters()
+        private int GetTopRowWithFilters() => GetTopRowWithFilters(Area);
+
+        private int GetTopRowWithFilters(Area area)
         {
-            return Math.Max(Area.TopRow - Filters.GetSizeWithGap().Height, XLHelper.MinRowNumber);
+            return Math.Max(area.TopRow - Filters.GetSizeWithGap().Height, XLHelper.MinRowNumber);
         }
 
         /// <summary>
-        /// Get the area of the pivot table and its filters.
+        /// Get the area that the pivot table and its filters have after a move.
         /// </summary>
-        private Area GetAreaWithFilters()
+        internal Area GetAreaWithFilters(int movedRows = 0, int movedColumns = 0)
         {
+            var area = Area.ShiftRows(movedRows).ShiftColumns(movedColumns);
+
             // A filter has a column for the name and a column for the value. One blank column is between two filters.
             var filterColumns = Filters.GetSize().Width * 3 - 1;
-            var rightColumn = Math.Min(Area.LeftColumn + filterColumns - 1, XLHelper.MaxColumnNumber);
-            return new Area(GetTopRowWithFilters(), Area.LeftColumn, Area.BottomRow, Math.Max(rightColumn, Area.RightColumn));
+            var rightColumn = Math.Min(area.LeftColumn + filterColumns - 1, XLHelper.MaxColumnNumber);
+            return new Area(GetTopRowWithFilters(area), area.LeftColumn, area.BottomRow, Math.Max(rightColumn, area.RightColumn));
         }
 
         /// <summary>

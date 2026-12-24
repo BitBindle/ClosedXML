@@ -224,7 +224,8 @@ Refresh data from the source through `IXLPivotCache.Refresh()` method.
 If the source is a table, the pivot cache contains the header and the data of the table, but not
 the totals row. If the source cells move, the pivot cache uses the new place. If the source sheet or
 the source table gets a new name, the pivot cache uses the new name. If a delete removes the whole
-source, the pivot cache keeps the old area.
+source, the pivot cache keeps the old area. A delete of many rows or columns with one call, such as
+`Rows(1, 4).Delete()`, has the same result as one delete of the full range.
 
 A copy of a pivot table in another workbook has its own copy of the pivot cache. A refresh of the
 copied cache looks for the source in the workbook of the copy, not in the original workbook.
@@ -255,6 +256,11 @@ pivot table and its conditional formats stay at their place.
 
 A delete of rows that starts above the pivot table can also include its first rows. The pivot table then
 moves up by the number of deleted rows above it and keeps its size. A delete of columns does the same.
+
+A pivot table does not move if its new area is on top of a different pivot table of the sheet. The filters
+are a part of the area. If two pivot tables would move on top of each other, both stay at their place. The
+order of the pivot tables has no effect. ClosedXML knows only the sizes that a file has. A new pivot table
+has the size of one cell until Excel refreshes it.
 
 The formulas of these conditional formats follow the move only for references to cells of the pivot
 table. References to other cells stay the same.

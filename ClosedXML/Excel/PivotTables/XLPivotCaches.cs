@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel
 {
@@ -12,7 +13,13 @@ namespace ClosedXML.Excel
         public XLPivotCaches(XLWorkbook workbook)
         {
             _workbook = workbook;
+            Deletes = new XLDeleteCollector(ApplyDeletes);
         }
+
+        /// <summary>
+        /// The deletes of cells that change the source areas.
+        /// </summary>
+        internal XLDeleteCollector Deletes { get; }
 
         IXLPivotCache IXLPivotCaches.Add(IXLRange range) => Add(SheetArea.From(range));
 
@@ -106,21 +113,48 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
-            ShiftSourceAreas(sheet, area => area.TryDeleteAreaAndShiftLeft(deletedArea, out var shifted) ? shifted : null);
+            Deletes.Add(new XLCellDelete(sheet, deletedArea, false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
-            ShiftSourceAreas(sheet, area => area.TryDeleteAreaAndShiftUp(deletedArea, out var shifted) ? shifted : null);
+            Deletes.Add(new XLCellDelete(sheet, deletedArea, true));
         }
 
         #endregion
 
         private void ShiftSourceAreas(XLWorksheet sheet, Func<Area, Area?> shift)
         {
-            // A shift of only a part of the area, or a delete of the whole area, has no new area. The
-            // source then stays the same.
+            // A shift of only a part of the area has no new area. The source then stays the same.
             ChangeSourceAreas(sheet.Name, area => new SheetArea(sheet.Name, shift(area) ?? area));
+        }
+
+        private void ApplyDeletes(IReadOnlyList<XLCellDelete> deletes)
+        {
+            foreach (var sheetDeletes in deletes.GroupBy(static delete => delete.Sheet))
+            {
+                var sheetName = sheetDeletes.Key.Name;
+                ChangeSourceAreas(sheetName, area => new SheetArea(sheetName, GetAreaAfterDeletes(area, sheetDeletes)));
+            }
+        }
+
+        private static Area GetAreaAfterDeletes(Area sourceArea, IEnumerable<XLCellDelete> deletes)
+        {
+            var area = sourceArea;
+            foreach (var delete in deletes)
+            {
+                // A delete that moves only a part of the area does not change the source.
+                if (!delete.TryApply(area, out var shifted))
+                    continue;
+
+                // If the operation removes the whole source, the source keeps the area from before the operation.
+                if (shifted is not { } newArea)
+                    return sourceArea;
+
+                area = newArea;
+            }
+
+            return area;
         }
 
         /// <summary>

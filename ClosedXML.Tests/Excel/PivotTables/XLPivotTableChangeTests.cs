@@ -687,6 +687,110 @@ internal class XLPivotTableChangeTests
         Assert.AreEqual("Data!A1:E4", GetSource(pt));
     }
 
+    // The delete removes the whole source.
+    [TestCase("rows 3:6", "C3:G6")]
+    [TestCase("rows 1:8", "C3:G6")]
+    [TestCase("rows 1:1,3:6", "C3:G6")]
+    [TestCase("columns C:G", "C3:G6")]
+    [TestCase("columns A:H", "C3:G6")]
+    [TestCase("rows of the range B2:H7", "C3:G6")]
+    [TestCase("columns of the range B2:H7", "C3:G6")]
+
+    // A part of the source remains.
+    [TestCase("rows 1:4", "C1:G2")]
+    [TestCase("rows 5:9", "C3:G4")]
+    [TestCase("rows 1:1,4:4,6:6", "C2:G3")]
+    [TestCase("columns A:D", "A3:C6")]
+    [TestCase("columns A:A,D:D,G:G", "B3:D6")]
+    [TestCase("rows of the range C3:D6", "E3:G6")]
+    [TestCase("rows of the range C5:G5", "C3:G5")]
+
+    // The delete moves only a part of the source.
+    [TestCase("rows of the range C1:D2", "C3:G6")]
+    public void Source_area_after_delete_of_many_parts(string parts, string expectedArea)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var data = wb.Worksheet("Data");
+        data.Row(1).InsertRowsAbove(2);
+        data.Column(1).InsertColumnsBefore(2);
+        Assert.AreEqual("Data!C3:G6", GetSource(pt));
+
+        var area = parts.Split(' ').Last();
+        if (parts.StartsWith("rows of the range"))
+            data.Range(area).Rows().Delete();
+        else if (parts.StartsWith("columns of the range"))
+            data.Range(area).Columns().Delete();
+        else if (parts.StartsWith("rows"))
+            data.Rows(area).Delete();
+        else
+            data.Columns(area).Delete();
+        Assert.AreEqual($"Data!{expectedArea}", GetSource(pt));
+
+        // The next change moves the source again.
+        data.Row(1).InsertRowsAbove(1);
+        Assert.AreEqual(new SheetArea("Data", Area.Parse(expectedArea).ShiftRows(1)).ToString(), GetSource(pt));
+    }
+
+    [Test]
+    public void Source_area_stays_after_delete_of_all_rows_of_a_table_and_a_range()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var data = wb.Worksheet("Data");
+        var table = data.Range("A2:E5").CreateTable();
+        table.ShowHeaderRow = false;
+
+        // The source has the rows 1 to 4, and the table has the rows 3 to 5.
+        table.DataRange.Rows().Delete();
+
+        Assert.AreEqual("Data!A1:E2", GetSource(pt));
+    }
+
+    [Test]
+    public void Delete_of_rows_in_several_sheets_changes_each_source_and_pivot_table()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var data = wb.Worksheet("Data");
+        var other = wb.AddWorksheet("Other");
+        var otherTable = other.PivotTables.Add("other", other.Cell("A9"), other.Cell("A1").InsertData(new object[] { ("X", "Y"), (1, 2), (3, 4) }));
+        pt.Worksheet.Cell("A1").Value = "text";
+
+        wb.FindRows(row => row.RowNumber() <= 3 && !row.IsEmpty()).Delete();
+
+        Assert.AreEqual("Data!A1:E1", GetSource(pt));
+        Assert.AreEqual("Other!A1:B3", GetSource(otherTable));
+        Assert.AreEqual("A4", pt.TargetCell.Address.ToString());
+        Assert.AreEqual("A6", otherTable.TargetCell.Address.ToString());
+        Assert.AreEqual("Rome", data.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Nested_deletes_change_source_after_the_last_scope()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var data = (XLWorksheet)wb.Worksheet("Data");
+        var parts = new[] { (XLRangeBase)data.Row(1) };
+
+        // The exception ends the scopes. A second end of a scope has no effect.
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var outer = XLDeleteCollector.Begin(parts);
+            data.Row(4).Delete();
+            using (var inner = XLDeleteCollector.Begin(parts))
+            {
+                data.Rows(2, 3).Delete();
+                inner.Dispose();
+            }
+
+            Assert.AreEqual("Data!A1:E4", GetSource(pt));
+            throw new InvalidOperationException();
+        });
+
+        Assert.AreEqual("Data!A1:E1", GetSource(pt));
+        data.Row(1).InsertRowsAbove(1);
+        data.Row(1).Delete();
+        Assert.AreEqual("Data!A1:E1", GetSource(pt));
+    }
+
     [Test]
     public void Source_area_uses_new_name_of_sheet()
     {
@@ -978,11 +1082,90 @@ internal class XLPivotTableChangeTests
         ws.Range("A8:A9").Delete(XLShiftDeletedCells.ShiftCellsLeft);
 
         // Out of the sheet.
-        ((XLPivotTable)pt).OnInsertAreaAndShiftDown(new Area(1, 1, XLHelper.MaxRowNumber - 9, XLHelper.MaxColumnNumber));
-        ((XLPivotTable)pt).OnInsertAreaAndShiftRight(new Area(1, 1, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber - 4));
+        var sheet = (XLWorksheet)ws;
+        ((ISheetListener)sheet.PivotTables).OnInsertAreaAndShiftDown(sheet, new Area(1, 1, XLHelper.MaxRowNumber - 9, XLHelper.MaxColumnNumber));
+        ((ISheetListener)sheet.PivotTables).OnInsertAreaAndShiftRight(sheet, new Area(1, 1, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber - 4));
 
         Assert.AreEqual("C7:E10", ((XLPivotTable)pt).Area.ToString());
         Assert.AreEqual("C5", pt.TargetCell.Address.ToString());
+    }
+
+    // The second pivot table would be on top of the first one.
+    [TestCase("rows 5:19", "A5:B8 A20:B23 A40:B43", "A5:B8 A20:B23 A25:B28")]
+    [TestCase("rows 5:39", "A5:B8 A20:B23 A40:B43", "A5:B8 A20:B23 A40:B43")]
+    [TestCase("rows of the range A5:B19", "A5:B8 A20:B23 D20:E23", "A5:B8 A20:B23 D20:E23")]
+    [TestCase("columns C:G", "C1:D4 H1:I4 M1:N4", "C1:D4 H1:I4 M1:N4")]
+    [TestCase("columns B:G", "C1:D4 H1:I4 A9:Z12", "C1:D4 H1:I4 A9:Z12")]
+
+    // The third pivot table stays, because the second one stays.
+    [TestCase("rows 5:19", "A5:B8 A20:B23 A38:B38", "A5:B8 A20:B23 A38:B38")]
+
+    // An insert moves only the first pivot table.
+    [TestCase("insert A1:B3", "A5:B8 A10:C13 A20:B23", "A5:B8 A10:C13 A23:B26")]
+    [TestCase("insert A1:B1", "A5:B8 A10:C13 A20:B23", "A6:B9 A10:C13 A21:B24")]
+    public void Pivot_table_does_not_move_on_top_of_a_different_one(string change, string areas, string expectedAreas)
+    {
+        // The order of the pivot tables has no effect.
+        foreach (var order in new[] { new[] { 0, 1, 2 }, new[] { 2, 1, 0 }, new[] { 1, 2, 0 } })
+        {
+            using var created = CreateWorkbook(out var pt);
+            var createdSheet = created.Worksheet("P");
+            createdSheet.PivotTables.DeleteAll();
+            var parsedAreas = areas.Split(' ').Select(Area.Parse).ToArray();
+            foreach (var i in order)
+            {
+                var pivotTable = (XLPivotTable)createdSheet.PivotTables.Add($"pt{i}", createdSheet.Cell("A1"), pt.PivotCache);
+                pivotTable.Area = parsedAreas[i];
+            }
+
+            using var wb = SaveAndLoad(created);
+            var ws = wb.Worksheet("P");
+            var area = change.Split(' ').Last();
+            if (change.StartsWith("insert"))
+                ws.Range(area).InsertRowsAbove(ws.Range(area).RowCount());
+            else if (change.StartsWith("rows of the range"))
+                ws.Range(area).Rows().Delete();
+            else if (change.StartsWith("rows"))
+                ws.Rows(area).Delete();
+            else
+                ws.Columns(area).Delete();
+
+            var actualAreas = ws.PivotTables.Cast<XLPivotTable>().OrderBy(p => p.Name).Select(p => p.Area.ToString());
+            Assert.AreEqual(expectedAreas, string.Join(" ", actualAreas));
+        }
+    }
+
+    [Test]
+    public void Pivot_table_does_not_move_on_top_of_the_filters_of_a_different_one()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        pt.ReportFilters.Add("Kind");
+        ((XLPivotTable)pt).Area = Area.Parse("A20:B25");
+        var first = (XLPivotTable)pt.Worksheet.PivotTables.Add("first", pt.Worksheet.Cell("A1"), pt.PivotCache);
+        first.Area = Area.Parse("A2:B8");
+
+        // The filters and the blank row have the rows 17 to 19.
+        pt.Worksheet.Rows(3, 11).Delete();
+        Assert.AreEqual("A20:B25", ((XLPivotTable)pt).Area.ToString());
+
+        pt.Worksheet.Rows(9, 16).Delete();
+        Assert.AreEqual("A12:B17", ((XLPivotTable)pt).Area.ToString());
+        Assert.AreEqual("A2:B8", first.Area.ToString());
+    }
+
+    [Test]
+    public void Pivot_tables_that_already_overlap_move_together()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        ((XLPivotTable)pt).Area = Area.Parse("A5:B8");
+        var second = (XLPivotTable)pt.Worksheet.PivotTables.Add("second", pt.Worksheet.Cell("A1"), pt.PivotCache);
+        second.Area = Area.Parse("B7:C9");
+
+        pt.Worksheet.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("A6:B9", ((XLPivotTable)pt).Area.ToString());
+        Assert.AreEqual("B8:C10", second.Area.ToString());
     }
 
     #endregion

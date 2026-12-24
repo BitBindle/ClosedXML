@@ -11,9 +11,15 @@ namespace ClosedXML.Excel
         public XLPivotTables(XLWorksheet worksheet)
         {
             Worksheet = worksheet ?? throw new ArgumentNullException(nameof(worksheet));
+            Deletes = new XLDeleteCollector(ApplyDeletes);
         }
 
         internal XLWorksheet Worksheet { get; }
+
+        /// <summary>
+        /// The deletes of cells that move the pivot tables.
+        /// </summary>
+        internal XLDeleteCollector Deletes { get; }
 
         public void Add(XLPivotTable pivotTable)
         {
@@ -95,29 +101,79 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            foreach (var pivotTable in _pivotTables.Values)
-                pivotTable.OnInsertAreaAndShiftDown(insertedArea);
+            Move(pivotTable => pivotTable.GetOffsetOfInsertAbove(insertedArea));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            foreach (var pivotTable in _pivotTables.Values)
-                pivotTable.OnInsertAreaAndShiftRight(insertedArea);
+            Move(pivotTable => pivotTable.GetOffsetOfInsertBefore(insertedArea));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
-            foreach (var pivotTable in _pivotTables.Values)
-                pivotTable.OnDeleteAreaAndShiftLeft(deletedArea);
+            Deletes.Add(new XLCellDelete(sheet, deletedArea, false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
-            foreach (var pivotTable in _pivotTables.Values)
-                pivotTable.OnDeleteAreaAndShiftUp(deletedArea);
+            Deletes.Add(new XLCellDelete(sheet, deletedArea, true));
         }
 
         #endregion
+
+        private void ApplyDeletes(IReadOnlyList<XLCellDelete> deletes)
+        {
+            foreach (var delete in deletes)
+            {
+                Move(pivotTable => delete.MovesCellsUp
+                    ? pivotTable.GetOffsetOfDeleteAbove(delete.Area)
+                    : pivotTable.GetOffsetOfDeleteBefore(delete.Area));
+            }
+        }
+
+        /// <summary>
+        /// Move the pivot tables. Excel can't open a file with one pivot table on top of a different one. Thus a pivot table
+        /// stays at its place if the move puts it on top of a different one.
+        /// </summary>
+        private void Move(Func<XLPivotTable, (int Rows, int Columns)> getOffset)
+        {
+            var moves = new Dictionary<XLPivotTable, (int Rows, int Columns)>();
+            foreach (var pivotTable in _pivotTables.Values)
+            {
+                var offset = getOffset(pivotTable);
+                if (offset != default)
+                    moves.Add(pivotTable, offset);
+            }
+
+            // A pivot table that stays can block a different one. Remove all blocked moves of a step together, because the
+            // order of the pivot tables must not change the result.
+            List<XLPivotTable> blocked;
+            do
+            {
+                blocked = moves.Keys.Where(IsBlocked).ToList();
+                foreach (var pivotTable in blocked)
+                    moves.Remove(pivotTable);
+            } while (blocked.Count > 0);
+
+            foreach (var (pivotTable, offset) in moves)
+                pivotTable.Move(offset.Rows, offset.Columns);
+
+            bool IsBlocked(XLPivotTable pivotTable)
+            {
+                var oldArea = pivotTable.GetAreaWithFilters();
+                var newArea = GetNewArea(pivotTable);
+                return _pivotTables.Values.Any(other =>
+                    other != pivotTable &&
+                    newArea.Intersect(GetNewArea(other)) is not null &&
+                    oldArea.Intersect(other.GetAreaWithFilters()) is null);
+            }
+
+            Area GetNewArea(XLPivotTable pivotTable)
+            {
+                var (rows, columns) = moves.GetValueOrDefault(pivotTable);
+                return pivotTable.GetAreaWithFilters(rows, columns);
+            }
+        }
 
         internal void Add(String name, IXLPivotTable pivotTable)
         {
