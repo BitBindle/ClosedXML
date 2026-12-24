@@ -16,7 +16,7 @@ namespace ClosedXML.Excel.Drawings
         public XLPictures(XLWorksheet worksheet)
         {
             _worksheet = worksheet;
-            Deleted = new HashSet<String>();
+            Deleted = new List<XLPicture>();
         }
 
         public int Count
@@ -25,53 +25,56 @@ namespace ClosedXML.Excel.Drawings
             get { return _pictures.Count; }
         }
 
-        internal ICollection<String> Deleted { get; private set; }
+        /// <summary>
+        /// Deleted pictures that are in the drawing part.
+        /// </summary>
+        internal ICollection<XLPicture> Deleted { get; }
 
         public IXLPicture Add(Stream stream)
         {
-            var picture = new XLPicture(_worksheet, stream);
-            _pictures.Add(picture);
-            picture.Name = GetNextPictureName();
-            return picture;
+            return Add(new XLPicture(_worksheet, stream));
         }
 
         public IXLPicture Add(Stream stream, string name)
         {
-            var picture = Add(stream);
-            picture.Name = name;
-            return picture;
+            return Add(new XLPicture(_worksheet, stream), name);
         }
 
         public IXLPicture Add(Stream stream, XLPictureFormat format)
         {
-            var picture = new XLPicture(_worksheet, stream, format);
-            _pictures.Add(picture);
-            picture.Name = GetNextPictureName();
-            return picture;
+            return Add(new XLPicture(_worksheet, stream, format));
         }
 
         public IXLPicture Add(Stream stream, XLPictureFormat format, string name)
         {
-            var picture = Add(stream, format);
-            picture.Name = name;
-            return picture;
+            return Add(new XLPicture(_worksheet, stream, format), name);
         }
 
         public IXLPicture Add(string imageFile)
         {
-            using (var fs = File.OpenRead(imageFile))
-            {
-                var picture = new XLPicture(_worksheet, fs);
-                _pictures.Add(picture);
-                picture.Name = GetNextPictureName();
-                return picture;
-            }
+            using var fs = File.OpenRead(imageFile);
+            return Add(fs);
         }
 
         public IXLPicture Add(string imageFile, string name)
         {
-            var picture = Add(imageFile);
+            using var fs = File.OpenRead(imageFile);
+            return Add(fs, name);
+        }
+
+        private XLPicture Add(XLPicture picture)
+        {
+            picture.Name = GetNextPictureName(Count + 1);
+            _pictures.Add(picture);
+            return picture;
+        }
+
+        private XLPicture Add(XLPicture picture, string name)
+        {
+            // The setter throws for a name that is not available. Set the name first, so the sheet does not get the picture.
+            picture.Name = GetNextPictureName(Count + 1);
             picture.Name = name;
+            _pictures.Add(picture);
             return picture;
         }
 
@@ -82,7 +85,11 @@ namespace ClosedXML.Excel.Drawings
 
         public void Delete(IXLPicture picture)
         {
-            Delete(picture.Name);
+            // Pictures of a loaded sheet can have the same name.
+            if (picture is not XLPicture xlPicture || !_pictures.Contains(xlPicture))
+                throw new ArgumentOutOfRangeException(nameof(picture), $"Picture {picture.Name} was not found.");
+
+            Delete(xlPicture);
         }
 
         public void Delete(string pictureName)
@@ -95,12 +102,15 @@ namespace ClosedXML.Excel.Drawings
                 throw new ArgumentOutOfRangeException(nameof(pictureName), $"Picture {pictureName} was not found.");
 
             foreach (var picture in picturesToDelete)
-            {
-                if (!string.IsNullOrEmpty(picture.RelId))
-                    Deleted.Add(picture.RelId);
+                Delete(picture);
+        }
 
-                _pictures.Remove(picture);
-            }
+        private void Delete(XLPicture picture)
+        {
+            if (!string.IsNullOrEmpty(picture.RelId))
+                Deleted.Add(picture);
+
+            _pictures.Remove(picture);
         }
 
         IEnumerator<IXLPicture> IEnumerable<IXLPicture>.GetEnumerator()
@@ -142,17 +152,18 @@ namespace ClosedXML.Excel.Drawings
         /// Add a loaded picture. The picture uses the <paramref name="imageStream"/> without a copy
         /// and owns it.
         /// </summary>
-        internal XLPicture AddOwned(MemoryStream imageStream, string name, int id)
+        internal XLPicture AddOwned(MemoryStream imageStream, string name, long id)
         {
-            var picture = XLPicture.FromOwnedStream(_worksheet, imageStream);
-            _pictures.Add(picture);
-            picture.Name = GetNextPictureName();
+            var picture = Add(XLPicture.FromOwnedStream(_worksheet, imageStream));
 
             // Excel can save a picture with an empty name. Keep the generated name for it, as Excel does.
             if (!String.IsNullOrEmpty(name))
                 picture.SetName(name);
 
-            picture.Id = id;
+            // The file can have an id two times or an id that is too large. The picture then keeps its generated id.
+            if (id <= Int32.MaxValue && _pictures.All(p => p.Id != id))
+                picture.Id = (Int32)id;
+
             return picture;
         }
 
@@ -165,13 +176,12 @@ namespace ClosedXML.Excel.Drawings
             {
                 var hasDuplicate = _pictures.Any(p => p != picture && p.Name.Equals(picture.Name, StringComparison.OrdinalIgnoreCase));
                 if (hasDuplicate)
-                    picture.SetName(GetNextPictureName());
+                    picture.SetName(GetNextPictureName(Count));
             }
         }
 
-        private String GetNextPictureName()
+        private String GetNextPictureName(Int32 pictureNumber)
         {
-            var pictureNumber = this.Count;
             while (_pictures.Any(p => p.Name.Equals($"Picture {pictureNumber}", StringComparison.OrdinalIgnoreCase)))
             {
                 pictureNumber++;

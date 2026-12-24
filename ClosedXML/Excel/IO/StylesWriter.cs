@@ -196,7 +196,7 @@ internal class StylesWriter
             WriteNumberFormats(xml, numberFormatMap, predefinedNumberFormats);
 
         // Fonts. Register default format font as font zero. The font zero is used for font name and size.
-        var firstFontValues = new Dictionary<XLFontFormatValue, int> { { styles.DefaultFormat.Font, 0 } };
+        var firstFontValues = new Dictionary<XLFontFormatValue, int> { { styles.DefaultCellFormat.Font, 0 } };
         var fontFormatsMap = SequentialMap<int, XLFontFormatValue>.Create(usedFonts, styles.Fonts, firstFontValues);
         if (fontFormatsMap.Count > 0)
             WriteFonts(xml, fontFormatsMap);
@@ -228,7 +228,7 @@ internal class StylesWriter
         if (cellStylesMap.Count > 0)
             WriteCellStyleXfs(xml, cellStylesMap, numberFormatMap, fontFormatsMap, fillsFormatsMap, borderFormatsMap);
 
-        var firstCellXfsValues = new Dictionary<XLCellFormatValue, int> { { styles.DefaultFormat, 0 } };
+        var firstCellXfsValues = new Dictionary<XLCellFormatValue, int> { { styles.DefaultCellFormat, 0 } };
         var cellXfsMap = SequentialMap<int, XLCellFormatValue>.Create(usedCellFormats, styles.CellFormats, firstCellXfsValues);
         WriteCellXfs(xml, cellXfsMap, numberFormatMap, fontFormatsMap, fillsFormatsMap, borderFormatsMap, cellStylesMap);
 
