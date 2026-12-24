@@ -532,7 +532,7 @@ internal class WorksheetPartReader
             if (c.Type != null)
                 conditionalFormat.ContentTypes.Add(c.Type.Value.ToClosedXml());
             if (c.Val?.Value is { } threshold)
-                conditionalFormat.Values.Add(new XLFormula { Value = FormulaTransformation.RestoreSpillOperator(threshold) });
+                conditionalFormat.Values.Add(XLFormula.CreateThreshold(c.Type?.Value.ToClosedXml(), FormulaTransformation.RestoreSpillOperator(threshold)));
             else
                 conditionalFormat.Values.Add(null);
 

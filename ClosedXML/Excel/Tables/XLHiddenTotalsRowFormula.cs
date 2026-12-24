@@ -109,9 +109,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the name of a sheet. The references to a totals row get the name from the sheet of their table.
+        /// Change the name of a sheet or a table. The references to a totals row get the name from the sheet of their table.
         /// </summary>
-        internal void RenameSheet(RenameRefModVisitor visitor)
+        internal void Rename(RenameRefModVisitor visitor)
         {
             _text = Modify(_text, _table, visitor);
         }

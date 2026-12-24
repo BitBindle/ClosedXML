@@ -7,6 +7,7 @@ using System.Dynamic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using ClosedXML.Parser;
 
@@ -902,6 +903,21 @@ namespace ClosedXML.Excel
             ShowAutoFilter = true;
         }
 
+        /// <summary>
+        /// Set the header row of a new table. The sheet can return an unused table object of the same cells, for example
+        /// from <see cref="IXLRange.AsTable()"/>. The fields of that object can have different names.
+        /// </summary>
+        internal void InitializeHeaderRow(Boolean hasHeaderRow)
+        {
+            // The header cells can have new values since the last read of the fields.
+            _lastRangeAddress = null;
+            if (hasHeaderRow && _showHeaderRow)
+                return;
+
+            _showHeaderRow = hasHeaderRow;
+            _fieldNames = CreateFieldNames();
+        }
+
         internal void OnAddedToTables()
         {
             if (!_showHeaderRow)
@@ -1207,7 +1223,7 @@ namespace ClosedXML.Excel
             if (sheet != Worksheet)
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
 
-            return CopyTo(sheet);
+            return CopyTo(sheet, copyData: true);
         }
 
         /// <summary>
@@ -1238,29 +1254,45 @@ namespace ClosedXML.Excel
         /// </summary>
         internal IEnumerable<XLHiddenTotalsRowFormula> HiddenTotalsRowFormulas => _fieldNames.Values.Select(f => f.HiddenTotalsRowFormula).OfType<XLHiddenTotalsRowFormula>();
 
-        internal IXLTable CopyTo(XLWorksheet targetSheet, bool copyData = true)
+        /// <summary>
+        /// Copy the table to the same cells of a different sheet.
+        /// </summary>
+        /// <param name="targetSheet">The sheet of the copy.</param>
+        /// <param name="copyData">
+        /// If false, the sheet already has the cells of the table and the visibility of its rows. Then the method also
+        /// copies the conditions of the filter.
+        /// </param>
+        /// <param name="name">The name of the copy. The copy keeps the name of the table when it is <c>null</c>.</param>
+        internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string? name = null)
         {
             if (targetSheet == Worksheet)
                 throw new InvalidOperationException("Cannot copy table to the worksheet it already belongs to.");
 
             var targetRange = targetSheet.Range(RangeAddress.WithoutWorksheet());
 
-            // A table without used cells has nothing to copy. The copy of a sheet copies the cells
-            // before the tables, so it does not copy the data.
+            // Copy all cells of the table, because its first row and its first column can be blank. The copy of a
+            // sheet copies the cells before the tables, so it does not copy the data.
             if (copyData)
-                RangeUsed()?.CopyTo(targetRange);
+                CopyTo((IXLRangeBase)targetRange);
 
             // The name belongs to an existing table. A name from a file can break a rule of Excel.
-            var newTable = (XLTable)targetSheet.Table(targetRange, Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false);
+            var newTable = (XLTable)targetSheet.Table(targetRange, name ?? Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, hasHeaderRow: ShowHeaderRow, keepArea: true);
 
             newTable.RelId = null;
             newTable.EmphasizeFirstColumn = EmphasizeFirstColumn;
             newTable.EmphasizeLastColumn = EmphasizeLastColumn;
             newTable.ShowRowStripes = ShowRowStripes;
             newTable.ShowColumnStripes = ShowColumnStripes;
-            newTable.ShowAutoFilter = ShowAutoFilter;
+            newTable._showAutoFilter = _showAutoFilter;
             newTable.Theme = Theme;
             newTable._showTotalsRow = ShowTotalsRow;
+
+            // The cells do not have the names of a table without a header row.
+            if (!ShowHeaderRow)
+            {
+                foreach (var field in Fields.ToList())
+                    newTable.AddField(field.Name);
+            }
 
             Int32 fieldCount = ColumnCount();
             for (Int32 f = 0; f < fieldCount; f++)
@@ -1274,8 +1306,21 @@ namespace ClosedXML.Excel
                     tableField.Name = tField.Name;
 
                 tableField.CopyTotalsRowFrom(tField);
+                tableField.HeaderFormatValue = GetTargetFormat(tField.HeaderFormatValue);
+                tableField.DataFormatValue = GetTargetFormat(tField.DataFormatValue);
+                tableField.TotalFormatValue = GetTargetFormat(tField.TotalFormatValue);
             }
+
+            if (!copyData)
+                newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
+
             return newTable;
+
+            // The target can be in a different workbook, and each workbook must register its formats.
+            XLDxfValue? GetTargetFormat(XLDxfValue? format)
+            {
+                return format is null ? null : targetSheet.Workbook.Styles.RegisterDxFormat(format);
+            }
         }
 
         #region Append and replace data

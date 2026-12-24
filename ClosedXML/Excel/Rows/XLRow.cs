@@ -501,9 +501,66 @@ namespace ClosedXML.Excel
             row.Clear();
             var newRow = (XLRow)row;
             CopyPropertiesTo(newRow);
+
+            // The clear keeps the format of the target row, and a row without a format has the formats of its own sheet.
+            var isInSheet = newRow.Worksheet == Worksheet;
+            if (FormatValue is null)
+                newRow.FormatValue = isInSheet ? null : GetFormatForRowOf(newRow.Worksheet);
+
             target.CopyFrom(source, prepared);
+            if (FormatValue is null && !isInSheet)
+                CopyColumnFormatsTo(newRow);
+
+            // The clear removed the cells that a new row gets in the columns of the sheet. A later change of the format of
+            // the row or a column needs them.
+            foreach (var columnNumber in newRow.Worksheet.Internals.ColumnsCollection.Keys)
+                newRow.Worksheet.Cell(newRow.RowNumber(), columnNumber).PingStyle();
 
             return newRow;
+        }
+
+        /// <summary>
+        /// Get the format for a copy of this row, which has no format, in a different sheet.
+        /// </summary>
+        /// <returns>The format of this sheet or <c>null</c>, if the empty cells of the other sheet already have it.</returns>
+        private XLCellFormatValue? GetFormatForRowOf(XLWorksheet targetSheet)
+        {
+            var sheetFormat = GetFormatFor(targetSheet, Worksheet.GetFormat());
+            var targetColumns = targetSheet.Internals.ColumnsCollection;
+            var hasSheetFormat = XLCellFormatValue.AreSame(sheetFormat, targetSheet.GetFormat()) &&
+                                 HasSheetFormat(targetColumns.Tail) &&
+                                 targetColumns.Values.All(HasSheetFormat);
+            return hasSheetFormat ? null : sheetFormat;
+
+            bool HasSheetFormat(IXLFormatContainer? column)
+            {
+                return column?.FormatValue is not { } format || XLCellFormatValue.AreSame(format, sheetFormat);
+            }
+        }
+
+        /// <summary>
+        /// Give the format of the columns to the cells of a row in a different sheet. The copy of the cells skips a cell
+        /// that has the format of its column.
+        /// </summary>
+        private void CopyColumnFormatsTo(XLRow newRow)
+        {
+            var sheetFormat = Worksheet.GetFormat();
+            foreach (var (columnNumber, column) in Worksheet.Internals.ColumnsCollection)
+            {
+                if (column.FormatValue is null || XLCellFormatValue.AreSame(column.FormatValue, sheetFormat))
+                    continue;
+
+                var format = Worksheet.GetStyleValue(new Point(RowNumber(), columnNumber));
+                newRow.Worksheet.Cell(newRow.RowNumber(), columnNumber).FormatValue = GetFormatFor(newRow.Worksheet, format);
+            }
+        }
+
+        /// <summary>
+        /// Get a format of this sheet for a different sheet. Only a different workbook needs a search of the format.
+        /// </summary>
+        private XLCellFormatValue GetFormatFor(XLWorksheet targetSheet, XLCellFormatValue format)
+        {
+            return targetSheet.Workbook == Worksheet.Workbook ? format : targetSheet.Workbook.Styles.GetRegisteredCellFormat(format);
         }
 
         /// <summary>
