@@ -94,6 +94,160 @@ internal class TableIdTests
         AssertTable(withoutColumn, "T", 7, ("renamed", 5), ("middle", 10), ("b", 9));
     }
 
+    private static readonly (string Name, Action<IXLWorksheet> Change, (string Name, uint Id)[] Columns)[] HeaderChanges =
+    [
+        ("value of a cell", ws => ws.Cell("A1").Value = "renamed", [("renamed", 5), ("b", 9)]),
+        ("change of the case", ws => ws.Cell("A1").Value = "A", [("A", 5), ("b", 9)]),
+        ("number", ws => ws.Cell("B1").Value = 5, [("a", 5), ("5", 9)]),
+        ("all header cells", ws => ws.Cell("A1").InsertData(new object[] { new object[] { "x", "y" }, new object[] { 1, 2 } }), [("x", 5), ("y", 9)]),
+        ("inserted table data", ws => ws.Cell("B1").InsertData(new[] { "y", "1" }), [("a", 5), ("y", 9)]),
+        ("copy of a cell", ws =>
+        {
+            ws.Cell("D1").Value = "copied";
+            ws.Cell("A1").CopyFrom("D1");
+        }, [("copied", 5), ("b", 9)]),
+        ("copy of a cell before an insert of a row", ws =>
+        {
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+            ws.Cell("D1").Value = "copied";
+            ws.Cell("A1").CopyFrom("D1");
+            ws.Row(1).InsertRowsAbove(1);
+        }, [("copied", 5), ("b", 9)]),
+        ("insert of a row", ws =>
+        {
+            ws.Row(1).InsertRowsAbove(1);
+            ws.Cell("A2").Value = "renamed";
+        }, [("renamed", 5), ("b", 9)]),
+        ("insert of a column before the table", ws =>
+        {
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Cell("B1").Value = "renamed";
+        }, [("renamed", 5), ("b", 9)]),
+        ("insert of a column in the table", ws =>
+        {
+            ws.Column(2).InsertColumnsBefore(1);
+            ws.Cell("C1").Value = "renamed";
+        }, [("a", 5), ("Column2", 10), ("renamed", 9)]),
+        ("delete of a column", ws =>
+        {
+            ws.Column(1).Delete();
+            ws.Cell("A1").Value = "renamed";
+        }, [("renamed", 9)]),
+        ("delete and insert of a column", ws =>
+        {
+            ws.Column(2).Delete();
+            ws.Table("T").InsertColumnsAfter(1);
+            ws.Cell("D1").Value = "copied";
+            ws.Cell("B1").CopyFrom("D1");
+        }, [("a", 5), ("copied", 10)]),
+        ("swap of equal names", ws =>
+        {
+            // Two equal names are not valid. The second write corrects the header row.
+            ws.Cell("A1").CopyFrom("B1");
+            ws.Cell("B1").Value = "c";
+        }, [("b", 9), ("c", 10)])
+    ];
+
+    private static readonly TestCaseData[] HeaderChangeCases = HeaderChanges
+        .Select(change => new TestCaseData(change.Change, change.Columns).SetArgDisplayNames(change.Name))
+        .ToArray();
+
+    [TestCaseSource(nameof(HeaderChangeCases))]
+    [Issue("192")]
+    public void First_change_of_the_header_row_after_load_keeps_ids(Action<IXLWorksheet> change, (string Name, uint Id)[] columns)
+    {
+        using var file = CreateWorkbook();
+
+        using var saved = LoadAndSave(file, wb => change(wb.Worksheet("S1")));
+
+        AssertTable(saved, "T", 7, columns);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Change_of_the_header_row_after_load_keeps_formats_and_totals_row_function()
+    {
+        using var file = CreateWorkbook(table =>
+        {
+            table.Reference = "A1:B4";
+            table.TotalsRowCount = 1;
+            table.TableColumns!.Elements<TableColumn>().First().TotalsRowFunction = TotalsRowFunctionValues.Sum;
+            table.TableColumns.Elements<TableColumn>().First().DataFormatId = 2;
+        });
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            ws.Cell("D1").Value = "copied";
+            ws.Cell("A1").CopyFrom("D1");
+        });
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var column = document.WorkbookPart!.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Single().Table!.TableColumns!.Elements<TableColumn>().First();
+        Assert.AreEqual(("copied", 5), (column.Name!.Value, column.Id!.Value));
+        Assert.AreEqual(TotalsRowFunctionValues.Sum, column.TotalsRowFunction!.Value);
+        Assert.NotNull(column.DataFormatId);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("192")]
+    public void Table_that_comes_back_after_its_removal_keeps_ids(bool saveBetween)
+    {
+        using var file = CreateWorkbook(table =>
+        {
+            table.Comment = "note";
+            table.DataFormatId = 1;
+        });
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            var table = ws.Table("T");
+            ws.Tables.Remove("T");
+            if (saveBetween)
+                wb.SaveAs(new MemoryStream());
+
+            ws.Tables.Add(table);
+            ws.Row(1).InsertRowsAbove(2);
+            Assert.AreEqual("A3:B5", table.RangeAddress.ToString());
+        });
+
+        AssertTable(saved, "T", 7, ("a", 5), ("b", 9));
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var savedTable = document.WorkbookPart!.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Single().Table!;
+        Assert.NotNull(savedTable.DataFormatId);
+
+        // The first save deletes the part with the comment.
+        Assert.AreEqual(saveBetween ? null : "note", savedTable.Comment?.Value);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void New_table_at_the_address_of_a_moved_table_is_a_new_table()
+    {
+        using var file = CreateWorkbook(table => table.Comment = "note");
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            var table = ws.Table("T");
+            table.ShowRowStripes = false;
+            ws.Row(1).InsertRowsAbove(5);
+            AddTable(ws, "New");
+            Assert.AreNotSame(table, ws.Table("New"));
+            ws.Tables.Remove("T");
+            var second = ws.Range("A6:B8").CreateTable("Second");
+            Assert.AreNotSame(table, second);
+            Assert.True(second.ShowRowStripes);
+        });
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var tables = document.WorkbookPart!.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Select(p => p.Table!).ToList();
+        CollectionAssert.AreEquivalent(new[] { 8, 9 }, tables.Select(t => t.Id!.Value));
+        Assert.True(tables.All(t => t.Comment is null));
+    }
+
     [Test]
     [Issue("192")]
     public void Resize_and_hidden_header_row_keep_ids()

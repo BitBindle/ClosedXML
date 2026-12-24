@@ -239,13 +239,19 @@ namespace ClosedXML.Excel
                 }
             }
 
+            var cellRange = new Area(Point, Point);
+            if (setTableHeader)
+            {
+                foreach (var table in Worksheet.Tables)
+                    table.ReadFieldNamesBeforeWrite(cellRange);
+            }
+
             SetOnlyValue(value);
 
             FormulaA1 = null;
 
             if (setTableHeader)
             {
-                var cellRange = new Area(Point, Point);
                 foreach (var table in Worksheet.Tables)
                     table.RefreshFieldsFromCells(cellRange);
             }

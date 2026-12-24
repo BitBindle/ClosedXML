@@ -104,6 +104,14 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Set the name that the header cell already has.
+        /// </summary>
+        internal void SetNameOfHeaderCell(String headerName)
+        {
+            name = headerName;
+        }
+
         public IXLTable Table { get { return table; } }
 
         public IXLCell? TotalsCell

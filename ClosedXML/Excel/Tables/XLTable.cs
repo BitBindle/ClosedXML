@@ -53,10 +53,64 @@ namespace ClosedXML.Excel
         /// </summary>
         internal Area Area => Area.FromRangeAddress(RangeAddress);
 
+        /// <summary>
+        /// Is the position of a field in the header row different from <see cref="XLTableField.Index"/>?
+        /// </summary>
+        private bool _hasMovedFields;
+
+        /// <summary>
+        /// Read the header row before a write to its cells. Then the write changes the name of a field. After the write,
+        /// a read cannot always find the field of a new name.
+        /// </summary>
+        internal void ReadFieldNamesBeforeWrite(Area writtenArea)
+        {
+            if (!ShowHeaderRow || (_lastRangeAddress != null && _lastRangeAddress.Equals(RangeAddress)))
+                return;
+
+            if (Area.SliceFromTop(1).Intersect(writtenArea) is null)
+                return;
+
+            // The write can correct a header row with equal names. A read of such a header row throws.
+            var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            var position = 1;
+            foreach (XLCell cell in ShownHeadersRow(false).Cells())
+            {
+                var name = cell.CachedValue.ToString(CultureInfo.CurrentCulture);
+                if (!names.Add(name.Length > 0 ? name : GetUniqueName("Column", position, true)))
+                    return;
+
+                position++;
+            }
+
+            _ = FieldNames;
+        }
+
+        /// <summary>
+        /// Gets the fields that have a new text in their header cell. The key is the position of the field.
+        /// </summary>
+        private Dictionary<int, XLTableField> GetRenamedFields()
+        {
+            var renamedFields = new Dictionary<int, XLTableField>();
+            if (_hasMovedFields)
+                return renamedFields;
+
+            var headerNames = ShownHeadersRow(false).Cells().Cast<XLCell>()
+                .Select(cell => cell.CachedValue.ToString(CultureInfo.CurrentCulture))
+                .ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+            foreach (var (name, field) in _fieldNames)
+            {
+                if (!headerNames.Contains(name))
+                    renamedFields.TryAdd(field.Index, field);
+            }
+
+            return renamedFields;
+        }
+
         private void RescanFieldNames()
         {
             if (ShowHeaderRow)
             {
+                var renamedFields = GetRenamedFields();
                 var oldFieldNames = _fieldNames;
                 _fieldNames = CreateFieldNames();
                 var headersRow = ShownHeadersRow(false);
@@ -82,7 +136,14 @@ namespace ClosedXML.Excel
                     if (_fieldNames.ContainsKey(name))
                         throw new ArgumentException("The header row contains more than one field name '" + name + "'.");
 
-                    _fieldNames.Add(name, new XLTableField(this, name) { Index = cellPos++ });
+                    // Some methods write a header cell and do not change the field.
+                    if (renamedFields.TryGetValue(cellPos, out var renamedField))
+                        renamedField.SetNameOfHeaderCell(name);
+                    else
+                        renamedField = new XLTableField(this, name) { Index = cellPos };
+
+                    _fieldNames.Add(name, renamedField);
+                    cellPos++;
 
                     // Field names are the source of the truth that is projected
                     // to the cells and field names can be only text. Fix the cell,
@@ -92,6 +153,8 @@ namespace ClosedXML.Excel
                         cell.SetValue(name, false, false);
                     }
                 }
+
+                _hasMovedFields = false;
             }
             else
             {
@@ -163,20 +226,6 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLTableFormats Formats { get; set; } = XLTableFormats.None;
 
-        /// <summary>
-        /// Remove the properties that connect the table with its table part. The worksheet uses the same object again
-        /// for a new table with the same address. The new table is not the table of the part.
-        /// </summary>
-        internal void ClearFileProperties()
-        {
-            RelId = null;
-            Id = null;
-            MaxFieldId = 0;
-            Formats = XLTableFormats.None;
-            foreach (var field in _fieldNames.Values)
-                field.Id = null;
-        }
-
         public IXLTableRange? DataRange
         {
             get
@@ -222,12 +271,18 @@ namespace ClosedXML.Excel
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
+            Worksheet.RelocateTable(this, oldAddress, newAddress);
+
             // The table can block a spill in the new area and allow one in the old area.
             foreach (var address in new[] { oldAddress, newAddress })
             {
                 if (address.IsValid)
                     Worksheet.InvalidateSpills(Excel.Area.FromRangeAddress(address));
             }
+
+            // An insert or a delete of a column changes the positions of the fields.
+            if (!oldAddress.IsValid || !newAddress.IsValid || oldAddress.ColumnSpan != newAddress.ColumnSpan)
+                _hasMovedFields = true;
         }
 
         #region IXLTable Members
@@ -560,6 +615,9 @@ namespace ClosedXML.Excel
             }
 
             this.RangeAddress = (XLRangeAddress)range.RangeAddress;
+
+            // The new range can have other columns, so a header without a field is a new field.
+            _hasMovedFields = true;
             RescanFieldNames();
 
             if (this.ShowTotalsRow)

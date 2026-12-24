@@ -1503,6 +1503,19 @@ namespace ClosedXML.Excel
             return table;
         }
 
+        /// <summary>
+        /// Put the table in the repository. A table that comes back to the sheet after its removal is not there.
+        /// </summary>
+        internal void RememberTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
+                return;
+
+            _rangeRepository.Remove(ref key);
+            _rangeRepository.Store(ref key, table);
+        }
+
         private void CheckRangeNotOverlappingOtherEntities(XLRange range)
         {
             // Check that the range doesn't overlap with any existing tables
@@ -1824,6 +1837,13 @@ namespace ClosedXML.Excel
                 if (maximumColumn > XLHelper.MaxColumnNumber || rowNumber > XLHelper.MaxRowNumber)
                     throw new ArgumentException("Data would write out of the sheet.");
 
+                if (rowBuffer.Count > 0)
+                {
+                    var writtenArea = new Area(rowNumber, origin.Column, rowNumber, origin.Column + rowBuffer.Count - 1);
+                    foreach (var table in Tables)
+                        table.ReadFieldNamesBeforeWrite(writtenArea);
+                }
+
                 var column = origin.Column;
                 for (var i = 0; i < rowBuffer.Count; ++i)
                 {
@@ -1963,6 +1983,37 @@ namespace ClosedXML.Excel
                     rangeIndex.Add(range);
                 }
             }
+        }
+
+        /// <summary>
+        /// Keep the table in the repository with its new address. Else a new table at the old address gets this table.
+        /// </summary>
+        internal void RelocateTable(XLTable table, XLRangeAddress oldAddress, XLRangeAddress newAddress)
+        {
+            var oldKey = new XLRangeKey(XLRangeType.Table, oldAddress);
+            if (!_rangeRepository.ContainsKey(ref oldKey, out var storedTable) || !ReferenceEquals(storedTable, table))
+                return;
+
+            _rangeRepository.Remove(ref oldKey);
+            if (!newAddress.IsValid)
+                return;
+
+            // A table of the sheet has priority over a table that the sheet doesn't have.
+            var newKey = new XLRangeKey(XLRangeType.Table, newAddress);
+            if (Enumerable.Contains(Tables, table))
+                _rangeRepository.Remove(ref newKey);
+
+            _rangeRepository.Store(ref newKey, table);
+        }
+
+        /// <summary>
+        /// Remove the table from the repository. Else a new table at the same address gets this table.
+        /// </summary>
+        internal void ForgetTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
+                _rangeRepository.Remove(ref key);
         }
 
         internal void DeleteColumn(int columnNumber)

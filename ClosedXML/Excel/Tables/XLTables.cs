@@ -37,6 +37,12 @@ namespace ClosedXML.Excel
         {
             var xlTable = (XLTable)table;
             _tables.Add(table.Name, xlTable);
+            if (xlTable.RangeAddress.IsValid)
+                xlTable.Worksheet.RememberTable(xlTable);
+
+            // A removed table can come back. If a save deleted its part, the table gets a new part.
+            if (xlTable.RelId is { } relId && !Deleted.Remove(relId))
+                xlTable.RelId = null;
 
             // The table blocks each spill in its area. Remove the values first, so they don't become field names.
             if (xlTable.RangeAddress.IsValid)
@@ -81,6 +87,7 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(name), $"Unable to delete table because the table name {name} could not be found.");
 
             _tables.Remove(name);
+            table.Worksheet.ForgetTable(table);
 
             // A delete of all cells of the table makes the range invalid. Then the table blocks no spill.
             if (table.RangeAddress.IsValid)
@@ -90,8 +97,6 @@ namespace ClosedXML.Excel
 
             if (relId is not null)
                 Deleted.Add(relId);
-
-            table.ClearFileProperties();
         }
 
         /// <summary>
