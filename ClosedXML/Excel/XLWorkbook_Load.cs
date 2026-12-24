@@ -656,7 +656,7 @@ namespace ClosedXML.Excel
                 .SelectMany(shape => new[] { shape.Attribute("id"), shape.Attribute(office + "spid") })
                 .Select(id => GetShapeId(id?.Value))
                 .OfType<int>());
-            return (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape" && IsCommentShape(e)).ToList();
+            return GetVmlRoot(root).Elements().Where(IsCommentShape).ToList();
         }
 
         /// <summary>
@@ -728,9 +728,15 @@ namespace ClosedXML.Excel
             return shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
         }
 
+        /// <summary>
+        /// Get the element that has the shapes. The root of a VML part can contain a second root.
+        /// </summary>
+        private static XElement GetVmlRoot(XElement root) => root.Element("xml") ?? root;
+
         internal static bool IsCommentShape(XElement element)
         {
-            return IsCommentShapeType(element.Attribute("type")?.Value) &&
+            return element.Name.LocalName == "shape" &&
+                   IsCommentShapeType(element.Attribute("type")?.Value) &&
                    GetClientData(element) is { } clientData &&
                    IsCommentObjectType(clientData.Attribute("ObjectType")?.Value);
         }

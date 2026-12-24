@@ -113,7 +113,7 @@ namespace ClosedXML.Excel.IO
         /// </summary>
         internal static IEnumerable<XElement> GetCommentShapes(string text)
         {
-            foreach (var element in GetElements(text).Where(element => CanBeCommentShape(text, element)))
+            foreach (var element in GetElements(text).Where(HasCommentShapeType))
             {
                 if (ParseShape(text, element) is { } shape && XLWorkbook.IsCommentShape(shape))
                     yield return shape;
@@ -146,8 +146,8 @@ namespace ClosedXML.Excel.IO
         /// Adds elements at the end of the root element.
         /// </summary>
         /// <remarks>
-        /// If the root element has no end tag, the method removes the text from the first shape without an end, because
-        /// the new elements must not be in that shape. Then it adds the end tag of the root element.
+        /// If the root element has no end tag, the method finds the first shape without an end. It removes that shape and
+        /// all text after it, because the new elements must not be in that shape. Then it adds the end tag of the root.
         /// </remarks>
         /// <param name="text">The text of the part.</param>
         /// <param name="writeElements">Writes the new elements. The second parameter is the old text that stays.</param>
@@ -283,16 +283,20 @@ namespace ClosedXML.Excel.IO
 
         private static bool IsCommentShape(string text, Element element)
         {
+            if (!HasCommentShapeType(element))
+                return false;
+
+            if (ParseShape(text, element) is { } shape)
+                return XLWorkbook.IsCommentShape(shape);
+
             // The search can also find client data that is not a child of the shape. Only valid XML shows the difference.
-            return CanBeCommentShape(text, element) && (ParseShape(text, element) is not { } shape || XLWorkbook.IsCommentShape(shape));
+            return ClientDataRegex().Match(text, element.Start, element.End - element.Start) is { Success: true } clientData &&
+                   XLWorkbook.IsCommentObjectType(GetAttribute(clientData, "ObjectType"));
         }
 
-        private static bool CanBeCommentShape(string text, Element element)
+        private static bool HasCommentShapeType(Element element)
         {
-            return !IsShapeType(element) &&
-                   XLWorkbook.IsCommentShapeType(GetAttribute(element.StartTag, "type")) &&
-                   ClientDataRegex().Match(text, element.Start, element.End - element.Start) is { Success: true } clientData &&
-                   XLWorkbook.IsCommentObjectType(GetAttribute(clientData, "ObjectType"));
+            return !IsShapeType(element) && XLWorkbook.IsCommentShapeType(GetAttribute(element.StartTag, "type"));
         }
 
         private static bool IsShapeType(Element element) => element.StartTag.Groups["type"].Length > 0;

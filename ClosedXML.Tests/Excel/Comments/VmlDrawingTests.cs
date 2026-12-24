@@ -857,6 +857,48 @@ internal class VmlDrawingTests
         Assert.AreEqual(2, text.Split("ObjectType=\"Note\"").Length - 1);
     }
 
+    [TestCase("")]
+    [TestCase("First<br>Second")]
+    [Issue("214")]
+    public void Client_data_in_an_xml_comment_does_not_hide_the_client_data_of_a_comment(string caption)
+    {
+        // The part with the line break is not valid XML.
+        var note = $"<v:shape id=\"_x0000_s2\" type=\"{NoteShapeType}\" style=\"width:300pt;height:60pt\"><!--<x:ClientData ObjectType=\"Rect\"/>-->" +
+                   "<x:ClientData ObjectType=\"Note\"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Button(1, caption) + note, LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => Assert.AreEqual(40, ws.Cell("B2").GetComment().Style.Size.Width));
+
+        Assert.AreEqual(1, ReadLegacyDrawing(saved).Split("ObjectType=\"Note\"").Length - 1);
+    }
+
+    [Test]
+    [Issue("214")]
+    public void Second_root_element_keeps_the_size_of_a_comment()
+    {
+        var note = $"<v:shape id=\"_x0000_s2\" type=\"{NoteShapeType}\" style=\"width:300pt;height:60pt\">" +
+                   "<x:ClientData ObjectType=\"Note\"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>";
+        var rectangle = $"<v:rect id=\"_x0000_s3\" type=\"{NoteShapeType}\"><x:ClientData ObjectType=\"Note\"/></v:rect>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Button(1, "") + "<xml>" + note + rectangle + "</xml>", LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => ws.Cell("B2").GetComment().Style.Size.Width = 70);
+        using var savedAgain = LoadAndSave(saved, ws => Assert.AreEqual(70, ws.Cell("B2").GetComment().Style.Size.Width, 0.1));
+
+        // The rectangle is not a comment, so it stays with its client data.
+        var text = ReadLegacyDrawing(savedAgain);
+        Assert.AreEqual(2, text.Split("ObjectType=\"Note\"").Length - 1);
+        StringAssert.Contains("_x0000_s1\"", text);
+        StringAssert.Contains("_x0000_s3\"", text);
+    }
+
     [Test]
     [Issue("214")]
     public void Save_with_comments_replaces_vml_part_that_has_only_an_empty_root_element()

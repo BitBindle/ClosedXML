@@ -52,8 +52,10 @@ namespace ClosedXML.Excel.IO
                 var hasAnyVmlElements = WriteComments(writer, xlWorksheet);
                 if (oldRoot is not null)
                 {
+                    // The load reads only the second root of a part with two roots, so the new part has only one root.
                     // A text box can use the shape type of the comments. The root element must have the shape type only one time.
                     oldRoot.Elements()
+                        .SelectMany(e => e.Name == "xml" ? e.Elements() : [e])
                         .Where(e => e.Name.LocalName != "shapetype" || e.Attribute("id")?.Value != XLConstants.Comment.ShapeTypeId)
                         .ForEach(e => writer.WriteRaw(e.ToStringCrLf()));
                     hasAnyVmlElements |= oldRoot.HasElements;
