@@ -155,8 +155,10 @@ namespace ClosedXML.Excel
                     moves.Remove(pivotTable);
             } while (blocked.Count > 0);
 
+            // Several elements of the pivot tables can use the same format, but the format must move only one time.
+            var movedFormats = new HashSet<XLConditionalFormat>();
             foreach (var (pivotTable, offset) in moves)
-                pivotTable.Move(offset.Rows, offset.Columns);
+                pivotTable.Move(offset.Rows, offset.Columns, movedFormats);
 
             bool IsBlocked(XLPivotTable pivotTable)
             {

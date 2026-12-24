@@ -439,6 +439,43 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(60, ws.Cell("E6").Value);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Copied_sheet_uses_new_table_name_in_dependencies(bool showHeaderRow)
+    {
+        // The name of a table is unique in the workbook. So the table of the copy gets a new name.
+        using var wb = CreateWorkbook(out var table, out _);
+        table.ShowTotalsRow = false;
+        table.ShowHeaderRow = showHeaderRow;
+        var ws = wb.Worksheet("Table");
+        ws.DefinedNames.Add("name", "Data[Second]");
+        ws.Cell("G1").FormulaA1 = "SUM(Data[Second])";
+        ws.Range("G2:G3").FormulaArrayA1 = "SUM(Data[Second])";
+        ws.Cell("G4").FormulaA1 = "SUM(name)";
+        ws.Cell("G5").FormulaA1 = "G1+G3+G4";
+        Assert.AreEqual(180, ws.Cell("G5").Value);
+
+        var copy = ws.CopyTo("Copy");
+        Assert.AreEqual("SUM(Data1[Second])", copy.Cell("G1").FormulaA1);
+        var formula = ((XLCell)copy.Cell("G1")).Formula!;
+        var dependencies = new DependencyTree().AddFormula(new SheetArea("Copy", Area.Parse("G1")), formula, wb);
+        CollectionAssert.AreEqual(new[] { "Copy!D5:D7" }, dependencies.Areas.Select(x => x.Name + "!" + x.Area));
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual(180, copy.Cell("G5").Value);
+
+        copy.Cell("D5").Value = 11;
+        Assert.False(ws.Cell("G5").NeedsRecalculation);
+        Assert.AreEqual(183, copy.Cell("G5").Value);
+
+        copy.Table("Data1").Field("Second").Name = "Old";
+        Assert.False(ws.Cell("G5").NeedsRecalculation);
+        Assert.AreEqual(XLError.CellReference, copy.Cell("G5").Value);
+
+        table.Name = "Other";
+        Assert.False(copy.Cell("G5").NeedsRecalculation);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("G5").Value);
+    }
+
     [Test]
     public void Table_change_marks_only_formulas_that_use_table()
     {

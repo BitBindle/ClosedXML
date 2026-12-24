@@ -703,6 +703,11 @@ internal class OtherProducerTests
         using var saved = PackageEditor.Save(wb);
         Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(saved, SheetPart, "dynamicFilter"));
 
+        using var other = new XLWorkbook();
+        wb.Worksheet(1).CopyTo(other).AutoFilter.Reapply();
+        using var savedCopy = PackageEditor.Save(other);
+        Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(savedCopy, SheetPart, "dynamicFilter"));
+
         column.BelowAverage();
         using var changed = PackageEditor.Save(wb);
         StringAssert.Contains("belowAverage", PackageEditor.ReadElements(changed, SheetPart, "dynamicFilter").Single());
