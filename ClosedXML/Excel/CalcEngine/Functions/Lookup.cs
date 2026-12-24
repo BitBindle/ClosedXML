@@ -143,7 +143,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var transposedArray = new TransposedArray(array);
             var foundColumn = approximateSearchFlag
-                ? MatchAscending(ctx, lookupValue, transposedArray, ScalarValueComparer.SortIgnoreCase)
+                ? MatchAscending(ctx, lookupValue, transposedArray, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture))
                 : ExactSearch(ctx, lookupValue, transposedArray);
             if (foundColumn == -1)
                 return XLError.NoValueAvailable;
@@ -318,7 +318,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 // Array form: a wide array is searched in the first row, otherwise in the first column.
                 // The result is from the last row or column.
                 var searched = lookupArray.Width > lookupArray.Height ? new TransposedArray(lookupArray) : lookupArray;
-                var foundRow = MatchAscending(ctx, lookupValue, searched, ScalarValueComparer.SortIgnoreCase);
+                var foundRow = MatchAscending(ctx, lookupValue, searched, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture));
                 if (foundRow == -1)
                     return XLError.NoValueAvailable;
 
@@ -330,7 +330,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NoValueAvailable;
 
             var lookupVector = lookupArray.Width > 1 ? new TransposedArray(lookupArray) : lookupArray;
-            var index = MatchAscending(ctx, lookupValue, lookupVector, ScalarValueComparer.SortIgnoreCase);
+            var index = MatchAscending(ctx, lookupValue, lookupVector, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture));
             if (index == -1)
                 return XLError.NoValueAvailable;
 
@@ -382,9 +382,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var index = matchType switch
             {
-                < 0 => MatchDescending(ctx, target, array, ScalarValueComparer.SortIgnoreCase),
+                < 0 => MatchDescending(ctx, target, array, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture)),
                 0 => ExactSearch(ctx, target, array),
-                > 0 => MatchAscending(ctx, target, array, ScalarValueComparer.SortIgnoreCase),
+                > 0 => MatchAscending(ctx, target, array, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture)),
             };
 
             if (index < 0)
@@ -612,7 +612,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.CellReference;
 
             var foundRow = approximateSearchFlag
-                ? MatchAscending(ctx, lookupValue, array, ScalarValueComparer.SortIgnoreCase)
+                ? MatchAscending(ctx, lookupValue, array, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture))
                 : ExactSearch(ctx, lookupValue, array);
             if (foundRow == -1)
                 return XLError.NoValueAvailable;
