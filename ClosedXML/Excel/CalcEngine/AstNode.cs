@@ -126,6 +126,48 @@ namespace ClosedXML.Excel.CalcEngine
     }
 
     /// <summary>
+    /// The function <c>LET</c>. It gives names to values, and the names and the result can use the names before them.
+    /// </summary>
+    internal class LetNode : ValueNode
+    {
+        public LetNode(IReadOnlyList<(string Name, ValueNode Value)> names, ValueNode result)
+        {
+            Names = names;
+            Result = result;
+        }
+
+        /// <summary>
+        /// The names without the prefix and their values.
+        /// </summary>
+        public IReadOnlyList<(string Name, ValueNode Value)> Names { get; }
+
+        public ValueNode Result { get; }
+
+        public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
+    }
+
+    /// <summary>
+    /// The function <c>LAMBDA</c>. Its value is a function that a different part of the formula can call.
+    /// </summary>
+    internal class LambdaNode : ValueNode
+    {
+        public LambdaNode(IReadOnlyList<string> parameters, ValueNode result)
+        {
+            Parameters = parameters;
+            Result = result;
+        }
+
+        /// <summary>
+        /// The names of the parameters without the prefix.
+        /// </summary>
+        public IReadOnlyList<string> Parameters { get; }
+
+        public ValueNode Result { get; }
+
+        public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
+    }
+
+    /// <summary>
     /// A function call, e.g. <c>SIN(0.5)</c>.
     /// </summary>
     internal class FunctionNode : ValueNode
@@ -355,6 +397,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue GetValue(CalcContext context)
         {
+            if (Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, Name, out var localValue))
+                return localValue;
+
             var ctxWs = context.Worksheet;
             var worksheet = ctxWs;
             if (Prefix is not null)

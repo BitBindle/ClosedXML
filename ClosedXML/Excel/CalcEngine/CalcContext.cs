@@ -28,6 +28,7 @@ internal sealed class CalcContext
         Worksheet = worksheet;
         FormulaAddress = formulaAddress;
         HasFormulaAddress = formulaAddress is not null;
+        HasWorksheet = worksheet is not null;
         IsRecursive = recursive;
         Culture = culture;
 
@@ -59,6 +60,21 @@ internal sealed class CalcContext
     /// Is the formula calculated for a cell? E.g. a formula of a defined name isn't.
     /// </summary>
     internal bool HasFormulaAddress { get; }
+
+    /// <summary>
+    /// Does the formula have a worksheet? A formula of <see cref="XLWorkbook.EvaluateExpr"/> doesn't.
+    /// </summary>
+    internal bool HasWorksheet { get; }
+
+    /// <summary>
+    /// The names of <c>LET</c> and the parameters of <c>LAMBDA</c> that the evaluated part of the formula can use.
+    /// </summary>
+    internal LocalNames<AnyValue>? LocalNames { get; set; }
+
+    /// <summary>
+    /// The number of lambda calls that are in progress.
+    /// </summary>
+    internal int LambdaDepth { get; set; }
 
     /// <summary>
     /// Does a read of a dirty cell calculate the cell? Only an evaluation outside the calculation chain does it.

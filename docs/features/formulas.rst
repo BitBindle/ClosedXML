@@ -196,6 +196,35 @@ If ``#VALUE!`` is the correct result, the calculation also replaces it. If the
 calculation doesn't have a function of the formula, the new value is an error of
 the calculation, e.g. ``#NAME?``.
 
+Local names and lambdas
+=======================
+
+``LET`` gives a name to a value. ``LAMBDA`` creates a function, and a name can call it.
+
+.. code-block:: csharp
+
+   using var wb = new XLWorkbook();
+   var ws = wb.AddWorksheet();
+   ws.Cell("A1").Value = 5;
+
+   ws.Cell("B1").FormulaA1 = "LET(x,A1*2,x+1)";
+   var result = ws.Cell("B1").Value; // 11
+
+   wb.DefinedNames.Add("Factorial", "LAMBDA(n,IF(n<2,1,n*Factorial(n-1)))");
+   ws.Cell("B2").FormulaA1 = "Factorial(A1)";
+   var factorial = ws.Cell("B2").Value; // 120
+
+* A file has the prefix ``_xlpm.`` for each of these names, e.g.
+  ``_xlfn.LET(_xlpm.x,1,_xlpm.x+1)``. A set of a cell formula or of a defined name adds the
+  prefixes. A formula with ``x:y`` keeps the columns ``X`` to ``Y``.
+* A cell with a lambda that nothing calls is ``#CALC!``.
+* A call with a wrong number of arguments is ``#VALUE!``.
+* A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used
+  argument, so it can stop the calls. The other functions calculate all their arguments. A call is
+  ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
+* An optional parameter, e.g. ``LAMBDA(x,[y],x)``, is not supported.
+* The parser can't read a call directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. Use a name.
+
 Data table
 ==========
 

@@ -8,6 +8,9 @@ namespace ClosedXML.Excel.CalcEngine
     /// </summary>
     internal class DependenciesContext
     {
+        private readonly Dictionary<string, ValueNode> _nameNodes = new();
+        private bool _hasAllCells;
+
         internal DependenciesContext(SheetArea formulaArea, XLWorkbook workbook)
         {
             FormulaArea = formulaArea;
@@ -36,6 +39,50 @@ namespace ClosedXML.Excel.CalcEngine
         /// larger than the area of the operand, but it always contains the operand.
         /// </summary>
         internal bool HasSpillReference { get; set; }
+
+        /// <summary>
+        /// The names of <c>LET</c> and the parameters of <c>LAMBDA</c> that the visited part of the formula can use.
+        /// </summary>
+        internal LocalNames<LocalDependency>? LocalNames { get; set; }
+
+        /// <summary>
+        /// The lambda calls that contain the visited part of the formula.
+        /// </summary>
+        internal Stack<LambdaCall> LambdaCalls { get; } = new();
+
+        /// <summary>
+        /// The number of all visited lambda calls.
+        /// </summary>
+        internal int VisitedLambdaCalls { get; set; }
+
+        /// <summary>
+        /// Add all cells of the workbook to the areas the formula depends on. Use it if the areas are known only
+        /// after the calculation.
+        /// </summary>
+        internal void AddAllCells()
+        {
+            if (_hasAllCells)
+                return;
+
+            _hasAllCells = true;
+            foreach (var sheet in Workbook.WorksheetsInternal)
+                AddAreas(new List<SheetArea> { new(sheet.Name, Area.Full) });
+        }
+
+        /// <summary>
+        /// Get the root node of the formula of a defined name. The nodes of a formula are the same for each call, so the
+        /// visitor can find a lambda that calls itself.
+        /// </summary>
+        internal ValueNode GetNameNode(string formula)
+        {
+            if (!_nameNodes.TryGetValue(formula, out var node))
+            {
+                node = Workbook.CalcEngine.Parse(formula).AstRoot;
+                _nameNodes.Add(formula, node);
+            }
+
+            return node;
+        }
 
         /// <summary>
         /// Add name to a list of names the formula depends on. Disregards duplicate entries.

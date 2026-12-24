@@ -32,9 +32,10 @@ internal static partial class FormulaTransformation
 
         try
         {
-            return FormulaConverter.ModifyA1(formula, sheetName, origin.Row, origin.Column, RemapFutureFunctions);
+            var prefixedFormula = LocalNameVisitor.AddPrefixes(formula);
+            return FormulaConverter.ModifyA1(prefixedFormula, sheetName, origin.Row, origin.Column, RemapFutureFunctions);
         }
-        catch (ParsingException)
+        catch (Exception ex) when (ex is ParsingException or ExpressionParseException)
         {
             // The method does not parse a formula without a future function. Thus it also keeps
             // an unparsable formula with a future function.

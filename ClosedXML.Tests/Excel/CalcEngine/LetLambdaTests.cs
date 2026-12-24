@@ -1,0 +1,319 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// The functions <c>LET</c> and <c>LAMBDA</c>.
+/// </summary>
+[TestFixture]
+[Issue("158")]
+[SetCulture("en-US")]
+public class LetLambdaTests
+{
+    [TestCase("LET(x,1,x+1)", 2)]
+    [TestCase("LET(x,1,y,x+1,x*10+y)", 12)]
+    [TestCase("let(X,2,x*x)", 4)]
+    [TestCase("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", 2)]
+    [TestCase("LET(x,1,LET(x,x+1,x*10)+x)", 21)]
+    [TestCase("LET(x,{1;2;3},SUM(x))", 6)]
+    [TestCase("SUM(LET(x,{1;2;3},x*2))", 12)]
+    [TestCase("LET(x,,x+1)", 1)]
+    [TestCase("LET(f,LAMBDA(x,x*2),f(4))", 8)]
+    [TestCase("LET(f,LAMBDA(3),f())", 3)]
+    [TestCase("_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.f(4))", 8)]
+    [TestCase("LET(f,LAMBDA(x,y,x-y),f(5,3))", 2)]
+    [TestCase("LET(f,LAMBDA(x,y,x+y+1),f(5,))", 6)]
+    [TestCase("LET(a,10,f,LAMBDA(x,x+a),a,20,f(1))", 11)]
+    [TestCase("LET(add,LAMBDA(a,LAMBDA(b,a+b)),addTwo,add(2),addTwo(5))", 7)]
+    [TestCase("LET(twice,LAMBDA(f,x,f(f(x))),g,LAMBDA(n,n*3),twice(g,2))", 18)]
+    [TestCase("LET(f,IF(TRUE,LAMBDA(x,x+1),LAMBDA(x,x-1)),f(1))", 2)]
+    [TestCase("LET(sum,LAMBDA(x,x*100),sum(2))", 200)]
+    [TestCase("LET(x,5,f,LAMBDA(x,x+1),f(1)+x)", 7)]
+    [TestCase("LET(f,LAMBDA(x,IF(x>1,\"a\",1/0)),IF(f(2)=\"a\",1,2))", 1)]
+    public void Formula_uses_local_names(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        Assert.AreEqual(expected, ws.Evaluate(formula));
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+
+        ws.Cell("B2").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("B2").Value);
+    }
+
+    [TestCase("LAMBDA(x,x+1)", XLError.Calculation)]
+    [TestCase("LAMBDA(x,x+1)+1", XLError.Calculation)]
+    [TestCase("SUM(LAMBDA(x,x+1))", XLError.Calculation)]
+    [TestCase("LET(f,LAMBDA(x,x+1),f)", XLError.Calculation)]
+    [TestCase("LET(f,LAMBDA(x,x+1),f(1,2))", XLError.IncompatibleValue)]
+    [TestCase("LET(f,LAMBDA(x,x+1),f())", XLError.IncompatibleValue)]
+    [TestCase("LET(f,5,f(1))", XLError.IncompatibleValue)]
+    [TestCase("LET(f,1/0,f(1))", XLError.DivisionByZero)]
+    [TestCase("LET(x,1,y)", XLError.NameNotRecognized)]
+    [TestCase("LET(x,1,x)+x", XLError.NameNotRecognized)]
+    [TestCase("LET(x,y,y,1,x)", XLError.NameNotRecognized)]
+    [TestCase("LET(A1,1,A1)", XLError.IncompatibleValue)]
+    [TestCase("LAMBDA(1,2)", XLError.IncompatibleValue)]
+    [TestCase("unknown(1)", XLError.NameNotRecognized)]
+    [TestCase("_xlpm.x", XLError.NameNotRecognized)]
+    [TestCase("LET(x,1,INDIRECT(\"x\"))", XLError.CellReference)]
+    [TestCase("LET(f,LAMBDA(x,IF(1/0,1,2)),f(1))", XLError.DivisionByZero)]
+    [TestCase("[1]!other(1)", XLError.NameNotRecognized)]
+    public void Incorrect_use_is_error(string formula, XLError expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        Assert.AreEqual(expected, ws.Evaluate(formula));
+        ws.Cell("B2").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("B2").Value);
+    }
+
+    [TestCase("LET(x,1)")]
+    [TestCase("LET(x,1,y,2)")]
+    [TestCase("LAMBDA()+LET(1)")]
+    public void Wrong_number_of_arguments_is_parse_error(string formula)
+    {
+        Assert.Throws<ExpressionParseException>(() => XLWorkbook.EvaluateExpr(formula));
+        using var wb = new XLWorkbook(new LoadOptions { WrongArgumentCountAsErrorValue = true });
+        Assert.AreEqual(XLError.IncompatibleValue, wb.AddWorksheet().Evaluate(formula));
+    }
+
+    [Test]
+    public void Local_name_can_be_reference()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+        ws.Cell("B1").InsertData(new[] { 10, 20, 30 });
+
+        Assert.AreEqual(6, ws.Evaluate("LET(x,A1:A3,SUM(x))"));
+        Assert.AreEqual(3, ws.Evaluate("LET(x,A3,ROW(x))"));
+        Assert.AreEqual(66, ws.Evaluate("LET(first,A1,SUM(first:B3))"));
+        Assert.AreEqual(50, ws.Evaluate("LET(sumOver,LAMBDA(r,limit,SUMIF(r,\">\"&limit,B1:B3)),sumOver(A1:A3,1))"));
+    }
+
+    [Test]
+    public void Result_array_spills()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+        ws.Cell("C1").SetDynamicFormulaA1("LET(double,LAMBDA(x,x*2),double(A1:A3))");
+        ws.Cell("E1").FormulaA1 = "LET(x,C1,SUM(x#))";
+
+        Assert.AreEqual(6, ws.Cell("C3").Value);
+        Assert.AreEqual(12, ws.Cell("E1").Value);
+        Assert.AreEqual("C1:C3", ws.Cell("C1").FormulaReference!.ToString());
+
+        ws.Cell("A3").Value = 10;
+        Assert.AreEqual(20, ws.Cell("C3").Value);
+        Assert.AreEqual(26, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void Defined_name_can_be_lambda()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("A1").Value = 5;
+        wb.DefinedNames.Add("Factorial", "LAMBDA(n,IF(n<2,1,n*Factorial(n-1)))");
+        wb.DefinedNames.Add("AddFirst", "=LAMBDA(x, x + Sheet1!$A$1)");
+        ws.DefinedNames.Add("Local", "LAMBDA(x,x*2)");
+        wb.DefinedNames.Add("Number", "4");
+
+        Assert.AreEqual("_xlfn.LAMBDA(_xlpm.n,IF(_xlpm.n<2,1,_xlpm.n*Factorial(_xlpm.n-1)))", wb.DefinedName("Factorial")!.RefersTo);
+        ws.Cell("B1").FormulaA1 = "Factorial(A1)";
+        ws.Cell("B2").FormulaA1 = "AddFirst(1)+Sheet1!Local(3)";
+        ws.Cell("B3").FormulaA1 = "Factorial";
+        ws.Cell("B4").FormulaA1 = "Number(1)";
+        ws.Cell("B5").FormulaA1 = "LET(f,Factorial,x,3,f(x)+Local(x))";
+        ws.Cell("B6").FormulaA1 = "Missing!Local(3)";
+
+        Assert.AreEqual(120, ws.Cell("B1").Value);
+        Assert.AreEqual(12, ws.Cell("B2").Value);
+        Assert.AreEqual(XLError.Calculation, ws.Cell("B3").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("B4").Value);
+        Assert.AreEqual(12, ws.Cell("B5").Value);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("B6").Value);
+
+        ws.Cell("A1").Value = 4;
+        Assert.AreEqual(24, ws.Cell("B1").Value);
+        Assert.AreEqual(11, ws.Cell("B2").Value);
+        Assert.IsFalse(ws.Cell("B5").NeedsRecalculation);
+    }
+
+    [Test]
+    public void Defined_name_with_lambda_is_not_affected_by_local_names_of_caller()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("rate", "2");
+        wb.DefinedNames.Add("Scale", "LAMBDA(x,x*rate)");
+        ws.Cell("A1").FormulaA1 = "LET(rate,100,Scale(3)+rate)";
+        Assert.AreEqual(106, ws.Cell("A1").Value);
+    }
+
+    [TestCase("LAMBDA(n,F(n+1))")]
+    [TestCase("LAMBDA(n,F(n+1)+F(n+2))")]
+    [TestCase("LAMBDA(n,IFERROR(F(n+1),0))")]
+    [TestCase("LAMBDA(n,SUMPRODUCT(F(n+1)*{1;2}))")]
+    [TestCase("LAMBDA(n,((((((((((((((((F(n+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1)+1))")]
+    public void Endless_recursion_is_error(string lambda)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("F", lambda);
+        XLCellValue result = Blank.Value;
+        XLCellValue next = Blank.Value;
+
+        // A small stack is full before the lambda gets to the maximum number of calls.
+        var thread = new Thread(() =>
+        {
+            result = ws.Evaluate("F(1)");
+            next = ws.Evaluate("SUM(1,2)+IFERROR(F(1),5)");
+        }, 512 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.AreEqual(XLError.NumberInvalid, result);
+        Assert.AreEqual(8, next);
+
+        ws.Cell("A1").FormulaA1 = "F(1)";
+        Assert.AreEqual(XLError.NumberInvalid, ws.Cell("A1").Value);
+    }
+
+    [TestCase("LAMBDA(n,IF(n=0,0,n+F(n-1)))", 5050)]
+    [TestCase("LAMBDA(n,IF(n,n+F(n-1)))", 5050)]
+    [TestCase("LAMBDA(n,IF({1}*n=0,0,n+F(n-1)))", 5050)]
+    public void Recursion_stops_at_condition(string lambda, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("F", lambda);
+        Assert.AreEqual(expected, ws.Evaluate("F(100)"));
+        ws.Cell("A1").SetDynamicFormulaA1("F(100)");
+        Assert.AreEqual(expected, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Condition_with_more_values_evaluates_both_arguments()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("LET(f,LAMBDA(x,IF(x>1,x*10,x-1)),f({1;2}))");
+        Assert.AreEqual(0, ws.Cell("A1").Value);
+        Assert.AreEqual(20, ws.Cell("A2").Value);
+    }
+
+    [TestCase("LET(x,A1,1)", "A1")]
+    [TestCase("LET(x,A1:A3,SUM(x))", "A1:A3")]
+    [TestCase("LET(first,A1:A3,last,B1,SUM(first:last))", "A1:A3,B1:B1,A1:B3")]
+    [TestCase("LET(x,A1:A3,x)", "A1:A3")]
+    [TestCase("LET(f,LAMBDA(x,x+C1),f(A1))", "A1,C1")]
+    [TestCase("LET(f,LAMBDA(first,first:C1),SUM(f(A1)))", "A1,A1:C1")]
+    [TestCase("LET(f,LAMBDA(x,C1),1)", "")]
+    [TestCase("LET(f,LAMBDA(x,C1),f(1,2))", "")]
+    [TestCase("LET(f,LAMBDA(g,x,g(x)),f(LAMBDA(first,SUM(first:C1)),A1))", "A1,A1:C1")]
+    [TestCase("LET(f,LAMBDA(x,x),g,f,SUM(g(A1),B1))", "A1,B1")]
+    [TestCase("LET(f,IF(D1,LAMBDA(x,C1),LAMBDA(x,B1)),f(A1))", "D1,A1,A1:XFD1048576")]
+    [TestCase("missing(A1)", "A1")]
+    [TestCase("Name(A1)", "A1,A1:XFD1048576,E1")]
+    [TestCase("Recursive(A1,3)", "A1,D1")]
+    [TestCase("Recursive(A1:A3,B1)", "A1:A3,B1,D1")]
+    [TestCase("Growing(A1)", "A1,B1,A1:XFD1048576")]
+    [TestCase("Reference(1)", "A1:XFD1048576,C1")]
+    [TestCase("[1]!other(A1)", "A1")]
+    public void Dependencies_have_areas_of_local_names(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Sheet1");
+        wb.DefinedNames.Add("Name", "Sheet1!$E$1");
+        wb.DefinedNames.Add("Recursive", "LAMBDA(r,n,IF(n=0,Sheet1!$D$1+0,SUM(r)+Recursive(r,n-1)))");
+        wb.DefinedNames.Add("Growing", "LAMBDA(r,SUM(r)+Growing(Sheet1!$B$1))");
+        wb.DefinedNames.Add("Reference", "LAMBDA(n,IF(n=0,Sheet1!$C$1,Reference(n-1)))");
+
+        var areas = GetAreas(wb, formula);
+        CollectionAssert.AreEquivalent(expected.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Area.Parse(x)), areas);
+    }
+
+    [Test]
+    public void Formula_with_very_many_calls_depends_on_all_cells()
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Sheet1");
+
+        // Each lambda has two calls of the lambda before it, so the number of calls doubles.
+        var formula = "LET(f0,LAMBDA(x,x)," + string.Concat(Enumerable.Range(1, 30).Select(i => $"f_{i},LAMBDA(x,{Name(i - 1)}(x)+{Name(i - 1)}(x)),")) + "f_30(1))";
+        CollectionAssert.AreEquivalent(new[] { Area.Full }, GetAreas(wb, formula.Replace("f0", "f_0")));
+
+        static string Name(int i) => $"f_{i}";
+    }
+
+    [Test]
+    public void Blocked_name_is_not_called()
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Sheet1");
+        wb.DefinedNames.Add("Lambda_1", "LAMBDA(x,Sheet1!$C$1)");
+        CollectionAssert.AreEquivalent(new[] { Area.Parse("C1") }, GetAreas(wb, "Lambda_1(1)"));
+    }
+
+    [TestCase("LET(x,1,x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)")]
+    [TestCase("LET( x , 1 , (x) + -x )", "_xlfn.LET( _xlpm.x , 1 , (_xlpm.x) + -_xlpm.x )")]
+    [TestCase("LET(x,x,y,x,x+y+z)", "_xlfn.LET(_xlpm.x,x,_xlpm.y,_xlpm.x,_xlpm.x+_xlpm.y+z)")]
+    [TestCase("LET(x,1,x)+x", "_xlfn.LET(_xlpm.x,1,_xlpm.x)+x")]
+    [TestCase("LET(f,LAMBDA(x,y,x+y),f(1,2))", "_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x+_xlpm.y),_xlpm.f(1,2))")]
+    [TestCase("LET(x,1,\"x\"&Sheet1!x&x)", "_xlfn.LET(_xlpm.x,1,\"x\"&Sheet1!x&_xlpm.x)")]
+    [TestCase("LET(x,1,Sheet1!f(x)+[1]!f(x)+[1]Sheet1!f(x)+LOG10(x))", "_xlfn.LET(_xlpm.x,1,Sheet1!f(_xlpm.x)+[1]!f(_xlpm.x)+[1]Sheet1!f(_xlpm.x)+LOG10(_xlpm.x))")]
+    [TestCase("LET(x,A1,SUM(x#))", "_xlfn.LET(_xlpm.x,A1,SUM(_xlpm.x#))")]
+    [TestCase("LET(x,1,ACOT(x))", "_xlfn.LET(_xlpm.x,1,_xlfn.ACOT(_xlpm.x))")]
+    [TestCase("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)")]
+    [TestCase("_xlfn.LET(_xlpm.x,1,x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)")]
+    [TestCase("LET(A1,1,A1)", "_xlfn.LET(A1,1,A1)")]
+    [TestCase("LET(x,", "LET(x,")]
+    public void Set_of_formula_adds_prefixes(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("C5").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("C5").FormulaA1);
+    }
+
+    [Test]
+    public void Save_and_load_keep_formulas()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A1").Value = 3;
+            ws.Cell("B1").FormulaA1 = "LET(x,A1,x+1)";
+            ws.Cell("B2").FormulaA1 = "Twice(A1)";
+            wb.DefinedNames.Add("Twice", "LAMBDA(x,x*2)");
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true, ValidatePackage = true });
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        var sheet = loaded.Worksheet(1);
+        Assert.AreEqual("_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)", sheet.Cell("B1").FormulaA1);
+        Assert.AreEqual("_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)", loaded.DefinedName("Twice")!.RefersTo);
+        loaded.RecalculateAllFormulas();
+        Assert.AreEqual(4, sheet.Cell("B1").Value);
+        Assert.AreEqual(6, sheet.Cell("B2").Value);
+    }
+
+    private static Area[] GetAreas(XLWorkbook wb, string formula)
+    {
+        var context = new DependenciesContext(new SheetArea("Sheet1", Area.Parse("G7")), wb);
+        var areas = wb.CalcEngine.Parse(formula).AstRoot.Accept(context, new DependenciesVisitor());
+        if (areas is not null)
+            context.AddAreas(areas);
+
+        return context.Dependencies.Areas.Select(x => x.Area).ToArray();
+    }
+}

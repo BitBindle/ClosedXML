@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using ClosedXML.Parser;
 
@@ -7,6 +8,11 @@ namespace ClosedXML.Excel.CalcEngine
 {
     internal class CalculationVisitor : IFormulaVisitor<CalcContext, AnyValue>
     {
+        /// <summary>
+        /// The maximum number of lambda calls that a lambda call can be in. Excel has a similar limit.
+        /// </summary>
+        private const int MaxLambdaDepth = 1024;
+
         private readonly FunctionRegistry _functions;
         private readonly ArrayPool<AnyValue> _argsPool;
 
@@ -72,16 +78,34 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue Visit(CalcContext context, FunctionNode functionNode)
         {
             FormulaParser.EnsureSufficientStack();
-            if (!_functions.TryGetFunc(functionNode.Name, out var fn))
-                return XLError.NameNotRecognized;
-
             var parameters = functionNode.Parameters;
+            if (functionNode.Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, functionNode.Name, out var local))
+                return CallLambda(context, local, parameters);
+
+            if (!_functions.TryGetFunc(functionNode.Name, out var fn))
+            {
+                if (!context.HasWorksheet || functionNode.Prefix?.File is not null)
+                    return XLError.NameNotRecognized;
+
+                return CallLambda(context, new NameNode(functionNode.Prefix, functionNode.Name).GetValue(context), parameters);
+            }
+
+            // A lambda that calls itself needs a condition that stops the calls. So a lambda evaluates only the used
+            // argument of IF.
+            var selectsArgument = context.LambdaDepth > 0 && XLHelper.FunctionComparer.Equals(functionNode.Name, "IF");
+            int? selected = null;
             var pool = _argsPool.Rent(parameters.Count);
             var args = new Span<AnyValue>(pool, 0, parameters.Count);
             try
             {
                 for (var i = 0; i < parameters.Count; ++i)
                 {
+                    if (selected is not null && i != selected)
+                    {
+                        args[i] = AnyValue.Blank;
+                        continue;
+                    }
+
                     // Arguments of array parameters are evaluated as an array formula, e.g. SUMPRODUCT(A1:A3*B1:B3).
                     var isArrayArgument = !context.IsArrayCalculation && fn.IsArrayParameter(i);
                     context.IsArrayCalculation |= isArrayArgument;
@@ -89,6 +113,9 @@ namespace ClosedXML.Excel.CalcEngine
                     args[i] = fn.GetArgument(parameters[i].Accept(context, this), isOmitted);
                     if (isArrayArgument)
                         context.IsArrayCalculation = false;
+
+                    if (selectsArgument && i == 0)
+                        selected = GetSelectedArgument(context, args[0]);
                 }
 
                 return !context.IsArrayCalculation
@@ -99,6 +126,28 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 _argsPool.Return(pool);
             }
+        }
+
+        public AnyValue Visit(CalcContext context, LetNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            var outerNames = context.LocalNames;
+            try
+            {
+                foreach (var (name, value) in node.Names)
+                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, value.Accept(context, this));
+
+                return node.Result.Accept(context, this);
+            }
+            finally
+            {
+                context.LocalNames = outerNames;
+            }
+        }
+
+        public AnyValue Visit(CalcContext context, LambdaNode node)
+        {
+            return new LambdaArray(node, context.LocalNames, context);
         }
 
         public AnyValue Visit(CalcContext context, ReferenceNode node)
@@ -250,6 +299,81 @@ namespace ClosedXML.Excel.CalcEngine
                 error = default;
                 return true;
             }
+        }
+
+        private AnyValue CallLambda(CalcContext context, AnyValue called, IReadOnlyList<ValueNode> arguments)
+        {
+            if (called.IsError)
+                return called;
+
+            if (!called.TryPickArray(out var array) || array is not LambdaArray lambda)
+                return XLError.IncompatibleValue;
+
+            var parameters = lambda.Node.Parameters;
+            if (parameters.Count != arguments.Count)
+                return XLError.IncompatibleValue;
+
+            context.ThrowIfCancelled();
+            var isArrayCalculation = context.IsArrayCalculation;
+            var isOutermost = context.LambdaDepth == 0;
+            try
+            {
+                if (context.LambdaDepth >= MaxLambdaDepth)
+                    throw new ExpressionParseException("A lambda calls itself too many times.") { IsTooDeep = true };
+
+                var localNames = lambda.LocalNames;
+                for (var i = 0; i < parameters.Count; ++i)
+                    localNames = new LocalNames<AnyValue>(localNames, parameters[i], arguments[i].Accept(context, this));
+
+                return EvaluateLambda(lambda, localNames, context);
+            }
+            catch (ExpressionParseException ex) when (ex.IsTooDeep && isOutermost)
+            {
+                // The outermost call gets the error. If each call got it, a lambda with two calls of itself would
+                // go to the maximum depth again and again.
+                context.IsArrayCalculation = isArrayCalculation;
+                return XLError.NumberInvalid;
+            }
+        }
+
+        private AnyValue EvaluateLambda(LambdaArray lambda, LocalNames<AnyValue>? localNames, CalcContext caller)
+        {
+            var context = lambda.Context;
+            var (outerNames, outerDepth, outerIsArray) = (context.LocalNames, context.LambdaDepth, context.IsArrayCalculation);
+            try
+            {
+                context.LocalNames = localNames;
+                context.LambdaDepth = caller.LambdaDepth + 1;
+                context.IsArrayCalculation = caller.IsArrayCalculation;
+                return lambda.Node.Result.Accept(context, this);
+            }
+            finally
+            {
+                (context.LocalNames, context.LambdaDepth, context.IsArrayCalculation) = (outerNames, outerDepth, outerIsArray);
+            }
+        }
+
+        /// <summary>
+        /// Get the index of the argument that is the result of <c>IF</c>. It is <c>0</c> if the condition is an error,
+        /// and <c>null</c> if the condition has more than one value.
+        /// </summary>
+        private static int? GetSelectedArgument(CalcContext context, AnyValue condition)
+        {
+            if (!context.IsArrayCalculation)
+                condition = condition.ImplicitIntersection(context);
+
+            if (!condition.TryPickSingleOrMultiValue(out var single, out var array, context))
+            {
+                if (array.Width != 1 || array.Height != 1)
+                    return null;
+
+                single = array[0, 0];
+            }
+
+            if (!single.TryCoerceLogicalOrBlankOrNumberOrText(out var isTrue, out _))
+                return 0;
+
+            return isTrue ? 1 : 2;
         }
 
         public AnyValue Visit(CalcContext context, PrefixNode node)

@@ -21,6 +21,7 @@ namespace ClosedXML.Excel.CalcEngine
     internal class XLCalcEngine : ISheetListener, IWorkbookListener
     {
         private readonly CultureInfo _culture;
+        private readonly FunctionRegistry _functions;
         private readonly FormulaParser _parser;
         private readonly CalculationVisitor _visitor;
         private DependencyTree? _dependencyTree;
@@ -42,9 +43,9 @@ namespace ClosedXML.Excel.CalcEngine
         public XLCalcEngine(CultureInfo culture, bool wrongArgumentCountAsErrorValue = false)
         {
             _culture = culture;
-            var funcRegistry = GetFunctionTable();
-            _parser = new FormulaParser(funcRegistry, wrongArgumentCountAsErrorValue);
-            _visitor = new CalculationVisitor(funcRegistry);
+            _functions = GetFunctionTable();
+            _parser = new FormulaParser(_functions, wrongArgumentCountAsErrorValue);
+            _visitor = new CalculationVisitor(_functions);
             _dependencyTree = null;
             _chain = null;
         }
@@ -643,9 +644,11 @@ namespace ClosedXML.Excel.CalcEngine
                 var ctx = new CalcContext(this, _culture, ws.Workbook, ws, null, formulaContext.IsRecursive)
                 {
                     IsArrayCalculation = formulaContext.IsArrayCalculation,
-                    RecalculateSheetName = formulaContext.RecalculateSheetName
+                    RecalculateSheetName = formulaContext.RecalculateSheetName,
+                    LambdaDepth = formulaContext.LambdaDepth
                 };
-                return EvaluateFormula(nameFormula, ctx);
+                // The parser accepted the formula when the name got it.
+                return _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot.Accept(ctx, _visitor);
             }
             finally
             {
@@ -696,8 +699,18 @@ namespace ClosedXML.Excel.CalcEngine
             if (root is not (NameNode or StructuredReferenceNode or UnaryNode { Operation: UnaryOp.SpillRange }))
                 return XLError.CellReference;
 
-            var value = root.Accept(ctx, _visitor);
-            return value.IsReference ? value : XLError.CellReference;
+            // The text can't use a name of LET or a parameter of LAMBDA.
+            var localNames = ctx.LocalNames;
+            ctx.LocalNames = null;
+            try
+            {
+                var value = root.Accept(ctx, _visitor);
+                return value.IsReference ? value : XLError.CellReference;
+            }
+            finally
+            {
+                ctx.LocalNames = localNames;
+            }
         }
 
         private AnyValue EvaluateFormula(string expression, CalcContext ctx)
@@ -706,6 +719,11 @@ namespace ClosedXML.Excel.CalcEngine
             var result = formula.AstRoot.Accept(ctx, _visitor);
             return result;
         }
+
+        /// <summary>
+        /// Does the calculation have the function? If not, a call can be a call of a lambda that has a name.
+        /// </summary>
+        internal bool HasFunction(string name) => _functions.TryGetFunc(name, out _);
 
         // build/get static keyword table
         private FunctionRegistry GetFunctionTable()

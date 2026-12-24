@@ -593,6 +593,13 @@ These changes can affect existing code:
   gave ``#NAME?``. The calculation now has them. A legacy formula, e.g. from ``FormulaA1``, uses only
   the first value of an array result. If ``XLOOKUP`` returns a range, a legacy formula uses the
   implicit intersection of the range.
+* The functions ``LET`` and ``LAMBDA`` gave ``#NAME?``. The calculation now has them. A call of a defined name
+  that is not a lambda, e.g. ``Name(1)``, is now ``#VALUE!``.
+* ``IXLDefinedName.RefersTo`` and ``DefinedNames.Add`` add the prefix ``_xlfn.`` to a future function, as
+  ``IXLCell.FormulaA1`` does.
+* ``IF`` and ``CHOOSE`` in an array formula used only the first item of a result argument, e.g.
+  ``IF(A1:A3>1,A1:A3*10,0)``. They now use the item at the same position. The results of some formulas
+  change, e.g. of ``SUMPRODUCT(IF(A1:A3>1,A1:A3,0))``.
 * A text parameter of a function in a legacy formula threw ``NotImplementedException`` for an array, e.g.
   ``LEN({"ab";"c"})``. The function now uses the first value.
 * ``SUMIF`` with a function as the sum range, e.g. ``SUMIF(A1:A3,">0",INDEX(F1:F3,3))``, kept an old value

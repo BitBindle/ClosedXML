@@ -10,8 +10,10 @@ namespace ClosedXML.Excel.CalcEngine
         {
             ce.RegisterFunction("AND", 1, 255, And, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("FALSE", 0, 0, Adapt(False), FunctionFlags.Scalar);
-            ce.RegisterFunction("IF", 2, 3, AdaptLastOptional(If, false), FunctionFlags.Range, AllowRange.Only, 1, 2);
+            ce.RegisterResultFunction("IF", 2, 3, AdaptLastOptional(If, false), FunctionFlags.Range, (1, 2), AllowRange.Only, 1, 2);
             ce.RegisterFunction("IFERROR", 2, 2, Adapt(IfError), FunctionFlags.Scalar);
+            ce.RegisterFunction("LAMBDA", 1, 254, NotCalled, FunctionFlags.Scalar);
+            ce.RegisterFunction("LET", 3, 253, NotCalled, FunctionFlags.Scalar);
             ce.RegisterFunction("NOT", 1, 1, AdaptCoerced(Not), FunctionFlags.Scalar);
             ce.RegisterFunction("OR", 1, 255, Or, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("TRUE", 0, 0, Adapt(True), FunctionFlags.Scalar);
@@ -59,6 +61,12 @@ namespace ClosedXML.Excel.CalcEngine
 
             return alternative.ToAnyValue();
         }
+
+        /// <summary>
+        /// The parser creates a <see cref="LetNode"/> or a <see cref="LambdaNode"/> for the function, and the visitor
+        /// evaluates the node. The registration is for the number of the arguments.
+        /// </summary>
+        private static AnyValue NotCalled(CalcContext ctx, Span<AnyValue> args) => throw new InvalidOperationException("The visitor evaluates the function.");
 
         private static AnyValue Not(Boolean value)
         {
