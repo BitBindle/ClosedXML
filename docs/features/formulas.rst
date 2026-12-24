@@ -129,6 +129,9 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   ``XLOOKUP(1,A1:A3,B1:B3):B3``.
 * ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of the language for texts,
   as ``IXLRange.Sort`` does.
+* A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
+  time in the array. It then gives the first or the last of these items. The
+  linear search always gives the first one in its direction.
 
 Spill range
 -----------

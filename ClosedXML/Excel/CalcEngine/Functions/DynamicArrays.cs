@@ -251,7 +251,15 @@ internal static class DynamicArrays
             return XLError.IncompatibleValue;
 
         if (index < 0)
-            return args.Length > 3 && !args[3].IsBlank ? args[3] : XLError.NoValueAvailable;
+        {
+            if (args.Length < 4 || args[3].IsBlank)
+                return XLError.NoValueAvailable;
+
+            // The argument can be a 1x1 array for a blank value. The result is the value, so other functions can use it.
+            return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 }
+                ? fallback[0, 0].ToAnyValue()
+                : args[3];
+        }
 
         if (!hasArea)
         {

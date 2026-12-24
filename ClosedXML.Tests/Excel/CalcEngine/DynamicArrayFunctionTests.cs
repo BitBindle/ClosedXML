@@ -331,6 +331,8 @@ public class DynamicArrayFunctionTests
     [TestCase("SUM(XLOOKUP(\"fig\",A1:A4,A1:B4,IFERROR(Z1,1),IFERROR(Z1,1)))", 7)]
     [TestCase("XMATCH(IFERROR(Z1,1),B1:B4)", 4)]
     [TestCase("SEQUENCE(1,,5)", 5)]
+    [TestCase("LEN(XLOOKUP(\"x\",A1:A4,B1:B4,VLOOKUP(\"kiwi\",A1:B4,2,FALSE)))", 0)]
+    [TestCase("LEN(XLOOKUP(\"x\",A1:A4,B1:B4,IFERROR(Z1,1)))", 0)]
     public void Blank_result_is_not_an_omitted_argument(string formula, object expected)
     {
         using var wb = new XLWorkbook();
@@ -340,6 +342,33 @@ public class DynamicArrayFunctionTests
         var expectedValue = expected is XLError error ? error : (XLCellValue)(int)expected;
         Assert.AreEqual(expectedValue, ws.Cell("F1").Value);
         Assert.AreEqual(expectedValue, ws.Cell("G1").Value);
+    }
+
+    [TestCase("LEN(SORT(A1:A4))", "5")]
+    [TestCase("UPPER(UNIQUE(A1:A4))", "PEAR")]
+    [TestCase("LEFT(FILTER(A1:A4,B1:B4>4),2)", "ap")]
+    [TestCase("UPPER(XLOOKUP(\"fig\",A1:A4,A1:A4&\"x\"))", "FIGX")]
+    [TestCase("UPPER(SORTBY(A1:A4,B1:B4,-1))", "FIG")]
+    [TestCase("LEN(SEQUENCE(2,1,100))", "3")]
+    [TestCase("ROUND(SEQUENCE(2,1,1.26),1)", "1.3")]
+    [TestCase("IF(SEQUENCE(2)=1,\"a\",\"b\")", "a")]
+    [TestCase("TEXT(SEQUENCE(2),\"0.0\")", "1.0")]
+    [TestCase("SUBSTITUTE(SORT(A1:A4),\"a\",UNIQUE(A1:A4))", "pearpple")]
+    [TestCase("REPT(SORT(A1:A4),SEQUENCE(2,1,2))", "appleapple")]
+    [TestCase("NOT(SEQUENCE(2))", "FALSE")]
+    [TestCase("CHOOSE(SEQUENCE(2),\"a\",\"b\")", "a")]
+    [TestCase("IFERROR(SORT(A1:A4),1)", "apple")]
+    [TestCase("VLOOKUP(UNIQUE(A1:A4),A1:B4,2,FALSE)", "2")]
+    [TestCase("MATCH(SORT(A1:A4),A1:A4,0)", "2")]
+    [TestCase("COUNTIF(A1:A4,SORT(A1:A4))", "1")]
+    [TestCase("INDEX(A1:A4,SEQUENCE(2,1,3))", "fig")]
+    [TestCase("DATE(SEQUENCE(1,1,2020),1,1)", "43831")]
+    public void Function_in_legacy_formula_uses_first_value_of_array(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("F1").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("F1").GetString());
     }
 
     [Test]
