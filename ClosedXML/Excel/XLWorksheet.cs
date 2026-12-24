@@ -1463,13 +1463,7 @@ namespace ClosedXML.Excel
         {
             // The load does not use this method, so a file with such a table still loads.
             if (addToTables)
-            {
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
-
-                // A header is a text. The table blocks the spill of the formula, so its value would become an error.
-                foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
-                    cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
-            }
 
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
@@ -1494,6 +1488,14 @@ namespace ClosedXML.Excel
 
             if (addToTables && !Tables.Contains(table))
             {
+                // A header is a text. The table blocks the spill of the formula, so its value would become an error. The
+                // load doesn't check the name rules. It keeps the formula, because the first row can be a data row.
+                if (checkExcelNameRules)
+                {
+                    foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
+                        cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
+                }
+
                 Tables.Add(table);
             }
 
@@ -1837,7 +1839,16 @@ namespace ClosedXML.Excel
                         formatSlice.Set(point, modifiedStyle);
                     }
 
-                    Internals.CellsCollection.FormulaSlice.Spills.ReleaseCell(point);
+                    var formulaSlice = Internals.CellsCollection.FormulaSlice;
+                    if (formulaSlice.Spills.Count > 0)
+                    {
+                        // The next calculation would put the values of the spill in the cells again.
+                        if (formulaSlice.Get(point) is { IsDynamic: true })
+                            formulaSlice.Set(point, null);
+                        else
+                            formulaSlice.Spills.ReleaseCell(point);
+                    }
+
                     valueSlice.SetCellValue(point, value);
                     column++;
                 }

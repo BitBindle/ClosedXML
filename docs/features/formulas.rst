@@ -181,6 +181,10 @@ The save writes ``#SPILL!`` and ``#CALC!`` as ``#VALUE!``, as Excel does. So a l
 marks a dynamic array formula with the value ``#VALUE!`` as dirty, and the next
 calculation finds the correct error.
 
+If ``#VALUE!`` is the correct result, the calculation also replaces it. If the
+calculation doesn't have a function of the formula, the new value is an error of
+the calculation, e.g. ``#NAME?``.
+
 Data table
 ==========
 

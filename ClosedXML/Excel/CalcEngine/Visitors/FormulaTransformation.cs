@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 using ClosedXML.Parser;
 
@@ -9,6 +10,8 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 internal static partial class FormulaTransformation
 {
+    private const string AnchorArray = "_xlfn.ANCHORARRAY(";
+
     private static readonly Lazy<PrefixTree> FutureFunctionSet = new(() => PrefixTree.Build(XLConstants.FutureFunctionMap.Value.Keys));
 
     private static readonly RenameFunctionsVisitor RemapFutureFunctions = new(XLConstants.FutureFunctionMap);
@@ -79,14 +82,10 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string RestoreSpillOperator(string formula)
     {
-        if (!formula.Contains("_xlfn.ANCHORARRAY(", StringComparison.OrdinalIgnoreCase))
+        if (!formula.Contains(AnchorArray, StringComparison.OrdinalIgnoreCase))
             return formula;
 
-        var restored = AnchorArrayRegex().Replace(formula, static match =>
-        {
-            var reference = match.Groups["reference"];
-            return reference.Success ? $"{reference.ValueSpan}#" : match.Value;
-        });
+        var restored = RestoreOperator(formula);
 
         // The operator doesn't accept each argument of the function, e.g. a number.
         return IsParsable(restored) ? restored : formula;
@@ -106,13 +105,70 @@ internal static partial class FormulaTransformation
     }
 
     /// <summary>
-    /// Matches the function with a cell or a name as its argument. A text and a quoted sheet name match without the
-    /// <c>reference</c> group, so the function is not found in them.
+    /// Replace each function that has a cell or a name as its argument. The method goes through the text one time and
+    /// skips each text and each quoted sheet name.
     /// </summary>
-    [GeneratedRegex("""
-        "[^"]*"|'(?:[^']|'')*'(?=!)|(?<![\w.])_xlfn\.ANCHORARRAY\((?<reference>(?:(?:'(?:[^']|'')+'|[\w.\[\]]+)!)?[\w.$?\\]+)\)
-        """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex AnchorArrayRegex();
+    private static string RestoreOperator(string formula)
+    {
+        var restored = new StringBuilder(formula.Length);
+        var copied = 0;
+        var brackets = 0;
+        var i = 0;
+        while (i < formula.Length)
+        {
+            var c = formula[i];
+            if (c == '"' || (c == '\'' && brackets == 0))
+            {
+                // Two quotes in a text or a name are one quote. The loop reads them as the end and a new start.
+                var end = formula.IndexOf(c, i + 1);
+                i = end < 0 ? formula.Length : end + 1;
+                continue;
+            }
+
+            // In brackets, an apostrophe is before a special character of a column name, e.g. Table['[].
+            if (c == '\'')
+            {
+                i += 2;
+                continue;
+            }
+
+            if (c == '[')
+                brackets++;
+            else if (c == ']' && brackets > 0)
+                brackets--;
+
+            var isFunction = c == '_' && brackets == 0 && (i == 0 || !IsNameCharacter(formula[i - 1])) &&
+                             string.Compare(formula, i, AnchorArray, 0, AnchorArray.Length, StringComparison.OrdinalIgnoreCase) == 0;
+            if (!isFunction)
+            {
+                i++;
+                continue;
+            }
+
+            var argumentStart = i + AnchorArray.Length;
+            var argument = AnchorArgumentRegex().Match(formula, argumentStart);
+            if (!argument.Success)
+            {
+                i = argumentStart;
+                continue;
+            }
+
+            // The match ends with the parenthesis of the function.
+            restored.Append(formula, copied, i - copied).Append(argument.ValueSpan[..^1]).Append('#');
+            i = argumentStart + argument.Length;
+            copied = i;
+        }
+
+        return restored.Append(formula, copied, formula.Length - copied).ToString();
+
+        static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || c is '_' or '.';
+    }
+
+    /// <summary>
+    /// Matches a cell or a name, e.g. <c>'Sheet 1'!A1</c>, with the end of the function.
+    /// </summary>
+    [GeneratedRegex(@"\G(?:(?:'(?>(?:[^']|'')+)'|[\w.\[\]]+)!)?[\w.$?\\]+\)", RegexOptions.CultureInvariant)]
+    private static partial Regex AnchorArgumentRegex();
 
     private static bool MightContainFutureFunction(ReadOnlySpan<char> formula)
     {

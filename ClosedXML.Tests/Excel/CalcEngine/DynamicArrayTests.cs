@@ -6,6 +6,7 @@ using System.Linq;
 using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -588,6 +589,62 @@ public class DynamicArrayTests
 
         using var loaded = new XLWorkbook(stream);
         CollectionAssert.AreEqual(new[] { "a", "Column2" }, loaded.Worksheet(1).Tables.Single().Fields.Select(x => x.Name));
+    }
+
+    [Test]
+    public void Rejected_table_keeps_dynamic_formula_of_header()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("D1").InsertData(new object[] { "x", 1 });
+        ws.Range("D1:E3").CreateTable("Data");
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.Throws<InvalidOperationException>(() => ws.Range("C1:D3").CreateTable());
+        Assert.Throws<ArgumentException>(() => ws.Range("C1:C3").CreateTable("Data"));
+        Assert.IsTrue(ws.Cell("C1").HasDynamicFormula);
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Inserted_data_replaces_dynamic_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("{1,2}");
+        AssertValues(ws, "C1:D1", 1, 2);
+        var table = ws.Cell("C1").InsertTable(new[] { new { A = 1, B = 2 } });
+        CollectionAssert.AreEqual(new[] { "A", "B" }, table.Fields.Select(x => x.Name));
+        Assert.IsFalse(ws.Cell("C1").HasFormula);
+
+        ws.Cell("G1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "G1:G3", 1, 2, 3);
+        ws.Cell("G2").InsertData(new[] { 9 });
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual(XLError.Spill, ws.Cell("G1").Value);
+        Assert.AreEqual(9, ws.Cell("G2").Value);
+        AssertBlank(ws, "G3");
+    }
+
+    [TestCase("SUM(_xlfn.ANCHORARRAY(C1),T['[a])", "SUM(C1#,T['[a])")]
+    [TestCase("SUM(T[it''s],_xlfn.ANCHORARRAY(C1))", "SUM(T[it''s],C1#)")]
+    [TestCase("_xlfn.ANCHORARRAY('[1]a b'!$A$1)&\"it's\"&_xlfn.anchorarray(x.y)", "'[1]a b'!$A$1#&\"it's\"&x.y#")]
+    [TestCase("\"\"\"_xlfn.ANCHORARRAY(C1)\"&_xlfn.ANCHORARRAY(C1)", "\"\"\"_xlfn.ANCHORARRAY(C1)\"&C1#")]
+    [TestCase("a_xlfn.ANCHORARRAY(C1)", "a_xlfn.ANCHORARRAY(C1)")]
+    [TestCase("_xlfn.ANCHORARRAY(C1", "_xlfn.ANCHORARRAY(C1")]
+    [TestCase("_xlfn.ANCHORARRAY(C1)+", "_xlfn.ANCHORARRAY(C1)+")] // The text is not a formula
+    [TestCase("_xlfn.ANCHORARRAY(C1)&T['", "_xlfn.ANCHORARRAY(C1)&T['")]
+    [TestCase("_xlfn.ANCHORARRAY(C1)&\"", "_xlfn.ANCHORARRAY(C1)&\"")]
+    public void Load_finds_function_of_spill_operator(string formula, string expected)
+    {
+        Assert.AreEqual(expected, FormulaTransformation.RestoreSpillOperator(formula));
+    }
+
+    [Test]
+    public void Load_reads_long_text_of_apostrophes_one_time()
+    {
+        // A search from each apostrophe to the end would need minutes.
+        var formula = "_xlfn.ANCHORARRAY(A1)&" + new string('\'', 1_000_001);
+        Assert.AreEqual(formula, FormulaTransformation.RestoreSpillOperator(formula));
     }
 
     [Test]
