@@ -1426,7 +1426,7 @@ namespace ClosedXML.Excel
                 insertedArea.TopRow <= GetTopRowWithFilters() &&
                 Area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber)
             {
-                Area = Area.ShiftRows(insertedArea.Height);
+                Shift(insertedArea.Height, 0);
             }
         }
 
@@ -1438,7 +1438,7 @@ namespace ClosedXML.Excel
                 insertedArea.LeftColumn <= Area.LeftColumn &&
                 Area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber)
             {
-                Area = Area.ShiftColumns(insertedArea.Width);
+                Shift(0, insertedArea.Width);
             }
         }
 
@@ -1453,7 +1453,7 @@ namespace ClosedXML.Excel
                 deletedArea.LeftColumn < Area.LeftColumn)
             {
                 var deletedBefore = Math.Min(deletedArea.RightColumn, Area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
-                Area = Area.ShiftColumns(-deletedBefore);
+                Shift(0, -deletedBefore);
             }
         }
 
@@ -1469,7 +1469,19 @@ namespace ClosedXML.Excel
                 deletedArea.TopRow < topRow)
             {
                 var deletedAbove = Math.Min(deletedArea.BottomRow, topRow - 1) - deletedArea.TopRow + 1;
-                Area = Area.ShiftRows(-deletedAbove);
+                Shift(-deletedAbove, 0);
+            }
+        }
+
+        private void Shift(int rows, int columns)
+        {
+            Area = Area.ShiftRows(rows).ShiftColumns(columns);
+
+            // The conditional formats of a pivot table are not in the conditional formats of the sheet.
+            foreach (var format in _conditionalFormats.Select(cf => cf.Format))
+            {
+                var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
+                format.Areas = new XLAreaList(areas.ToList());
             }
         }
 

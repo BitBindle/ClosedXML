@@ -186,6 +186,11 @@ internal class XLPivotTableAxis : IXLPivotFields
         _pivotTable.RemoveFieldFromAxis(_fields[index]);
         _fields.RemoveAt(index);
 
+        // The position of the 'data' field changes, when the removed field was before it.
+        var dataFieldIndex = _fields.IndexOf(FieldIndex.DataField);
+        if (dataFieldIndex != -1)
+            _pivotTable.DataPosition = dataFieldIndex;
+
         // The axis items have a value for each field of the axis, thus they are no longer valid.
         // Excel makes them again, when it refreshes the pivot table.
         _axisItems.Clear();

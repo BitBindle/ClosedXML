@@ -215,7 +215,7 @@ namespace ClosedXML.Excel
         {
             var inserted = new SheetArea(sheet.Name, insertedArea);
             var refMod = new ReferenceShiftOnInsertRefModVisitor(inserted, true);
-            AdjustFormulas(refMod);
+            AdjustFormulas(_conditionalFormats, _worksheet, refMod);
 
             AdjustConditionalFormatAreas(sheet, inserted.Area, static (sqref, insertedArea) => sqref.InsertAndShiftDown(insertedArea));
         }
@@ -224,7 +224,7 @@ namespace ClosedXML.Excel
         {
             var inserted = new SheetArea(sheet.Name, insertedArea);
             var refMod = new ReferenceShiftOnInsertRefModVisitor(inserted, false);
-            AdjustFormulas(refMod);
+            AdjustFormulas(_conditionalFormats, _worksheet, refMod);
 
             AdjustConditionalFormatAreas(sheet, inserted.Area, static (sqref, insertedArea) => sqref.InsertAndShiftRight(insertedArea));
         }
@@ -233,7 +233,7 @@ namespace ClosedXML.Excel
         {
             var deleted = new SheetArea(sheet.Name, deletedArea);
             var refMod = new ReferenceShiftOnDeleteRefModVisitor(deleted, XLShiftDeletedCells.ShiftCellsLeft);
-            AdjustFormulas(refMod);
+            AdjustFormulas(_conditionalFormats, _worksheet, refMod);
 
             AdjustConditionalFormatAreas(sheet, deleted.Area, static (sqref, deletedArea) => sqref.DeleteAndShiftLeft(deletedArea));
         }
@@ -242,21 +242,24 @@ namespace ClosedXML.Excel
         {
             var deleted = new SheetArea(sheet.Name, deletedArea);
             var refMod = new ReferenceShiftOnDeleteRefModVisitor(deleted, XLShiftDeletedCells.ShiftCellsUp);
-            AdjustFormulas(refMod);
+            AdjustFormulas(_conditionalFormats, _worksheet, refMod);
 
             AdjustConditionalFormatAreas(sheet, deleted.Area, static (sqref, deletedArea) => sqref.DeleteAndShiftUp(deletedArea));
         }
 
-        private void AdjustFormulas(CopyVisitor refMod)
+        /// <summary>
+        /// Adjust the formulas before a change of the areas, because a formula is relative to the first cell of the areas.
+        /// </summary>
+        internal static void AdjustFormulas(IEnumerable<XLConditionalFormat> conditionalFormats, XLWorksheet worksheet, CopyVisitor refMod)
         {
-            foreach (var conditionalFormat in _conditionalFormats)
+            foreach (var conditionalFormat in conditionalFormats)
             {
                 var anchor = conditionalFormat.Areas[0].FirstPoint;
                 var formulaIndexes = conditionalFormat.Values.Where(x => x.Value?.IsFormula == true).Select(x => x.Key).ToArray();
                 foreach (var index in formulaIndexes)
                 {
                     var originalFormula = conditionalFormat.GetRequiredValue(index);
-                    var shiftedFormula = FormulaConverter.ModifyA1(originalFormula.Value, _worksheet.Name, anchor.Row, anchor.Column, refMod);
+                    var shiftedFormula = FormulaConverter.ModifyA1(originalFormula.Value, worksheet.Name, anchor.Row, anchor.Column, refMod);
                     conditionalFormat.Values[index] = new XLFormula(shiftedFormula) { IsFormula = true };
                 }
             }

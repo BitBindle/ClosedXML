@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -95,26 +97,36 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
+            AdjustConditionalFormatFormulas(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), true));
             foreach (var pivotTable in _pivotTables.Values)
                 pivotTable.OnInsertAreaAndShiftDown(insertedArea);
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
+            AdjustConditionalFormatFormulas(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), false));
             foreach (var pivotTable in _pivotTables.Values)
                 pivotTable.OnInsertAreaAndShiftRight(insertedArea);
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
+            AdjustConditionalFormatFormulas(new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsLeft));
             foreach (var pivotTable in _pivotTables.Values)
                 pivotTable.OnDeleteAreaAndShiftLeft(deletedArea);
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
+            AdjustConditionalFormatFormulas(new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsUp));
             foreach (var pivotTable in _pivotTables.Values)
                 pivotTable.OnDeleteAreaAndShiftUp(deletedArea);
+        }
+
+        private void AdjustConditionalFormatFormulas(CopyVisitor refMod)
+        {
+            var formats = _pivotTables.Values.SelectMany(pt => pt.ConditionalFormats).Select(cf => cf.Format);
+            XLConditionalFormats.AdjustFormulas(formats, Worksheet, refMod);
         }
 
         #endregion

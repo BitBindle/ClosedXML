@@ -549,41 +549,6 @@ These bugs are fixed:
   ``ArgumentOutOfRangeException``.
 
 *****************************************
-Changes of pivot tables
-*****************************************
-
-The source of a pivot cache changes in these cases:
-
-* If the source is a table, the cache does not have the totals row. Before, the pivot table showed
-  the totals row as data.
-* If rows or columns move the source area, the cache uses the new area. Before, the cache used the
-  old area.
-* If a source sheet or a source table gets a new name, the cache uses the new name. Before,
-  ``IXLPivotCache.Refresh`` threw ``InvalidReferenceException``.
-* A copy of a pivot table in another workbook has its own copy of the cache. Before, the two
-  workbooks shared one cache, and a save of one workbook could damage the other workbook.
-
-The pivot table changes in these cases:
-
-* If rows or columns move all cells of a pivot table, the pivot table also moves. Before, it stayed
-  at its place.
-* A refresh or ``ReportFilters.Clear`` keeps the first cell of the filters. Before, each refresh
-  moved a pivot table with filters down.
-* If only one value remains in ``IXLPivotTable.Values``, the ``Values`` field is removed from its
-  axis. Excel can't open a file that has the ``Values`` field on an axis with only one value. When you
-  add a second value, ClosedXML adds the ``Values`` field to the column labels again.
-* If you remove a label, a filter or a value, the other uses of the same field stay the same. The
-  removed field also loses its hidden items.
-* ``IXLPivotField.SetCollapsed(false)`` expands the items. Before, it collapsed them.
-* If you set ``ErrorValueReplacement``, Excel now shows the text. Before, Excel did not use the text.
-
-A save now deletes a pivot table that ``IXLPivotTables.Delete`` or ``DeleteAll`` removed. Before, the
-file kept the pivot table, or a load of the file threw ``ArgumentOutOfRangeException``.
-
-A save writes the control characters of field names and field values as escape sequences, for example
-``_x000B_``. Before, the save threw ``ArgumentException``. A load decodes the escape sequences.
-
-*****************************************
 New member of IXLWorksheet
 *****************************************
 

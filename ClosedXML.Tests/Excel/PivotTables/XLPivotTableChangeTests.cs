@@ -116,6 +116,54 @@ internal class XLPivotTableChangeTests
         CollectionAssert.AreEqual(new[] { XLPivotItemType.Data, XLPivotItemType.Data, XLPivotItemType.Default }, types);
     }
 
+    [TestCase("remove")]
+    [TestCase("clear")]
+    [TestCase("remove column")]
+    [TestCase("loaded")]
+    public void Removed_label_has_an_item_for_its_automatic_subtotal(string change)
+    {
+        // Excel repairs a workbook when a field declares a subtotal but has no item for it.
+        using var created = CreateWorkbook(out var createdTable);
+        if (change == "remove column")
+        {
+            createdTable.RowLabels.Remove("City");
+            createdTable.ColumnLabels.Add("City");
+        }
+
+        // The file has the attribute defaultSubtotal="0" for the label.
+        using var loaded = SaveAndLoad(created);
+        var wb = change == "loaded" ? loaded : created;
+        var pt = wb.Worksheet("P").PivotTables.Single();
+        Assert.IsEmpty(GetField(pt, "City").Subtotals);
+
+        if (change == "clear")
+            pt.RowLabels.Clear();
+        else if (change == "remove column")
+            pt.ColumnLabels.Remove("City");
+        else
+            pt.RowLabels.Remove("City");
+
+        var pivotFields = GetPivotTableDefinition(wb).Element(Main + "pivotFields").Elements(Main + "pivotField").ToList();
+        var fieldsWithItems = pivotFields.Where(f => f.Element(Main + "items") is not null).ToList();
+        Assert.AreEqual(1, fieldsWithItems.Count);
+        Assert.AreNotEqual("0", fieldsWithItems[0].Attribute("defaultSubtotal")?.Value);
+        CollectionAssert.AreEqual(new[] { null, null, "default" },
+            fieldsWithItems[0].Element(Main + "items").Elements(Main + "item").Select(i => i.Attribute("t")?.Value));
+    }
+
+    [Test]
+    public void Position_of_values_field_follows_the_remove_of_a_field_before_it()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ColumnLabels.Add("Kind");
+        pt.Values.Add("Price");
+        Assert.AreEqual("1", GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
+
+        pt.ColumnLabels.Remove("Kind");
+
+        Assert.AreEqual("0", GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
+    }
+
     [Test]
     public void Removed_filter_has_no_hidden_items()
     {
@@ -378,8 +426,6 @@ internal class XLPivotTableChangeTests
         var ws = wb.AddWorksheet("P");
         var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), table);
 
-
-
         table.Name = "Orders";
 
         Assert.AreEqual("Orders", GetSource(pt));
@@ -553,6 +599,33 @@ internal class XLPivotTableChangeTests
 
         using var loaded = SaveAndLoad(wb);
         Assert.AreEqual("B5", loaded.Worksheet("P").PivotTables.Single().TargetCell.Address.ToString());
+    }
+
+    [Test]
+    public void Conditional_format_of_pivot_table_moves_with_it()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        ((XLPivotTable)pt).Area = Area.Parse("C5:E8");
+        var ws = (XLWorksheet)pt.Worksheet;
+        var format = new XLConditionalFormat(ws, new XLAreaList(Area.Parse("D6:E8")));
+        format.WhenIsTrue("D6>A6+$A$1");
+        ((XLPivotTable)pt).AddConditionalFormat(new XLPivotConditionalFormat(format));
+
+        AssertFormat("D6:E8", "D6>A6+$A$1");
+        ws.Row(3).InsertRowsAbove(2);
+        AssertFormat("D8:E10", "D8>A8+$A$1");
+        ws.Column("B").InsertColumnsBefore(1);
+        AssertFormat("E8:F10", "E8>A8+$A$1");
+        ws.Rows(2, 4).Delete();
+        AssertFormat("E5:F7", "E5>A5+$A$1");
+        ws.Column("B").Delete();
+        AssertFormat("D5:E7", "D5>A5+$A$1");
+
+        void AssertFormat(string areas, string formula)
+        {
+            Assert.AreEqual(areas, format.Areas.ToSpaceList());
+            Assert.AreEqual(formula, format.Values.Single().Value.Value);
+        }
     }
 
     [Test]

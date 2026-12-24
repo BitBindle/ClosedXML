@@ -223,13 +223,32 @@ Refresh data from the source through `IXLPivotCache.Refresh()` method.
 
 If the source is a table, the pivot cache contains the header and the data of the table, but not
 the totals row. If the source cells move, the pivot cache uses the new place. If the source sheet or
-the source table gets a new name, the pivot cache uses the new name.
+the source table gets a new name, the pivot cache uses the new name. If a delete removes the whole
+source, the pivot cache keeps the old area.
+
+A copy of a pivot table in another workbook has its own copy of the pivot cache. A refresh of the
+copied cache looks for the source in the workbook of the copy, not in the original workbook.
 
 .. image:: img/pivot-table-ribbon-refresh-button.png 
 
 If you need to refresh all pivot tables, iterate over the individual caches
 from `XLWorkbook.PivotCaches` and call `IXLPivotCache.Refresh()`
 individually.
+
+Changes of a pivot table
+------------------------
+
+If you remove a label, a filter or a value, the other uses of the same field stay the same. The
+removed field loses its hidden items.
+
+Excel can't open a file that has the *Values* field on an axis with fewer than two values. Thus
+ClosedXML removes the *Values* field from its axis when fewer than two values remain in
+`IXLPivotTable.Values`. When you add a second value, ClosedXML adds the *Values* field to the column
+labels again.
+
+If an insert or a delete of rows or columns moves all cells of a pivot table, the pivot table also
+moves. Its conditional formats move with it. If the change moves only a part of the pivot table, the
+pivot table stays at its place.
 
 Field names
 -----------
