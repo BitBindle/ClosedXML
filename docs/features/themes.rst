@@ -51,8 +51,9 @@ theme, change the properties of the ``IXLTheme``.
 .. warning::
    Only theme colors are loaded/saved from/to a workbook.
    
-   As of 0.103, there is no capability to load font scheme or effects. The font
-   scheme and effects saved to the file are always **Office 2007-2010**.
+   ClosedXML has no API for the font scheme and the effects. A new file gets the
+   ones of **Office 2007-2010**. A save of a loaded file keeps the ones of the file
+   and writes only the changed colors.
 
 .. note::
    Themes displayed in Excel are version dependent, Microsoft might add or

@@ -52,8 +52,18 @@ namespace ClosedXML.Excel
 
         Boolean FullPrecision { get; set; }
 
+        /// <summary>
+        /// The value is <c>true</c> if a user can't add, delete, move, hide or rename the sheets of the workbook.
+        /// The value <c>true</c> locks the structure, and <c>false</c> unlocks it.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">You set the value, but the workbook has no protection.</exception>
         Boolean LockStructure { get; set; }
 
+        /// <summary>
+        /// The value is <c>true</c> if a user can't move, resize or close the windows of the workbook.
+        /// The value <c>true</c> locks the windows, and <c>false</c> unlocks them.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">You set the value, but the workbook has no protection.</exception>
         Boolean LockWindows { get; set; }
 
         [Obsolete($"Use {nameof(DefinedNames)} instead.")]
@@ -442,8 +452,10 @@ namespace ClosedXML.Excel
         /// <param name="searchFormulae">if set to <c>true</c> search formulae instead of cell values.</param>
         IEnumerable<IXLCell> Search(String searchText, CompareOptions compareOptions = CompareOptions.Ordinal, Boolean searchFormulae = false);
 
+        /// <inheritdoc cref="LockStructure"/>
         XLWorkbook SetLockStructure(Boolean value);
 
+        /// <inheritdoc cref="LockWindows"/>
         XLWorkbook SetLockWindows(Boolean value);
 
         XLWorkbook SetUse1904DateSystem();

@@ -419,8 +419,20 @@ namespace ClosedXML.Excel
 
         IXLWorksheet SetTabColor(XLColor color);
 
+        /// <summary>
+        /// The tab of the worksheet is selected. Excel applies an edit to all selected sheets.
+        /// </summary>
+        /// <remarks>
+        /// If the active sheet is not one of the selected sheets, a save selects only the active sheet.
+        /// </remarks>
         Boolean TabSelected { get; set; }
 
+        /// <summary>
+        /// The worksheet is the sheet that Excel shows after it opens the file.
+        /// </summary>
+        /// <remarks>
+        /// If the active sheet is hidden, a save makes a visible sheet the active sheet.
+        /// </remarks>
         Boolean TabActive { get; set; }
 
         IXLWorksheet SetTabSelected(); IXLWorksheet SetTabSelected(Boolean value);

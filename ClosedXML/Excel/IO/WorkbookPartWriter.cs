@@ -148,10 +148,6 @@ namespace ClosedXML.Excel.IO
                                 orderby worksheet.Position
                                 select sheet;
 
-            UInt32 firstSheetVisible = 0;
-            var activeTab =
-                (from us in xlWorkbook.UnsupportedSheets where us.IsActive select (UInt32)us.Position - 1).FirstOrDefault();
-            var foundVisible = false;
 
             var totalSheets = sheetElements.Count() + xlWorkbook.UnsupportedSheets.Count;
             for (var p = 1; p <= totalSheets; p++)
@@ -166,13 +162,6 @@ namespace ClosedXML.Excel.IO
                         sheet.State = xlSheet.Visibility.ToOpenXml();
                     else
                         sheet.State = null;
-
-                    if (foundVisible) continue;
-
-                    if (sheet.State == null || sheet.State == SheetStateValues.Visible)
-                        foundVisible = true;
-                    else
-                        firstSheetVisible++;
                 }
                 else
                 {
@@ -185,28 +174,9 @@ namespace ClosedXML.Excel.IO
 
             var workbookView = workbook.BookViews.Elements<WorkbookView>().FirstOrDefault();
 
-            if (activeTab == 0)
-            {
-                UInt32? firstActiveTab = null;
-                UInt32? firstSelectedTab = null;
-                foreach (var ws in worksheets)
-                {
-                    if (ws.TabActive)
-                    {
-                        firstActiveTab = (UInt32)(ws.Position - 1);
-                        break;
-                    }
-
-                    if (ws.TabSelected)
-                    {
-                        firstSelectedTab = (UInt32)(ws.Position - 1);
-                    }
-                }
-
-                activeTab = firstActiveTab
-                         ?? firstSelectedTab
-                         ?? firstSheetVisible;
-            }
+            var firstSheetVisible = (UInt32)Math.Max(0, workbook.Sheets.Elements<Sheet>().ToList()
+                .FindIndex(s => s.State is null || s.State == SheetStateValues.Visible));
+            var activeTab = SelectTabs(workbookPart, workbook.Sheets, xlWorkbook, firstSheetVisible, context);
 
             if (workbookView == null)
             {
@@ -357,10 +327,96 @@ namespace ClosedXML.Excel.IO
             else
                 workbook.CalculationProperties.ReferenceMode = xlWorkbook.ReferenceStyle.ToOpenXml();
 
-            if (xlWorkbook.CalculationOnSave) workbook.CalculationProperties.CalculationOnSave = xlWorkbook.CalculationOnSave;
-            if (xlWorkbook.ForceFullCalculation) workbook.CalculationProperties.ForceFullCalculation = xlWorkbook.ForceFullCalculation;
-            if (xlWorkbook.FullCalculationOnLoad) workbook.CalculationProperties.FullCalculationOnLoad = xlWorkbook.FullCalculationOnLoad;
-            if (xlWorkbook.FullPrecision) workbook.CalculationProperties.FullPrecision = xlWorkbook.FullPrecision;
+            workbook.CalculationProperties.ForceFullCalculation = OpenXmlHelper.GetBooleanValue(xlWorkbook.ForceFullCalculation, false);
+            workbook.CalculationProperties.FullCalculationOnLoad = OpenXmlHelper.GetBooleanValue(xlWorkbook.FullCalculationOnLoad, false);
+
+            // The default value of these attributes is true. But the workbook has the value false if it is new or
+            // if the loaded file has no attribute. So the save writes false only if the file already has the attribute.
+            if (xlWorkbook.CalculationOnSave || workbook.CalculationProperties.CalculationOnSave is not null)
+                workbook.CalculationProperties.CalculationOnSave = xlWorkbook.CalculationOnSave;
+
+            if (xlWorkbook.FullPrecision || workbook.CalculationProperties.FullPrecision is not null)
+                workbook.CalculationProperties.FullPrecision = xlWorkbook.FullPrecision;
+        }
+
+        /// <summary>
+        /// Find the active tab and the selected tabs.
+        /// </summary>
+        /// <returns>The index of the active tab.</returns>
+        private static UInt32 SelectTabs(WorkbookPart workbookPart, Sheets sheets, XLWorkbook xlWorkbook, UInt32 firstVisibleTab, XLWorkbook.SaveContext context)
+        {
+            var activeTab = FindTabs(workbookPart, sheets, xlWorkbook, firstVisibleTab, context);
+            var changedSheets = ((IEnumerable<XLWorksheet>)xlWorkbook.WorksheetsInternal)
+                .Where(ws => ws.TabSelected != context.SelectedTabs.Contains(ws.SheetId))
+                .ToList();
+            if (changedSheets.Count > 0)
+                context.SourceActions.Add(() => changedSheets.ForEach(ws => ws.TabSelected = !ws.TabSelected));
+
+            return activeTab;
+        }
+
+        private static UInt32 FindTabs(WorkbookPart workbookPart, Sheets sheets, XLWorkbook xlWorkbook, UInt32 firstVisibleTab, XLWorkbook.SaveContext context)
+        {
+            var visibleSheets = xlWorkbook.WorksheetsInternal.Where<XLWorksheet>(ws => ws.Visibility == XLWorksheetVisibility.Visible).ToList();
+            context.SelectedTabs.UnionWith(visibleSheets.Where(ws => ws.TabSelected).Select(ws => ws.SheetId));
+
+            if (xlWorkbook.UnsupportedSheets.FirstOrDefault(us => us.IsActive) is { } activeUnsupportedSheet)
+                return (UInt32)activeUnsupportedSheet.Position - 1;
+
+            // A hidden sheet can't be the active sheet.
+            var activeSheet = visibleSheets.FirstOrDefault(ws => ws.TabActive)
+                              ?? visibleSheets.LastOrDefault(ws => ws.TabSelected)
+                              ?? visibleSheets.FirstOrDefault(ws => ws.Position - 1 == firstVisibleTab);
+            if (activeSheet is null)
+                return firstVisibleTab;
+
+            // The active sheet is one of the selected sheets. If it is not, the selection is from the time before
+            // the sheet became active. Excel applies an edit to all selected sheets, so remove the old selection.
+            if (!activeSheet.TabSelected)
+            {
+                var hasOldSelection = ClearUnsupportedSelection(workbookPart, sheets, xlWorkbook) || context.SelectedTabs.Count > 0;
+                context.SelectedTabs.Clear();
+                if (hasOldSelection)
+                    context.SelectedTabs.Add(activeSheet.SheetId);
+            }
+            else if (xlWorkbook.UnsupportedSheets.Any(us => us.IsReplaced))
+            {
+                ClearUnsupportedSelection(workbookPart, sheets, xlWorkbook);
+            }
+
+            return (UInt32)activeSheet.Position - 1;
+        }
+
+        private static bool ClearUnsupportedSelection(WorkbookPart workbookPart, Sheets sheets, XLWorkbook xlWorkbook)
+        {
+            var hasSelection = false;
+            foreach (var unsupportedSheet in xlWorkbook.UnsupportedSheets)
+            {
+                var relId = sheets.Elements<Sheet>().First(s => s.SheetId?.Value == unsupportedSheet.SheetId).Id?.Value;
+                if (relId is null)
+                    continue;
+
+                OpenXmlElement? views = workbookPart.GetPartById(relId) switch
+                {
+                    ChartsheetPart part => part.Chartsheet?.ChartSheetViews,
+                    DialogsheetPart part => part.DialogSheet?.SheetViews,
+                    MacroSheetPart part => part.Macrosheet?.SheetViews,
+                    _ => null,
+                };
+                foreach (var view in views?.ChildElements.ToList() ?? [])
+                {
+                    if (view is ChartSheetView { TabSelected.Value: true } chartSheetView)
+                        chartSheetView.TabSelected = null;
+                    else if (view is SheetView { TabSelected.Value: true } sheetView)
+                        sheetView.TabSelected = null;
+                    else
+                        continue;
+
+                    hasSelection = true;
+                }
+            }
+
+            return hasSelection;
         }
 
     }

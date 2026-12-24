@@ -177,6 +177,10 @@ internal class WorksheetPartReader
 
         if (sheetProperty.PageSetupProperties != null)
             pageSetupProperties = sheetProperty.PageSetupProperties;
+
+        // The number of pages is in an optional element. The default is one page.
+        if (OpenXmlHelper.GetBooleanValueAsBool(sheetProperty.PageSetupProperties?.FitToPage, false))
+            ws.PageSetup.FitToPages(1, 1);
     }
 
     private static void LoadColumns(XLWorksheet ws, Columns columns)
@@ -296,6 +300,9 @@ internal class WorksheetPartReader
             }
         }
 
+        // The zoom scale is for the view, so set the view first.
+        if (sheetView.View != null)
+            ws.SheetView.View = sheetView.View.Value.ToClosedXml();
         if (sheetView.ZoomScale != null)
             ws.SheetView.ZoomScale = (int)UInt32Value.ToUInt32(sheetView.ZoomScale);
         if (sheetView.ZoomScaleNormal != null)
@@ -576,7 +583,7 @@ internal class WorksheetPartReader
             foreach (XLCell xlCell in xlRange.Cells())
             {
                 if (hl.Id?.Value is { } relId)
-                    xlCell.SetCellHyperlink(new XLHyperlink(hyperlinkDictionary[relId], tooltip));
+                    xlCell.SetCellHyperlink(new XLHyperlink(hyperlinkDictionary[relId], tooltip) { ExternalLocation = hl.Location?.Value });
                 else if (hl.Location?.Value is { } location)
                     xlCell.SetCellHyperlink(new XLHyperlink(location, tooltip));
                 else
@@ -627,15 +634,10 @@ internal class WorksheetPartReader
             ws.PageSetup.Scale = ParseInt32(pageSetup.Scale, "scale");
         if (pageSetupProperties != null && pageSetupProperties.FitToPage != null && pageSetupProperties.FitToPage.Value)
         {
-            if (pageSetup.FitToWidth == null)
-                ws.PageSetup.PagesWide = 1;
-            else
-                ws.PageSetup.PagesWide = ParseInt32(pageSetup.FitToWidth, "fitToWidth");
-
-            if (pageSetup.FitToHeight == null)
-                ws.PageSetup.PagesTall = 1;
-            else
-                ws.PageSetup.PagesTall = ParseInt32(pageSetup.FitToHeight, "fitToHeight");
+            // The sheet does not use the scale, so the method also removes it.
+            ws.PageSetup.FitToPages(
+                pageSetup.FitToWidth == null ? 1 : ParseInt32(pageSetup.FitToWidth, "fitToWidth"),
+                pageSetup.FitToHeight == null ? 1 : ParseInt32(pageSetup.FitToHeight, "fitToHeight"));
         }
         if (pageSetup.PageOrder != null)
             ws.PageSetup.PageOrder = pageSetup.PageOrder.Value.ToClosedXml();

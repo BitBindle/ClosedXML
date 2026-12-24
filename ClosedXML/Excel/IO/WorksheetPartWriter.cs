@@ -101,9 +101,17 @@ namespace ClosedXML.Excel.IO
                 (xlWorksheet.Outline.SummaryHLocation ==
                  XLOutlineSummaryHLocation.Right);
 
-            if (worksheet.SheetProperties.PageSetupProperties == null
-                && (xlWorksheet.PageSetup.PagesTall > 0 || xlWorksheet.PageSetup.PagesWide > 0))
-                worksheet.SheetProperties.PageSetupProperties = new PageSetupProperties { FitToPage = true };
+            if (xlWorksheet.PageSetup.PagesTall > 0 || xlWorksheet.PageSetup.PagesWide > 0)
+            {
+                worksheet.SheetProperties.PageSetupProperties ??= new PageSetupProperties();
+                worksheet.SheetProperties.PageSetupProperties.FitToPage = true;
+            }
+            else if (xlWorksheet.PageSetup.Scale > 0 && worksheet.SheetProperties.PageSetupProperties is { } pageSetupProperties)
+            {
+                pageSetupProperties.FitToPage = null;
+                if (!pageSetupProperties.HasAttributes)
+                    worksheet.SheetProperties.PageSetupProperties = null;
+            }
 
             #endregion SheetProperties
 
@@ -138,7 +146,7 @@ namespace ClosedXML.Excel.IO
 
             var svcm = new XLSheetViewContentManager(sheetView);
 
-            if (xlWorksheet.TabSelected)
+            if (context.SelectedTabs.Contains(xlWorksheet.SheetId))
                 sheetView.TabSelected = true;
             else
                 sheetView.TabSelected = null;
@@ -1103,6 +1111,9 @@ namespace ClosedXML.Excel.IO
                         var externalAddress = hl.ExternalAddress ?? throw new InvalidOperationException("The external hyperlink has no address.");
                         var rId = context.RelIdGenerator.GetNext(XLWorkbook.RelType.Workbook);
                         hyperlink = new Hyperlink { Reference = hyperlinkCell.Address.ToString(), Id = rId };
+                        if (hl.ExternalLocation is not null)
+                            hyperlink.Location = hl.ExternalLocation;
+
                         worksheetPart.AddHyperlinkRelationship(externalAddress, true, rId);
                     }
                     else
@@ -1210,11 +1221,9 @@ namespace ClosedXML.Excel.IO
             {
                 pageSetup.Scale = null;
 
-                if (xlWorksheet.PageSetup.PagesWide >= 0 && xlWorksheet.PageSetup.PagesWide != 1)
-                    pageSetup.FitToWidth = (UInt32)xlWorksheet.PageSetup.PagesWide;
-
-                if (xlWorksheet.PageSetup.PagesTall >= 0 && xlWorksheet.PageSetup.PagesTall != 1)
-                    pageSetup.FitToHeight = (UInt32)xlWorksheet.PageSetup.PagesTall;
+                // One page is the default value of both attributes.
+                pageSetup.FitToWidth = xlWorksheet.PageSetup.PagesWide is >= 0 and not 1 ? (UInt32)xlWorksheet.PageSetup.PagesWide : null;
+                pageSetup.FitToHeight = xlWorksheet.PageSetup.PagesTall is >= 0 and not 1 ? (UInt32)xlWorksheet.PageSetup.PagesTall : null;
             }
 
             // For some reason some Excel files already contains pageSetup.Copies = 0
@@ -1745,7 +1754,10 @@ namespace ClosedXML.Excel.IO
                         var filters = new Filters();
                         foreach (var filter in xlFilterColumn)
                         {
-                            if (filter.Value is string s)
+                            // The file has an attribute for blank cells and empty texts.
+                            if (filter.Value is string { Length: 0 })
+                                filters.Blank = true;
+                            else if (filter.Value is string s)
                                 filters.Append(new Filter { Val = s });
                         }
 
