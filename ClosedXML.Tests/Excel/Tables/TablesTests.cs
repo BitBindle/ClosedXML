@@ -1692,6 +1692,41 @@ namespace ClosedXML.Tests.Excel
             wb.SaveAs(ms, validate: true);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("184")]
+        public void Copy_of_a_table_with_only_a_header_row_does_not_move_the_cells_below_it(bool isSheetCopy)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), (20, 21) });
+            var table = ws.Range("A1:B2").CreateTable("T");
+            ws.DefinedNames.Add("Names", "T[#All]");
+            ws.Cell("A5").Value = "Below";
+            ws.Range("A5:B5").Merge();
+            ws.Row(2).Delete();
+            Assert.AreEqual("A1:B1", table.RangeAddress.ToString());
+
+            IXLWorksheet target;
+            if (isSheetCopy)
+            {
+                target = ws.CopyTo("Copy");
+                Assert.AreEqual(target.Tables.Single().Name + "[#All]", target.DefinedNames.Single().RefersTo);
+            }
+            else
+            {
+                target = wb.AddWorksheet();
+                target.Cell("A4").Value = "Below";
+                target.Range("A4:B4").Merge();
+                table.CopyTo(target);
+            }
+
+            Assert.AreEqual("A1:B1", target.Tables.Single().RangeAddress.ToString());
+            Assert.AreEqual("Below", target.Cell("A4").Value);
+            Assert.AreEqual("A4:B4", target.MergedRanges.Single().RangeAddress.ToString());
+            Assert.IsTrue(target.Cell("A5").IsEmpty());
+        }
+
         [Test]
         [Issue("184")]
         public void Copy_of_a_sheet_uses_the_copied_table_in_formulas()

@@ -1660,13 +1660,15 @@ namespace ClosedXML.Excel
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
 
-        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true)
+        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean isCopy = false)
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
 
-            // A table with a header row needs a data row. The only row of a table without a header row is a data row.
-            if (range.Rows().Count() == 1 && hasHeaderRow)
+            // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
+            // has the area of its source, which has only the header row after the delete of all data rows. The insert of a
+            // row would move the cells below the copy.
+            if (range.Rows().Count() == 1 && hasHeaderRow && !isCopy)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
