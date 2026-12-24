@@ -381,6 +381,124 @@ namespace ClosedXML.Tests.Excel.Ranges
             CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3, 4, 5, 6 }, ws.Range(address).Cells().Select(cell => cell.Value));
         }
 
+        private static readonly TestCaseData[] ChangesOfTableWithoutTotalsRow = new (string Name, Action<IXLWorksheet> Change, string Formula)[]
+        {
+            ("nothing", _ => { }, "A1048576/B1048576+SUM(A1048574:A1048576)+Sheet1!B1048576+D1"),
+            ("insert of a column", ws => ws.Column(1).InsertColumnsBefore(1), "B1048576/C1048576+SUM(B1048574:B1048576)+Sheet1!C1048576+E1"),
+            ("insert of a column in the table", ws => ws.Column(2).InsertColumnsBefore(1), "A1048576/C1048576+SUM(A1048574:A1048576)+Sheet1!C1048576+E1"),
+            ("delete of a column", ws => ws.Column(2).Delete(), "A1048576/#REF!+SUM(A1048574:A1048576)+#REF!+C1"),
+            ("insert and delete of rows", ws => { ws.Row(1048575).InsertRowsAbove(1); ws.Row(1048575).Delete(); }, "A1048575/B1048575+SUM(A1048574:A1048575)+Sheet1!B1048575+D1"),
+            ("rename of the table", ws => ws.Table("T").Name = "Other", "A1048576/B1048576+SUM(A1048574:A1048576)+Sheet1!B1048576+D1"),
+            ("rename of the sheet", ws => ws.Name = "Other", "A1048576/B1048576+SUM(A1048574:A1048576)+Other!B1048576+D1")
+        }.SelectMany(x => new[] { false, true }.Select(isHiddenFirst =>
+            new TestCaseData(isHiddenFirst, x.Change, x.Formula).SetArgDisplayNames(isHiddenFirst ? "hidden" : "lost", x.Name))).ToArray();
+
+        [TestCaseSource(nameof(ChangesOfTableWithoutTotalsRow))]
+        [Issue("205")]
+        public void Formula_of_a_totals_row_that_does_not_fit_in_the_sheet_changes_with_the_sheet(bool isHiddenFirst, Action<IXLWorksheet> change, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range("A1048573:C1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("c").TotalsRowFormulaA1 = "A1048576/B1048576+SUM(A1048574:A1048576)+Sheet1!B1048576+D1";
+            if (isHiddenFirst)
+                table.ShowTotalsRow = false;
+
+            // The table now ends at the last row.
+            ws.Range("A1:C1").InsertRowsAbove(1);
+            Assert.AreEqual("A1048574:C1048576", GetAddress(table));
+            Assert.IsFalse(table.ShowTotalsRow);
+
+            change(ws);
+            using (SaveAndLoad(wb))
+            {
+            }
+
+            // The totals row fits again.
+            table.Worksheet.Range(1, 1, 1, table.RangeAddress.LastAddress.ColumnNumber).Delete(XLShiftDeletedCells.ShiftCellsUp);
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(expected, table.Field("c").TotalsRowFormulaA1);
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Copy_of_a_table_has_the_formula_of_a_totals_row_that_does_not_fit_in_the_sheet([Values] bool isOtherWorkbook, [Values("Sheet1", "Other")] string sheetName)
+        {
+            using var wb = new XLWorkbook();
+            using var otherWb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range("A1048573:C1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("c").TotalsRowFormulaA1 = "SUM(A1048574:A1048576)+Sheet1!B1048576";
+            ws.Range("A1:C1").InsertRowsAbove(1);
+            if (!isOtherWorkbook && sheetName == "Sheet1")
+                ws.Name = "Old";
+
+            var copy = isOtherWorkbook ? ws.CopyTo(otherWb, sheetName) : ws.CopyTo(sheetName);
+            copy.Range("A1:C1").Delete(XLShiftDeletedCells.ShiftCellsUp);
+            var copiedTable = copy.Tables.Single();
+            copiedTable.ShowTotalsRow = true;
+
+            // In the same workbook, the reference with a sheet name refers to the hidden row of the first table.
+            var isPlaceOfCopy = isOtherWorkbook && sheetName == "Sheet1";
+            Assert.AreEqual($"SUM(A1048574:A1048576)+{(isPlaceOfCopy ? "Sheet1!B1048576" : "#REF!")}", copiedTable.Field("c").TotalsRowFormulaA1);
+        }
+
+        [TestCase("B1:D5", "E", 6)]
+        [TestCase("B1:D5", "F", 6)]
+        [TestCase("B1:D5", "G", 5)]
+        [TestCase("A1:XFD5", "A", 6)]
+        [TestCase("A1:XFD5", "C", 6)]
+        [TestCase("A1:XFD5", "F", 5)]
+        [Issue("205")]
+        public void Insert_after_the_first_column_moves_the_condition(string filterRange, string column, int expectedColumn)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var filter = ws.Range(filterRange).SetAutoFilter();
+            filter.Column(5).AddFilter("x");
+
+            ws.Column(column).InsertColumnsBefore(1);
+
+            CollectionAssert.AreEqual(new[] { expectedColumn }, ((XLAutoFilter)filter).Columns.Keys);
+        }
+
+        private static readonly TestCaseData[] InsertsWithoutSpace = new (string Name, Action<IXLWorksheet> Insert)[]
+        {
+            ("rows above the last row", ws => ws.Row(1048576).InsertRowsAbove(2)),
+            ("rows below the last row", ws => ws.Row(1048576).InsertRowsBelow(1)),
+            ("no rows above", ws => ws.Row(1048575).InsertRowsAbove(0)),
+            ("a negative number of rows above the first row", ws => ws.Row(1).InsertRowsAbove(-1)),
+            ("a negative number of rows below", ws => ws.Row(1).InsertRowsBelow(-1)),
+            ("columns before the last column", ws => ws.Column("XFD").InsertColumnsBefore(2)),
+            ("columns after the last column", ws => ws.Column("XFD").InsertColumnsAfter(1)),
+            ("a negative number of columns before the first column", ws => ws.Column(1).InsertColumnsBefore(-1)),
+            ("a negative number of columns after", ws => ws.Column(1).InsertColumnsAfter(-1))
+        }.Select(x => new TestCaseData(x.Insert).SetArgDisplayNames(x.Name)).ToArray();
+
+        [TestCaseSource(nameof(InsertsWithoutSpace))]
+        [Issue("205")]
+        public void Insert_of_rows_or_columns_that_do_not_fit_keeps_their_properties(Action<IXLWorksheet> insert)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            foreach (var row in new[] { 2, 1048576 })
+                ws.Row(row).Height = 40;
+
+            foreach (var column in new[] { 2, 16384 })
+                ws.Column(column).Width = 40;
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => insert(ws));
+
+            var internals = ((XLWorksheet)ws).Internals;
+            CollectionAssert.AreEqual(new[] { 2, 1048576 }, internals.RowsCollection.Where(row => row.Value.HeightChanged).Select(row => row.Key).Order());
+            CollectionAssert.AreEqual(new[] { 2, 16384 }, internals.ColumnsCollection.Where(column => column.Value.Width == 40).Select(column => column.Key).Order());
+        }
+
         [Test]
         [Issue("205")]
         public void Condition_outside_the_filter_stays_with_its_column([Values] bool isInsertInFilter)

@@ -1593,6 +1593,19 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Throw if the new rows or columns of an insert do not fit in the sheet. Call it before the first change.
+        /// </summary>
+        /// <param name="firstNew">The first new row or column.</param>
+        /// <param name="count">The number of inserted rows or columns.</param>
+        /// <param name="rows">Does the insert add rows?</param>
+        internal static void ThrowIfInsertDoesNotFit(Int32 firstNew, Int32 count, Boolean rows)
+        {
+            var maxCount = (rows ? XLHelper.MaxRowNumber : XLHelper.MaxColumnNumber) - firstNew + 1;
+            if (count <= 0 || count > maxCount)
+                throw new ArgumentOutOfRangeException(rows ? "numberOfRows" : "numberOfColumns", $"The number of {(rows ? "rows" : "columns")} to insert must be positive and no more than {maxCount}.");
+        }
+
+        /// <summary>
         /// Get the cells that an insert moves out of the sheet.
         /// </summary>
         /// <param name="area">The insert moves this area.</param>

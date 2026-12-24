@@ -187,11 +187,12 @@ namespace ClosedXML.Excel
         /// <param name="insertedArea">The inserted area.</param>
         internal void InsertColumns(Area filterArea, Area insertedArea)
         {
-            if (!HasAllRows(filterArea, insertedArea) || insertedArea.LeftColumn > filterArea.RightColumn)
+            if (!HasAllRows(filterArea, insertedArea))
                 return;
 
             // The number of a column is relative to the first column. An insert before the first column moves all columns.
-            var isMoved = insertedArea.LeftColumn <= filterArea.LeftColumn;
+            // A filter of all columns of the sheet does not move.
+            var isMoved = insertedArea.LeftColumn <= filterArea.LeftColumn && !filterArea.HasFullRowWidth;
             var firstColumn = isMoved ? filterArea.LeftColumn + insertedArea.Width : filterArea.LeftColumn;
             var firstMovedColumn = insertedArea.LeftColumn - filterArea.LeftColumn + 1;
             var lastColumnInSheet = XLHelper.MaxColumnNumber - firstColumn + 1;

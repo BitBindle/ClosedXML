@@ -79,7 +79,8 @@ namespace ClosedXML.Excel
                 var tables = otherWorkbookReferences.Values.Select(reference => reference.Table).Append(_table).Distinct();
                 foreach (var table in tables)
                 {
-                    if (table.ShowTotalsRow || !table.RangeAddress.IsValid || IsPlaceOfCopy(table))
+                    // A table that ends at the last row of the sheet has no rows below.
+                    if (table.ShowTotalsRow || !table.RangeAddress.IsValid || IsPlaceOfCopy(table) || table.Area.BottomRow == XLHelper.MaxRowNumber)
                         continue;
 
                     var totalsRow = new SheetArea(table.Worksheet.Name, table.Area.SliceFromBottom(1).ShiftRows(1));
@@ -159,7 +160,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// A reference that included the totals row before the delete of that row.
+        /// A reference that included the totals row before the delete of that row. If the table ends at the last row of the
+        /// sheet, the row of the hidden totals row is not in the sheet. Thus the rows are numbers and not an <see cref="Area"/>.
         /// </summary>
         /// <param name="Reference">The original reference. It has the absolute and relative axes.</param>
         /// <param name="HasSheet">Does the reference have a sheet name?</param>
@@ -192,7 +194,7 @@ namespace ClosedXML.Excel
 
             internal static TotalsRowReference Create(ReferenceArea reference, bool hasSheet, XLTable table)
             {
-                return new TotalsRowReference(reference, hasSheet, table).WithShownArea(reference.ToAreaFromA1(), table.Area);
+                return new TotalsRowReference(reference, hasSheet, table).WithShownArea(reference.ToAreaFromA1(), table.Area.LeftColumn, table.Area.RightColumn);
             }
 
             internal TotalsRowReference Shift(XLCellShift shift)
@@ -201,7 +203,7 @@ namespace ClosedXML.Excel
                     return this;
 
                 // The table can have more columns after a resize.
-                var reference = Kind == RowKind.Wide ? WithShownArea(GetShownArea(), Table.Area) : this;
+                var reference = Kind == RowKind.Wide ? WithShownArea(GetSheetArea(), Table.Area.LeftColumn, Table.Area.RightColumn) : this;
                 return shift.IsRowShift ? reference.ShiftRows(shift) : reference.ShiftColumns(shift);
             }
 
@@ -218,7 +220,12 @@ namespace ClosedXML.Excel
                 if (IsDeleted || isHidden || !Table.RangeAddress.IsValid)
                     return XLHelper.RefError;
 
-                return Reference.WithArea(GetShownArea()).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);
+                var (firstRow, lastRow) = GetShownRows();
+                if (firstRow > XLHelper.MaxRowNumber)
+                    return XLHelper.RefError;
+
+                var area = new Area(firstRow, LeftColumn, Math.Min(lastRow, XLHelper.MaxRowNumber), RightColumn);
+                return Reference.WithArea(area).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);
             }
 
             private TotalsRowReference ShiftRows(XLCellShift shift)
@@ -254,37 +261,40 @@ namespace ClosedXML.Excel
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)
             {
-                // Use the area that the change has in a sheet with the totals row. A change of all rows of the table also
+                // Use the rows that the change has in a sheet with the totals row. A change of all rows of the table also
                 // moves the cells of the totals row.
                 var tableArea = Table.Area;
                 var area = shift.Area;
                 var topRow = area.TopRow > tableArea.BottomRow ? area.TopRow + HiddenRows : area.TopRow;
                 var includesTotalsRow = area.BottomRow > tableArea.BottomRow || (area.BottomRow == tableArea.BottomRow && area.TopRow <= tableArea.TopRow);
-                var bottomRow = includesTotalsRow ? Math.Min(area.BottomRow + HiddenRows, XLHelper.MaxRowNumber) : area.BottomRow;
-                var shownShift = shift with { Area = new Area(Math.Min(topRow, bottomRow), area.LeftColumn, bottomRow, area.RightColumn) };
+                var bottomRow = includesTotalsRow ? area.BottomRow + HiddenRows : area.BottomRow;
 
-                return shownShift.Apply(GetShownArea()) is { } shownArea && shift.Apply(tableArea) is { } newTableArea
-                    ? WithShownArea(shownArea, newTableArea)
+                // A change of only some rows of the reference does not move the reference.
+                var (firstRow, lastRow) = GetShownRows();
+                var hasAllRows = topRow <= firstRow && bottomRow >= lastRow;
+                Area? columns = new Area(1, LeftColumn, 1, RightColumn);
+                if (hasAllRows)
+                    columns = (shift with { Area = new Area(1, area.LeftColumn, 1, area.RightColumn) }).Apply(columns.Value);
+
+                return columns is { } newColumns && shift.Apply(tableArea) is { } newTableArea
+                    ? WithShownRows(firstRow, lastRow, newColumns, newTableArea.LeftColumn, newTableArea.RightColumn)
                     : this with { IsDeleted = true };
             }
 
             private Area GetSheetArea() => new(FirstRow ?? TotalsRow, LeftColumn, LastRow ?? TotalsRow, RightColumn);
 
             /// <summary>
-            /// Get the area of the reference in a sheet with the totals row.
+            /// Get the rows of the reference in a sheet with the totals row. A row can be after the last row of the sheet.
             /// </summary>
-            private Area GetShownArea()
+            private (int FirstRow, int LastRow) GetShownRows()
             {
                 var totalsRow = TotalsRow;
-                if (Kind == RowKind.Wide)
-                    return GetSheetArea();
+                if (Kind == RowKind.Totals)
+                    return (Math.Min(FirstRow ?? totalsRow, totalsRow), Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow));
 
-                if (Kind == RowKind.Other)
-                    return FirstRow >= totalsRow ? GetSheetArea().ShiftRows(HiddenRows) : GetSheetArea();
-
-                var topRow = Math.Min(FirstRow ?? totalsRow, totalsRow);
-                var bottomRow = Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow);
-                return new Area(topRow, LeftColumn, bottomRow, RightColumn);
+                var sheetArea = GetSheetArea();
+                var movedRows = Kind == RowKind.Other && FirstRow >= totalsRow ? HiddenRows : 0;
+                return (sheetArea.TopRow + movedRows, sheetArea.BottomRow + movedRows);
             }
 
             private TotalsRowReference WithRows(Area area) => this with { FirstRow = area.TopRow, LastRow = area.BottomRow };
@@ -292,24 +302,29 @@ namespace ClosedXML.Excel
             /// <summary>
             /// Get the reference with an area of a sheet with the totals row.
             /// </summary>
-            private TotalsRowReference WithShownArea(Area area, Area tableArea)
+            private TotalsRowReference WithShownArea(Area area, int firstTableColumn, int lastTableColumn)
             {
-                var reference = this with { LeftColumn = area.LeftColumn, RightColumn = area.RightColumn };
-                if (area.LeftColumn < tableArea.LeftColumn || area.RightColumn > tableArea.RightColumn)
-                    return reference.WithRows(area) with { Kind = RowKind.Wide };
+                return WithShownRows(area.TopRow, area.BottomRow, area, firstTableColumn, lastTableColumn);
+            }
+
+            private TotalsRowReference WithShownRows(int firstRow, int lastRow, Area columns, int firstTableColumn, int lastTableColumn)
+            {
+                var reference = this with { LeftColumn = columns.LeftColumn, RightColumn = columns.RightColumn, FirstRow = firstRow, LastRow = lastRow };
+                if (columns.LeftColumn < firstTableColumn || columns.RightColumn > lastTableColumn)
+                    return reference with { Kind = RowKind.Wide };
 
                 var totalsRow = TotalsRow;
-                if (area.BottomRow < totalsRow)
-                    return reference.WithRows(area) with { Kind = RowKind.Other };
+                if (lastRow < totalsRow)
+                    return reference with { Kind = RowKind.Other };
 
-                if (area.TopRow > totalsRow)
-                    return reference.WithRows(area.ShiftRows(-HiddenRows)) with { Kind = RowKind.Other };
+                if (firstRow > totalsRow)
+                    return reference with { Kind = RowKind.Other, FirstRow = firstRow - HiddenRows, LastRow = lastRow - HiddenRows };
 
                 return reference with
                 {
                     Kind = RowKind.Totals,
-                    FirstRow = area.TopRow < totalsRow ? area.TopRow : null,
-                    LastRow = area.BottomRow > totalsRow ? area.BottomRow - HiddenRows : null,
+                    FirstRow = firstRow < totalsRow ? firstRow : null,
+                    LastRow = lastRow > totalsRow ? lastRow - HiddenRows : null,
                 };
             }
         }
