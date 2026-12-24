@@ -193,7 +193,9 @@ internal class Criteria
             return _comparison == Comparison.NotEqual;
         }
 
-        return Compare(number.CompareTo(actual));
+        // The text of a criterion has only 15 digits, e.g. "="&A1 with 1/3 in the cell A1. The operators = and > also
+        // compare two numbers at 15 digits.
+        return Compare(XLMath.CompareAt15Digits(number, actual));
     }
 
     private bool CompareText(ScalarValue value, string actual)
@@ -211,12 +213,18 @@ internal class Criteria
         {
             Comparison.Equal or Comparison.None => new Wildcard(actual).Matches(value.GetText().AsSpan()),
             Comparison.NotEqual => !new Wildcard(actual).Matches(value.GetText().AsSpan()),
-            Comparison.LessThan => _culture.CompareInfo.Compare(value.GetText(), actual) < 0,
-            Comparison.LessOrEqualTo => _culture.CompareInfo.Compare(value.GetText(), actual) <= 0,
-            Comparison.GreaterThan => _culture.CompareInfo.Compare(value.GetText(), actual) > 0,
-            Comparison.GreaterOrEqualTo => _culture.CompareInfo.Compare(value.GetText(), actual) >= 0,
+            Comparison.LessThan => CompareOrder(value.GetText(), actual) < 0,
+            Comparison.LessOrEqualTo => CompareOrder(value.GetText(), actual) <= 0,
+            Comparison.GreaterThan => CompareOrder(value.GetText(), actual) > 0,
+            Comparison.GreaterOrEqualTo => CompareOrder(value.GetText(), actual) >= 0,
             _ => throw new UnreachableException()
         };
+    }
+
+    private int CompareOrder(string text, string actual)
+    {
+        // The order of two texts ignores the case, as the operators < and > do.
+        return _culture.CompareInfo.Compare(text, actual, CompareOptions.IgnoreCase);
     }
 
     private bool CompareError(ScalarValue value, XLError actual)

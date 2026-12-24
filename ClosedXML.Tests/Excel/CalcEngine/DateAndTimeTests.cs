@@ -1149,5 +1149,49 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             bool IsWorkday(int date) => System.Array.IndexOf(weekendDays, (date - 1) % 7) < 0 && System.Array.IndexOf(holidays, date) < 0;
         }
+
+        [TestCase("DATE(2013,1,1),DATE(2010,1,1),1", 3.00068446269678)] // The order of the dates has no effect
+        [TestCase("DATE(2010,1,1),DATE(2013,1,1),1", 3.00068446269678)]
+        [TestCase("DATE(2010,2,28),DATE(2010,1,31),0", 28 / 360d)]
+        [TestCase("DATE(2010,1,31),DATE(2010,2,28),0", 28 / 360d)]
+        [TestCase("DATE(2011,7,1),DATE(2012,1,15),1", 198 / 365d)] // February 29 is after the period
+        [TestCase("DATE(2015,3,1),DATE(2016,3,1),1", 1)]
+        [TestCase("DATE(2012,2,29),DATE(2013,2,28),1", 365 / 366d)] // The period starts on February 29
+        [TestCase("DATE(2012,3,1),DATE(2013,2,28),1", 364 / 365d)]
+        [TestCase("DATE(2011,3,1),DATE(2012,2,29),1", 365 / 366d)] // The period ends on February 29
+        [TestCase("DATE(2011,3,1),DATE(2012,2,28),1", 364 / 365d)]
+        [TestCase("DATE(2012,1,1),DATE(2012,2,1),1", 31 / 366d)]
+        [TestCase("DATE(2011,1,1),DATE(2011,2,1),1", 31 / 365d)]
+        [TestCase("DATE(2011,3,1),DATE(2012,3,2),1", 367 / 365.5)] // More than one year
+        [Issue("189")]
+        public void YearFrac_uses_the_length_of_the_year_of_the_period(string arguments, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr($"YEARFRAC({arguments})"), 1e-13);
+        }
+
+        [TestCase("January 2020", 43831)]
+        [TestCase("January 1900", 1)]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void DateValue_reads_a_month_and_a_year(string text, double expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, (double)wb.Evaluate($"DATEVALUE(\"{text}\")"));
+        }
+
+        [TestCase("January 1850")]
+        [TestCase("1/1/0001")]
+        [TestCase("1/5/0050")]
+        [TestCase("12/31/1899")]
+        [TestCase("January 0001")]
+        [TestCase("January 0050")]
+        [TestCase("1-January-0050")]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void DateValue_returns_error_for_a_date_before_1900(string text)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate($"DATEVALUE(\"{text}\")"));
+        }
     }
 }

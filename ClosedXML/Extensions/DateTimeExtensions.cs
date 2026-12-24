@@ -10,7 +10,7 @@ internal static class DateTimeExtensions
         // Excel says 1900 was a leap year  :( Replicate an incorrect behavior thanks
         // to Lotus 1-2-3 decision from 1983...
         var oDate = dateTime.ToOADate();
-        const int nonExistent1900Feb29SerialDate = 60;
-        return oDate <= nonExistent1900Feb29SerialDate ? oDate - 1 : oDate;
+        const int march1900SerialDate = 61;
+        return oDate < march1900SerialDate ? oDate - 1 : oDate;
     }
 }
