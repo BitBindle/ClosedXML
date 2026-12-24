@@ -355,12 +355,14 @@ namespace ClosedXML.Excel.CalcEngine
             // Lazy, so initialize chain from wb, if it is empty
             if (_chain is null || _dependencyTree is null)
             {
-                _chain = XLCalculationChain.CreateFrom(wb);
-                _dependencyTree = DependencyTree.CreateFrom(wb, skipUnparsable, _hasLoadedResults);
-
+                var chain = XLCalculationChain.CreateFrom(wb);
+                var tree = DependencyTree.CreateFrom(wb, skipUnparsable, _hasLoadedResults);
                 foreach (var (sheet, area) in _pendingChanges)
-                    _dependencyTree.MarkDirty(new SheetArea(sheet.Name, area));
+                    tree.MarkDirty(new SheetArea(sheet.Name, area));
 
+                // If an exception occurs before, the engine keeps the changes for the next build of the tree.
+                _chain = chain;
+                _dependencyTree = tree;
                 ForgetPendingChanges();
             }
         }

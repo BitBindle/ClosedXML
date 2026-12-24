@@ -315,6 +315,50 @@ public class ChangeAfterLoadTests
     }
 
     [Test]
+    public void Delete_of_changed_sheet_keeps_other_changes([Values] bool byName, [Values] bool readBeforeDelete)
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+            ws.Cell("C1").FormulaA1 = "IFERROR(Second!A1,\"deleted\")";
+            ws.Workbook.AddWorksheet("Second").Cell("A1").Value = 7;
+            ws.Workbook.DefinedNames.Add("Name", "Second!$A$1");
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        wb.Worksheet("Second").Cell("A1").Value = 8;
+        if (readBeforeDelete)
+            Assert.AreEqual(8, ws.Cell("C1").Value);
+
+        if (byName)
+            wb.Worksheets.Delete("Second");
+        else
+            wb.Worksheets.Delete(2);
+
+        Assert.AreEqual(50, ws.Cell("B1").Value);
+        Assert.AreEqual("deleted", ws.Cell("C1").Value);
+        Assert.AreEqual("#REF!", wb.DefinedName("Name")!.RefersTo);
+    }
+
+    [Test]
+    public void Delete_of_all_rows_or_columns_calculates_dependents([Values] bool rows)
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("B1").FormulaA1 = "SUM(Second!A1:A3)";
+            ws.Workbook.AddWorksheet("Second").Cell("A1").Value = 7;
+        });
+        var second = wb.Worksheet("Second");
+        if (rows)
+            second.Rows().Delete();
+        else
+            second.Columns().Delete();
+
+        Assert.AreEqual(0, wb.Worksheet(1).Cell("B1").Value);
+    }
+
+    [Test]
     public void Formula_with_missing_sheet_can_be_replaced_after_change()
     {
         using var wb = Load(ws =>
