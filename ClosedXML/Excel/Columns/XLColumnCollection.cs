@@ -2,12 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.Formatting;
 
 namespace ClosedXML.Excel
 {
     internal class XLColumnsCollection : IDictionary<Int32, XLColumn>
     {
         private readonly Dictionary<Int32, XLColumn> _dictionary = new();
+
+        /// <summary>
+        /// The properties of the last columns of the sheet that have no <see cref="XLColumn"/>. The value
+        /// is null if the sheet has no such columns. An item of this collection has priority.
+        /// </summary>
+        public XLColumnTail? Tail { get; set; }
+
+        /// <summary>
+        /// Get the format of a column. The value is null if the column has no format.
+        /// </summary>
+        public XLCellFormatValue? GetFormat(Int32 column)
+        {
+            if (_dictionary.TryGetValue(column, out var xlColumn))
+                return xlColumn.FormatValue;
+
+            return Tail is not null && Tail.Contains(column) ? Tail.FormatValue : null;
+        }
 
         public void ShiftColumnsRight(Int32 startingColumn, Int32 columnsToShift)
         {
@@ -22,6 +40,46 @@ namespace ClosedXML.Excel
                     _dictionary.Add(newColumnNum, columnToMove);
                 }
             }
+
+            if (Tail is not null && Tail.FirstColumn >= startingColumn)
+                MoveTail(Tail, Tail.FirstColumn + columnsToShift);
+        }
+
+        /// <summary>
+        /// Move the columns after a deleted column to the left.
+        /// </summary>
+        public void ShiftColumnsLeft(Int32 deletedColumn)
+        {
+            foreach (var column in _dictionary.Keys.Where(k => k > deletedColumn).OrderBy(k => k).ToList())
+            {
+                var columnToMove = _dictionary[column];
+                _dictionary.Remove(column);
+                _dictionary.Add(column - 1, columnToMove);
+                columnToMove.SetColumnNumber(column - 1);
+            }
+
+            if (Tail is null)
+                return;
+
+            if (Tail.FirstColumn > deletedColumn)
+                MoveTail(Tail, Tail.FirstColumn - 1);
+            else if (Tail.FirstColumn == XLHelper.MaxColumnNumber)
+                RemoveTail(Tail);
+        }
+
+        private void MoveTail(XLColumnTail tail, Int32 firstColumn)
+        {
+            if (firstColumn <= XLHelper.MaxColumnNumber)
+                tail.FirstColumn = firstColumn;
+            else
+                RemoveTail(tail);
+        }
+
+        private void RemoveTail(XLColumnTail tail)
+        {
+            // The sheet counts the outline levels of its columns.
+            tail.OutlineLevel = 0;
+            Tail = null;
         }
 
         public void Add(int key, XLColumn value)
@@ -59,6 +117,8 @@ namespace ClosedXML.Excel
         public void Clear()
         {
             _dictionary.Clear();
+            if (Tail is not null)
+                RemoveTail(Tail);
         }
 
         public bool Contains(KeyValuePair<int, XLColumn> item)

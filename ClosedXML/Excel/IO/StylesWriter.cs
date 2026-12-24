@@ -70,6 +70,9 @@ internal class StylesWriter
                     usedCellFormats.Add(columnFormat);
             }
 
+            if (sheet.Internals.ColumnsCollection.Tail?.FormatValue is { } columnTailFormat)
+                usedCellFormats.Add(columnTailFormat);
+
             foreach (var row in sheet.Internals.RowsCollection.Values)
             {
                 if (row.FormatValue is { } rowFormat)

@@ -20,6 +20,12 @@ namespace ClosedXML.Excel
         [MemberNotNullWhen(true, nameof(_worksheet))]
         private bool AllColumnsOfSheet => _worksheet is not null;
 
+        /// <summary>
+        /// The last columns of the sheet that have no <see cref="XLColumn"/>, if this object represents all columns.
+        /// A method changes the tail after the columns, because the enumeration can create columns from the tail.
+        /// </summary>
+        private XLColumnTail? Tail => _worksheet?.Internals.ColumnsCollection.Tail;
+
         private bool IsMaterialized => _lazyEnumerable == null;
 
         private IEnumerable<XLColumn>? _lazyEnumerable;
@@ -64,6 +70,8 @@ namespace ClosedXML.Excel
 
                 _worksheet.ColumnWidth = value;
                 _worksheet.Internals.ColumnsCollection.ForEach(c => c.Value.Width = value);
+                if (Tail is { } tail)
+                    tail.Width = value;
             }
         }
 
@@ -155,11 +163,15 @@ namespace ClosedXML.Excel
         public void Hide()
         {
             Columns.ForEach(c => c.Hide());
+            if (Tail is { } tail)
+                tail.IsHidden = true;
         }
 
         public void Unhide()
         {
             Columns.ForEach(c => c.Unhide());
+            if (Tail is { } tail)
+                tail.IsHidden = false;
         }
 
         public void Group()
@@ -180,26 +192,40 @@ namespace ClosedXML.Excel
         public void Group(Boolean collapse)
         {
             Columns.ForEach(c => c.Group(collapse));
+            if (Tail is { } tail)
+            {
+                tail.OutlineLevel = Math.Min(tail.OutlineLevel + 1, 8);
+                tail.Collapsed = collapse;
+            }
         }
 
         public void Group(Int32 outlineLevel, Boolean collapse)
         {
             Columns.ForEach(c => c.Group(outlineLevel, collapse));
+            if (Tail is { } tail)
+            {
+                tail.OutlineLevel = outlineLevel;
+                tail.Collapsed = collapse;
+            }
         }
 
         public void Ungroup(Boolean ungroupFromAll)
         {
             Columns.ForEach(c => c.Ungroup(ungroupFromAll));
+            if (Tail is { } tail)
+                tail.OutlineLevel = ungroupFromAll ? 0 : Math.Max(tail.OutlineLevel - 1, 0);
         }
 
         public void Collapse()
         {
             Columns.ForEach(c => c.Collapse());
+            Tail?.Collapse();
         }
 
         public void Expand()
         {
             Columns.ForEach(c => c.Expand());
+            Tail?.Expand();
         }
 
         public IXLCells Cells()

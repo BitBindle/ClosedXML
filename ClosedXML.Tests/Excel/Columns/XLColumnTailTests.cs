@@ -1,0 +1,279 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.Columns;
+
+/// <summary>
+/// Tests of a column span that ends at the last column of the sheet.
+/// </summary>
+[Issue("178")]
+internal class XLColumnTailTests
+{
+    private const string Sheet = "xl/worksheets/sheet1.xml";
+    private const string HiddenTail = """<col min="5" max="16384" width="0" hidden="1" customWidth="1"/>""";
+
+    [TestCase("""<col min="5" max="16384" width="0" hidden="1" customWidth="1"/>""", "5-16384 w=0 s=0 hidden")]
+    [TestCase("""<col min="1" max="1" width="20" customWidth="1"/><col min="5" max="16384" width="0" hidden="1" customWidth="1"/>""", "1-1 w=20 s=0|5-16384 w=0 s=0 hidden")]
+    [TestCase("""<col min="1" max="4" width="0" hidden="1" customWidth="1"/><col min="5" max="16384" width="0" hidden="1" customWidth="1"/>""", "1-16384 w=0 s=0 hidden")]
+    [TestCase("""<col min="1" max="16384" width="0" hidden="1" customWidth="1"/>""", "1-16384 w=0 s=0 hidden")]
+    [TestCase("""<col min="5" max="16384" width="12" style="1" customWidth="1"/>""", "5-16384 w=12 s=1")]
+    [TestCase("""<col min="5" max="16384" width="12" customWidth="1" outlineLevel="2" collapsed="1"/>""", "5-16384 w=12 s=0 level=2 collapsed")]
+    [TestCase("""<col min="16384" max="16384" width="12" hidden="1" customWidth="1"/>""", "16384-16384 w=12 s=0 hidden")]
+    [TestCase("""<col min="2" max="3" width="12" hidden="1" customWidth="1"/>""", "1-1 w=9.140625 s=0|2-3 w=12 s=0 hidden")]
+    public void Load_and_save_keep_spans(string cols, string expected)
+    {
+        using var file = CreateFile(cols);
+
+        // The second save starts from the package of the first save.
+        using var wb = new XLWorkbook(file);
+        using var firstSave = PackageEditor.Save(wb);
+        Assert.AreEqual(expected, ReadColumns(firstSave));
+        using var secondSave = PackageEditor.Save(wb);
+        Assert.AreEqual(expected, ReadColumns(secondSave));
+
+        using var reloaded = new XLWorkbook(firstSave);
+        using var saveAfterLoad = PackageEditor.Save(reloaded);
+        Assert.AreEqual(expected, ReadColumns(saveAfterLoad));
+    }
+
+    [Test]
+    public void Load_and_save_keep_tail_of_empty_sheet()
+    {
+        using var file = CreateFile(HiddenTail, withValue: false);
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual("5-16384 w=0 s=0 hidden", ReadColumns(saved));
+    }
+
+    [Test]
+    public void Load_and_save_keep_best_fit_of_tail()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" bestFit="1" phonetic="1"/>""");
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual("""<col min="5" max="16384" width="12" style="0" bestFit="1" customWidth="1" phonetic="1" />""", PackageEditor.ReadElements(saved, Sheet, "col").Single());
+    }
+
+    [Test]
+    public void Tail_does_not_create_columns_or_change_sheet_width()
+    {
+        using var file = CreateFile(HiddenTail);
+        using var wb = new XLWorkbook(file);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+
+        using var newWb = new XLWorkbook();
+        Assert.AreEqual(newWb.AddWorksheet().ColumnWidth, ws.ColumnWidth);
+        Assert.AreEqual(0, ws.Internals.ColumnsCollection.Count);
+        Assert.False(ws.Column(4).IsHidden);
+        Assert.True(ws.Column(5).IsHidden);
+        Assert.True(ws.Column(16384).IsHidden);
+        Assert.AreEqual(3, ws.Internals.ColumnsCollection.Count);
+    }
+
+    [Test]
+    public void Width_of_last_span_is_sheet_width_when_spans_cover_all_columns()
+    {
+        using var file = CreateFile("""<col min="1" max="2" width="20"/><col min="3" max="16384" width="12"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        Assert.AreEqual(12, ws.ColumnWidth + 0.710625, 0.0001);
+        ws.ColumnWidth += 1;
+        using var saved = PackageEditor.Save((XLWorkbook)wb);
+        Assert.AreEqual("1-2 w=20 s=0|3-16384 w=13 s=0", ReadColumns(saved));
+    }
+
+    [Test]
+    public void Column_of_tail_can_change()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" style="1" hidden="1" customWidth="1" outlineLevel="3"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+
+        Assert.AreEqual(XLColor.Red, ws.Cell("G7").Style.Fill.BackgroundColor);
+        Assert.AreEqual(XLColor.Red, ws.Column("H").Style.Fill.BackgroundColor);
+        Assert.AreEqual(3, ws.Column("H").OutlineLevel);
+        ws.Column("H").Unhide();
+        ws.Range("J1:J2").Style.Font.Bold = true;
+        Assert.AreEqual(XLColor.Red, ws.Cell("J2").Style.Fill.BackgroundColor);
+
+        using var saved = PackageEditor.Save((XLWorkbook)wb);
+        Assert.AreEqual("1-4 w=9.140625 s=0|5-7 w=12 s=1 hidden level=3|8-8 w=12 s=1 level=3|9-16384 w=12 s=1 hidden level=3", ReadColumns(saved));
+    }
+
+    [Test]
+    public void Column_after_start_of_tail_can_change_before_other_columns()
+    {
+        using var file = CreateFile(HiddenTail);
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).Column(8).Unhide().Width = 10 - 0.710625;
+        wb.Worksheet(1).Column(10).Hide();
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual("1-4 w=9.140625 s=0|5-7 w=0 s=0 hidden|8-8 w=10 s=0|9-16384 w=0 s=0 hidden", ReadColumns(saved));
+    }
+
+    [Test]
+    public void Insert_and_delete_move_tail()
+    {
+        using var file = CreateFile(HiddenTail);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+
+        ws.Column(2).InsertColumnsAfter(3);
+        Assert.False(ws.Column(7).IsHidden);
+        Assert.True(ws.Column(8).IsHidden);
+
+        ws.Columns(1, 4).Delete();
+        Assert.False(ws.Column(3).IsHidden);
+        Assert.True(ws.Column(4).IsHidden);
+
+        // A deleted column in the tail does not move the start of the tail.
+        ws.Column(6).Delete();
+        Assert.True(ws.Column(4).IsHidden);
+        Assert.False(ws.Column(3).IsHidden);
+
+        ws.Column(1).InsertColumnsBefore(1);
+        using var saved = PackageEditor.Save((XLWorkbook)wb);
+        Assert.AreEqual("5-16384 hidden", string.Join('|', ReadColumns(saved).Split('|').Where(c => c.EndsWith("hidden")).Select(c => c.Replace("w=0 s=0 ", ""))));
+    }
+
+    [Test]
+    public void Insert_and_delete_can_remove_tail()
+    {
+        using var file = CreateFile("""<col min="16383" max="16384" width="0" hidden="1" outlineLevel="1"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Column(1).InsertColumnsBefore(1);
+        Assert.AreEqual(16384, ws.Internals.ColumnsCollection.Tail.FirstColumn);
+        ws.Column(1).InsertColumnsBefore(1);
+        Assert.Null(ws.Internals.ColumnsCollection.Tail);
+        Assert.AreEqual(0, ws.GetMaxColumnOutline());
+
+        file.Position = 0;
+        using var other = new XLWorkbook(file);
+        ws = (XLWorksheet)other.Worksheet(1);
+        ws.Column(1).InsertColumnsBefore(1);
+        ws.Column(16384).Delete();
+        Assert.Null(ws.Internals.ColumnsCollection.Tail);
+    }
+
+    [Test]
+    public void Delete_of_column_removes_its_span_from_file()
+    {
+        // The package still has the span of column D, after column C has its properties.
+        using var file = CreateFile("""<col min="4" max="4" width="30" hidden="1" customWidth="1"/>""");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).Column(1).Delete();
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual("1-2 w=9.140625 s=0|3-3 w=30 s=0 hidden", ReadColumns(saved));
+    }
+
+    [Test]
+    public void All_columns_include_tail()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" style="1" customWidth="1" outlineLevel="1"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        var tail = ws.Internals.ColumnsCollection.Tail;
+
+        ws.Columns().Hide();
+        Assert.True(tail.IsHidden);
+        ws.Columns().Unhide();
+        Assert.False(tail.IsHidden);
+        ws.Columns().Width = 30;
+        Assert.AreEqual(30, tail.Width);
+        ws.Columns().Group();
+        Assert.AreEqual((2, false), (tail.OutlineLevel, tail.Collapsed));
+        ws.Columns().Group(5, true);
+        Assert.AreEqual((5, true), (tail.OutlineLevel, tail.Collapsed));
+        ws.Columns().Ungroup();
+        Assert.AreEqual(4, tail.OutlineLevel);
+        ws.Columns().Expand();
+        Assert.AreEqual((false, false), (tail.IsHidden, tail.Collapsed));
+        ws.Columns().Collapse();
+        Assert.AreEqual((true, true), (tail.IsHidden, tail.Collapsed));
+        ws.ExpandColumns(4);
+        Assert.AreEqual((false, false), (tail.IsHidden, tail.Collapsed));
+        ws.CollapseColumns(4);
+        Assert.AreEqual((true, true), (tail.IsHidden, tail.Collapsed));
+        ws.Columns().Ungroup(true);
+        Assert.AreEqual(0, ws.GetMaxColumnOutline());
+
+        ws.Style.Font.Bold = true;
+        Assert.True(ws.Cell("F3").Style.Font.Bold);
+        Assert.AreEqual(XLColor.Red, ws.Cell("F3").Style.Fill.BackgroundColor);
+        Assert.AreNotEqual(XLColor.Red, ws.Cell("D3").Style.Fill.BackgroundColor);
+
+        ws.Columns().Delete();
+        Assert.False(ws.Column(5).IsHidden);
+        using var saved = PackageEditor.Save(wb);
+        StringAssert.DoesNotContain("hidden", ReadColumns(saved));
+    }
+
+    [TestCase(-1)]
+    [TestCase(9)]
+    public void Group_of_all_columns_checks_outline_level(int outlineLevel)
+    {
+        using var file = CreateFile(HiddenTail, withValue: false);
+        using var wb = new XLWorkbook(file);
+        Assert.Throws<ArgumentOutOfRangeException>(() => wb.Worksheet(1).Columns().Group(outlineLevel));
+    }
+
+    [Test]
+    public void Copy_of_sheet_keeps_tail()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" style="1" hidden="1" customWidth="1" outlineLevel="2"/>""");
+        using var wb = new XLWorkbook(file);
+        using var target = new XLWorkbook();
+        wb.Worksheet(1).CopyTo(target, "Copy");
+        using var saved = PackageEditor.Save(target);
+        Assert.AreEqual("5-16384 w=12 s=1 hidden level=2", ReadColumns(saved));
+
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual(XLColor.Red, reloaded.Worksheet(1).Cell("XFD1").Style.Fill.BackgroundColor);
+    }
+
+    [Test]
+    public void Sheet_format_is_between_last_column_and_tail()
+    {
+        using var file = CreateFile(HiddenTail);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        ws.Column(2).Width = 20 - 0.710625;
+        ws.Style.Fill.BackgroundColor = XLColor.Blue;
+        using var saved = PackageEditor.Save((XLWorkbook)wb);
+        Assert.AreEqual("1-1 w=9.140625 s=1|2-2 w=20 s=1|3-4 w=9.140625 s=1|5-16384 w=0 s=1 hidden", ReadColumns(saved));
+    }
+
+    /// <summary>
+    /// Create a file with the column records. The style 1 has a red fill.
+    /// </summary>
+    private static MemoryStream CreateFile(string cols, bool withValue = true)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A2").Style.Fill.BackgroundColor = XLColor.Red;
+        if (withValue)
+            ws.Cell("A1").Value = 1;
+
+        var file = PackageEditor.Save(wb);
+        return PackageEditor.Edit(file, Sheet, _ => $"""
+            <worksheet xmlns="{PackageEditor.Main}"><cols>{cols}</cols><sheetData>
+            {(withValue ? """<row r="1"><c r="A1"><v>1</v></c></row>""" : "")}
+            </sheetData></worksheet>
+            """);
+    }
+
+    private static string ReadColumns(MemoryStream file)
+    {
+        XNamespace main = PackageEditor.Main;
+        return string.Join('|', PackageEditor.Read(file, Sheet).Descendants(main + "col").Select(col =>
+            $"{(string)col.Attribute("min")}-{(string)col.Attribute("max")} w={(string)col.Attribute("width")} s={(string)col.Attribute("style")}"
+            + ((string)col.Attribute("hidden") == "1" ? " hidden" : "")
+            + (col.Attribute("outlineLevel") is { } level ? $" level={level.Value}" : "")
+            + ((string)col.Attribute("collapsed") == "1" ? " collapsed" : "")));
+    }
+}

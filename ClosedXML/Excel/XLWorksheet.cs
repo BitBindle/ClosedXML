@@ -543,6 +543,9 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException("outlineLevel", "Outline level must be between 1 and 8.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Collapse());
+            if (Internals.ColumnsCollection.Tail is { } tail && tail.OutlineLevel == outlineLevel)
+                tail.Collapse();
+
             return this;
         }
 
@@ -561,6 +564,9 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException("outlineLevel", "Outline level must be between 1 and 8.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Expand());
+            if (Internals.ColumnsCollection.Tail is { } tail && tail.OutlineLevel == outlineLevel)
+                tail.Expand();
+
             return this;
         }
 
@@ -631,6 +637,7 @@ namespace ClosedXML.Excel
             // The copy of the cells below copies the cells of the rows and columns. A copy of the cells
             // of one row can have only part of an array formula, so copy only the properties here.
             Internals.ColumnsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Column(kp.Key)));
+            Internals.ColumnsCollection.Tail?.CopyTo(targetSheet);
             Internals.RowsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Row(kp.Key)));
             Internals.CellsCollection.GetCells().ForEach(c =>
             {
@@ -1232,6 +1239,9 @@ namespace ClosedXML.Excel
                 Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
 
                 column = RangeFactory.CreateColumn(columnNumber);
+                if (Internals.ColumnsCollection.Tail is { } tail && tail.Contains(columnNumber))
+                    tail.CopyPropertiesTo(column);
+
                 Internals.ColumnsCollection.Add(columnNumber, column);
             }
 
@@ -1948,15 +1958,7 @@ namespace ClosedXML.Excel
         internal void DeleteColumn(int columnNumber)
         {
             Internals.ColumnsCollection.Remove(columnNumber);
-
-            var columnsToMove = new List<Int32>(Internals.ColumnsCollection.Where(c => c.Key > columnNumber).Select(c => c.Key).OrderBy(c => c));
-            foreach (int column in columnsToMove)
-            {
-                Internals.ColumnsCollection.Add(column - 1, Internals.ColumnsCollection[column]);
-                Internals.ColumnsCollection.Remove(column);
-
-                Internals.ColumnsCollection[column - 1].SetColumnNumber(column - 1);
-            }
+            Internals.ColumnsCollection.ShiftColumnsLeft(columnNumber);
         }
 
         internal void DeleteRow(int rowNumber)
@@ -2003,8 +2005,8 @@ namespace ClosedXML.Excel
             if (Internals.RowsCollection.TryGetValue(point.Row, out var row) && row.FormatValue is not null)
                 return row.FormatValue;
 
-            if (Internals.ColumnsCollection.TryGetValue(point.Column, out var column) && column.FormatValue is not null)
-                return column.FormatValue;
+            if (Internals.ColumnsCollection.GetFormat(point.Column) is { } columnFormat)
+                return columnFormat;
 
             var sheetFormat = FormatValue;
             if (sheetFormat is not null)

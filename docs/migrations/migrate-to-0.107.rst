@@ -38,6 +38,20 @@ still copies the value and the format of the cell. Excel shows such a sparkline 
 reference, and that sparkline shows no data. Before, the copy cleared the target, copied some cells
 and then threw ``InvalidOperationException``.
 
+*****************************************
+Properties of the last columns of a sheet
+*****************************************
+
+A file can have one record for all columns from a column to the last column of the sheet. For example,
+the record hides the columns from ``E`` to ``XFD``. A load now keeps the first column, the visibility,
+the format and the outline level of this record, and a save writes them. Before, a save could hide all
+columns of the sheet, or remove the format of the columns.
+
+``IXLColumn.IsHidden`` and the other properties of a column in the record now have the values from the
+file. ``IXLWorksheet.ColumnWidth`` gets the width of the record only if the records of the file cover
+all columns and the last record is visible. Before, it always got this width. A hidden record gave the
+width ``-0.71``.
+
 *************
 Save a stream
 *************

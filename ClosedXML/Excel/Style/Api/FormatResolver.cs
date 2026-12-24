@@ -35,11 +35,8 @@ internal class FormatResolver
             return rowFormat;
         }
 
-        if (_columns.TryGetValue(point.Column, out var column) &&
-            column.FormatValue is { } columnFormat)
-        {
+        if (_columns.GetFormat(point.Column) is { } columnFormat)
             return columnFormat;
-        }
 
         if (_worksheet.FormatValue is { } worksheetFormat)
             return worksheetFormat;
