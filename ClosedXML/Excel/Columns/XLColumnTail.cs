@@ -10,12 +10,10 @@ namespace ClosedXML.Excel;
 /// </summary>
 internal sealed class XLColumnTail : IXLFormatContainer
 {
-    private readonly XLWorksheet _worksheet;
     private int _outlineLevel;
 
-    public XLColumnTail(XLWorksheet worksheet, int firstColumn, double width)
+    public XLColumnTail(int firstColumn, double width)
     {
-        _worksheet = worksheet;
         FirstColumn = firstColumn;
         Width = width;
     }
@@ -33,11 +31,9 @@ internal sealed class XLColumnTail : IXLFormatContainer
         get => _outlineLevel;
         set
         {
-            if (value < 0 || value > 8)
-                throw new ArgumentOutOfRangeException(nameof(value), "Outline level must be between 0 and 8.");
+            if (value is < 0 or > XLHelper.MaxOutlineLevel)
+                throw new ArgumentOutOfRangeException(nameof(value), $"Outline level must be between 0 and {XLHelper.MaxOutlineLevel}.");
 
-            _worksheet.IncrementColumnOutline(value);
-            _worksheet.DecrementColumnOutline(_outlineLevel);
             _outlineLevel = value;
         }
     }
@@ -75,7 +71,7 @@ internal sealed class XLColumnTail : IXLFormatContainer
     /// </summary>
     public void CopyTo(XLWorksheet targetSheet)
     {
-        targetSheet.Internals.ColumnsCollection.Tail = new XLColumnTail(targetSheet, FirstColumn, Width)
+        targetSheet.Internals.ColumnsCollection.Tail = new XLColumnTail(FirstColumn, Width)
         {
             IsHidden = IsHidden,
             Collapsed = Collapsed,

@@ -213,7 +213,7 @@ internal class WorksheetPartReader
             {
                 var firstColumn = lastSpan.Min?.Value ?? throw PartStructureException.MissingAttribute("min");
                 var width = lastSpan.Width?.Value - XLConstants.ColumnWidthOffset ?? ws.ColumnWidth;
-                ws.Internals.ColumnsCollection.Tail = new XLColumnTail(ws, checked((int)firstColumn), width)
+                ws.Internals.ColumnsCollection.Tail = new XLColumnTail(checked((int)firstColumn), width)
                 {
                     IsHidden = isHidden,
                     Collapsed = collapsed,
