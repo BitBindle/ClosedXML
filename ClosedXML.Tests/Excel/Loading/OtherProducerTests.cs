@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Tests.Utils;
+using ClosedXML.Excel.Exceptions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -697,6 +698,155 @@ internal class OtherProducerTests
         Assert.AreEqual($"A1:B{firstRow + 1}", PackageEditor.Read(saved, TablePart).Attribute("ref")!.Value);
     }
 
+    [TestCase("header", false, "A2:B2")]
+    [TestCase("header", true, "A2:B3")]
+    [TestCase("totals", false, "A1:B3")]
+    [TestCase("append", false, "A1:B3")]
+    [TestCase("append", true, "A1:B4")]
+    [Issue("220")]
+    public void Table_without_data_rows_gets_a_data_row_when_a_row_changes(string change, bool hasTotalsRow, string area)
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        Assert.IsNull(table.DataRange);
+
+        if (change == "header")
+            table.ShowHeaderRow = false;
+        else if (change == "totals")
+            table.ShowTotalsRow = true;
+        else
+            table.AppendData(new[] { new { A = 1, B = 2 } });
+
+        AssertTable(wb);
+        using var saved = PackageEditor.Save(wb);
+        using var reloaded = new XLWorkbook(saved);
+        AssertTable(reloaded);
+
+        void AssertTable(XLWorkbook workbook)
+        {
+            var sheet = workbook.Worksheet(1);
+            Assert.AreEqual(area, sheet.Table("T").RangeAddress.ToString());
+            Assert.IsNotNull(sheet.Table("T").DataRange);
+            Assert.AreEqual(new[] { "A", "B" }, sheet.Table("T").Fields.Select(f => f.Name).ToArray());
+            Assert.AreEqual("value", sheet.Table("T").LastRow().RowBelow().FirstCell().Value);
+            Assert.AreEqual("beside", sheet.Cell("C2").Value);
+        }
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Table_with_only_header_row_in_last_row_keeps_its_header_row()
+    {
+        using var file = CreateFileWithTable("A1048575:B1048576", "A1048576:B1048576", ws => ws.Cell("A1048576").Value = "A");
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+
+        Assert.Throws<InvalidOperationException>(() => table.ShowHeaderRow = false);
+
+        Assert.AreEqual(("A1048576:B1048576", true), (table.RangeAddress.ToString(), table.ShowHeaderRow));
+        Assert.AreEqual("A", wb.Worksheet(1).Cell("A1048576").Value);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Members_that_read_a_table_without_data_rows_do_not_change_it([Values] bool hasTotalsRow)
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        var area = hasTotalsRow ? "A1:B2" : "A1:B1";
+        var below = hasTotalsRow ? "A3" : "A2";
+        ws.Cell(below).Value = 5;
+
+        Assert.AreEqual(area, table.Sort("A").RangeAddress.ToString());
+        table.AutoFilter.Sort(1);
+        table.AutoFilter.Column(1).AboveAverage();
+        Assert.True(double.IsNaN(table.AutoFilter.Column(1).DynamicValue));
+        table.AutoFilter.Column(1).Top(1);
+        table.AutoFilter.Reapply();
+        table.AutoFilter.Clear();
+        Assert.IsEmpty(table.AsDynamicEnumerable());
+        Assert.AreEqual((2, 0), (table.AsNativeDataTable().Columns.Count, table.AsNativeDataTable().Rows.Count));
+        Assert.IsEmpty(table.Field(0).DataCells);
+        Assert.AreEqual("A", table.Field("A").HeaderCell.GetText());
+        Assert.False(table.Field(0).IsConsistentDataType() || table.Field(0).IsConsistentFormula() || table.Field(0).IsConsistentStyle());
+
+        Assert.AreEqual((area, "A", 5), (table.RangeAddress.ToString(), ws.Cell("A1").GetText(), ws.Cell(below).Value.GetNumber()));
+        Assert.False(ws.Row(2).IsHidden);
+        table.Field(1).Delete();
+        Assert.AreEqual(area.Replace('B', 'A'), table.RangeAddress.ToString());
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Loaded_table_that_loses_its_data_rows_after_a_resize_can_not_be_saved()
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow: false);
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+
+        table.Resize("A1:C1");
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual("A1:C1", PackageEditor.Read(saved, TablePart).Attribute("ref")!.Value);
+
+        table.Resize("A1:C2");
+        table.DataRange.Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.IsNull(table.DataRange);
+        Assert.Throws<EmptyTableException>(() => wb.SaveAs(new MemoryStream()));
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Copy_of_table_with_one_row_and_no_header_row_can_be_saved([Values] bool copySheet, [Values] bool isLoaded)
+    {
+        using var source = new XLWorkbook();
+        var ws = source.AddWorksheet();
+        ws.Cell("A1").Value = "First";
+        ws.Cell("B1").Value = "Second";
+        ws.Cell("A2").Value = "x";
+        ws.Cell("B2").Value = 1;
+        ws.Range("A1:B2").CreateTable("T").ShowHeaderRow = false;
+        using var file = PackageEditor.Save(source);
+        using var loaded = new XLWorkbook(file);
+        ws = (isLoaded ? loaded : source).Worksheet(1);
+
+        using var target = new XLWorkbook();
+        if (copySheet)
+            ws.CopyTo(target, "Copy");
+        else
+            ws.Table("T").CopyTo(target.AddWorksheet("Copy"));
+
+        AssertTable(target);
+        using var saved = PackageEditor.Save(target);
+        using var reloaded = new XLWorkbook(saved);
+        AssertTable(reloaded);
+
+        static void AssertTable(XLWorkbook workbook)
+        {
+            var sheet = workbook.Worksheet("Copy");
+            var table = sheet.Tables.Single();
+            Assert.AreEqual(("A2:B2", false), (table.RangeAddress.ToString(), table.ShowHeaderRow));
+            Assert.AreEqual(new[] { "First", "Second" }, table.Fields.Select(f => f.Name).ToArray());
+            Assert.AreEqual(("x", 1), (sheet.Cell("A2").GetText(), sheet.Cell("B2").Value.GetNumber()));
+        }
+    }
+
+    private static MemoryStream CreateFileWithoutDataRow(bool hasTotalsRow)
+    {
+        var file = CreateFileWithTable("A1:B2", hasTotalsRow ? "A1:B2" : "A1:B1", ws =>
+        {
+            if (hasTotalsRow)
+                ws.Table("T").ShowTotalsRow = true;
+
+            ws.Cell(hasTotalsRow ? "A3" : "A2").Value = "value";
+            ws.Cell("C2").Value = "beside";
+        });
+        return hasTotalsRow ? PackageEditor.Edit(file, TablePart, xml => xml.Replace("A1:B3", "A1:B2")) : file;
+    }
+
     [TestCase("merge")]
     [TestCase("table")]
     [TestCase("filter")]
@@ -951,7 +1101,7 @@ internal class OtherProducerTests
 
     [Test]
     [Issue("220")]
-    public void Color_filter_with_unknown_format_does_not_stop_load([Values(5u, uint.MaxValue)] uint formatId)
+    public void Color_filter_with_unknown_format_does_not_stop_load([Values("5", "4294967295", "-1", "abc", "")] string formatId)
     {
         using var file = CreateFile(ws => ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage());
         PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", $"""<x:colorFilter dxfId="{formatId}" />"""));
@@ -959,6 +1109,29 @@ internal class OtherProducerTests
         using var wb = new XLWorkbook(file);
         using var saved = PackageEditor.Save(wb);
         Assert.IsEmpty(PackageEditor.ReadElements(saved, SheetPart, "colorFilter"));
+    }
+
+    [TestCase("""<x:dynamicFilter type="unknown" />""", XLFilterType.Dynamic)]
+    [TestCase("""<x:iconFilter iconSet="unknown" iconId="-1" />""", XLFilterType.Other)]
+    [TestCase("""<x:colorFilter cellColor="unknown" />""", XLFilterType.Other)]
+    [Issue("220")]
+    public void Filter_with_invalid_attribute_is_kept(string filter, XLFilterType expectedType)
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage();
+            ws.Range("C1:C3").CreateTable("T").AutoFilter.Column(1).AboveAverage();
+        });
+        foreach (var part in new[] { SheetPart, TablePart })
+            PackageEditor.Edit(file, part, xml => ReplaceElement(xml, "dynamicFilter", filter));
+
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        Assert.AreEqual((expectedType, expectedType), (ws.AutoFilter.Column(1).FilterType, ws.Table("T").AutoFilter.Column(1).FilterType));
+
+        using var saved = PackageEditor.Save(wb, validate: false);
+        foreach (var part in new[] { SheetPart, TablePart })
+            Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(saved, part, filter[3..filter.IndexOf(' ')]));
     }
 
     #endregion Filter

@@ -148,7 +148,8 @@ namespace ClosedXML.Excel
         internal String? RelId { get; set; }
 
         /// <summary>
-        /// Does the table in the file have no data row? The save writes such a table back.
+        /// Does the table in the file have no data row? The save writes such a table back. The value is <c>false</c> after
+        /// the table gets a data row.
         /// </summary>
         internal Boolean IsLoadedWithoutData { get; set; }
 
@@ -208,6 +209,9 @@ namespace ClosedXML.Excel
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
+            if (IsLoadedWithoutData && newAddress.IsValid)
+                IsLoadedWithoutData = DataRange is null;
+
             Worksheet.RelocateTable(this, oldAddress, newAddress);
             OnFilteredRowsChanged();
 
@@ -377,7 +381,10 @@ namespace ClosedXML.Excel
             set
             {
                 if (value && !_showTotalsRow)
+                {
+                    AddMissingDataRow();
                     InsertRowsBelow(1);
+                }
                 else if (!value && _showTotalsRow)
                     ShownTotalsRow().Delete();
 
@@ -740,6 +747,11 @@ namespace ClosedXML.Excel
                 toSortBy.Append(' ');
                 toSortBy.Append(order);
             }
+
+            // The table of the file has no data rows to sort.
+            if (IsLoadedWithoutData)
+                return this;
+
             return DataRangeOrThrow().Sort(toSortBy.ToString(), sortOrder, matchCase, ignoreBlanks);
         }
 
@@ -769,8 +781,27 @@ namespace ClosedXML.Excel
             ShowAutoFilter = true;
         }
 
+        /// <summary>
+        /// Set the header row of a new table. The sheet can return an unused table object of the same cells, for example
+        /// from <see cref="IXLRange.AsTable()"/>. The fields of that object can have different names.
+        /// </summary>
+        internal void InitializeHeaderRow(Boolean hasHeaderRow)
+        {
+            // The header cells can have new values since the last read of the fields.
+            _lastRangeAddress = null;
+            if (hasHeaderRow && _showHeaderRow)
+                return;
+
+            _showHeaderRow = hasHeaderRow;
+            _fieldNames = CreateFieldNames();
+        }
+
         internal void OnAddedToTables()
         {
+            // The first row of a table without a header row has data, not names.
+            if (!_showHeaderRow)
+                return;
+
             var uniqueNames = new HashSet<string>();
             _uniqueNames = uniqueNames;
             if (!_showHeaderRow)
@@ -828,6 +859,10 @@ namespace ClosedXML.Excel
 
                 if (_showHeaderRow)
                 {
+                    AddMissingDataRow();
+                    if (RowCount() == 1)
+                        throw new InvalidOperationException("The table has only a header row, so the header row can't be hidden.");
+
                     var headersRow = ShownHeadersRow(true);
                     var uniqueNames = new HashSet<string>();
                     _uniqueNames = uniqueNames;
@@ -1083,17 +1118,24 @@ namespace ClosedXML.Excel
                 RangeUsed()?.CopyTo(targetRange);
 
             // The name belongs to an existing table. A name from a file can break a rule of Excel.
-            var newTable = (XLTable)targetSheet.Table(targetRange, Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, keepArea: true);
+            var newTable = (XLTable)targetSheet.Table(targetRange, Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, hasHeaderRow: ShowHeaderRow, keepArea: true);
 
             newTable.RelId = null;
             newTable.EmphasizeFirstColumn = EmphasizeFirstColumn;
             newTable.EmphasizeLastColumn = EmphasizeLastColumn;
             newTable.ShowRowStripes = ShowRowStripes;
             newTable.ShowColumnStripes = ShowColumnStripes;
-            newTable.ShowAutoFilter = ShowAutoFilter;
+            newTable._showAutoFilter = _showAutoFilter;
             newTable.Theme = Theme;
             newTable._showTotalsRow = ShowTotalsRow;
             newTable.IsLoadedWithoutData = IsLoadedWithoutData;
+
+            // The cells do not have the names of a table without a header row.
+            if (!ShowHeaderRow)
+            {
+                foreach (var field in Fields.ToList())
+                    newTable.AddField(field.Name);
+            }
 
             Int32 fieldCount = ColumnCount();
             for (Int32 f = 0; f < fieldCount; f++)
@@ -1254,18 +1296,21 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Insert a data row, if the loaded table has only a header row. The load does not do this, because the insert moves
-        /// the cells below the table.
+        /// Insert a data row, if the loaded table has a header row, but no data row. The load does not do this, because the
+        /// insert moves the cells below the table.
         /// </summary>
         private void AddMissingDataRow()
         {
             var area = Area;
-            if (!IsLoadedWithoutData || !ShowHeaderRow || area.Height > 1 || area.BottomRow == XLHelper.MaxRowNumber)
+            if (!IsLoadedWithoutData || !ShowHeaderRow || area.TopRow == XLHelper.MaxRowNumber)
                 return;
 
-            AsRange().InsertRowsBelow(1);
-            ExpandTableRows(1);
-            IsLoadedWithoutData = false;
+            // The insert above a totals row expands the table.
+            Worksheet.Range(area.SliceFromTop(1)).InsertRowsBelow(1);
+            if (!ShowTotalsRow)
+                ExpandTableRows(1);
+
+            Fields.ForEach(f => f.InvalidateColumn());
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)

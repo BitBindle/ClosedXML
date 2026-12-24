@@ -1653,8 +1653,8 @@ namespace ClosedXML.Excel
             var table = (XLTable)_rangeRepository.GetOrCreate(ref rangeKey);
 
             // Set the field before the table goes to the collection, because the collection writes the names of blank header cells.
-            if (!hasHeaderRow)
-                table._showHeaderRow = false;
+            if (addToTables && !Tables.Contains(table))
+                table.InitializeHeaderRow(hasHeaderRow);
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);

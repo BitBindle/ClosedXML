@@ -264,8 +264,13 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException("Filter has not been enabled.");
 
             var range = RequiredRange;
-            range.Range(range.FirstCell().CellBelow(), range.LastCell()).Sort(columnToSortBy, sortOrder, matchCase,
-                                                                              ignoreBlanks);
+
+            // A range with only the header row has no rows to sort.
+            if (range.RowCount() > 1)
+            {
+                range.Range(range.FirstCell().CellBelow(), range.LastCell()).Sort(columnToSortBy, sortOrder, matchCase,
+                                                                                  ignoreBlanks);
+            }
 
             Sorted = true;
             SortOrder = sortOrder;

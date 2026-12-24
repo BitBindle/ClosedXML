@@ -161,16 +161,18 @@ internal class AutoFilterReader
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
             }
-            else if (filterColumn.DynamicFilter is { } otherFilter && otherFilter.Type?.Value is { } otherType &&
-                     otherType != DynamicFilterValues.AboveAverage && otherType != DynamicFilterValues.BelowAverage)
+            else if (filterColumn.DynamicFilter is { Type: { } otherType } otherFilter &&
+                     (!otherType.HasValue || (otherType.Value != DynamicFilterValues.AboveAverage && otherType.Value != DynamicFilterValues.BelowAverage)))
             {
+                // A type without a value has a text that the specification does not have.
                 xlFilterColumn.LoadOtherFilter(otherFilter, null);
             }
             else if (filterColumn.ColorFilter is { } colorFilter)
             {
-                // Without its format, the filter has no color.
+                // Without its format, the filter has no color. An id that is not a number does not have a value.
+                var formatId = colorFilter.FormatId;
                 XLDxfValue? format = null;
-                if (colorFilter.FormatId?.Value is not { } formatId || (formatId <= int.MaxValue && styles.DifferentialFormats.TryGetValue((int)formatId, out format)))
+                if (formatId is null || (formatId is { HasValue: true, Value: <= int.MaxValue } && styles.DifferentialFormats.TryGetValue((int)formatId.Value, out format)))
                     xlFilterColumn.LoadOtherFilter(colorFilter, format);
             }
             else if (filterColumn.IconFilter is { } iconFilter)

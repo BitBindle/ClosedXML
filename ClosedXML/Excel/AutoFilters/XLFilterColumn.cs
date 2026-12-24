@@ -210,11 +210,23 @@ namespace ClosedXML.Excel
             AddFilter(XLFilter.CreateTopBottom(takeTop, percentOrItemCount), reapply);
         }
 
+        /// <summary>
+        /// Get the numbers of the column below the header cell.
+        /// </summary>
+        private IEnumerable<double> GetColumnNumbers()
+        {
+            // The filter of a table without data rows has only the header row.
+            var column = _autoFilter.RequiredRange.Column(_column);
+            if (column.CellCount() < 2)
+                return Enumerable.Empty<double>();
+
+            var subColumn = column.Column(2, column.CellCount());
+            return subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber).Select(c => c.CachedValue.GetUnifiedNumber());
+        }
+
         private double GetTopBottomFilterValue(XLTopBottomType type, int value, bool takeTop)
         {
-            var column = _autoFilter.RequiredRange.Column(_column);
-            var subColumn = column.Column(2, column.CellCount());
-            var columnNumbers = subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber).Select(c => c.CachedValue.GetUnifiedNumber());
+            var columnNumbers = GetColumnNumbers();
             var comparer = takeTop
                 ? Comparer<double>.Create((x, y) => -x.CompareTo(y))
                 : Comparer<double>.Create((x, y) => x.CompareTo(y));
@@ -250,12 +262,7 @@ namespace ClosedXML.Excel
 
         private double GetAverageFilterValue()
         {
-            var column = _autoFilter.RequiredRange.Column(_column);
-            var subColumn = column.Column(2, column.CellCount());
-            return subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber)
-                .Select(c => c.CachedValue.GetUnifiedNumber())
-                .DefaultIfEmpty(Double.NaN)
-                .Average();
+            return GetColumnNumbers().DefaultIfEmpty(Double.NaN).Average();
         }
 
         private IXLFilterConnector AddCustomFilter(XLCellValue value, XLFilterOperator op, Boolean reapply)
