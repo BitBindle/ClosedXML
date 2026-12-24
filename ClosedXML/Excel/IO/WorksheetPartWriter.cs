@@ -616,8 +616,19 @@ namespace ClosedXML.Excel.IO
                 .ToHashSet();
 
             // Elements in sheet.ConditionalFormats were sorted according to priority during load,
-            // but new ones have priority 0. CFs are also interleaved with sheet CF. To deal with
-            // these situations, set correct unique priority (also required for pivot CF).
+            // but new ones have priority 0. A new one goes after the element before it in the
+            // collection. The sort is stable, so the same priority keeps the order.
+            var lastPriority = 0;
+            foreach (XLConditionalFormat sheetCf in xlWorksheet.ConditionalFormats)
+            {
+                if (sheetCf.Priority == 0)
+                    sheetCf.Priority = lastPriority;
+
+                lastPriority = sheetCf.Priority;
+            }
+
+            // Pivot CFs are also interleaved with sheet CF. To deal with this situation, set
+            // correct unique priority (also required for pivot CF).
             var xlConditionalFormats = xlWorksheet.ConditionalFormats.Cast<XLConditionalFormat>()
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
