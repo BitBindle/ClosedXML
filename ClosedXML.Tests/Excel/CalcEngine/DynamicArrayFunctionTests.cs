@@ -91,6 +91,7 @@ public class DynamicArrayFunctionTests
     [TestCase("UNIQUE({1;2;1;3;2})", "1;2;3")]
     [TestCase("UNIQUE({\"a\";\"A\";\"b\"})", "a;b")]
     [TestCase("UNIQUE({\"1\";1;TRUE;1})", "1;1;TRUE")] // Values of different types are different
+    [TestCase("UNIQUE({0;FALSE;#N/A;0})", "0;FALSE;#N/A")]
     [TestCase("UNIQUE({1,2;1,3;1,2})", "1,2;1,3")]
     [TestCase("UNIQUE({1,2,1})", "1,2,1")]
     [TestCase("UNIQUE({1,2,1},TRUE)", "1,2")]

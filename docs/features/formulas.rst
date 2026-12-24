@@ -132,6 +132,9 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.
+* An exact match of a linear search compares the characters of the texts without case.
+  The other searches use the order of the language. This order ignores some
+  characters, e.g. a soft hyphen.
 
 Spill range
 -----------

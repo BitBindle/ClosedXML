@@ -94,8 +94,8 @@ namespace ClosedXML.Excel.CalcEngine
             var (totalRows, totalColumns) = GetScalarArgsMaxSize(args);
 
             var keepsSingleValue = _flags.HasFlag(FunctionFlags.KeepsSingleValue);
-            var isOmitted = new bool[args.Length];
-            for (var i = 0; i < args.Length; ++i)
+            var isOmitted = keepsSingleValue ? new bool[args.Length] : [];
+            for (var i = 0; i < isOmitted.Length; ++i)
                 isOmitted[i] = args[i].IsBlank;
 
             // Step 2: Normalize arguments. Single params are converted to array of same size, multi params are converted from scalars

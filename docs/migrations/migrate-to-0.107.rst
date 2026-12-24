@@ -578,6 +578,10 @@ These changes can affect existing code:
   gave ``#NAME?``. The calculation now has them. A legacy formula, e.g. from ``FormulaA1``, uses only
   the first value of an array result. If ``XLOOKUP`` returns a range, a legacy formula uses the
   implicit intersection of the range.
+* A text parameter of a function in a legacy formula threw ``NotImplementedException`` for an array, e.g.
+  ``LEN({"ab";"c"})``. The function now uses the first value.
+* ``SUMIF`` with a function as the sum range, e.g. ``SUMIF(A1:A3,">0",INDEX(F1:F3,3))``, kept an old value
+  after a change of some cells of the range. It now calculates again.
 * A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
   formula that is not calculated.
 * A sort and a transpose of a range did not mark the formulas that read the range as dirty. They now do.
