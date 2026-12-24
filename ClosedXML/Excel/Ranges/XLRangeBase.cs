@@ -746,6 +746,10 @@ namespace ClosedXML.Excel
             return GetRange(newFirstCellAddress, newLastCellAddress);
         }
 
+        /// <summary>
+        /// Get the range between two opposite corners. Each range object comes from this method, so all members of a range
+        /// can use the first address as the top left cell.
+        /// </summary>
         private XLRange GetRange(XLAddress newFirstCellAddress, XLAddress newLastCellAddress)
         {
             if (!this.Worksheet.Equals(newFirstCellAddress.Worksheet))
@@ -755,6 +759,13 @@ namespace ClosedXML.Excel
                 throw new ArgumentException("The address refers to a different worksheet.", nameof(newLastCellAddress));
 
             var newRangeAddress = new XLRangeAddress(newFirstCellAddress, newLastCellAddress);
+            if (!newRangeAddress.IsNormalized && newRangeAddress.IsValid)
+            {
+                newRangeAddress = newRangeAddress.Normalize();
+                newFirstCellAddress = newRangeAddress.FirstAddress;
+                newLastCellAddress = newRangeAddress.LastAddress;
+            }
+
             if (
                 newFirstCellAddress.RowNumber < RangeAddress.FirstAddress.RowNumber
                 || newFirstCellAddress.RowNumber > RangeAddress.LastAddress.RowNumber
