@@ -1687,14 +1687,26 @@ namespace ClosedXML.Excel
             }
 
             Workbook.CalcEngine.OnClearedSheet(this);
-            foreach (var listener in new ISheetListener[] { Hyperlinks, DataValidations, ConditionalFormats })
-                listener.OnDeleteAreaAndShiftUp(this, Excel.Area.Full);
+            ((ISheetListener)Hyperlinks).OnDeleteAreaAndShiftUp(this, Excel.Area.Full);
 
+            // A shift does not remove the rules of full rows and full columns.
+            DataValidations.Delete(Excel.Area.Full);
+            ConditionalFormats.RemoveAll();
+
+            var otherDateRanges = Workbook.WorksheetsInternal
+                .SelectMany<XLWorksheet, IXLSparklineGroup>(sheet => sheet.SparklineGroupsInternal)
+                .Where(group => ReferenceEquals(group.DateRange?.Worksheet, this) && group.DateRange.RangeAddress.IsValid)
+                .Select(group => (Group: group, Address: (XLRangeAddress)group.DateRange!.RangeAddress))
+                .ToList();
             var ranges = GetRangesToShift(isDelete: true, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
             foreach (var range in ranges)
                 range.WorksheetRangeShiftedRows(allCells, -XLHelper.MaxRowNumber);
 
             AfterDeleteOfRange(Excel.Area.Full, rows, markers);
+
+            // The sparklines of other sheets keep the reference to their dates, as the formulas do.
+            foreach (var (group, address) in otherDateRanges)
+                group.DateRange = Range(address);
         }
 
         internal XLRow Row(Int32 rowNumber, Boolean pingCells)

@@ -887,6 +887,55 @@ public class DeleteOfUsedRangeTests
 
     [Test]
     [Issue("193")]
+    public void Delete_of_all_rows_or_columns_removes_the_rules_of_each_area([Values] bool rows, [Values("A:A", "1:1", "A1:XFD1048576", "B2:C4,A:A")] string areas)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var ranges = ws.Ranges(areas).ToList();
+        var validation = ranges[0].CreateDataValidation();
+        validation.WholeNumber.GreaterThan(1);
+        foreach (var range in ranges)
+        {
+            range.AddConditionalFormat().WhenIsTrue("A1>5").Fill.SetBackgroundColor(XLColor.Red);
+            validation.AddRange(range);
+        }
+
+        if (rows)
+            ws.Rows().Delete();
+        else
+            ws.Columns().Delete();
+
+        Assert.IsEmpty(ws.ConditionalFormats);
+        Assert.IsEmpty(ws.DataValidations);
+    }
+
+    [Test]
+    [Issue("193")]
+    public void Delete_of_all_rows_or_columns_keeps_the_dates_of_sparklines_in_other_sheets([Values] bool rows)
+    {
+        using var wb = new XLWorkbook();
+        var data = wb.AddWorksheet("Data");
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.SparklineGroups.Add("A1", "Data!B1:F1").SetDateRange(data.Range("B2:F2"));
+
+        if (rows)
+            data.Rows().Delete();
+        else
+            data.Columns().Delete();
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        foreach (var workbook in new[] { wb, loaded })
+        {
+            var group = workbook.Worksheet("Sheet1").SparklineGroups.Single();
+            Assert.AreEqual("Data!B2:F2", group.DateRange!.RangeAddress.ToString(XLReferenceStyle.A1, true));
+            Assert.AreEqual("B1:F1", group.Single().SourceData.RangeAddress.ToString());
+        }
+    }
+
+    [Test]
+    [Issue("193")]
     public void Sheet_without_cells_can_get_new_content([Values] bool rows)
     {
         using var wb = new XLWorkbook();
