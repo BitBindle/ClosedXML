@@ -208,9 +208,12 @@ namespace ClosedXML.Excel.IO
             var cWidth = c.Style.Size.Width;
             var column = Math.Min(c.Position.Column, XLHelper.MaxColumnNumber);
             var fcNumber = column - 1;
-            var fcOffset = Convert.ToInt32(c.Position.ColumnOffset * 7.5);
             var columnWidth = cell.Worksheet.Column(column).Width;
-            var widthFromColumns = columnWidth - c.Position.ColumnOffset;
+
+            // The shape starts in its first column and row, also if they are smaller than the offsets.
+            var columnOffset = Math.Min(c.Position.ColumnOffset, columnWidth);
+            var fcOffset = Convert.ToInt32(columnOffset * 7.5);
+            var widthFromColumns = columnWidth - columnOffset;
             while (widthFromColumns <= cWidth && column < XLHelper.MaxColumnNumber)
             {
                 columnWidth = cell.Worksheet.Column(++column).Width;
@@ -224,9 +227,10 @@ namespace ClosedXML.Excel.IO
             var cHeight = c.Style.Size.Height; //c.Style.Size.Height * 72.0;
             var row = Math.Min(c.Position.Row, XLHelper.MaxRowNumber);
             var frNumber = row - 1;
-            var frOffset = Convert.ToInt32(c.Position.RowOffset);
             var rowHeight = cell.Worksheet.Row(row).Height;
-            var heightFromRows = rowHeight - c.Position.RowOffset;
+            var rowOffset = Math.Min(c.Position.RowOffset, rowHeight);
+            var frOffset = Convert.ToInt32(rowOffset);
+            var heightFromRows = rowHeight - rowOffset;
             while (heightFromRows <= cHeight && row < XLHelper.MaxRowNumber)
             {
                 rowHeight = cell.Worksheet.Row(++row).Height;

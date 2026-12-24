@@ -292,6 +292,36 @@ internal class XLCommentTests
 
     [Test]
     [Issue("179")]
+    public void Default_row_offset_is_in_the_row_after_a_move()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.RowHeight = 15;
+        ws.Row(4).Height = 50;
+        ws.Row(8).Height = 50;
+        var first = ws.Cell("B5").CreateComment();
+        var second = ws.Cell("C9").CreateComment();
+        var positionOfUser = ws.Cell("D9").CreateComment();
+        positionOfUser.Position.SetRow(20).SetRowOffset(43);
+
+        // The delete moves the row above the second comment with its height.
+        ws.Row(4).Delete();
+        Assert.AreEqual((3, 8), (first.Position.Row, first.Position.RowOffset));
+        Assert.AreEqual((7, 43), (second.Position.Row, second.Position.RowOffset));
+        Assert.AreEqual((20, 43), (positionOfUser.Position.Row, positionOfUser.Position.RowOffset));
+
+        // The new row gets the height of the row above it.
+        ws.Row(7).InsertRowsBelow(1);
+        Assert.AreEqual((8, 43), (second.Position.Row, second.Position.RowOffset));
+
+        // The rows do not move with the cells of a range.
+        ws.Range("C1:C6").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreSame(second, ws.Cell("C3").GetComment());
+        Assert.AreEqual((2, 8), (second.Position.Row, second.Position.RowOffset));
+    }
+
+    [Test]
+    [Issue("179")]
     public void Copy_of_sheet_copies_position_and_order_of_comment()
     {
         using var wb = new XLWorkbook();

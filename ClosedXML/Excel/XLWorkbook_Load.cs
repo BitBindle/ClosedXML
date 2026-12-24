@@ -456,7 +456,7 @@ namespace ClosedXML.Excel
                 #endregion LoadComments
             }
 
-            // The shapes of all sheets have their ids now, so a new id is not the id of another shape.
+            // The load has the ids of all shapes on the sheets with comments now. A new id is not one of them.
             foreach (var xlComment in commentsWithoutShapeId)
                 xlComment.ShapeId = ShapeIdManager.GetNext();
 
@@ -661,7 +661,11 @@ namespace ClosedXML.Excel
             }
 
             var shapes = (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape").ToList();
-            ShapeIdManager.Add(shapes.Select(shape => GetShapeId(shape.Attribute("id")?.Value)).OfType<int>());
+            XNamespace office = "urn:schemas-microsoft-com:office:office";
+            ShapeIdManager.Add(shapes
+                .SelectMany(shape => new[] { shape.Attribute("id"), shape.Attribute(office + "spid") })
+                .Select(id => GetShapeId(id?.Value))
+                .OfType<int>());
             return shapes.Where(IsCommentShape).ToList();
         }
 

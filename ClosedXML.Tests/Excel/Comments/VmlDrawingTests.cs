@@ -1,9 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Xml.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Excel.IO;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -228,6 +230,46 @@ internal class VmlDrawingTests
         Assert.IsEmpty(document.WorkbookPart!.WorksheetParts.Single().VmlDrawingParts);
     }
 
+    [TestCase("<v:rect id=\"R\"/>", true)]
+    [TestCase("<v:group id=\"G\"><v:oval id=\"O\"/></v:group>", true)]
+    [TestCase("<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>", false)]
+    [TestCase("<o:shapelayout v:ext=\"edit\"/>", false)]
+    [TestCase("<o:shapelayout v:ext=\"edit\"/><v:line id=\"L\"/>", true)]
+    [Issue("179")]
+    public void Delete_of_the_comment_keeps_each_other_element_of_vml_part_that_is_not_valid_xml(string element, bool isKept)
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, element + Note(1, 1, 1, true, 300).Replace("</x:ClientData>", "<br></x:ClientData>"), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => ws.Cell("B2").GetComment().Delete());
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var vmlPart = document.WorkbookPart!.WorksheetParts.Single().VmlDrawingParts.SingleOrDefault();
+        Assert.AreEqual(isKept, vmlPart is not null);
+        if (vmlPart is null)
+            return;
+
+        using var reader = new StreamReader(vmlPart.GetStream());
+        var text = reader.ReadToEnd();
+        StringAssert.Contains(element, text);
+        StringAssert.DoesNotContain("ClientData", text);
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Shapes_without_an_end_tag_do_not_make_the_search_slow()
+    {
+        var text = "<xml>" + string.Concat(Enumerable.Repeat("<v:shape>", 200_000)) + "<a:shape id=\"A\"><br></a:shape ><v:shapetype id='T'/></xml>";
+        var stopwatch = Stopwatch.StartNew();
+
+        CollectionAssert.AreEqual(new[] { "A", "T" }, VmlDrawingText.GetShapeIds(text));
+
+        Assert.Less(stopwatch.Elapsed, TimeSpan.FromSeconds(5));
+    }
+
     [Test]
     [Issue("179")]
     public void Save_replaces_vml_part_without_an_end_of_the_root_element()
@@ -308,6 +350,23 @@ internal class VmlDrawingTests
         CollectionAssert.AreEquivalent(Enumerable.Range(1, 7).Select(id => $"_x0000_s{id}"), ids);
         Assert.AreEqual(1, wb.Worksheet(2).Cell("B5").GetComment().ShapeId);
         Assert.AreEqual(3, wb.Worksheet(2).Cell("C9").GetComment().ShapeId);
+    }
+
+    [TestCase("")]
+    [TestCase("<br>")]
+    [Issue("179")]
+    public void Comment_does_not_get_the_number_in_the_second_id_of_a_shape(string caption)
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            var button = Button(5, caption).Replace("id=\"_x0000_s5\"", "id=\"Button_x0020_1\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" o:spid=\"_x0000_s1\"");
+            AddVmlPart(ws, button, LegacyDrawingId);
+            AddComments(ws, ("A1", "<r><t>a1</t></r>"));
+        });
+
+        using var wb = new XLWorkbook(ms);
+
+        Assert.AreEqual(2, wb.Worksheets.Single().Cell("A1").GetComment().ShapeId);
     }
 
     [TestCase(14.4, 14.4)]
@@ -414,6 +473,25 @@ internal class VmlDrawingTests
 
         using var loaded = new XLWorkbook(ms);
         Assert.True(loaded.Worksheets.Single().Cell(address).HasComment);
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Shape_of_comment_starts_in_its_column_and_row()
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.RowHeight = 20;
+            ws.Column("XFD").Width = 1;
+            ws.Cell("XFD1048576").CreateComment().AddText("Note");
+            ws.Row(1048575).Height = 5;
+            wb.SaveAs(ms);
+        }
+
+        var anchor = GetLegacyShapes(ms).Single().Descendants().Single(e => e.Name.LocalName == "Anchor").Value;
+        Assert.AreEqual("16383, 8, 1048574, 5, 16383, 8, 1048575, 20", anchor);
     }
 
     private static string Button(int id, string caption)

@@ -149,7 +149,9 @@ namespace ClosedXML.Excel
         /// The default position moves with the cell for each <see cref="IXLDrawingProperties.Positioning"/>. Another
         /// position stays if the positioning is <see cref="XLDrawingAnchor.Absolute"/>.
         /// </remarks>
-        internal void MoveTo(XLCell cell)
+        /// <param name="cell">The new cell.</param>
+        /// <param name="areRowsMoved">Do the rows move with the cell? They do not have their new heights during the move.</param>
+        internal void MoveTo(XLCell cell, Boolean areRowsMoved)
         {
             if (cell.Point == _cell.Point)
                 return;
@@ -158,7 +160,7 @@ namespace ClosedXML.Excel
             var columnShift = cell.Point.Column - _cell.Point.Column;
 
             // Do not compare the offsets. A save rounds them, and the default row offset depends on the height of a row.
-            var hasDefaultPosition = (Position.Row, Position.Column) == GetDefaultPosition(_cell.Point);
+            var hasDefaultPosition = HasDefaultPosition();
             var wasInFirstRow = _cell.Point.Row == XLHelper.MinRowNumber;
             _cell = cell;
 
@@ -168,12 +170,28 @@ namespace ClosedXML.Excel
                 (Position.Row, Position.Column) = GetDefaultPosition(cell.Point);
                 if (wasInFirstRow || cell.Point.Row == XLHelper.MinRowNumber)
                     Position.RowOffset = GetDefaultRowOffset(cell);
+                else if (!areRowsMoved)
+                    LimitDefaultRowOffset();
             }
             else if (Style.Properties.Positioning != XLDrawingAnchor.Absolute)
             {
                 Position.Row = Math.Clamp(Position.Row + rowShift, XLHelper.MinRowNumber, XLHelper.MaxRowNumber);
                 Position.Column = Math.Clamp(Position.Column + columnShift, XLHelper.MinColumnNumber, XLHelper.MaxColumnNumber);
             }
+        }
+
+        /// <summary>
+        /// Set the default row offset again, if the comment has the default position and its row is too small for the offset.
+        /// </summary>
+        internal void LimitDefaultRowOffset()
+        {
+            if (HasDefaultPosition() && Position.RowOffset > GetRowHeight(_cell.Worksheet, Position.Row))
+                Position.RowOffset = GetDefaultRowOffset(_cell);
+        }
+
+        private Boolean HasDefaultPosition()
+        {
+            return (Position.Row, Position.Column) == GetDefaultPosition(_cell.Point);
         }
 
         /// <summary>
@@ -193,8 +211,12 @@ namespace ClosedXML.Excel
             if (rowAbove < XLHelper.MinRowNumber)
                 return 0;
 
-            var height = cell.Worksheet.Internals.RowsCollection.TryGetValue(rowAbove, out var row) ? row.Height : cell.Worksheet.RowHeight;
-            return Math.Max(0, height - 7);
+            return Math.Max(0, GetRowHeight(cell.Worksheet, rowAbove) - 7);
+        }
+
+        private static Double GetRowHeight(XLWorksheet sheet, Int32 rowNumber)
+        {
+            return sheet.Internals.RowsCollection.TryGetValue(rowNumber, out var row) ? row.Height : sheet.RowHeight;
         }
 
         [MemberNotNull(nameof(_cell), nameof(Author), nameof(Position), nameof(Style))]

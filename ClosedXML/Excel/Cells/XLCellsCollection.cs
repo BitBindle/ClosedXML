@@ -108,7 +108,7 @@ namespace ClosedXML.Excel
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftUp(rangeToDelete);
 
-            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, XLHelper.MaxRowNumber, rangeToDelete.RightColumn));
+            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, XLHelper.MaxRowNumber, rangeToDelete.RightColumn), areRowsMoved: rangeToDelete.Width == XLHelper.MaxColumnNumber);
         }
 
         internal XLCell GetCell(Point address)
@@ -195,7 +195,7 @@ namespace ClosedXML.Excel
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftDown(insertedRange);
 
-            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, XLHelper.MaxRowNumber, insertedRange.RightColumn));
+            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, XLHelper.MaxRowNumber, insertedRange.RightColumn), areRowsMoved: insertedRange.Width == XLHelper.MaxColumnNumber);
         }
 
         internal void InsertAreaAndShiftRight(Area insertedRange)
@@ -392,11 +392,24 @@ namespace ClosedXML.Excel
         /// Give each comment in the area the cell that it is in now. A comment has a reference to its cell, but a
         /// move of cells in the slices does not change this reference.
         /// </summary>
-        internal void UpdateCellsOfComments(Area area)
+        /// <param name="area">The area with the comments.</param>
+        /// <param name="areRowsMoved">Did the cells move with their rows?</param>
+        internal void UpdateCellsOfComments(Area area, bool areRowsMoved = false)
         {
             var enumerator = new Slice<XLMiscSliceContent>.Enumerator(MiscSlice, area);
             while (enumerator.MoveNext())
-                enumerator.Current.Comment?.MoveTo(GetCell(enumerator.Point));
+                enumerator.Current.Comment?.MoveTo(GetCell(enumerator.Point), areRowsMoved);
+        }
+
+        /// <summary>
+        /// Keep the comments of the row in the row above it after a change of the row above it.
+        /// </summary>
+        internal void LimitRowOffsetsOfComments(int row)
+        {
+            var area = new Area(row, XLHelper.MinColumnNumber, row, XLHelper.MaxColumnNumber);
+            var enumerator = new Slice<XLMiscSliceContent>.Enumerator(MiscSlice, area);
+            while (enumerator.MoveNext())
+                enumerator.Current.Comment?.LimitDefaultRowOffset();
         }
 
         /// <summary>
