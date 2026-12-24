@@ -218,6 +218,9 @@ Local names and lambdas
 * A file has the prefix ``_xlpm.`` for each of these names, e.g.
   ``_xlfn.LET(_xlpm.x,1,_xlpm.x+1)``. A set of a cell formula or of a defined name adds the
   prefixes. A formula with ``x:y`` keeps the columns ``X`` to ``Y``.
+* A local name can be the name of a function, e.g. ``LET(max,MAX(A1:A3),MAX(max,1))``. ``MAX(max,1)`` then
+  calls the function. It calls the local name only if the value of the name is a ``LAMBDA``. In a file, the
+  prefix gives the difference.
 * A cell with a lambda that nothing calls is ``#CALC!``.
 * A call with a wrong number of arguments is ``#VALUE!``.
 * A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used

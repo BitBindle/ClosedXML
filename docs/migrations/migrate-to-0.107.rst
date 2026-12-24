@@ -595,6 +595,10 @@ These changes can affect existing code:
   implicit intersection of the range.
 * The functions ``LET`` and ``LAMBDA`` gave ``#NAME?``. The calculation now has them. A call of a defined name
   that is not a lambda, e.g. ``Name(1)``, is now ``#VALUE!``.
+* A defined name now calculates each item of a range, e.g. ``ABS(Sheet1!$A$1:$A$3)``. Before, a function
+  that needs one value threw an exception.
+* ``COUNTA`` did not count the texts, the logical values and the blank items of an array, e.g.
+  ``COUNTA({"a",TRUE})``. It now counts each item.
 * ``IXLDefinedName.RefersTo`` and ``DefinedNames.Add`` add the prefix ``_xlfn.`` to a future function, as
   ``IXLCell.FormulaA1`` does.
 * ``IF`` and ``CHOOSE`` in an array formula used only the first item of a result argument, e.g.
