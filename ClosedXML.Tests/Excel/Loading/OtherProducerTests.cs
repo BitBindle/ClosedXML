@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -20,6 +21,7 @@ internal class OtherProducerTests
     private const string WorkbookPart = "xl/workbook.xml";
     private const string SheetPart = "xl/worksheets/sheet1.xml";
     private const string StylesPart = "xl/styles.xml";
+    private const string TablePart = "xl/tables/table1.xml";
     private const string CustomPropertiesPart = "docProps/custom.xml";
     private const string PrintArea = "_xlnm.Print_Area";
 
@@ -97,6 +99,30 @@ internal class OtherProducerTests
         ws.Delete();
         using var savedWithoutSheet = PackageEditor.Save(wb);
         StringAssert.Contains("#REF!", PackageEditor.ReadElements(savedWithoutSheet, WorkbookPart, "definedName")[0]);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Workbook_from_template_has_no_chart_sheet([Values(0, 1)] int position, [Values] bool isActive)
+    {
+        using var file = CreateFileWithChartSheet(position);
+        PackageEditor.Edit(file, WorkbookPart, xml =>
+        {
+            xml = AddDefinedNames(xml, $"""<definedName name="Name" localSheetId="{1 - position}">'S1'!$C$3</definedName><definedName name="Other" localSheetId="{position}">'S1'!$C$3</definedName>""");
+            return ReplaceElement(xml, "workbookView", $"""<x:workbookView activeTab="{(isActive ? position : 1 - position)}"/>""");
+        });
+        using var template = new TemporaryFile();
+        File.WriteAllBytes(template.Path, file.ToArray());
+
+        using var wb = XLWorkbook.OpenFromTemplate(template.Path);
+        wb.AddWorksheet("Chart1").Cell("A1").Value = 1;
+        using var saved = PackageEditor.Save(wb);
+
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual(new[] { ("S1", 1), ("Chart1", 2) }, reloaded.Worksheets.Select(ws => (ws.Name, ws.Position)).ToArray());
+        Assert.True(reloaded.Worksheet("S1").TabActive);
+        Assert.AreEqual("Name", reloaded.Worksheet("S1").DefinedNames.Single().Name);
+        Assert.IsEmpty(reloaded.Worksheet("Chart1").DefinedNames);
     }
 
     #endregion Chart sheet
@@ -587,6 +613,101 @@ internal class OtherProducerTests
         Assert.AreEqual("below", ws.Cell("A3").Value);
     }
 
+    [Test]
+    [Issue("220")]
+    public void Load_of_table_with_only_header_row_does_not_move_cells([Values] bool isRowFree)
+    {
+        using var file = CreateFileWithTable("A1:B2", "A1:B1", ws =>
+        {
+            ws.Cell("A2").Value = isRowFree ? Blank.Value : "value";
+            ws.Cell("C2").Value = "beside";
+            ws.Cell("A4").Value = "below";
+            ws.Range("A4:B4").Merge();
+        });
+
+        using var wb = new XLWorkbook(file);
+        AssertContent(wb);
+        wb.Worksheet(1).CopyTo("Copy");
+        using var saved = PackageEditor.Save(wb);
+        using var reloaded = new XLWorkbook(saved);
+        AssertContent(reloaded);
+
+        void AssertContent(XLWorkbook workbook)
+        {
+            var ws = workbook.Worksheet("S1");
+            var table = ws.Table("T");
+            Assert.AreEqual(isRowFree ? "A1:B2" : "A1:B1", table.RangeAddress.ToString());
+            Assert.AreEqual(isRowFree ? "A2:B2" : null, table.DataRange?.RangeAddress.ToString());
+            Assert.AreEqual(isRowFree ? "" : "value", ws.Cell("A2").Value.ToString());
+            Assert.AreEqual("beside", ws.Cell("C2").Value);
+            Assert.AreEqual("below", ws.Cell("A4").Value);
+            Assert.AreEqual("A4:B4", ws.MergedRanges.Single().RangeAddress.ToString());
+        }
+    }
+
+    [TestCase("merge")]
+    [TestCase("table")]
+    [TestCase("filter")]
+    [TestCase("last row")]
+    [Issue("220")]
+    public void Table_with_only_header_row_does_not_use_a_row_that_is_not_free(string below)
+    {
+        var (range, savedRange) = below == "last row" ? ("A1048575:B1048576", "A1048576:B1048576") : ("A1:B2", "A1:B1");
+        using var file = CreateFileWithTable(range, savedRange, ws =>
+        {
+            if (below == "merge")
+            {
+                ws.Range("A2:A3").Merge();
+            }
+            else if (below == "table")
+            {
+                ws.Range("A3:B5").CreateTable("U").ShowHeaderRow = false;
+            }
+            else if (below == "filter")
+            {
+                ws.Range("A3:B4").SetAutoFilter();
+            }
+        });
+        if (below == "table")
+            PackageEditor.Edit(file, "xl/tables/table2.xml", xml => xml.Replace("A4:B5", "A2:B3"));
+        else if (below == "filter")
+            PackageEditor.Edit(file, SheetPart, xml => xml.Replace("A3:B4", "A2:B4"));
+
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(savedRange, wb.Worksheet(1).Table("T").RangeAddress.ToString());
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(savedRange, PackageEditor.Read(saved, TablePart).Attribute("ref")!.Value);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Table_without_data_rows_is_kept()
+    {
+        using var file = CreateFileWithTable("A1:B2", "A1:B2", ws => ws.Table("T").ShowTotalsRow = true);
+        PackageEditor.Edit(file, TablePart, xml => xml.Replace("A1:B3", "A1:B2"));
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+        Assert.IsNull(table.DataRange);
+
+        wb.Worksheet(1).CopyTo("Copy");
+        using var saved = PackageEditor.Save(wb);
+        foreach (var part in new[] { TablePart, "xl/tables/table2.xml" })
+            Assert.AreEqual("A1:B2", PackageEditor.Read(saved, part).Attribute("ref")!.Value);
+    }
+
+    private static MemoryStream CreateFileWithTable(string range, string savedRange, Action<IXLWorksheet> change)
+    {
+        var file = CreateFile(ws =>
+        {
+            var tableRange = ws.Range(range);
+            tableRange.Cell(1, 1).Value = "A";
+            tableRange.Cell(1, 2).Value = "B";
+            tableRange.CreateTable("T");
+            change(ws);
+        });
+        return PackageEditor.Edit(file, TablePart, xml => xml.Replace($"ref=\"{range}\"", $"ref=\"{savedRange}\""));
+    }
+
     #endregion Table
 
     #region Conditional format
@@ -706,6 +827,85 @@ internal class OtherProducerTests
         column.BelowAverage();
         using var changed = PackageEditor.Save(wb);
         StringAssert.Contains("belowAverage", PackageEditor.ReadElements(changed, SheetPart, "dynamicFilter").Single());
+    }
+
+    [TestCase("""<x:colorFilter cellColor="0" />""")]
+    [TestCase("""<x:iconFilter iconSet="3Arrows" iconId="1" />""")]
+    [Issue("220")]
+    public void Filter_for_color_or_icon_is_kept(string filter)
+    {
+        using var file = CreateFile(ws =>
+        {
+            foreach (var column in new[] { "A", "C" })
+            {
+                ws.Cell($"{column}1").Value = "Header";
+                ws.Cell($"{column}2").Value = 1;
+                ws.Cell($"{column}3").Value = 3;
+            }
+
+            ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage();
+            ws.Range("C1:C3").CreateTable("T").AutoFilter.Column(1).AboveAverage();
+        });
+        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", filter));
+        PackageEditor.Edit(file, TablePart, xml => ReplaceElement(xml, "dynamicFilter", filter));
+
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var name = filter[3..filter.IndexOf(' ')];
+        foreach (var (autoFilter, part) in new[] { (ws.AutoFilter, SheetPart), (ws.Table("T").AutoFilter, TablePart) })
+        {
+            Assert.AreEqual(XLFilterType.Other, autoFilter.Column(1).FilterType);
+
+            // ClosedXML does not apply the filter, so it shows all rows.
+            autoFilter.Reapply();
+            Assert.False(ws.Row(2).IsHidden);
+
+            // The schema has an optional format id, but the validator wants the id.
+            using var saved = PackageEditor.Save(wb, validate: false);
+            Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(saved, part, name));
+
+            autoFilter.Column(1).AddFilter(1);
+            using var changed = PackageEditor.Save(wb, validate: false);
+            Assert.IsEmpty(PackageEditor.ReadElements(changed, part, name));
+        }
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Color_filter_keeps_its_color()
+    {
+        using var file = CreateFile(ws =>
+        {
+            // The save does not write the format of a deleted rule, so the ids of the other formats change.
+            ws.Range("E1:E2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Red);
+            ws.Range("F1:F2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Blue);
+            ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage();
+            ws.Range("C1:C3").CreateTable("T").AutoFilter.Column(1).AboveAverage();
+        });
+        var ids = PackageEditor.Read(file, SheetPart).Descendants().Where(e => e.Name.LocalName == "cfRule").Select(e => e.Attribute("dxfId")!.Value).ToArray();
+        foreach (var part in new[] { SheetPart, TablePart })
+            PackageEditor.Edit(file, part, xml => ReplaceElement(xml, "dynamicFilter", $"""<x:colorFilter dxfId="{ids[1]}" />"""));
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).ConditionalFormats.RemoveAll();
+        using var saved = PackageEditor.Save(wb);
+
+        var format = PackageEditor.ReadElements(saved, StylesPart, "dxf").Single();
+        StringAssert.Contains(XLColor.Blue.Color.ToArgb().ToString("X"), format);
+        foreach (var part in new[] { SheetPart, TablePart })
+            Assert.AreEqual(new[] { """<colorFilter dxfId="0" />""" }, PackageEditor.ReadElements(saved, part, "colorFilter"));
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Color_filter_with_unknown_format_does_not_stop_load()
+    {
+        using var file = CreateFile(ws => ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage());
+        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", """<x:colorFilter dxfId="5" />"""));
+
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(PackageEditor.ReadElements(saved, SheetPart, "colorFilter"));
     }
 
     #endregion Filter

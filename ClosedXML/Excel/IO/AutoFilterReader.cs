@@ -1,4 +1,5 @@
 ﻿using ClosedXML.Utils;
+using ClosedXML.Excel.Formatting;
 using ClosedXML.IO;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
@@ -18,11 +19,11 @@ internal class AutoFilterReader
             range.SetAutoFilter();
             var autoFilter = ws.AutoFilter;
             LoadAutoFilterSort(af, ws, autoFilter);
-            LoadAutoFilterColumns(af, autoFilter);
+            LoadAutoFilterColumns(af, autoFilter, ws.Workbook.Styles);
         }
     }
 
-    internal static void LoadAutoFilterColumns(AutoFilter af, XLAutoFilter autoFilter)
+    internal static void LoadAutoFilterColumns(AutoFilter af, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
         foreach (var filterColumn in af.Elements<FilterColumn>())
         {
@@ -163,7 +164,18 @@ internal class AutoFilterReader
             else if (filterColumn.DynamicFilter is { } otherFilter && otherFilter.Type?.Value is { } otherType &&
                      otherType != DynamicFilterValues.AboveAverage && otherType != DynamicFilterValues.BelowAverage)
             {
-                xlFilterColumn.LoadOtherDynamicFilter(otherFilter);
+                xlFilterColumn.LoadOtherFilter(otherFilter, null);
+            }
+            else if (filterColumn.ColorFilter is { } colorFilter)
+            {
+                // Without its format, the filter has no color.
+                XLDxfValue? format = null;
+                if (colorFilter.FormatId?.Value is not { } formatId || styles.DifferentialFormats.TryGetValue(checked((int)formatId), out format))
+                    xlFilterColumn.LoadOtherFilter(colorFilter, format);
+            }
+            else if (filterColumn.IconFilter is { } iconFilter)
+            {
+                xlFilterColumn.LoadOtherFilter(iconFilter, null);
             }
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {

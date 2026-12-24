@@ -66,6 +66,12 @@ namespace ClosedXML.Excel
             foreach (var pc in PivotCachesInternal)
                 pc.WorkbookCacheRelId = null;
 
+            // The new package does not have the parts of the other sheets, for example of a chart sheet.
+            UnsupportedSheets.Clear();
+            var position = 1;
+            foreach (var ws in WorksheetsInternal.OrderBy<XLWorksheet, Int32>(ws => ws.Position).ToList())
+                ws._position = position++;
+
             var sheetId = 1u;
             foreach (var ws in WorksheetsInternal)
             {
@@ -273,7 +279,10 @@ namespace ClosedXML.Excel
                     // Other producers can write a name that breaks a rule of Excel. Keep it as it is.
                     var tableRange = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
                     var hasHeaderRow = dTable.HeaderRowCount is null || dTable.HeaderRowCount.Value != 0;
-                    var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false, hasHeaderRow);
+                    if (hasHeaderRow && tableRange.RowCount() == 1)
+                        tableRange = AddFreeDataRow(worksheetPart, tableDefinitionPart, ws, tableRange);
+
+                    var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false, hasHeaderRow, keepArea: true);
                     var tableColumns = dTable.TableColumns ?? throw PartStructureException.RequiredElementIsMissing("tableColumns");
                     xlTable.RelId = relId;
 
@@ -303,6 +312,8 @@ namespace ClosedXML.Excel
                     if (dTable.TotalsRowCount != null && dTable.TotalsRowCount.Value > 0)
                         xlTable._showTotalsRow = true;
 
+                    xlTable.IsLoadedWithoutData = xlTable.DataRange is null;
+
                     if (dTable.TableStyleInfo != null)
                     {
                         if (dTable.TableStyleInfo.ShowFirstColumn != null)
@@ -329,7 +340,7 @@ namespace ClosedXML.Excel
                     {
                         xlTable.ShowAutoFilter = true;
                         xlTable.AutoFilter.IsEnabled = true;
-                        AutoFilterReader.LoadAutoFilterColumns(dTable.AutoFilter, xlTable.AutoFilter);
+                        AutoFilterReader.LoadAutoFilterColumns(dTable.AutoFilter, xlTable.AutoFilter, Styles);
                     }
                     else
                         xlTable.ShowAutoFilter = false;
@@ -499,6 +510,34 @@ namespace ClosedXML.Excel
             }
 
             CalcEngine.OnLoaded(this);
+        }
+
+        /// <summary>
+        /// Add the row below a table that has only a header row, because Excel and ClosedXML need a data row. The row is
+        /// free, if it has no content and no other table, merged range or autofilter.
+        /// </summary>
+        /// <returns>The range of the table with the row. If the row is not free, the range of the table.</returns>
+        private static XLRange AddFreeDataRow(WorksheetPart worksheetPart, TableDefinitionPart tablePart, XLWorksheet ws, XLRange tableRange)
+        {
+            var headerRow = Area.FromRangeAddress(tableRange.RangeAddress);
+            if (headerRow.BottomRow == XLHelper.MaxRowNumber)
+                return tableRange;
+
+            var dataRow = new Area(headerRow.TopRow + 1, headerRow.LeftColumn, headerRow.TopRow + 1, headerRow.RightColumn);
+            var dataRange = ws.Range(dataRow);
+            var isFree = dataRange.IsEmpty(XLCellsUsedOptions.AllContents) &&
+                         !ws.MergedRanges.Any(merged => merged.Intersects(dataRange)) &&
+                         ws.AutoFilter.Range?.Intersects(dataRange) != true &&
+                         !worksheetPart.TableDefinitionParts.Any(IsInOtherTable);
+            return isFree ? ws.Range(new Area(headerRow.TopRow, headerRow.LeftColumn, dataRow.BottomRow, headerRow.RightColumn)) : tableRange;
+
+            bool IsInOtherTable(TableDefinitionPart otherPart)
+            {
+                return otherPart != tablePart &&
+                       otherPart.Table?.Reference?.Value is { } reference &&
+                       ws.Range(reference) is { } otherRange &&
+                       otherRange.Intersects(dataRange);
+            }
         }
 
         private void LoadDrawings(WorksheetPart wsPart, XLWorksheet ws)

@@ -139,8 +139,12 @@ internal class StylesWriter
                 }
             }
 
+            AddFilterFormats(ws.AutoFilter);
             foreach (var table in ws.Tables)
             {
+                if (((XLTable)table).ExistingAutoFilter is { } tableFilter)
+                    AddFilterFormats(tableFilter);
+
                 foreach (var field in table.Fields)
                 {
                     if (field.HeaderFormatValue is { } headerDxf)
@@ -281,6 +285,15 @@ internal class StylesWriter
         }
 
         return;
+
+        void AddFilterFormats(XLAutoFilter autoFilter)
+        {
+            foreach (var column in autoFilter.Columns.Values)
+            {
+                if (column.OtherFilterFormat is { } filterDxf)
+                    usedDxf.Add(filterDxf);
+            }
+        }
 
         void AddFillAsUsed(XLFillFormatValue format)
         {

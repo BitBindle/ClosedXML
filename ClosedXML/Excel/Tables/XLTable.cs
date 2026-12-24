@@ -147,6 +147,11 @@ namespace ClosedXML.Excel
 
         internal String? RelId { get; set; }
 
+        /// <summary>
+        /// Does the table in the file have no data row? The save writes such a table back.
+        /// </summary>
+        internal Boolean IsLoadedWithoutData { get; set; }
+
         public IXLTableRange? DataRange
         {
             get
@@ -1065,6 +1070,7 @@ namespace ClosedXML.Excel
             newTable.ShowAutoFilter = ShowAutoFilter;
             newTable.Theme = Theme;
             newTable._showTotalsRow = ShowTotalsRow;
+            newTable.IsLoadedWithoutData = IsLoadedWithoutData;
 
             Int32 fieldCount = ColumnCount();
             for (Int32 f = 0; f < fieldCount; f++)

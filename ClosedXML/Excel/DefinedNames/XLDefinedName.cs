@@ -172,7 +172,8 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
     private void RenameFormulaSheet(string oldSheetName, string? newSheetName)
     {
-        if (!_references.ContainsSheet(oldSheetName))
+        // A 3D reference stays valid after the delete of its first or last sheet, if other sheets remain between them.
+        if (!_references.ContainsSheet(oldSheetName) && (newSheetName is null || !_references.ContainsSheetRangeEnd(oldSheetName)))
             return;
 
         var modified = FormulaConverter.ModifyA1(_formula, newSheetName ?? string.Empty, 1, 1, new RenameRefModVisitor

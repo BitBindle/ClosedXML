@@ -612,7 +612,7 @@ namespace ClosedXML.Excel.IO
                 var autoFilter = worksheet.Elements<AutoFilter>().First();
                 cm.SetElement(XLWorksheetContents.AutoFilter, autoFilter);
 
-                PopulateAutoFilter(xlWorksheet.AutoFilter, autoFilter);
+                PopulateAutoFilter(xlWorksheet.AutoFilter, autoFilter, context);
             }
             else
             {
@@ -1667,7 +1667,7 @@ namespace ClosedXML.Excel.IO
             }
         }
 
-        internal static void PopulateAutoFilter(XLAutoFilter xlAutoFilter, AutoFilter autoFilter)
+        internal static void PopulateAutoFilter(XLAutoFilter xlAutoFilter, AutoFilter autoFilter, SaveContext context)
         {
             var filterRange = xlAutoFilter.RequiredRange;
             autoFilter.Reference = filterRange.RangeAddress.ToString();
@@ -1679,6 +1679,16 @@ namespace ClosedXML.Excel.IO
                     continue;
 
                 var filterColumn = new FilterColumn { ColumnId = (UInt32)columnNumber - 1 };
+
+                if (xlFilterColumn.OtherFilter?.CloneNode(true) is { } otherFilter)
+                {
+                    if (otherFilter is ColorFilter colorFilter)
+                        colorFilter.FormatId = xlFilterColumn.OtherFilterFormat is { } format ? context.GetDxfId(format) : null;
+
+                    filterColumn.Append(otherFilter);
+                    autoFilter.Append(filterColumn);
+                    continue;
+                }
 
                 switch (xlFilterColumn.FilterType)
                 {
@@ -1719,11 +1729,6 @@ namespace ClosedXML.Excel.IO
                         break;
 
                     case XLFilterType.Dynamic:
-                        if (xlFilterColumn.OtherDynamicFilter is { } otherDynamicFilter)
-                        {
-                            filterColumn.Append(otherDynamicFilter.CloneNode(true));
-                            break;
-                        }
 
                         var dynamicFilter = new DynamicFilter
                         {
@@ -2248,7 +2253,7 @@ namespace ClosedXML.Excel.IO
 
         private static void PopulateTablePartReferences(XLTables xlTables, Worksheet worksheet, XLWorksheetContentManager cm)
         {
-            var emptyTable = xlTables.FirstOrDefault<XLTable>(t => t.DataRange is null);
+            var emptyTable = xlTables.FirstOrDefault<XLTable>(t => t.DataRange is null && !t.IsLoadedWithoutData);
             if (emptyTable != null)
                 throw new EmptyTableException($"Table '{emptyTable.Name}' should have at least 1 row.");
 

@@ -721,5 +721,34 @@ namespace ClosedXML.Tests.Excel
 
             CollectionAssert.AreEqual(new[] { "$A$1:$B$2", "$D$4:$D$4" }, wb.DefinedName("Areas").Ranges.Select(range => range.RangeAddress.ToString()));
         }
+
+        [TestCase("Data!Area", "'New name'!Area", "#REF!")]
+        [TestCase("SUM(data!Area)", "SUM('New name'!Area)", "SUM(#REF!)")]
+        [TestCase("Data!$A$1", "'New name'!$A$1", "#REF!")]
+        [TestCase("Data!Macro(1)", "'New name'!Macro(1)", "#REF!")]
+        [TestCase("SUM(Data:Last!$A$1)", "SUM('New name:Last'!$A$1)", "SUM(Data:Last!$A$1)")]
+        [TestCase("SUM(Other:Data!$A$1)", "SUM('Other:New name'!$A$1)", "SUM(Other:Data!$A$1)")]
+        [TestCase("Other!Area", "Other!Area", "Other!Area")]
+        [TestCase("[1]Data!Area", "[1]Data!Area", "[1]Data!Area")]
+        [Issue("220")]
+        public void Formula_of_name_follows_rename_and_delete_of_sheet(string formula, string renamed, string deleted)
+        {
+            AssertFormula(sheet => sheet.Name = "New name", renamed);
+            AssertFormula(sheet => sheet.Delete(), deleted);
+
+            void AssertFormula(Action<IXLWorksheet> change, string expected)
+            {
+                using var wb = new XLWorkbook();
+                var other = wb.AddWorksheet("Other");
+                var sheet = wb.AddWorksheet("Data");
+                wb.AddWorksheet("Last");
+                wb.DefinedNames.Add("Global", formula);
+                other.DefinedNames.Add("Scoped", formula);
+
+                change(sheet);
+
+                Assert.AreEqual((expected, expected), (wb.DefinedName("Global").RefersTo, other.DefinedName("Scoped").RefersTo));
+            }
+        }
     }
 }
