@@ -247,6 +247,51 @@ internal class XLCommentTests
 
     [Test]
     [Issue("179")]
+    public void Default_position_is_beside_the_cell_after_a_move_from_or_to_the_edge_of_the_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.RowHeight = 20;
+        var comment = ws.Cell("XFD1").CreateComment();
+
+        ws.Column(1).Delete();
+        ws.Row(1).InsertRowsAbove(4);
+        Assert.AreSame(comment, ws.Cell("XFC5").GetComment());
+        Assert.AreEqual((4, 16384), (comment.Position.Row, comment.Position.Column));
+
+        ws.Column(1).Delete();
+        Assert.AreEqual((4, 16383), (comment.Position.Row, comment.Position.Column));
+
+        ws.Column(1).InsertColumnsBefore(2);
+        Assert.AreSame(comment, ws.Cell("XFD5").GetComment());
+        Assert.AreEqual((4, 16384), (comment.Position.Row, comment.Position.Column));
+
+        // The default position of a cell in the first row starts at the top of the row.
+        var second = ws.Cell("B2").CreateComment();
+        Assert.AreEqual((1, 13), (second.Position.Row, second.Position.RowOffset));
+        ws.Row(1).Delete();
+        Assert.AreEqual((1, 0), (second.Position.Row, second.Position.RowOffset));
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Copy_of_sheet_copies_position_and_order_of_comment()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var comment = ws.Cell("B2").CreateComment();
+        comment.SetZOrder(7).Position.SetRow(10).SetRowOffset(3).SetColumn(8).SetColumnOffset(4);
+
+        var cellCopy = ws.Cell("H50").CopyFrom("B2").GetComment();
+        var sheetCopy = ws.CopyTo("Copy").Cell("B2").GetComment();
+
+        Assert.AreEqual((49, 9), (cellCopy.Position.Row, cellCopy.Position.Column));
+        Assert.AreEqual((10, 3, 8, 4), (sheetCopy.Position.Row, sheetCopy.Position.RowOffset, sheetCopy.Position.Column, sheetCopy.Position.ColumnOffset));
+        Assert.AreEqual(7, sheetCopy.ZOrder);
+    }
+
+    [Test]
+    [Issue("179")]
     public void Copy_of_cell_and_of_sheet_copies_author_visibility_and_alternate_text()
     {
         using var wb = new XLWorkbook();

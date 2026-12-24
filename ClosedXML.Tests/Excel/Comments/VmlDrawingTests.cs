@@ -215,6 +215,59 @@ internal class VmlDrawingTests
 
     [Test]
     [Issue("179")]
+    public void Comment_without_a_shape_gets_an_id_that_no_other_shape_has()
+    {
+        // The ids of a new workbook start at 1. The second sheet has the ids 1, 2 and 3.
+        using var ms = CreateWorkbook(
+            ws => AddComments(ws, ("A1", "<r><t>a1</t></r>"), ("A2", "<r><t>a2</t></r>")),
+            ws =>
+            {
+                AddVmlPart(ws, Note(1, 4, 1, true, 300) + Button(2, "Button") + Note(3, 8, 2, true, 300), LegacyDrawingId);
+                AddComments(ws, ("A1", "<r><t>a1</t></r>"), ("B5", "<r><t>b5</t></r>"), ("C9", "<r><t>c9</t></r>"));
+            });
+        using var wb = new XLWorkbook(ms);
+        wb.Worksheet(1).Cell("A3").CreateComment().AddText("a3");
+        using var saved = new MemoryStream();
+
+        wb.SaveAs(saved);
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var ids = document.WorkbookPart!.WorksheetParts.SelectMany(p => p.VmlDrawingParts).SelectMany(ReadShapes).Select(s => s.Attribute("id")!.Value);
+        CollectionAssert.AreEquivalent(Enumerable.Range(1, 7).Select(id => $"_x0000_s{id}"), ids);
+        Assert.AreEqual(1, wb.Worksheet(2).Cell("B5").GetComment().ShapeId);
+        Assert.AreEqual(3, wb.Worksheet(2).Cell("C9").GetComment().ShapeId);
+    }
+
+    [TestCase(14.4, 14.4)]
+    [TestCase(15, 30)]
+    [Issue("179")]
+    public void Default_position_moves_with_the_cell_after_load(double heightAtCreation, double heightAtSave)
+    {
+        // The save rounds the row offset. The default row offset depends on the height of the row above the cell.
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.RowHeight = heightAtCreation;
+            ws.Cell("B2").CreateComment().SetVisible().AddText("Note");
+            if (heightAtSave != heightAtCreation)
+                ws.Row(1).Height = heightAtSave;
+
+            wb.SaveAs(ms);
+        }
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            ws.Row(1).InsertRowsAbove(30);
+            ws.Column(1).InsertColumnsBefore(4);
+        });
+
+        var anchor = GetLegacyShapes(saved).Single().Descendants().Single(e => e.Name.LocalName == "Anchor").Value;
+        StringAssert.StartsWith("6, 15, 30, ", anchor);
+    }
+
+    [Test]
+    [Issue("179")]
     public void Shapes_without_row_and_column_belong_to_the_comments_in_file_order()
     {
         using var ms = CreateWorkbook(ws =>
@@ -302,17 +355,24 @@ internal class VmlDrawingTests
         return $"<v:shape id=\"_x0000_s{id}\" type=\"{NoteShapeType}\" style=\"width:{width}pt;height:60pt\"><x:ClientData ObjectType=\"Note\">{(row is null ? "" : cell)}{(visible ? "<x:Visible/>" : "")}</x:ClientData></v:shape>";
     }
 
-    private static MemoryStream CreateWorkbook(Action<WorksheetPart> edit)
+    private static MemoryStream CreateWorkbook(params Action<WorksheetPart>[] edits)
     {
         var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
         {
-            wb.AddWorksheet().Cell("A1").Value = 1;
+            foreach (var _ in edits)
+                wb.AddWorksheet().Cell("A1").Value = 1;
+
             wb.SaveAs(ms);
         }
 
         using (var document = SpreadsheetDocument.Open(ms, true))
-            edit(document.WorkbookPart!.WorksheetParts.Single());
+        {
+            var workbookPart = document.WorkbookPart!;
+            var sheets = workbookPart.Workbook!.Sheets!.Elements<Sheet>().ToList();
+            for (var i = 0; i < edits.Length; i++)
+                edits[i]((WorksheetPart)workbookPart.GetPartById(sheets[i].Id!.Value!));
+        }
 
         return ms;
     }
@@ -361,7 +421,12 @@ internal class VmlDrawingTests
     private static XElement[] GetShapes(MemoryStream workbook, string relId)
     {
         using var document = SpreadsheetDocument.Open(workbook, false);
-        using var stream = document.WorkbookPart!.WorksheetParts.Single().GetPartById(relId).GetStream();
+        return ReadShapes(document.WorkbookPart!.WorksheetParts.Single().GetPartById(relId));
+    }
+
+    private static XElement[] ReadShapes(OpenXmlPart vmlPart)
+    {
+        using var stream = vmlPart.GetStream();
         return XDocument.Load(stream).Root!.Elements().Where(e => e.Name.LocalName == "shape").ToArray();
     }
 

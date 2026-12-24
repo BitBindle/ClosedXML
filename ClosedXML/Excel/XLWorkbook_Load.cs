@@ -241,6 +241,7 @@ namespace ClosedXML.Excel
                     ws.Visibility = dSheet.State.Value.ToClosedXml();
             }
 
+            var commentsWithoutShapeId = new List<XLComment>();
             foreach (var dSheet in sheets.OfType<Sheet>())
             {
                 var sheetName = dSheet.Name?.Value ?? throw PartStructureException.MissingAttribute("name");
@@ -405,16 +406,13 @@ namespace ClosedXML.Excel
                         if (!shapesByCell.TryGetValue((cell.Point.Row, cell.Point.Column), out var shape) && i < shapes.Count && GetCellOfCommentShape(shapes[i]) is null)
                             shape = shapes[i];
 
-                        var shapeIdText = (shape?.Attribute("id")?.Value).AsSpan();
-                        if (shapeIdText.StartsWith("_x0000_s", StringComparison.Ordinal))
-                            shapeIdText = shapeIdText[8..];
-
-                        int? shapeId = int.TryParse(shapeIdText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sid) ? sid : null;
-                        var xlComment = cell.CreateComment(shapeId);
+                        var shapeId = GetShapeId(shape);
+                        var xlComment = cell.CreateComment(shapeId ?? 0);
+                        if (shapeId is null)
+                            commentsWithoutShapeId.Add(xlComment);
 
                         var authorId = c.AuthorId?.Value ?? throw PartStructureException.MissingAttribute("authorId");
                         xlComment.Author = XStringConvert.Decode(authors[(int)authorId].InnerText);
-                        ShapeIdManager.Add(xlComment.ShapeId);
 
                         var commentText = c.GetFirstChild<CommentText>() ?? throw PartStructureException.RequiredElementIsMissing("text");
 
@@ -457,6 +455,10 @@ namespace ClosedXML.Excel
 
                 #endregion LoadComments
             }
+
+            // The shapes of all sheets have their ids now, so a new id is not the id of another shape.
+            foreach (var xlComment in commentsWithoutShapeId)
+                xlComment.ShapeId = ShapeIdManager.GetNext();
 
             var bookViews = workbook.BookViews;
             if (bookViews != null && bookViews.FirstOrDefault() is WorkbookView workbookView)
@@ -639,7 +641,10 @@ namespace ClosedXML.Excel
             return part as VmlDrawingPart;
         }
 
-        private static IReadOnlyList<XElement> GetCommentShapes(WorksheetPart worksheetPart, XLWorksheet ws)
+        /// <summary>
+        /// Gets the comment shapes of the sheet. The method registers the ids of all shapes of the VML part.
+        /// </summary>
+        private IReadOnlyList<XElement> GetCommentShapes(WorksheetPart worksheetPart, XLWorksheet ws)
         {
             if (GetLegacyDrawingPart(worksheetPart, ws) is not { } vmlPart)
                 return [];
@@ -650,7 +655,21 @@ namespace ClosedXML.Excel
             if (root is null)
                 throw new ArgumentException("Could not load comments file");
 
-            return (root.Element("xml") ?? root).Elements().Where(IsCommentShape).ToList();
+            var shapes = (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape").ToList();
+            ShapeIdManager.Add(shapes.Select(GetShapeId).OfType<int>());
+            return shapes.Where(IsCommentShape).ToList();
+        }
+
+        /// <summary>
+        /// Gets the number in the id of the shape, for example 1025 from <c>_x0000_s1025</c>.
+        /// </summary>
+        private static int? GetShapeId(XElement? shape)
+        {
+            var id = (shape?.Attribute("id")?.Value).AsSpan();
+            if (id.StartsWith("_x0000_s", StringComparison.Ordinal))
+                id = id[8..];
+
+            return int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shapeId) ? shapeId : null;
         }
 
         private static Dictionary<(int Row, int Column), XElement> GetCommentShapesByCell(IReadOnlyList<XElement> shapes)
@@ -685,8 +704,7 @@ namespace ClosedXML.Excel
 
         private static bool IsCommentShape(XElement element)
         {
-            return element.Name.LocalName == "shape" &&
-                   element.Attribute("type")?.Value is { } type &&
+            return element.Attribute("type")?.Value is { } type &&
                    type.StartsWith('#') &&
                    IsCommentShapeTypeId(type[1..]);
         }

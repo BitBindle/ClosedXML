@@ -9,11 +9,6 @@ namespace ClosedXML.Excel
     {
         private XLCell _cell;
 
-        /// <summary>
-        /// The position beside the cell. A comment has it until the file or the user gives it another position.
-        /// </summary>
-        private (Int32 Column, Double ColumnOffset, Int32 Row, Double RowOffset) _defaultPosition;
-
         private static XLFontFormatValue DefaultCommentFont
         {
             get
@@ -122,6 +117,17 @@ namespace ClosedXML.Excel
             comment.Author = originalComment.Author;
             comment.Visible = originalComment.Visible;
 
+            // A copy at the same address looks the same. A copy at another address gets the default position.
+            if (targetCell.Point == sourceCell.Point)
+            {
+                comment.ZOrder = originalComment.ZOrder;
+                comment.Position
+                    .SetRow(originalComment.Position.Row)
+                    .SetRowOffset(originalComment.Position.RowOffset)
+                    .SetColumn(originalComment.Position.Column)
+                    .SetColumnOffset(originalComment.Position.ColumnOffset);
+            }
+
             if (originalComment.HasPhonetics)
             {
                 var originalPhonetics = originalComment.Phonetics;
@@ -139,8 +145,8 @@ namespace ClosedXML.Excel
         /// Set the cell of the comment after the cell moved in the sheet.
         /// </summary>
         /// <remarks>
-        /// The position moves with the cell. If the position is not the default position and the
-        /// <see cref="IXLDrawingProperties.Positioning"/> is <see cref="XLDrawingAnchor.Absolute"/>, it stays.
+        /// The default position moves with the cell for each <see cref="IXLDrawingProperties.Positioning"/>. Another
+        /// position stays if the positioning is <see cref="XLDrawingAnchor.Absolute"/>.
         /// </remarks>
         internal void MoveTo(XLCell cell)
         {
@@ -149,20 +155,31 @@ namespace ClosedXML.Excel
 
             var rowShift = cell.Point.Row - _cell.Point.Row;
             var columnShift = cell.Point.Column - _cell.Point.Column;
+
+            // Do not compare the offsets. A save rounds them, and the default row offset depends on the height of a row.
+            var hasDefaultPosition = (Position.Row, Position.Column) == GetDefaultPosition(_cell.Point);
             _cell = cell;
 
-            var hasDefaultPosition = _defaultPosition == (Position.Column, Position.ColumnOffset, Position.Row, Position.RowOffset);
-            _defaultPosition.Row = ShiftRow(_defaultPosition.Row);
-            _defaultPosition.Column = ShiftColumn(_defaultPosition.Column);
-            if (hasDefaultPosition || Style.Properties.Positioning != XLDrawingAnchor.Absolute)
+            if (hasDefaultPosition)
             {
-                Position.Row = ShiftRow(Position.Row);
-                Position.Column = ShiftColumn(Position.Column);
+                // At the edge of the sheet, the distance between the cell and the default position is different.
+                (Position.Row, Position.Column) = GetDefaultPosition(cell.Point);
+                if (cell.Point.Row == XLHelper.MinRowNumber)
+                    Position.RowOffset = 0;
             }
+            else if (Style.Properties.Positioning != XLDrawingAnchor.Absolute)
+            {
+                Position.Row = Math.Clamp(Position.Row + rowShift, XLHelper.MinRowNumber, XLHelper.MaxRowNumber);
+                Position.Column = Math.Clamp(Position.Column + columnShift, XLHelper.MinColumnNumber, XLHelper.MaxColumnNumber);
+            }
+        }
 
-            Int32 ShiftRow(Int32 row) => Math.Clamp(row + rowShift, XLHelper.MinRowNumber, XLHelper.MaxRowNumber);
-
-            Int32 ShiftColumn(Int32 column) => Math.Clamp(column + columnShift, XLHelper.MinColumnNumber, XLHelper.MaxColumnNumber);
+        /// <summary>
+        /// Gets the row and the column of the default position: one row above the cell and one column to the right.
+        /// </summary>
+        private static (Int32 Row, Int32 Column) GetDefaultPosition(Point cell)
+        {
+            return (Math.Max(cell.Row - 1, XLHelper.MinRowNumber), Math.Min(cell.Column + 1, XLHelper.MaxColumnNumber));
         }
 
         [MemberNotNull(nameof(_cell), nameof(Author), nameof(Position), nameof(Style))]
@@ -172,14 +189,12 @@ namespace ClosedXML.Excel
 
             Author = cell.Worksheet.Author;
             Style = new XLDrawingStyle();
-            Int32 previousRowNumber = cell.Address.RowNumber;
+            var (defaultRow, defaultColumn) = GetDefaultPosition(cell.Point);
             Double previousRowOffset = 0;
 
-            if (previousRowNumber > 1)
+            if (defaultRow < cell.Point.Row)
             {
-                previousRowNumber--;
-
-                if (cell.Worksheet.Internals.RowsCollection.TryGetValue(previousRowNumber, out var previousRow))
+                if (cell.Worksheet.Internals.RowsCollection.TryGetValue(defaultRow, out var previousRow))
                     previousRowOffset = Math.Max(0, previousRow.Height - 7);
                 else
                     previousRowOffset = Math.Max(0, cell.Worksheet.RowHeight - 7);
@@ -187,12 +202,11 @@ namespace ClosedXML.Excel
 
             Position = new XLDrawingPosition
             {
-                Column = Math.Min(cell.Address.ColumnNumber + 1, XLHelper.MaxColumnNumber),
+                Column = defaultColumn,
                 ColumnOffset = 2,
-                Row = previousRowNumber,
+                Row = defaultRow,
                 RowOffset = previousRowOffset
             };
-            _defaultPosition = (Position.Column, Position.ColumnOffset, Position.Row, Position.RowOffset);
 
             ZOrder = cell.Worksheet.ZOrder++;
             Style
