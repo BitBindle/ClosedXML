@@ -79,7 +79,10 @@ namespace ClosedXML.Excel
                 }
 
                 foreach (var picture in ws.Pictures.Cast<XLPicture>())
+                {
                     picture.RelId = null;
+                    picture.SavedAnchor = null;
+                }
 
                 foreach (var table in ws.Tables.Cast<XLTable>())
                     table.RelId = null;
@@ -200,7 +203,7 @@ namespace ClosedXML.Excel
             }
 
             // TODO Styles: Verify the column width is same as DefaultColumnWidth even if normal style is missing
-            ColumnWidth = XLHelper.CalculateColumnWidth(8, Format.Font, this);
+            _columnWidth = XLHelper.CalculateColumnWidth(8, this);
 
             // We loop through the sheets in 2 passes: first just to add the sheets and second to add all the data for the sheets.
             // We do this mainly because it skips a very costly calculation invalidation step, but it also make things more consistent,
@@ -522,12 +525,14 @@ namespace ClosedXML.Excel
                 var drawingsPart = wsPart.DrawingsPart;
                 var unnamedPictures = new List<XLPicture>();
 
+                var anchorIndex = -1;
                 foreach (var anchor in worksheetDrawing.ChildElements)
                 {
+                    anchorIndex++;
                     var imgId = GetImageRelIdFromAnchor(anchor);
 
                     //If imgId is null, we're probably dealing with a TextBox (or another shape) instead of a picture
-                    if (imgId == null) continue;
+                    if (imgId == null || GetPictureFromAnchor(anchor) is not { } anchorPicture) continue;
 
                     var imagePart = drawingsPart.GetPartById(imgId);
                     using (var stream = imagePart.GetStream())
@@ -535,15 +540,15 @@ namespace ClosedXML.Excel
                         // The picture owns the copy, because the part stream can be forward only.
                         var ms = new MemoryStream();
                         stream.CopyTo(ms);
-                        var vsdp = GetPropertiesFromAnchor(anchor) ?? throw PartStructureException.RequiredElementIsMissing("cNvPr");
+                        var vsdp = anchorPicture.NonVisualPictureProperties?.NonVisualDrawingProperties ?? throw PartStructureException.RequiredElementIsMissing("cNvPr");
                         var pictureId = vsdp.Id?.Value ?? throw PartStructureException.MissingAttribute("id");
 
-                        var picture = ((XLPictures)ws.Pictures).AddOwned(ms, vsdp.Name?.Value ?? String.Empty, Convert.ToInt32(pictureId));
+                        var picture = ((XLPictures)ws.Pictures).AddOwned(ms, vsdp.Name?.Value ?? String.Empty, pictureId);
                         picture.RelId = imgId;
                         if (String.IsNullOrEmpty(vsdp.Name))
                             unnamedPictures.Add(picture);
 
-                        Xdr.ShapeProperties spPr = anchor.Descendants<Xdr.ShapeProperties>().First();
+                        var spPr = anchorPicture.ShapeProperties ?? throw PartStructureException.RequiredElementIsMissing("spPr");
                         picture.Placement = XLPicturePlacement.FreeFloating;
 
                         if (spPr.Transform2D?.Extents?.Cx?.Value is { } cx)
@@ -576,8 +581,7 @@ namespace ClosedXML.Excel
                             }
                             else if (twoCellAnchor.EditAs.Value == Xdr.EditAsValues.Absolute)
                             {
-                                var shapeProperties = twoCellAnchor.Descendants<Xdr.ShapeProperties>().FirstOrDefault();
-                                if (shapeProperties?.Transform2D?.Offset is { X.Value: var offsetX, Y.Value: var offsetY })
+                                if (spPr.Transform2D?.Offset is { X.Value: var offsetX, Y.Value: var offsetY })
                                 {
                                     picture.MoveTo(
                                         ConvertFromEnglishMetricUnits(offsetX, ws.Workbook.DpiX),
@@ -590,6 +594,8 @@ namespace ClosedXML.Excel
                                 picture.MoveTo(from.Cell, from.Offset);
                             }
                         }
+
+                        picture.SavedAnchor = new XLSavedAnchor(anchorIndex, picture.GetLayout(), XLAnchorCellSizes.Create(ws, anchor));
                     }
                 }
 

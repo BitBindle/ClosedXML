@@ -170,10 +170,17 @@ namespace ClosedXML.Excel
                         continue;
 
                     var worksheetPart = (WorksheetPart)part;
-                    AddValues(worksheetPart.HyperlinkRelationships.Select(hr => hr.Id), RelType.Workbook);
-                    AddValues(worksheetPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                    AddRelationshipIds(worksheetPart);
                     if (worksheetPart.DrawingsPart != null)
-                        AddValues(worksheetPart.DrawingsPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                        AddRelationshipIds(worksheetPart.DrawingsPart);
+                }
+
+                void AddRelationshipIds(OpenXmlPart part)
+                {
+                    AddValues(part.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                    AddValues(part.HyperlinkRelationships.Select(r => r.Id), RelType.Workbook);
+                    AddValues(part.ExternalRelationships.Select(r => r.Id), RelType.Workbook);
+                    AddValues(part.DataPartReferenceRelationships.Select(r => r.Id), RelType.Workbook);
                 }
             }
 
