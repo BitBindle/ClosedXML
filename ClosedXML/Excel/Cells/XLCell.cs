@@ -77,6 +77,7 @@ namespace ClosedXML.Excel
             {
                 _cellsCollection.FormulaSlice.Spills.ReleaseCell(Point);
                 _cellsCollection.ValueSlice.SetRichText(Point, value);
+                Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, Point);
             }
         }
 
@@ -916,7 +917,19 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Flag indicating that previously calculated cell value may be not valid anymore and has to be re-evaluated.
         /// </summary>
-        public bool NeedsRecalculation => (Formula ?? SpillOwner) is { IsDirty: true };
+        public bool NeedsRecalculation
+        {
+            get
+            {
+                if ((Formula ?? SpillOwner) is not { } formula)
+                    return false;
+
+                if (!formula.IsDirty)
+                    Worksheet.Workbook.CalcEngine.ApplyPendingChanges(Worksheet.Workbook);
+
+                return formula.IsDirty;
+            }
+        }
 
         /// <summary>
         /// The dynamic array formula that calculates the value of this cell, if the formula is in another cell.

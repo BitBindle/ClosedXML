@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClosedXML.Extensions;
 
@@ -29,6 +30,12 @@ namespace ClosedXML.Excel.CalcEngine
     /// </summary>
     internal class DependenciesVisitor : IFormulaVisitor<DependenciesContext, List<SheetArea>?>
     {
+        /// <summary>
+        /// The maximum number of lambda calls that the visitor visits for a formula. A lambda can call other lambdas
+        /// many times, so the number can become very large. A formula with more calls depends on all cells.
+        /// </summary>
+        private const int MaxLambdaCalls = 1000;
+
         public List<SheetArea>? Visit(DependenciesContext context, ScalarNode node)
         {
             // Scalar node can't contain sub-nodes or references.
@@ -170,6 +177,9 @@ namespace ClosedXML.Excel.CalcEngine
         public List<SheetArea>? Visit(DependenciesContext context, FunctionNode node)
         {
             FormulaParser.EnsureSufficientStack();
+            if (IsLambdaCall(context, node))
+                return VisitLambdaCall(context, node);
+
             // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET
             // Only these functions are allowed to return references, per grammar.
             // However, OFFSET and INDIRECT are volatile function that always have to be
@@ -179,8 +189,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // The result reference is known only at evaluation, so the formula depends on
                 // every cell. A change anywhere marks it dirty, like a volatile function in Excel.
-                foreach (var sheet in context.Workbook.WorksheetsInternal)
-                    context.AddAreas(new List<SheetArea> { new(sheet.Name, Area.Full) });
+                context.AddAllCells();
             }
 
             if (XLHelper.FunctionComparer.Equals(node.Name, "IF"))
@@ -320,6 +329,129 @@ namespace ClosedXML.Excel.CalcEngine
             return null;
         }
 
+        public List<SheetArea>? Visit(DependenciesContext context, LetNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            var outerNames = context.LocalNames;
+            foreach (var (name, value) in node.Names)
+                context.LocalNames = new LocalNames<LocalDependency>(context.LocalNames, name, GetLocalDependency(context, value));
+
+            // The result can be a reference, e.g. LET(x,A1:A3,x).
+            var result = node.Result.Accept(context, this);
+            context.LocalNames = outerNames;
+            return result;
+        }
+
+        public List<SheetArea>? Visit(DependenciesContext context, LambdaNode node)
+        {
+            // The call of the lambda visits the result.
+            return null;
+        }
+
+        /// <summary>
+        /// Get the dependencies of a value with a name. The formula depends on the value, even if nothing uses the name.
+        /// </summary>
+        private LocalDependency GetLocalDependency(DependenciesContext context, ValueNode value)
+        {
+            var areas = value.Accept(context, this);
+            if (areas is not null)
+                context.AddAreas(areas);
+
+            return new LocalDependency(areas, GetKnownLambda(context, value));
+        }
+
+        /// <summary>
+        /// Get the lambda that is the value of the node. It is <c>null</c> if the value is not a lambda, or if only a
+        /// calculation can find it, e.g. <c>IF(A1,LAMBDA(x,x),LAMBDA(x,-x))</c>.
+        /// </summary>
+        private static KnownLambda? GetKnownLambda(DependenciesContext context, ValueNode node)
+        {
+            if (node is LambdaNode lambdaNode)
+                return new KnownLambda(lambdaNode, context.LocalNames, context.NameScope);
+
+            if (node is not NameNode nameNode || nameNode.Prefix?.File is not null)
+                return null;
+
+            if (nameNode.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, nameNode.Name, out var local))
+                return local?.Lambda;
+
+            return TryGetName(context, nameNode, out var definedName, out var scope) &&
+                   !context.Workbook.IsBlockedName(scope, definedName.Name) &&
+                   context.GetNameNode(definedName.RefersTo) is LambdaNode nameLambda
+                ? new KnownLambda(nameLambda, null, scope)
+                : null;
+        }
+
+        private static bool IsLambdaCall(DependenciesContext context, FunctionNode node)
+        {
+            // The result of a function that the calculation doesn't have is #NAME?, also if a name has the same text.
+            return !context.Workbook.CalcEngine.HasFunction(node.Name) && !FunctionNames.IsFunction(node.Name);
+        }
+
+        private List<SheetArea>? VisitLambdaCall(DependenciesContext context, FunctionNode node)
+        {
+            var arguments = new LocalDependency[node.Parameters.Count];
+            for (var i = 0; i < arguments.Length; ++i)
+                arguments[i] = GetLocalDependency(context, node.Parameters[i]);
+
+            if (node.Prefix?.File is not null)
+                return null;
+
+            // The visit of a name adds the name to the dependencies. The value of a lambda has no areas.
+            var called = new NameNode(node.Prefix, node.Name);
+            var isLocal = node.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, node.Name, out _);
+            var isName = !isLocal && TryGetName(context, called, out _, out _);
+            var calledAreas = called.Accept(context, this);
+            if (calledAreas is not null)
+                context.AddAreas(calledAreas);
+
+            // Without a value with this name, the result is #NAME?.
+            if (!isLocal && !isName)
+                return null;
+
+            if (GetKnownLambda(context, called) is not { } lambda || ++context.VisitedLambdaCalls > MaxLambdaCalls)
+            {
+                context.AddAllCells();
+                return null;
+            }
+
+            var parameters = lambda.Node.Parameters;
+            if (parameters.Count != arguments.Length)
+                return null;
+
+            foreach (var outerCall in context.LambdaCalls)
+            {
+                if (!outerCall.HasSameLambda(lambda))
+                    continue;
+
+                // The lambda calls itself. The outer call finds the dependencies, if its arguments have the same areas.
+                if (outerCall.Covers(arguments))
+                    outerCall.IsRecursive = true;
+                else
+                    context.AddAllCells();
+
+                return null;
+            }
+
+            var (outerNames, outerScope) = (context.LocalNames, context.NameScope);
+            var localNames = lambda.LocalNames;
+            for (var i = 0; i < arguments.Length; ++i)
+                localNames = new LocalNames<LocalDependency>(localNames, parameters[i], arguments[i]);
+
+            var call = new LambdaCall(lambda, arguments);
+            (context.LocalNames, context.NameScope) = (localNames, lambda.NameScope);
+            context.LambdaCalls.Push(call);
+            var result = lambda.Node.Result.Accept(context, this);
+            context.LambdaCalls.Pop();
+            (context.LocalNames, context.NameScope) = (outerNames, outerScope);
+
+            // The result used the inner call as a value without areas. If the call gives a reference, this is not correct.
+            if (call.IsRecursive && result is not null)
+                context.AddAllCells();
+
+            return result;
+        }
+
         public List<SheetArea>? Visit(DependenciesContext context, NotSupportedNode node)
         {
             return null;
@@ -361,47 +493,61 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, NameNode node)
         {
+            // A name can refer to itself.
+            FormulaParser.EnsureSufficientStack();
+
             // External references are not supported for names
             if (node.Prefix?.File is not null)
                 return null;
+
+            // The caller can change the list, so give it a copy.
+            if (node.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, node.Name, out var local))
+                return local?.Areas?.ToList();
 
             var name = node.Prefix?.Sheet is { } sheetName
                 ? new XLName(sheetName, node.Name)
                 : new XLName(node.Name);
             context.AddName(name);
 
-            // First, try to interpret name as a sheet scoped name.
-            sheetName = node.Prefix?.Sheet ?? context.FormulaArea.Name;
+            // Name is not found in the workbook, or the evaluation of a blocked name throws. Don't read the formula of
+            // a blocked name, it can be malformed or a cycle.
+            if (!TryGetName(context, node, out var definedName, out var scope) || context.Workbook.IsBlockedName(scope, definedName.Name))
+                return null;
+
+            // The formula of the name uses the name itself, e.g. the name `N` with the formula `N(1)+1`.
+            if (!context.VisitedNames.Add((scope, definedName.RefersTo)))
+            {
+                context.AddAllCells();
+                return null;
+            }
+
+            // The formula of the name does not see the names of LET and the parameters of LAMBDA.
+            var (outerNames, outerScope) = (context.LocalNames, context.NameScope);
+            (context.LocalNames, context.NameScope) = (null, scope);
+
+            // If the formula returned a reference, propagate it, rather
+            // than add to the context (required for `A1:name` ).
+            var nameReferences = context.GetNameNode(definedName.RefersTo).Accept(context, this);
+            (context.LocalNames, context.NameScope) = (outerNames, outerScope);
+            context.VisitedNames.Remove((scope, definedName.RefersTo));
+            return nameReferences;
+        }
+
+        /// <summary>
+        /// Find a defined name. A name with the scope of the sheet is before a name with the scope of the workbook.
+        /// </summary>
+        private static bool TryGetName(DependenciesContext context, NameNode node, [NotNullWhen(true)] out XLDefinedName? definedName, out XLWorksheet? scope)
+        {
+            var sheetName = node.Prefix?.Sheet ?? context.NameScope?.Name ?? context.FormulaArea.Name;
             if (context.Workbook.TryGetWorksheet(sheetName, out XLWorksheet? sheet) &&
-                sheet.DefinedNames.TryGetScopedValue(node.Name, out var sheetDefinedName))
+                sheet.DefinedNames.TryGetScopedValue(node.Name, out definedName))
             {
-                return VisitName(sheetDefinedName, sheet);
+                scope = sheet;
+                return true;
             }
 
-            // Name is not a sheet scoped one, try workbook scoped one
-            if (context.Workbook.DefinedNamesInternal.TryGetScopedValue(node.Name, out var bookNamedRange))
-            {
-                return VisitName(bookNamedRange!, null);
-            }
-
-            // Name is not found in the workbook
-            return null;
-
-            List<SheetArea>? VisitName(XLDefinedName definedName, XLWorksheet? scope)
-            {
-                // The evaluation of a blocked name throws. Don't read its formula, it can be malformed or a cycle.
-                if (context.Workbook.IsBlockedName(scope, definedName.Name))
-                    return null;
-
-                // The named range is stored as A1 and thus parsed as A1, but should be interpreted as R1C1
-                var namedFormula = definedName.RefersTo;
-                var ast = context.Workbook.CalcEngine.Parse(namedFormula);
-                var nameReferences = ast.AstRoot.Accept(context, this);
-
-                // If the formula returned a reference, propagate it, rather
-                // than add to the context (required for `A1:name` ).
-                return nameReferences;
-            }
+            scope = null;
+            return context.Workbook.DefinedNamesInternal.TryGetScopedValue(node.Name, out definedName);
         }
 
         public List<SheetArea>? Visit(DependenciesContext context, StructuredReferenceNode node)
