@@ -145,22 +145,6 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Can the filter hide a row? It hides no row without a condition.
-        /// </summary>
-        internal Boolean HasCondition => _columns.Values.Any(column => column.FilterType != XLFilterType.None);
-
-        /// <summary>
-        /// Disable the filter and remove its conditions and its sort. The rows stay as they are.
-        /// </summary>
-        internal void Remove()
-        {
-            IsEnabled = false;
-            Sorted = false;
-            foreach (var filterColumn in _columns.Values)
-                filterColumn.Clear(false);
-        }
-
-        /// <summary>
         /// Move the conditions with their columns, after an insert of cells that shifts cells to the right.
         /// </summary>
         /// <param name="filterArea">The area of the autofilter before the insert.</param>
