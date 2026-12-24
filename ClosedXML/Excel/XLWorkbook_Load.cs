@@ -97,6 +97,7 @@ namespace ClosedXML.Excel
 
         private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet)
         {
+            CalcEngine.OnLoading();
             ShapeIdManager = new XLIdManager();
             SetProperties(dSpreadsheet);
 

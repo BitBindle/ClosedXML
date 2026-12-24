@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -534,6 +536,88 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(2, wb.Worksheet("First").Cell("C1").Value);
     }
 
+    [Test]
+    public void Load_marks_only_formula_without_value_and_its_dependents()
+    {
+        using var source = new XLWorkbook();
+        var ws = source.AddWorksheet();
+        ws.Cell("A2").Value = 1;
+        ws.Cell("D1").Value = "Name";
+        ws.Cell("D2").FormulaA1 = "A2+1";
+        ws.Cell("D3").FormulaA1 = "A1&A2";
+        ws.Cell("A1").Value = "Name";
+        ws.Range("A1:A2").CreateTable("Data");
+        ws.Cell("A1").FormulaA1 = "D1";
+        var otherSheet = source.AddWorksheet();
+        otherSheet.Cell("A1").FormulaA1 = "Sheet1!A2";
+        otherSheet.Cell("A2").FormulaA1 = "Sheet1!A1";
+        using var saved = new MemoryStream();
+        source.SaveAs(saved, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+
+        // Without a value, the load of the table calculates the header cell.
+        using var file = PackageEditor.Edit(saved, "xl/worksheets/sheet1.xml", xml => Regex.Replace(xml, "(<x:f>D1</x:f>)<x:v>[^<]*</x:v>", "$1"));
+        using var wb = new XLWorkbook(file);
+        var loaded = wb.Worksheet(1);
+
+        Assert.False(loaded.Cell("D2").NeedsRecalculation);
+        Assert.True(loaded.Cell("A1").NeedsRecalculation);
+        Assert.True(loaded.Cell("D3").NeedsRecalculation);
+        Assert.False(wb.Worksheet(2).Cell("A1").NeedsRecalculation);
+        Assert.True(wb.Worksheet(2).Cell("A2").NeedsRecalculation);
+        Assert.AreEqual("Name1", loaded.Cell("D3").Value);
+        Assert.AreEqual("Name", wb.Worksheet(2).Cell("A2").Value);
+    }
+
+    [TestCase("SUMIF")]
+    [TestCase("AVERAGEIF")]
+    public void Sum_range_of_column_with_formula_in_header_has_size_of_first_range(string function)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "First";
+        ws.Cell("D1").Value = "Second";
+        ws.Cell("B1").FormulaA1 = "D1";
+        ws.Cell("B2").InsertData(new object[] { 2, 2 });
+        ws.Cell("E2").InsertData(new object[] { new object[] { 1, 1 }, new object[] { 1, 1 } });
+        wb.RecalculateAllFormulas();
+        ws.Range("A1:B3").CreateTable("Data");
+        ws.Cell("G6").FormulaA1 = $"{function}(E2:F3,\">0\",Data[Second])";
+        ws.Cell("C2").Value = 2;
+        ws.Cell("C3").Value = 2;
+        var oldValue = ws.Cell("G6").Value;
+
+        ws.Cell("C2").Value = 10;
+
+        Assert.True(ws.Cell("G6").NeedsRecalculation);
+        Assert.AreNotEqual(oldValue, ws.Cell("G6").Value);
+    }
+
+    [Test]
+    public void Name_from_formula_in_header_does_not_depend_on_order_of_calculation([Values] bool isTableFirst)
+    {
+        using var wb = new XLWorkbook();
+        var formulas = wb.AddWorksheet("Formulas");
+        var ws = wb.AddWorksheet("Table");
+        if (isTableFirst)
+            ws.Position = 1;
+
+        formulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
+        ws.Cell("A1").Value = "First";
+        ws.Cell("B1").FormulaA1 = "D1";
+        ws.Cell("D1").Value = "Second";
+        ws.Cell("B2").Value = 2;
+        wb.RecalculateAllFormulas();
+        ws.Range("A1:B2").CreateTable("Data");
+        Assert.AreEqual(2, formulas.Cell("A1").Value);
+
+        ws.Cell("D1").Value = "Other";
+        Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
+        Assert.False(formulas.Cell("A1").NeedsRecalculation);
+
+        ws.Cell("D1").Value = "Second";
+        Assert.AreEqual(2, formulas.Cell("A1").Value);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void Header_cell_with_formula_can_use_its_table(bool isCalculatedBefore)
@@ -563,28 +647,45 @@ internal class StructuredReferenceDependencyTests
     }
 
     [Test]
-    public void Random_changes_of_tables_give_same_results_as_full_calculation([Range(1, 8)] int seed)
+    public void Random_changes_of_tables_give_same_results_as_full_calculation([Range(1, 24)] int seed)
     {
         var random = new Random(seed);
-        using var wb = CreateWorkbook(out _, out var formulas);
+        using var wb = CreateWorkbook(out _, out var after);
         var ws = wb.Worksheet("Table");
-        string[] parts = ["", "#All", "#Headers", "#Totals", "First", "Second", "[First]:[Third]", "[#This Row],[Second]", "[#All],[Third]"];
-        var row = 1;
-        foreach (var name in new[] { "Data", "Other" })
+        var before = wb.AddWorksheet("Before", 1);
+
+        // The calculation starts with the first sheet. So one sheet is before the header cells and one is after them. A
+        // formula that reads a header cell moves this cell to the start, so such a formula is at the end.
+        string[] parts = ["First", "Second", "", "[First]:[Third]", "[#This Row],[Second]", "#Totals", "[#All],[Third]", "#All", "#Headers"];
+        foreach (var formulas in new[] { before, after })
         {
-            foreach (var part in parts)
+            var row = 1;
+            foreach (var name in new[] { "Data", "Other" })
             {
-                formulas.Cell(row, 1).FormulaA1 = $"COUNTA({name}[{part}])";
-                formulas.Cell(row, 2).FormulaA1 = $"SUM({name}[{part}])";
-                formulas.Cell(row++, 3).FormulaA1 = $"A{row - 1}+1";
+                foreach (var part in parts)
+                {
+                    formulas.Cell(row, 1).FormulaA1 = $"COUNTA({name}[{part}])";
+                    formulas.Cell(row, 2).FormulaA1 = $"SUM({name}[{part}])";
+                    formulas.Cell(row++, 3).FormulaA1 = $"A{row - 1}+1";
+                }
+
+                formulas.Cell(row, 1).FormulaA1 = $"SUMIF(Table!C5:C9,\">20\",{name}[Second])";
+                formulas.Cell(row, 2).FormulaA1 = $"AVERAGEIF(Table!C5:D9,\">20\",{name}[Second])";
+                formulas.Cell(row, 3).FormulaA1 = $"SUMIF({name}[First],\">20\",{name}[Third])";
+                formulas.Cell(row, 4).FormulaA1 = $"SUMIFS({name}[Third],{name}[First],\">20\")";
+                formulas.Cell(row++, 5).FormulaA1 = $"SUBTOTAL(9,{name}[Second])";
             }
         }
 
+        ws.Cell("J1").FormulaA1 = "Before!$H$1";
+        ws.Cell("K1").FormulaA1 = "$H$2";
+        ws.Cell("L1").FormulaA1 = "Formulas!$H$3&\"\"";
+        SetHeaderTexts();
         wb.RecalculateAllFormulas();
         for (var step = 0; step < 40; ++step)
         {
             var table = ws.Tables.FirstOrDefault();
-            var change = random.Next(8);
+            var change = random.Next(11);
             if (table is null)
             {
                 table = ws.Range(4, 3, 6 + random.Next(3), 5).CreateTable(random.Next(2) == 0 ? "Data" : "Other");
@@ -595,14 +696,18 @@ internal class StructuredReferenceDependencyTests
             }
             else if (change == 1)
             {
+                RemoveHeaderFormulas(table);
                 table.Name = table.Name == "Data" ? "Other" : "Data";
             }
             else if (change == 2)
             {
+                RemoveHeaderFormulas(table);
                 table.ShowTotalsRow = !table.ShowTotalsRow;
             }
             else if (change == 3)
             {
+                RemoveHeaderFormulas(table);
+
                 // A swap of two names changes the columns of the references.
                 var (first, second) = (table.Field(0).Name, table.Field(1).Name);
                 table.Field(0).Name = "Temporary";
@@ -615,9 +720,19 @@ internal class StructuredReferenceDependencyTests
             }
             else if (change == 5)
             {
+                RemoveHeaderFormulas(table);
                 var address = table.RangeAddress;
                 var lastRow = address.FirstAddress.RowNumber + random.Next(2, 6);
                 table.Resize(ws.Range(address.FirstAddress.RowNumber, 3, lastRow, 5));
+            }
+            else if (change is 6 or 7)
+            {
+                // A copy to the header cells makes the table forget the names of its fields.
+                ws.Range("J1:L1").CopyTo(ws.Cell(table.RangeAddress.FirstAddress.RowNumber, 3));
+            }
+            else if (change == 8)
+            {
+                SetHeaderTexts();
             }
             else
             {
@@ -630,6 +745,22 @@ internal class StructuredReferenceDependencyTests
             CollectionAssert.AreEqual(GetResults(), results, $"Step {step}, change {change}.");
         }
 
-        string[] GetResults() => formulas.CellsUsed().Select(x => x.Address + "=" + x.CachedValue).ToArray();
+        // The next step reads the fields. After that, a table does not see a new result of a header cell.
+        void RemoveHeaderFormulas(IXLTable table)
+        {
+            foreach (var cell in ((XLTable)table).ShownHeadersRow(false).Cells().Where(x => x.HasFormula).Cast<XLCell>())
+                cell.SetValue(cell.CachedValue, setTableHeader: false, checkMergedRanges: false);
+        }
+
+        void SetHeaderTexts()
+        {
+            string[] texts = ["First", "Second", "Third"];
+            random.Shuffle(texts);
+            before.Cell("H1").Value = texts[0];
+            ws.Cell("H2").Value = texts[1];
+            after.Cell("H3").Value = texts[2];
+        }
+
+        string[] GetResults() => wb.Worksheets.SelectMany(x => x.CellsUsed()).Select(x => x.Worksheet.Name + x.Address + "=" + x.CachedValue).ToArray();
     }
 }

@@ -274,6 +274,17 @@ internal sealed class CalcContext
     }
 
     /// <summary>
+    /// Is the cell a result of the formula that the calculation chain calculates now?
+    /// </summary>
+    internal bool IsCalculatedNow(XLCell cell)
+    {
+        if (IsRecursive || _formulaAddress is null || cell.Worksheet != Worksheet)
+            return false;
+
+        return cell.Formula is { } formula && ReferenceEquals(formula, Worksheet.Internals.CellsCollection.FormulaSlice.Get(FormulaPoint));
+    }
+
+    /// <summary>
     /// Get the last row of the sheet with a cell that has a value or a formula, or 0.
     /// </summary>
     internal int GetLastUsedRow(XLWorksheet? sheet)

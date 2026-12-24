@@ -150,7 +150,12 @@ namespace ClosedXML.Excel.CalcEngine
         internal FormulaDependencies AddFormula(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook)
         {
             var precedents = GetFormulaPrecedents(formulaArea, formula, workbook);
+            AddDependencies(formulaArea, formula, precedents);
+            return precedents;
+        }
 
+        private void AddDependencies(SheetArea formulaArea, XLCellFormula formula, FormulaDependencies precedents)
+        {
             _dependencies.Add(formula, precedents);
             _tableDependents.Add(formulaArea, formula, precedents);
             if (precedents.UsesFilteredRows)
@@ -168,8 +173,6 @@ namespace ClosedXML.Excel.CalcEngine
                     sheetTree.AddDependent(precedentArea.Area, dependent);
                 }
             }
-
-            return precedents;
         }
 
         /// <summary>
@@ -180,15 +183,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             RemoveSpillArea(formula);
             _formulasWithoutMark.Remove(formula);
-            RemoveDependencies(formula);
-        }
-
-        private void RemoveDependencies(XLCellFormula formula)
-        {
-            if (!_dependencies.TryGetValue(formula, out var dependencies))
+            if (!_dependencies.Remove(formula, out var dependencies))
                 return;
 
-            _dependencies.Remove(formula);
             _tableDependents.Remove(formula, dependencies);
             _filterDependents.Remove(formula);
             foreach (var precedentArea in dependencies.Areas)
@@ -196,6 +193,30 @@ namespace ClosedXML.Excel.CalcEngine
                 // The add of a formula ignores a sheet that the workbook doesn't have.
                 if (_sheetTrees.TryGetValue(precedentArea.Name, out var sheetTree))
                     sheetTree.RemoveDependent(precedentArea.Area, formula);
+            }
+        }
+
+        /// <summary>
+        /// Remove the dependencies of many formulas. All formulas of a table column can depend on the same area, so the
+        /// method goes through the dependents of an area only one time.
+        /// </summary>
+        private void RemoveDependencies(HashSet<XLCellFormula> formulas)
+        {
+            var precedentAreas = new HashSet<SheetArea>();
+            foreach (var formula in formulas)
+            {
+                if (!_dependencies.Remove(formula, out var dependencies))
+                    continue;
+
+                _tableDependents.Remove(formula, dependencies);
+                _filterDependents.Remove(formula);
+                precedentAreas.UnionWith(dependencies.Areas);
+            }
+
+            foreach (var precedentArea in precedentAreas)
+            {
+                if (_sheetTrees.TryGetValue(precedentArea.Name, out var sheetTree))
+                    sheetTree.RemoveDependents(precedentArea.Area, formulas);
             }
         }
 
@@ -285,11 +306,26 @@ namespace ClosedXML.Excel.CalcEngine
         internal void OnTablesChanged(IEnumerable<string> tableNames, IEnumerable<XLWorksheet> sheets, XLWorkbook workbook)
         {
             var formulas = _tableDependents.Find(tableNames, sheets);
+            var changedFormulas = new HashSet<XLCellFormula>(ReferenceEqualityComparer.Instance);
+            var newDependencies = new List<(XLCellFormula Formula, FormulaDependencies Dependencies)>();
             foreach (var (formula, formulaArea) in formulas)
             {
-                RemoveDependencies(formula);
-                AddFormula(formulaArea, formula, workbook);
+                var oldDependencies = _dependencies[formula];
+                if (!oldDependencies.CanChangeWithTable)
+                    continue;
+
+                // Most changes of a table keep the areas of most formulas. The tree does not change for these formulas.
+                var dependencies = GetFormulaPrecedents(formulaArea, formula, workbook);
+                if (dependencies.HasSameDependencies(oldDependencies))
+                    continue;
+
+                changedFormulas.Add(formula);
+                newDependencies.Add((formula, dependencies));
             }
+
+            RemoveDependencies(changedFormulas);
+            foreach (var (formula, dependencies) in newDependencies)
+                AddDependencies(formulas[formula], formula, dependencies);
 
             PropagateDirty(new Queue<SheetArea>(), formulas.Select(x => new Dependent(x.Value, x.Key)));
         }
@@ -425,6 +461,11 @@ namespace ClosedXML.Excel.CalcEngine
                 }
             }
 
+            internal void RemoveDependents(HashSet<XLCellFormula> formulas)
+            {
+                _dependents.RemoveAll(dependent => formulas.Contains(dependent.Formula));
+            }
+
             internal void RenameSheet(string oldSheetName, string newSheetName)
             {
                 for (var i = 0; i < _dependents.Count; ++i)
@@ -534,11 +575,28 @@ namespace ClosedXML.Excel.CalcEngine
                     return;
 
                 precedentArea.RemoveDependent(formula);
-                if (precedentArea.Dependents.Count == 0)
-                {
-                    _tree.Delete(precedentArea);
-                    _precedentAreas.Remove(precedentRange);
-                }
+                RemoveUnused(precedentRange, precedentArea);
+            }
+
+            /// <summary>
+            /// Remove the dependency of all <paramref name="formulas"/> on a <paramref name="precedentRange"/>.
+            /// </summary>
+            internal void RemoveDependents(Area precedentRange, HashSet<XLCellFormula> formulas)
+            {
+                if (!_precedentAreas.TryGetValue(precedentRange, out var precedentArea))
+                    return;
+
+                precedentArea.RemoveDependents(formulas);
+                RemoveUnused(precedentRange, precedentArea);
+            }
+
+            private void RemoveUnused(Area precedentRange, AreaDependents precedentArea)
+            {
+                if (precedentArea.Dependents.Count > 0)
+                    return;
+
+                _tree.Delete(precedentArea);
+                _precedentAreas.Remove(precedentRange);
             }
 
             internal void RenameSheet(string oldSheetName, string newSheetName)

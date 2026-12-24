@@ -189,10 +189,12 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.CellReference;
 
             var area = table.Area;
-            if (!TryGetColumn(table, node.FirstColumn, area.LeftColumn, out var colStart))
+            if (!TryGetColumn(context, table, node.FirstColumn, area.LeftColumn, out var colStart))
                 return XLError.CellReference;
 
-            if (!TryGetColumn(table, node.LastColumn, area.RightColumn, out var colEnd))
+            var colEnd = colStart;
+            var isOneColumn = node.FirstColumn is not null && node.FirstColumn == node.LastColumn;
+            if (!isOneColumn && !TryGetColumn(context, table, node.LastColumn, area.RightColumn, out colEnd))
                 return XLError.CellReference;
 
             if (colStart > colEnd)
@@ -218,7 +220,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return context.Worksheet.Tables.TryGetTable(context.FormulaPoint, out table);
             }
 
-            static bool TryGetColumn(XLTable table, string? column, int defaultColumn, out int columnNo)
+            static bool TryGetColumn(CalcContext context, XLTable table, string? column, int defaultColumn, out int columnNo)
             {
                 if (column is null)
                 {
@@ -226,7 +228,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return true;
                 }
 
-                if (table.GetFieldIndexForCalculation(column) is not { } fieldIndex)
+                if (table.GetFieldIndexForCalculation(column, context) is not { } fieldIndex)
                 {
                     columnNo = default;
                     return false;

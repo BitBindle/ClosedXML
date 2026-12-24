@@ -311,7 +311,13 @@ namespace ClosedXML.Excel.CalcEngine
                         (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
 
                     // The first cell of the sum range can be each cell of the area, e.g. SUMIF(A1:A3,">0",INDEX(B1:B3,3)).
-                    var isAnyCellFirst = node.Parameters[2] is not (ReferenceNode or StructuredReferenceNode);
+                    // A structured reference gives more than one area if only the calculation can find its column.
+                    var isAnyCellFirst = node.Parameters[2] switch
+                    {
+                        ReferenceNode => false,
+                        StructuredReferenceNode => sumAreas.Count > 1,
+                        _ => true
+                    };
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
                         .ExtendBelow(isAnyCellFirst ? height - 1 : Math.Max(0, height - x.Area.Height))
                         .ExtendRight(isAnyCellFirst ? width - 1 : Math.Max(0, width - x.Area.Width)))).ToList());
@@ -626,8 +632,11 @@ namespace ClosedXML.Excel.CalcEngine
                 return [allColumns, new SheetArea(tableSheetName, area.SliceFromTop(1))];
 
             // Without the column, the result is an error until the table changes.
-            if (table.GetFieldIndexForCalculation(node.FirstColumn) is not { } firstIndex ||
-                table.GetFieldIndexForCalculation(node.LastColumn) is not { } lastIndex)
+            if (table.GetFieldIndexForCalculation(node.FirstColumn) is not { } firstIndex)
+                return null;
+
+            var isOneColumn = node.LastColumn == node.FirstColumn;
+            if ((isOneColumn ? firstIndex : table.GetFieldIndexForCalculation(node.LastColumn)) is not { } lastIndex)
                 return null;
 
             var firstColumn = area.LeftColumn + Math.Min(firstIndex, lastIndex);

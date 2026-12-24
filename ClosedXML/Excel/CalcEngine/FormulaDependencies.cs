@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel.CalcEngine
 {
@@ -53,6 +54,23 @@ namespace ClosedXML.Excel.CalcEngine
         /// filter changes its result.
         /// </summary>
         internal bool UsesFilteredRows { get; set; }
+
+        /// <summary>
+        /// Can a change of a table change the dependencies? If not, the formula can still have a new result, for example
+        /// through <c>INDIRECT</c>.
+        /// </summary>
+        internal bool CanChangeWithTable => HasTableOfCell || Tables.Count > 0;
+
+        internal bool HasSameDependencies(FormulaDependencies other)
+        {
+            return HasTableOfCell == other.HasTableOfCell &&
+                   HasAllCells == other.HasAllCells &&
+                   UsesFilteredRows == other.UsesFilteredRows &&
+                   _areas.SetEquals(other._areas) &&
+                   _names.SetEquals(other._names) &&
+                   Tables.Count == other.Tables.Count &&
+                   Tables.All(other.Tables.Contains);
+        }
 
         internal void AddAreas(List<SheetArea> sheetAreas)
         {

@@ -63,6 +63,11 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<XLWorksheet> _changedTableSheets = new();
 
         /// <summary>
+        /// The formulas that the load of the workbook calculated. The value is <c>null</c> after the load.
+        /// </summary>
+        private List<(XLWorksheet Sheet, Point Point, XLCellFormula Formula)>? _formulasCalculatedInLoad;
+
+        /// <summary>
         /// Can a formula have a result from a file, while no dependency tree exists? If not, each formula is dirty
         /// until the engine builds the tree.
         /// </summary>
@@ -172,7 +177,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal void OnAddedSheet(XLWorksheet sheet)
         {
-            Purge(sheet.Workbook.WorksheetsInternal);
+            // The load adds a sheet after it read the results of the sheets before it.
+            if (_formulasCalculatedInLoad is not null)
+                ForgetChainAndTree();
+            else
+                Purge(sheet.Workbook.WorksheetsInternal);
         }
 
         internal void OnDeletingSheet(XLWorksheet sheet)
@@ -208,16 +217,21 @@ namespace ClosedXML.Excel.CalcEngine
 
         private void Purge(XLWorksheets sheets)
         {
-            OnContentChanged();
-            _dependencyTree = null;
-            _chain = null;
-            ForgetPendingChanges();
+            ForgetChainAndTree();
 
             // Mark everything as dirty, because there can be stale values
             foreach (var sheet in sheets)
             {
                 sheet.Internals.CellsCollection.FormulaSlice.MarkDirty(Area.Full);
             }
+        }
+
+        private void ForgetChainAndTree()
+        {
+            OnContentChanged();
+            _dependencyTree = null;
+            _chain = null;
+            ForgetPendingChanges();
         }
 
         internal void MarkDirty(XLWorksheet sheet, Point point)
@@ -228,17 +242,25 @@ namespace ClosedXML.Excel.CalcEngine
         internal void MarkDirty(XLWorksheet sheet, Area area)
         {
             OnContentChanged();
+            if (!HasCleanFormulas)
+                return;
+
             OnHeaderCellsChanged(sheet, area);
             if (_dependencyTree is not null)
             {
                 var bookArea = new SheetArea(sheet.Name, area);
                 _dependencyTree.MarkDirty(bookArea);
             }
-            else if (_hasLoadedResults)
+            else
             {
                 AddPendingChange(sheet, area);
             }
         }
+
+        /// <summary>
+        /// Can a formula be clean? Without a tree and a result of a file, all formulas are dirty.
+        /// </summary>
+        private bool HasCleanFormulas => _dependencyTree is not null || _hasLoadedResults;
 
         /// <summary>
         /// A header cell has the name of a column, so its change can change the areas of the structured references.
@@ -260,9 +282,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal void OnTableChanged(XLWorksheet sheet, string tableName)
         {
             OnContentChanged();
-
-            // Without a tree and a result of a file, all formulas are dirty.
-            if (_dependencyTree is null && !_hasLoadedResults)
+            if (!HasCleanFormulas)
                 return;
 
             _changedTables.Add(tableName);
@@ -283,18 +303,27 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Call before the load of a workbook. A table with a formula in a header cell makes the load calculate.
+        /// </summary>
+        internal void OnLoading() => _formulasCalculatedInLoad = new();
+
+        /// <summary>
         /// Call after the load of a workbook. A formula with a value in the file is not dirty. A formula without a
         /// value is dirty.
         /// </summary>
         internal void OnLoaded(XLWorkbook wb)
         {
-            // A header cell with a formula makes the load of a table calculate. The other tables and their settings are
-            // not in the workbook yet, so the results can be wrong.
-            if (_dependencyTree is not null)
-                Purge(wb.WorksheetsInternal);
-
-            ForgetPendingChanges();
+            ForgetChainAndTree();
             _hasLoadedResults = wb.WorksheetsInternal.Any<XLWorksheet>(x => !x.Internals.CellsCollection.FormulaSlice.IsEmpty);
+
+            // The calculation in the load did not have all sheets and tables, so the results can be wrong.
+            foreach (var (sheet, point, formula) in _formulasCalculatedInLoad ?? [])
+            {
+                formula.IsDirty = true;
+                AddPendingChange(sheet, GetResultArea(formula, point));
+            }
+
+            _formulasCalculatedInLoad = null;
         }
 
         /// <summary>
@@ -309,8 +338,11 @@ namespace ClosedXML.Excel.CalcEngine
         internal void ApplyPendingChanges(XLWorkbook wb)
         {
             // An unparsable formula fails or throws when it is calculated, so the tree can skip it.
-            if (HasPendingChanges)
-                EnsureChainAndTree(wb, skipUnparsable: true);
+            if (!HasPendingChanges)
+                return;
+
+            ReadFieldNamesBeforeCalculation(wb);
+            EnsureChainAndTree(wb, skipUnparsable: true);
         }
 
         private void AddPendingChange(XLWorksheet sheet, Area area)
@@ -447,13 +479,18 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // A dependent can use each cell of the formula, not only the first one.
                 formula.IsDirty = true;
-                MarkDirty(cell.Worksheet, formula switch
-                {
-                    { IsDynamic: true } => formula.GetSpillRange(cell.Point),
-                    { Type: FormulaType.Array } => formula.Range,
-                    _ => new Area(cell.Point)
-                });
+                MarkDirty(cell.Worksheet, GetResultArea(formula, cell.Point));
             }
+        }
+
+        private static Area GetResultArea(XLCellFormula formula, Point point)
+        {
+            return formula switch
+            {
+                { IsDynamic: true } => formula.GetSpillRange(point),
+                { Type: FormulaType.Array } => formula.Range,
+                _ => new Area(point)
+            };
         }
 
         /// <summary>
@@ -462,6 +499,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void MarkDependentsDirty(XLWorkbook wb, XLWorksheet sheet, Area area)
         {
+            ReadFieldNamesBeforeCalculation(wb);
+
             // An unparsable formula fails or throws when it is calculated, so the tree can skip it.
             EnsureChainAndTree(wb, skipUnparsable: true);
             MarkDirty(sheet, area);
@@ -517,14 +556,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal void Recalculate(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed = null, ICollection<XLCalculationRecord>? records = null)
         {
-            if (!_isRecalculating)
-            {
-                foreach (var sheet in wb.WorksheetsInternal)
-                {
-                    foreach (var table in sheet.Tables)
-                        table.ReadFieldNamesBeforeCalculation();
-                }
-            }
+            ReadFieldNamesBeforeCalculation(wb);
 
             // An exception can stop the recalculation when some spills are not calculated.
             OnContentChanged();
@@ -543,6 +575,21 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 _isRecalculating = isOuterRecalculating;
                 _evaluatedNames = outerEvaluatedNames;
+            }
+        }
+
+        /// <summary>
+        /// Read the names of the table columns before the engine reads the formulas. A later read for each formula is slower.
+        /// </summary>
+        private void ReadFieldNamesBeforeCalculation(XLWorkbook wb)
+        {
+            if (_isRecalculating)
+                return;
+
+            foreach (var sheet in wb.WorksheetsInternal)
+            {
+                foreach (var table in sheet.Tables)
+                    table.ReadFieldNamesBeforeCalculation();
             }
         }
 
@@ -646,6 +693,7 @@ namespace ClosedXML.Excel.CalcEngine
                             break;
                         }
 
+                        _formulasCalculatedInLoad?.Add((sheetInfo.Sheet, current.Point, cellFormula));
                         passes?.Failed.Remove(GetFormulaCell(cellFormula, current));
                         if (recorder is not null)
                             WriteRecords(recorder.TakeCell());
