@@ -74,6 +74,8 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             if (string.IsNullOrWhiteSpace(formula))
                 throw new ArgumentException("Formula can't be empty.");
 
+            // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
+            formula = FormulaTransformation.FixFutureFunctions(formula, string.Empty, new Point(1, 1));
             var references = FormulaReferences.ForFormula(formula);
             if (references.References.Any())
             {

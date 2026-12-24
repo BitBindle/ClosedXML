@@ -44,11 +44,12 @@ namespace ClosedXML.Excel.CalcEngine
         public int MaxParams { get; }
 
         /// <summary>
-        /// Index of the parameter with the result for a value without a match, e.g. <c>if_not_found</c> of XLOOKUP. The
-        /// parameter accepts an array. If the function is calculated for each item of another argument, an item gets only
-        /// the value at its position, e.g. <c>XLOOKUP({1;2},{5},{5},{10;20})</c> is <c>{10;20}</c>.
+        /// The first and the last index of the parameters that can be the result. Examples are the second and the third
+        /// parameter of IF, and <c>if_not_found</c> of XLOOKUP. The parameters accept an array. If the function is calculated for each
+        /// item of another argument, an item gets only the value at its position, e.g. <c>IF({TRUE;FALSE},{1;2},{3;4})</c>
+        /// is <c>{1;4}</c>.
         /// </summary>
-        public int? FallbackParameter { get; init; }
+        public (int First, int Last)? ResultParameters { get; init; }
 
         /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
@@ -227,7 +228,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Does the parameter get one value for each item, when the function is calculated for each item?
         /// </summary>
-        private bool IsItemParameter(int paramIndex) => IsParameterSingleValue(paramIndex) || paramIndex == FallbackParameter;
+        private bool IsItemParameter(int paramIndex) => IsParameterSingleValue(paramIndex) || (paramIndex >= ResultParameters?.First && paramIndex <= ResultParameters?.Last);
 
         private bool IsParameterSingleValue(int paramIndex)
         {

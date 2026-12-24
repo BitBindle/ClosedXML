@@ -232,6 +232,16 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(2, ws.Evaluate("COUNTA(10, E2)"));
         }
 
+        [TestCase("COUNTA({\"a\",TRUE,\"\",#N/A,5})", 5)]
+        [TestCase("COUNTA(FILTER(A1:A3,{1;1;0}))", 2)]
+        public void CountA_counts_each_item_of_array(string formula, int expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A2").Value = "text";
+            Assert.AreEqual(expected, ws.Evaluate(formula));
+        }
+
         [Test]
         public void CountA_accepts_union_references()
         {

@@ -19,7 +19,7 @@ internal static class DynamicArrays
         ce.RegisterFunction("SORT", 1, 4, Sort, ArrayFlags, AllowRange.Except, 3); // Sorts the rows or columns of an array by its own rows or columns
         ce.RegisterFunction("SORTBY", 2, 255, SortBy, ArrayFlags, AllowRange.All); // Sorts the rows or columns of an array by other arrays
         ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
-        ce.RegisterLookupFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, 3, AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
+        ce.RegisterResultFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, (3, 3), AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
         ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
     }
 
