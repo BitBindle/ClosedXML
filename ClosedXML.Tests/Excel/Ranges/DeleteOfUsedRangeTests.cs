@@ -809,6 +809,153 @@ public class DeleteOfUsedRangeTests
         CollectionAssert.AreEqual(new[] { 6 }, ws.PageSetup.RowBreaks);
     }
 
+    [Test]
+    [Issue("193")]
+    public void Delete_of_all_rows_or_columns_removes_the_content_of_the_sheet([Values] bool rows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb);
+        ws.Cell("F2").InsertTable(new[] { new { A = 1, B = 2 } }, "Data");
+        ws.PageSetup.PrintAreas.Add("B2:C4");
+        ws.PageSetup.AddHorizontalPageBreak(5);
+        ws.PageSetup.AddVerticalPageBreak(5);
+        ws.PageSetup.SetRowsToRepeatAtTop(1, 2);
+        ws.PageSetup.SetColumnsToRepeatAtLeft(1, 2);
+        ws.Range("H1:I2").Merge().Select();
+        ws.Range("B2:C4").AddConditionalFormat().WhenIsTrue("TRUE").Fill.SetBackgroundColor(XLColor.Red);
+        ws.Range("B2:C4").CreateDataValidation().WholeNumber.GreaterThan(1);
+        ws.SparklineGroups.Add("K1", "B2:C2");
+        ws.Cell("K2").CreateComment().AddText("Text");
+        ws.Cell("K3").SetHyperlink(new XLHyperlink("https://example.com"));
+        var picture = AddPicture(ws).MoveTo(ws.Cell("C5"));
+        var range = ws.Range("B2:C4");
+
+        if (rows)
+            ws.Rows().Delete();
+        else
+            ws.Columns().Delete();
+
+        AssertSheet(ws);
+        Assert.IsEmpty(ws.SelectedRanges);
+        Assert.IsFalse(range.RangeAddress.IsValid);
+        Assert.IsFalse(ws.Row(4).IsHidden);
+        Assert.AreEqual(rows ? "C1" : "A5", picture.TopLeftCell.Address.ToString());
+        SaveAndLoad(wb, AssertSheet);
+
+        void AssertSheet(IXLWorksheet sheet)
+        {
+            Assert.IsEmpty(sheet.CellsUsed(XLCellsUsedOptions.All));
+            Assert.IsEmpty(sheet.Tables);
+            Assert.IsFalse(sheet.AutoFilter.IsEnabled);
+            Assert.IsEmpty(sheet.PageSetup.PrintAreas);
+            Assert.IsEmpty(sheet.MergedRanges);
+            Assert.IsEmpty(sheet.ConditionalFormats);
+            Assert.IsEmpty(sheet.DataValidations);
+            Assert.IsEmpty(sheet.SparklineGroups);
+            Assert.IsEmpty(sheet.Hyperlinks);
+
+            // The lines in the other direction stay.
+            CollectionAssert.AreEqual(rows ? [] : new[] { 5 }, sheet.PageSetup.RowBreaks);
+            CollectionAssert.AreEqual(rows ? new[] { 5 } : [], sheet.PageSetup.ColumnBreaks);
+            Assert.AreEqual(rows ? 0 : 2, sheet.PageSetup.LastRowToRepeatAtTop);
+            Assert.AreEqual(rows ? 2 : 0, sheet.PageSetup.LastColumnToRepeatAtLeft);
+        }
+    }
+
+    [Test]
+    [Issue("193")]
+    public void Delete_of_all_rows_or_columns_keeps_the_content_of_other_sheets([Values] bool rows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb);
+        var other = wb.AddWorksheet("Other");
+        other.Cell("A1").InsertTable(new[] { new { A = 1, B = 2 } }, "Data");
+        other.Cell("D1").FormulaA1 = "Sheet1!B2";
+        other.Range("A1:B2").AddConditionalFormat().WhenIsTrue("Sheet1!$B$2=1").Fill.SetBackgroundColor(XLColor.Red);
+        wb.DefinedNames.Add("Name", "Sheet1!$B$2");
+
+        if (rows)
+            ws.Rows().Delete();
+        else
+            ws.Columns().Delete();
+
+        Assert.AreEqual("A1:B2", other.Tables.Single().RangeAddress.ToString());
+        Assert.AreEqual("Sheet1!B2", other.Cell("D1").FormulaA1);
+        Assert.AreEqual("Sheet1!$B$2=1", other.ConditionalFormats.Single().Values.Single().Value.Value);
+        Assert.AreEqual("Sheet1!$B$2", wb.DefinedName("Name").RefersTo);
+    }
+
+    [Test]
+    [Issue("193")]
+    public void Delete_of_all_rows_or_columns_removes_the_rules_of_each_area([Values] bool rows, [Values("A:A", "1:1", "A1:XFD1048576", "B2:C4,A:A")] string areas)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var ranges = ws.Ranges(areas).ToList();
+        var validation = ranges[0].CreateDataValidation();
+        validation.WholeNumber.GreaterThan(1);
+        foreach (var range in ranges)
+        {
+            range.AddConditionalFormat().WhenIsTrue("A1>5").Fill.SetBackgroundColor(XLColor.Red);
+            validation.AddRange(range);
+        }
+
+        if (rows)
+            ws.Rows().Delete();
+        else
+            ws.Columns().Delete();
+
+        Assert.IsEmpty(ws.ConditionalFormats);
+        Assert.IsEmpty(ws.DataValidations);
+    }
+
+    [Test]
+    [Issue("193")]
+    public void Delete_of_all_rows_or_columns_keeps_the_dates_of_sparklines_in_other_sheets([Values] bool rows)
+    {
+        using var wb = new XLWorkbook();
+        var data = wb.AddWorksheet("Data");
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.SparklineGroups.Add("A1", "Data!B1:F1").SetDateRange(data.Range("B2:F2"));
+
+        if (rows)
+            data.Rows().Delete();
+        else
+            data.Columns().Delete();
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        foreach (var workbook in new[] { wb, loaded })
+        {
+            var group = workbook.Worksheet("Sheet1").SparklineGroups.Single();
+            Assert.AreEqual("Data!B2:F2", group.DateRange!.RangeAddress.ToString(XLReferenceStyle.A1, true));
+            Assert.AreEqual("B1:F1", group.Single().SourceData.RangeAddress.ToString());
+        }
+    }
+
+    [Test]
+    [Issue("193")]
+    public void Sheet_without_cells_can_get_new_content([Values] bool rows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 } }, "Data");
+        if (rows)
+            ws.Rows().Delete();
+        else
+            ws.Columns().Delete();
+
+        ws.Cell("B2").InsertTable(new[] { new { C = 1, D = 2 }, new { C = 3, D = 4 } }, "Data");
+        ws.Row(1).InsertRowsAbove(1);
+
+        SaveAndLoad(wb, loaded =>
+        {
+            Assert.AreEqual("B3:C5", loaded.Tables.Single().RangeAddress.ToString());
+            CollectionAssert.AreEqual(new[] { "C", "D" }, loaded.Tables.Single().Fields.Select(field => field.Name));
+        });
+    }
+
     private static int[] ToNumbers(string text)
     {
         return text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();

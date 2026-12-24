@@ -242,6 +242,20 @@ internal readonly struct Area : IEquatable<Area>, IEnumerable<Point>
         return new Area(firstPoint, lastPoint);
     }
 
+    /// <summary>
+    /// Get the area of the address without a memory allocation. The interface puts each of the two addresses in an object.
+    /// </summary>
+    internal static Area FromRangeAddress(XLRangeAddress address)
+    {
+        var first = address.FirstAddress;
+        var last = address.LastAddress;
+        return new Area(
+            Math.Min(first.RowNumber, last.RowNumber),
+            Math.Min(first.ColumnNumber, last.ColumnNumber),
+            Math.Max(first.RowNumber, last.RowNumber),
+            Math.Max(first.ColumnNumber, last.ColumnNumber));
+    }
+
     public bool Contains(Point point)
     {
         return

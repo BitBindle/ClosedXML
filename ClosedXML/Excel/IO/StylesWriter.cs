@@ -144,6 +144,7 @@ internal class StylesWriter
             {
                 if (((XLTable)table).ExistingAutoFilter is { } tableFilter)
                     AddFilterFormats(tableFilter);
+                usedDxf.UnionWith(table.Formats.All);
 
                 foreach (var field in table.Fields)
                 {

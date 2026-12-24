@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.IO;
 using ClosedXML.IO;
 using ClosedXML.Parser;
@@ -299,6 +300,15 @@ namespace ClosedXML.Excel
                     var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false, hasHeaderRow, keepArea: true);
                     var tableColumns = dTable.TableColumns ?? throw PartStructureException.RequiredElementIsMissing("tableColumns");
                     xlTable.RelId = relId;
+                    xlTable.Id = GetId(dTable.Id);
+                    MaxTableId = Math.Max(MaxTableId, xlTable.Id ?? 0);
+                    xlTable.Formats = new XLTableFormats(
+                        GetDifferentialFormat(dTable.HeaderRowFormatId),
+                        GetDifferentialFormat(dTable.DataFormatId),
+                        GetDifferentialFormat(dTable.TotalsRowFormatId),
+                        GetDifferentialFormat(dTable.HeaderRowBorderFormatId),
+                        GetDifferentialFormat(dTable.BorderFormatId),
+                        GetDifferentialFormat(dTable.TotalsRowBorderFormatId));
 
                     // Add columns to the table
                     var xlFields = GetTableColumnNames(tableColumns, xlTable, hasHeaderRow)
@@ -313,6 +323,9 @@ namespace ClosedXML.Excel
                     var fieldsAndColumns = xlFields.Zip(tableColumns.Cast<TableColumn>()).ToList();
                     foreach (var (xlField, tableColumn) in fieldsAndColumns)
                     {
+                        xlField.Id = GetId(tableColumn.Id);
+                        xlTable.MaxFieldId = Math.Max(xlTable.MaxFieldId, xlField.Id ?? 0);
+
                         if (tableColumn.HeaderRowDifferentialFormattingId is { } headerDxfId)
                             xlField.HeaderFormatValue = Styles.DifferentialFormats[checked((int)headerDxfId.Value)];
 
@@ -819,6 +832,24 @@ namespace ClosedXML.Excel
         }
 
         #endregion Comment Helpers
+
+        /// <summary>
+        /// Gets the id of a table or of a table column. The save sets a new id, if the file has no valid id.
+        /// </summary>
+        private static UInt32? GetId(UInt32Value? id)
+        {
+            return id is { HasValue: true, Value: > 0 } ? id.Value : null;
+        }
+
+        /// <summary>
+        /// Gets a format of a table. An index that is not valid gives no format.
+        /// </summary>
+        private XLDxfValue? GetDifferentialFormat(UInt32Value? dxfId)
+        {
+            return dxfId is { HasValue: true, Value: <= int.MaxValue } && Styles.DifferentialFormats.TryGetValue((int)dxfId.Value, out var format)
+                ? format
+                : null;
+        }
 
         /// <summary>
         /// Gets the names of the table fields, in the order of the table columns.
