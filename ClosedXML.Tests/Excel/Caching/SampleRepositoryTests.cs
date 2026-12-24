@@ -135,63 +135,6 @@ namespace ClosedXML.Tests.Excel.Caching
             Assert.NotNull(entities); // To protect them from GC
         }
 
-        [Test]
-        public void ReplaceKeyInRepository()
-        {
-            // Arrange
-            int key1 = 12345;
-            int key2 = 54321;
-            var entity = new SampleEntity(key1);
-            var sampleRepository = this.CreateSampleRepository();
-            var storedEntity1 = sampleRepository.Store(ref key1, entity);
-
-            // Act
-            sampleRepository.Replace(ref key1, ref key2);
-            bool containsOld = sampleRepository.ContainsKey(ref key1, out var _);
-            bool containsNew = sampleRepository.ContainsKey(ref key2, out var _);
-            var storedEntity2 = sampleRepository.GetOrCreate(ref key2);
-
-            // Assert
-            Assert.IsFalse(containsOld);
-            Assert.IsTrue(containsNew);
-            Assert.AreSame(entity, storedEntity1);
-            Assert.AreSame(entity, storedEntity2);
-        }
-
-        [Test]
-        public void ConcurrentReplaceKeyInRepository()
-        {
-            var sampleRepository = new EditableRepository();
-            int[] keys = Enumerable.Range(0, 1000).ToArray();
-            keys.ForEach(key => sampleRepository.GetOrCreate(ref key));
-
-            Parallel.ForEach(keys, key =>
-            {
-                var modifiedKey = key + 2000;
-                var val1 = sampleRepository.Replace(ref key, ref modifiedKey);
-                val1.Key = key + 2000;
-                var val2 = sampleRepository.GetOrCreate(ref modifiedKey);
-                Assert.AreSame(val1, val2);
-            });
-        }
-
-        [Test]
-        public void ReplaceNonExistingKeyInRepository()
-        {
-            int key1 = 100;
-            int key2 = 200;
-            int key3 = 300;
-            var entity = new SampleEntity(key1);
-            var sampleRepository = this.CreateSampleRepository();
-            sampleRepository.Store(ref key1, entity);
-
-            sampleRepository.Replace(ref key2, ref key3);
-            var all = sampleRepository.ToList();
-
-            Assert.AreEqual(1, all.Count);
-            Assert.AreSame(entity, all.First());
-        }
-
         private SampleRepository CreateSampleRepository()
         {
             return new SampleRepository();

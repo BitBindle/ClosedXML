@@ -346,6 +346,10 @@ namespace ClosedXML.Excel
 
                 _showTotalsRow = value;
 
+                // The totals row was the last row, so its delete removed the table.
+                if (!RangeAddress.IsValid)
+                    return;
+
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 

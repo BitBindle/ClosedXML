@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using static ClosedXML.Excel.XLProtectionAlgorithm;
@@ -27,7 +28,7 @@ namespace ClosedXML.Excel
         /// The repository has only one range for each address. If two ranges get the same address, one of them loses its
         /// entry. It is here, so it still moves with its cells.
         /// </summary>
-        private readonly List<WeakReference<XLRangeBase>> _rangesWithoutEntry = [];
+        private readonly ConditionalWeakTable<XLRangeBase, Object?> _rangesWithoutEntry = [];
 
         private readonly XLRanges _selectedRanges;
 
@@ -1481,14 +1482,9 @@ namespace ClosedXML.Excel
         /// <param name="last">The last row or column of a range.</param>
         private List<XLRangeBase> GetRangesToShift(Boolean isDelete, Func<XLRangeAddress, Int32> first, Func<XLRangeAddress, Int32> last)
         {
-            _rangesWithoutEntry.RemoveAll(reference => !reference.TryGetTarget(out var range) || !range.RangeAddress.IsValid);
-            var rangesWithoutEntry = _rangesWithoutEntry
-                .Select(reference => reference.TryGetTarget(out var range) ? range : null)
-                .OfType<XLRangeBase>();
-
             var sign = isDelete ? 1 : -1;
             return _rangeRepository
-                .Concat(rangesWithoutEntry)
+                .Concat(_rangesWithoutEntry.Select(pair => pair.Key))
                 .Where(range => range.RangeAddress.IsValid)
                 .OrderBy(range => first(range.RangeAddress) * sign)
                 .ThenBy(range => last(range.RangeAddress) * sign)
@@ -2060,7 +2056,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void RelocateRange(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            MoveEntry(range, oldAddress, newAddress, isPreferred: false);
+            // A range that the sheet does not know does not move with its cells, so it can't replace a range in an index.
+            // An example is the data range of a table.
+            if (!MoveEntry(range, oldAddress, newAddress, isPreferred: false) && !_rangesWithoutEntry.TryGetValue(range, out _))
+                return;
 
             foreach (var rangeIndex in _rangeIndices)
             {
@@ -2093,18 +2092,22 @@ namespace ClosedXML.Excel
         {
             var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
             if (RemoveEntry(ref key, table))
-                _rangesWithoutEntry.Add(new WeakReference<XLRangeBase>(table));
+                _rangesWithoutEntry.AddOrUpdate(table, null);
         }
 
         /// <param name="range">The range with the new address.</param>
         /// <param name="oldAddress">The address of the entry.</param>
         /// <param name="newAddress">The new address of the range.</param>
         /// <param name="isPreferred">Does the range get the entry of a different range with the same address?</param>
-        private void MoveEntry(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress, Boolean isPreferred)
+        /// <returns>True, if the range had an entry.</returns>
+        private Boolean MoveEntry(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress, Boolean isPreferred)
         {
             var oldKey = new XLRangeKey(range.RangeType, oldAddress);
-            if (!RemoveEntry(ref oldKey, range) || !newAddress.IsValid)
-                return;
+            if (!RemoveEntry(ref oldKey, range))
+                return false;
+
+            if (!newAddress.IsValid)
+                return true;
 
             var newKey = new XLRangeKey(range.RangeType, newAddress);
             var rangeWithoutEntry = range;
@@ -2115,7 +2118,9 @@ namespace ClosedXML.Excel
             }
 
             if (!ReferenceEquals(_rangeRepository.Store(ref newKey, range), range) || !ReferenceEquals(rangeWithoutEntry, range))
-                _rangesWithoutEntry.Add(new WeakReference<XLRangeBase>(rangeWithoutEntry));
+                _rangesWithoutEntry.AddOrUpdate(rangeWithoutEntry, null);
+
+            return true;
         }
 
         /// <returns>True, if the entry was an entry of the range.</returns>

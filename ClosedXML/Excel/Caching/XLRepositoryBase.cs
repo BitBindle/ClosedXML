@@ -92,17 +92,6 @@ namespace ClosedXML.Excel.Caching
             return Store(ref key, value)!;
         }
 
-        public Tvalue? Replace(ref Tkey oldKey, ref Tkey newKey)
-        {
-            if (_storage.TryRemove(oldKey, out var cachedReference) && cachedReference != null)
-            {
-                _storage.TryAdd(newKey, cachedReference);
-                return GetOrCreate(ref newKey);
-            }
-
-            return null;
-        }
-
         public void Remove(ref Tkey key)
         {
             _storage.TryRemove(key, out _);

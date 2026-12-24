@@ -475,6 +475,41 @@ public class DeleteOfUsedRangeTests
     }
 
     [Test]
+    public void Merged_range_does_not_change_with_the_data_range_of_a_table([Values] bool isDataRangeMerged)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) });
+        var dataRange = table.DataRange!;
+        (isDataRangeMerged ? dataRange : ws.Range("A2:B3")).Merge();
+        ws.Range("A2:B3").Select();
+
+        dataRange.InsertColumnsAfter(1);
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("A3:B4", ws.MergedRanges.Single().RangeAddress.ToString());
+        Assert.AreEqual("A3:B4", ws.SelectedRanges.Single().RangeAddress.ToString());
+    }
+
+    [Test]
+    public void Totals_row_that_is_the_last_row_of_a_table_removes_the_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) });
+        table.ShowTotalsRow = true;
+        for (var i = 0; i < 3; ++i)
+            ws.Row(1).Delete();
+
+        Assert.AreEqual("A1:B1", table.RangeAddress.ToString());
+
+        table.ShowTotalsRow = false;
+
+        Assert.IsEmpty(ws.Tables);
+        SaveAndLoad(wb, loaded => Assert.IsEmpty(loaded.Tables));
+    }
+
+    [Test]
     public void Picture_corner_that_moves_to_the_deleted_cell_still_moves()
     {
         using var wb = new XLWorkbook();
