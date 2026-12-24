@@ -201,6 +201,20 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual("Sheet2!B2:E6", copy.Ranges.Last().RangeAddress.ToString(XLReferenceStyle.A1, true));
         }
 
+        [Test, Issue("184")]
+        public void Copy_of_a_sheet_keeps_a_defined_name_hidden()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.DefinedNames.Add("Hidden", ws.Range("A1:A2")).Visible = false;
+            ws.DefinedNames.Add("Visible", ws.Range("B1:B2"));
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.IsFalse(copy.DefinedName("Hidden")!.Visible);
+            Assert.IsTrue(copy.DefinedName("Visible")!.Visible);
+        }
+
         [Test]
         public void Copy_table_references_to_different_worksheet()
         {

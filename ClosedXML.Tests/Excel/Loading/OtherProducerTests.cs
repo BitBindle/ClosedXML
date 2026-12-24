@@ -1339,6 +1339,11 @@ internal class OtherProducerTests
         using var saved = PackageEditor.Save(wb);
         Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(saved, SheetPart, "dynamicFilter"));
 
+        using var other = new XLWorkbook();
+        wb.Worksheet(1).CopyTo(other).AutoFilter.Reapply();
+        using var savedCopy = PackageEditor.Save(other);
+        Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(savedCopy, SheetPart, "dynamicFilter"));
+
         column.BelowAverage();
         using var changed = PackageEditor.Save(wb);
         StringAssert.Contains("belowAverage", PackageEditor.ReadElements(changed, SheetPart, "dynamicFilter").Single());
@@ -1434,6 +1439,84 @@ internal class OtherProducerTests
         using var saved = PackageEditor.Save(wb);
 
         Assert.AreEqual(new[] { $"<dxf>{format}</dxf>" }, PackageEditor.ReadElements(saved, StylesPart, "dxf"));
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Copy_of_a_sheet_has_the_filters_of_the_file(
+        [Values("""<x:colorFilter dxfId="0" />""", """<x:iconFilter iconSet="3Arrows" iconId="1" />""", """<x:dynamicFilter type="thisMonth" val="45413" maxVal="45444" />""")] string filter,
+        [Values] bool isOtherWorkbook)
+    {
+        using var file = CreateFileWithFilters(filter);
+        using var wb = new XLWorkbook(file);
+        using var otherWb = new XLWorkbook();
+
+        // The other workbook has a different format with the same id.
+        otherWb.AddWorksheet("Formats").Range("A1:A2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Red);
+        var targetWb = isOtherWorkbook ? otherWb : wb;
+
+        // Only the filters use the format now.
+        wb.Worksheet(1).ConditionalFormats.RemoveAll();
+        var copy = wb.Worksheet(1).CopyTo(targetWb, "Copy");
+        if (!isOtherWorkbook)
+            wb.Worksheet(1).AutoFilter.Clear();
+
+        var expectedType = filter.Contains("dynamic") ? XLFilterType.Dynamic : XLFilterType.Other;
+        Assert.AreEqual((expectedType, expectedType), (copy.AutoFilter.Column(1).FilterType, copy.Tables.Single().AutoFilter.Column(1).FilterType));
+        if (((XLFilterColumn)copy.AutoFilter.Column(1)).OtherFilterFormat is { } format)
+            Assert.IsTrue(targetWb.Styles.DifferentialFormats.ContainsValue(format));
+
+        using var saved = PackageEditor.Save(targetWb);
+        var name = filter[3..filter.IndexOf(' ')];
+        foreach (var part in new[] { "xl/worksheets/sheet2.xml", isOtherWorkbook ? TablePart : "xl/tables/table2.xml" })
+        {
+            var savedFilter = PackageEditor.ReadElements(saved, part, name).Single();
+            if (name != "colorFilter")
+            {
+                Assert.AreEqual(filter.Replace("x:", ""), savedFilter);
+                continue;
+            }
+
+            var formatId = int.Parse(System.Text.RegularExpressions.Regex.Match(savedFilter, "dxfId=\"(\\d+)\"").Groups[1].Value);
+            StringAssert.Contains(XLColor.Blue.Color.ToArgb().ToString("X"), PackageEditor.ReadElements(saved, StylesPart, "dxf")[formatId]);
+        }
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Copy_of_a_table_does_not_have_the_conditions_of_its_filter(
+        [Values("""<x:colorFilter dxfId="0" />""", """<x:iconFilter iconSet="3Arrows" iconId="1" />""", """<x:dynamicFilter type="thisMonth" />""", """<x:dynamicFilter type="aboveAverage" />""")] string filter,
+        [Values] bool isOtherWorkbook)
+    {
+        using var file = CreateFileWithFilters(filter);
+        using var wb = new XLWorkbook(file);
+        using var otherWb = new XLWorkbook();
+        var targetWb = isOtherWorkbook ? otherWb : wb;
+        var target = targetWb.AddWorksheet("Copy");
+
+        var copy = wb.Worksheet(1).Table("T").CopyTo(target);
+
+        Assert.IsTrue(copy.ShowAutoFilter);
+        Assert.AreEqual(XLFilterType.None, copy.AutoFilter.Column(1).FilterType);
+        Assert.AreNotEqual(XLFilterType.None, wb.Worksheet(1).Table("T").AutoFilter.Column(1).FilterType);
+        if (!isOtherWorkbook)
+            copy.Name = "Copied";
+
+        PackageEditor.Save(targetWb).Dispose();
+    }
+
+    private static MemoryStream CreateFileWithFilters(string filter)
+    {
+        var file = CreateFile(ws =>
+        {
+            ws.Range("E1:E2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Blue);
+            ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage();
+            ws.Range("C1:C3").CreateTable("T").AutoFilter.Column(1).AboveAverage();
+        });
+        foreach (var part in new[] { SheetPart, TablePart })
+            PackageEditor.Edit(file, part, xml => ReplaceElement(xml, "dynamicFilter", filter));
+
+        return file;
     }
 
     [Test]

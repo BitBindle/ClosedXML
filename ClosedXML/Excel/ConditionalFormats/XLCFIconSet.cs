@@ -12,7 +12,7 @@ namespace ClosedXML.Excel
         public IXLCFIconSet AddValue(XLCFIconSetOperator setOperator, String value, XLCFContentType type)
         {
             _conditionalFormat.IconSetOperators.Add(setOperator);
-            _conditionalFormat.Values.Add(new XLFormula { Value = value });
+            _conditionalFormat.Values.Add(XLFormula.CreateThreshold(type, value));
             _conditionalFormat.ContentTypes.Add(type);
             return new XLCFIconSet(_conditionalFormat);
         }

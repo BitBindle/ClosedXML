@@ -43,6 +43,85 @@ namespace ClosedXML.Excel.IO
             StreamToPart(worksheetDom, worksheetPart, xlWorksheet, context, options);
         }
 
+        /// <summary>
+        /// Give the rules of a sheet the priorities 1, 2, 3 and so on. The rules keep their order.
+        /// </summary>
+        /// <param name="worksheet">The element with the extension list. The save keeps the rules of the list that the
+        /// load does not read. They share the priorities with the other rules, so the method also changes them.</param>
+        /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables, sorted by the priority.</param>
+        /// <param name="context">The method adds the priorities of the <paramref name="conditionalFormats"/> to it.</param>
+        private static void SetUniquePriorities(Worksheet worksheet, List<XLConditionalFormat> conditionalFormats, SaveContext context)
+        {
+            // An extension of a rule, for example of a data bar, has the id of the rule. It is not a rule of its own.
+            var ids = conditionalFormats.Select(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var extensionRules = worksheet.Elements<WorksheetExtensionList>()
+                .SelectMany(list => list.Descendants<X14.ConditionalFormattingRule>())
+                .Where(rule => rule.Priority is { HasValue: true } && !(rule.Id?.Value is { } id && ids.Contains(id)))
+                .OrderBy(rule => rule.Priority!.Value)
+                .ToList();
+
+            var priority = 0;
+            var extensionIndex = 0;
+            foreach (var conditionalFormat in conditionalFormats)
+            {
+                while (extensionIndex < extensionRules.Count && extensionRules[extensionIndex].Priority!.Value < conditionalFormat.Priority)
+                    extensionRules[extensionIndex++].Priority = ++priority;
+
+                context.ConditionalFormatPriorities.Add(conditionalFormat, ++priority);
+            }
+
+            while (extensionIndex < extensionRules.Count)
+                extensionRules[extensionIndex++].Priority = ++priority;
+
+            // After a failed save, the source still has the old priorities of the extension list. The next save compares
+            // them with the priorities of the formats.
+            context.SourceActions.Add(() => conditionalFormats.ForEach(cf => cf.Priority = context.ConditionalFormatPriorities[cf]));
+        }
+
+        /// <summary>
+        /// Remove the extensions of the data bars that the user deleted. A rule of the extension list with a priority is
+        /// not an extension of a different rule, so it stays.
+        /// </summary>
+        private static void RemoveExtensionsOfDeletedDataBars(Worksheet worksheet, List<XLConditionalFormat> conditionalFormats, XLWorksheetContentManager cm)
+        {
+            if (worksheet.Elements<WorksheetExtensionList>().FirstOrDefault() is not { } extensionList)
+                return;
+
+            var ids = conditionalFormats.Select(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var deletedRules = extensionList.Descendants<X14.ConditionalFormattingRule>()
+                .Where(rule => rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null && rule.Id?.Value is { } id && !ids.Contains(id))
+                .ToList();
+            foreach (var rule in deletedRules)
+                RemoveExtensionRule(rule);
+
+            if (deletedRules.Count == 0)
+                return;
+
+            foreach (var extension in extensionList.Elements<WorksheetExtension>().ToList())
+            {
+                if (extension.GetFirstChild<X14.ConditionalFormattings>() is { HasChildren: false })
+                    extension.Remove();
+            }
+
+            if (!extensionList.HasChildren)
+            {
+                extensionList.Remove();
+                cm.SetElement(XLWorksheetContents.WorksheetExtensionList, null);
+            }
+        }
+
+        /// <summary>
+        /// Remove a rule of the extension list. Other rules can have the same areas, so the parent element can also
+        /// contain them. Remove the parent element only if it has no other rule.
+        /// </summary>
+        private static void RemoveExtensionRule(X14.ConditionalFormattingRule rule)
+        {
+            var parent = rule.Parent;
+            rule.Remove();
+            if (parent?.Elements<X14.ConditionalFormattingRule>().Any() is false)
+                parent.Remove();
+        }
+
         private static Worksheet GetWorksheetDom(
             bool partIsEmpty,
             WorksheetPart worksheetPart,
@@ -678,8 +757,8 @@ namespace ClosedXML.Excel.IO
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
                 .ToList();
-            for (var i = 0; i < xlConditionalFormats.Count; ++i)
-                xlConditionalFormats[i].Priority = i + 1;
+            SetUniquePriorities(worksheet, xlConditionalFormats, context);
+            RemoveExtensionsOfDeletedDataBars(worksheet, xlConditionalFormats, cm);
 
             if (!xlConditionalFormats.Any())
             {
@@ -711,7 +790,7 @@ namespace ClosedXML.Excel.IO
                     };
                     foreach (var cf in cfGroup.CfList)
                     {
-                        var xlCf = XLCFConverters.Convert(cf, cf.Priority, context);
+                        var xlCf = XLCFConverters.Convert(cf, context.ConditionalFormatPriorities[cf], context);
 
                         // A formula of a rule is an ST_Formula. It is an ST_Xstring, so encode special characters.
                         foreach (var formula in xlCf.Elements<Formula>())
@@ -765,10 +844,7 @@ namespace ClosedXML.Excel.IO
                         var conditionalFormattingRule = conditionalFormattings.Descendants<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormattingRule>()
                                 .SingleOrDefault(r => String.Equals(r.Id?.Value, xlConditionalFormat.Id.WrapInBraces(), StringComparison.OrdinalIgnoreCase));
                         if (conditionalFormattingRule != null)
-                        {
-                            var conditionalFormat = conditionalFormattingRule.Ancestors<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting>().SingleOrDefault();
-                            conditionalFormattings.RemoveChild<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting>(conditionalFormat);
-                        }
+                            RemoveExtensionRule(conditionalFormattingRule);
 
                         var conditionalFormatting = new DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting();
                         conditionalFormatting.AddNamespaceDeclaration("xm", XmMain2006);
@@ -2680,7 +2756,7 @@ namespace ClosedXML.Excel.IO
                     WriteCellValue(xml, xlCell, context);
                     xml.WriteEndElement(); // cell
                 }
-                else if ((rowStyleId ?? 0) != styleId || (rowStyleId is null && GetColumnStyleId(xlCell, context) != styleId))
+                else if ((rowStyleId ?? GetColumnStyleId(xlCell, context)) != styleId)
                 {
                     // Cell is blank and should be written only if it has different style from parent.
                     // Non-written cells use inherited style of a row. If the row has no style, they use the style of the column.

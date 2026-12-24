@@ -796,6 +796,25 @@ namespace ClosedXML.Tests.Excel
         }
 
         [Test]
+        [Issue("184")]
+        public void Hidden_totals_row_of_a_copied_sheet_uses_the_new_table_name()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Data");
+            var table = ws.Cell("A1").InsertTable(new[] { new { A = 1 }, new { A = 2 } }, "Sales", true);
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowFormulaA1 = "MAX(Sales[A])*2";
+            table.ShowTotalsRow = false;
+
+            var copy = ws.CopyTo("Copy");
+            copy.Tables.Single().ShowTotalsRow = true;
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual("MAX(Sales1[A])*2", copy.Cell("A4").FormulaA1);
+            Assert.AreEqual("MAX(Sales[A])*2", ws.Cell("A4").FormulaA1);
+        }
+
+        [Test]
         public void Resize_to_more_rows_keeps_a_cell_below_the_table_that_has_the_text_of_the_label()
         {
             using var wb = new XLWorkbook();

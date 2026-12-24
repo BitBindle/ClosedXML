@@ -144,6 +144,22 @@ namespace ClosedXML.Excel
             return filterColumn;
         }
 
+        /// <summary>
+        /// Copy the conditions and the sort of a different autofilter. The method does not change the range and the
+        /// visibility of rows.
+        /// </summary>
+        internal void CopyConditionsFrom(XLAutoFilter other)
+        {
+            var styles = ((XLWorksheet)RequiredRange.Worksheet).Workbook.Styles;
+            foreach (var (columnNumber, column) in other._columns)
+                Column(columnNumber).CopyFrom(column, styles);
+
+            IsEnabled = other.IsEnabled;
+            Sorted = other.Sorted;
+            SortColumn = other.SortColumn;
+            SortOrder = other.SortOrder;
+        }
+
         internal XLAutoFilter Clear()
         {
             if (!IsEnabled) return this;

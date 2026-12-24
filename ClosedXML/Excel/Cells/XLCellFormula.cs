@@ -374,6 +374,38 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get a copy of the formula that uses new names of tables.
+        /// </summary>
+        /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
+        /// <param name="sheetName">The name of the sheet of the formula.</param>
+        /// <param name="tableRename">The visitor that changes the names of the tables.</param>
+        /// <returns>The changed copy, or <c>null</c> when the formula does not use the tables.</returns>
+        internal XLCellFormula? GetCopyWithTableNames(Point origin, string sheetName, RenameRefModVisitor tableRename)
+        {
+            // Most formulas do not use a table, so do not parse them.
+            if (Type == FormulaType.DataTable || !A1.Contains('['))
+                return null;
+
+            string renamed;
+            try
+            {
+                renamed = FormulaConverter.ModifyA1(A1, sheetName, origin.Row, origin.Column, tableRename);
+            }
+            catch (ParsingException)
+            {
+                // The parser cannot find the tables of an unparsable formula. The formula stays the same.
+                return null;
+            }
+
+            if (renamed == A1)
+                return null;
+
+            var copy = GetCopy();
+            copy.A1 = renamed;
+            return copy;
+        }
+
+        /// <summary>
         /// Shift the references of an array formula or a data table formula, after an insert or a
         /// delete of cells. The cells of the formula share it, so the method changes it for all of
         /// them. The type of the formula stays the same.

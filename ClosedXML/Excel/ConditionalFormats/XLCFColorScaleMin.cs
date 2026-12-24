@@ -12,7 +12,7 @@ namespace ClosedXML.Excel
 
         public IXLCFColorScaleMid Minimum(XLCFContentType type, String value, XLColor color)
         {
-            _conditionalFormat.Values.Initialize(new XLFormula { Value = value });
+            _conditionalFormat.Values.Initialize(XLFormula.CreateThreshold(type, value));
             _conditionalFormat.Colors.Initialize(color);
             _conditionalFormat.ContentTypes.Initialize(type);
             return new XLCFColorScaleMid(_conditionalFormat);

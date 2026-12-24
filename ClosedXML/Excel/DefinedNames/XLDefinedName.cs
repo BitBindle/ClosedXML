@@ -125,7 +125,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             Sheets = new Dictionary<string, string?> { { sheet.Name, targetSheet.Name } },
             Tables = tableRenames,
         });
-        var copiedName = new XLDefinedName(targetSheet.DefinedNames, Name, false, copiedFormula, Comment);
+        var copiedName = new XLDefinedName(targetSheet.DefinedNames, Name, false, copiedFormula, Comment) { Visible = Visible };
         return targetSheet.DefinedNames.Add(Name, copiedName);
     }
 
