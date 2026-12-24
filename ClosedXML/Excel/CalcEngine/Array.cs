@@ -21,6 +21,18 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public abstract int Height { get; }
 
     /// <summary>
+    /// The number of columns up to the last one that can have a value. All elements of the other columns are blank, so
+    /// a search for a value that is not blank does not have to read them. The calculation of a cell can increase it.
+    /// </summary>
+    public virtual int UsedWidth => Width;
+
+    /// <summary>
+    /// The number of rows up to the last one that can have a value. All elements of the other rows are blank, so
+    /// a search for a value that is not blank does not have to read them. The calculation of a cell can increase it.
+    /// </summary>
+    public virtual int UsedHeight => Height;
+
+    /// <summary>
     /// Get a value at specified coordinate.
     /// </summary>
     /// <param name="y">Uses 0-based notation.</param>
@@ -206,6 +218,10 @@ internal class ReferenceArray : Array
     public override int Width => _area.ColumnSpan;
 
     public override int Height => _area.RowSpan;
+
+    public override int UsedWidth => Math.Clamp(_context.GetLastUsedColumn(_area.Worksheet) - _offsetColumn + 1, 0, Width);
+
+    public override int UsedHeight => Math.Clamp(_context.GetLastUsedRow(_area.Worksheet) - _offsetRow + 1, 0, Height);
 }
 
 internal class RepeatedColumnArray : Array
@@ -407,6 +423,10 @@ internal class TransposedArray : Array
     public override int Width => _original.Height;
 
     public override int Height => _original.Width;
+
+    public override int UsedWidth => _original.UsedHeight;
+
+    public override int UsedHeight => _original.UsedWidth;
 }
 
 /// <summary>

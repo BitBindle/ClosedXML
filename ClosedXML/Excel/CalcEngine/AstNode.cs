@@ -168,6 +168,27 @@ namespace ClosedXML.Excel.CalcEngine
     }
 
     /// <summary>
+    /// A call of a lambda directly after the function that returns it, e.g. <c>LAMBDA(x,x+1)(5)</c>.
+    /// </summary>
+    internal class LambdaCallNode : ValueNode
+    {
+        public LambdaCallNode(ValueNode function, IReadOnlyList<ValueNode> arguments)
+        {
+            Function = function;
+            Arguments = arguments;
+        }
+
+        /// <summary>
+        /// The function that returns the lambda. For <c>F(1)(2)</c>, it is <c>F(1)</c>.
+        /// </summary>
+        public ValueNode Function { get; }
+
+        public IReadOnlyList<ValueNode> Arguments { get; }
+
+        public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
+    }
+
+    /// <summary>
     /// A function call, e.g. <c>SIN(0.5)</c>.
     /// </summary>
     internal class FunctionNode : ValueNode
