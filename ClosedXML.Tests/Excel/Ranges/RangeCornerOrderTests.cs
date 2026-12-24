@@ -191,6 +191,11 @@ internal class RangeCornerOrderTests
         Assert.Throws<ArgumentOutOfRangeException>(() => parent.Range(ws.Cell("C4"), ws.Cell("A1")));
         Assert.Throws<ArgumentOutOfRangeException>(() => parent.Range(ws.Cell("A3"), ws.Cell("C2")));
 
+        // An invalid corner has no position, so the corners keep their order.
+        var invalidAddress = ws.Range(2, 2, 0, 0).RangeAddress;
+        Assert.IsFalse(invalidAddress.IsValid);
+        Assert.AreEqual("B2", invalidAddress.FirstAddress.ToString());
+
         // The rows below a header row without data rows are an empty area. It must not become the header row.
         var header = ws.Range("E1:F1");
         Assert.Throws<ArgumentOutOfRangeException>(() => header.Range(header.FirstCell().CellBelow(), header.LastCell()));
