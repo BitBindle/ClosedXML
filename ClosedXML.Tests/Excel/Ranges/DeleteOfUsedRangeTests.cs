@@ -509,6 +509,89 @@ public class DeleteOfUsedRangeTests
         SaveAndLoad(wb, loaded => Assert.IsEmpty(loaded.Tables));
     }
 
+    [TestCase("4:6", "B3:C3")]
+    [TestCase("5:9", "B3:C4")]
+    [TestCase("1:3", "B1:C2")]
+    [TestCase("4:4", "B3:C4")]
+    public void Delete_that_ends_after_a_range_keeps_the_other_rows(string deleted, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Range("B3:C5").SetAutoFilter();
+        ws.Range("B3:C5").Merge();
+        ws.PageSetup.PrintAreas.Add("B3:C5");
+        ws.Range("F3:G5").Merge();
+
+        ws.Range(deleted).Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.AreEqual(expected.Replace('B', 'F').Replace('C', 'G'), ws.MergedRanges.Last().RangeAddress.ToString());
+        AssertAreas(ws);
+        SaveAndLoad(wb, AssertAreas);
+
+        void AssertAreas(IXLWorksheet sheet)
+        {
+            Assert.AreEqual(expected, sheet.AutoFilter.Range!.RangeAddress.ToStringRelative());
+            Assert.AreEqual(expected, sheet.PageSetup.PrintAreas.Single().RangeAddress.ToStringRelative());
+            Assert.AreEqual(expected, sheet.MergedRanges.First().RangeAddress.ToStringRelative());
+        }
+    }
+
+    [TestCase("D:F", "C2:C4")]
+    [TestCase("E:H", "C2:D4")]
+    [TestCase("A:C", "A2:B4")]
+    public void Delete_that_ends_after_a_range_keeps_the_other_columns(string deleted, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Range("C2:E4").Merge();
+        ws.PageSetup.PrintAreas.Add("C2:E4");
+
+        ws.Range(deleted).Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        AssertAreas(ws);
+        SaveAndLoad(wb, AssertAreas);
+
+        void AssertAreas(IXLWorksheet sheet)
+        {
+            Assert.AreEqual(expected, sheet.PageSetup.PrintAreas.Single().RangeAddress.ToStringRelative());
+            Assert.AreEqual(expected, sheet.MergedRanges.Single().RangeAddress.ToStringRelative());
+        }
+    }
+
+    [TestCase("5:7", "B3:C4")]
+    [TestCase("4:6", "B3:C3")]
+    public void Delete_that_ends_after_a_table_keeps_the_table(string deleted, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("B3").InsertTable(new[] { (1, 2), (3, 4) });
+
+        ws.Range(deleted).Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.AreEqual(expected, table.RangeAddress.ToString());
+        Assert.AreSame(table, ws.Tables.Single());
+    }
+
+    [Test]
+    public void Deleted_full_columns_and_rows_have_no_valid_address()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var columns = ws.Range("A:B");
+        var otherColumns = ws.Range("D:E");
+        columns.Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.IsFalse(columns.RangeAddress.IsValid);
+        Assert.AreEqual("D1:E1048576", otherColumns.RangeAddress.ToString());
+
+        var rows = ws.Range("1:2");
+        var otherRows = ws.Range("4:5");
+        rows.Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        Assert.IsFalse(rows.RangeAddress.IsValid);
+        Assert.AreEqual("A4:XFD5", otherRows.RangeAddress.ToString());
+    }
+
     [Test]
     public void Picture_corner_that_moves_to_the_deleted_cell_still_moves()
     {

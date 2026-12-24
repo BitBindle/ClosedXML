@@ -1505,7 +1505,8 @@ namespace ClosedXML.Excel
 
             foreach (var storedRange in rangesToShift)
             {
-                if (!storedRange.IsEntireColumn())
+                // An entire column changes only if the delete removes all its rows.
+                if (!storedRange.IsEntireColumn() || (isDelete && area.HasFullColumnHeight))
                     storedRange.WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
             }
 
@@ -1527,7 +1528,8 @@ namespace ClosedXML.Excel
 
             foreach (var storedRange in rangesToShift)
             {
-                if (!storedRange.IsEntireRow())
+                // An entire row changes only if the delete removes all its columns.
+                if (!storedRange.IsEntireRow() || (isDelete && area.HasFullRowWidth))
                     storedRange.WorksheetRangeShiftedColumns(shiftedRange, columnsShifted);
             }
 

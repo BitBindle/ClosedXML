@@ -1391,7 +1391,10 @@ namespace ClosedXML.Excel
 
             int newRightBoundary = thisRangeAddress.LastAddress.ColumnNumber;
             if (shiftRightBoundary)
-                newRightBoundary += columnsShifted;
+            {
+                // A delete can end after the range. It removes only the columns of the range from the first deleted column.
+                newRightBoundary = Math.Max(newRightBoundary + columnsShifted, shiftedRange.RangeAddress.FirstAddress.ColumnNumber - 1);
+            }
 
             bool destroyedByShift = newRightBoundary < newLeftBoundary;
 
@@ -1444,7 +1447,10 @@ namespace ClosedXML.Excel
 
             int newBottomBoundary = thisRangeAddress.LastAddress.RowNumber;
             if (shiftBottomBoundary)
-                newBottomBoundary += rowsShifted;
+            {
+                // A delete can end after the range. It removes only the rows of the range from the first deleted row.
+                newBottomBoundary = Math.Max(newBottomBoundary + rowsShifted, shiftedRange.RangeAddress.FirstAddress.RowNumber - 1);
+            }
 
             bool destroyedByShift = newBottomBoundary < newTopBoundary;
 
