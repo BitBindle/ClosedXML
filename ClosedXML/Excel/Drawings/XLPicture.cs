@@ -49,9 +49,9 @@ namespace ClosedXML.Excel.Drawings
             };
 
             // Calculate default picture ID
-            var allPictures = worksheet.Workbook.Worksheets.SelectMany(ws => ws.Pictures);
-            var freeId = allPictures.Select(x => x.Id).DefaultIfEmpty(0).Max() + 1;
-            _id = freeId;
+            var usedIds = worksheet.Workbook.Worksheets.SelectMany(ws => ws.Pictures).Select(x => x.Id).ToHashSet();
+            var maxId = usedIds.DefaultIfEmpty(0).Max();
+            _id = maxId < Int32.MaxValue ? maxId + 1 : Enumerable.Range(1, Int32.MaxValue).First(id => !usedIds.Contains(id));
 
             var info = worksheet.Workbook.GraphicEngine.GetPictureInfo(stream, format);
             Init(info);
@@ -199,6 +199,11 @@ namespace ClosedXML.Excel.Drawings
         internal String? RelId { get; set; }
 
         /// <summary>
+        /// The anchor of the picture at the last load or save. The value is null, if the picture is not in the drawing part.
+        /// </summary>
+        internal XLSavedAnchor? SavedAnchor { get; set; }
+
+        /// <summary>
         /// Create a copy of the picture on a different worksheet.
         /// </summary>
         /// <param name="targetSheet">The worksheet to which the picture will be copied.</param>
@@ -210,7 +215,7 @@ namespace ClosedXML.Excel.Drawings
 
         public void Delete()
         {
-            Worksheet.Pictures.Delete(this.Name);
+            Worksheet.Pictures.Delete(this);
         }
 
         /// <summary>
@@ -335,23 +340,35 @@ namespace ClosedXML.Excel.Drawings
                     .WithSize(Width, Height)
                     .WithPlacement(Placement);
 
-            switch (Placement)
-            {
-                case XLPicturePlacement.FreeFloating:
-                    newPicture.MoveTo(Left, Top);
-                    break;
+            // A new picture has no markers until the first move.
+            var layout = GetLayout();
+            var newMarkers = ((XLPicture)newPicture).Markers;
+            if (layout.TopLeft is var (topRow, leftColumn, topLeftOffset))
+                newMarkers[XLMarkerPosition.TopLeft] = new XLMarker(targetSheet.Cell(topRow, leftColumn), topLeftOffset);
 
-                case XLPicturePlacement.Move:
-                    newPicture.MoveTo(targetSheet.Cell(GetMarker(XLMarkerPosition.TopLeft).Cell.Address), GetOffset(XLMarkerPosition.TopLeft));
-                    break;
-
-                case XLPicturePlacement.MoveAndSize:
-                    newPicture.MoveTo(targetSheet.Cell(GetMarker(XLMarkerPosition.TopLeft).Cell.Address), GetOffset(XLMarkerPosition.TopLeft), targetSheet.Cell(GetMarker(XLMarkerPosition.BottomRight).Cell.Address),
-                        GetOffset(XLMarkerPosition.BottomRight));
-                    break;
-            }
+            if (layout.BottomRight is var (bottomRow, rightColumn, bottomRightOffset))
+                newMarkers[XLMarkerPosition.BottomRight] = new XLMarker(targetSheet.Cell(bottomRow, rightColumn), bottomRightOffset);
 
             return newPicture;
+        }
+
+        /// <summary>
+        /// Get the values that the anchor of the picture depends on.
+        /// </summary>
+        internal XLPictureLayout GetLayout()
+        {
+            // The markers can have values that the placement does not use.
+            return new XLPictureLayout(
+                Placement,
+                Width,
+                Height,
+                Placement == XLPicturePlacement.FreeFloating ? (1, 1, new System.Drawing.Point(Left, Top)) : GetMarkerPosition(XLMarkerPosition.TopLeft),
+                Placement == XLPicturePlacement.MoveAndSize ? GetMarkerPosition(XLMarkerPosition.BottomRight) : null);
+
+            (Int32, Int32, System.Drawing.Point)? GetMarkerPosition(XLMarkerPosition position)
+            {
+                return Markers[position] is { } marker ? (marker.RowNumber, marker.ColumnNumber, marker.Offset) : null;
+            }
         }
 
         private XLMarker GetMarker(XLMarkerPosition position)
