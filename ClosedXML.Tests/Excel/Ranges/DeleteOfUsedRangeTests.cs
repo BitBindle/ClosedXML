@@ -366,7 +366,7 @@ public class DeleteOfUsedRangeTests
         var unlisted = ws.Range(unlistedAddress).AsTable("Unlisted");
         unlisted.Theme = XLTableTheme.TableStyleDark1;
         ws.Range(unlistedAddress == "B2:C4" ? "B2:C5" : "B2:C4").CreateTable("Data");
-        ws.Row(unlistedAddress == "B2:C4" ? 4 : 5).Delete();
+        ws.Row(5).Delete();
         ws.Tables.Remove("Data");
 
         var table = ws.Cell("B2").InsertTable(new[] { new { C = 1, D = 2 }, new { C = 3, D = 4 } }, "New");
