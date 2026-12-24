@@ -464,6 +464,29 @@ public class LetLambdaTests
     }
 
     [Test]
+    public void Change_in_loaded_workbook_calculates_formulas_with_local_names()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A1").Value = 3;
+            ws.Cell("B1").FormulaA1 = "LET(x,A1,x+1)";
+            ws.Cell("C1").FormulaA1 = "Twice(B1)";
+            wb.DefinedNames.Add("Twice", "LAMBDA(x,x*2+Sheet1!$A$1)");
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        var sheet = loaded.Worksheet(1);
+        sheet.Cell("A1").Value = 10;
+
+        Assert.AreEqual(33, loaded.Evaluate("LET(x,Sheet1!C1,x+1)"));
+        Assert.AreEqual(11, sheet.Cell("B1").Value);
+        Assert.AreEqual(32, sheet.Cell("C1").Value);
+    }
+
+    [Test]
     public void Save_and_load_keep_formulas()
     {
         using var stream = new MemoryStream();
