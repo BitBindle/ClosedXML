@@ -2782,7 +2782,7 @@ namespace ClosedXML.Excel.IO
                     WriteCellValue(xml, xlCell, context);
                     xml.WriteEndElement(); // cell
                 }
-                else if ((rowStyleId ?? 0) != styleId || (rowStyleId is null && GetColumnStyleId(xlCell, context) != styleId))
+                else if ((rowStyleId ?? GetColumnStyleId(xlCell, context)) != styleId)
                 {
                     // Cell is blank and should be written only if it has different style from parent.
                     // Non-written cells use inherited style of a row. If the row has no style, they use the style of the column.

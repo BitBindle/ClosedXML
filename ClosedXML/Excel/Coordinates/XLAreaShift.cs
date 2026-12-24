@@ -143,6 +143,21 @@ internal sealed class XLAreaShift
     }
 
     /// <summary>
+    /// Change the references to the changed sheet in the formulas of rules of another sheet. The areas of these rules
+    /// stay. This method does not change a rule of the changed sheet.
+    /// </summary>
+    /// <param name="ruleSheet">The sheet of the rules.</param>
+    /// <param name="rules">The rules to change.</param>
+    internal void ShiftFormulasOfOtherSheet(XLWorksheet ruleSheet, IEnumerable<IXLAreaFormulas> rules)
+    {
+        if (ruleSheet == _changedSheet)
+            return;
+
+        foreach (var rule in rules)
+            TryShift(ruleSheet, rule);
+    }
+
+    /// <summary>
     /// Split the rule before the shift, so each rule needs only one formula after the shift.
     /// </summary>
     /// <returns>The new rules. The original rule keeps the cells that have the same formula as its first cell.</returns>
