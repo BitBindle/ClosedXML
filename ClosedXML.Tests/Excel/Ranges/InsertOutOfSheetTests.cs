@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using ClosedXML.Excel;
+using ClosedXML.Excel.Drawings;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.Ranges
@@ -548,6 +549,97 @@ namespace ClosedXML.Tests.Excel.Ranges
 
             Assert.IsFalse(ws.AutoFilter.IsEnabled);
             Assert.IsTrue(ws.Row(1048575).IsHidden);
+        }
+
+        [TestCase(true, 1, "A1048574", 10)]
+        [TestCase(true, 2, "A1048575", 10)]
+        [TestCase(true, 3, "A1048576", 10)]
+        [TestCase(true, 4, "A1048576", 0)]
+        [TestCase(false, 1, "XFB1", 10)]
+        [TestCase(false, 2, "XFC1", 10)]
+        [TestCase(false, 3, "XFD1", 10)]
+        [TestCase(false, 4, "XFD1", 0)]
+        [Issue("205")]
+        public void End_of_a_picture_is_not_before_its_start(bool insertRows, int count, string expectedStart, int expectedOffset)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.ImageHandling.png");
+            var picture = ws.AddPicture(stream);
+            var (start, end) = insertRows ? ("A1048573", "D1048575") : ("XFA1", "XFC4");
+            picture.MoveTo(ws.Cell(start), 10, 10, ws.Cell(end), 3, 3);
+
+            if (insertRows)
+                ws.Row(1).InsertRowsAbove(count);
+            else
+                ws.Column(1).InsertColumnsBefore(count);
+
+            AssertPicture(picture);
+            using var loaded = SaveAndLoad(wb);
+            AssertPicture(loaded.Worksheet(1).Pictures.Single());
+
+            void AssertPicture(IXLPicture picture)
+            {
+                Assert.AreEqual(expectedStart, picture.TopLeftCell.Address.ToString());
+                var startOffset = picture.GetOffset(XLMarkerPosition.TopLeft);
+                var endOffset = picture.GetOffset(XLMarkerPosition.BottomRight);
+                Assert.AreEqual(expectedOffset, insertRows ? startOffset.Y : startOffset.X);
+                var startPosition = insertRows ? (picture.TopLeftCell.Address.RowNumber, startOffset.Y) : (picture.TopLeftCell.Address.ColumnNumber, startOffset.X);
+                var endPosition = insertRows ? (picture.BottomRightCell.Address.RowNumber, endOffset.Y) : (picture.BottomRightCell.Address.ColumnNumber, endOffset.X);
+                Assert.That(endPosition, Is.GreaterThanOrEqualTo(startPosition));
+            }
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Formula_with_a_reference_wider_than_the_table_includes_a_totals_row_after_the_sheet(
+            [Values("A1", "A1:XFD1", "D1:D3")] string changedCells, [Values] bool isDelete)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range("A1048573:C1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("c").TotalsRowFormulaA1 = "SUM(A1048570:A1048576)";
+            ws.Range("A1:C1").InsertRowsAbove(1);
+
+            // The table does not have the column A now.
+            table.InsertColumnsBefore(1);
+
+            Assert.DoesNotThrow(() =>
+            {
+                if (isDelete)
+                    ws.Range(changedCells).Delete(XLShiftDeletedCells.ShiftCellsUp);
+                else
+                    ws.Range(changedCells).InsertRowsAbove(1);
+
+                ws.Column("F").InsertColumnsBefore(1);
+            });
+            using var otherWb = new XLWorkbook();
+            Assert.DoesNotThrow(() => ws.CopyTo(otherWb, "Other"));
+            Assert.DoesNotThrow(() => table.ShowTotalsRow = true);
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Table_of_all_columns_has_the_fields_of_its_columns([Values] bool hasHeaderRow, [Values(1, 3)] int column, [Values] bool isDelete)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { Enumerable.Range(1, 16384).Select(number => $"n{number}").ToArray() });
+            var table = (XLTable)ws.Range("A1:XFD5").CreateTable("T");
+            table.ShowHeaderRow = hasHeaderRow;
+            Assert.AreEqual(16384, table.FieldNames.Count);
+
+            if (isDelete)
+                ws.Column(column).Delete();
+            else
+                ws.Column(column).InsertColumnsBefore(1);
+
+            var names = table.FieldNames.ToDictionary(pair => pair.Value.Index, pair => pair.Key);
+            Assert.AreEqual(16384, names.Count);
+            Assert.AreEqual(isDelete ? $"n{column + 1}" : $"Column{column}", names[column - 1]);
+            Assert.AreEqual(isDelete ? "Column16384" : "n16383", names[16383]);
         }
 
         [TestCase("A1048576", true, 2, "A1048576")]

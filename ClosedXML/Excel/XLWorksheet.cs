@@ -1700,6 +1700,24 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Move the end marker of each picture to the start marker if an insert puts the end before the start.
+        /// </summary>
+        /// <param name="rows">Does the insert add rows?</param>
+        private void KeepOrderOfMarkers(Boolean rows)
+        {
+            foreach (var picture in Pictures.Cast<XLPicture>().Where(picture => picture.Placement == XLPicturePlacement.MoveAndSize))
+            {
+                if (picture.Markers[XLMarkerPosition.TopLeft] is not { } start || picture.Markers[XLMarkerPosition.BottomRight] is not { } end)
+                    continue;
+
+                if (rows && (end.RowNumber, end.Offset.Y).CompareTo((start.RowNumber, start.Offset.Y)) < 0)
+                    end.MoveTo(Cell(start.RowNumber, end.ColumnNumber), end.Offset with { Y = start.Offset.Y });
+                else if (!rows && (end.ColumnNumber, end.Offset.X).CompareTo((start.ColumnNumber, start.Offset.X)) < 0)
+                    end.MoveTo(Cell(end.RowNumber, start.ColumnNumber), end.Offset with { X = start.Offset.X });
+            }
+        }
+
+        /// <summary>
         /// Get the ranges in the order of the shift. No range gets the address of a range that moves after it.
         /// </summary>
         /// <param name="isDelete">Do the ranges move to the first row or column?</param>
@@ -1745,6 +1763,8 @@ namespace ClosedXML.Excel
                 table._showTotalsRow = false;
 
             MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
+            if (!isDelete)
+                KeepOrderOfMarkers(rows: true);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)
@@ -1767,6 +1787,8 @@ namespace ClosedXML.Excel
             }
 
             MoveMarkers(isDelete ? area.LeftColumn : XLHelper.MaxColumnNumber, rows: false, markers);
+            if (!isDelete)
+                KeepOrderOfMarkers(rows: false);
         }
 
         /// <summary>

@@ -319,6 +319,10 @@ namespace ClosedXML.Excel
             if (isPartial || shift.Apply(area) is not { } newArea || !HasFieldPositions)
                 return;
 
+            // A table over all columns of the sheet does not move.
+            if (area.HasFullRowWidth)
+                newArea = area;
+
             foreach (var (name, field) in GetFieldsToMove().ToList())
             {
                 var column = area.LeftColumn + field.Index;
@@ -331,7 +335,7 @@ namespace ClosedXML.Excel
             if (newArea != area)
                 _areaOfMovedFields = newArea;
             else if (shift.Area.LeftColumn <= area.RightColumn)
-                // The insert does not change the address of a table that ends at the last column of the sheet.
+                // The address does not change if the table ends at the last column of the sheet.
                 _lastRangeAddress = null;
         }
 
