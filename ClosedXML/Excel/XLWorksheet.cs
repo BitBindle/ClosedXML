@@ -1620,6 +1620,13 @@ namespace ClosedXML.Excel
             if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
                 return;
 
+            // A range that has an entry and is also here would move two times.
+            _rangesWithoutEntry.Remove(table);
+
+            // The other table still moves with its cells.
+            if (storedTable is not null)
+                _rangesWithoutEntry.AddOrUpdate(storedTable, null);
+
             _rangeRepository.Remove(ref key);
             _rangeRepository.Store(ref key, table);
         }
