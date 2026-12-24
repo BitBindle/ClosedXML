@@ -1537,12 +1537,74 @@ namespace ClosedXML.Excel
                 .ToList();
         }
 
-        public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
+        /// <summary>
+        /// Get the rows below the header row of each filter with a condition. Only these rows can be hidden by a filter.
+        /// </summary>
+        private List<Area> GetFilteredRows()
+        {
+            var filteredRows = new List<Area>();
+            if (AutoFilter is { HasCondition: true, Range.RangeAddress.IsValid: true })
+                AddRowsBelowHeader(Excel.Area.FromRangeAddress(AutoFilter.Range.RangeAddress), 0);
+
+            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.HasFilterCondition && t.RangeAddress.IsValid))
+                AddRowsBelowHeader(table.Area, table.ShowTotalsRow ? 1 : 0);
+
+            return filteredRows;
+
+            void AddRowsBelowHeader(Area filterArea, int totalsRows)
+            {
+                var rowCount = filterArea.Height - 1 - totalsRows;
+                if (rowCount > 0)
+                    filteredRows.Add(new Area(filterArea.TopRow + 1, filterArea.LeftColumn, filterArea.TopRow + rowCount, filterArea.RightColumn));
+            }
+        }
+
+        /// <summary>
+        /// Show the hidden rows that are no longer below the header row of a filter. Else no filter can show them.
+        /// </summary>
+        /// <param name="oldFilteredRows">The rows of the filters before the shift.</param>
+        /// <param name="deletedRows">The deleted rows, or <c>null</c> when only cells move and the rows stay.</param>
+        private void ShowRowsOutsideOfFilters(List<Area> oldFilteredRows, Area? deletedRows)
+        {
+            if (oldFilteredRows.Count == 0)
+                return;
+
+            var filteredRows = GetFilteredRows();
+            foreach (var (oldRowNumber, row) in Internals.RowsCollection)
+            {
+                if (!row.IsHidden || !IsInRows(oldFilteredRows, oldRowNumber))
+                    continue;
+
+                // The caller moves the rows after the cells.
+                var rowNumber = oldRowNumber;
+                if (deletedRows is { } deleted && oldRowNumber >= deleted.TopRow)
+                {
+                    if (oldRowNumber <= deleted.BottomRow)
+                        continue;
+
+                    rowNumber -= deleted.Height;
+                }
+
+                if (!IsInRows(filteredRows, rowNumber))
+                    row.Unhide();
+            }
+
+            static bool IsInRows(List<Area> areas, int rowNumber)
+            {
+                return areas.Exists(area => area.TopRow <= rowNumber && rowNumber <= area.BottomRow);
+            }
+        }
+
+        /// <param name="range">The inserted or deleted cells, and the cells below them.</param>
+        /// <param name="rowsShifted">The number of inserted rows. It is negative for deleted rows.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their properties?</param>
+        public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted, Boolean areRowsMoved)
         {
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = rowsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : [];
+            var filteredRows = GetFilteredRows();
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1558,6 +1620,10 @@ namespace ClosedXML.Excel
 
             if (isDelete)
                 AfterDeleteOfRange(area, rows: true, markers);
+
+            // An insert of sheet rows moves the hidden rows with the filter.
+            if (isDelete || !areRowsMoved)
+                ShowRowsOutsideOfFilters(filteredRows, areRowsMoved ? area : null);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)

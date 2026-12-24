@@ -1256,7 +1256,7 @@ namespace ClosedXML.Excel
             Int32 firstColumnReturn = RangeAddress.FirstAddress.ColumnNumber;
             Int32 lastColumnReturn = RangeAddress.LastAddress.ColumnNumber;
 
-            Worksheet.NotifyRangeShiftedRows(AsRange(), numberOfRows);
+            Worksheet.NotifyRangeShiftedRows(AsRange(), numberOfRows, areRowsMoved: onlyUsedCells && this.IsEntireRow());
 
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
@@ -1390,7 +1390,7 @@ namespace ClosedXML.Excel
 
             var shiftedRange = AsRange();
             if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
-                Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1);
+                Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1, areRowsMoved);
             else
                 Worksheet.NotifyRangeShiftedColumns(shiftedRange, columnModifier * -1);
         }
