@@ -1354,6 +1354,10 @@ namespace ClosedXML.Excel
 
             var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
 
+            // The clear of the target can remove data validations and conditional formats of the source.
+            var dataValidations = Worksheet.DataValidations.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
+            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
+
             if (!(asRange is XLRow || asRange is XLColumn))
             {
                 targetRange.Clear();

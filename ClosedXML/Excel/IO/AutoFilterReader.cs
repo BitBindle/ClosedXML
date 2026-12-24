@@ -63,6 +63,11 @@ internal class AutoFilterReader
             else if (filterColumn.Filters is { } filters)
             {
                 xlFilterColumn.FilterType = XLFilterType.Regular;
+
+                // An empty text matches a blank cell and an empty text.
+                if (OpenXmlHelper.GetBooleanValueAsBool(filters.Blank, false))
+                    xlFilterColumn.AddFilter(XLFilter.CreateRegularFilter(String.Empty));
+
                 foreach (var filter in filters.OfType<Filter>())
                 {
                     // The value is optional. A filter without a value is for an empty text.
@@ -154,6 +159,11 @@ internal class AutoFilterReader
                 var percentsOrItems = (int)(top10.Val?.Value ?? throw PartStructureException.MissingAttribute("val"));
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
+            }
+            else if (filterColumn.DynamicFilter is { } otherFilter && otherFilter.Type?.Value is { } otherType &&
+                     otherType != DynamicFilterValues.AboveAverage && otherType != DynamicFilterValues.BelowAverage)
+            {
+                xlFilterColumn.LoadOtherDynamicFilter(otherFilter);
             }
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {

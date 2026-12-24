@@ -13,8 +13,23 @@ namespace ClosedXML.Excel
 
         IXLWorksheet Add(Int32 position);
 
+        /// <summary>
+        /// Add a worksheet after the last sheet.
+        /// </summary>
+        /// <param name="sheetName">The name of the new worksheet.</param>
+        /// <exception cref="ArgumentException">
+        /// The name is not valid, or a sheet of the workbook has the name. The sheet can also be a chart sheet.
+        /// </exception>
         IXLWorksheet Add(String sheetName);
 
+        /// <summary>
+        /// Add a worksheet at a position.
+        /// </summary>
+        /// <param name="sheetName">The name of the new worksheet.</param>
+        /// <param name="position">The position of the new worksheet. The first position is 1.</param>
+        /// <exception cref="ArgumentException">
+        /// The name is not valid, or a sheet of the workbook has the name. The sheet can also be a chart sheet.
+        /// </exception>
         IXLWorksheet Add(String sheetName, Int32 position);
 
         IXLWorksheet Add(DataTable dataTable);

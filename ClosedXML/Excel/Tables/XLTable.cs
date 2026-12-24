@@ -766,6 +766,9 @@ namespace ClosedXML.Excel
 
             var uniqueNames = new HashSet<string>();
             _uniqueNames = uniqueNames;
+            if (!_showHeaderRow)
+                return;
+
             Int32 co = 1;
             foreach (var c in Row(1).Cells().OfType<XLCell>())
             {

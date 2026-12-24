@@ -337,6 +337,10 @@ If column uses dynamic filter (``IXLFilterColumn.FilterType == XLFilterType.Dyna
 state is stored in the ``IXLFilterColumn.DynamicType`` and ``IXLFilterColumn.DynamicValue``
 properties.
 
+A file can have another dynamic filter, for example a filter for this month. The ``DynamicType`` is then
+``XLFilterDynamicType.Other``. ClosedXML does not apply this filter: a reapply of the autofilter shows all
+rows for the column. A save writes the filter back.
+
 .. code-block:: csharp
 
    using var wb = new XLWorkbook();

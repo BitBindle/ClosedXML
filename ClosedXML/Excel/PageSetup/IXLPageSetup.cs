@@ -82,11 +82,21 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Gets an object to manage the print areas of the worksheet.
         /// </summary>
+        /// <remarks>
+        /// The print area of a file can be a formula, for example a function or a reference to a table column.
+        /// Then the object has no ranges, and the worksheet has the defined name <c>_xlnm.Print_Area</c> with the formula.
+        /// The methods <c>Add</c> and <c>Clear</c> of the object remove this name.
+        /// </remarks>
         IXLPrintAreas PrintAreas { get; }
         /// <summary>
         /// Gets the first row that will repeat on the top of the printed pages.
         /// <para>Use SetRowsToRepeatAtTop() to set the rows that will be repeated on the top of the printed pages.</para>
         /// </summary>
+        /// <remarks>
+        /// The rows and columns that repeat can be a formula in a file, for example a function.
+        /// Then this property is 0, and the worksheet has the defined name <c>_xlnm.Print_Titles</c> with the formula.
+        /// If you set the rows or the columns, the save does not write this name.
+        /// </remarks>
         Int32 FirstRowToRepeatAtTop { get; }
         /// <summary>
         /// Gets the last row that will repeat on the top of the printed pages.

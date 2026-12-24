@@ -10,6 +10,7 @@ using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.IO;
 using ClosedXML.IO;
+using ClosedXML.Parser;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -100,32 +101,12 @@ namespace ClosedXML.Excel
             var workbook = workbookPart.Workbook ?? throw PartStructureException.RequiredElementIsMissing("workbook");
 
             LoadWorkbookTheme(workbookPart.ThemePart, this);
+            SavedTheme = (XLTheme)Theme with { };
 
             if (dSpreadsheet.CustomFilePropertiesPart?.Properties is { } customFileProperties)
             {
-                foreach (var m in customFileProperties.Elements<CustomDocumentProperty>())
-                {
-                    String? name = m.Name?.Value;
-
-                    if (string.IsNullOrWhiteSpace(name))
-                        continue;
-
-                    if (m.VTLPWSTR != null)
-                        CustomProperties.Add(name, m.VTLPWSTR.Text);
-                    else if (m.VTFileTime != null)
-                    {
-                        CustomProperties.Add(name,
-                                             DateTime.ParseExact(m.VTFileTime.Text, "yyyy'-'MM'-'dd'T'HH':'mm':'ssK",
-                                                                 CultureInfo.InvariantCulture));
-                    }
-                    else if (m.VTDouble != null)
-                    {
-                        var number = Double.Parse(m.VTDouble.Text, CultureInfo.InvariantCulture);
-                        CustomProperties.Add(name, number);
-                    }
-                    else if (m.VTBool != null)
-                        CustomProperties.Add(name, m.VTBool.Text == "true");
-                }
+                foreach (var customFileProperty in customFileProperties.Elements<CustomDocumentProperty>())
+                    ((XLCustomProperties)CustomProperties).Load(customFileProperty);
             }
 
             var wbProps = workbook.WorkbookProperties;
@@ -234,7 +215,7 @@ namespace ClosedXML.Excel
                 var worksheetPart = workbookPart.GetPartById(sheetRelId) as WorksheetPart;
                 if (worksheetPart == null)
                 {
-                    UnsupportedSheets.Add(new UnsupportedSheet { SheetId = sheetId, Position = position });
+                    WorksheetsInternal.AddUnsupported(new UnsupportedSheet(this, sheetName) { SheetId = sheetId, Position = position });
                     continue;
                 }
 
@@ -462,20 +443,20 @@ namespace ClosedXML.Excel
             var bookViews = workbook.BookViews;
             if (bookViews != null && bookViews.FirstOrDefault() is WorkbookView workbookView)
             {
-                if (workbookView.ActiveTab == null || !workbookView.ActiveTab.HasValue)
+                // ECMA-376 18.2.30: The default value of the index is 0.
+                var hasActiveTab = workbookView.ActiveTab is { HasValue: true };
+                var activePosition = hasActiveTab ? (Int32)workbookView.ActiveTab!.Value + 1 : 1;
+                if (UnsupportedSheets.FirstOrDefault(us => us.Position == activePosition) is { } unsupportedSheet)
                 {
-                    Worksheets.First().SetTabActive().Unhide();
+                    // A hidden sheet can't be the active tab. The save uses a visible sheet.
+                    var state = sheets.Elements<Sheet>().ElementAt(activePosition - 1).State;
+                    unsupportedSheet.IsActive = state is null || state == SheetStateValues.Visible;
                 }
                 else
                 {
-                    UnsupportedSheet? unsupportedSheet =
-                        UnsupportedSheets.FirstOrDefault(us => us.Position == (Int32)(workbookView.ActiveTab.Value + 1));
-                    if (unsupportedSheet != null)
-                        unsupportedSheet.IsActive = true;
-                    else
-                    {
-                        Worksheet((Int32)(workbookView.ActiveTab.Value + 1)).SetTabActive();
-                    }
+                    var activeSheet = Worksheet(activePosition).SetTabActive();
+                    if (!hasActiveTab)
+                        activeSheet.Unhide();
                 }
             }
             LoadDefinedNames(workbook);
@@ -1104,62 +1085,135 @@ namespace ClosedXML.Excel
             return false;
         }
 
+        /// <summary>
+        /// A defined name that sets the print areas or the print titles.
+        /// </summary>
+        /// <param name="Scope">The worksheet of the name. It is <c>null</c> if no worksheet has the index of the name.</param>
+        /// <param name="Name">The name.</param>
+        /// <param name="Text">The formula of the name.</param>
+        /// <param name="Comment">The comment of the name.</param>
+        /// <param name="Visible">Is the name visible?</param>
+        private readonly record struct PrintName(XLWorksheet? Scope, string Name, string Text, string? Comment, bool Visible);
+
         private void LoadDefinedNames(Workbook workbook)
         {
             if (workbook.DefinedNames == null) return;
 
+            var printAreas = new List<PrintName>();
+            var printTitles = new List<PrintName>();
             foreach (var definedName in workbook.DefinedNames.OfType<DefinedName>())
             {
                 var name = definedName.Name?.Value ?? throw PartStructureException.MissingAttribute("name");
                 var visible = true;
                 if (definedName.Hidden != null) visible = !BooleanValue.ToBoolean(definedName.Hidden);
 
-                var localSheetId = -1;
-                if (definedName.LocalSheetId?.HasValue ?? false) localSheetId = Convert.ToInt32(definedName.LocalSheetId.Value);
-
                 // The text is an ST_Formula. It can contain escaped characters (_xHHHH_).
                 var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(definedName.Text));
 
-                if (name == "_xlnm.Print_Area")
+                var comment = definedName.Comment;
+
+                // The index counts all sheets. The scope can be a sheet that is not a worksheet, for example a chart sheet.
+                // The index of a damaged file can be wrong. Then no sheet has the scope.
+                long? position = definedName.LocalSheetId is { HasValue: true } localSheetId ? localSheetId.Value + 1L : null;
+                var scope = WorksheetsInternal.FirstOrDefault<XLWorksheet>(s => s.Position == position);
+
+                if (UnsupportedSheets.FirstOrDefault(s => s.Position == position) is { } unsupportedSheet)
+                    TryKeepFormula(unsupportedSheet.DefinedNames, name, text, comment, visible);
+                else if (name == XLPrintAreas.DefinedName)
+                    printAreas.Add(new PrintName(scope, name, text, comment, visible));
+                else if (name == XLPageSetup.PrintTitlesName)
+                    printTitles.Add(new PrintName(scope, name, text, comment, visible));
+                else if ((position is null ? DefinedNamesInternal : scope?.DefinedNames) is { } names && !names.TryGetScopedValue(name, out _))
+                    names.Add(name, text, comment, validateName: false, validateRangeAddress: false).Visible = visible;
+            }
+
+            LoadPrintNames(printAreas, XLHelper.IsValidRangeAddress, (sheet, area) => sheet.PageSetup.PrintAreas.Add(area));
+            LoadPrintNames(printTitles, IsRowsOrColumns, SetRowsOrColumnsToRepeat);
+        }
+
+        /// <summary>
+        /// Keep a formula that ClosedXML cannot show in its API as a defined name of the sheet, as Excel does.
+        /// </summary>
+        /// <returns><c>false</c>, if a defined name cannot have the formula.</returns>
+        private static bool TryKeepFormula(XLDefinedNames scope, string name, string formula, string? comment, bool visible)
+        {
+            if (scope.TryGetScopedValue(name, out _))
+                return true;
+
+            try
+            {
+                scope.Add(name, formula, comment, validateName: false, validateRangeAddress: false).Visible = visible;
+                return true;
+            }
+            catch (Exception e) when (e is ArgumentException or ParsingException)
+            {
+                // The formula has a reference without a sheet or has an error. It must not stop the load.
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Load the print areas or the print titles. In a damaged file, a name can set an area of a sheet that is not its scope.
+        /// The name with the correct scope has priority, so the order of the names has no effect.
+        /// </summary>
+        private void LoadPrintNames(List<PrintName> names, Func<string, bool> isArea, Action<XLWorksheet, string> addArea)
+        {
+            var completeSheets = new HashSet<XLWorksheet>();
+            var otherAreas = new List<(XLWorksheet Sheet, string Area)>();
+            foreach (var (scope, name, text, comment, visible) in names)
+            {
+                var areas = ReadAreas(text, isArea, out var isFormula);
+                if (isFormula && scope is not null && TryKeepFormula(scope.DefinedNames, name, text, comment, visible))
                 {
-                    var fixedNames = validateDefinedNames(text.Split(','));
-                    foreach (string area in fixedNames)
-                    {
-                        if (area.Contains("["))
-                        {
-                            var ws = WorksheetsInternal.FirstOrDefault<XLWorksheet>(w => w.SheetId == (localSheetId + 1));
-                            if (ws != null)
-                            {
-                                ws.PageSetup.PrintAreas.Add(area);
-                            }
-                        }
-                        else
-                        {
-                            ParseReference(area, out String sheetName, out String sheetArea);
-                            if (!(sheetArea.Equals("#REF") || sheetArea.EndsWith("#REF!") || sheetArea.Length == 0 || sheetName.Length == 0))
-                                WorksheetsInternal.Worksheet(sheetName).PageSetup.PrintAreas.Add(sheetArea);
-                        }
-                    }
+                    completeSheets.Add(scope);
+                    continue;
                 }
-                else if (name == "_xlnm.Print_Titles")
+
+                foreach (var (sheet, area) in areas)
                 {
-                    LoadPrintTitles(text);
-                }
-                else
-                {
-                    var comment = definedName.Comment;
-                    if (localSheetId == -1)
+                    if (sheet == scope)
                     {
-                        if (DefinedNamesInternal.All<XLDefinedName>(nr => nr.Name != name))
-                            DefinedNamesInternal.Add(name, text, comment, validateName: false, validateRangeAddress: false).Visible = visible;
+                        addArea(sheet, area);
+                        completeSheets.Add(sheet);
                     }
                     else
                     {
-                        if (Worksheet(localSheetId + 1).DefinedNames.All(nr => nr.Name != name))
-                            ((XLDefinedNames)Worksheet(localSheetId + 1).DefinedNames).Add(name, text, comment, validateName: false, validateRangeAddress: false).Visible = visible;
+                        otherAreas.Add((sheet, area));
                     }
                 }
             }
+
+            foreach (var (sheet, area) in otherAreas.Where(x => !completeSheets.Contains(x.Sheet)))
+                addArea(sheet, area);
+        }
+
+        /// <summary>
+        /// Read a list of areas. The method ignores a deleted area and an area without a sheet.
+        /// </summary>
+        /// <param name="text">The formula of a defined name.</param>
+        /// <param name="isArea">Is the text without the sheet an area?</param>
+        /// <param name="isFormula">
+        /// Does the text have a different part? It can be a name, a function or a reference to a table column.
+        /// </param>
+        private List<(XLWorksheet Sheet, string Area)> ReadAreas(string text, Func<string, bool> isArea, out bool isFormula)
+        {
+            var areas = new List<(XLWorksheet Sheet, string Area)>();
+            isFormula = false;
+            foreach (var item in validateDefinedNames(text.Split(',')))
+            {
+                ParseReference(item, out String sheetName, out String area);
+                if (area.Equals("#REF") || area.EndsWith("#REF!") || area.Length == 0)
+                    continue;
+
+                if (!isArea(area))
+                    isFormula = true;
+                else if (WorksheetsInternal.TryGetWorksheet(sheetName, out var sheet))
+                    areas.Add((sheet, area));
+                else if (sheetName.Length > 0)
+                    isFormula = true;
+            }
+
+            return areas;
         }
 
         [GeneratedRegex(@"\A('?).*\1!.*\z")]
@@ -1187,37 +1241,28 @@ namespace ClosedXML.Excel
                 yield return sb.ToString();
         }
 
-        private void LoadPrintTitles(string definedNameText)
+        /// <summary>
+        /// Is the text a range of full rows or full columns? A name, for example MyTitles, also has only letters.
+        /// </summary>
+        private static bool IsRowsOrColumns(string area)
         {
-            var areas = validateDefinedNames(definedNameText.Split(','));
-            foreach (var item in areas)
-            {
-                if (this.Range(item) != null)
-                    SetColumnsOrRowsToRepeat(item);
-            }
+            return area.Contains(':')
+                   && XLHelper.IsValidRangeAddress(area)
+                   && !(area.Any(char.IsAsciiLetter) && area.Any(char.IsAsciiDigit));
         }
 
-        private void SetColumnsOrRowsToRepeat(string area)
+        private static void SetRowsOrColumnsToRepeat(XLWorksheet sheet, string area)
         {
-            ParseReference(area, out String sheetName, out String sheetArea);
-            sheetArea = sheetArea.Replace("$", "");
+            var parts = area.Replace("$", "").Split(':');
+            var isRows = char.IsAsciiDigit(parts[0][0]);
+            var first = isRows ? int.Parse(parts[0], CultureInfo.InvariantCulture) : XLHelper.GetColumnNumberFromLetter(parts[0]);
+            var last = isRows ? int.Parse(parts[1], CultureInfo.InvariantCulture) : XLHelper.GetColumnNumberFromLetter(parts[1]);
 
-            if (sheetArea.Equals("#REF")) return;
-            if (IsColReference(sheetArea))
-                WorksheetsInternal.Worksheet(sheetName).PageSetup.SetColumnsToRepeatAtLeft(sheetArea);
-            if (IsRowReference(sheetArea))
-                WorksheetsInternal.Worksheet(sheetName).PageSetup.SetRowsToRepeatAtTop(sheetArea);
-        }
-
-        // either $A:$X => true or $1:$99 => false
-        private static bool IsColReference(string sheetArea)
-        {
-            return sheetArea.All(c => c == ':' || char.IsLetter(c));
-        }
-
-        private static bool IsRowReference(string sheetArea)
-        {
-            return sheetArea.All(c => c == ':' || char.IsNumber(c));
+            // The parts of a range can be in any order.
+            if (isRows)
+                sheet.PageSetup.SetRowsToRepeatAtTop(Math.Min(first, last), Math.Max(first, last));
+            else
+                sheet.PageSetup.SetColumnsToRepeatAtLeft(Math.Min(first, last), Math.Max(first, last));
         }
 
         private static void ParseReference(string item, out string sheetName, out string sheetArea)

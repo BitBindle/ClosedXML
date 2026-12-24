@@ -677,6 +677,9 @@ internal partial class XLCellFormat
         foreach (var column in columns)
             ApplyColRowFormat(column, modifyFormat, worksheet);
 
+        if (worksheet.Internals.ColumnsCollection.Tail is { } columnTail)
+            ApplyColRowFormat(columnTail, modifyFormat, worksheet);
+
         var rows = worksheet.Internals.RowsCollection.Values;
         foreach (var row in rows)
             ApplyColRowFormat(row, modifyFormat, worksheet);
@@ -757,14 +760,10 @@ internal partial class XLCellFormat
                 }
             }
 
-            if (_columnNumber is { } columnNumber)
+            if (_columnNumber is { } columnNumber &&
+                sheet.Internals.ColumnsCollection.GetFormat(columnNumber) is { } columnFormat)
             {
-                var columnsCollection = sheet.Internals.ColumnsCollection;
-                if (columnsCollection.TryGetValue(columnNumber, out var column) &&
-                    column.FormatValue is { } columnFormat)
-                {
-                    return columnFormat;
-                }
+                return columnFormat;
             }
 
             if (sheet.FormatValue is { } sheetFormat)

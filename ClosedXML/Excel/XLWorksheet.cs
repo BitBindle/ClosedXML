@@ -551,6 +551,9 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Collapse());
+            if (Internals.ColumnsCollection.Tail is { } tail && tail.OutlineLevel == outlineLevel)
+                tail.Collapse();
+
             return this;
         }
 
@@ -569,6 +572,9 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(outlineLevel), $"Outline level must be between 1 and {XLHelper.MaxOutlineLevel}.");
 
             Internals.ColumnsCollection.Values.Where(c => c.OutlineLevel == outlineLevel).ForEach(c => c.Expand());
+            if (Internals.ColumnsCollection.Tail is { } tail && tail.OutlineLevel == outlineLevel)
+                tail.Expand();
+
             return this;
         }
 
@@ -669,6 +675,7 @@ namespace ClosedXML.Excel
                 targetCell.RemoveCopiedSpillValue(c, Excel.Area.Full);
             });
             ArrayFormulaCopy.CopyAll(this, targetSheet);
+            Internals.ColumnsCollection.Tail?.CopyTo(targetSheet);
             foreach (var dataValidation in DataValidations)
             {
                 targetSheet.DataValidations.CopyFrom(dataValidation);
@@ -1032,6 +1039,12 @@ namespace ClosedXML.Excel
                 {
                     foreach (XLWorksheet ws in Worksheet.Workbook.WorksheetsInternal)
                         ws._tabActive = false;
+
+                    foreach (var unsupportedSheet in Workbook.UnsupportedSheets.Where(us => us.IsActive))
+                    {
+                        unsupportedSheet.IsActive = false;
+                        unsupportedSheet.IsReplaced = true;
+                    }
                 }
                 _tabActive = value;
             }
@@ -1272,6 +1285,9 @@ namespace ClosedXML.Excel
                 Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
 
                 column = RangeFactory.CreateColumn(columnNumber);
+                if (Internals.ColumnsCollection.Tail is { } tail && tail.Contains(columnNumber))
+                    tail.CopyPropertiesTo(column);
+
                 Internals.ColumnsCollection.Add(columnNumber, column);
             }
 
@@ -1455,6 +1471,9 @@ namespace ClosedXML.Excel
                 Hyperlinks,
                 Workbook.DefinedNamesInternal,
             };
+            foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
+                sheetListeners.Add(unsupportedSheet.DefinedNames);
+
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.DefinedNames);
 
@@ -2270,15 +2289,7 @@ namespace ClosedXML.Excel
         internal void DeleteColumn(int columnNumber)
         {
             Internals.ColumnsCollection.Remove(columnNumber);
-
-            var columnsToMove = new List<Int32>(Internals.ColumnsCollection.Where(c => c.Key > columnNumber).Select(c => c.Key).OrderBy(c => c));
-            foreach (int column in columnsToMove)
-            {
-                Internals.ColumnsCollection.Add(column - 1, Internals.ColumnsCollection[column]);
-                Internals.ColumnsCollection.Remove(column);
-
-                Internals.ColumnsCollection[column - 1].SetColumnNumber(column - 1);
-            }
+            Internals.ColumnsCollection.ShiftColumnsLeft(columnNumber);
         }
 
         internal void DeleteRow(int rowNumber)
@@ -2319,8 +2330,8 @@ namespace ClosedXML.Excel
             if (Internals.RowsCollection.TryGetValue(point.Row, out var row) && row.FormatValue is not null)
                 return row.FormatValue;
 
-            if (Internals.ColumnsCollection.TryGetValue(point.Column, out var column) && column.FormatValue is not null)
-                return column.FormatValue;
+            if (Internals.ColumnsCollection.GetFormat(point.Column) is { } columnFormat)
+                return columnFormat;
 
             var sheetFormat = FormatValue;
             if (sheetFormat is not null)

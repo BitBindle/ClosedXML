@@ -37,6 +37,7 @@ namespace ClosedXML.Excel
                     && xx.ShowBarOnly == yy.ShowBarOnly
                     && xx.Gradient == yy.Gradient
                     && xx.DataBarOptions == yy.DataBarOptions
+                    && xx.AverageOptions == yy.AverageOptions
                     && SetEquals(xxValues, yyValues)
                     && SetEquals(xxFormulas, yyFormulas)
                     && Equals(xx.Colors, yy.Colors)
@@ -179,6 +180,7 @@ namespace ClosedXML.Excel
             ShowBarOnly = other.ShowBarOnly;
             Gradient = other.Gradient;
             DataBarOptions = other.DataBarOptions;
+            AverageOptions = other.AverageOptions;
             StopIfTrue = other.StopIfTrue;
 
             var sourceAnchor = other.Areas[0].FirstPoint;
@@ -272,6 +274,12 @@ namespace ClosedXML.Excel
         /// The options of a data bar that only an Excel 2010 rule has. The record is immutable, so a copy can share it.
         /// </summary>
         internal XLCFDataBarOptions DataBarOptions { get; set; } = XLCFDataBarOptions.Default;
+
+        /// <summary>
+        /// The options of the type <see cref="XLConditionalFormatType.AboveAverage"/>. The API has no method to set them, but
+        /// the save writes the options from the file.
+        /// </summary>
+        internal XLCFAverageOptions AverageOptions { get; set; } = XLCFAverageOptions.Default;
 
         public Boolean StopIfTrue { get; set; }
 
@@ -603,19 +611,24 @@ namespace ClosedXML.Excel
         public IXLCFDataBarMin DataBar(XLColor color, Boolean showBarOnly = false)
         {
             Colors.Initialize(color);
-            ShowBarOnly = showBarOnly;
-            Gradient = true;
-            ConditionalFormatType = XLConditionalFormatType.DataBar;
-            return new XLCFDataBarMin(this);
+            return DataBar(showBarOnly);
         }
 
         public IXLCFDataBarMin DataBar(XLColor positiveColor, XLColor negativeColor, Boolean showBarOnly = false)
         {
             Colors.Initialize(positiveColor);
             Colors.Add(negativeColor);
+            return DataBar(showBarOnly);
+        }
+
+        private IXLCFDataBarMin DataBar(Boolean showBarOnly)
+        {
             ShowBarOnly = showBarOnly;
             Gradient = true;
             ConditionalFormatType = XLConditionalFormatType.DataBar;
+
+            // The caller sets new thresholds, so the thresholds from the file are not valid any more.
+            DataBarOptions = DataBarOptions with { AutomaticMinimum = null, AutomaticMaximum = null };
             return new XLCFDataBarMin(this);
         }
 
