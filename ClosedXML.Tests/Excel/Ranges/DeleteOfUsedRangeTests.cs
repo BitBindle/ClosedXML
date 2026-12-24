@@ -94,22 +94,92 @@ public class DeleteOfUsedRangeTests
         SaveAndLoad(wb, loaded => Assert.AreEqual("$B$2:$C$4", loaded.PageSetup.PrintAreas.Single().RangeAddress.ToString()));
     }
 
-    [TestCase(true, false)]
-    [TestCase(false, true)]
-    public void Delete_of_table_shows_rows_that_its_filter_hides(bool hasCondition, bool isHidden)
+    [Test]
+    public void Delete_shows_only_rows_that_a_condition_can_hide(
+        [Values] bool isTable, [Values] bool hasCondition, [Values] bool isLoaded)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("B2").InsertData(new[] { ("Name", "Value"), ("a", "1"), ("b", "2") });
+            var range = ws.Range("B2:C4");
+            var filter = isTable ? range.CreateTable("Data").AutoFilter : range.SetAutoFilter();
+            if (hasCondition)
+                filter.Column(1).EqualTo("a");
+            else
+                ws.Row(4).Hide();
+
+            Assert.IsTrue(ws.Row(4).IsHidden);
+            if (!isLoaded)
+                DeleteFilter(ws);
+
+            wb.SaveAs(stream);
+        }
+
+        if (isLoaded)
+        {
+            using var wb = new XLWorkbook(stream);
+            DeleteFilter(wb.Worksheet(1));
+        }
+
+        void DeleteFilter(IXLWorksheet ws)
+        {
+            ws.Columns(2, 3).Delete();
+            Assert.AreEqual(!hasCondition, ws.Row(4).IsHidden);
+        }
+    }
+
+    [Test]
+    public void New_table_at_address_of_deleted_table_is_valid()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("Sheet1");
-        var table = ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } }, "Data");
-        if (hasCondition)
-            table.AutoFilter.Column(1).EqualTo(1);
-        else
-            ws.Row(4).Hide();
+        var data = new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } };
+        var deletedTable = ws.Cell("B2").InsertTable(data, "Data");
+        ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp);
 
-        Assert.IsTrue(ws.Row(4).IsHidden);
-        ws.Columns(2, 3).Delete();
+        var newTable = ws.Cell("B2").InsertTable(data, "Data");
 
-        Assert.AreEqual(isHidden, ws.Row(4).IsHidden);
+        Assert.AreNotSame(deletedTable, newTable);
+        SaveAndLoad(wb, loaded => Assert.AreEqual("B2:C4", loaded.Tables.Single().RangeAddress.ToString()));
+    }
+
+    [Test]
+    public void New_table_at_old_address_of_moved_table_keeps_the_moved_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var data = new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } };
+        var movedTable = ws.Cell("B2").InsertTable(data, "Moved");
+        ws.Row(1).InsertRowsAbove(10);
+
+        ws.Cell("B2").InsertTable(data, "New");
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("Moved", movedTable.Name);
+        SaveAndLoad(wb, loaded => CollectionAssert.AreEquivalent(
+            new[] { "Moved B13:C15", "New B3:C5" },
+            loaded.Tables.Select(table => $"{table.Name} {table.RangeAddress}")));
+    }
+
+    [Test]
+    public void Table_that_moves_to_the_address_of_removed_table_still_moves()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var data = new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } };
+        var removedTable = ws.Cell("B2").InsertTable(data, "Removed");
+        var movedTable = ws.Cell("B12").InsertTable(data, "Moved");
+        ws.Tables.Remove("Removed");
+
+        ws.Rows(5, 7).Delete();
+        ws.Range("B2:C8").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreEqual("B2:C4", movedTable.RangeAddress.ToString());
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("B3:C5", movedTable.RangeAddress.ToString());
+        Assert.IsFalse(removedTable.RangeAddress.IsValid);
     }
 
     [Test]

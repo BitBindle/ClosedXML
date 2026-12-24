@@ -1391,15 +1391,14 @@ namespace ClosedXML.Excel
         {
             if (IsDeleted(AutoFilter.Range))
             {
-                AutoFilter.Clear();
+                AutoFilter.Remove();
                 AutoFilter.Range = null;
             }
 
             foreach (var table in Enumerable.Where<XLTable>(Tables, IsDeleted).ToList())
             {
-                // Without a condition, the filter hides no row.
-                if (table.ShowAutoFilter && table.AutoFilter.Columns.Values.Any(column => column.FilterType != XLFilterType.None))
-                    table.AutoFilter.Clear();
+                if (table.ShowAutoFilter)
+                    table.AutoFilter.Remove();
 
                 Tables.Remove(table.Name);
             }
@@ -2033,6 +2032,25 @@ namespace ClosedXML.Excel
                     rangeIndex.Add(range);
                 }
             }
+        }
+
+        /// <summary>
+        /// Keep the table in the repository with its new address. Else a new table at the old address gets this table.
+        /// </summary>
+        internal void RelocateTable(XLTable table, XLRangeAddress oldAddress, XLRangeAddress newAddress)
+        {
+            var oldKey = new XLRangeKey(XLRangeType.Table, oldAddress);
+            if (!_rangeRepository.ContainsKey(ref oldKey, out var storedTable) || !ReferenceEquals(storedTable, table))
+                return;
+
+            _rangeRepository.Remove(ref oldKey);
+            if (!newAddress.IsValid)
+                return;
+
+            // The repository can still have a removed table with the new address.
+            var newKey = new XLRangeKey(XLRangeType.Table, newAddress);
+            _rangeRepository.Remove(ref newKey);
+            _rangeRepository.Store(ref newKey, table);
         }
 
         internal void DeleteColumn(int columnNumber)

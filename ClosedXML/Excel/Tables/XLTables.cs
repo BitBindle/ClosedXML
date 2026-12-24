@@ -82,7 +82,7 @@ namespace ClosedXML.Excel
 
             _tables.Remove(name);
 
-            // A delete of all cells of the table makes the range invalid. Then the table blocks no spill.
+            // An insert can move the table out of the sheet. Then the table blocks no spill.
             if (table.RangeAddress.IsValid)
                 table.Worksheet.InvalidateSpills(table.Area);
 

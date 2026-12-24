@@ -192,6 +192,8 @@ namespace ClosedXML.Excel
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
+            Worksheet.RelocateTable(this, oldAddress, newAddress);
+
             // The table can block a spill in the new area and allow one in the old area.
             foreach (var address in new[] { oldAddress, newAddress })
             {

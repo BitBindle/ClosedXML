@@ -28,15 +28,19 @@ different column widths and row heights for bold and italic text. Columns with b
 usually wider. If the font does not have the style, the engine uses the nearest style of the font.
 For example, it uses the bold style for bold italic text if the font has no bold italic style.
 
-*********************************************
-Delete of a table, a filter or a page break
-*********************************************
+********************************
+Delete of rows, columns or cells
+********************************
 
 A delete of rows, columns or cells can remove all cells of a table, a filter or a print area. The delete
 now removes the table, the filter or the print area too. The hidden rows of the filter become visible.
 Before, the save threw an exception, or the file was not valid.
 
-``IXLAutoFilter.Clear`` now also removes the sort of the filter.
+``IXLAutoFilter.Clear`` now also removes the sort of the filter. ``IXLAutoFilter.Reapply`` and
+``IXLAutoFilter.Sort`` now work for the filter of a table in a loaded workbook.
+
+A new table at the address that another table had before an insert, a delete or a resize is now a new
+table. Before, ClosedXML could return the other table with the new name.
 
 If a delete removes the cell of a picture corner, the corner moves to the cell that replaces the
 deleted cell. Before, the file had a negative row or column.

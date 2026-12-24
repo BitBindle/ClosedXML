@@ -124,6 +124,18 @@ namespace ClosedXML.Excel
             return this;
         }
 
+        /// <summary>
+        /// Disable the filter before a delete of its cells. The rows become visible only if a condition can hide them.
+        /// </summary>
+        internal void Remove()
+        {
+            if (_columns.Values.Any(column => column.FilterType != XLFilterType.None))
+                Clear();
+
+            IsEnabled = false;
+            Sorted = false;
+        }
+
         internal XLAutoFilter Set(IXLRangeBase range)
         {
             var firstOverlappingTable = range.Worksheet.Tables.FirstOrDefault(t => t.RangeUsed() is { } tableRange && tableRange.Intersects(range));
