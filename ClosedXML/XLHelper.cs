@@ -356,12 +356,16 @@ namespace ClosedXML.Excel
                                                              Boolean expandTable)
         {
             var ws = tableRange.Worksheet;
+            var table = tableRange.Table;
+            var rowCount = table.RowCount();
             var rows = new XLTableRows(ws);
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 
-            if (expandTable)
-                tableRange.Table.ExpandTableRows(numberOfRows);
+            // An insert between the rows of the table already expands the table.
+            var missingRows = rowCount + numberOfRows - table.RowCount();
+            if (expandTable && missingRows > 0)
+                table.ExpandTableRows(missingRows);
 
             return rows;
         }

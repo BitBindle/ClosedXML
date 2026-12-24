@@ -598,6 +598,41 @@ namespace ClosedXML.Tests.Excel
             }
         }
 
+        [TestCase(true, 3)]
+        [TestCase(true, 2)]
+        [TestCase(false, 3)]
+        [TestCase(false, 2)]
+        [Issue("205")]
+        public void New_data_rows_expand_a_table_without_a_totals_row_one_time(bool insertAbove, int rowNumber)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
+            ws.Cell("A4").Value = "Below";
+            var row = table.DataRange.Row(rowNumber - 1);
+
+            var newRows = insertAbove ? row.InsertRowsAbove(2) : row.InsertRowsBelow(2);
+
+            Assert.AreEqual(2, newRows.Count());
+            Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
+            Assert.AreEqual("Below", ws.Cell("A6").Value);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("205")]
+        public void New_rows_of_the_data_range_expand_a_table_without_a_totals_row_one_time(bool insertAbove)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
+
+            var newRows = insertAbove ? table.DataRange.InsertRowsAbove(2) : table.DataRange.InsertRowsBelow(2);
+
+            Assert.AreEqual(2, newRows.Count());
+            Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
+        }
+
         [Test]
         public void TableInsertBelowFromData()
         {
