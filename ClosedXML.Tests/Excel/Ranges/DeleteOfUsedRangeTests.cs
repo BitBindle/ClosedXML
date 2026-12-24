@@ -864,6 +864,45 @@ public class DeleteOfUsedRangeTests
 
     [Test]
     [Issue("209")]
+    public void New_totals_row_after_a_delete_has_the_old_content([Values] bool isDeletedWithDataRow, [Values] bool isSavedWithoutTotalsRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("F9").Value = 5;
+        var table = ws.Cell("B2").InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowLabel = "Total";
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        table.Field(2).TotalsRowFormulaA1 = "SUM(D3)+F9";
+
+        ws.Rows(isDeletedWithDataRow ? 5 : 6, 6).Delete();
+        if (isSavedWithoutTotalsRow)
+        {
+            using var stream = new MemoryStream();
+            wb.SaveAs(stream, validate: true);
+        }
+
+        Assert.IsFalse(table.ShowTotalsRow);
+        table.ShowTotalsRow = true;
+
+        AssertTotalsRow(table);
+        SaveAndLoad(wb, loaded => AssertTotalsRow(loaded.Table("T")));
+
+        void AssertTotalsRow(IXLTable shownTable)
+        {
+            // The delete moves the cell F9. The new totals row moves only the cells of the table.
+            var row = isDeletedWithDataRow ? 5 : 6;
+            Assert.AreEqual(row, shownTable.TotalsRow().RowNumber());
+            Assert.AreEqual("Total", shownTable.Field(0).TotalsRowLabel);
+            Assert.AreEqual("Total", shownTable.Worksheet.Cell(row, 2).Value);
+            Assert.AreEqual(isDeletedWithDataRow ? 7 : 15, shownTable.Worksheet.Cell(row, 3).Value);
+            Assert.AreEqual($"SUM(D3)+F{(isDeletedWithDataRow ? 7 : 8)}", shownTable.Field(2).TotalsRowFormulaA1);
+            Assert.AreEqual(8, shownTable.Worksheet.Cell(row, 4).Value);
+        }
+    }
+
+    [Test]
+    [Issue("209")]
     public void New_totals_row_after_a_delete_is_below_the_data()
     {
         using var wb = new XLWorkbook();

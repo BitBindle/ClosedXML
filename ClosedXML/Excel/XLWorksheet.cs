@@ -1454,8 +1454,29 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Remove the filter, the tables and the print areas that lose all cells. Hide the totals row of the tables that
-        /// lose it. Find the markers of pictures that lose their cell.
+        /// Keep the formulas of the totals rows that a delete removes, so a table can show its totals row again.
+        /// Call it before the delete changes the cells.
+        /// </summary>
+        internal void KeepFormulasOfDeletedTotalsRows(Area deletedArea)
+        {
+            foreach (var table in GetTablesWithTotalsRowIn(deletedArea))
+                table.Fields.Cast<XLTableField>().ForEach(field => field.KeepTotalsRowFormula());
+        }
+
+        private List<XLTable> GetTablesWithTotalsRowIn(Area area)
+        {
+            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && IsTotalsRowIn(table)).ToList();
+
+            bool IsTotalsRowIn(XLTable table)
+            {
+                var totalsRow = table.Area.SliceFromBottom(1);
+                return area.Contains(totalsRow.FirstPoint) && area.Contains(totalsRow.LastPoint);
+            }
+        }
+
+        /// <summary>
+        /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
+        /// lose their cell.
         /// </summary>
         /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
         private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
@@ -1476,14 +1497,6 @@ namespace ClosedXML.Excel
                 }
 
                 Tables.Remove(table.Name);
-            }
-
-            // The last row of the table is a data row after the delete of the totals row.
-            foreach (var table in Enumerable.Where<XLTable>(Tables, table => rows && table.ShowTotalsRow && table.RangeAddress.IsValid))
-            {
-                var totalsRow = table.Area.SliceFromBottom(1);
-                if (deletedArea.Contains(totalsRow.FirstPoint) && deletedArea.Contains(totalsRow.LastPoint))
-                    table._showTotalsRow = false;
             }
 
             ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsDeleted);
@@ -1568,6 +1581,7 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = rowsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : [];
+            var tablesWithoutTotalsRow = isDelete ? GetTablesWithTotalsRowIn(area) : [];
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1580,6 +1594,10 @@ namespace ClosedXML.Excel
                 if (!storedRange.IsEntireColumn() || (isDelete && area.HasFullColumnHeight))
                     storedRange.WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
             }
+
+            // The last row of the table is now a data row. The shift of a kept formula needs the state before the delete.
+            foreach (var table in tablesWithoutTotalsRow)
+                table._showTotalsRow = false;
 
             if (isDelete)
                 AfterDeleteOfRange(area, rows: true, markers);
