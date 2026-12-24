@@ -30,6 +30,11 @@ namespace ClosedXML.Excel
             public List<Action> SourceActions { get; } = [];
 
             /// <summary>
+            /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
+            /// </summary>
+            public WorksheetPart? IncompleteSheetPart { get; set; }
+
+            /// <summary>
             /// A map of number format to a number format id for saved file. It contains all number
             /// formats from the file, all number formats used in the application (styles, pivot
             /// tables, dxf) and all predefined formats.

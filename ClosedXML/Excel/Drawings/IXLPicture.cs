@@ -62,7 +62,8 @@ namespace ClosedXML.Excel.Drawings
         IXLWorksheet Worksheet { get; }
 
         /// <summary>
-        /// Create a copy of the picture on a different worksheet.
+        /// Create a copy of the picture on a different worksheet. The copy also keeps the other
+        /// properties of a loaded picture. Examples are a crop, a rotation, an alternative text and a link.
         /// </summary>
         /// <param name="targetSheet">The worksheet to which the picture will be copied.</param>
         /// <returns>A created copy of the picture.</returns>
@@ -74,7 +75,8 @@ namespace ClosedXML.Excel.Drawings
         void Delete();
 
         /// <summary>
-        /// Create a copy of the picture on the same worksheet.
+        /// Create a copy of the picture on the same worksheet. The copy also keeps the other properties of
+        /// a loaded picture. Examples are a crop, a rotation, an alternative text and a link.
         /// </summary>
         /// <returns>A created copy of the picture.</returns>
         IXLPicture Duplicate();

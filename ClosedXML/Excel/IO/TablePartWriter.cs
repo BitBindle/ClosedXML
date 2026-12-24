@@ -1,5 +1,6 @@
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
+using ClosedXML.Extensions;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
 using ClosedXML.Excel.CalcEngine.Visitors;
@@ -30,7 +31,7 @@ namespace ClosedXML.Excel.IO
 
             foreach (var xlTable in tables.Cast<XLTable>())
             {
-                if (String.IsNullOrEmpty(xlTable.RelId))
+                if (!worksheetPart.HasPartWithId<TableDefinitionPart>(xlTable.RelId))
                 {
                     xlTable.RelId = context.RelIdGenerator.GetNext(RelType.Workbook);
                     worksheetPart.AddNewPart<TableDefinitionPart>(xlTable.RelId);

@@ -555,6 +555,8 @@ namespace ClosedXML.Excel
                         if (spPr.Transform2D?.Extents?.Cy?.Value is { } cy)
                             picture.Height = ConvertFromEnglishMetricUnits(cy, ws.Workbook.DpiY);
 
+                        picture.Template = XLPictureTemplate.Load(drawingsPart, anchorPicture, picture.Width, picture.Height);
+
                         if (anchor is Xdr.AbsoluteAnchor absoluteAnchor)
                         {
                             var position = absoluteAnchor.Position ?? throw PartStructureException.RequiredElementIsMissing("pos");

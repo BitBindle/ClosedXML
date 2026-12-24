@@ -1922,7 +1922,7 @@ namespace ClosedXML.Excel.IO
                 }
 
                 if (pictures.Count > 0)
-                    RebaseNonVisualDrawingPropertiesIds(worksheetPart);
+                    SetUniqueShapeIds(worksheetPart);
             }
             finally
             {
@@ -2033,7 +2033,8 @@ namespace ClosedXML.Excel.IO
             // Overwrite actual image binary data
             String relId;
             ImagePart imagePart;
-            if (pic.RelId is { } existingRelId && drawingsPart.HasPartWithId(existingRelId))
+            // Without an anchor, the id is not from this drawing part. A different picture can have the same id.
+            if (existingAnchor is not null && pic.RelId is { } existingRelId && drawingsPart.HasPartWithId(existingRelId))
             {
                 relId = existingRelId;
                 imagePart = drawingsPart.GetPartById(relId) as ImagePart ?? throw PartStructureException.ExpectedElementNotFound("image part");
@@ -2063,11 +2064,14 @@ namespace ClosedXML.Excel.IO
             var extentsCy = ConvertToEnglishMetricUnits(pic.Height, wb.DpiY);
 
             // Keep the properties that ClosedXML does not load, for example a crop, a rotation or a link.
-            var hasSavedSize = existingAnchor is not null && savedLayout?.Width == layout.Width && savedLayout.Height == layout.Height;
+            var template = existingPicture is null ? pic.Template : null;
+            var hasSavedSize = template is not null
+                ? template.Width == layout.Width && template.Height == layout.Height
+                : existingAnchor is not null && savedLayout?.Width == layout.Width && savedLayout.Height == layout.Height;
             Xdr.Picture xdrPicture;
-            if (existingPicture is not null)
+            if (existingPicture is not null || template is not null)
             {
-                xdrPicture = (Xdr.Picture)existingPicture.CloneNode(true);
+                xdrPicture = existingPicture is not null ? (Xdr.Picture)existingPicture.CloneNode(true) : CreatePictureFromTemplate(template!);
                 if (!hasSavedSize)
                     SetPictureSize(xdrPicture, extentsCx, extentsCy);
             }
@@ -2076,7 +2080,7 @@ namespace ClosedXML.Excel.IO
                 xdrPicture = CreatePicture();
             }
 
-            var clientData = (Xdr.ClientData?)existingAnchor?.GetFirstChild<Xdr.ClientData>()?.CloneNode(true) ?? new Xdr.ClientData();
+            var clientData = (Xdr.ClientData?)existingAnchor?.GetFirstChild<Xdr.ClientData>()?.CloneNode(true) ?? template?.CreateClientData() ?? new Xdr.ClientData();
             var extent = new Xdr.Extent { Cx = extentsCx, Cy = extentsCy };
             if (hasSavedSize && existingAnchor?.GetFirstChild<Xdr.Extent>() is { } existingExtent)
                 extent = (Xdr.Extent)existingExtent.CloneNode(true);
@@ -2158,12 +2162,22 @@ namespace ClosedXML.Excel.IO
 
             return newAnchor;
 
+            Xdr.Picture CreatePictureFromTemplate(Drawings.XLPictureTemplate template)
+            {
+                var picture = template.CreatePicture(drawingsPart, relId, () => context.RelIdGenerator.GetNext(RelType.Workbook));
+
+                // The load needs the element, so it exists.
+                var properties = picture.NonVisualPictureProperties!.NonVisualDrawingProperties!;
+                properties.Id = GetNewShapeId(worksheetDrawing);
+                properties.Name = pic.Name;
+                return picture;
+            }
+
             Xdr.Picture CreatePicture()
             {
-                var maxId = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>().Select(p => p.Id?.Value ?? 0U).DefaultIfEmpty().Max();
                 return new Xdr.Picture(
                     new Xdr.NonVisualPictureProperties(
-                        new Xdr.NonVisualDrawingProperties { Id = maxId + 1, Name = pic.Name },
+                        new Xdr.NonVisualDrawingProperties { Id = GetNewShapeId(worksheetDrawing), Name = pic.Name },
                         new Xdr.NonVisualPictureDrawingProperties(new PictureLocks { NoChangeAspect = true })
                     ),
                     new Xdr.BlipFill(
@@ -2189,15 +2203,36 @@ namespace ClosedXML.Excel.IO
             }
         }
 
-        private static void RebaseNonVisualDrawingPropertiesIds(WorksheetPart worksheetPart)
+        /// <summary>
+        /// Give a new id to each shape that has no id or has the id of a different shape. The other shapes keep their ids,
+        /// because a connector refers to the ids of its shapes.
+        /// </summary>
+        private static void SetUniqueShapeIds(WorksheetPart worksheetPart)
         {
             if (worksheetPart.DrawingsPart?.WorksheetDrawing is not { } worksheetDrawing)
                 return;
 
-            var toRebase = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>()
+            // A fallback is a second form of the same shape, so it can have the same id.
+            var usedIds = new HashSet<UInt32>();
+            var shapesWithoutId = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>()
+                .Where(properties => !properties.Ancestors<AlternateContentFallback>().Any())
+                .Where(properties => properties.Id?.Value is not { } id || !usedIds.Add(id))
                 .ToList();
+            foreach (var properties in shapesWithoutId)
+                properties.Id = GetNewShapeId(worksheetDrawing);
+        }
 
-            toRebase.ForEach(nvdpr => nvdpr.Id = Convert.ToUInt32(toRebase.IndexOf(nvdpr) + 1));
+        /// <summary>
+        /// Get an id that no shape of the drawing has. A shape can have a different namespace, for example an ink shape.
+        /// </summary>
+        private static UInt32 GetNewShapeId(Xdr.WorksheetDrawing worksheetDrawing)
+        {
+            var usedIds = worksheetDrawing.Descendants()
+                .Where(element => element.LocalName == "cNvPr")
+                .Select(element => UInt32.TryParse(element.GetAttributes().FirstOrDefault(a => a.LocalName == "id").Value, CultureInfo.InvariantCulture, out var id) ? id : 0)
+                .ToHashSet();
+            var maxId = usedIds.DefaultIfEmpty().Max();
+            return maxId < Int32.MaxValue ? maxId + 1 : Enumerable.Range(1, Int32.MaxValue).Select(id => (UInt32)id).First(id => !usedIds.Contains(id));
         }
 
         private static void PopulateTablePartReferences(XLTables xlTables, Worksheet worksheet, XLWorksheetContentManager cm)

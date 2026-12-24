@@ -97,7 +97,16 @@ namespace ClosedXML.Excel
                 using (package)
                 {
                     prepare?.Invoke();
-                    CreateParts(package, options, context);
+                    try
+                    {
+                        CreateParts(package, options, context);
+                    }
+                    catch
+                    {
+                        RemoveIncompleteSheets(package.WorkbookPart, context);
+                        throw;
+                    }
+
                     if (options.ValidatePackage) Validate(package);
                 }
 
@@ -109,6 +118,23 @@ namespace ClosedXML.Excel
                 if (isSaved || isSource)
                     context.SourceActions.ForEach(action => action());
             }
+        }
+
+        /// <summary>
+        /// Remove the new sheets that a failed save did not write completely. The package can be the source of the next save.
+        /// </summary>
+        private static void RemoveIncompleteSheets(WorkbookPart? workbookPart, SaveContext context)
+        {
+            if (workbookPart is null)
+                return;
+
+            if (context.IncompleteSheetPart is { } worksheetPart)
+                workbookPart.DeletePart(worksheetPart);
+
+            var incompleteSheets = workbookPart.Workbook?.Sheets?.Elements<Sheet>()
+                .Where(sheet => sheet.Id?.Value is { Length: > 0 } relId && !workbookPart.HasPartWithId(relId))
+                .ToList();
+            incompleteSheets?.ForEach(sheet => sheet.Remove());
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
@@ -296,6 +322,7 @@ namespace ClosedXML.Excel
                 {
                     worksheetPart = workbookPart.AddNewPart<WorksheetPart>(wsRelId);
                     partIsEmpty = true;
+                    context.IncompleteSheetPart = worksheetPart;
                 }
 
                 var worksheetHasComments = worksheet.Internals.CellsCollection.GetCells(c => c.HasComment).Any();
@@ -367,6 +394,8 @@ namespace ClosedXML.Excel
                 {
                     GeneratePivotTables(workbookPart, worksheetPart, worksheet, context);
                 }
+
+                context.IncompleteSheetPart = null;
             }
 
             if (options.GenerateCalculationChain)
@@ -545,7 +574,7 @@ namespace ClosedXML.Excel
                 // We might get a XLPivotSource with an id of apart that isn't in the file (e.g. loaded from a file and saved to a different one).
                 var newPivotSources = allPivotTables
                     .Select(pt => pt.PivotCache.CastTo<XLPivotCache>())
-                    .Where(ps => string.IsNullOrEmpty(ps.WorkbookCacheRelId) || !workbookPart.HasPartWithId(ps.WorkbookCacheRelId))
+                    .Where(ps => !workbookPart.HasPartWithId<PivotTableCacheDefinitionPart>(ps.WorkbookCacheRelId))
                     .Distinct()
                     .ToList();
 
@@ -592,14 +621,14 @@ namespace ClosedXML.Excel
             foreach (var pt in xlWorksheet.PivotTables)
             {
                 PivotTablePart pivotTablePart;
-                if (pt.RelId is not { } existingRelId || String.IsNullOrWhiteSpace(existingRelId))
+                if (!worksheetPart.HasPartWithId<PivotTablePart>(pt.RelId))
                 {
                     var relId = context.RelIdGenerator.GetNext(RelType.Workbook);
                     pt.RelId = relId;
                     pivotTablePart = worksheetPart.AddNewPart<PivotTablePart>(relId);
                 }
                 else
-                    pivotTablePart = (PivotTablePart)worksheetPart.GetPartById(existingRelId);
+                    pivotTablePart = (PivotTablePart)worksheetPart.GetPartById(pt.RelId!);
 
                 var pivotSource = pt.PivotCache;
                 var cacheRelId = pivotSource.WorkbookCacheRelId ?? throw new InvalidOperationException("The pivot cache has no relationship id.");
