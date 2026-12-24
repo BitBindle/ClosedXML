@@ -8,7 +8,7 @@ namespace ClosedXML.Excel
     internal class XLFilterColumn : IXLFilterColumn, IXLFilteredColumn, IEnumerable<XLFilter>
     {
         private readonly XLAutoFilter _autoFilter;
-        private readonly Int32 _column;
+        private Int32 _column;
         private readonly List<XLFilter> _filters = new();
 
         public XLFilterColumn(XLAutoFilter autoFilter, Int32 column)
@@ -16,6 +16,11 @@ namespace ClosedXML.Excel
             _autoFilter = autoFilter;
             _column = column;
         }
+
+        /// <summary>
+        /// Set the number of the column in the range of the autofilter.
+        /// </summary>
+        internal void MoveTo(Int32 column) => _column = column;
 
         #region IXLFilterColumn Members
 

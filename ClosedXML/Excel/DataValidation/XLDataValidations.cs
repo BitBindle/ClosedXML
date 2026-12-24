@@ -3,10 +3,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 
 namespace ClosedXML.Excel
 {
-    internal class XLDataValidations : IXLDataValidations, IEnumerable<XLDataValidation>, ISheetListener
+    internal class XLDataValidations : IXLDataValidations, IEnumerable<XLDataValidation>, ISheetListener, IWorkbookListener
     {
         private readonly List<XLDataValidation> _dataValidations = new();
         private readonly XLWorksheet _worksheet;
@@ -37,7 +38,7 @@ namespace ClosedXML.Excel
                 // Adding a range can split current one -> clear existing DVs so new one can be
                 // added and "one DV per cell" is kept.
                 foreach (var area in dv.Areas)
-                    AdjustDataValidationAreas(_worksheet, area, static (dataValidationAreas, areaOfNewValidation) => dataValidationAreas.DeleteWithoutShift(areaOfNewValidation));
+                    RemoveCells(area);
 
                 _dataValidations.Add(dv);
             }
@@ -186,7 +187,9 @@ namespace ClosedXML.Excel
 
         internal void Consolidate()
         {
-            Func<IXLDataValidation, IXLDataValidation, bool> areEqual = (dv1, dv2) =>
+            // The text of a relative formula depends on the first cell of the rule, so compare the R1C1 formulas.
+            var formulas = _dataValidations.ToDictionary(dv => dv, dv => dv.GetFormulasR1C1());
+            Func<XLDataValidation, XLDataValidation, bool> areEqual = (dv1, dv2) =>
             {
                 return
                     dv1.IgnoreBlanks == dv2.IgnoreBlanks &&
@@ -200,9 +203,7 @@ namespace ClosedXML.Excel
                     dv1.ErrorStyle == dv2.ErrorStyle &&
                     dv1.AllowedValues == dv2.AllowedValues &&
                     dv1.Operator == dv2.Operator &&
-                    dv1.MinValue == dv2.MinValue &&
-                    dv1.MaxValue == dv2.MaxValue &&
-                    dv1.Value == dv2.Value;
+                    formulas[dv1] == formulas[dv2];
             };
 
             var rules = _dataValidations.ToList();
@@ -221,8 +222,11 @@ namespace ClosedXML.Excel
 
                 consolidatedRanges = consolidatedRanges.Consolidate();
 
+                var origin = consRule.Areas.Count > 0 ? consRule.Areas[0].FirstPoint : (Point?)null;
                 consRule.ClearRanges();
                 consRule.AddRanges(consolidatedRanges);
+                if (origin is not null)
+                    consRule.MoveFormulas(origin.Value, consRule.Areas[0].FirstPoint);
             }
         }
 
@@ -248,7 +252,7 @@ namespace ClosedXML.Excel
                 if (dataValidation == modifiedDataValidation)
                     continue;
 
-                dataValidation.Areas = dataValidation.Areas.DeleteWithoutShift(addedArea);
+                dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(addedArea));
                 if (dataValidation.Areas.Count == 0)
                 {
                     _dataValidations.RemoveAt(i);
@@ -257,46 +261,55 @@ namespace ClosedXML.Excel
 
             // Ensure the modifiedDV area list contains only disjunct areas to ensure
             // the "one DV per cell" invariant.
-            modifiedDataValidation.Areas = modifiedDataValidation.Areas.DeleteWithoutShift(addedArea).With(addedArea);
+            modifiedDataValidation.SetAreas(modifiedDataValidation.Areas.DeleteWithoutShift(addedArea).With(addedArea));
         }
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area area)
         {
-            AdjustDataValidationAreas(sheet, area, static (sqref, insertedArea) => sqref.InsertAndShiftDown(insertedArea));
+            Shift(XLAreaShift.InsertDown(sheet, area));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area area)
         {
-            AdjustDataValidationAreas(sheet, area, static (sqref, insertedArea) => sqref.InsertAndShiftRight(insertedArea));
+            Shift(XLAreaShift.InsertRight(sheet, area));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedRange)
         {
-            AdjustDataValidationAreas(sheet, deletedRange, static (sqref, deletedArea) => sqref.DeleteAndShiftLeft(deletedArea));
+            Shift(XLAreaShift.DeleteLeft(sheet, deletedRange));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedRange)
         {
-            AdjustDataValidationAreas(sheet, deletedRange, static (sqref, deletedArea) => sqref.DeleteAndShiftUp(deletedArea));
+            Shift(XLAreaShift.DeleteUp(sheet, deletedRange));
         }
 
-        private void AdjustDataValidationAreas(XLWorksheet sheet, Area affectedRange, Func<XLAreaList, Area, XLAreaList> adjustAreas)
+        private void Shift(XLAreaShift shift)
         {
-            if (sheet != _worksheet)
-                return;
+            _dataValidations.RemoveAll(dataValidation => !shift.TryShift(_worksheet, dataValidation));
+        }
 
+        void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
+        {
+            var refMod = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
+            foreach (var dataValidation in _dataValidations)
+            {
+                var origin = dataValidation.Areas.Count > 0 ? dataValidation.Areas[0].FirstPoint : new Point(1, 1);
+                dataValidation.ModifyFormulas(_worksheet.Name, origin, refMod);
+            }
+        }
+
+        /// <summary>
+        /// Remove the cells of the area from all data validations.
+        /// </summary>
+        private void RemoveCells(Area area)
+        {
             for (var i = _dataValidations.Count - 1; i >= 0; --i)
             {
                 var dataValidation = _dataValidations[i];
-                var modifiedAreaList = adjustAreas(dataValidation.Areas, affectedRange);
-                if (modifiedAreaList.Count == 0)
-                {
+                dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(area));
+                if (dataValidation.Areas.Count == 0)
                     _dataValidations.RemoveAt(i);
-                }
-                else
-                {
-                    dataValidation.Areas = modifiedAreaList;
-                }
             }
         }
     }

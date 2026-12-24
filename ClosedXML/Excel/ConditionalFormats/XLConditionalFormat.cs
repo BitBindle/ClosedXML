@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
-    internal class XLConditionalFormat : IXLDxfContainer, IXLConditionalFormat
+    internal class XLConditionalFormat : IXLDxfContainer, IXLConditionalFormat, IXLAreaFormulas
     {
         private readonly XLWorksheet _worksheet;
         private sealed class NoRangeCfComparer : IEqualityComparer<XLConditionalFormat>
@@ -230,6 +231,43 @@ namespace ClosedXML.Excel
         public Boolean StopIfTrue { get; set; }
 
         internal XLAreaList Areas { get; set; }
+
+        XLAreaList IXLAreaFormulas.Areas
+        {
+            get => Areas;
+            set => Areas = value;
+        }
+
+        /// <inheritdoc/>
+        public void MoveFormulas(Point origin, Point destination)
+        {
+            if (origin != destination)
+                ChangeFormulas(formula => formula.GetAdjustedCopy(origin, destination));
+        }
+
+        /// <inheritdoc/>
+        public void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            ChangeFormulas(formula => new XLFormula(FormulaConverter.ModifyA1(formula.Value, sheetName, origin.Row, origin.Column, refMod)) { IsFormula = true });
+        }
+
+        private void ChangeFormulas(Func<XLFormula, XLFormula> change)
+        {
+            foreach (var (key, formula) in Values.ToList())
+            {
+                if (formula is not { IsFormula: true })
+                    continue;
+
+                try
+                {
+                    Values[key] = change(formula);
+                }
+                catch (ParsingException)
+                {
+                    // A loaded formula can be invalid. Keep it, so the change of the sheet does not stop in the middle.
+                }
+            }
+        }
 
         public IXLConditionalFormat SetStopIfTrue()
         {

@@ -511,9 +511,12 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.SequenceOfReferences?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
+            Point? origin = null;
             foreach (var rangeAddress in txt.Split(' '))
             {
-                var dvt = ws.DataValidations.Create(Area.Parse(rangeAddress));
+                var area = Area.Parse(rangeAddress);
+                origin ??= area.FirstPoint;
+                var dvt = ws.DataValidations.Create(area);
                 if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
                 if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
                 if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
@@ -527,6 +530,9 @@ internal class WorksheetPartReader
                 if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
                 if (dvs.Formula1 != null) dvt.MinValue = DecodeFormula(dvs.Formula1.Text);
                 if (dvs.Formula2 != null) dvt.MaxValue = DecodeFormula(dvs.Formula2.Text);
+
+                // The relative references of the formulas belong to the first cell of the first area.
+                dvt.MoveFormulas(origin.Value, area.FirstPoint);
             }
         }
     }
@@ -705,9 +711,12 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.ReferenceSequence?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
+            Point? origin = null;
             foreach (var rangeAddress in txt.Split(' '))
             {
-                var dvt = ws.DataValidations.Create(Area.Parse(rangeAddress));
+                var area = Area.Parse(rangeAddress);
+                origin ??= area.FirstPoint;
+                var dvt = ws.DataValidations.Create(area);
                 if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
                 if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
                 if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
@@ -721,6 +730,9 @@ internal class WorksheetPartReader
                 if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
                 if (dvs.DataValidationForumla1 != null) dvt.MinValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla1.InnerText);
                 if (dvs.DataValidationForumla2 != null) dvt.MaxValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla2.InnerText);
+
+                // The relative references of the formulas belong to the first cell of the first area.
+                dvt.MoveFormulas(origin.Value, area.FirstPoint);
             }
         }
 

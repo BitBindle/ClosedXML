@@ -1,0 +1,48 @@
+using ClosedXML.Parser;
+
+namespace ClosedXML.Excel;
+
+/// <summary>
+/// A rule for a list of areas, for example a data validation. The relative references of its formulas belong to
+/// the first cell of the first area.
+/// </summary>
+internal interface IXLAreaFormulas
+{
+    /// <summary>
+    /// The areas of the rule. The setter does not change the formulas.
+    /// </summary>
+    XLAreaList Areas { get; set; }
+
+    /// <summary>
+    /// Change the relative references of the formulas for a new first cell.
+    /// </summary>
+    /// <param name="origin">The old first cell.</param>
+    /// <param name="destination">The new first cell.</param>
+    void MoveFormulas(Point origin, Point destination);
+
+    /// <summary>
+    /// Change the references of the formulas.
+    /// </summary>
+    /// <param name="sheetName">The name of the sheet of the rule.</param>
+    /// <param name="origin">The first cell of the rule.</param>
+    /// <param name="refMod">The change of the references.</param>
+    void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod);
+}
+
+internal static class XLAreaFormulasExtensions
+{
+    /// <summary>
+    /// Set the areas of a rule. Each cell that stays in the rule keeps the meaning of the formulas.
+    /// </summary>
+    internal static void SetAreas(this IXLAreaFormulas rule, XLAreaList areas)
+    {
+        if (rule.Areas.Count > 0 && areas.Count > 0)
+        {
+            var origin = rule.Areas[0].FirstPoint;
+            areas = areas.WithFirstPoint(origin);
+            rule.MoveFormulas(origin, areas[0].FirstPoint);
+        }
+
+        rule.Areas = areas;
+    }
+}

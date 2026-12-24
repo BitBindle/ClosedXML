@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
-    internal class XLDataValidation : IXLDataValidation
+    internal class XLDataValidation : IXLDataValidation, IXLAreaFormulas
     {
         private readonly XLWorksheet _worksheet;
 
@@ -19,6 +20,12 @@ namespace ClosedXML.Excel
 
         internal XLAreaList Areas { get; set; } = XLAreaList.Empty;
 
+        XLAreaList IXLAreaFormulas.Areas
+        {
+            get => Areas;
+            set => Areas = value;
+        }
+
         public void Clear()
         {
             Initialize();
@@ -28,7 +35,8 @@ namespace ClosedXML.Excel
         {
             if (dataValidation == this) return;
 
-            if (Areas.Count == 0)
+            var addRanges = Areas.Count == 0;
+            if (addRanges)
                 AddRanges(dataValidation.Ranges);
 
             IgnoreBlanks = dataValidation.IgnoreBlanks;
@@ -42,8 +50,95 @@ namespace ClosedXML.Excel
             ErrorStyle = dataValidation.ErrorStyle;
             AllowedValues = dataValidation.AllowedValues;
             Operator = dataValidation.Operator;
-            MinValue = dataValidation.MinValue;
-            MaxValue = dataValidation.MaxValue;
+
+            // A moved formula can be longer than the limit of the setter, so set the fields.
+            minValue = dataValidation.MinValue;
+            maxValue = dataValidation.MaxValue;
+
+            // The ranges can have a different order than the areas.
+            if (addRanges && dataValidation is XLDataValidation { Areas.Count: > 0 } original && Areas.Count > 0)
+                MoveFormulas(original.Areas[0].FirstPoint, Areas[0].FirstPoint);
+        }
+
+        /// <inheritdoc/>
+        public void MoveFormulas(Point origin, Point destination)
+        {
+            if (origin == destination)
+                return;
+
+            // The formula can become longer than the limit of the setter, so set the fields.
+            minValue = MoveFormula(minValue, origin, destination);
+            maxValue = MoveFormula(maxValue, origin, destination);
+        }
+
+        /// <inheritdoc/>
+        public void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            minValue = ModifyFormula(minValue, sheetName, origin, refMod);
+            maxValue = ModifyFormula(maxValue, sheetName, origin, refMod);
+        }
+
+        /// <summary>
+        /// Get the formulas in the R1C1 notation. Two data validations with the same texts do the same check, although
+        /// they have different cells.
+        /// </summary>
+        internal (string MinValue, string MaxValue) GetFormulasR1C1()
+        {
+            if (Areas.Count == 0)
+                return (minValue, maxValue);
+
+            var origin = Areas[0].FirstPoint;
+            return (GetFormulaR1C1(minValue, origin) ?? minValue, GetFormulaR1C1(maxValue, origin) ?? maxValue);
+        }
+
+        private static string MoveFormula(string formula, Point origin, Point destination)
+        {
+            return GetFormulaR1C1(formula, origin) is { } formulaR1C1
+                ? XLCellFormula.GetFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination)
+                : formula;
+        }
+
+        /// <summary>
+        /// Get the formula in the R1C1 notation. The result is null when the value is not a formula.
+        /// </summary>
+        private static string? GetFormulaR1C1(string formula, Point origin)
+        {
+            formula = formula.Trim();
+            if (formula is "" or "=")
+                return null;
+
+            try
+            {
+                return XLCellFormula.GetFormula(formula, FormulaConversionType.A1ToR1C1, origin);
+            }
+            catch (ParsingException)
+            {
+                // The value can be a text that is not a formula.
+                return null;
+            }
+        }
+
+        private static string ModifyFormula(string formula, string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            // A user can write the formula with an equal sign. It is not a part of the formula.
+            var formulaStart = formula.Length - formula.AsSpan().TrimStart().Length;
+            if (formulaStart < formula.Length && formula[formulaStart] == '=')
+                formulaStart++;
+
+            var formulaA1 = formula[formulaStart..].Trim();
+            if (formulaA1.Length == 0)
+                return formula;
+
+            try
+            {
+                var modified = FormulaConverter.ModifyA1(formulaA1, sheetName, origin.Row, origin.Column, refMod);
+                return modified == formulaA1 ? formula : formula[..formulaStart] + modified;
+            }
+            catch (ParsingException)
+            {
+                // The value can be a text that is not a formula. Keep it.
+                return formula;
+            }
         }
 
         public Boolean IsDirty()
@@ -246,7 +341,7 @@ namespace ClosedXML.Excel
 
             var areaToDelete = SheetArea.From(range).Area;
             var originalAreas = Areas;
-            Areas = Areas.Without(areaToDelete);
+            this.SetAreas(Areas.Without(areaToDelete));
             var deleted = originalAreas.Count > Areas.Count;
             return deleted;
         }

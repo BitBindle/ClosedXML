@@ -639,7 +639,7 @@ namespace ClosedXML.Excel.IO
                     .GroupBy(
                         c => new
                         {
-                            SeqRefs = GetSequenceOfReferences(c.Ranges, relative: true),
+                            SeqRefs = GetSequenceOfReferences(xlWorksheet, c.Areas, relative: true),
                             IsPivot = xlSheetPivotCfs.Contains(c),
                         },
                         c => c,
@@ -698,7 +698,7 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var cfGroup in exlst
                     .GroupBy(
-                        c => GetSequenceOfReferences(c.Ranges, relative: true),
+                        c => GetSequenceOfReferences(xlWorksheet, c.Areas, relative: true),
                         c => c,
                         (key, g) => new { RangeId = key, CfList = g.ToList<IXLConditionalFormat>() }
                         )
@@ -854,8 +854,8 @@ namespace ClosedXML.Excel.IO
             // content, it gets saved into 1 of 2 possible locations in the XML structure.
             // First phase, save all the data validations that aren't references to other sheets into
             // the standard data validations section.
-            var dataValidationsStandard = new List<(IXLDataValidation DataValidation, string MinValue, string MaxValue)>();
-            var dataValidationsExtension = new List<(IXLDataValidation DataValidation, string MinValue, string MaxValue)>();
+            var dataValidationsStandard = new List<(XLDataValidation DataValidation, string MinValue, string MaxValue)>();
+            var dataValidationsExtension = new List<(XLDataValidation DataValidation, string MinValue, string MaxValue)>();
             if (options.ConsolidateDataValidationRanges)
             {
                 xlWorksheet.DataValidations.Consolidate();
@@ -923,7 +923,7 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var (dv, minValue, maxValue) in dataValidationsStandard)
                 {
-                    var sequence = GetSequenceOfReferences(dv.Ranges, relative: false);
+                    var sequence = GetSequenceOfReferences(xlWorksheet, dv.Areas, relative: false);
                     var dataValidation = new DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
@@ -1001,7 +1001,7 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var (dv, minValue, maxValue) in dataValidationsExtension)
                 {
-                    var sequence = GetSequenceOfReferences(dv.Ranges, relative: false);
+                    var sequence = GetSequenceOfReferences(xlWorksheet, dv.Areas, relative: false);
                     var dataValidation = new X14.DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
@@ -1415,17 +1415,19 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Get the text of a sequence of references (<c>sqref</c>). A space separates the ranges.
+        /// Get the text of a sequence of references (<c>sqref</c>). A space separates the areas. The text keeps the
+        /// order of the areas, because the formulas of a rule belong to the first area.
         /// </summary>
-        /// <param name="ranges">The ranges.</param>
-        /// <param name="relative">Write the ranges without a <c>$</c> before a fixed row or column.</param>
-        private static string GetSequenceOfReferences(IEnumerable<IXLRange> ranges, bool relative)
+        /// <param name="worksheet">The sheet of the areas.</param>
+        /// <param name="areas">The areas.</param>
+        /// <param name="relative">Write the areas without a <c>$</c> before a fixed row or column.</param>
+        private static string GetSequenceOfReferences(XLWorksheet worksheet, XLAreaList areas, bool relative)
         {
             var sequence = new StringBuilder();
             Span<char> address = stackalloc char[XLRangeAddress.MaxTextLength];
-            foreach (var range in ranges)
+            foreach (var area in areas)
             {
-                var rangeAddress = ((XLRangeBase)range).RangeAddress;
+                var rangeAddress = XLRangeAddress.FromSheetRange(worksheet, area);
 
                 // The relative text has no sheet prefix. The ranges are on the sheet that the writer
                 // saves, so the sheet is not deleted and the text needs no "#REF!" prefix.

@@ -10,6 +10,20 @@ namespace ClosedXML.Excel
 
     public enum XLOperator { EqualTo, NotEqualTo, GreaterThan, LessThan, EqualOrGreaterThan, EqualOrLessThan, Between, NotBetween }
 
+    /// <summary>
+    /// A data validation rule for the cells of one or more ranges.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The relative references in the formulas are relative to the first cell of the first range. If that cell goes
+    /// away, for example because of a delete, the formulas move to the first cell that stays.
+    /// </para>
+    /// <para>
+    /// An insert or a delete of cells and a rename of a sheet change the references in the formulas, on all sheets.
+    /// The load makes one rule for each range of a rule in the file. The save joins rules that do the same check in
+    /// each cell.
+    /// </para>
+    /// </remarks>
     public interface IXLDataValidation
     {
         XLAllowedValues AllowedValues { get; set; }

@@ -15,6 +15,76 @@ namespace ClosedXML.Tests
     public class AutoFilterTests
     {
         [Test]
+        [Issue("183")]
+        public void Delete_of_a_column_after_the_filtered_column_keeps_the_condition()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("B1").InsertData(new object[] { ("X", "Y", "Z"), (1, 2, 3), (4, 5, 6) });
+            var autoFilter = ws.Range("B1:D3").SetAutoFilter();
+            autoFilter.Column(1).AddFilter(1);
+
+            ws.Column(3).Delete();
+
+            CollectionAssert.AreEqual(new[] { 1 }, ((XLAutoFilter)autoFilter).Columns.Keys);
+            Assert.IsFalse(autoFilter.Sorted);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Issue("183")]
+        public void Conditions_of_a_filter_move_with_their_columns(bool isTable)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("B1").InsertData(new object[] { ("X", "Y", "Z"), (1, 2, 3), (4, 5, 6) });
+            var autoFilter = isTable ? ws.Range("B1:D3").CreateTable().AutoFilter : ws.Range("B1:D3").SetAutoFilter();
+            autoFilter.Column(2).AddFilter(2);
+            autoFilter.Column(3).AddFilter(3);
+            autoFilter.Sort(3);
+            AssertColumns(2, 3);
+
+            // An insert before the filter or in some rows of the filter does not change the numbers.
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Column(3).InsertColumnsBefore(1);
+            AssertColumns(2, 3);
+            ws.Range("E5:E5").InsertColumnsBefore(1);
+            ws.Range("E5:E5").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+            AssertColumns(2, 3);
+
+            // The filter is in D1:F3.
+            ws.Column(5).InsertColumnsBefore(2);
+            AssertColumns(4, 5);
+            autoFilter.Reapply();
+            Assert.IsFalse(ws.Row(2).IsHidden);
+            Assert.IsTrue(ws.Row(3).IsHidden);
+
+            ws.Column(5).Delete();
+            ws.Column(1).Delete();
+            AssertColumns(3, 4);
+
+            // The filter is in C1:F3. Delete the first column and the column before the filter.
+            ws.Columns(2, 3).Delete();
+            AssertColumns(2, 3);
+
+            // The filter is in B1:D3.
+            ws.Column(3).Delete();
+            CollectionAssert.AreEqual(new[] { 2 }, ((XLAutoFilter)autoFilter).Columns.Keys);
+            Assert.AreEqual(2, autoFilter.SortColumn);
+            Assert.IsTrue(autoFilter.Sorted);
+
+            ws.Column(3).Delete();
+            CollectionAssert.IsEmpty(((XLAutoFilter)autoFilter).Columns.Keys);
+            Assert.IsFalse(autoFilter.Sorted);
+
+            void AssertColumns(int first, int second)
+            {
+                CollectionAssert.AreEqual(new[] { first, second }, ((XLAutoFilter)autoFilter).Columns.Keys);
+                Assert.AreEqual(second, autoFilter.SortColumn);
+            }
+        }
+
+        [Test]
         public void AutoFilterExpandsWithTable()
         {
             using (var wb = new XLWorkbook())

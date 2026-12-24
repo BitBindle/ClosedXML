@@ -123,6 +123,75 @@ namespace ClosedXML.Excel
             return this;
         }
 
+        /// <summary>
+        /// Move the conditions with their columns, after an insert of cells that shifts cells to the right.
+        /// </summary>
+        /// <param name="filterArea">The area of the autofilter before the insert.</param>
+        /// <param name="insertedArea">The inserted area.</param>
+        internal void InsertColumns(Area filterArea, Area insertedArea)
+        {
+            // The number of a column is relative to the first column. An insert before the first column moves all columns.
+            if (HasAllRows(filterArea, insertedArea) && insertedArea.LeftColumn > filterArea.LeftColumn)
+            {
+                var firstMovedColumn = insertedArea.LeftColumn - filterArea.LeftColumn + 1;
+                MoveColumns(column => column >= firstMovedColumn ? column + insertedArea.Width : column);
+            }
+        }
+
+        /// <summary>
+        /// Move the conditions with their columns, after a delete of cells that shifts cells to the left. Remove
+        /// the conditions of the deleted columns.
+        /// </summary>
+        /// <param name="filterArea">The area of the autofilter before the delete.</param>
+        /// <param name="deletedArea">The deleted area.</param>
+        internal void DeleteColumns(Area filterArea, Area deletedArea)
+        {
+            if (!HasAllRows(filterArea, deletedArea) || deletedArea.RightColumn < filterArea.LeftColumn)
+                return;
+
+            var firstDeletedColumn = Math.Max(deletedArea.LeftColumn - filterArea.LeftColumn + 1, 1);
+            var lastDeletedColumn = deletedArea.RightColumn - filterArea.LeftColumn + 1;
+            MoveColumns(column =>
+            {
+                if (column < firstDeletedColumn)
+                    return column;
+
+                return column <= lastDeletedColumn ? null : column - (lastDeletedColumn - firstDeletedColumn + 1);
+            });
+        }
+
+        private static bool HasAllRows(Area filterArea, Area changedArea)
+        {
+            return changedArea.TopRow <= filterArea.TopRow && changedArea.BottomRow >= filterArea.BottomRow;
+        }
+
+        private void MoveColumns(Func<Int32, Int32?> getNewColumn)
+        {
+            var columns = _columns.ToList();
+            _columns.Clear();
+            foreach (var (oldColumn, filterColumn) in columns)
+            {
+                if (getNewColumn(oldColumn) is not { } newColumn)
+                    continue;
+
+                filterColumn.MoveTo(newColumn);
+                _columns.Add(newColumn, filterColumn);
+            }
+
+            if (!Sorted)
+                return;
+
+            if (getNewColumn(SortColumn) is { } newSortColumn)
+            {
+                SortColumn = newSortColumn;
+            }
+            else
+            {
+                Sorted = false;
+                SortColumn = 0;
+            }
+        }
+
         internal XLAutoFilter Set(IXLRangeBase range)
         {
             var firstOverlappingTable = range.Worksheet.Tables.FirstOrDefault(t => t.RangeUsed() is { } tableRange && tableRange.Intersects(range));
