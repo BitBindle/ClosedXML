@@ -1060,7 +1060,7 @@ namespace ClosedXML.Excel
                 RangeUsed()?.CopyTo(targetRange);
 
             // The name belongs to an existing table. A name from a file can break a rule of Excel.
-            var newTable = (XLTable)targetSheet.Table(targetRange, Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false);
+            var newTable = (XLTable)targetSheet.Table(targetRange, Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, keepArea: true);
 
             newTable.RelId = null;
             newTable.EmphasizeFirstColumn = EmphasizeFirstColumn;
@@ -1100,6 +1100,7 @@ namespace ClosedXML.Excel
 
             var numberOfNewRows = castedData.Length;
 
+            AddMissingDataRow();
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
@@ -1128,6 +1129,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
+            AddMissingDataRow();
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
@@ -1150,6 +1152,7 @@ namespace ClosedXML.Excel
             if (!castedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
+            AddMissingDataRow();
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
@@ -1194,6 +1197,7 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
+            AddMissingDataRow();
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
@@ -1224,6 +1228,21 @@ namespace ClosedXML.Excel
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
 
             return replacedRange;
+        }
+
+        /// <summary>
+        /// Insert a data row, if the loaded table has only a header row. The load does not do this, because the insert moves
+        /// the cells below the table.
+        /// </summary>
+        private void AddMissingDataRow()
+        {
+            var area = Area;
+            if (!IsLoadedWithoutData || !ShowHeaderRow || area.Height > 1 || area.BottomRow == XLHelper.MaxRowNumber)
+                return;
+
+            AsRange().InsertRowsBelow(1);
+            ExpandTableRows(1);
+            IsLoadedWithoutData = false;
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)

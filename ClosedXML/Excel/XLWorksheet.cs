@@ -1625,8 +1625,9 @@ namespace ClosedXML.Excel
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
 
-            // A table with a header row needs a data row. The only row of a table without a header row is a data row.
-            // The insert of a row moves the cells below the table, so the load keeps the area.
+            // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
+            // has the area of its source, which has only the header row after the delete of all data rows. The insert of a
+            // row would move the cells below the copy.
             if (range.Rows().Count() == 1 && hasHeaderRow && !keepArea)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);

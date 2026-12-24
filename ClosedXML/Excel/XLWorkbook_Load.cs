@@ -69,8 +69,13 @@ namespace ClosedXML.Excel
             // The new package does not have the parts of the other sheets, for example of a chart sheet.
             UnsupportedSheets.Clear();
             var position = 1;
-            foreach (var ws in WorksheetsInternal.OrderBy<XLWorksheet, Int32>(ws => ws.Position).ToList())
+            var orderedSheets = WorksheetsInternal.OrderBy<XLWorksheet, Int32>(ws => ws.Position).ToList();
+            foreach (var ws in orderedSheets)
                 ws._position = position++;
+
+            // A workbook must have a visible sheet. The only visible sheet of the template can be a chart sheet.
+            if (orderedSheets.Count > 0 && orderedSheets.All(ws => ws.Visibility != XLWorksheetVisibility.Visible))
+                orderedSheets[0].Visibility = XLWorksheetVisibility.Visible;
 
             var sheetId = 1u;
             foreach (var ws in WorksheetsInternal)
@@ -279,6 +284,7 @@ namespace ClosedXML.Excel
                     // Other producers can write a name that breaks a rule of Excel. Keep it as it is.
                     var tableRange = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
                     var hasHeaderRow = dTable.HeaderRowCount is null || dTable.HeaderRowCount.Value != 0;
+                    // The insert of a row for the data would move the cells below the table, so the load keeps the area.
                     if (hasHeaderRow && tableRange.RowCount() == 1)
                         tableRange = AddFreeDataRow(worksheetPart, tableDefinitionPart, ws, tableRange);
 

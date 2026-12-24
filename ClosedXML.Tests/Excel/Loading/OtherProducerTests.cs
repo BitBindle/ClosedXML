@@ -125,6 +125,22 @@ internal class OtherProducerTests
         Assert.IsEmpty(reloaded.Worksheet("Chart1").DefinedNames);
     }
 
+    [Test]
+    [Issue("220")]
+    public void Workbook_from_template_with_only_visible_chart_sheet_has_a_visible_sheet()
+    {
+        using var file = CreateFileWithChartSheet(0);
+        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace("name=\"S1\"", "name=\"S1\" state=\"hidden\""));
+        using var template = new TemporaryFile();
+        File.WriteAllBytes(template.Path, file.ToArray());
+
+        using var wb = XLWorkbook.OpenFromTemplate(template.Path);
+
+        Assert.AreEqual(XLWorksheetVisibility.Visible, wb.Worksheet("S1").Visibility);
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(PackageEditor.ReadElements(saved, WorkbookPart, "sheet").Where(sheet => sheet.Contains("hidden")));
+    }
+
     #endregion Chart sheet
 
     #region Print area
@@ -628,14 +644,16 @@ internal class OtherProducerTests
         using var wb = new XLWorkbook(file);
         AssertContent(wb);
         wb.Worksheet(1).CopyTo("Copy");
+        AssertContent(wb, "Copy");
         using var saved = PackageEditor.Save(wb);
         using var reloaded = new XLWorkbook(saved);
         AssertContent(reloaded);
+        AssertContent(reloaded, "Copy");
 
-        void AssertContent(XLWorkbook workbook)
+        void AssertContent(XLWorkbook workbook, string sheetName = "S1")
         {
-            var ws = workbook.Worksheet("S1");
-            var table = ws.Table("T");
+            var ws = workbook.Worksheet(sheetName);
+            var table = ws.Tables.Single();
             Assert.AreEqual(isRowFree ? "A1:B2" : "A1:B1", table.RangeAddress.ToString());
             Assert.AreEqual(isRowFree ? "A2:B2" : null, table.DataRange?.RangeAddress.ToString());
             Assert.AreEqual(isRowFree ? "" : "value", ws.Cell("A2").Value.ToString());
@@ -643,6 +661,40 @@ internal class OtherProducerTests
             Assert.AreEqual("below", ws.Cell("A4").Value);
             Assert.AreEqual("A4:B4", ws.MergedRanges.Single().RangeAddress.ToString());
         }
+    }
+
+    [Test]
+    [Issue("220")]
+    public void New_data_moves_the_cells_below_a_table_with_only_header_row([Values] bool isReplaced, [Values] bool isDataTable)
+    {
+        using var file = CreateFileWithTable("A1:B2", "A1:B1", ws =>
+        {
+            ws.Cell("A2").Value = "value";
+            ws.Cell("C2").Value = "beside";
+        });
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        using var data = new System.Data.DataTable();
+        data.Columns.Add("A");
+        data.Columns.Add("B");
+        data.Rows.Add("a1", "b1");
+        data.Rows.Add("a2", "b2");
+        var items = new[] { new { A = "a1", B = "b1" }, new { A = "a2", B = "b2" } };
+
+        if (isReplaced)
+            _ = isDataTable ? table.ReplaceData(data) : table.ReplaceData(items);
+        else
+            _ = isDataTable ? table.AppendData(data) : table.AppendData(items);
+
+        // A table without data gets a blank data row before the new rows, as a table with a free row does.
+        var firstRow = isReplaced ? 2 : 3;
+        Assert.AreEqual($"A1:B{firstRow + 1}", table.RangeAddress.ToString());
+        Assert.AreEqual(("a1", "b2"), (ws.Cell(firstRow, 1).GetText(), ws.Cell(firstRow + 1, 2).GetText()));
+        Assert.AreEqual("value", ws.Cell(firstRow + 2, 1).Value);
+        Assert.AreEqual("beside", ws.Cell("C2").Value);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual($"A1:B{firstRow + 1}", PackageEditor.Read(saved, TablePart).Attribute("ref")!.Value);
     }
 
     [TestCase("merge")]
@@ -861,11 +913,12 @@ internal class OtherProducerTests
             Assert.False(ws.Row(2).IsHidden);
 
             // The schema has an optional format id, but the validator wants the id.
-            using var saved = PackageEditor.Save(wb, validate: false);
+            var validate = name != "colorFilter";
+            using var saved = PackageEditor.Save(wb, validate);
             Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(saved, part, name));
 
             autoFilter.Column(1).AddFilter(1);
-            using var changed = PackageEditor.Save(wb, validate: false);
+            using var changed = PackageEditor.Save(wb, validate);
             Assert.IsEmpty(PackageEditor.ReadElements(changed, part, name));
         }
     }
@@ -898,10 +951,10 @@ internal class OtherProducerTests
 
     [Test]
     [Issue("220")]
-    public void Color_filter_with_unknown_format_does_not_stop_load()
+    public void Color_filter_with_unknown_format_does_not_stop_load([Values(5u, uint.MaxValue)] uint formatId)
     {
         using var file = CreateFile(ws => ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage());
-        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", """<x:colorFilter dxfId="5" />"""));
+        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", $"""<x:colorFilter dxfId="{formatId}" />"""));
 
         using var wb = new XLWorkbook(file);
         using var saved = PackageEditor.Save(wb);

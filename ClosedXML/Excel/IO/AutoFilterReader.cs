@@ -170,7 +170,7 @@ internal class AutoFilterReader
             {
                 // Without its format, the filter has no color.
                 XLDxfValue? format = null;
-                if (colorFilter.FormatId?.Value is not { } formatId || styles.DifferentialFormats.TryGetValue(checked((int)formatId), out format))
+                if (colorFilter.FormatId?.Value is not { } formatId || (formatId <= int.MaxValue && styles.DifferentialFormats.TryGetValue((int)formatId, out format)))
                     xlFilterColumn.LoadOtherFilter(colorFilter, format);
             }
             else if (filterColumn.IconFilter is { } iconFilter)
