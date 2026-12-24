@@ -264,6 +264,15 @@ namespace ClosedXML.Excel
         /// <returns>This cell.</returns>
         IXLCell CopyFrom(IXLRangeBase rangeBase);
 
+        /// <summary>
+        /// Copy this cell to a target cell.
+        /// </summary>
+        /// <remarks>
+        /// The copy changes the data validation of only the target cells. It moves the relative references of a copied
+        /// data validation with the cells.
+        /// </remarks>
+        /// <param name="target">The cell that gets the copy.</param>
+        /// <returns>The target cell.</returns>
         IXLCell CopyTo(IXLCell target);
 
         IXLCell CopyTo(String target);
