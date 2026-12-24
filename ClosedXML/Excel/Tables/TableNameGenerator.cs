@@ -51,7 +51,9 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="workbook">The workbook of the copy.</param>
         /// <param name="tableName">The name of the copied table.</param>
-        /// <param name="usedNames">The names of the tables of the workbook. The method adds the new name.</param>
+        /// <param name="usedNames">
+        /// The names of the tables of the workbook, and other names that the copy can't use. The method adds the new name.
+        /// </param>
         internal static string GetCopyName(XLWorkbook workbook, string tableName, HashSet<string> usedNames)
         {
             var name = tableName;

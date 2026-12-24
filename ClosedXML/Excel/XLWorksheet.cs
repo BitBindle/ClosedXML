@@ -727,6 +727,9 @@ namespace ClosedXML.Excel
         {
             var newNames = new Dictionary<string, string>();
             var usedNames = TableNameGenerator.GetTableNames(targetSheet.Workbook);
+
+            // The copy gets the defined names of this sheet after the tables.
+            usedNames.UnionWith(DefinedNames.Select<XLDefinedName, string>(definedName => definedName.Name));
             foreach (var table in Tables)
             {
                 var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);

@@ -7,6 +7,7 @@ using System.Dynamic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using ClosedXML.Excel.Formatting;
 
 namespace ClosedXML.Excel
 {
@@ -1107,12 +1108,21 @@ namespace ClosedXML.Excel
                 tableField.Name = tField.Name;
                 tableField.totalsRowLabel = tField.totalsRowLabel;
                 tableField.totalsRowFunction = tField.totalsRowFunction;
+                tableField.HeaderFormatValue = GetTargetFormat(tField.HeaderFormatValue);
+                tableField.DataFormatValue = GetTargetFormat(tField.DataFormatValue);
+                tableField.TotalFormatValue = GetTargetFormat(tField.TotalFormatValue);
             }
 
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
 
             return newTable;
+
+            // The target can be in a different workbook, and each workbook must register its formats.
+            XLDxfValue? GetTargetFormat(XLDxfValue? format)
+            {
+                return format is null ? null : targetSheet.Workbook.Styles.RegisterDxFormat(format);
+            }
         }
 
         #region Append and replace data

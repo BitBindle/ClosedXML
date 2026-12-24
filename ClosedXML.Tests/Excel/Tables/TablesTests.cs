@@ -1,6 +1,7 @@
 using ClosedXML.Attributes;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Exceptions;
+using ClosedXML.Excel.Formatting;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
@@ -1757,6 +1758,57 @@ namespace ClosedXML.Tests.Excel
             // AB1 is a cell reference.
             Assert.AreEqual("AB_2", copy.Tables.Single().Name);
             Assert.AreEqual("AB", otherCopy.Tables.Single().Name);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_to_a_workbook_does_not_give_a_table_the_name_of_a_copied_defined_name()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Source");
+            ws.Range("A1:A2").CreateTable("Sales");
+            ws.DefinedNames.Add("sales1", "Source!$C$1");
+            using var otherWb = new XLWorkbook();
+            otherWb.AddWorksheet("Other").Range("A1:A2").CreateTable("Sales");
+
+            var copy = ws.CopyTo(otherWb);
+
+            Assert.AreEqual("Sales2", copy.Tables.Single().Name);
+            Assert.AreEqual("sales1", copy.DefinedNames.Single().Name);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_table_keeps_the_formats_of_its_columns([Values] bool isSheetCopy, [Values] bool isOtherWorkbook)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Source");
+            var table = ws.Range("A1:A3").CreateTable("Data");
+            table.ShowTotalsRow = true;
+            var field = (XLTableField)table.Field(0);
+            field.HeaderFormatValue = CreateFormat("0.0");
+            field.DataFormatValue = CreateFormat("0.00");
+            field.TotalFormatValue = CreateFormat("0.000");
+            using var otherWb = new XLWorkbook();
+            var targetWb = isOtherWorkbook ? otherWb : wb;
+
+            if (isSheetCopy)
+                ws.CopyTo(targetWb, "Copy");
+            else
+                table.CopyTo(targetWb.AddWorksheet("Copy")).Name = "DataCopy";
+
+            using var ms = new MemoryStream();
+            targetWb.SaveAs(ms, validate: true);
+            using var loaded = new XLWorkbook(ms);
+            var copy = (XLTableField)loaded.Worksheet("Copy").Tables.Single().Field(0);
+            Assert.AreEqual("0.0", copy.HeaderFormatValue?.NumberFormat);
+            Assert.AreEqual("0.00", copy.DataFormatValue?.NumberFormat);
+            Assert.AreEqual("0.000", copy.TotalFormatValue?.NumberFormat);
+
+            XLDxfValue CreateFormat(string numberFormat)
+            {
+                return wb.Styles.GetRegisteredDxFormat(XLDxfValue.Empty, format => format with { NumberFormat = numberFormat });
+            }
         }
 
         [Test]
