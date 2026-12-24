@@ -313,6 +313,25 @@ internal class RangeCornerOrderTests
         Assert.AreEqual("G1:H3", sheet.AutoFilter.Range.RangeAddress.ToString());
     }
 
+    [Test]
+    [Issue("247")]
+    public void Filter_of_a_table_with_one_row_does_not_get_the_row_above_the_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A3").InsertTable(new[] { new { Value = 1 } }, "Table");
+        var table = ws.Table("Table");
+        table.ShowTotalsRow = true;
+        var filter = table.AutoFilter;
+        Assert.AreEqual("A3:A4", filter.Range.RangeAddress.ToString());
+        ws.Rows(3, 4).Delete();
+        Assert.AreEqual("A3:A3", table.RangeAddress.ToString());
+
+        table.ShowTotalsRow = true;
+
+        Assert.AreEqual("A3:A3", filter.Range.RangeAddress.ToString());
+    }
+
     private static IXLWorksheet CreateSheet(XLWorkbook wb, string name)
     {
         var ws = wb.AddWorksheet(name);

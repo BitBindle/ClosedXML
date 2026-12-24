@@ -768,8 +768,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Get the range between two opposite corners. Each range object comes from this method, so all members of a range
-        /// can use the first address as the top left cell.
+        /// Get the range between two opposite corners. Each address of a caller goes through this method. All other ranges
+        /// come from the address of an existing range. So all members of a range can use the first address as the top left
+        /// cell.
         /// </summary>
         private XLRange GetRange(XLAddress newFirstCellAddress, XLAddress newLastCellAddress)
         {
