@@ -30,6 +30,17 @@ namespace ClosedXML.Excel
             public List<Action> SourceActions { get; } = [];
 
             /// <summary>
+            /// The actions that make the workbook agree with its source again. Do them only after a failed save to a
+            /// different package.
+            /// </summary>
+            public List<Action> UndoActions { get; } = [];
+
+            /// <summary>
+            /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
+            /// </summary>
+            public WorksheetPart? IncompleteSheetPart { get; set; }
+
+            /// <summary>
             /// A map of number format to a number format id for saved file. It contains all number
             /// formats from the file, all number formats used in the application (styles, pivot
             /// tables, dxf) and all predefined formats.
@@ -167,6 +178,14 @@ namespace ClosedXML.Excel
                     .SelectMany(ws => ws.Tables.Cast<XLTable>())
                     .Where(t => !String.IsNullOrWhiteSpace(t.RelId))
                     .Select(t => t.RelId).OfType<string>(), RelType.Workbook);
+
+                // After a failed save, a pivot table can have the id of a part that does not exist. A new part must not get this id.
+                AddValues(xlWorkbook.WorksheetsInternal
+                    .Cast<XLWorksheet>()
+                    .SelectMany<XLWorksheet, XLPivotTable>(ws => ws.PivotTables)
+                    .Select(pt => pt.RelId).OfType<string>(), RelType.Workbook);
+                AddValues(xlWorkbook.PivotCachesInternal
+                    .Select<XLPivotCache, string?>(pc => pc.WorkbookCacheRelId).OfType<string>(), RelType.Workbook);
 
                 foreach (var xlWorksheet in xlWorkbook.WorksheetsInternal.Cast<XLWorksheet>())
                 {
