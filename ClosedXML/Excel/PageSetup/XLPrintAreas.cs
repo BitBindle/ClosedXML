@@ -15,8 +15,11 @@ namespace ClosedXML.Excel
 
         public XLPrintAreas(XLPrintAreas defaultPrintAreas, XLWorksheet? worksheet)
         {
-            ranges = defaultPrintAreas.ranges.ToList();
             this.worksheet = worksheet;
+
+            // A shift of cells in one sheet must not change the areas of the other sheet.
+            foreach (var address in defaultPrintAreas.ranges.Select(range => range.RangeAddress).Where(address => address.IsValid))
+                Add(address.FirstAddress.RowNumber, address.FirstAddress.ColumnNumber, address.LastAddress.RowNumber, address.LastAddress.ColumnNumber);
         }
 
         /// <summary>
@@ -27,6 +30,11 @@ namespace ClosedXML.Excel
         public void Clear()
         {
             ranges.Clear();
+        }
+
+        internal void RemoveAll(Predicate<IXLRange> predicate)
+        {
+            ranges.RemoveAll(predicate);
         }
 
         public void Add(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn)
@@ -47,6 +55,15 @@ namespace ClosedXML.Excel
         public void Add(IXLAddress firstCellAddress, IXLAddress lastCellAddress)
         {
             ranges.Add(RequiredWorksheet.Range(firstCellAddress, lastCellAddress));
+        }
+
+        internal void Replace(XLRange oldRange, XLRange newRange)
+        {
+            for (var i = 0; i < ranges.Count; ++i)
+            {
+                if (ReferenceEquals(ranges[i], oldRange))
+                    ranges[i] = newRange;
+            }
         }
 
         public IEnumerator<IXLRange> GetEnumerator()

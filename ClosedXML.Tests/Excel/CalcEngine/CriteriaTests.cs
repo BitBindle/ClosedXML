@@ -241,4 +241,53 @@ internal class CriteriaTests
                 => new object[] { s, v, false };
         }
     }
+
+    [TestCase("COUNTIF(A1:A3,\"=\"&A1)", 1)]
+    [TestCase("COUNTIF(A1:A3,A1&\"\")", 1)]
+    [TestCase("COUNTIF(A1:A3,\"<>\"&A1)", 2)]
+    [TestCase("COUNTIF(A1:A3,\">\"&A1)", 1)]
+    [TestCase("COUNTIF(A1:A3,\">=\"&A1)", 2)]
+    [TestCase("COUNTIF(A1:A3,\"<\"&A1)", 1)]
+    [TestCase("COUNTIF(A1:A3,\"<=\"&A1)", 2)]
+    [TestCase("COUNTIFS(A1:A3,\"=\"&A1)", 1)]
+    [TestCase("SUMIF(A1:A3,\"=\"&A1,B1:B3)", 10)]
+    [TestCase("SUMIFS(B1:B3,A1:A3,\"=\"&A1)", 10)]
+    [TestCase("AVERAGEIF(A1:A3,\"=\"&A1,B1:B3)", 10)]
+    [TestCase("AVERAGEIFS(B1:B3,A1:A3,\"=\"&A1)", 10)]
+    [TestCase("DSUM(D1:E4,\"Value\",G1:G2)", 10)]
+    [Issue("189")]
+    public void Criterion_with_the_text_of_a_number_matches_the_number(string formula, double expected)
+    {
+        // The text of 1/3 has 15 digits, so it is less than the number in the cell.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "1/3";
+        ws.Cell("A2").Value = 0.33333333333332;
+        ws.Cell("A3").Value = 0.33333333333334;
+        ws.Cell("B1").InsertData(new[] { 10, 20, 40 });
+        ws.Cell("D1").InsertData(new object[] { ("Key", "Value") });
+        ws.Cell("D2").FormulaA1 = "A1";
+        ws.Cell("D3").FormulaA1 = "A2";
+        ws.Cell("D4").FormulaA1 = "A3";
+        ws.Cell("E2").InsertData(new[] { 10, 20, 40 });
+        ws.Cell("G1").Value = "Key";
+        ws.Cell("G2").FormulaA1 = "\"=\"&A1";
+
+        Assert.AreEqual(expected, (double)ws.Evaluate(formula));
+    }
+
+    [TestCase("<=apple", "Apple", true)]
+    [TestCase(">apple", "Apple", false)]
+    [TestCase("<Apple", "apple", false)]
+    [TestCase(">=Apple", "apple", true)]
+    [TestCase(">apple", "Banana", true)]
+    [TestCase("<BANANA", "apple", true)]
+    [Issue("189")]
+    public void Order_of_texts_ignores_the_case(string criteria, string value, bool expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = value;
+        Assert.AreEqual(expected ? 1 : 0, ws.Evaluate($"COUNTIF(A1,\"{criteria}\")"));
+    }
 }

@@ -332,7 +332,7 @@ namespace ClosedXML.Excel
                 // VML part is the source of truth for shapes of comments, form controls and likely others.
                 // Excel won't display any shape without VML. The drawing part is always present, but is likely
                 // only different rendering of VML (more precisely the shapes behind VML).
-                var vmlDrawingPart = worksheetPart.VmlDrawingParts.FirstOrDefault();
+                var vmlDrawingPart = GetLegacyDrawingPart(worksheetPart, worksheet);
                 var hasAnyVmlElements = DeleteExistingCommentsShapes(vmlDrawingPart);
 
                 if (worksheetHasComments)
@@ -346,7 +346,8 @@ namespace ClosedXML.Excel
 
                     if (vmlDrawingPart == null)
                     {
-                        if (String.IsNullOrWhiteSpace(worksheet.LegacyDrawingId))
+                        // The id of a loaded sheet can be the id of a part that is not a VML part.
+                        if (String.IsNullOrWhiteSpace(worksheet.LegacyDrawingId) || worksheetPart.TryGetPartById(worksheet.LegacyDrawingId, out _))
                         {
                             worksheet.LegacyDrawingId = context.RelIdGenerator.GetNext(RelType.Workbook);
                         }
@@ -442,27 +443,42 @@ namespace ClosedXML.Excel
             using (var vmlStream = vmlDrawingPart.GetStream(FileMode.Open))
             {
                 var xdoc = XDocumentExtensions.Load(vmlStream);
-                if (xdoc?.Root is not { } root)
-                    return false;
+                if (xdoc?.Root is { } root)
+                    return DeleteCommentsShapes(vmlStream, xdoc, root);
+            }
 
+            // The text is not valid XML. Keep it without the comment shapes.
+            using (var vmlStream = vmlDrawingPart.GetStream(FileMode.Open))
+            {
+                var text = VmlDrawingText.Read(vmlStream);
+                var otherText = VmlDrawingText.RemoveCommentShapes(text);
+                if (otherText.Length == text.Length)
+                    return true;
+
+                VmlDrawingText.Write(vmlStream, otherText);
+                return VmlDrawingText.HasShapes(otherText);
+            }
+
+            static bool DeleteCommentsShapes(Stream vmlStream, XDocument xdoc, XElement root)
+            {
                 // Remove existing shapes for comments
                 root
                     .Elements()
-                    .Where(e => e.Name.LocalName == "shapetype" && e.Attribute("id")?.Value == XLConstants.Comment.ShapeTypeId)
+                    .Where(e => e.Name.LocalName == "shapetype" && IsCommentShapeTypeId(e.Attribute("id")?.Value))
                     .Remove();
 
                 root
                     .Elements()
-                    .Where(e => e.Name.LocalName == "shape" && e.Attribute("type")?.Value == "#" + XLConstants.Comment.ShapeTypeId)
+                    .Where(IsCommentShape)
                     .Remove();
 
-                vmlStream.Position = 0;
+                // The new content can be shorter than the old content.
+                vmlStream.SetLength(0);
 
                 using (var writer = new XmlTextWriter(vmlStream, Encoding.UTF8))
                 {
                     var contents = xdoc.ToStringCrLf();
                     writer.WriteRaw(contents);
-                    vmlStream.SetLength(contents.Length);
                 }
 
                 return root.HasElements;

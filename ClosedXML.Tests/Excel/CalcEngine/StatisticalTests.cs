@@ -1638,5 +1638,83 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("A3").Value = XLError.DivisionByZero;
             Assert.AreEqual(expected, ws.Evaluate(formula));
         }
+
+        // The expected values are exact sums of fractions, rounded to 15 digits.
+        [TestCase("BINOMDIST(600,1200,0.5,FALSE)", 0.0230281452686027)]
+        [TestCase("BINOMDIST(600,1200,0.5,TRUE)", 0.511514072634301)]
+        [TestCase("BINOMDIST(900,2000,0.5,TRUE)", 4.22854476775196E-06)]
+        [TestCase("BINOMDIST(5,2000,0.001,TRUE)", 0.983490519580138)]
+        [TestCase("BINOMDIST(650,1000,0.3,FALSE)", 3.2955560821801E-115)]
+        [TestCase("BINOMDIST(510,1021,0.5,TRUE)", 0.5)]
+        [TestCase("BINOMDIST(510,1021,0.5,FALSE)", 0.0249521732496687)]
+        [TestCase("BINOMDIST(600,1025,0.6,TRUE)", 0.177537726159874)]
+        [TestCase("BINOMDIST(600,1025,0.6,FALSE)", 0.0160344774765062)]
+        [TestCase("BINOMDIST(514,1029,0.5,TRUE)", 0.5)]
+        [TestCase("BINOMDIST(515,1029,0.5,TRUE)", 0.524855129936574)]
+        [TestCase("BINOMDIST(514,1029,0.5,FALSE)", 0.0248551299365745)]
+        [TestCase("BINOMDIST(310,900,0.1,FALSE)", 1.39095698754981E-87)] // A power is a denormal number
+        [TestCase("BINOMDIST(315,800,0.1,FALSE)", 1.53930132857763E-106)]
+        [TestCase("BINOMDIST(1200,1200,0.5,TRUE)", 1)]
+        [TestCase("BINOMDIST(0,1200,0.001,FALSE)", 0.301013429093399)]
+        [TestCase("BINOMDIST(1200,1200,0.999,FALSE)", 0.301013429093399)]
+        [TestCase("BINOMDIST(0,2E9,1E-17,FALSE)", 0.9999999800000002)] // 1-1E-17 is 1 in a double
+        [TestCase("BINOMDIST(0,2E9,1E-10,FALSE)", 0.818730753069795)]
+        [TestCase("BINOMDIST(1,2E9,1E-10,TRUE)", 0.982476903700128)]
+        [TestCase("BINOMDIST(3,1200,0,TRUE)", 1)]
+        [TestCase("BINOMDIST(1200,1200,1,TRUE)", 1)]
+        [TestCase("BINOMDIST(1199,1200,1,TRUE)", 0)]
+        [Issue("189")]
+        public void BinomDist_accepts_a_large_number_of_trials(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), expected * 2e-13);
+        }
+
+        [Test]
+        [Issue("189")]
+        public void BinomDist_does_not_read_each_term_for_a_large_number_of_trials()
+        {
+            // The sum of the terms before the mean and half of the term of the mean is 0.5.
+            Assert.AreEqual(0.5, (double)XLWorkbook.EvaluateExpr("BINOMDIST(1E9,2E9,0.5,TRUE)-BINOMDIST(1E9,2E9,0.5,FALSE)/2"), 1e-10);
+        }
+
+        [TestCase("BINOMDIST(-1,10,0.5,TRUE)")]
+        [TestCase("BINOMDIST(11,10,0.5,TRUE)")]
+        [TestCase("BINOMDIST(1,2147483647,0.5,TRUE)")]
+        [Issue("189")]
+        public void BinomDist_returns_num_error_on_invalid_cumulative_calculations(string formula)
+        {
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Large_and_small_accept_a_full_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("S");
+            var data = wb.AddWorksheet("Data");
+            data.Cell("A1").Value = 4;
+            data.Cell("XFD1048576").Value = -1;
+            data.Cell("B2").Value = "text";
+            ws.Cell("A1").FormulaA1 = "LARGE(Data!A:XFD,1)";
+            ws.Cell("A2").FormulaA1 = "SMALL(Data!A:XFD,1)";
+            ws.Cell("A3").FormulaA1 = "SMALL(Data!A:XFD,3)";
+
+            Assert.AreEqual(4, ws.Cell("A1").Value);
+            Assert.AreEqual(-1, ws.Cell("A2").Value);
+            Assert.AreEqual(XLError.NumberInvalid, ws.Cell("A3").Value);
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Large_reads_all_numbers_of_a_large_range()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(Enumerable.Range(1, 5000));
+
+            Assert.AreEqual(1, ws.Evaluate("LARGE(A1:A5000,5000)"));
+            Assert.AreEqual(5000, ws.Evaluate("LARGE(A:A,1)"));
+        }
     }
 }

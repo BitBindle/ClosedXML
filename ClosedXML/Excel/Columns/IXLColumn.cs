@@ -114,8 +114,9 @@ namespace ClosedXML.Excel
         /// Gets or sets the outline level of this column.
         /// </summary>
         /// <value>
-        /// The outline level of this column.
+        /// The outline level of this column. The minimum is 0 and the maximum is 7. The load of a file changes a larger level to 7.
         /// </value>
+        /// <exception cref="ArgumentOutOfRangeException">The value is less than 0 or more than 7.</exception>
         Int32 OutlineLevel { get; set; }
 
         /// <summary>

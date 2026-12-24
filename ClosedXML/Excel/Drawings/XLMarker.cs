@@ -10,7 +10,7 @@ namespace ClosedXML.Excel.Drawings
     {
         // Using a range to store the location so that it gets added to the range repository
         // and hence will be adjusted when there are insertions / deletions
-        private readonly IXLRange rangeCell;
+        private IXLRange rangeCell;
 
         internal XLMarker(IXLCell cell)
                     : this(cell.AsRange(), new System.Drawing.Point(0, 0))
@@ -29,9 +29,24 @@ namespace ClosedXML.Excel.Drawings
             this.Offset = offset;
         }
 
+        /// <summary>
+        /// Use a different range object for the position if the marker uses <paramref name="oldRange"/>.
+        /// </summary>
+        internal void ReplaceRange(IXLRange oldRange, IXLRange newRange)
+        {
+            if (ReferenceEquals(rangeCell, oldRange))
+                rangeCell = newRange;
+        }
+
         public IXLCell Cell { get => rangeCell.FirstCell(); }
         public Int32 ColumnNumber { get => rangeCell.RangeAddress.FirstAddress.ColumnNumber; }
         public System.Drawing.Point Offset { get; set; }
         public Int32 RowNumber { get => rangeCell.RangeAddress.FirstAddress.RowNumber; }
+
+        internal void MoveTo(IXLCell cell, System.Drawing.Point offset)
+        {
+            rangeCell = cell.AsRange();
+            Offset = offset;
+        }
     }
 }
