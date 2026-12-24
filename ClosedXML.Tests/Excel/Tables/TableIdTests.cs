@@ -473,6 +473,91 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
+    public void Calculation_does_not_change_the_header_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) }).CreateTable("T");
+        Assert.AreEqual("a", table.Field(0).Name);
+        ws.Cell("A1").CopyFrom("G1");
+        ws.Cell("E8").FormulaA1 = "SUM(T[Column1])";
+        ws.Cell("E9").FormulaA1 = "IF(ISBLANK(A1),SUM(T[b]),0)";
+
+        Assert.AreEqual((4, 6), ((double)ws.Cell("E8").Value, (double)ws.Cell("E9").Value));
+        Assert.IsTrue(ws.Cell("A1").Value.IsBlank);
+
+        // The read of the fields puts the name in the cell. Then the formula must have its new value.
+        Assert.AreEqual("Column1", table.Field(0).Name);
+        Assert.AreEqual((4, 0), ((double)ws.Cell("E8").Value, (double)ws.Cell("E9").Value));
+    }
+
+    private static readonly TestCaseData[] HeaderChangesAfterTotal = new (string Name, Action<IXLWorksheet> Change)[]
+    {
+        ("copy", ws => ws.Cell("A1").CopyFrom("G1")),
+        ("write", ws => ws.Cell("A1").Value = "x"),
+        ("name", ws => ws.Table("T").Field(0).Name = "x"),
+        ("clear", ws =>
+        {
+            ws.Cell("A1").Clear();
+            ws.Row(1).InsertRowsAbove(1);
+            ws.Row(1).Delete();
+        })
+    }.Select(change => new TestCaseData(change.Change).SetArgDisplayNames(change.Name)).ToArray();
+
+    [TestCaseSource(nameof(HeaderChangesAfterTotal))]
+    [Issue("192")]
+    public void New_name_does_not_change_a_total_that_code_changed(Action<IXLWorksheet> changeHeader)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum);
+        table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        var ws = table.Worksheet;
+        ws.Cell("F4").Value = 100;
+        ws.Cell("G1").Value = "x";
+
+        ws.Cell("A4").FormulaA1 = "AVERAGE(A2:A3)";
+        ws.Cell("B4").CopyFrom("F4");
+        changeHeader(ws);
+
+        CollectionAssert.AreEqual(new[] { XLTotalsRowFunction.Custom, XLTotalsRowFunction.None }, table.Fields.Select(f => f.TotalsRowFunction));
+        Assert.AreEqual("100", table.Field("b").TotalsRowLabel);
+        Assert.AreEqual(("AVERAGE(A2:A3)", 100), (ws.Cell("A4").FormulaA1, (double)ws.Cell("B4").Value));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Copy_over_a_total_after_an_unread_change_of_the_columns_changes_the_field()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum);
+        var ws = table.Worksheet;
+        ws.Cell("F1").Value = "label";
+        table.Resize("A1:C4");
+        ws.Column(1).InsertColumnsBefore(1);
+
+        ws.Cell("B4").CopyFrom("G1");
+
+        Assert.AreEqual((XLTotalsRowFunction.None, "label"), (table.Field("a").TotalsRowFunction, table.Field("a").TotalsRowLabel));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Removed_table_outside_the_sheet_can_come_back([Values] bool hasHeaderRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var range = ws.Range(XLHelper.MaxRowNumber - 2, 1, XLHelper.MaxRowNumber, 2);
+        range.Clear();
+        var table = range.CreateTable("T");
+        table.ShowHeaderRow = hasHeaderRow;
+        ws.Tables.Remove("T");
+        ws.Row(1).InsertRowsAbove(5);
+
+        Assert.DoesNotThrow(() => ws.Tables.Add(table));
+    }
+
+    [Test]
+    [Issue("192")]
     public void Calculation_and_change_of_a_total_accept_equal_names()
     {
         using var wb = new XLWorkbook();

@@ -1597,7 +1597,7 @@ namespace ClosedXML.Excel
         private void ReadTableFieldsAfterCopy(Area copiedArea)
         {
             foreach (var table in Worksheet.Tables)
-                table.ReadFieldNamesAfterCopy(copiedArea);
+                table.ReadFieldsAfterCopy(copiedArea);
         }
 
         private void CopyDataValidationFrom(XLCell otherCell)

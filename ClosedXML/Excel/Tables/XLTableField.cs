@@ -121,6 +121,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void SetNameFromCell(string newName)
         {
+            // A method can write the totals cell and not change the field. Do not write the old function over that cell.
+            if (table.ShowTotalsRow)
+                ReadTotalFromCell();
+
             name = newName;
 
             // The formula of the total refers to the name.
