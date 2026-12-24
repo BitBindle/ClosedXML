@@ -1459,8 +1459,9 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void KeepFormulasOfDeletedTotalsRows(Area deletedArea)
         {
-            foreach (var table in GetTablesWithTotalsRowIn(deletedArea))
-                table.Fields.Cast<XLTableField>().ForEach(field => field.KeepTotalsRowFormula());
+            // A table that loses all its cells goes away.
+            foreach (var table in GetTablesWithTotalsRowIn(deletedArea).Where(table => !deletedArea.Contains(table.Area.FirstPoint)))
+                table.KeepTotalsRowFormulas();
         }
 
         private List<XLTable> GetTablesWithTotalsRowIn(Area area)

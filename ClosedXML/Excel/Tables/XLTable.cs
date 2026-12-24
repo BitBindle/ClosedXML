@@ -496,7 +496,8 @@ namespace ClosedXML.Excel
                     InsertRowsBelow(1);
                 else if (isChanged)
                 {
-                    this.Fields.ForEach(f => f.KeepTotalsRowFormula());
+                    // The delete keeps the formulas only for a table of the sheet, not for a table from AsTable.
+                    this.Fields.ForEach(f => f.KeepTotalsRowFormula(f.Index));
                     ShownTotalsRow().Delete();
                 }
 
@@ -652,8 +653,9 @@ namespace ClosedXML.Excel
             // Force evaluation of f.Column field
             var tempArray = this.Fields.Select(f => f.Column).ToArray();
 
+            // An insert of the new totals row does not keep the formulas, and a delete keeps them only for a table of the sheet.
             if (totalsRowChanged != 0)
-                Fields.ForEach(f => f.KeepTotalsRowFormula());
+                Fields.ForEach(f => f.KeepTotalsRowFormula(f.Index));
 
             var firstRow = range.Row(1);
             var headersRow = ShownHeadersRow(true);
@@ -1204,6 +1206,29 @@ namespace ClosedXML.Excel
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
 
             return CopyTo(sheet);
+        }
+
+        /// <summary>
+        /// Keep the custom formulas of the totals row before a change of the sheet removes the row. The method finds the
+        /// fields by their header cells. A read of <see cref="Fields"/> can change these cells, and it throws if two of
+        /// them have the same name.
+        /// </summary>
+        internal void KeepTotalsRowFormulas()
+        {
+            if (!ShowHeaderRow)
+            {
+                Fields.ForEach(field => field.KeepTotalsRowFormula(field.Index));
+                return;
+            }
+
+            var columns = ShownHeadersRow(false).Cells().Cast<XLCell>()
+                .Select((cell, index) => (Name: cell.CachedValue.ToString(CultureInfo.CurrentCulture), Index: index))
+                .ToLookup(column => column.Name, column => column.Index, _fieldNames.Comparer);
+            foreach (var (name, field) in _fieldNames)
+            {
+                if (columns[name].Count() == 1)
+                    field.KeepTotalsRowFormula(columns[name].Single());
+            }
         }
 
         /// <summary>

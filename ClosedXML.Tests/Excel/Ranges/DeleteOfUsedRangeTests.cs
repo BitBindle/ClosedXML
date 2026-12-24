@@ -918,6 +918,90 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(6, ws.Cell("B4").Value);
     }
 
+    private static readonly TestCaseData[] DeletesAfterHeaderRow = new (string Name, Action<IXLWorksheet> Delete, int[] Expected)[]
+    {
+        ("all rows", ws => { ws.Row(1).Delete(); ws.Row(1).Delete(); ws.Row(1).Delete(); }, []),
+        ("totals row", ws => ws.Row(3).Delete(), [1, 1, 2, 3]),
+        ("cells of the table", ws => ws.Range("A1:B3").Delete(XLShiftDeletedCells.ShiftCellsUp), [])
+    }.Select(x => new TestCaseData(x.Delete, x.Expected).SetArgDisplayNames(x.Name)).ToArray();
+
+    [TestCaseSource(nameof(DeletesAfterHeaderRow))]
+    [Issue("209")]
+    public void Delete_of_the_totals_row_does_not_use_the_names_of_the_header_row(Action<IXLWorksheet> delete, int[] expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 1), (2, 3) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowLabel = "-";
+        table.Field(1).TotalsRowFormulaA1 = "SUM(B2:B3)";
+
+        // The first data row is now the header row. Its two cells have the same value.
+        ws.Row(1).Delete();
+
+        Assert.DoesNotThrow(() => delete(ws));
+
+        // The header cells still have numbers.
+        CollectionAssert.AreEqual(expected.Select(value => (XLCellValue)value), ws.CellsUsed().Select(cell => cell.Value));
+        Assert.AreEqual(expected.Length > 0, ws.Tables.Any());
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Delete_of_each_row_removes_a_table_with_equal_labels()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) }, "T");
+        table.ShowTotalsRow = true;
+        table.Fields.ForEach(field => field.TotalsRowLabel = "-");
+
+        for (var row = 0; row < 4; ++row)
+            Assert.DoesNotThrow(() => ws.Row(1).Delete());
+
+        Assert.IsEmpty(ws.Tables);
+        Assert.IsEmpty(ws.CellsUsed());
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Delete_of_the_totals_row_keeps_the_formula_of_a_moved_field()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(2).TotalsRowFormulaA1 = "SUM(C2:C3)";
+
+        // No code reads the fields between the two changes.
+        ws.Column(2).Delete();
+        ws.Row(4).Delete();
+        table.ShowTotalsRow = true;
+
+        Assert.AreEqual("SUM(B2:B3)", ws.Cell("B4").FormulaA1);
+        Assert.AreEqual(9, ws.Cell("B4").Value);
+    }
+
+    [TestCase("A5:D6", "SUM(A6:B6)", "D5", "SUM(A5:B5)")]
+    [TestCase("A5:D6", "SUM(A3:B6)", "D5", "SUM(A3:B5)")]
+    [TestCase("A5:D6", "SUM(A6:B8)", "D5", "SUM(A5:B6)")]
+    [TestCase("A6:D6", "SUM(A6:B6)", "D6", "SUM(A6:B6)")]
+    [TestCase("B5:D6", "SUM(A6:B6)", "D5", "SUM(A6:B6)")]
+    [Issue("209")]
+    public void Formula_with_a_reference_outside_the_table_refers_to_the_new_totals_row(string deletedCells, string formula, string totalsCell, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("B2").InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(2).TotalsRowFormulaA1 = formula;
+
+        ws.Range(deletedCells).Delete(XLShiftDeletedCells.ShiftCellsUp);
+        table.ShowTotalsRow = true;
+
+        Assert.AreEqual(expected, ws.Cell(totalsCell).FormulaA1);
+    }
+
     private static void SaveAndLoad(XLWorkbook wb, Action<IXLWorksheet> assert)
     {
         using var stream = new MemoryStream();

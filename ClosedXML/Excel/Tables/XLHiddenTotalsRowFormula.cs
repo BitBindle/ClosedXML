@@ -241,6 +241,10 @@ namespace ClosedXML.Excel
                         if (includesTotalsRow && isPartial)
                             return this;
 
+                        // The delete also removes the cells of the reference in the totals row, so the reference follows that row.
+                        if (includesTotalsRow && Table.ShowTotalsRow && !shift.IsInsert)
+                            return shift.Apply(Table.Area) is { } newTableArea ? WithNewTotalsRow(shift, newTableArea.BottomRow + 1) : this;
+
                         // The delete of all rows of the reference in only some columns removes these columns.
                         if (shift.Apply(GetSheetArea()) is { } wideArea)
                             return WithRows(wideArea) with { LeftColumn = wideArea.LeftColumn, RightColumn = wideArea.RightColumn };
@@ -250,6 +254,16 @@ namespace ClosedXML.Excel
                     default:
                         return shift.Apply(GetSheetArea()) is { } area ? WithRows(area) : this with { IsDeleted = true };
                 }
+            }
+
+            /// <summary>
+            /// Get the reference after a delete of the shown totals row. The other rows change like the rows of a cell formula.
+            /// </summary>
+            private TotalsRowReference WithNewTotalsRow(XLCellShift shift, int newTotalsRow)
+            {
+                var above = FirstRow < TotalsRow ? shift.Apply(new Area(FirstRow.Value, LeftColumn, TotalsRow - 1, RightColumn)) : null;
+                var below = LastRow > TotalsRow ? shift.Apply(new Area(TotalsRow + 1, LeftColumn, LastRow.Value, RightColumn)) : null;
+                return this with { FirstRow = above?.TopRow ?? newTotalsRow, LastRow = Math.Max(below?.BottomRow ?? 0, newTotalsRow) };
             }
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)
