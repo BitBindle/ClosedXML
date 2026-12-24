@@ -1228,6 +1228,29 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(expected, copy.Field(2).TotalsRowFormulaA1);
     }
 
+    [TestCase("Main!B2:E4", "B4:E4", "SUM(Main!B2:E3)")]
+    [TestCase("Main!B2:E4", "B3:E4", "SUM(Main!B2:E2)")]
+    [TestCase("Main!B2:E4", "A4:E4", "SUM(Main!B2:E4)")]
+    [TestCase("Main!B4:E4", "B4:E4", "SUM(Main!B4:E4)")]
+    [TestCase("Main!B4:E4", "A4:E4", "SUM(Main!B4:E4)")]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_does_not_follow_the_totals_row_if_the_delete_has_only_some_columns_of_the_table(string reference, string deletedCells, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowFormulaA1 = $"SUM({reference})";
+        table.ShowTotalsRow = false;
+        var copy = ws.CopyTo("Copy").Tables.Single();
+        table.ShowTotalsRow = true;
+
+        ws.Range(deletedCells).Delete(XLShiftDeletedCells.ShiftCellsUp);
+        copy.ShowTotalsRow = true;
+
+        Assert.AreEqual(expected, copy.Field(0).TotalsRowFormulaA1);
+    }
+
     [Test]
     [Issue("209")]
     public void Delete_of_the_totals_row_of_a_table_without_a_header_row_keeps_the_data_rows_and_the_totals([Values] bool areFieldsRead)

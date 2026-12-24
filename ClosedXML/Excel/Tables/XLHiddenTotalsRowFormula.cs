@@ -243,8 +243,10 @@ namespace ClosedXML.Excel
                         if (includesTotalsRow && isPartial)
                             return this;
 
-                        // The delete also removes the cells of the reference in the totals row, so the reference follows that row.
-                        if (includesTotalsRow && Table.ShowTotalsRow && !shift.IsInsert)
+                        // The delete removes the shown totals row and the cells of the reference in it, so the reference
+                        // follows the new totals row. A delete of only some columns of the table does not remove the row.
+                        var includesTableColumns = shift.Area.LeftColumn <= Table.Area.LeftColumn && shift.Area.RightColumn >= Table.Area.RightColumn;
+                        if (includesTotalsRow && includesTableColumns && Table.ShowTotalsRow && !shift.IsInsert)
                             return shift.Apply(Table.Area) is { } newTableArea ? WithNewTotalsRow(shift, newTableArea.BottomRow + 1) : this;
 
                         // The delete of all rows of the reference in only some columns removes these columns.
