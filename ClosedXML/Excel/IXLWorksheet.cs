@@ -275,25 +275,25 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Collapses the outlined rows of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet CollapseRows(Int32 outlineLevel);
 
         /// <summary>
         /// Collapses the outlined columns of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet CollapseColumns(Int32 outlineLevel);
 
         /// <summary>
         /// Expands the outlined rows of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet ExpandRows(Int32 outlineLevel);
 
         /// <summary>
         /// Expands the outlined columns of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet ExpandColumns(Int32 outlineLevel);
 
         /// <summary>

@@ -160,8 +160,9 @@ These rules apply to the spill range:
   ``IXLCell.Value`` calculates the formula first, if it is necessary. This is also
   the case for a blank cell, because a dynamic array formula can put a value in it.
 * ``CellsUsed``, ``RangeUsed``, ``IXLCell.IsEmpty``, ``IXLCell.CachedValue``,
-  ``IXLCell.NeedsRecalculation`` and a copy do not calculate. A sort, a filter, a new
-  table and a new pivot table also do not. Call
+  ``IXLCell.NeedsRecalculation`` and a copy do not calculate. A filter, a new table and a
+  new pivot table also do not. A sort calculates only if a cell that it compares has a
+  formula that needs it. Call
   ``IXLWorkbook.RecalculateAllFormulas`` first, if the spill cells must be in their
   result.
 * A change of a cell in the spill range, except the cell of the formula, removes
