@@ -40,6 +40,9 @@ Since each column represents a field and each field must have a non-empty
 unique name in the table, the table creation methods will autogenerate
 a name for columns that are empty.
 
+If a file has different values for the internal name and the display name of a table, ClosedXML uses the
+display name. Formulas refer to the display name.
+
 .. image:: img/tables-create.png
   :alt: Excel with a created tables.
 
@@ -193,6 +196,19 @@ You can change table name through `IXLTable.Name` property.
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 
+Append and replace data
+=======================
+
+`IXLTable.AppendData` adds rows with new data to the table. `IXLTable.ReplaceData` replaces all data rows.
+The cells below the table move, so the table does not write over them. If the parameter `transpose` is *true*,
+each record is a column. The number of data rows is then the number of items of the longest record.
+
+Sort data
+=========
+
+`IXLTable.Sort(String)` accepts a list of field names or column numbers with commas between them. Each one
+can have the order *ASC* or *DESC* after it, for example *First Name DESC, Age*. A field name can have spaces.
+
 Header & Fields
 ===============
 
@@ -207,6 +223,12 @@ and will always display header by default (though it can be hidden).
 Field names must be of type `string`. Field name can be changed either through
 `IXLTableField.Name` property or by setting a cell value, provided header column
 is shown. Cell value is converted to string though.
+
+A field can't have the name of another field. If a header cell, `IXLTableField.Name` or `IXLCell.InsertData`
+gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
+header cell gets a blank value or an empty text, the field gets a name such as *Column1*.
+
+A new table can have equal names in its header row. The fields get their names when all names are unique.
 
 Individual table fields can be accessed through `IXLTable.Field(string name)` method
 or by `IXLTable.Fields` collection. There isn't an indexer.
@@ -278,6 +300,12 @@ show totals row.
 It's also possible to use a custom formula through `IXLTableField.TotalsRowFormulaA1`
 property. Formula should reference table fields through structured
 references to ensure correctness even after table resizing.
+
+A field has a label or a formula in the totals row. If you set one, ClosedXML removes the other one.
+The formula of a `TotalsRowFunction` follows a new name of its field. If you hide the totals row and show it
+again, ClosedXML writes the labels and the formulas again. A reference to the hidden totals row then refers to
+the new totals row. This applies only to labels and formulas from `IXLTableField`, not to a formula that you
+set in a cell. A save with a hidden totals row does not write its labels and formulas.
 
 Auto Filter
 ===========

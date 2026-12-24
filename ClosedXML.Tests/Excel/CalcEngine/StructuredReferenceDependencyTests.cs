@@ -196,6 +196,28 @@ internal class StructuredReferenceDependencyTests
                 table.Field("Second").Name = "Old";
                 table.Field("Third").Name = "Second";
             }, 600);
+            yield return Change("Header cells swap names", (_, table) =>
+            {
+                table.Worksheet.Cell("D4").InsertData(new object[] { new object[] { "Third", "Second" } });
+            }, 600);
+            yield return Change("Header cell with number", (_, table) => table.Worksheet.Cell("D4").Value = 5, XLError.CellReference);
+            yield return Change("Header row again", (_, table) =>
+            {
+                table.ShowHeaderRow = false;
+                table.ShowHeaderRow = true;
+                table.Field("Second").Name = "Old";
+            }, XLError.CellReference);
+            yield return Change("Insert column without header row", (_, table) =>
+            {
+                table.ShowHeaderRow = false;
+                table.Worksheet.Column(4).InsertColumnsBefore(1);
+                table.Worksheet.Cell("E5").Value = 11;
+            }, 61);
+            yield return Change("Delete column without header row", (_, table) =>
+            {
+                table.ShowHeaderRow = false;
+                table.Worksheet.Column(4).Delete();
+            }, XLError.CellReference);
             yield return Change("Totals row", (_, table) =>
             {
                 table.Worksheet.Cell("D8").Value = 1000;
@@ -288,6 +310,23 @@ internal class StructuredReferenceDependencyTests
         formulas.Cell("B1").CopyTo(wb.Worksheet("Table").Cell("D4"));
 
         Assert.True(formulas.Cell("A1").NeedsRecalculation);
+        Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Resize_to_same_range_recalculates_formula_after_change_of_header_cell()
+    {
+        using var wb = CreateWorkbook(out var table, out var formulas);
+        table.ShowTotalsRow = false;
+        formulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
+        formulas.Cell("B1").Value = "Other";
+        Assert.AreEqual(60, formulas.Cell("A1").Value);
+
+        // The copy does not change the field. The resize reads the header cells again.
+        formulas.Cell("B1").CopyTo(wb.Worksheet("Table").Cell("D4"));
+        Assert.AreEqual(60, formulas.Cell("A1").Value);
+
+        table.Resize(table.AsRange());
         Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
     }
 

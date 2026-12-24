@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 
 namespace ClosedXML.Excel
 {
     using System.Collections;
 
-    internal class XLTables : IXLTables, IEnumerable<XLTable>
+    internal class XLTables : IXLTables, IEnumerable<XLTable>, ISheetListener, IWorkbookListener
     {
         /// <summary>
         /// The comparer of table names.
@@ -162,5 +163,45 @@ namespace ClosedXML.Excel
         }
 
         #endregion IXLTables Members
+
+        #region ISheetListener
+
+        void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
+        {
+            Shift(new XLCellShift(sheet, insertedArea, true, true));
+        }
+
+        void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
+        {
+            Shift(new XLCellShift(sheet, insertedArea, true, false));
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
+        {
+            Shift(new XLCellShift(sheet, deletedArea, false, false));
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
+        {
+            Shift(new XLCellShift(sheet, deletedArea, false, true));
+        }
+
+        private void Shift(XLCellShift shift)
+        {
+            foreach (var table in _tables.Values)
+                table.ShiftFieldsWithoutHeaderRow(shift);
+
+            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.Shift(shift);
+        }
+
+        #endregion ISheetListener
+
+        void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
+        {
+            var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
+            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.RenameSheet(visitor);
+        }
     }
 }
