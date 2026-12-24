@@ -28,6 +28,18 @@ namespace ClosedXML.Excel.CalcEngine
         private HashSet<string> _evaluatedNames = new();
 
         /// <summary>
+        /// The areas that changed after the load of a workbook, before the dependency tree exists. The tree needs a
+        /// parse of all formulas. So a change only adds its area here, and the first read of a result builds the tree.
+        /// </summary>
+        private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
+
+        /// <summary>
+        /// Can a formula have a result from a file, while no dependency tree exists? If not, each formula is dirty
+        /// until the engine builds the tree.
+        /// </summary>
+        private bool _hasLoadedResults;
+
+        /// <summary>
         /// Is a recalculation in progress? Code of the caller can evaluate a formula during a recalculation.
         /// </summary>
         private bool _isRecalculating;
@@ -145,6 +157,7 @@ namespace ClosedXML.Excel.CalcEngine
             OnContentChanged();
             _dependencyTree = null;
             _chain = null;
+            ForgetPendingChanges();
 
             // Mark everything as dirty, because there can be stale values
             foreach (var sheet in sheets)
@@ -166,6 +179,71 @@ namespace ClosedXML.Excel.CalcEngine
                 var bookArea = new SheetArea(sheet.Name, area);
                 _dependencyTree.MarkDirty(bookArea);
             }
+            else if (_hasLoadedResults)
+            {
+                AddPendingChange(sheet, area);
+            }
+        }
+
+        /// <summary>
+        /// Call after the load of a workbook. The formulas have the results from the file and are not dirty.
+        /// </summary>
+        internal void OnLoaded(XLWorkbook wb)
+        {
+            ForgetPendingChanges();
+            _hasLoadedResults = _dependencyTree is null &&
+                                wb.WorksheetsInternal.Any<XLWorksheet>(x => !x.Internals.CellsCollection.FormulaSlice.IsEmpty);
+        }
+
+        /// <summary>
+        /// Did the content change without a mark of the dependent formulas?
+        /// </summary>
+        internal bool HasPendingChanges => _pendingChanges.Count > 0;
+
+        /// <summary>
+        /// Mark the formulas that depend on a change after the load as dirty. Call it before code reads
+        /// <see cref="XLCellFormula.IsDirty"/> of a formula.
+        /// </summary>
+        internal void ApplyPendingChanges(XLWorkbook wb)
+        {
+            // An unparsable formula fails or throws when it is calculated, so the tree can skip it.
+            if (HasPendingChanges)
+                EnsureChainAndTree(wb, skipUnparsable: true);
+        }
+
+        private void AddPendingChange(XLWorksheet sheet, Area area)
+        {
+            // Code often writes the cells of a row or a column one after the other, so join the areas to a larger one.
+            while (_pendingChanges.Count > 0 && _pendingChanges[^1] is var last && ReferenceEquals(last.Sheet, sheet) &&
+                   TryJoin(last.Area, area) is { } joined)
+            {
+                area = joined;
+                _pendingChanges.RemoveAt(_pendingChanges.Count - 1);
+            }
+
+            _pendingChanges.Add((sheet, area));
+
+            static Area? TryJoin(Area first, Area second)
+            {
+                if (first.Covers(second))
+                    return first;
+
+                var haveSameColumns = first.LeftColumn == second.LeftColumn && first.RightColumn == second.RightColumn;
+                if (haveSameColumns && first.BottomRow + 1 == second.TopRow)
+                    return new Area(first.TopRow, first.LeftColumn, second.BottomRow, second.RightColumn);
+
+                var haveSameRows = first.TopRow == second.TopRow && first.BottomRow == second.BottomRow;
+                if (haveSameRows && first.RightColumn + 1 == second.LeftColumn)
+                    return new Area(first.TopRow, first.LeftColumn, second.BottomRow, second.RightColumn);
+
+                return null;
+            }
+        }
+
+        private void ForgetPendingChanges()
+        {
+            _hasLoadedResults = false;
+            _pendingChanges.Clear();
         }
 
         /// <summary>
@@ -184,6 +262,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (SpillsAreCurrent || _isRecalculating)
                 return;
 
+            ApplyPendingChanges(wb);
             if (HasDirtyDynamicFormula(wb))
             {
                 var failed = new List<IXLCell>();
@@ -239,6 +318,11 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 _chain = XLCalculationChain.CreateFrom(wb);
                 _dependencyTree = DependencyTree.CreateFrom(wb, skipUnparsable);
+
+                foreach (var (sheet, area) in _pendingChanges)
+                    _dependencyTree.MarkDirty(new SheetArea(sheet.Name, area));
+
+                ForgetPendingChanges();
             }
         }
 

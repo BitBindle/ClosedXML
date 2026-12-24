@@ -81,11 +81,10 @@ The mark doesn't go past a formula that is already dirty. After
 ``IXLCell.InvalidateFormula()``, call ``MarkDependentsDirty(cell.AsRange())``
 so that the formulas that read the cell become dirty too.
 
-A set of a value marks the formulas that read the cell only when the
-dependency tree exists. A loaded workbook has no tree. Each calculation builds
-it, ``RecalculateDirtyFormulas()`` included, and so does
-``MarkDependentsDirty``. Call ``RecalculateDirtyFormulas()`` once after a load
-and before the first change.
+A loaded formula keeps the value of the file until a change of a cell that the
+formula reads. The first read of a formula value after the first change parses
+all formulas of the workbook one time to find the dependencies. A load, a change
+and a save without evaluation don't need this step.
 
 Transitive nature
 -----------------

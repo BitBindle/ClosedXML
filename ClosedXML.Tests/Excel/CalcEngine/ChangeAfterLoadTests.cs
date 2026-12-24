@@ -1,0 +1,259 @@
+using System;
+using System.IO;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// A loaded formula keeps the result of the file. A change of a cell must mark the formulas that use the cell as dirty.
+/// </summary>
+[TestFixture]
+[Issue("167")]
+public class ChangeAfterLoadTests
+{
+    [Test]
+    public void Change_of_value_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "SUM(A1:A2)";
+            ws.Cell("C1").FormulaA1 = "B1*10";
+            ws.Cell("D1").FormulaA1 = "5+5";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("D1").SetSavedValue(99);
+        ws.Cell("A1").Value = 5;
+
+        Assert.IsTrue(ws.Cell("C1").NeedsRecalculation);
+        Assert.IsFalse(ws.Cell("D1").NeedsRecalculation);
+        Assert.IsFalse(ws.Cell("A1").NeedsRecalculation);
+        Assert.AreEqual(50, ws.Cell("C1").Value);
+        Assert.AreEqual(5, ws.Cell("B1").Value);
+
+        // The formula does not depend on the change, so it keeps the value of the file.
+        Assert.AreEqual(99, ws.Cell("D1").Value);
+    }
+
+    [Test]
+    public void Read_without_change_keeps_saved_values()
+    {
+        using var wb = Load(ws => ws.Cell("B1").FormulaA1 = "1+1");
+        var ws = wb.Worksheet(1);
+        ws.Cell("B1").SetSavedValue(99);
+
+        Assert.AreEqual(99, ws.Cell("B1").Value);
+        Assert.AreEqual(100, ws.Evaluate("B1+1"));
+    }
+
+    [Test]
+    public void Changes_of_all_areas_calculate_dependents()
+    {
+        // The engine joins the areas of cells that are next to each other.
+        using var wb = Load(ws =>
+        {
+            for (var row = 1; row <= 6; ++row)
+            {
+                for (var column = 1; column <= 4; ++column)
+                    ws.Cell(row, column).Value = 1;
+
+                ws.Cell(row, 6).FormulaA1 = $"SUM(A{row}:D{row})";
+            }
+
+            ws.Cell("G1").FormulaA1 = "SUM(A1:D6)";
+            ws.Cell("H1").FormulaA1 = "Second!A1";
+            ws.Workbook.AddWorksheet("Second").Cell("A1").Value = 1;
+        });
+        var ws = wb.Worksheet(1);
+        for (var row = 1; row <= 3; ++row)
+        {
+            for (var column = 1; column <= 3; ++column)
+                ws.Cell(row, column).Value = 2;
+        }
+
+        ws.Cell("A1").Value = 3;
+        ws.Cell("D6").Value = 10;
+        ws.Cell("A5").Value = 4;
+        wb.Worksheet("Second").Cell("A1").Value = 8;
+
+        Assert.AreEqual(8, ws.Cell("F1").Value);
+        Assert.AreEqual(7, ws.Cell("F2").Value);
+        Assert.AreEqual(7, ws.Cell("F3").Value);
+        Assert.AreEqual(4, ws.Cell("F4").Value);
+        Assert.AreEqual(7, ws.Cell("F5").Value);
+        Assert.AreEqual(13, ws.Cell("F6").Value);
+        Assert.AreEqual(46, ws.Cell("G1").Value);
+        Assert.AreEqual(8, ws.Cell("H1").Value);
+    }
+
+    [Test]
+    public void Change_of_formula_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").FormulaA1 = "1+1";
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").FormulaA1 = "1+2";
+        Assert.AreEqual(30, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Change_before_rename_of_sheet_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        ws.Name = "Renamed";
+        Assert.AreEqual(50, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Clear_and_insert_of_data_calculate_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("A2").Value = 2;
+            ws.Cell("B1").FormulaA1 = "SUM(A1:A3)";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Clear();
+        Assert.AreEqual(2, ws.Cell("B1").Value);
+        ws.Cell("A1").InsertData(new[] { 5, 6, 7 });
+        Assert.AreEqual(18, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Evaluation_of_expression_uses_changed_value()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(51, ws.Evaluate("B1+1"));
+    }
+
+    [Test]
+    public void Save_with_evaluation_writes_no_old_value()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        wb.Worksheet(1).Cell("A1").Value = 5;
+
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(stream);
+        Assert.AreEqual(50, loaded.Worksheet(1).Cell("B1").Value);
+    }
+
+    [Test]
+    public void Change_in_workbook_with_unparsable_formula_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("D1").FormulaA1 = "SUM(";
+        ((XLCell)ws.Cell("D1")).Formula!.IsDirty = false;
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(50, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Change_of_spill_cell_calculates_reader_of_spill_range()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            ws.Cell("E1").FormulaA1 = "SUM(C1#)";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("C2").Value = 100;
+        Assert.AreEqual(XLError.Spill, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void Change_of_source_calculates_spill_cell()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A2").Value = 20;
+        Assert.IsTrue(ws.Cell("C2").NeedsRecalculation);
+        Assert.AreEqual(20, ws.Cell("C2").Value);
+    }
+
+    [Test]
+    public void New_workbook_and_workbook_without_formula_keep_no_changes()
+    {
+        using var newWorkbook = new XLWorkbook();
+        newWorkbook.AddWorksheet().Cell("A1").Value = 1;
+        Assert.IsFalse(newWorkbook.CalcEngine.HasPendingChanges);
+
+        using var withoutFormula = Load(ws => ws.Cell("A1").Value = 1);
+        withoutFormula.Worksheet(1).Cell("A1").Value = 2;
+        Assert.IsFalse(withoutFormula.CalcEngine.HasPendingChanges);
+    }
+
+    [Test]
+    public void Insert_of_row_forgets_changes()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "A1*10";
+        });
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = 5;
+        Assert.IsTrue(wb.CalcEngine.HasPendingChanges);
+        ws.Row(1).InsertRowsAbove(1);
+
+        // All formulas are dirty after an insert.
+        Assert.IsFalse(wb.CalcEngine.HasPendingChanges);
+        Assert.AreEqual(50, ws.Cell("B2").Value);
+    }
+
+    private static XLWorkbook Load(Action<IXLWorksheet> create)
+    {
+        var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            create(wb.AddWorksheet());
+            wb.RecalculateAllFormulas();
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        return new XLWorkbook(stream);
+    }
+}
+
+internal static class SavedValueExtensions
+{
+    /// <summary>
+    /// Put a value in the cell of a formula, as the load does. The value shows if the formula was calculated.
+    /// </summary>
+    internal static void SetSavedValue(this IXLCell cell, XLCellValue value)
+    {
+        var sheet = (XLWorksheet)cell.Worksheet;
+        sheet.Internals.CellsCollection.ValueSlice.SetCellValue(((XLCell)cell).Point, value);
+    }
+}

@@ -81,7 +81,7 @@ internal sealed class SpillTracker
             return false;
 
         if (_owners[point] is { } owner)
-            return owner.IsDirty;
+            return owner.IsDirty || _engine.HasPendingChanges;
 
         // A value of a cell blocks a spill, so only a blank cell can get a value.
         return isBlank && !_engine.SpillsAreCurrent;
