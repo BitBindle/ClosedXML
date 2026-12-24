@@ -260,12 +260,7 @@ namespace ClosedXML.Excel.IO
             while (context.TableNames.Contains(name) || (i > 0 && IsUsedInWorkbook(name, xlTable.Worksheet.Workbook, context)))
             {
                 i++;
-                name = originalTableName + i.ToInvariantString();
-
-                // A number after some names makes a cell reference, for example AB1. Excel rejects
-                // such a name, so the name gets an underscore before the number.
-                if (XLHelper.IsValidA1Address(name) || XLHelper.IsValidRCAddress(name))
-                    name = originalTableName + "_" + i.ToInvariantString();
+                name = TableNameGenerator.AddNumber(originalTableName, i);
             }
 
             context.TableNames.Add(name);

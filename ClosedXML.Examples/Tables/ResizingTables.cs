@@ -38,6 +38,7 @@ namespace ClosedXML.Examples.Tables
 
                 var ws3 = ws2.CopyTo("Sheet3");
                 var table3 = ws3.Tables.First();
+                table3.Name = "Table12";
                 table3.Resize(table3.FirstCell().CellLeft(), table3.LastCell().CellRight().CellBelow(1));
 
                 ////See #1492

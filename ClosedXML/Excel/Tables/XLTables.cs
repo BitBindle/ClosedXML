@@ -168,7 +168,7 @@ namespace ClosedXML.Excel
         {
             var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
-                formula.RenameSheet(visitor);
+                formula.Rename(visitor);
         }
     }
 }
