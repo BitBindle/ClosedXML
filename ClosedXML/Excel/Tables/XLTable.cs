@@ -10,6 +10,7 @@ using System.Text;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using ClosedXML.Parser;
+using CalcContext = ClosedXML.Excel.CalcEngine.CalcContext;
 
 namespace ClosedXML.Excel
 {
@@ -86,7 +87,10 @@ namespace ClosedXML.Excel
             // The next read finds each field by its position.
             var isHeaderRowWritten = IsHeaderRowIn(writtenArea);
             if (isHeaderRowWritten)
+            {
                 _lastRangeAddress = null;
+                OnChanged();
+            }
 
             var isTotalsRowWritten = ShowTotalsRow && Area.SliceFromBottom(1).Intersect(writtenArea) is not null;
             if (isHeaderRowWritten || (isTotalsRowWritten && !HasFieldPositions))
@@ -128,21 +132,78 @@ namespace ClosedXML.Excel
         /// Gets the position of the field with the name. A calculation must not change a cell, because a formula then keeps
         /// an old value. Thus the method reads <see cref="FieldNames"/> only if that read does not change a cell.
         /// </summary>
-        internal Int32? GetFieldIndexForCalculation(string name)
+        /// <param name="name">The name of the field.</param>
+        /// <param name="context">
+        /// The context of the formula that uses the name. It is necessary if <see cref="HasFieldNameFromFormula"/> is true.
+        /// </param>
+        internal Int32? GetFieldIndexForCalculation(string name, CalcContext? context = null)
         {
             if (!HasCurrentFieldNames && ShowHeaderRow)
             {
                 var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
-                var hasUniqueNames = HasUniqueNames(headerCells);
-                if (!hasUniqueNames || headerCells.Any(cell => cell.HasFormula || !cell.CachedValue.IsText) || HasTotalWithFunction())
-                {
-                    var names = hasUniqueNames ? GetFieldNames(headerCells) : GetHeaderTexts(headerCells);
-                    var index = names.FindIndex(headerName => headerName.Equals(name, StringComparison.CurrentCultureIgnoreCase));
-                    return index >= 0 ? index : null;
-                }
+                if (context is not null && headerCells.Any(IsCalculated))
+                    return GetFieldIndexFromCalculatedCells(name, headerCells, context);
+
+                var headerTexts = GetHeaderTexts(headerCells);
+                var hasUniqueNames = HasUniqueNames(headerTexts);
+                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || HasTotalWithFunction())
+                    return FindName(name, hasUniqueNames ? GetFieldNames(headerTexts) : headerTexts);
             }
 
             return FieldNames.TryGetValue(name, out var field) ? field.Index : null;
+        }
+
+        /// <summary>
+        /// Gets the position of the field with the name, when a formula gives the value of a header cell. The result does
+        /// not depend on the order in which the engine calculates the cells.
+        /// </summary>
+        private static Int32? GetFieldIndexFromCalculatedCells(string name, IReadOnlyList<XLCell> headerCells, CalcContext context)
+        {
+            // The formula of a header cell can use the other columns of its table. So look first at the cells that need no
+            // calculation.
+            for (var i = 0; i < headerCells.Count; ++i)
+            {
+                var cell = headerCells[i];
+                if (!IsCalculated(cell) && name.Equals(cell.CachedValue.ToString(CultureInfo.CurrentCulture), StringComparison.CurrentCultureIgnoreCase))
+                    return i;
+            }
+
+            var headerTexts = new List<string>(headerCells.Count);
+            foreach (var cell in headerCells)
+            {
+                // The formula that uses the name can be in the header cell. It has no result yet.
+                if (context.IsCalculatedNow(cell))
+                {
+                    headerTexts.Add(string.Empty);
+                    continue;
+                }
+
+                // The method stops the calculation of the formula, if the cell needs a calculation first.
+                _ = context.GetCellValue(cell.Worksheet, cell.Point.Row, cell.Point.Column);
+                headerTexts.Add(cell.CachedValue.ToString(CultureInfo.CurrentCulture));
+            }
+
+            return FindName(name, HasUniqueNames(headerTexts) ? GetFieldNames(headerTexts) : headerTexts);
+        }
+
+        private static Int32? FindName(string name, List<string> names)
+        {
+            var index = names.FindIndex(headerName => headerName.Equals(name, StringComparison.CurrentCultureIgnoreCase));
+            return index >= 0 ? index : null;
+        }
+
+        /// <summary>
+        /// Does the calculation give the value of the cell? A dynamic array formula also gives the values of the cells of
+        /// its spill range.
+        /// </summary>
+        private static bool IsCalculated(XLCell cell) => cell.HasFormula || cell.SpillOwner is not null;
+
+        /// <summary>
+        /// Can the calculation of a formula in the header row change the result of <see cref="GetFieldIndexForCalculation"/>?
+        /// </summary>
+        internal bool HasFieldNameFromFormula()
+        {
+            return !HasCurrentFieldNames && ShowHeaderRow && ShownHeadersRow(false).Cells().Cast<XLCell>().Any(IsCalculated);
         }
 
         private bool HasTotalWithFunction()
@@ -194,6 +255,7 @@ namespace ClosedXML.Excel
             }
 
             _lastRangeAddress = null;
+            OnChanged();
         }
 
         /// <summary>
@@ -239,7 +301,7 @@ namespace ClosedXML.Excel
 
         private void ReadHeaderRow(IReadOnlyList<XLCell> headerCells, bool changeCells)
         {
-            var names = GetFieldNames(headerCells);
+            var names = GetFieldNames(GetHeaderTexts(headerCells));
             var fieldsByIndex = _fieldNames.Values.ToLookup(field => field.Index);
             var newFieldNames = CreateFieldNames();
             var isNewField = new bool[names.Count];
@@ -279,11 +341,11 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Gets the unique names that the cells of the header row give. An empty cell gives a name that no other cell has.
+        /// Gets the unique names that the texts of the header row give. An empty text gives a name that no other cell has.
         /// </summary>
-        private static List<string> GetFieldNames(IEnumerable<IXLCell> headerCells)
+        private static List<string> GetFieldNames(List<string> headerTexts)
         {
-            var names = GetHeaderTexts(headerCells);
+            var names = new List<string>(headerTexts);
             var usedNames = CreateNameSet(Array.Empty<string>());
             foreach (var name in names)
             {
@@ -374,11 +436,27 @@ namespace ClosedXML.Excel
             return value.IsText ? value.GetText() : null;
         }
 
+        /// <summary>
+        /// Call after a change that can change the cells of a structured reference to the table.
+        /// </summary>
+        private void OnChanged()
+        {
+            // A new table has no name yet. The object from IXLRange.AsTable is not a table of the sheet.
+            if (_name is not null && Worksheet.Tables.TryGetTable(_name, out var sheetTable) && ReferenceEquals(sheetTable, this))
+                XLTables.OnChanged(this, _name);
+        }
+
         internal XLTableField AddField(string fieldName)
         {
             var field = new XLTableField(this, fieldName) { Index = _fieldNames.Count };
             _fieldNames.Add(fieldName, field);
             return field;
+        }
+
+        internal void RemoveField(String name)
+        {
+            FieldNames.Remove(name);
+            OnChanged();
         }
 
         internal void RenameField(String oldName, String newName)
@@ -392,6 +470,7 @@ namespace ClosedXML.Excel
 
             _fieldNames.Remove(oldName);
             _fieldNames.Add(newName, field);
+            OnChanged();
         }
 
         /// <summary>
@@ -447,9 +526,11 @@ namespace ClosedXML.Excel
             return HasUniqueNames(ShownHeadersRow(false).Cells());
         }
 
-        private static bool HasUniqueNames(IEnumerable<IXLCell> headerCells)
+        private static bool HasUniqueNames(IEnumerable<IXLCell> headerCells) => HasUniqueNames(GetHeaderTexts(headerCells));
+
+        private static bool HasUniqueNames(List<string> headerTexts)
         {
-            var names = GetHeaderTexts(headerCells).Where(name => name.Length > 0).ToList();
+            var names = headerTexts.Where(name => name.Length > 0).ToList();
             return CreateNameSet(names).Count == names.Count;
         }
 
@@ -572,6 +653,8 @@ namespace ClosedXML.Excel
             _areaOfMovedFields = null;
             if (!hasFieldPositions && (!oldAddress.IsValid || !newAddress.IsValid || oldAddress.ColumnSpan != newAddress.ColumnSpan))
                 _hasMovedFields = true;
+
+            OnChanged();
         }
 
         #region IXLTable Members
@@ -757,6 +840,8 @@ namespace ClosedXML.Excel
 
                 // The getter sets the range, so a filter that the caller holds also gets the new range.
                 _ = AutoFilter;
+
+                OnChanged();
             }
         }
 
@@ -944,6 +1029,9 @@ namespace ClosedXML.Excel
             // The new range can have other columns, so a header without a field is a new field.
             _hasMovedFields = true;
             RescanFieldNames();
+
+            // The scan can find new names when the address stays the same.
+            OnChanged();
             this.Fields.ForEach(f => f.InvalidateColumn());
 
             if (this.ShowTotalsRow)
@@ -1318,6 +1406,7 @@ namespace ClosedXML.Excel
 
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
+                OnChanged();
             }
         }
 
@@ -1561,6 +1650,7 @@ namespace ClosedXML.Excel
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
 
+            newTable.OnChanged();
             return newTable;
 
             // The target can be in a different workbook, and each workbook must register its formats.
@@ -1870,6 +1960,8 @@ namespace ClosedXML.Excel
                 ((XLCell)ShownHeadersRow(false).Cell(field.Index + 1)).SetValue(name, setTableHeader: false, checkMergedRanges: true);
                 field.SetNameFromCell(name);
             }
+
+            OnChanged();
         }
 
         #endregion Append and replace data

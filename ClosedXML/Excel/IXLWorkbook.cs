@@ -332,8 +332,11 @@ namespace ClosedXML.Excel
         /// </para>
         /// <para>
         /// A loaded formula keeps the value of the file until a change of a cell that the formula reads. The first
-        /// read of a formula value after the first change parses all formulas of the workbook one time. A change of a
-        /// table cell does not mark a formula that uses the cell only through a structured reference.
+        /// read of a formula value after the first change parses all formulas of the workbook one time.
+        /// </para>
+        /// <para>
+        /// A change of a table, e.g. a resize or a new name, marks the formulas with a structured reference to the
+        /// table as dirty.
         /// </para>
         /// </remarks>
         void RecalculateDirtyFormulas();
