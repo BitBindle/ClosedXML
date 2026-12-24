@@ -96,6 +96,7 @@ namespace ClosedXML.Excel
             var workbook = workbookPart.Workbook ?? throw PartStructureException.RequiredElementIsMissing("workbook");
 
             LoadWorkbookTheme(workbookPart.ThemePart, this);
+            SavedTheme = (XLTheme)Theme with { };
 
             if (dSpreadsheet.CustomFilePropertiesPart?.Properties is { } customFileProperties)
             {
@@ -348,6 +349,7 @@ namespace ClosedXML.Excel
                     if (dTable.AutoFilter != null)
                     {
                         xlTable.ShowAutoFilter = true;
+                        xlTable.AutoFilter.IsEnabled = true;
                         AutoFilterReader.LoadAutoFilterColumns(dTable.AutoFilter, xlTable.AutoFilter);
                     }
                     else

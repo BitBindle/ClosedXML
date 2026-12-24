@@ -2,7 +2,7 @@ using System;
 
 namespace ClosedXML.Excel
 {
-    internal class XLTheme : IXLTheme
+    internal sealed record XLTheme : IXLTheme
     {
         public required XLColor Background1 { get; set; }
         public required XLColor Text1 { get; set; }

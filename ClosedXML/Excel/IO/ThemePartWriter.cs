@@ -1,10 +1,56 @@
 ﻿using DocumentFormat.OpenXml.Drawing;
 using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml;
+using System;
 
 namespace ClosedXML.Excel.IO
 {
     internal class ThemePartWriter
     {
+        /// <summary>
+        /// Write the changed colors to an existing part. The fonts, the effects and the other colors stay.
+        /// </summary>
+        /// <param name="themePart">The part from the last load or save.</param>
+        /// <param name="theme">The theme of the workbook.</param>
+        /// <param name="savedTheme">The theme from the last load or save.</param>
+        internal static void UpdateColors(ThemePart themePart, XLTheme theme, XLTheme savedTheme)
+        {
+            // Do not load the part if it does not change.
+            if (theme == savedTheme || themePart.Theme?.ThemeElements?.ColorScheme is not { } colorScheme)
+                return;
+
+            Update(savedTheme.Text1, theme.Text1, colorScheme.Dark1Color ??= new Dark1Color());
+            Update(savedTheme.Background1, theme.Background1, colorScheme.Light1Color ??= new Light1Color());
+            Update(savedTheme.Text2, theme.Text2, colorScheme.Dark2Color ??= new Dark2Color());
+            Update(savedTheme.Background2, theme.Background2, colorScheme.Light2Color ??= new Light2Color());
+            Update(savedTheme.Accent1, theme.Accent1, colorScheme.Accent1Color ??= new Accent1Color());
+            Update(savedTheme.Accent2, theme.Accent2, colorScheme.Accent2Color ??= new Accent2Color());
+            Update(savedTheme.Accent3, theme.Accent3, colorScheme.Accent3Color ??= new Accent3Color());
+            Update(savedTheme.Accent4, theme.Accent4, colorScheme.Accent4Color ??= new Accent4Color());
+            Update(savedTheme.Accent5, theme.Accent5, colorScheme.Accent5Color ??= new Accent5Color());
+            Update(savedTheme.Accent6, theme.Accent6, colorScheme.Accent6Color ??= new Accent6Color());
+            Update(savedTheme.Hyperlink, theme.Hyperlink, colorScheme.Hyperlink ??= new Hyperlink());
+            Update(savedTheme.FollowedHyperlink, theme.FollowedHyperlink, colorScheme.FollowedHyperlinkColor ??= new FollowedHyperlinkColor());
+
+            static void Update(XLColor savedColor, XLColor color, Color2Type element)
+            {
+                if (color.Equals(savedColor))
+                    return;
+
+                element.RemoveAllChildren();
+                element.AppendChild(new RgbColorModelHex { Val = color.Color.ToHex().Substring(2) });
+            }
+        }
+
+        private static OpenXmlElement CreateSystemColor(SystemColorValues systemColor, String defaultColor, XLColor color)
+        {
+            // Excel ignores the last color of a system color, so a changed color must be an RGB color.
+            var rgb = color.Color.ToHex().Substring(2);
+            return rgb == defaultColor
+                ? new SystemColor { Val = systemColor, LastColor = rgb }
+                : new RgbColorModelHex { Val = rgb };
+        }
+
         internal static void GenerateContent(ThemePart themePart, XLTheme theme)
         {
             var theme1 = new Theme { Name = "Office Theme" };
@@ -15,22 +61,10 @@ namespace ClosedXML.Excel.IO
             var colorScheme1 = new ColorScheme { Name = "Office" };
 
             var dark1Color1 = new Dark1Color();
-            var systemColor1 = new SystemColor
-            {
-                Val = SystemColorValues.WindowText,
-                LastColor = theme.Text1.Color.ToHex().Substring(2)
-            };
-
-            dark1Color1.AppendChild(systemColor1);
+            dark1Color1.AppendChild(CreateSystemColor(SystemColorValues.WindowText, "000000", theme.Text1));
 
             var light1Color1 = new Light1Color();
-            var systemColor2 = new SystemColor
-            {
-                Val = SystemColorValues.Window,
-                LastColor = theme.Background1.Color.ToHex().Substring(2)
-            };
-
-            light1Color1.AppendChild(systemColor2);
+            light1Color1.AppendChild(CreateSystemColor(SystemColorValues.Window, "FFFFFF", theme.Background1));
 
             var dark2Color1 = new Dark2Color();
             var rgbColorModelHex1 = new RgbColorModelHex { Val = theme.Text2.Color.ToHex().Substring(2) };

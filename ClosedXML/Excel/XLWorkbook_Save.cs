@@ -366,6 +366,10 @@ namespace ClosedXML.Excel
                 var themePart = workbookPart.AddNewPart<ThemePart>(context.RelIdGenerator.GetNext(RelType.Workbook));
                 ThemePartWriter.GenerateContent(themePart, (XLTheme)Theme);
             }
+            else
+            {
+                ThemePartWriter.UpdateColors(workbookPart.ThemePart, (XLTheme)Theme, SavedTheme);
+            }
 
             // Custom properties
             if (CustomProperties.Any())
@@ -384,6 +388,7 @@ namespace ClosedXML.Excel
 
             // Clear list of deleted worksheets to prevent errors on multiple saves
             worksheets.Deleted.Clear();
+            SavedTheme = (XLTheme)Theme with { };
         }
 
         private bool DeleteExistingCommentsShapes(VmlDrawingPart? vmlDrawingPart)

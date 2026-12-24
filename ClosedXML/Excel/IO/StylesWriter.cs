@@ -378,10 +378,10 @@ internal class StylesWriter
         WriteFlag("outline", font.Outline);
         WriteFlag("shadow", font.Shadow);
 
-        if (font.Underline is { } underline && underline != XLFontUnderlineValues.None)
+        if (font.Underline is { } underline)
             WriteFontUnderline(xml, underline);
 
-        if (font.VerticalAlignment is { } verticalAlignment && verticalAlignment != XLFontVerticalTextAlignmentValues.Baseline)
+        if (font.VerticalAlignment is { } verticalAlignment)
             WriteFontVerticalAlignment(xml, verticalAlignment);
 
         if (font.Size is { } size)
@@ -407,8 +407,9 @@ internal class StylesWriter
 
         void WriteFlag(string flagName, bool? flag)
         {
-            if (flag == true)
-                xml.WriteBooleanProperty(flagName, true, _ns);
+            // The value false removes the property from the format of the cell. A missing element keeps it.
+            if (flag is { } value)
+                xml.WriteBooleanProperty(flagName, value, _ns);
         }
     }
 

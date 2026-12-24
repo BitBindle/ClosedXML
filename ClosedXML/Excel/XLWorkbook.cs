@@ -401,10 +401,16 @@ namespace ClosedXML.Excel
             get { return false; }
         }
 
-        [MemberNotNull(nameof(Theme))]
+        /// <summary>
+        /// The theme of the workbook after the last load or save. The load ignores a color that is not an RGB color, so
+        /// this theme shows which colors changed.
+        /// </summary>
+        private XLTheme SavedTheme { get; set; }
+
+        [MemberNotNull(nameof(Theme), nameof(SavedTheme))]
         private void InitializeTheme()
         {
-            Theme = new XLTheme
+            SavedTheme = new XLTheme
             {
                 Text1 = XLColor.FromHtml("#FF000000"),
                 Background1 = XLColor.FromHtml("#FFFFFFFF"),
@@ -419,6 +425,7 @@ namespace ClosedXML.Excel
                 Hyperlink = XLColor.FromHtml("#FF0000FF"),
                 FollowedHyperlink = XLColor.FromHtml("#FF800080")
             };
+            Theme = SavedTheme with { };
         }
 
         [Obsolete($"Use {nameof(DefinedName)} instead.")]
@@ -1470,7 +1477,7 @@ namespace ClosedXML.Excel
                 if (!Protection.IsProtected)
                     throw new InvalidOperationException($"Enable workbook protection before setting the {nameof(LockStructure)} property");
 
-                Protection.AllowElement(XLWorkbookProtectionElements.Structure, value);
+                Protection.AllowElement(XLWorkbookProtectionElements.Structure, !value);
             }
         }
 
@@ -1493,7 +1500,7 @@ namespace ClosedXML.Excel
                 if (!Protection.IsProtected)
                     throw new InvalidOperationException($"Enable workbook protection before setting the {nameof(LockWindows)} property");
 
-                Protection.AllowElement(XLWorkbookProtectionElements.Windows, value);
+                Protection.AllowElement(XLWorkbookProtectionElements.Windows, !value);
             }
         }
 

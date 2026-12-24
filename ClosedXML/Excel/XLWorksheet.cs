@@ -950,6 +950,9 @@ namespace ClosedXML.Excel
                 {
                     foreach (XLWorksheet ws in Worksheet.Workbook.WorksheetsInternal)
                         ws._tabActive = false;
+
+                    foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
+                        unsupportedSheet.IsActive = false;
                 }
                 _tabActive = value;
             }

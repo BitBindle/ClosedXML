@@ -63,12 +63,13 @@ namespace ClosedXML.Excel
                         ZoomScaleNormal = value;
                         break;
 
+                    // ECMA-376 18.3.1.87: The scale of the sheet layout view is for the page break preview.
                     case XLSheetViewOptions.PageBreakPreview:
-                        ZoomScalePageLayoutView = value;
+                        ZoomScaleSheetLayoutView = value;
                         break;
 
                     case XLSheetViewOptions.PageLayout:
-                        ZoomScaleSheetLayoutView = value;
+                        ZoomScalePageLayoutView = value;
                         break;
                 }
             }
