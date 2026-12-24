@@ -207,6 +207,14 @@ namespace ClosedXML.Extensions
         }
 
         /// <summary>
+        /// Get a reference to a different area. The reference keeps its absolute and relative axes.
+        /// </summary>
+        public static ReferenceArea WithArea(this ReferenceArea reference, Area area)
+        {
+            return new ReferenceArea(Set(reference.First, area.TopRow, area.LeftColumn), Set(reference.Second, area.BottomRow, area.RightColumn));
+        }
+
+        /// <summary>
         /// Shift an A1 reference by a number of rows and columns.
         /// </summary>
         public static ReferenceArea Shift(this ReferenceArea reference, int rows, int columns)

@@ -689,7 +689,7 @@ namespace ClosedXML.Excel
             targetSheet.SelectedRanges.RemoveAll();
 
             foreach (var picture in Pictures)
-                picture.CopyTo(targetSheet);
+                picture.CopyToSheetCopy(targetSheet);
 
             Tables.ForEach<XLTable>(t => t.CopyTo(targetSheet, false));
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
@@ -1431,6 +1431,10 @@ namespace ClosedXML.Excel
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.DefinedNames);
 
+            // A hidden totals row can contain formulas for any worksheet.
+            foreach (var worksheet in Workbook.WorksheetsInternal)
+                sheetListeners.Add(worksheet.Tables);
+
             // Their formulas can refer to any worksheet, notify about all changes
             foreach (var worksheet in Workbook.WorksheetsInternal)
             {
@@ -1925,11 +1929,13 @@ namespace ClosedXML.Excel
             return rowList;
         }
 
-        private static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)
+        internal static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)
         {
             // Prepare data. Heading is basically just another row of data, so unify it.
             var rows = reader.GetRecords();
-            var propCount = reader.GetPropertiesCount();
+
+            // The count of the properties can read the first record. A transpose without headings does not use the count.
+            var propCount = transpose && !addHeadings ? 0 : reader.GetPropertiesCount();
             if (addHeadings)
             {
                 var headings = new XLCellValue[propCount];
@@ -1941,7 +1947,9 @@ namespace ClosedXML.Excel
 
             if (transpose)
             {
-                rows = TransposeJaggedArray(rows);
+                // Each record is a column of the transposed data.
+                var records = rows.ToList();
+                return (TransposeJaggedArray(records), records.Count);
             }
 
             return (rows, propCount);
@@ -1979,8 +1987,64 @@ namespace ClosedXML.Excel
             }
         }
 
-        private XLRange InsertData(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
+        /// <summary>
+        /// Throw when the inserted values give two fields of a table the same name. The method makes a list only of the
+        /// rows up to the last header row that is below and to the right of the origin.
+        /// </summary>
+        /// <returns>The rows to insert.</returns>
+        private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedHeadersRepeatName(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
         {
+            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
+            if (tables.Count == 0)
+                return rows;
+
+            var lastHeaderRow = tables.Max(static t => t.Area.TopRow);
+            var firstRows = new List<List<XLCellValue>>();
+            var remainingRows = rows.GetEnumerator();
+            try
+            {
+                while (origin.Row + firstRows.Count <= lastHeaderRow && remainingRows.MoveNext())
+                    firstRows.Add(remainingRows.Current.ToList());
+
+                foreach (var table in tables)
+                {
+                    var headerRow = table.Area.TopRow;
+                    if (headerRow - origin.Row >= firstRows.Count)
+                        continue;
+
+                    // The insert clears the cells after the last value of a short row.
+                    var values = firstRows[headerRow - origin.Row];
+                    while (values.Count < propCount)
+                        values.Add(Blank.Value);
+
+                    table.ThrowIfHeaderValuesRepeatName(new Point(headerRow, origin.Column), values);
+                }
+            }
+            catch
+            {
+                remainingRows.Dispose();
+                throw;
+            }
+
+            return Concat(firstRows, remainingRows);
+
+            static IEnumerable<IEnumerable<XLCellValue>> Concat(List<List<XLCellValue>> firstRows, IEnumerator<IEnumerable<XLCellValue>> remainingRows)
+            {
+                using (remainingRows)
+                {
+                    foreach (var row in firstRows)
+                        yield return row;
+
+                    while (remainingRows.MoveNext())
+                        yield return remainingRows.Current;
+                }
+            }
+        }
+
+        internal XLRange InsertData(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
+        {
+            rows = ThrowIfInsertedHeadersRepeatName(origin, rows, propCount);
+
             var valueSlice = Internals.CellsCollection.ValueSlice;
             var formatSlice = Internals.CellsCollection.FormatSlice;
             var formulaSlice = Internals.CellsCollection.FormulaSlice;
