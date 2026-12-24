@@ -250,6 +250,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (called.IsError)
                 return called;
 
+            // A cell can't have a lambda. Excel gives this error for (A1)(5).
+            if (called.IsReference)
+                return XLError.CellReference;
+
             if (!called.TryPickArray(out var array) || array is not LambdaArray lambda)
                 return XLError.IncompatibleValue;
 

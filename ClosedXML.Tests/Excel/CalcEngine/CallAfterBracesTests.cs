@@ -34,7 +34,10 @@ internal class CallAfterBracesTests
         Assert.AreEqual(expected, ws.Cell("C5").Value);
     }
 
-    [TestCase("(A1)(5)", XLError.IncompatibleValue)]
+    [TestCase("(A1)(5)", XLError.CellReference)]
+    [TestCase("(FirstCell)(5)", XLError.CellReference)]
+    [TestCase("LET(x,A1,x(5))", XLError.CellReference)]
+    [TestCase("LET(x,A1+1,x(5))", XLError.IncompatibleValue)]
     [TestCase("(LAMBDA(x,x+1))(1,2)", XLError.IncompatibleValue)]
     [TestCase("(Unknown)(5)", XLError.NameNotRecognized)]
     [TestCase("SUM(TAKE(A1:A3,1):A2)", XLError.NameNotRecognized)]
@@ -99,6 +102,7 @@ internal class CallAfterBracesTests
         ws = wb.AddWorksheet("S");
         ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
         wb.DefinedNames.Add("AddFirst", "LAMBDA(x,x+S!$A$1)");
+        wb.DefinedNames.Add("FirstCell", "S!$A$1");
         return wb;
     }
 }
