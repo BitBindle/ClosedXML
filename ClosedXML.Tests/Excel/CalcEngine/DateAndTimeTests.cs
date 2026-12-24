@@ -566,7 +566,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        [Culture("en-US")]
+        [SetCulture("en-US")]
         public void NetWorkDays_with_end_date_earlier_than_start_date()
         {
             var actual = XLWorkbook.EvaluateExpr("NETWORKDAYS(\"3/01/2009\", \"10/01/2008\")");
@@ -577,7 +577,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        [Culture("en-US")]
+        [SetCulture("en-US")]
         public void NetWorkDays_behavior()
         {
             using var wb = new XLWorkbook();
@@ -1086,6 +1086,68 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("YEARFRAC(0,10,-0.1)"));
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("YEARFRAC(0,10,5)"));
+        }
+
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31))", 22)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,2,28),DATE(2006,1,31))", -21)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,2,1),7,{\"2006/1/2\",\"2006/1/16\"})", 22)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,2,1),\"0010001\",{\"2006/1/2\",\"2006/1/16\"})", 20)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31),,DATE(2006,1,2))", 21)] // Blank weekend is the default
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31),\"1111111\")", 0)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31),\"0000000\")", 31)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),90,11)", 41013)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,17)", 40944)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),0,11)", 40909)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),1,,DATE(2012,1,2))", 40911)]
+        public void Intl_functions_reference_examples_from_excel_documentation(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,0)", XLError.NumberInvalid)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,8)", XLError.NumberInvalid)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,18)", XLError.NumberInvalid)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,\"1111111\")", XLError.IncompatibleValue)] // There is no workday
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,\"11\")", XLError.IncompatibleValue)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,\"0000012\")", XLError.IncompatibleValue)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,#N/A)", XLError.NoValueAvailable)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),1E+9,\"1111110\")", XLError.NumberInvalid)] // Past the last date
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),-1E+20)", XLError.NumberInvalid)]
+        [TestCase("NETWORKDAYS.INTL(-1,DATE(2012,1,1))", XLError.NumberInvalid)]
+        [TestCase("NETWORKDAYS.INTL(1,2,\"00000000\")", XLError.IncompatibleValue)]
+        [TestCase("NETWORKDAYS.INTL(1,2,0)", XLError.NumberInvalid)]
+        public void Intl_functions_error(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        public void Intl_functions_count_same_days_as_loop_over_dates([Values(1, 4, 7, 11, 17)] int weekend, [Values(1, -1)] int direction)
+        {
+            // A different definition of the weekend days: the days of the week, where Sunday is 0.
+            var weekendDays = weekend < 10
+                ? new[] { (weekend + 5) % 7, (weekend + 6) % 7 }
+                : new[] { weekend - 11 };
+            const int start = 40909; // 2012-01-01, a Sunday
+            var holidays = new[] { start + 1 * direction, start + 9 * direction, start + 10 * direction, start + 27 * direction };
+            var holidaysText = string.Join(",", holidays);
+
+            var workdays = IsWorkday(start) ? 1 : 0;
+            for (var offset = 1; offset <= 40; ++offset)
+            {
+                var date = start + offset * direction;
+                if (IsWorkday(date))
+                    workdays++;
+
+                Assert.AreEqual(workdays * direction, (double)XLWorkbook.EvaluateExpr($"NETWORKDAYS.INTL({start},{date},{weekend},{{{holidaysText}}})"), $"Offset {offset}");
+
+                // The start is not counted by WORKDAY.INTL.
+                var daysAfterStart = workdays - (IsWorkday(start) ? 1 : 0);
+                if (IsWorkday(date))
+                    Assert.AreEqual(date, (double)XLWorkbook.EvaluateExpr($"WORKDAY.INTL({start},{daysAfterStart * direction},{weekend},{{{holidaysText}}})"), $"Offset {offset}");
+            }
+
+            bool IsWorkday(int date) => System.Array.IndexOf(weekendDays, (date - 1) % 7) < 0 && System.Array.IndexOf(holidays, date) < 0;
         }
     }
 }

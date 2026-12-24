@@ -80,7 +80,7 @@ namespace ClosedXML.Tests.Excel.Ranges
 
         [TestCase(true, "a", "A")]
         [TestCase(false, "A", "a")]
-        [Culture("en-US")]
+        [SetCulture("en-US")]
         public void MatchCase_flag_determines_if_texts_are_compared_case_sensitive(bool matchCase, string expectedFirst, string expectedSecond)
         {
             using var wb = new XLWorkbook();

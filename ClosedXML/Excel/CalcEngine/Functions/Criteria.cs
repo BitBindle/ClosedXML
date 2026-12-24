@@ -110,6 +110,29 @@ internal class Criteria
         }
     }
 
+    /// <summary>
+    /// Create a criteria for a cell of a criteria range of a database function. A text without a comparison
+    /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>.
+    /// </summary>
+    internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider)
+    {
+        var result = Create(criteria, culture, timeProvider);
+        if (result._comparison != Comparison.None || !result._value.IsText)
+            return result;
+
+        // A pattern ignores a ~ at the end that has no character to escape. Remove it, because it would escape the
+        // added wildcard.
+        var text = result._value.GetText();
+        var escapeCount = text.Length - text.AsSpan().TrimEnd('~').Length;
+        if (escapeCount % 2 == 1)
+        {
+            CalculationRecorder.Current?.EngineDifference();
+            text = text[..^1];
+        }
+
+        return new Criteria(Comparison.Equal, text + "*", culture, timeProvider);
+    }
+
     internal bool Match(ScalarValue value)
     {
         return _value switch
