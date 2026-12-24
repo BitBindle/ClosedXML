@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using ClosedXML.Excel.CalcEngine.Functions;
 using ClosedXML.Extensions;
 
 namespace ClosedXML.Excel.CalcEngine
@@ -181,11 +182,36 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 BlankValue => string.Empty,
                 LogicalValue => _logical ? "TRUE" : "FALSE",
-                NumberValue => _number.ToString(culture),
+                NumberValue => NumberToText(_number, culture),
                 TextValue => TextOrThrow,
                 ErrorValue => _error,
                 _ => throw new InvalidOperationException()
             };
+        }
+
+        /// <summary>
+        /// Convert a number to a text, as the operator <c>&amp;</c> does. The text has at most 15 significant digits. It
+        /// has an exponent only if the text without the exponent is longer than 20 characters. The rules are from the
+        /// comparison with Excel in the class <c>NumberToTextConverter</c> of Apache POI.
+        /// </summary>
+        private static string NumberToText(double number, CultureInfo culture)
+        {
+            // It is also the text of a negative zero.
+            if (number == 0)
+                return "0";
+
+            const int maxTextLength = 20;
+            if (Math.Abs(number) is >= 1e-19 and < 1e20)
+            {
+                // The text of a decimal never has an exponent. The decimal has at most 28 digits after the decimal
+                // point, but such a text is too long.
+                var text = XLMath.ToDecimalAt15Digits(number).ToString(culture);
+                var length = number < 0 ? text.Length - culture.NumberFormat.NegativeSign.Length : text.Length;
+                if (length <= maxTextLength)
+                    return text;
+            }
+
+            return number.ToString("0.##############E+00", culture);
         }
 
         /// <summary>
@@ -433,8 +459,8 @@ namespace ClosedXML.Excel.CalcEngine
                 // Excel says 1900 was a leap year  :( Replicate an incorrect behavior thanks
                 // to Lotus 1-2-3 decision from 1983...
                 var oDate = dateTime.ToOADate();
-                const int nonExistent1900Feb29SerialDate = 60;
-                serialDate = oDate <= nonExistent1900Feb29SerialDate ? oDate - 1 : oDate;
+                const int march1900SerialDate = 61;
+                serialDate = oDate < march1900SerialDate ? oDate - 1 : oDate;
                 return true;
             }
         }

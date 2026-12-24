@@ -186,6 +186,11 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Does the table show an autofilter with a condition that can hide a row?
+        /// </summary>
+        internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
+
         public override IXLAutoFilter SetAutoFilter()
         {
             return AutoFilter;

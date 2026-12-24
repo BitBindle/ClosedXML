@@ -15,6 +15,11 @@ namespace ClosedXML.Excel
 
         internal IReadOnlyDictionary<Int32, XLFilterColumn> Columns => _columns;
 
+        /// <summary>
+        /// Does a column have a condition that can hide a row?
+        /// </summary>
+        internal bool HasCondition => _columns.Values.Any(static column => column.FilterType != XLFilterType.None);
+
         #region IXLAutoFilter Members
 
         public IEnumerable<IXLRangeRow> HiddenRows => RequiredRange.Rows(r => r.WorksheetRow().IsHidden);
