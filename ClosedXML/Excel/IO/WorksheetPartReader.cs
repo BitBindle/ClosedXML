@@ -528,8 +528,9 @@ internal class WorksheetPartReader
                 if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
                 if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
                 if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                if (dvs.Formula1 != null) dvt.MinValue = DecodeFormula(dvs.Formula1.Text);
-                if (dvs.Formula2 != null) dvt.MaxValue = DecodeFormula(dvs.Formula2.Text);
+                dvt.SetLoadedFormulas(
+                    dvs.Formula1 is { } formula1 ? DecodeFormula(formula1.Text) : null,
+                    dvs.Formula2 is { } formula2 ? DecodeFormula(formula2.Text) : null);
 
                 // The relative references of the formulas belong to the first cell of the first area.
                 dvt.MoveFormulas(origin.Value, area.FirstPoint);
@@ -728,8 +729,9 @@ internal class WorksheetPartReader
                 if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
                 if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
                 if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                if (dvs.DataValidationForumla1 != null) dvt.MinValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla1.InnerText);
-                if (dvs.DataValidationForumla2 != null) dvt.MaxValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla2.InnerText);
+                dvt.SetLoadedFormulas(
+                    dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.RestoreSpillOperator(formula1.InnerText) : null,
+                    dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
 
                 // The relative references of the formulas belong to the first cell of the first area.
                 dvt.MoveFormulas(origin.Value, area.FirstPoint);

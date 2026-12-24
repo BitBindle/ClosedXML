@@ -146,7 +146,11 @@ namespace ClosedXML.Excel
                 {
                     var (rulesToConsolidate, areasWithSameFormat) = GetConsolidatableRules(formats);
                     var consolidatedAreas = areasWithSameFormat.GetConsolidated();
-                    var consolidatedCf = new XLConditionalFormat(_worksheet, format, consolidatedAreas);
+                    var consolidatedCf = new XLConditionalFormat(_worksheet, format, consolidatedAreas)
+                    {
+                        // The save sorts by the priority. Some types keep the loaded priority, so all types must keep it.
+                        Priority = format.Priority
+                    };
 
                     // Remove consolidated formats
                     rulesToConsolidate.Reverse();
@@ -232,7 +236,7 @@ namespace ClosedXML.Excel
 
         private void Shift(XLAreaShift shift)
         {
-            _conditionalFormats.RemoveAll(conditionalFormat => !shift.TryShift(_worksheet, conditionalFormat));
+            shift.Shift(_worksheet, _conditionalFormats);
         }
 
         #endregion

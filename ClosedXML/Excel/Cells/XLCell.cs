@@ -1492,20 +1492,18 @@ namespace ClosedXML.Excel
         private void CopyDataValidationFrom(XLCell otherCell)
         {
             if (otherCell.HasDataValidation)
-                CopyDataValidation(otherCell, otherCell.GetDataValidation());
+                CopyDataValidation(otherCell.GetDataValidation());
             else if (HasDataValidation)
             {
                 Worksheet.DataValidations.Delete(new Area(Point));
             }
         }
 
-        internal void CopyDataValidation(XLCell otherCell, IXLDataValidation otherDv)
+        private void CopyDataValidation(IXLDataValidation otherDv)
         {
             var thisDv = (XLDataValidation)GetDataValidation();
             thisDv.CopyFrom(otherDv);
-            thisDv.Value = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.Value));
-            thisDv.MinValue = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.MinValue));
-            thisDv.MaxValue = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.MaxValue));
+            thisDv.MoveFormulas(((XLDataValidation)otherDv).Areas[0].FirstPoint, thisDv.Areas[0].FirstPoint);
         }
 
         /// <summary>

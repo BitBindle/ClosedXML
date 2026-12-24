@@ -141,7 +141,9 @@ namespace ClosedXML.Excel
             var sourceAnchor = other.Areas[0].FirstPoint;
             var targetAnchor = Areas[0].FirstPoint;
             foreach (var (key, originalValue) in other.Values)
-                Values.Add(key, originalValue?.GetAdjustedCopy(sourceAnchor, targetAnchor));
+                Values.Add(key, originalValue is null ? null : new XLFormula(originalValue));
+
+            MoveFormulas(sourceAnchor, targetAnchor);
 
             Colors = other.Colors.CopyDictionary();
             ContentTypes = other.ContentTypes.CopyDictionary();
@@ -249,6 +251,33 @@ namespace ClosedXML.Excel
         public void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
         {
             ChangeFormulas(formula => new XLFormula(FormulaConverter.ModifyA1(formula.Value, sheetName, origin.Row, origin.Column, refMod)) { IsFormula = true });
+        }
+
+        /// <inheritdoc/>
+        IReadOnlyList<string> IXLAreaFormulas.GetRelativeFormulas()
+        {
+            var origin = Areas[0].FirstPoint;
+            return Values.Values.Where(value => value is { IsFormula: true }).Select(value => GetRelativeFormula(value!.Value)).ToList();
+
+            string GetRelativeFormula(string formula)
+            {
+                try
+                {
+                    return FormulaConverter.ToR1C1(formula, origin.Row, origin.Column);
+                }
+                catch (ParsingException)
+                {
+                    // A loaded formula can be invalid.
+                    return formula;
+                }
+            }
+        }
+
+        /// <inheritdoc/>
+        IXLAreaFormulas IXLAreaFormulas.CreateCopy(XLAreaList areas)
+        {
+            // The save sorts by the priority, so the copy must have the same one.
+            return new XLConditionalFormat(_worksheet, this, areas) { Priority = Priority };
         }
 
         private void ChangeFormulas(Func<XLFormula, XLFormula> change)

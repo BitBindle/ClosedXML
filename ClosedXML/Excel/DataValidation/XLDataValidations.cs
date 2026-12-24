@@ -286,7 +286,7 @@ namespace ClosedXML.Excel
 
         private void Shift(XLAreaShift shift)
         {
-            _dataValidations.RemoveAll(dataValidation => !shift.TryShift(_worksheet, dataValidation));
+            shift.Shift(_worksheet, _dataValidations);
         }
 
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)

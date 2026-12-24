@@ -54,6 +54,29 @@ public class AreaFormulaTests
         yield return new("A1:C3", "A1>5", ws => ws.Range("B1:B3").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:A3 C1:C3 A1>5");
         yield return new("A1:B3", "A1>5", ws => ws.Range("A1:A3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B1:B3 B1>5");
 
+        // The shift moves only some cells. Two rules are necessary when the moved cells need a different formula.
+        yield return new("A5:F20", "$H5>5", ws => ws.Range("A5:C5").InsertRowsAbove(2), "A7:C22 $H5>5 | D5:F20 $H5>5");
+        yield return new("A1:C3", "$E1>5", ws => ws.Range("A1:A1").InsertRowsAbove(1), "A2:A4 $E1>5 | B1:C3 $E1>5");
+        yield return new("A1:C3", "$E1>5", ws => ws.Range("B1:B1").InsertRowsAbove(1), "A1:A3 C1:C3 $E1>5 | B2:B4 $E1>5");
+        yield return new("A1:C3", "$E1>5", ws => ws.Range("A1:A1").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:A2 $E2>5 | B1:C3 $E1>5");
+        yield return new("A1:C3", "A$5>5", ws => ws.Range("A1:A1").InsertColumnsBefore(1), "B1:D1 A$5>5 | A2:C3 A$5>5");
+        yield return new("A1:C3", "A$5>5", ws => ws.Range("A1:A1").Delete(XLShiftDeletedCells.ShiftCellsLeft), "A1:B1 B$5>5 | A2:C3 A$5>5");
+        yield return new("A1:C1048576", "$E1>5", ws => ws.Range("A1:A1").InsertRowsAbove(1), "A2:A1048576 $E1>5 | B1:C1048576 $E1>5");
+        yield return new("A1:C1048576", "$E1>5", ws => ws.Range("A1:A1").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:A1048576 $E2>5 | B1:C1048576 $E1>5");
+        yield return new("A1:XFD3", "A$5>5", ws => ws.Range("A1:A1").InsertColumnsBefore(1), "B1:XFD1 A$5>5 | A2:XFD3 A$5>5");
+        yield return new("A1:C1048576", "A1>5", ws => ws.Range("A1:A1").InsertRowsAbove(1), "A1:C1048576 A1>5");
+
+        // The delete removes all cells of the area with the first cell.
+        yield return new("A1:B2 D1:E2", "$G1>5", ws => ws.Range("A1:D2").Delete(XLShiftDeletedCells.ShiftCellsUp), "E1:E2 $G1>5");
+        yield return new("A1:B2 D1:E4", "$G1>5", ws => ws.Range("A1:D2").Delete(XLShiftDeletedCells.ShiftCellsUp), "D1:D2 $G3>5 | E1:E4 $G1>5");
+
+        // Full rows move the cells and the references. Only the first row of the second area uses a row that stays.
+        yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A26 C1>5");
+        yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A6 A1>5 | A21:A26 A20>5");
+
+        // For the second area, the reference is outside of the sheet. A split would lose it.
+        yield return new("C2:C5 A2:A5", "A2>5", ws => ws.Range("C2:C2").InsertRowsAbove(1), "C3:C6 A2:A5 A2>5");
+
         // An insert or a delete does not move the first cell of full rows and full columns.
         yield return new("A1:A1048576", "B1>5", ws => ws.Row(1).InsertRowsAbove(2), "A1:A1048576 B1>5");
         yield return new("A1:A1048576", "B1>5", ws => ws.Row(1).Delete(), "A1:A1048576 B1>5");
@@ -186,7 +209,96 @@ public class AreaFormulaTests
 
         ws.Row(1).InsertRowsAbove(100000);
 
-        Assert.AreEqual("A100001:A100001 " + formula.Replace("A9", "A100009"), GetDataValidations(ws));
+        var expected = "A100001:A100001 " + formula.Replace("A9", "A100009");
+        Assert.AreEqual(expected, GetDataValidations(ws));
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        var loadedSheet = loaded.Worksheets.Single();
+        Assert.AreEqual(expected, GetDataValidations(loadedSheet));
+
+        loadedSheet.Cell("A100001").CopyTo("C100001");
+        Assert.AreEqual(expected + " | C100001:C100001 " + formula.Replace("A9", "C100009"), GetDataValidations(loadedSheet));
+    }
+
+    [Test]
+    public void Loaded_extension_formula_can_be_longer_than_the_limit_of_a_new_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.AddWorksheet("Other");
+        var formula = "LEN(\"" + new string('x', 200) + "\")>Other!A9+A9+A9+A9+A9+A9+A9+A9+A9";
+        AddDataValidation(ws, "A1", formula);
+        ws.Row(1).InsertRowsAbove(100000);
+        var expected = GetDataValidations(ws);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+
+        Assert.That(expected.Length, Is.GreaterThan(255));
+        Assert.AreEqual(expected, GetDataValidations(loaded.Worksheet(1)));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Split_rules_keep_their_settings_and_their_order(bool consolidate)
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            AddConditionalFormat(ws, "A1:C3", "$E1>1");
+            AddConditionalFormat(ws, "A1:C3", "$E1>2");
+            ws.Range("A1:C3").AddConditionalFormat().DataBar(XLColor.Blue).LowestValue().HighestValue();
+            AddConditionalFormat(ws, "A1:C3", "$E1>3");
+            ws.ConditionalFormats.First().SetStopIfTrue();
+            var validation = ws.Range("A1:C3").CreateDataValidation();
+            validation.WholeNumber.Between("$E1", "$F1");
+            validation.ErrorMessage = "Text";
+            wb.SaveAs(ms, validate: true);
+        }
+
+        // The file gives a priority to each rule.
+        using (var wb = new XLWorkbook(ms))
+        {
+            wb.Worksheets.Single().Range("A1:A1").InsertRowsAbove(1);
+            wb.SaveAs(ms, new SaveOptions { ConsolidateConditionalFormatRanges = consolidate, ConsolidateDataValidationRanges = consolidate, ValidatePackage = true });
+        }
+
+        using (var document = SpreadsheetDocument.Open(ms, false))
+        {
+            var rules = document.WorkbookPart!.WorksheetParts.Single().Worksheet!.Descendants<ConditionalFormattingRule>().ToList();
+            CollectionAssert.AreEquivalent(Enumerable.Range(1, 7), rules.Select(rule => rule.Priority!.Value));
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        var sheet = (XLWorksheet)loaded.Worksheets.Single();
+        var formats = sheet.ConditionalFormats.ToList<XLConditionalFormat>();
+        CollectionAssert.AreEqual(
+            new[] { "$E1>1", "$E1>1", "$E1>2", "$E1>2", "DataBar", "$E1>3", "$E1>3" },
+            formats.Select(cf => cf.ConditionalFormatType == XLConditionalFormatType.DataBar ? "DataBar" : cf.Values[1]!.Value));
+        CollectionAssert.AreEqual(new[] { true, true, false, false, false, false, false }, formats.Select(cf => cf.StopIfTrue));
+        Assert.AreEqual("A2:A4", formats[0].Areas.ToSpaceList());
+        Assert.AreEqual("B1:C3", formats[1].Areas.ToSpaceList());
+        Assert.AreEqual(XLColor.Red, formats[1].Style.Fill.BackgroundColor);
+        CollectionAssert.AreEquivalent(
+            new[] { "A2:A4 $E1 $F1 Text", "B1:C3 $E1 $F1 Text" },
+            sheet.DataValidations.Select<XLDataValidation, string>(dv => $"{dv.Areas.ToSpaceList()} {dv.MinValue} {dv.MaxValue} {dv.ErrorMessage}"));
+    }
+
+    [Test]
+    public void Invalid_loaded_formula_does_not_stop_a_shift_of_some_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        AddConditionalFormat(ws, "A1:C3", "B1>5");
+        ws.ConditionalFormats.Single<XLConditionalFormat>().Values[1] = new XLFormula("B1>(") { IsFormula = true };
+
+        ws.Range("A1:A1").InsertRowsAbove(1);
+
+        Assert.AreEqual("A2:A4 B1:C3 B1>(", GetConditionalFormats(ws));
     }
 
     [Test]

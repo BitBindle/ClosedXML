@@ -16,6 +16,21 @@ namespace ClosedXML.Excel
             Initialize();
         }
 
+        /// <summary>
+        /// Create a copy of a data validation for other cells. The relative references of the formulas move
+        /// with the cells. The copy does not belong to the <paramref name="worksheet"/> yet.
+        /// </summary>
+        /// <param name="worksheet">The sheet of the copy.</param>
+        /// <param name="original">The copied data validation. It must have an area.</param>
+        /// <param name="areas">The cells of the copy.</param>
+        internal XLDataValidation(XLWorksheet worksheet, XLDataValidation original, XLAreaList areas)
+            : this(worksheet)
+        {
+            Areas = areas;
+            CopyFrom(original);
+            MoveFormulas(original.Areas[0].FirstPoint, areas[0].FirstPoint);
+        }
+
         internal XLWorksheet Worksheet => _worksheet;
 
         internal XLAreaList Areas { get; set; } = XLAreaList.Empty;
@@ -88,20 +103,46 @@ namespace ClosedXML.Excel
                 return (minValue, maxValue);
 
             var origin = Areas[0].FirstPoint;
-            return (GetFormulaR1C1(minValue, origin) ?? minValue, GetFormulaR1C1(maxValue, origin) ?? maxValue);
+            return (
+                ConvertFormula(minValue, FormulaConversionType.A1ToR1C1, origin) ?? minValue,
+                ConvertFormula(maxValue, FormulaConversionType.A1ToR1C1, origin) ?? maxValue);
+        }
+
+        /// <inheritdoc/>
+        IReadOnlyList<string> IXLAreaFormulas.GetRelativeFormulas()
+        {
+            var formulas = GetFormulasR1C1();
+            return [formulas.MinValue, formulas.MaxValue];
+        }
+
+        /// <inheritdoc/>
+        IXLAreaFormulas IXLAreaFormulas.CreateCopy(XLAreaList areas)
+        {
+            return new XLDataValidation(_worksheet, this, areas);
+        }
+
+        /// <summary>
+        /// Set the formulas from a file. The limit of the setters is only for a formula of the user, because a change of
+        /// the sheet can make a formula longer.
+        /// </summary>
+        internal void SetLoadedFormulas(string? formula1, string? formula2)
+        {
+            minValue = formula1 ?? minValue;
+            maxValue = formula2 ?? maxValue;
         }
 
         private static string MoveFormula(string formula, Point origin, Point destination)
         {
-            return GetFormulaR1C1(formula, origin) is { } formulaR1C1
-                ? XLCellFormula.GetFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination)
+            return ConvertFormula(formula, FormulaConversionType.A1ToR1C1, origin) is { } formulaR1C1 &&
+                   ConvertFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination) is { } movedFormula
+                ? movedFormula
                 : formula;
         }
 
         /// <summary>
-        /// Get the formula in the R1C1 notation. The result is null when the value is not a formula.
+        /// Convert the notation of a formula. The result is null when the value is not a formula.
         /// </summary>
-        private static string? GetFormulaR1C1(string formula, Point origin)
+        private static string? ConvertFormula(string formula, FormulaConversionType conversionType, Point cell)
         {
             formula = formula.Trim();
             if (formula is "" or "=")
@@ -109,7 +150,7 @@ namespace ClosedXML.Excel
 
             try
             {
-                return XLCellFormula.GetFormula(formula, FormulaConversionType.A1ToR1C1, origin);
+                return XLCellFormula.GetFormula(formula, conversionType, cell);
             }
             catch (ParsingException)
             {

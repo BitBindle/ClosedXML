@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel;
@@ -27,6 +28,17 @@ internal interface IXLAreaFormulas
     /// <param name="origin">The first cell of the rule.</param>
     /// <param name="refMod">The change of the references.</param>
     void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod);
+
+    /// <summary>
+    /// Get the formulas relative to the first cell. Two copies of a rule do the same check when these texts are equal.
+    /// </summary>
+    IReadOnlyList<string> GetRelativeFormulas();
+
+    /// <summary>
+    /// Create a copy of the rule for other cells. The copy does not belong to a sheet yet.
+    /// </summary>
+    /// <param name="areas">The cells of the copy. It must have an area.</param>
+    IXLAreaFormulas CreateCopy(XLAreaList areas);
 }
 
 internal static class XLAreaFormulasExtensions
