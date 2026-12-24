@@ -317,7 +317,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         #region Result that is almost zero
 
-        // A1 is 0.1+0.2, and B1 is 0.3. Excel 16 gave each result.
+        // A1 is 0.1+0.2, and B1 is 0.3. Excel 16 gave each result for a normal and a dynamic array formula.
         [TestCase("A1-B1", 0)]
         [TestCase("-B1+A1", 0)]
         [TestCase("+A1-B1", 0)]

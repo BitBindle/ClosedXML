@@ -215,7 +215,7 @@ the calculation, e.g. ``#NAME?``.
 Last addition or subtraction
 ============================
 
-If the last operation of a formula is an addition or a subtraction and the result is almost zero, the result is
+The last operation of a formula can be an addition or a subtraction. If its result is almost zero, the formula gives
 ``0``, as in Excel. For example, ``0.1+0.2-0.3`` gives ``0`` and not ``5.55E-17``. The limit is a difference of less
 than 8 units in the last place of the operands.
 
