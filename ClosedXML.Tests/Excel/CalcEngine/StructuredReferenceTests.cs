@@ -162,6 +162,53 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate(formula, "D11"));
         }
 
+        [TestCase("TableName[#Headers]", "#REF!")]
+        [TestCase("TableName[[#Headers],[Second]]", "#REF!")]
+        [TestCase("TableName[[#Headers],[#Data]]", "E8:H10")]
+        [TestCase("TableName[]", "E8:H10")]
+        [TestCase("TableName[[#Data],[#Totals]]", "E8:H11")]
+        [TestCase("TableName[#All]", "E8:H11")]
+        [TestCase("TableName[[#This Row],[Second]]", "F8:F8")]
+        [Issue("220")]
+        public void Table_without_a_header_row_has_no_headers(string structuredReference, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = Add4X3Table(ws, "E7");
+            table.ShowTotalsRow = true;
+            table.ShowHeaderRow = false;
+
+            AssertRange(structuredReference, expected, ws, "D8");
+        }
+
+        [Test]
+        [Issue("220")]
+        public void Deleted_table_has_no_reference()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            Add4X3Table(ws, "E7");
+            ws.Cell("A1").FormulaA1 = "SUM(TableName[Second])";
+
+            ws.Range("E7:H10").Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value.GetError());
+        }
+
+        [Test]
+        [Issue("220")]
+        public void Table_that_an_insert_moves_out_of_the_sheet_has_no_reference()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            Add4X3Table(ws, "E1048572");
+            ws.Cell("A1").FormulaA1 = "SUM(TableName[Second])";
+
+            ws.Range("E1:H1").InsertRowsAbove(5);
+
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value.GetError());
+        }
+
         [Test]
         public void Structured_reference_uses_cells_from_table_worksheet()
         {

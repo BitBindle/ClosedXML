@@ -16,7 +16,20 @@ namespace ClosedXML.Excel
         Other
     }
 
-    public enum XLFilterType { None, Regular, Custom, TopBottom, Dynamic }
+    public enum XLFilterType
+    {
+        None,
+        Regular,
+        Custom,
+        TopBottom,
+        Dynamic,
+
+        /// <summary>
+        /// A filter from a file that ClosedXML does not apply, for example a filter for a color or an icon.
+        /// A save writes the filter back.
+        /// </summary>
+        Other
+    }
 
     public enum XLTopBottomPart { Top, Bottom }
 
