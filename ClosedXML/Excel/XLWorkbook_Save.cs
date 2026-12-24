@@ -441,14 +441,20 @@ namespace ClosedXML.Excel
             static bool DeleteCommentsShapes(Stream vmlStream, XDocument xdoc, XElement root)
             {
                 // Remove existing shapes for comments
-                root
-                    .Elements()
-                    .Where(e => e.Name.LocalName == "shapetype" && IsCommentShapeTypeId(e.Attribute("id")?.Value))
-                    .Remove();
-
-                root
+                var vmlRoot = GetVmlRoot(root);
+                vmlRoot
                     .Elements()
                     .Where(IsCommentShape)
+                    .Remove();
+
+                // A text box that is not a comment can use the same shape type.
+                var usedTypes = root.Descendants().Select(e => e.Attribute("type")?.Value).ToHashSet();
+                vmlRoot
+                    .Elements()
+                    .Where(e => e.Name.LocalName == "shapetype" &&
+                                e.Attribute("id")?.Value is { } id &&
+                                IsCommentShapeTypeId(id) &&
+                                !usedTypes.Contains("#" + id))
                     .Remove();
 
                 // The new content can be shorter than the old content.
@@ -460,7 +466,7 @@ namespace ClosedXML.Excel
                     writer.WriteRaw(contents);
                 }
 
-                return root.HasElements;
+                return vmlRoot.HasElements || root.Elements().Any(e => e != vmlRoot);
             }
         }
 
