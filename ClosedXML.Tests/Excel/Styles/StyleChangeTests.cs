@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -196,6 +197,73 @@ namespace ClosedXML.Tests.Excel.Styles
                 Assert.IsFalse(after.Cell("A1").Style.Font.Bold);
                 Assert.AreEqual("Calibri", after.Cell("A3").Style.Font.FontName);
             }
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Style_of_sheet_or_workbook_keeps_the_column_format_in_existing_rows([Values] bool changeWorkbook, [Values] bool isTail)
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Cell("A1").Value = 1;
+                ws.Row(2).Style.Font.Italic = true;
+                ws.Row(3).Height = 30;
+                ws.Column(4).Style.Font.Bold = true;
+                if (isTail)
+                    ws.Columns(5, XLHelper.MaxColumnNumber).Style.Font.Bold = true;
+
+                wb.SaveAs(ms);
+            }
+
+            using var changed = new MemoryStream();
+            using (var wb = new XLWorkbook(ms))
+            {
+                var style = changeWorkbook ? wb.Style : wb.Worksheet(1).Style;
+                style.Font.FontSize = 20;
+                AssertFormats(wb.Worksheet(1));
+                wb.SaveAs(changed);
+            }
+
+            using (var wb = new XLWorkbook(changed))
+                AssertFormats(wb.Worksheet(1));
+
+            void AssertFormats(IXLWorksheet ws)
+            {
+                foreach (var row in new[] { 1, 2, 3, 9 })
+                {
+                    foreach (var column in new[] { "A", "B", "D", "G" })
+                    {
+                        var font = ws.Cell($"{column}{row}").Style.Font;
+                        var isBold = column == "D" || (column == "G" && isTail);
+                        Assert.AreEqual((20, row == 2, isBold), (font.FontSize, font.Italic, font.Bold), $"{column}{row}");
+                    }
+                }
+
+                Assert.AreEqual((20, true, false), (ws.Row(2).Style.Font.FontSize, ws.Row(2).Style.Font.Italic, ws.Row(2).Style.Font.Bold));
+
+                // A row without a format has the format of the sheet.
+                Assert.AreEqual((20, ws.Style.Font.Bold), (ws.Row(3).Style.Font.FontSize, ws.Row(3).Style.Font.Bold));
+            }
+        }
+
+        [Test]
+        [Issue("203")]
+        public void Save_does_not_write_empty_cells_with_the_format_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Column(2).Width = 20;
+            ws.Row(2).Height = 30;
+            ws.Style.Font.Bold = true;
+
+            using var saved = PackageEditor.Save(wb);
+
+            Assert.IsEmpty(PackageEditor.ReadElements(saved, "xl/worksheets/sheet1.xml", "c"));
+            Assert.IsNull(PackageEditor.Read(saved, "xl/worksheets/sheet1.xml").Descendants().Single(e => e.Name.LocalName == "row").Attribute("s"));
+            using var loaded = new XLWorkbook(saved);
+            Assert.True(loaded.Worksheet(1).Cell("B2").Style.Font.Bold);
         }
 
         [Test]
