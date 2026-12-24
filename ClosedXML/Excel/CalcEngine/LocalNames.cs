@@ -1,0 +1,59 @@
+using System;
+
+namespace ClosedXML.Excel.CalcEngine;
+
+/// <summary>
+/// The names of <c>LET</c> and the parameters of <c>LAMBDA</c> that a part of a formula can use. It is a linked list.
+/// The first item is the innermost name, and it hides an outer name with the same text.
+/// </summary>
+/// <typeparam name="TValue">The type of the value that a name has.</typeparam>
+internal sealed class LocalNames<TValue>
+{
+    private readonly LocalNames<TValue>? _outer;
+    private readonly string _name;
+    private readonly TValue _value;
+
+    /// <param name="outer">The names outside of the scope of this name.</param>
+    /// <param name="name">The name without the prefix.</param>
+    /// <param name="value">The value of the name.</param>
+    internal LocalNames(LocalNames<TValue>? outer, string name, TValue value)
+    {
+        _outer = outer;
+        _name = name;
+        _value = value;
+    }
+
+    /// <summary>
+    /// Find the value of a name. The <paramref name="name"/> can have the prefix.
+    /// </summary>
+    internal static bool TryGetValue(LocalNames<TValue>? names, string name, out TValue? value)
+    {
+        if (names is not null)
+        {
+            var text = LocalName.RemovePrefix(name);
+            for (var current = names; current is not null; current = current._outer)
+            {
+                if (XLHelper.NameComparer.Equals(current._name, text))
+                {
+                    value = current._value;
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
+    }
+}
+
+/// <summary>
+/// A name of <c>LET</c> or a parameter of <c>LAMBDA</c>. It has a prefix in a file, e.g. <c>_xlfn.LET(_xlpm.x,1,_xlpm.x+1)</c>.
+/// </summary>
+internal static class LocalName
+{
+    internal const string Prefix = "_xlpm.";
+
+    internal static bool HasPrefix(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
+
+    internal static string RemovePrefix(string name) => HasPrefix(name) ? name[Prefix.Length..] : name;
+}
