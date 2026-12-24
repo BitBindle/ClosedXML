@@ -44,9 +44,18 @@ namespace ClosedXML.Excel.IO
                 if (element.Groups["name"].Value != "shapelayout")
                     return true;
 
-                // Ignore the content of the layout.
-                var end = text.IndexOf($"</{element.Value[1..]}", element.Index, StringComparison.Ordinal);
-                element = end < 0 ? element.NextMatch() : AnyStartTagRegex().Match(text, end);
+                // Ignore the content of the layout. If an end is missing, a new search for it can make the method slow.
+                var position = text.IndexOf('>', element.Index);
+                if (position < 0)
+                    return true;
+
+                if (text[position - 1] != '/')
+                    position = text.IndexOf($"</{element.Value[1..]}", position, StringComparison.Ordinal);
+
+                if (position < 0)
+                    return true;
+
+                element = AnyStartTagRegex().Match(text, position);
             }
 
             return false;

@@ -71,6 +71,7 @@ namespace ClosedXML.Excel
                 // Ensure unique sheetId for each sheet. 
                 ws.SheetId = sheetId++;
                 ws.RelId = null;
+                ws.LegacyDrawingId = null;
 
                 foreach (var pt in ws.PivotTables.Cast<XLPivotTable>())
                 {
@@ -969,13 +970,19 @@ namespace ClosedXML.Excel
             LoadDrawingPositioning<T>(drawing, clientData);
             LoadDrawingProtection<T>(drawing, clientData);
 
-            var visible = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "Visible");
-            drawing.Visible = visible != null &&
-                              (string.IsNullOrEmpty(visible.Value) ||
-                               visible.Value.StartsWith("t", StringComparison.OrdinalIgnoreCase));
+            drawing.Visible = IsClientDataTrue(clientData, "Visible");
 
             LoadDrawingHAlignment<T>(drawing, clientData);
             LoadDrawingVAlignment<T>(drawing, clientData);
+        }
+
+        /// <summary>
+        /// Does the client data have the element with the value true? An empty element is true.
+        /// </summary>
+        private static bool IsClientDataTrue(XElement clientData, string elementName)
+        {
+            return clientData.Elements().FirstOrDefault(e => e.Name.LocalName == elementName) is { } element &&
+                   (string.IsNullOrEmpty(element.Value) || element.Value.StartsWith("t", StringComparison.OrdinalIgnoreCase));
         }
 
         private void LoadDrawingHAlignment<T>(IXLDrawing<T> drawing, XElement clientData)
@@ -994,20 +1001,15 @@ namespace ClosedXML.Excel
 
         private void LoadDrawingProtection<T>(IXLDrawing<T> drawing, XElement clientData)
         {
-            var lockedElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "Locked");
-            var lockTextElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "LockText");
-            var locked = string.Equals(lockedElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            var lockText = string.Equals(lockTextElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            drawing.Style.Protection.Locked = locked;
-            drawing.Style.Protection.LockText = lockText;
+            drawing.Style.Protection.Locked = IsClientDataTrue(clientData, "Locked");
+            drawing.Style.Protection.LockText = IsClientDataTrue(clientData, "LockText");
         }
 
         private static void LoadDrawingPositioning<T>(IXLDrawing<T> drawing, XElement clientData)
         {
-            var moveWithCellsElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "MoveWithCells");
-            var sizeWithCellsElement = clientData.Elements().FirstOrDefault(e => e.Name.LocalName == "SizeWithCells");
-            var moveWithCells = !string.Equals(moveWithCellsElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            var sizeWithCells = !string.Equals(sizeWithCellsElement?.Value, "true", StringComparison.OrdinalIgnoreCase);
+            // The value true means that the drawing does not move or does not change its size.
+            var moveWithCells = !IsClientDataTrue(clientData, "MoveWithCells");
+            var sizeWithCells = !IsClientDataTrue(clientData, "SizeWithCells");
             if (moveWithCells && !sizeWithCells)
                 drawing.Style.Properties.Positioning = XLDrawingAnchor.MoveWithCells;
             else if (moveWithCells && sizeWithCells)

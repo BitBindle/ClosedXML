@@ -1,8 +1,8 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.IO;
@@ -261,16 +261,55 @@ internal class VmlDrawingTests
 
     [Test]
     [Issue("179")]
-    public void Shapes_without_an_end_tag_do_not_make_the_search_slow()
+    public async Task Shapes_without_an_end_tag_do_not_make_the_search_slow()
     {
         var text = "<xml>" + string.Concat(Enumerable.Repeat("<v:shape>", 200_000)) + "<a:shape id=\"A\"><br></a:shape >";
         const string commentShapeType = "<v:shapetype id='_x0000_t202'/>";
-        var stopwatch = Stopwatch.StartNew();
 
-        CollectionAssert.AreEqual(new[] { "A", "_x0000_t202" }, VmlDrawingText.GetShapeIds(text + commentShapeType));
-        Assert.AreEqual(text, VmlDrawingText.RemoveCommentShapes(text + commentShapeType));
+        var ids = await RunWithTimeLimit(() => VmlDrawingText.GetShapeIds(text + commentShapeType).ToList());
+        var otherText = await RunWithTimeLimit(() => VmlDrawingText.RemoveCommentShapes(text + commentShapeType));
 
-        Assert.Less(stopwatch.Elapsed, TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEqual(new[] { "A", "_x0000_t202" }, ids);
+        Assert.AreEqual(text, otherText);
+    }
+
+    [TestCase("<o:shapelayout>", true)]
+    [TestCase("<o:shapelayout ", true)]
+    [TestCase("<o:shapelayout/>", false)]
+    [TestCase("<o:shapelayout><o:idmap/></o:shapelayout>", false)]
+    [Issue("179")]
+    public async Task Many_shape_layouts_do_not_make_the_search_slow(string layout, bool hasShapes)
+    {
+        var text = "<xml>" + string.Concat(Enumerable.Repeat(layout, 200_000)) + "</xml>";
+
+        Assert.AreEqual(hasShapes, await RunWithTimeLimit(() => VmlDrawingText.HasShapes(text)));
+    }
+
+    [TestCase("", "<v:shape a=\"")]
+    [TestCase("", "<v:shape a='\" b=\"")]
+    [TestCase("", "<v:shape></v:shapetype>")]
+    [TestCase("", "</v:shape ")]
+    [TestCase("", "<v:shape type=\"#_x0000_t202\"><br></v:shape>")]
+    [TestCase("", "<v:shape type=\"#_x0000_t202\"/>")]
+    [TestCase("", "<")]
+    [TestCase("", " id=\"")]
+    [TestCase("", " id=' id=\"")]
+    [TestCase("<v:shape", " ")]
+    [TestCase("<v:shape", " a=\"b\"")]
+    [TestCase("<v:shape ", "a")]
+    [TestCase("<", "a")]
+    [TestCase("<v:shape id", " ")]
+    [TestCase("</", "a.")]
+    [Issue("179")]
+    public async Task Repeated_text_does_not_make_the_search_slow(string start, string repeatedText)
+    {
+        var text = "<xml>" + start + string.Concat(Enumerable.Repeat(repeatedText, 200_000));
+
+        await RunWithTimeLimit(() => VmlDrawingText.HasShapes(text));
+        await RunWithTimeLimit(() => VmlDrawingText.GetShapeIds(text).Count());
+        await RunWithTimeLimit(() => VmlDrawingText.GetCommentShapes(text).Count());
+        await RunWithTimeLimit(() => VmlDrawingText.RemoveCommentShapes(text));
+        await RunWithTimeLimit(() => VmlDrawingText.AddElements(text, writer => writer.WriteElementString("a", "")));
     }
 
     [Test]
@@ -375,6 +414,77 @@ internal class VmlDrawingTests
         using var saved = new MemoryStream();
         wb.SaveAs(saved);
         Assert.True(IsNote(GetLegacyShapes(saved).Single()));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("179")]
+    public void Workbook_from_template_without_comments_has_no_legacy_drawing(bool deleteComment)
+    {
+        using var file = new TemporaryFile();
+        using (var ms = CreateWorkbook(ws =>
+               {
+                   AddVmlPart(ws, Button(1, "Button") + (deleteComment ? Note(2, 1, 1, true, 300) : ""), LegacyDrawingId);
+                   if (deleteComment)
+                       AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+               }))
+            File.WriteAllBytes(file.Path, ms.ToArray());
+
+        using var wb = XLWorkbook.OpenFromTemplate(file.Path);
+        if (deleteComment)
+            wb.Worksheets.Single().Cell("B2").GetComment().Delete();
+
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+
+        // The new workbook has no form controls, so no relationship has the id of the template.
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var worksheetPart = document.WorkbookPart!.WorksheetParts.Single();
+        Assert.IsEmpty(worksheetPart.Worksheet!.Elements<LegacyDrawing>());
+        Assert.IsEmpty(worksheetPart.VmlDrawingParts);
+    }
+
+    // The value true of the first two elements means that the comment does not move or does not change its size.
+    [TestCase("", true)]
+    [TestCase("True", true)]
+    [TestCase("t", true)]
+    [TestCase("False", false)]
+    [TestCase("f", false)]
+    [Issue("179")]
+    public void Empty_element_of_a_comment_shape_is_true(string value, bool expected)
+    {
+        var elements = string.Concat(new[] { "MoveWithCells", "SizeWithCells", "Locked", "LockText", "Visible" }.Select(name => $"<x:{name}>{value}</x:{name}>"));
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Note(1, 1, 1, false, 300).Replace("</x:ClientData>", elements + "</x:ClientData>"), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var wb = new XLWorkbook(ms);
+
+        var comment = wb.Worksheets.Single().Cell("B2").GetComment();
+        Assert.AreEqual(expected ? XLDrawingAnchor.Absolute : XLDrawingAnchor.MoveAndSizeWithCells, comment.Style.Properties.Positioning);
+        Assert.AreEqual(expected, comment.Style.Protection.Locked);
+        Assert.AreEqual(expected, comment.Style.Protection.LockText);
+        Assert.AreEqual(expected, comment.Visible);
+    }
+
+    [TestCase("<x:MoveWithCells/><x:SizeWithCells/>", 20)]
+    [TestCase("<x:SizeWithCells/>", 23)]
+    [Issue("179")]
+    public void Loaded_position_moves_unless_the_anchor_is_absolute(string elements, int expectedRow)
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Note(1, 1, 1, false, 300).Replace("</x:ClientData>", elements + "<x:Anchor>5, 0, 19, 0, 7, 0, 23, 0</x:Anchor></x:ClientData>"), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+        using var wb = new XLWorkbook(ms);
+        var sheet = wb.Worksheets.Single();
+
+        sheet.Row(1).InsertRowsAbove(3);
+
+        Assert.AreEqual(expectedRow, sheet.Cell("B5").GetComment().Position.Row);
     }
 
     [TestCase("")]
@@ -533,6 +643,14 @@ internal class VmlDrawingTests
 
         var anchor = GetLegacyShapes(ms).Single().Descendants().Single(e => e.Name.LocalName == "Anchor").Value;
         Assert.AreEqual("16383, 8, 1048574, 5, 16383, 8, 1048575, 20", anchor);
+    }
+
+    /// <summary>
+    /// Fail after some seconds. A search with a time that increases with the square of the length needs minutes.
+    /// </summary>
+    private static Task<T> RunWithTimeLimit<T>(Func<T> search)
+    {
+        return Task.Run(search).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private static string Button(int id, string caption)
