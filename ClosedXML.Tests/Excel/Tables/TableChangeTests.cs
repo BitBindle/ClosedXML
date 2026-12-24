@@ -650,20 +650,20 @@ namespace ClosedXML.Tests.Excel
         }
 
         // The table gets more rows. The cells between the old and the new totals row move up.
-        [TestCase("SUM(B2:B4)", 8, "SUM(B2:B4)")]
-        [TestCase("SUM(B5:B6)", 8, "SUM(B8)")]
-        [TestCase("SUM(B3:B10)", 8, "SUM(B3:B10)")]
-        [TestCase("SUM(B7:B10)+B6", 8, "SUM(B6:B10)+B5")]
-        [TestCase("SUM(A5:D5)+SUM(D5:E9)", 8, "SUM(A5:D5)+SUM(D5:E9)")]
-        [TestCase("SUM(A:A)+SUM(5:5)", 8, "SUM(A:A)+SUM(5:5)")]
-        [TestCase("Main!A5+Other!A5", 8, "Main!A8+Other!A5")]
+        [TestCase("SUM(B2:B4)", "A1:C8", "SUM(B2:B4)")]
+        [TestCase("SUM(B5:B6)", "A1:C8", "SUM(B8)")]
+        [TestCase("SUM(B3:B10)", "A1:C8", "SUM(B3:B10)")]
+        [TestCase("SUM(B7:B10)+B6", "A1:C8", "SUM(B6:B10)+B5")]
+        [TestCase("SUM(A5:D5)+SUM(D5:E9)", "A1:C8", "SUM(A5:D5)+SUM(D5:E9)")]
+        [TestCase("SUM(A:A)+SUM(5:5)", "A1:C8", "SUM(A:A)+SUM(5:5)")]
+        [TestCase("Main!A5+Other!A5", "A1:C8", "Main!A8+Other!A5")]
 
         // The table gets fewer rows. The cells from the new totals row move down.
-        [TestCase("SUM(B2:B4)", 3, "SUM(B2:B5)")]
-        [TestCase("SUM(B4:B5)", 3, "SUM(B3)")]
-        [TestCase("SUM(B3:B10)+B7", 3, "SUM(B3:B11)+B8")]
+        [TestCase("SUM(B2:B4)", "A1:C3", "SUM(B2:B5)")]
+        [TestCase("SUM(B4:B5)", "A1:C3", "SUM(B3)")]
+        [TestCase("SUM(B3:B10)+B7", "A1:C3", "SUM(B3:B11)+B8")]
         [Issue("209")]
-        public void Resize_changes_the_references_of_the_totals_row(string formula, int totalsRow, string expected)
+        public void Resize_changes_the_references_of_the_totals_row(string formula, string newRange, string expected)
         {
             using var wb = new XLWorkbook();
             var table = AddTable(wb, "A", "B", "C");
@@ -672,7 +672,7 @@ namespace ClosedXML.Tests.Excel
             table.ShowTotalsRow = true;
             table.Field("C").TotalsRowFormulaA1 = formula;
 
-            table.Resize($"A1:C{totalsRow}");
+            table.Resize(newRange);
 
             Assert.AreEqual(expected, table.Field("C").TotalsRowFormulaA1);
         }

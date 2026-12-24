@@ -61,10 +61,11 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="tableArea">The area of the table with the old totals row.</param>
         /// <param name="newTotalsRow">The new row number of the totals row.</param>
-        /// <param name="shifts">The deletes and inserts of cells that move the totals row.</param>
-        internal void MoveTotalsRow(Area tableArea, int newTotalsRow, params XLCellShift[] shifts)
+        /// <param name="delete">The delete of the old totals row. It is <c>null</c> when the insert moves this row down.</param>
+        /// <param name="insert">The insert of the new totals row. It comes after the delete.</param>
+        internal void MoveTotalsRow(Area tableArea, int newTotalsRow, XLCellShift? delete, XLCellShift insert)
         {
-            Modify(new MoveVisitor(tableArea, newTotalsRow, shifts));
+            Modify(new MoveVisitor(tableArea, newTotalsRow, delete, insert));
         }
 
         /// <summary>
@@ -93,13 +94,15 @@ namespace ClosedXML.Excel
         {
             private readonly Area _tableArea;
             private readonly int _newTotalsRow;
-            private readonly XLCellShift[] _shifts;
+            private readonly XLCellShift? _delete;
+            private readonly XLCellShift _insert;
 
-            internal MoveVisitor(Area tableArea, int newTotalsRow, XLCellShift[] shifts)
+            internal MoveVisitor(Area tableArea, int newTotalsRow, XLCellShift? delete, XLCellShift insert)
             {
                 _tableArea = tableArea;
                 _newTotalsRow = newTotalsRow;
-                _shifts = shifts;
+                _delete = delete;
+                _insert = insert;
             }
 
             public override TransformedSymbol Reference(ModContext ctx, SymbolRange range, ReferenceArea reference)
@@ -120,21 +123,23 @@ namespace ClosedXML.Excel
                     return TransformedSymbol.CopyOriginal(ctx.Formula, range);
 
                 var area = reference.ToAreaFromA1();
-                var newArea = Move(area);
+                if (Move(area) is not { } newArea)
+                    return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+
                 return newArea == area
                     ? TransformedSymbol.CopyOriginal(ctx.Formula, range)
                     : TransformedSymbol.ToText(ctx.Formula, range, reference.WithArea(newArea).GetDisplayStringA1(sheet));
             }
 
-            private Area Move(Area area)
+            private Area? Move(Area area)
             {
                 var totalsRow = _tableArea.BottomRow;
                 if (area.TopRow > totalsRow || area.BottomRow < totalsRow)
-                    return Shift(area) ?? area;
+                    return Shift(area);
 
-                // The change does not move the cells outside the table columns.
+                // The delete removes only the cells in the table columns. The insert can have more columns.
                 if (area.LeftColumn < _tableArea.LeftColumn || area.RightColumn > _tableArea.RightColumn)
-                    return area;
+                    return _insert.Apply(area);
 
                 // The first or the last row of the reference stays the totals row.
                 var topRow = _newTotalsRow;
@@ -150,11 +155,8 @@ namespace ClosedXML.Excel
 
             private Area? Shift(Area area)
             {
-                Area? shifted = area;
-                foreach (var shift in _shifts)
-                    shifted = shifted is { } current ? shift.Apply(current) : null;
-
-                return shifted;
+                var shifted = _delete is { } delete ? delete.Apply(area) : area;
+                return shifted is { } remaining ? _insert.Apply(remaining) : null;
             }
 
             private static Area WithRows(Area area, int topRow, int bottomRow) => new(topRow, area.LeftColumn, bottomRow, area.RightColumn);
