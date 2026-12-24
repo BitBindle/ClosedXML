@@ -98,29 +98,6 @@ the character that it encodes. A load already decodes these escaped characters. 
 changed the text. For example, a cell with the text ``a_x0041_`` gave ``aA``. It now gives
 ``a_x0041_``, the same text as ``IXLCell.GetText()``.
 
-***************************
-Pictures of a loaded sheet
-***************************
-
-A save now keeps the anchor of a loaded picture if you do not change the picture. If you move,
-resize or rename a picture, the save changes only the position, the size or the name. Before, the
-save wrote each picture again. The picture lost its crop, rotation, alternative text and link.
-
-``IXLWorksheet.Pictures`` no longer contains a picture in a group shape. Before, the load added the
-first picture of a group, and the save replaced the group with this picture. Now the group stays in
-the file, as other shapes do.
-
-Two pictures can use the same image in the file. A save now keeps both pictures at their positions.
-Before, one picture replaced the other.
-
-``IXLPicture.Delete`` and ``IXLPictures.Delete(IXLPicture)`` now delete only the picture that you
-give. Before, they deleted all pictures with the same name. ``IXLPictures.Delete(String)`` still
-deletes all pictures with the name.
-
-``IXLWorksheet.AddPicture`` no longer adds the picture if it throws because the name is not
-available. The load now gives a new id to a picture if its id is already in use or is larger than
-2147483647. Before, the load threw an exception.
-
 *******************************
 Table names in the saved file
 *******************************
