@@ -654,6 +654,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("MATCH(\"éclair\",{\"apple\";\"éclair\";\"zebra\"},1)", 2)]
         [TestCase("MATCH(\"f\",{\"apple\";\"ÉCLAIR\";\"zebra\"},1)", 2)]
         [TestCase("MATCH(\"apple\",{\"zebra\";\"éclair\";\"apple\"},-1)", 3)]
+        [TestCase("MATCH(\"f\",{\"zebra\";\"éclair\";\"apple\"},-1)", 1)]
         [TestCase("VLOOKUP(\"zebra\",{\"apple\",1;\"éclair\",2;\"zebra\",3},2,TRUE)", 3)]
         [TestCase("HLOOKUP(\"zebra\",{\"apple\",\"éclair\",\"zebra\";1,2,3},2,TRUE)", 3)]
         [TestCase("LOOKUP(\"zebra\",{\"apple\";\"éclair\";\"zebra\"},{1;2;3})", 3)]
