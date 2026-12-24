@@ -56,6 +56,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private readonly Dictionary<XLCellFormula, SheetArea> _spillAreas = new();
 
+        /// <summary>
+        /// The formulas that were already dirty when the tree got them from the workbook, e.g. a formula without a value
+        /// in the file. No tree existed when they became dirty, so their dependents can be clean.
+        /// </summary>
+        private readonly HashSet<XLCellFormula> _formulasWithoutMark = new(ReferenceEqualityComparer.Instance);
+
         public DependencyTree()
         {
             _visitor = new DependenciesVisitor();
@@ -63,7 +69,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal bool IsEmpty => _sheetTrees.All(sheetTree => sheetTree.Value.IsEmpty) && _dependencies.Count == 0;
 
-        internal static DependencyTree CreateFrom(XLWorkbook workbook, bool skipUnparsable = false)
+        /// <param name="workbook">The workbook with the formulas.</param>
+        /// <param name="skipUnparsable">Ignore a formula that the parser can't read?</param>
+        /// <param name="hasCleanFormulas">
+        /// Can a clean formula depend on a dirty formula? This is the case after a load.
+        /// </param>
+        internal static DependencyTree CreateFrom(XLWorkbook workbook, bool skipUnparsable = false, bool hasCleanFormulas = false)
         {
             var tree = new DependencyTree();
 
@@ -79,6 +90,9 @@ namespace ClosedXML.Excel.CalcEngine
                     var formula = enumerator.Current;
                     if (formula is null)
                         continue;
+
+                    if (hasCleanFormulas && formula.IsDirty)
+                        tree._formulasWithoutMark.Add(formula);
 
                     var point = enumerator.Point;
                     try
@@ -152,16 +166,16 @@ namespace ClosedXML.Excel.CalcEngine
         internal void RemoveFormula(XLCellFormula formula)
         {
             RemoveSpillArea(formula);
+            _formulasWithoutMark.Remove(formula);
             if (!_dependencies.TryGetValue(formula, out var dependencies))
                 return;
 
             _dependencies.Remove(formula);
             foreach (var precedentArea in dependencies.Areas)
             {
-                if (!_sheetTrees.TryGetValue(precedentArea.Name, out var sheetTree))
-                    throw new InvalidOperationException($"Dependency tree for sheet '{precedentArea.Name}' not found.");
-
-                sheetTree.RemoveDependent(precedentArea.Area, formula);
+                // The add of a formula ignores a sheet that the workbook doesn't have.
+                if (_sheetTrees.TryGetValue(precedentArea.Name, out var sheetTree))
+                    sheetTree.RemoveDependent(precedentArea.Area, formula);
             }
         }
 
@@ -277,8 +291,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             void MarkDependent(Dependent dependent)
             {
-                // Ensure we don't end up in an infinite cycle
-                if (dependent.IsDirty)
+                // Ensure we don't end up in an infinite cycle. The mark goes one time through a formula that did not
+                // mark its dependents.
+                if (!_formulasWithoutMark.Remove(dependent.Formula) && dependent.IsDirty)
                     return;
 
                 dependent.MarkDirty();

@@ -71,6 +71,7 @@ namespace ClosedXML.Excel
             {
                 _worksheet.Internals.RowsCollection.Clear();
                 _worksheet.Internals.CellsCollection.Clear();
+                _worksheet.Workbook.CalcEngine.OnClearedSheet(_worksheet);
             }
             else
             {

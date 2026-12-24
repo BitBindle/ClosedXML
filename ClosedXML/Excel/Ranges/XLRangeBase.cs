@@ -385,7 +385,10 @@ namespace ClosedXML.Excel
 
             if (clearOptions == XLClearOptions.All)
             {
-                Worksheet.Internals.CellsCollection.Clear(Area.FromRangeAddress(RangeAddress));
+                // The loop skips a cell with an empty text, so mark the dependents of all cells.
+                var area = Area.FromRangeAddress(RangeAddress);
+                Worksheet.Internals.CellsCollection.Clear(area);
+                Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, area);
             }
             return this;
         }
