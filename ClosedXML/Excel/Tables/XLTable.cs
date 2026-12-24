@@ -71,12 +71,39 @@ namespace ClosedXML.Excel
             if (!IsHeaderRowIn(writtenArea))
                 return;
 
+            // The next read finds each field by its position.
+            _lastRangeAddress = null;
+
             // A read puts a name in an empty cell and in a cell with a formula. Do not change the copied cells.
             if (ShownHeadersRow(false).Cells().Cast<XLCell>().Any(cell => cell.HasFormula || cell.CachedValue.IsBlank) || !HasUniqueHeaderNames())
                 return;
 
-            _lastRangeAddress = null;
             _ = FieldNames;
+        }
+
+        /// <summary>
+        /// Move the fields with their header cells after a sort moved the cells to other columns.
+        /// </summary>
+        /// <param name="sortedArea">The sorted area. It has the header row.</param>
+        /// <param name="oldColumns">The old column of each column of the sorted area.</param>
+        internal void MoveFields(Area sortedArea, IReadOnlyList<Int32> oldColumns)
+        {
+            // If a change of the columns came before, the next read finds the fields by their names.
+            if (!_hasMovedFields)
+            {
+                var area = Area;
+                var fieldsByColumn = _fieldNames.Values.ToLookup(field => area.LeftColumn + field.Index);
+                for (var i = 0; i < oldColumns.Count; ++i)
+                {
+                    // A field that leaves the table gets a position that no column has. The next read removes the field.
+                    var newColumn = sortedArea.LeftColumn + i;
+                    var isInTable = newColumn >= area.LeftColumn && newColumn <= area.RightColumn;
+                    foreach (var field in fieldsByColumn[oldColumns[i]])
+                        field.Index = isInTable ? newColumn - area.LeftColumn : -1;
+                }
+            }
+
+            _lastRangeAddress = null;
         }
 
         /// <summary>
@@ -180,7 +207,7 @@ namespace ClosedXML.Excel
         /// Moves the fields of a table without a header row to their new columns. The sheet has no cells with the names, so
         /// the change of the columns is the only source for the new index. Call the method before the table gets its new area.
         /// </summary>
-        internal void ShiftFieldsWithoutHeaderRow(XLAreaShift shift)
+        internal void ShiftFieldsWithoutHeaderRow(XLCellShift shift)
         {
             if (ShowHeaderRow || shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
                 return;
@@ -263,7 +290,12 @@ namespace ClosedXML.Excel
         /// <param name="values">The values for the cells from the <paramref name="firstPoint"/> to the right.</param>
         internal void ThrowIfHeaderValuesRepeatName(Point firstPoint, IReadOnlyList<XLCellValue> values)
         {
-            if (values.Count == 0 || !IsHeaderRowIn(new Area(firstPoint, new Point(firstPoint.Row, firstPoint.Column + values.Count - 1))))
+            if (values.Count == 0)
+                return;
+
+            // The write of the values throws if a value is out of the sheet.
+            var lastColumn = Math.Min(firstPoint.Column + values.Count - 1, XLHelper.MaxColumnNumber);
+            if (!IsHeaderRowIn(new Area(firstPoint, new Point(firstPoint.Row, lastColumn))))
                 return;
 
             if (!HasCurrentFieldNames && !HasUniqueHeaderNames())
@@ -372,6 +404,11 @@ namespace ClosedXML.Excel
                 return _autoFilter;
             }
         }
+
+        /// <summary>
+        /// The autofilter, if something already uses it. The <see cref="XLAutoFilter.Range"/> can be out of date.
+        /// </summary>
+        internal XLAutoFilter? ExistingAutoFilter => _autoFilter;
 
         /// <summary>
         /// Does the table show an autofilter with a condition that can hide a row?
@@ -939,9 +976,6 @@ namespace ClosedXML.Excel
             _showHeaderRow = true;
             if (setAutofilter)
                 InitializeAutoFilter();
-
-            if (RowCount() == 1)
-                InsertRowsBelow(1);
         }
 
         public void InitializeAutoFilter()
@@ -953,6 +987,9 @@ namespace ClosedXML.Excel
         {
             // The header cells of a removed table can change.
             _lastRangeAddress = null;
+
+            if (!_showHeaderRow)
+                return;
 
             var headerCells = Row(1).Cells().OfType<XLCell>().ToList();
             var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));

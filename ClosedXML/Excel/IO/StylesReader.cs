@@ -615,7 +615,7 @@ internal partial class StylesReader
         // the RowLevel/ColLevel (OI-29500), expand the builtIn+iLevel for Row/Col level into
         // a separate builtIn styles (101-107 for RowLevel1-7, 201-207 for ColumnLevel1-7).
         if (builtinId is 1 or 2)
-            builtinId = builtinId.Value * 100 + 1 + iLevel ?? 0;
+            builtinId = builtinId.Value * 100 + 1 + (iLevel ?? 0);
 
         // BuiltIn must be among defined built-in styles ("implementers should restrict the content
         // of this attribute to enumerations present in the list")

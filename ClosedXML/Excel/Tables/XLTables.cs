@@ -133,25 +133,25 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            Shift(new XLAreaShift(sheet, insertedArea, true, true));
+            Shift(new XLCellShift(sheet, insertedArea, true, true));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            Shift(new XLAreaShift(sheet, insertedArea, true, false));
+            Shift(new XLCellShift(sheet, insertedArea, true, false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
-            Shift(new XLAreaShift(sheet, deletedArea, false, false));
+            Shift(new XLCellShift(sheet, deletedArea, false, false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
-            Shift(new XLAreaShift(sheet, deletedArea, false, true));
+            Shift(new XLCellShift(sheet, deletedArea, false, true));
         }
 
-        private void Shift(XLAreaShift shift)
+        private void Shift(XLCellShift shift)
         {
             foreach (var table in _tables.Values)
                 table.ShiftFieldsWithoutHeaderRow(shift);

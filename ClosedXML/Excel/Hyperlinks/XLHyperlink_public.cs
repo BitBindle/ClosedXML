@@ -65,6 +65,9 @@ namespace ClosedXML.Excel
             set
             {
                 _externalAddress = value ?? throw new ArgumentNullException(nameof(value));
+
+                // The place is in the old target.
+                ExternalLocation = null;
                 IsExternal = true;
             }
         }

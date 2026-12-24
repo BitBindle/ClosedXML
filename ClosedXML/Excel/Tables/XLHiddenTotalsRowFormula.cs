@@ -87,7 +87,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Change the references after an insert or a delete of cells. Call the method before the table gets its new area.
         /// </summary>
-        internal void Shift(XLAreaShift shift)
+        internal void Shift(XLCellShift shift)
         {
             _text = Modify(_text, _table, shift.CreateVisitor());
             foreach (var (name, reference) in _references.ToList())
@@ -181,7 +181,7 @@ namespace ClosedXML.Excel
                 return new TotalsRowReference(reference, hasSheet, table).WithShownArea(reference.ToAreaFromA1(), table.Area);
             }
 
-            internal TotalsRowReference Shift(XLAreaShift shift)
+            internal TotalsRowReference Shift(XLCellShift shift)
             {
                 if (IsDeleted || shift.Sheet != Table.Worksheet || !Table.RangeAddress.IsValid)
                     return this;
@@ -207,7 +207,7 @@ namespace ClosedXML.Excel
                 return Reference.WithArea(GetShownArea()).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);
             }
 
-            private TotalsRowReference ShiftRows(XLAreaShift shift)
+            private TotalsRowReference ShiftRows(XLCellShift shift)
             {
                 switch (Kind)
                 {
@@ -238,7 +238,7 @@ namespace ClosedXML.Excel
                 }
             }
 
-            private TotalsRowReference ShiftColumns(XLAreaShift shift)
+            private TotalsRowReference ShiftColumns(XLCellShift shift)
             {
                 // Use the area that the change has in a sheet with the totals row. A change of all rows of the table also
                 // moves the cells of the totals row.

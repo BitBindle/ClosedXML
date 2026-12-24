@@ -42,6 +42,11 @@ namespace ClosedXML.Excel
             internal Dictionary<XLDxfValue, uint> DxfMap = new();
 
             /// <summary>
+            /// The ids of the worksheets with a selected tab.
+            /// </summary>
+            internal HashSet<uint> SelectedTabs { get; } = new();
+
+            /// <summary>
             /// The value of the <c>cm</c> attribute for a cell with a dynamic array formula. It is <c>null</c> when the
             /// workbook has no such formula.
             /// </summary>

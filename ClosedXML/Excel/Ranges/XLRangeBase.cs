@@ -1718,7 +1718,13 @@ namespace ClosedXML.Excel
 
             Array.Sort(columns, comparer);
 
+            var tables = Worksheet.Tables.Where<XLTable>(table => table.IsHeaderRowIn(sortRange)).ToList();
+
+            // The move of the cells changes the array.
+            var oldColumns = tables.Count > 0 ? columns.ToArray() : columns;
             cellsCollection.RemapColumns(columns, sortRange);
+            foreach (var table in tables)
+                table.MoveFields(sortRange, oldColumns);
         }
 
         /// <summary>

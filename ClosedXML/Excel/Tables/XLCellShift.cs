@@ -10,7 +10,7 @@ namespace ClosedXML.Excel
     /// <param name="Area">The inserted or the deleted area.</param>
     /// <param name="IsInsert"><c>true</c> for an insert, <c>false</c> for a delete.</param>
     /// <param name="IsRowShift"><c>true</c> if cells move down or up, <c>false</c> if they move right or left.</param>
-    internal readonly record struct XLAreaShift(XLWorksheet Sheet, Area Area, bool IsInsert, bool IsRowShift)
+    internal readonly record struct XLCellShift(XLWorksheet Sheet, Area Area, bool IsInsert, bool IsRowShift)
     {
         /// <summary>
         /// Get the new place of an area in the same sheet. An area stays the same if only a part of it moves.

@@ -170,6 +170,18 @@ internal class TableIdTests
             ws.Cell("A1").CopyFrom("B1");
             ws.Cell("B1").Value = "c";
         }, [("b", 5), ("c", 9)]),
+        ("swap of equal names after a read of the fields", ws =>
+        {
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+            ws.Cell("A1").CopyFrom("B1");
+            ws.Cell("B1").Value = "c";
+        }, [("b", 5), ("c", 9)]),
+        ("copy of an empty cell after a read of the fields", ws =>
+        {
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+            ws.Cell("A1").CopyFrom("F1");
+            ws.Cell("B1").Value = "c";
+        }, [("Column1", 5), ("c", 9)]),
         ("empty cell beside a cell with the name of an empty cell", ws =>
         {
             ws.Cell("B1").Value = "Column1";
@@ -504,12 +516,7 @@ internal class TableIdTests
     [Issue("192")]
     public void Columns_keep_ids_and_formats_after_a_change_of_the_columns(Action<IXLTable> change, string headerRow, (string Name, uint Id)[] columns)
     {
-        // The fields with the ids 5 and 9 have the formats with the font sizes 12 and 13.
-        using var file = CreateWorkbook(table =>
-        {
-            table.TableColumns!.Elements<TableColumn>().First().DataFormatId = 2;
-            table.TableColumns.Elements<TableColumn>().Last().DataFormatId = 3;
-        });
+        using var file = CreateWorkbookWithColumnFormats();
         using var changedFile = headerRow == "hidden in the file"
             ? LoadAndSave(file, wb => wb.Worksheet("S1").Table("T").ShowHeaderRow = false)
             : file;
@@ -522,7 +529,122 @@ internal class TableIdTests
         });
 
         AssertTable(saved, "T", 7, columns);
-        using var document = SpreadsheetDocument.Open(saved, false);
+        AssertColumnFormats(saved);
+    }
+
+    private static readonly TestCaseData[] ColumnSorts = new (string Name, Action<IXLWorksheet> Sort)[]
+    {
+        ("sort of the range of the table", ws => ws.Range("A1:B3").SortLeftToRight(XLSortOrder.Descending)),
+        ("sort of the table", ws => ws.Table("T").SortLeftToRight(XLSortOrder.Descending)),
+        ("sort of the header row", ws => ws.Row(1).SortLeftToRight(XLSortOrder.Descending)),
+        ("sort before a copy over a header cell", ws =>
+        {
+            ws.Cell("F1").Value = "b";
+            ws.Range("A1:B3").SortLeftToRight(XLSortOrder.Descending);
+            ws.Cell("A1").CopyFrom("F1");
+        }),
+        ("sort of equal names", ws =>
+        {
+            // Two equal names are not valid. The writes after the sort correct the header row.
+            ws.Cell("B1").CopyFrom("A1");
+            ws.Range("A1:B3").SortLeftToRight(XLSortOrder.Descending);
+            ws.Cell("A1").Value = "b";
+        }),
+        ("sort after an insert of a column", ws =>
+        {
+            ws.Column(1).InsertColumnsBefore(1);
+            ws.Range("B1:C3").SortLeftToRight(XLSortOrder.Descending);
+            ws.Column(1).Delete();
+        }),
+        ("sort after a change of the columns of the table", ws =>
+        {
+            ws.Column(2).InsertColumnsBefore(1);
+            ws.Range("A1:C3").SortLeftToRight(XLSortOrder.Descending);
+
+            // The sort puts the empty column last.
+            ws.Column(3).Delete();
+        }),
+        ("sort of three columns", ws =>
+        {
+            // Each column gets a different place: b, aa, a. So the direction of the move is important.
+            ws.Table("T").InsertColumnsAfter(1);
+            ws.Cell("C1").Value = "aa";
+            ws.Range("A1:C3").SortLeftToRight(XLSortOrder.Descending);
+            ws.Table("T").Field("aa").Delete();
+        })
+    }.SelectMany(sort => new[] { false, true }.Select(readFields => new TestCaseData(sort.Sort, readFields)
+        .SetArgDisplayNames(sort.Name, readFields ? "fields are read" : "fields are not read"))).ToArray();
+
+    [TestCaseSource(nameof(ColumnSorts))]
+    [Issue("192")]
+    public void Columns_keep_ids_and_formats_after_a_sort_moved_them(Action<IXLWorksheet> sort, bool readFields)
+    {
+        using var file = CreateWorkbookWithColumnFormats();
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            if (readFields)
+                Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+
+            sort(ws);
+        });
+
+        AssertTable(saved, "T", 7, ("b", 9), ("a", 5));
+        AssertColumnFormats(saved);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("192")]
+    public void Sort_moves_a_column_out_of_the_table(bool readFields)
+    {
+        using var file = CreateWorkbook();
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            if (readFields)
+                Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+
+            // The new order of the columns is c, b, a.
+            ws.Cell("C1").Value = "c";
+            ws.Range("A1:C3").SortLeftToRight(XLSortOrder.Descending);
+        });
+
+        AssertTable(saved, "T", 7, ("c", 10), ("b", 9));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Data_after_the_last_column_does_not_change_a_header_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("XFC1").InsertData(new object[] { ("a", "b"), (1, 2) });
+        var table = ws.Range("XFC1:XFD2").CreateTable("T");
+
+        var exception = Assert.Throws<ArgumentException>(() => ws.Cell("XFD1").InsertData(new object[] { ("c", "d") }));
+
+        Assert.AreEqual("Data would write out of the sheet.", exception!.Message);
+        CollectionAssert.AreEqual(new[] { "a", "b" }, table.Fields.Select(f => f.Name));
+    }
+
+    /// <summary>
+    /// Create a workbook with a format for each column. The columns with the ids 5 and 9 have the font sizes 12 and 13.
+    /// </summary>
+    private static MemoryStream CreateWorkbookWithColumnFormats()
+    {
+        return CreateWorkbook(table =>
+        {
+            table.TableColumns!.Elements<TableColumn>().First().DataFormatId = 2;
+            table.TableColumns.Elements<TableColumn>().Last().DataFormatId = 3;
+        });
+    }
+
+    private static void AssertColumnFormats(Stream file)
+    {
+        using var document = SpreadsheetDocument.Open(file, false);
         var formats = document.WorkbookPart!.WorkbookStylesPart!.Stylesheet!.DifferentialFormats!.Elements<DifferentialFormat>().ToList();
         var savedColumns = document.WorkbookPart.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Single().Table!.TableColumns!.Elements<TableColumn>();
         foreach (var column in savedColumns)
