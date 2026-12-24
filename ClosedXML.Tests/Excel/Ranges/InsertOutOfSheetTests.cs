@@ -345,22 +345,22 @@ namespace ClosedXML.Tests.Excel.Ranges
             CollectionAssert.AreEqual(Enumerable.Repeat(XLTotalsRowFunction.None, 3), table.Fields.Select(field => field.TotalsRowFunction));
         }
 
-        [TestCase("SUM(Main!A1048574:A1048575)")]
-        [TestCase("SUM(Main!A1048575:E1048576)")]
-        [TestCase("Main!D1048576+Main!D1")]
-        [TestCase("SUM(Main!A1:A1048576)")]
-        [TestCase("SUM(Main!B:B)+T[[#Totals],[a]]")]
+        // The hide deletes the cells A1048576:C1048576. The insert and the delete of a row then move the other cells of the last row out.
+        [TestCase("SUM(A1048574:A1048575)", "SUM(A1048574:A1048575)")]
+        [TestCase("SUM(A1048574:C1048576)", "SUM(A1048574:D1048575)")]
+        [TestCase("SUM(A1048575:E1048576)", "SUM(A1048575:F1048575)")]
+        [TestCase("D1048576+D1048575", "#REF!+E1048575")]
+        [TestCase("SUM(A1:A1048576)", "SUM(A2:A1048575)")]
+        [TestCase("SUM(B:B)+T[[#Totals],[a]]", "SUM(C:C)+T[[#Totals],[a]]")]
         [Issue("205")]
-        public void Formula_of_a_hidden_totals_row_changes_like_the_formula_of_a_cell_after_an_insert(string formula)
+        public void Formula_of_a_hidden_totals_row_changes_with_an_insert_at_the_end_of_the_sheet(string formula, string expected)
         {
             using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Main");
+            var ws = wb.AddWorksheet();
             ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
             var table = ws.Range("A1048573:C1048575").CreateTable("T");
             table.ShowTotalsRow = true;
             table.Field("c").TotalsRowFormulaA1 = formula;
-            var cell = wb.AddWorksheet("Other").Cell("A1");
-            cell.FormulaA1 = formula;
             table.ShowTotalsRow = false;
 
             // The table ends at the last row between the insert and the delete, so the sheet has no space for a totals row.
@@ -370,7 +370,7 @@ namespace ClosedXML.Tests.Excel.Ranges
             ws.Column(2).InsertColumnsBefore(1);
             table.ShowTotalsRow = true;
 
-            Assert.AreEqual(cell.FormulaA1, table.Field("c").TotalsRowFormulaA1);
+            Assert.AreEqual(expected, table.Field("c").TotalsRowFormulaA1);
         }
 
         [Test]

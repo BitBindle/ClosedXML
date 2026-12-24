@@ -590,6 +590,25 @@ namespace ClosedXML.Tests.Excel
             }
         }
 
+        // The hide of the totals row deletes the cells A5:C5, and the show inserts new cells.
+        [TestCase("SUM(B2:B5)", "append", "SUM(B2:B4)")]
+        [TestCase("A5/B5+A8", "move down", "#REF!/#REF!+A10")]
+        [TestCase("SUM(A5:E5)", "append", "SUM(D5:E5)")]
+        [TestCase("SUM(B2:C5)", "delete of a column", "SUM(B2:B4)")]
+        public void Formula_of_a_hidden_totals_row_changes_with_the_sheet(string formula, string change, string expectedFormula)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = formula;
+            table.ShowTotalsRow = false;
+
+            ChangeSheet(table, change);
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1);
+        }
+
         [TestCase("A1:C7", "#REF!/#REF!+SUM(C2:C4)")]
         [TestCase("A1:C3", "#REF!/#REF!+SUM(B2:B5)")]
         public void Resize_does_not_change_the_formula_of_the_hidden_totals_row(string area, string expectedFormula)
