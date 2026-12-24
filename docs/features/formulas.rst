@@ -248,7 +248,8 @@ Local names and lambdas
   ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
 * An optional parameter, e.g. ``LAMBDA(x,[y],x)``, is not supported.
 * A call can be directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. It can also be after another
-  function that returns a lambda, or after another call.
+  function that returns a lambda, or after another call. The function or a name can be in braces, e.g.
+  ``(LAMBDA(x,x+1))(5)`` and ``(Factorial)(5)``.
 
 Data table
 ==========
