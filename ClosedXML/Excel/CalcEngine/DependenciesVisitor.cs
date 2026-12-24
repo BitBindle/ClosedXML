@@ -311,7 +311,13 @@ namespace ClosedXML.Excel.CalcEngine
                         (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
 
                     // The first cell of the sum range can be each cell of the area, e.g. SUMIF(A1:A3,">0",INDEX(B1:B3,3)).
-                    var isAnyCellFirst = node.Parameters[2] is not ReferenceNode;
+                    // A structured reference gives more than one area if only the calculation can find its column.
+                    var isAnyCellFirst = node.Parameters[2] switch
+                    {
+                        ReferenceNode => false,
+                        StructuredReferenceNode => sumAreas.Count > 1,
+                        _ => true
+                    };
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
                         .ExtendBelow(isAnyCellFirst ? height - 1 : Math.Max(0, height - x.Area.Height))
                         .ExtendRight(isAnyCellFirst ? width - 1 : Math.Max(0, width - x.Area.Width)))).ToList());
@@ -592,8 +598,63 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, StructuredReferenceNode node)
         {
-            // TODO: Structured reference should be evaluated into a reference and propagated.
-            return null;
+            // External links are not supported.
+            if (node.Prefix is not null)
+                return null;
+
+            // Add the table also when the result is an error. A change of the tables can give a reference later.
+            XLTable? table;
+            var formulaPoint = context.FormulaArea.Area.FirstPoint;
+            if (node.Table is not null)
+            {
+                context.Dependencies.AddTable(node.Table);
+                if (!context.Workbook.TryGetTable(node.Table, out table))
+                    return null;
+            }
+            else
+            {
+                context.Dependencies.HasTableOfCell = true;
+                if (!context.Workbook.TryGetWorksheet(context.FormulaArea.Name, out XLWorksheet? sheet) || !sheet.Tables.TryGetTable(formulaPoint, out table))
+                    return null;
+            }
+
+            if (!table.RangeAddress.IsValid)
+                return null;
+
+            // The calculation of the header row can give the name to a different column.
+            var area = table.Area;
+            var tableSheetName = table.Worksheet.Name;
+            var headerRow = new SheetArea(tableSheetName, area.SliceFromTop(1));
+            var usesHeaderRow = node.FirstColumn is not null && table.HasFieldNameFromFormula();
+
+            if (!node.TryGetRows(table, formulaPoint.Row, out var firstRow, out var lastRow, out _))
+            {
+                // The error for a missing column is different from the error for missing rows. An operator can ignore the
+                // area of the reference, but the formula always depends on the header row.
+                if (usesHeaderRow)
+                    context.AddAreas([headerRow]);
+
+                return null;
+            }
+
+            var allColumns = new SheetArea(tableSheetName, new Area(firstRow, area.LeftColumn, lastRow, area.RightColumn));
+            if (node.FirstColumn is null || node.LastColumn is null)
+                return [allColumns];
+
+            if (usesHeaderRow)
+                return [allColumns, headerRow];
+
+            // Without the column, the result is an error until the table changes.
+            if (table.GetFieldIndexForCalculation(node.FirstColumn) is not { } firstIndex)
+                return null;
+
+            var isOneColumn = node.LastColumn == node.FirstColumn;
+            if ((isOneColumn ? firstIndex : table.GetFieldIndexForCalculation(node.LastColumn)) is not { } lastIndex)
+                return null;
+
+            var firstColumn = area.LeftColumn + Math.Min(firstIndex, lastIndex);
+            var lastColumn = area.LeftColumn + Math.Max(firstIndex, lastIndex);
+            return [new SheetArea(tableSheetName, new Area(firstRow, firstColumn, lastRow, lastColumn))];
         }
 
         public List<SheetArea> Visit(DependenciesContext context, PrefixNode node)
