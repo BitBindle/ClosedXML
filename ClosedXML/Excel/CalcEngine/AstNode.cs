@@ -168,7 +168,8 @@ namespace ClosedXML.Excel.CalcEngine
     }
 
     /// <summary>
-    /// A call of a lambda directly after the function that returns it, e.g. <c>LAMBDA(x,x+1)(5)</c>.
+    /// A call of a lambda after the function that returns it, e.g. <c>LAMBDA(x,x+1)(5)</c>, or after an expression in
+    /// braces, e.g. <c>(Name)(5)</c>.
     /// </summary>
     internal class LambdaCallNode : ValueNode
     {
@@ -179,7 +180,7 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// The function that returns the lambda. For <c>F(1)(2)</c>, it is <c>F(1)</c>.
+        /// The function, the name or the reference before the call. For <c>F(1)(2)</c>, it is <c>F(1)</c>.
         /// </summary>
         public ValueNode Function { get; }
 

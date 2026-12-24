@@ -36,6 +36,8 @@ internal class CallAfterBracesTests
 
     [TestCase("(A1)(5)", XLError.CellReference)]
     [TestCase("(FirstCell)(5)", XLError.CellReference)]
+    [TestCase("FirstCell(5)", XLError.CellReference)]
+    [TestCase("INDEX(A1:A3,1)(5)", XLError.CellReference)]
     [TestCase("LET(x,A1,x(5))", XLError.CellReference)]
     [TestCase("LET(x,A1+1,x(5))", XLError.IncompatibleValue)]
     [TestCase("(LAMBDA(x,x+1))(1,2)", XLError.IncompatibleValue)]
@@ -95,6 +97,39 @@ internal class CallAfterBracesTests
         loaded.RecalculateAllFormulas();
         Assert.AreEqual(7, cell.Value);
     }
+
+    [TestCase("(Other!F)(1)+(Other!$A$1)(5)", "(New!F)(1)+(New!$A$1)(5)", "(#REF!)(1)+(#REF!)(5)")]
+    [TestCase("Other!F(5)(6)", "New!F(5)(6)", "#REF!")]
+    [TestCase("LAMBDA(x,x)(Other!$A$1)", "LAMBDA(x,x)(New!$A$1)", "LAMBDA(x,x)(#REF!)")]
+    public void Rename_and_delete_of_a_sheet_change_the_formula(string formula, string renamed, string deleted)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var other = wb.AddWorksheet("Other");
+        other.DefinedNames.Add("F", "LAMBDA(x,x)");
+        ws.Cell("C1").FormulaA1 = formula;
+        wb.DefinedNames.Add("Call", formula);
+
+        other.Name = "New";
+        Assert.AreEqual(renamed, RemovePrefixes(ws.Cell("C1").FormulaA1));
+        Assert.AreEqual(renamed, RemovePrefixes(wb.DefinedName("Call")!.RefersTo));
+
+        other.Delete();
+        Assert.AreEqual(deleted, RemovePrefixes(wb.DefinedName("Call")!.RefersTo));
+    }
+
+    [Test]
+    public void Delete_of_a_row_changes_the_formula()
+    {
+        using var wb = CreateWorkbook(out var ws);
+        ws.Cell("C3").FormulaA1 = "(A1)(5)+(LAMBDA(x,x+A2))(A3)";
+        Assert.AreEqual("(R[-2]C[-2])(5)+(LAMBDA(x,x+R[-1]C[-2]))(RC[-2])", RemovePrefixes(ws.Cell("C3").FormulaR1C1));
+
+        ws.Row(1).Delete();
+
+        Assert.AreEqual("(#REF!)(5)+(LAMBDA(x,x+A1))(A2)", RemovePrefixes(ws.Cell("C2").FormulaA1));
+    }
+
+    private static string RemovePrefixes(string formula) => formula.Replace("_xlfn.", "").Replace("_xlpm.", "");
 
     private static XLWorkbook CreateWorkbook(out IXLWorksheet ws)
     {
