@@ -1520,18 +1520,6 @@ namespace ClosedXML.Excel
                 ShiftPageBreaks(PageSetup.RowBreaks, range.RangeAddress.FirstAddress.RowNumber, rowsShifted, XLHelper.MaxRowNumber);
         }
 
-        /// <summary>
-        /// Keep the formulas of the totals rows that lose their cells, so a table can show its totals row again.
-        /// Call it before the cells change.
-        /// </summary>
-        /// <param name="lostArea">The deleted cells.</param>
-        internal void KeepFormulasOfLostTotalsRows(Area lostArea)
-        {
-            // A table that loses all its cells goes away.
-            foreach (var table in GetTablesWithTotalsRowIn(lostArea).Where(table => !lostArea.Contains(table.Area.FirstPoint)))
-                table.KeepTotalsRowFormulas();
-        }
-
         private List<XLTable> GetTablesWithTotalsRowIn(Area area)
         {
             return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && area.Covers(table.Area.SliceFromBottom(1))).ToList();
@@ -1758,9 +1746,8 @@ namespace ClosedXML.Excel
                     storedRange.WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
             }
 
-            // The last row of the table is now a data row. The shift of a kept formula needs the state before the delete.
             foreach (var table in tablesWithoutTotalsRow)
-                table._showTotalsRow = false;
+                table.OnDeletedTotalsRow();
 
             if (isDelete)
                 AfterDeleteOfRange(area, rows: true, markers);

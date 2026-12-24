@@ -912,6 +912,19 @@ namespace ClosedXML.Excel
         internal bool TryGetTable(string tableName, [NotNullWhen(true)] out XLTable? table, StringComparison comparisonType = StringComparison.OrdinalIgnoreCase)
         {
             ThrowIfDisposed();
+            if (comparisonType == StringComparison.OrdinalIgnoreCase)
+            {
+                // Each sheet has an index of the names with this comparison. The calculation calls the method often.
+                foreach (var sheet in WorksheetsInternal)
+                {
+                    if (sheet.Tables.TryGetTable(tableName, out table))
+                        return true;
+                }
+
+                table = null;
+                return false;
+            }
+
             table = WorksheetsInternal
                 .SelectMany<XLWorksheet, XLTable>(ws => ws.Tables)
                 .FirstOrDefault(t => t.Name.Equals(tableName, comparisonType));

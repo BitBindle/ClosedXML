@@ -238,9 +238,11 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
-        internal void KeepTotalsRowFormula()
+        internal void KeepTotalsRowFormula() => HiddenTotalsRowFormula = GetCustomTotalsRowFormula();
+
+        internal XLHiddenTotalsRowFormula? GetCustomTotalsRowFormula()
         {
-            HiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
+            return totalsRowFunction == XLTotalsRowFunction.Custom
                 ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
                 : null;
         }
@@ -265,19 +267,29 @@ namespace ClosedXML.Excel
             if (!string.IsNullOrEmpty(totalsRowLabel))
                 TotalsRowLabel = totalsRowLabel;
             else
-                RestoreTotalsRowFormula();
+                RestoreTotalsRowFormula(HiddenTotalsRowFormula);
+
+            HiddenTotalsRowFormula = null;
         }
 
         /// <summary>
-        /// Writes the formula of the function or the kept formula to the new totals cell.
+        /// Writes the formula of the function or the custom formula to the new totals cell.
         /// </summary>
-        internal void RestoreTotalsRowFormula()
+        internal void RestoreTotalsRowFormula(XLHiddenTotalsRowFormula? customFormula)
         {
             if (totalsRowFunction == XLTotalsRowFunction.Custom)
-                HiddenTotalsRowFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
+                customFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
             else
                 UpdateTableFieldTotalsRowFormula();
+        }
 
+        /// <summary>
+        /// Removes the label, the function and the custom formula, as Excel does after a delete of the totals row.
+        /// </summary>
+        internal void ClearTotals()
+        {
+            totalsRowLabel = null;
+            totalsRowFunction = XLTotalsRowFunction.None;
             HiddenTotalsRowFormula = null;
         }
 
@@ -315,7 +327,7 @@ namespace ClosedXML.Excel
             foreach (var (field, oldIndex) in nextFields)
                 field.Index = oldIndex - 1;
 
-            table.FieldNames.Remove(this.Name);
+            table.RemoveField(this.Name);
         }
 
         public bool IsConsistentDataType()
