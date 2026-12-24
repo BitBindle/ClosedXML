@@ -17,6 +17,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Gets or sets the default column width for this worksheet.
         /// </summary>
+        /// <remarks>
+        /// A file can have one record for all columns up to the last column of the sheet. A load uses the width of this
+        /// record only if the records of the file cover all columns and this record is visible.
+        /// </remarks>
         Double ColumnWidth { get; set; }
 
         /// <summary>

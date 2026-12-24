@@ -183,21 +183,44 @@ internal class WorksheetPartReader
     {
         if (columns == null) return;
 
-        var wsDefaultColumn =
-            columns.Elements<Column>().FirstOrDefault(c => c.Max?.Value == XLHelper.MaxColumnNumber);
-
-        if (wsDefaultColumn != null && wsDefaultColumn.Width != null)
-            ws.ColumnWidth = wsDefaultColumn.Width - XLConstants.ColumnWidthOffset;
-
         // Sheet doesn't have a format, only column spans have format. When whole sheet is selected
         // to change format, Excel will mark all cols spans as having a particular format. Format
         // is considered a sheet format when all columns have a format and it's in the last column.
         var colSpanFormats = columns.Elements<Column>().Select(c => (MinColumn: c.Min?.Value, MaxColumn: c.Max?.Value, XfId: c.Style?.Value ?? 0)).ToArray();
         var allColsHaveFormat = colSpanFormats.Sum(x => x.MaxColumn - x.MinColumn + 1) == XLHelper.MaxColumnNumber;
+        var sheetHasFormatOfLastSpan = false;
         if (allColsHaveFormat)
         {
             var lastColumnXfId = colSpanFormats.Single(x => x.MaxColumn == XLHelper.MaxColumnNumber).XfId;
+            sheetHasFormatOfLastSpan = lastColumnXfId != 0;
             ApplyStyle(ws, checked((int)lastColumnXfId), ws.Workbook.Styles);
+        }
+
+        var lastSpan = columns.Elements<Column>().FirstOrDefault(c => c.Max?.Value == XLHelper.MaxColumnNumber);
+        if (lastSpan is not null)
+        {
+            var isHidden = lastSpan.Hidden?.Value ?? false;
+            var collapsed = lastSpan.Collapsed?.Value ?? false;
+            var outlineLevel = lastSpan.OutlineLevel?.Value ?? 0;
+
+            // If all columns have a span, the sheet has the width of the last span, as it has its format.
+            // Without a span for each column, the width belongs only to the columns of the last span.
+            if (allColsHaveFormat && !isHidden && lastSpan.Width?.Value is { } lastSpanWidth)
+                ws.ColumnWidth = lastSpanWidth - XLConstants.ColumnWidthOffset;
+
+            // The sheet can't keep the other properties, or the first column of the last span.
+            if (!allColsHaveFormat || isHidden || collapsed || outlineLevel > 0)
+            {
+                var firstColumn = lastSpan.Min?.Value ?? throw PartStructureException.MissingAttribute("min");
+                var width = lastSpan.Width?.Value - XLConstants.ColumnWidthOffset ?? ws.ColumnWidth;
+                ws.Internals.ColumnsCollection.Tail = new XLColumnTail(checked((int)firstColumn), width)
+                {
+                    IsHidden = isHidden,
+                    Collapsed = collapsed,
+                    OutlineLevel = outlineLevel,
+                    FormatValue = lastSpan.Style?.Value is { } styleIndex ? ws.Workbook.Styles.CellFormats[checked((int)styleIndex)] : null,
+                };
+            }
         }
 
         foreach (Column col in columns.Elements<Column>())
@@ -232,6 +255,11 @@ internal class WorksheetPartReader
             if (col.Style?.Value is { } styleIndex)
             {
                 ApplyStyle(xlColumns, checked((int)styleIndex), ws.Workbook.Styles);
+            }
+            else if (sheetHasFormatOfLastSpan)
+            {
+                // Without the attribute, a column has the format 0 and not the format of the last span.
+                ApplyStyle(xlColumns, 0, ws.Workbook.Styles);
             }
         }
     }

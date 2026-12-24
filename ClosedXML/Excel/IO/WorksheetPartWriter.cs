@@ -309,7 +309,7 @@ namespace ClosedXML.Excel.IO
 
             var maxOutlineColumn = 0;
             if (xlWorksheet.ColumnCount() > 0)
-                maxOutlineColumn = xlWorksheet.GetMaxColumnOutline();
+                maxOutlineColumn = Math.Max(xlWorksheet.GetMaxColumnOutline(), xlWorksheet.Internals.ColumnsCollection.Tail?.OutlineLevel ?? 0);
 
             var maxOutlineRow = 0;
             if (xlWorksheet.RowCount() > 0)
@@ -351,8 +351,10 @@ namespace ClosedXML.Excel.IO
             #region Columns
 
             var worksheetStyleId = context.GetStyleId(xlWorksheet.FormatValue);
+            var columnTail = xlWorksheet.Internals.ColumnsCollection.Tail;
             if (xlWorksheet.Internals.CellsCollection.IsEmpty &&
                 xlWorksheet.Internals.ColumnsCollection.Count == 0
+                && columnTail is null
                 && worksheetStyleId == 0)
                 worksheet.RemoveAllChildren<Columns>();
             else
@@ -389,14 +391,16 @@ namespace ClosedXML.Excel.IO
 
                     for (var co = min; co <= max; co++)
                     {
-                        var column = new Column
-                        {
-                            Min = co,
-                            Max = co,
-                            Style = worksheetStyleId,
-                            Width = worksheetColumnWidth,
-                            CustomWidth = true
-                        };
+                        var column = columnTail is not null && columnTail.Contains((Int32)co.Value)
+                            ? CreateTailColumn(columnTail, co, co)
+                            : new Column
+                            {
+                                Min = co,
+                                Max = co,
+                                Style = worksheetStyleId,
+                                Width = worksheetColumnWidth,
+                                CustomWidth = true
+                            };
 
                         UpdateColumn(column, columns, sheetColumnsByMin); //, sheetColumnsByMax);
                     }
@@ -416,6 +420,11 @@ namespace ClosedXML.Excel.IO
                         isHidden = col.IsHidden;
                         collapsed = col.Collapsed;
                         outlineLevel = col.OutlineLevel;
+                    }
+                    else if (columnTail is not null && columnTail.Contains(co))
+                    {
+                        UpdateColumn(CreateTailColumn(columnTail, (UInt32)co, (UInt32)co), columns, sheetColumnsByMin);
+                        continue;
                     }
                     else
                     {
@@ -442,31 +451,57 @@ namespace ClosedXML.Excel.IO
                     UpdateColumn(column, columns, sheetColumnsByMin); //, sheetColumnsByMax);
                 }
 
-                var collection = maxInColumnsCollection;
-                foreach (
-                    var col in
-                        columns.Elements<Column>().Where(c => MinOf(c) > (UInt32)(collection)).OrderBy(MinOf))
+                // The load creates a column object for each column of a span, except for a span that ends at
+                // the last column. So the other spans after the last column object are from deleted columns.
+                Column? lastSpan = null;
+                foreach (var col in columns.Elements<Column>().Where(c => MinOf(c) > (UInt32)maxInColumnsCollection).ToList())
                 {
-                    col.Style = worksheetStyleId;
-                    col.Width = worksheetColumnWidth;
-                    col.CustomWidth = true;
-
-                    if ((Int32)MaxOf(col) > maxInColumnsCollection)
-                        maxInColumnsCollection = (Int32)MaxOf(col);
+                    columns.RemoveChild(col);
+                    sheetColumnsByMin.Remove(MinOf(col));
+                    if (MaxOf(col) == XLHelper.MaxColumnNumber)
+                        lastSpan = col;
                 }
 
-                if (maxInColumnsCollection < XLHelper.MaxColumnNumber && worksheetStyleId != 0)
+                var firstUnusedColumn = (UInt32)maxInColumnsCollection + 1;
+                var firstTailColumn = Math.Max(firstUnusedColumn, (UInt32)(columnTail?.FirstColumn ?? XLHelper.MaxColumnNumber + 1));
+                if (firstUnusedColumn < firstTailColumn && (worksheetStyleId != 0 || (lastSpan is not null && columnTail is null)))
                 {
                     var column = new Column
                     {
-                        Min = (UInt32)(maxInColumnsCollection + 1),
-                        Max = (UInt32)(XLHelper.MaxColumnNumber),
+                        Min = firstUnusedColumn,
+                        Max = firstTailColumn - 1,
                         Style = worksheetStyleId,
                         Width = worksheetColumnWidth,
                         CustomWidth = true
                     };
+
+                    // If the sheet has a tail, the attributes of the last span belong to the tail.
+                    if (columnTail is null)
+                        CopyUnsupportedAttributes(lastSpan, column);
+
                     columns.AppendChild(column);
+                    sheetColumnsByMin.Add(firstUnusedColumn, column);
                 }
+
+                if (columnTail is not null && firstTailColumn <= XLHelper.MaxColumnNumber)
+                {
+                    var column = CreateTailColumn(columnTail, firstTailColumn, XLHelper.MaxColumnNumber);
+                    CopyUnsupportedAttributes(lastSpan, column);
+                    columns.AppendChild(column);
+                    sheetColumnsByMin.Add(firstTailColumn, column);
+                }
+
+                Column CreateTailColumn(XLColumnTail tail, UInt32 min, UInt32 max) => new()
+                {
+                    Min = min,
+                    Max = max,
+                    Style = tail.FormatValue is null ? worksheetStyleId : context.GetStyleId(tail.FormatValue),
+                    Width = GetColumnWidth(tail.Width).SaveRound(),
+                    CustomWidth = true,
+                    Hidden = OpenXmlHelper.GetBooleanValue(tail.IsHidden, false),
+                    Collapsed = OpenXmlHelper.GetBooleanValue(tail.Collapsed, false),
+                    OutlineLevel = tail.OutlineLevel > 0 ? (byte)tail.OutlineLevel : null,
+                };
 
                 CollapseColumns(columns, sheetColumnsByMin);
 
@@ -1774,31 +1809,36 @@ namespace ClosedXML.Excel.IO
 
         private static void CollapseColumns(Columns columns, Dictionary<uint, Column> sheetColumns)
         {
-            UInt32 lastMin = 1;
             var count = sheetColumns.Count;
             var arr = sheetColumns.OrderBy(kp => kp.Key).ToArray();
-            // sheetColumns[kp.Key + 1]
-            //Int32 i = 0;
-            //foreach (KeyValuePair<uint, Column> kp in arr
-            //    //.Where(kp => !(kp.Key < count && ColumnsAreEqual(kp.Value, )))
-            //    )
+            UInt32? firstMin = null;
             for (var i = 0; i < count; i++)
             {
                 var kp = arr[i];
-                if (i + 1 != count && ColumnsAreEqual(kp.Value, arr[i + 1].Value)) continue;
+                var min = firstMin ??= kp.Key;
+                var max = MaxOf(kp.Value);
+
+                // Columns without a record can be between two spans, so an equal span must also be adjacent.
+                if (i + 1 != count && max + 1 == arr[i + 1].Key && ColumnsAreEqual(kp.Value, arr[i + 1].Value)) continue;
 
                 var newColumn = (Column)kp.Value.CloneNode(true);
-                newColumn.Min = lastMin;
-                var newColumnMax = MaxOf(newColumn);
+                newColumn.Min = min;
                 var columnsToRemove =
-                    columns.Elements<Column>().Where(co => MinOf(co) >= lastMin && MaxOf(co) <= newColumnMax).
-                        Select(co => co).ToList();
+                    columns.Elements<Column>().Where(co => MinOf(co) >= min && MaxOf(co) <= max).ToList();
                 columnsToRemove.ForEach(c => columns.RemoveChild(c));
 
                 columns.AppendChild(newColumn);
-                lastMin = kp.Key + 1;
-                //i++;
+                firstMin = null;
             }
+        }
+
+        /// <summary>
+        /// Copy the attributes that the model does not have from a loaded span.
+        /// </summary>
+        private static void CopyUnsupportedAttributes(Column? source, Column target)
+        {
+            target.BestFit = source?.BestFit?.Value;
+            target.Phonetic = source?.Phonetic?.Value;
         }
 
         private static double GetColumnWidth(double columnWidth)
@@ -2311,7 +2351,9 @@ namespace ClosedXML.Excel.IO
             var rows = xlWorksheet.Internals.RowsCollection.Keys.ToList();
             rows.Sort();
             var rowPropIndex = 0;
-            uint rowStyleId = 0;
+
+            // The value is null if the row has no format.
+            uint? rowStyleId = null;
             foreach (var xlCell in xlWorksheet.Internals.CellsCollection.GetCells())
             {
                 var currentRowNumber = xlCell.Point.Row;
@@ -2358,11 +2400,11 @@ namespace ClosedXML.Excel.IO
                     if (xlWorksheet.Internals.RowsCollection.TryGetValue(currentRowNumber, out var row))
                     {
                         rowPropIndex++;
-                        rowStyleId = context.GetStyleId(row.FormatValue);
+                        rowStyleId = row.FormatValue is null ? null : context.GetStyleId(row.FormatValue);
                     }
                     else
                     {
-                        rowStyleId = 0;
+                        rowStyleId = null;
                     }
 
                     WriteStartRow(xml, row, currentRowNumber, maxColumn, context);
@@ -2499,7 +2541,7 @@ namespace ClosedXML.Excel.IO
                     w.WriteAttribute("vm", xlCell.ValueMetaIndex.Value);
             }
 
-            static void WriteCell(XmlWriter xml, XLCell xlCell, char[] cellRef, SaveContext context, SaveOptions options, HashSet<Point> tableTotalCells, uint rowStyleId)
+            static void WriteCell(XmlWriter xml, XLCell xlCell, char[] cellRef, SaveContext context, SaveOptions options, HashSet<Point> tableTotalCells, uint? rowStyleId)
             {
                 var styleId = context.GetStyleId(xlCell.GetFormat());
 
@@ -2621,13 +2663,20 @@ namespace ClosedXML.Excel.IO
                     WriteCellValue(xml, xlCell, context);
                     xml.WriteEndElement(); // cell
                 }
-                else if (rowStyleId != styleId)
+                else if ((rowStyleId ?? 0) != styleId || (rowStyleId is null && GetColumnStyleId(xlCell, context) != styleId))
                 {
                     // Cell is blank and should be written only if it has different style from parent.
-                    // Non-written cells use inherited style of a row.
+                    // Non-written cells use inherited style of a row. If the row has no style, they use the style of the column.
                     WriteStartCell(xml, xlCell, cellRef, cellRefLen, null, styleId, context);
                     xml.WriteEndElement(); // cell
                 }
+            }
+
+            static uint GetColumnStyleId(XLCell xlCell, SaveContext context)
+            {
+                // The save writes the format of the sheet to each column without a format.
+                var worksheet = xlCell.Worksheet;
+                return context.GetStyleId(worksheet.Internals.ColumnsCollection.GetFormat(xlCell.Point.Column) ?? worksheet.FormatValue);
             }
 
             // Get the label of a cell in the totals row (xor with function). If the label is white space,
