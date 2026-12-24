@@ -54,7 +54,13 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">If value &lt; 0.</exception>
         Int32 FilterFieldsPageWrap { get; set; } // PageWrap
+
+        /// <summary>
+        /// Gets or sets the text that the pivot table shows in place of an error. If the value is <c>null</c>, the
+        /// pivot table shows the error.
+        /// </summary>
         String? ErrorValueReplacement { get; set; } // ErrorCaption
+
         String EmptyCellReplacement { get; set; } // MissingCaption
         Boolean AutofitColumns { get; set; } //UseAutoFormatting
         Boolean PreserveCellFormatting { get; set; } // PreserveFormatting

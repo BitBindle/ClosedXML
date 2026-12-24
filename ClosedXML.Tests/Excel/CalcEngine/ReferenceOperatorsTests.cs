@@ -341,6 +341,24 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.CellReference, wb.Worksheet("Current").Evaluate("SUM(A1:B2 #REF!)"));
         }
 
+        [TestCase("SUM(INDEX(Other!B1:B3,2):B3)", 50, 120)]
+        [TestCase("SUM(IF(TRUE,Other!B2,B1):INDEX(B1:B3,3))", 50, 120)]
+        [TestCase("SUM((Other!B1,Other!B2):B2:B3)", 60, 130)]
+        [Issue("197")]
+        public void Range_ChangeOnSheetOfLeftOperandRecalculatesFormula(string formula, double expected, double expectedAfterChange)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Sheet1");
+            var other = wb.AddWorksheet("Other");
+            other.Cell("A1").InsertData(new[] { (1, 10), (2, 20), (3, 30) });
+            ws.Cell("F1").FormulaA1 = formula;
+            Assert.AreEqual(expected, ws.Cell("F1").Value);
+
+            other.Cell("B3").Value = 100;
+
+            Assert.AreEqual(expectedAfterChange, ws.Cell("F1").Value);
+        }
+
         [Test]
         [Issue("48")]
         public void Intersection_ChangeOfSharedCellRecalculatesFormula()
