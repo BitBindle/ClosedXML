@@ -213,6 +213,8 @@ public class LetLambdaTests
         Assert.AreEqual(expected, ws.Cell("C1").Value);
         Assert.AreEqual(expected, ws.Evaluate(formula));
         Assert.AreEqual(expected, ws.EvaluateFormula(formula).Value);
+        Assert.AreEqual(expected, ws.Evaluate("=" + formula));
+        Assert.AreEqual(expected, ws.EvaluateFormula("=" + formula).Value);
     }
 
     [TestCase("SUM(Round2(A1:A3))", 6.76)]
@@ -324,6 +326,12 @@ public class LetLambdaTests
     [TestCase("LET(trend,1,TREND(trend))", "_xlfn.LET(_xlpm.trend,1,TREND(_xlpm.trend))")]
     [TestCase("LET(acot,1,ACOT(acot))", "_xlfn.LET(_xlpm.acot,1,_xlfn.ACOT(_xlpm.acot))")]
     [TestCase("LET(max,LAMBDA(x,x),MAX(1))", "_xlfn.LET(_xlpm.max,_xlfn.LAMBDA(_xlpm.x,_xlpm.x),_xlpm.MAX(1))")]
+    [TestCase("LET(cell,A1,CELL(\"address\",cell))", "_xlfn.LET(_xlpm.cell,A1,CELL(\"address\",_xlpm.cell))")]
+    [TestCase("LET(info,1,INFO(info))", "_xlfn.LET(_xlpm.info,1,INFO(_xlpm.info))")]
+    [TestCase("LET(areas,A1,AREAS(areas))", "_xlfn.LET(_xlpm.areas,A1,AREAS(_xlpm.areas))")]
+    [TestCase("LET(leftb,1,LEFTB(leftb))", "_xlfn.LET(_xlpm.leftb,1,LEFTB(_xlpm.leftb))")]
+    [TestCase("LET(rtd,1,RTD(rtd)+GETPIVOTDATA(1,A1))", "_xlfn.LET(_xlpm.rtd,1,RTD(_xlpm.rtd)+GETPIVOTDATA(1,A1))")]
+    [TestCase("LET(encodeurl,1,ENCODEURL(encodeurl))", "_xlfn.LET(_xlpm.encodeurl,1,ENCODEURL(_xlpm.encodeurl))")]
     [TestCase("LET(g,f(1),g(2))", "_xlfn.LET(_xlpm.g,f(1),_xlpm.g(2))")]
     [TestCase("LET(x,'Sheet1'!A1,x)", "_xlfn.LET(_xlpm.x,Sheet1!A1,_xlpm.x)")]
     [TestCase("LET(x,", "LET(x,")]

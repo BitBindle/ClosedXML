@@ -62,7 +62,8 @@ internal sealed class CalcContext
     internal bool HasFormulaAddress { get; }
 
     /// <summary>
-    /// Does the formula have a worksheet? A formula of <see cref="XLWorkbook.EvaluateExpr"/> doesn't.
+    /// Does the formula have a worksheet? A formula of <see cref="XLWorkbook.EvaluateExpr"/> or of
+    /// <see cref="XLWorkbook.Evaluate"/> doesn't. Such a formula can't use a defined name.
     /// </summary>
     internal bool HasWorksheet { get; }
 

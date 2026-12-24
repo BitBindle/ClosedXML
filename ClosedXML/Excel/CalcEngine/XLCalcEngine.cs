@@ -29,6 +29,11 @@ namespace ClosedXML.Excel.CalcEngine
         private HashSet<string> _evaluatedNames = new();
 
         /// <summary>
+        /// The nodes of the formulas of defined names. A lambda that calls itself evaluates its name for each call.
+        /// </summary>
+        private readonly Dictionary<string, ValueNode> _nameNodes = new();
+
+        /// <summary>
         /// Is a recalculation in progress? Code of the caller can evaluate a formula during a recalculation.
         /// </summary>
         private bool _isRecalculating;
@@ -630,6 +635,22 @@ namespace ClosedXML.Excel.CalcEngine
             return multi;
         }
 
+        private ValueNode GetNameNode(string nameFormula)
+        {
+            if (_nameNodes.TryGetValue(nameFormula, out var node))
+                return node;
+
+            // Code can change the formulas of the names many times, so limit the memory.
+            const int maxNodes = 1024;
+            if (_nameNodes.Count >= maxNodes)
+                _nameNodes.Clear();
+
+            // The parser accepted the formula when the name got it.
+            node = _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot;
+            _nameNodes.Add(nameFormula, node);
+            return node;
+        }
+
         internal AnyValue EvaluateName(string nameFormula, CalcContext formulaContext)
         {
             // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula
@@ -648,8 +669,8 @@ namespace ClosedXML.Excel.CalcEngine
                     RecalculateSheetName = formulaContext.RecalculateSheetName,
                     LambdaDepth = formulaContext.LambdaDepth
                 };
-                // The parser accepted the formula when the name got it.
-                return _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot.Accept(ctx, _visitor);
+
+                return GetNameNode(nameFormula).Accept(ctx, _visitor);
             }
             finally
             {

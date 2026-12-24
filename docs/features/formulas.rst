@@ -221,6 +221,8 @@ Local names and lambdas
 * A local name can be the name of a function, e.g. ``LET(max,MAX(A1:A3),MAX(max,1))``. ``MAX(max,1)`` then
   calls the function. It calls the local name only if the value of the name is a ``LAMBDA``. In a file, the
   prefix gives the difference.
+* ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't, and it gives
+  ``#NAME?``.
 * A cell with a lambda that nothing calls is ``#CALC!``.
 * A call with a wrong number of arguments is ``#VALUE!``.
 * A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used

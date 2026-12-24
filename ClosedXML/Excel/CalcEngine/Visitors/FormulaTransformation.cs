@@ -51,6 +51,10 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixLocalNames(string formula)
     {
+        // The parser doesn't accept the equals sign, but the evaluation does.
+        if (formula.StartsWith('='))
+            return "=" + FixLocalNames(formula[1..]);
+
         try
         {
             return LocalNameVisitor.AddPrefixes(formula);
