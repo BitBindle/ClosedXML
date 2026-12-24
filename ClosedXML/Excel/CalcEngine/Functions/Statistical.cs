@@ -258,15 +258,19 @@ namespace ClosedXML.Excel.CalcEngine
                 var ratio = difference / (x + mean);
                 var sum = difference * ratio;
                 var term = 2 * x * ratio;
-                for (var i = 3; ; i += 2)
+
+                // Each term is less than 1% of the term before it, so the sum is exact long before the last step.
+                for (var i = 3; i < 100; i += 2)
                 {
                     term *= ratio * ratio;
                     var nextSum = sum + term / i;
                     if (nextSum == sum)
-                        return sum;
+                        break;
 
                     sum = nextSum;
                 }
+
+                return sum;
             }
         }
 

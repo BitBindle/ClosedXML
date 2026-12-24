@@ -143,12 +143,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (Math.Abs(left - right) > 1e-13 * Math.Max(Math.Abs(left), Math.Abs(right)))
                 return left.CompareTo(right);
 
-            return RoundTo15Digits(left).CompareTo(RoundTo15Digits(right));
+            return RoundToDigits(left, "G15").CompareTo(RoundToDigits(right, "G15"));
         }
 
-        private static double RoundTo15Digits(double value)
+        private static double RoundToDigits(double value, string format)
         {
-            return double.Parse(value.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            return double.Parse(value.ToString(format, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
         }
 
         internal static decimal ToDecimalAt15Digits(double value)
@@ -188,8 +188,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (scaled == 0)
                 scaled = Math.CopySign(double.Epsilon, value);
 
-            // The scaled value has all 15 significant digits before the decimal point, so there is nothing to round.
-            if (digits > 0 && Math.Abs(scaled) >= 1e15)
+            // The scaled value has 16 or more digits before the decimal point. There is nothing to round if the value has
+            // only 16 digits, e.g. 4.1, or if the scaled value has no fraction. An infinite value also has no fraction.
+            if (digits > 0 && Math.Abs(scaled) >= 1e15 && (Math.Truncate(scaled) == scaled || RoundToDigits(value, "G16") == value))
                 return value;
 
             // The addition changes a negative zero to a zero.
@@ -208,9 +209,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static double SnapToInteger(double value)
         {
-            // The two operands and the operation have an error of 1.1E-16 each. Leave some space for operands that are
-            // results of a calculation. A large value keeps its real fraction, e.g. 900000000000000.6.
-            const double relativeError = 1e-15;
+            // The two operands and the operation have an error of 1.1E-16 each. A number with 15 significant digits
+            // differs by 1E-15 or more from an integer, e.g. 0.999999999999999, so it doesn't change. A large value keeps
+            // its real fraction, e.g. 900000000000000.6.
+            const double relativeError = 5e-16;
             const double maxError = 0.2;
             var nearest = Math.Round(value);
             return Math.Abs(value - nearest) <= Math.Min(Math.Abs(value) * relativeError, maxError) ? nearest : value;
@@ -223,7 +225,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         internal static double MultiplyStep(double count, double step)
         {
             // The decimal has all digits of a product of two such numbers.
-            var isDecimalStep = Math.Abs(step) is >= 1e-13 and < 1e13 && RoundTo15Digits(step) == step;
+            var isDecimalStep = Math.Abs(step) is >= 1e-13 and < 1e13 && RoundToDigits(step, "G15") == step;
             var product = isDecimalStep && Math.Abs(count) < 1e15
                 ? (double)((decimal)count * ToDecimalAt15Digits(step))
                 : count * step;

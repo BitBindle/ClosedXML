@@ -629,12 +629,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(@base - 1.0) < XLHelper.Epsilon)
                 return XLError.DivisionByZero;
 
-            // The quotient of two logarithms has a rounding error, e.g. it is 2.9999999999999996 for LOG(1000).
+            // The quotient of two logarithms has a rounding error, e.g. it is 2.9999999999999996 for LOG(1000) and
+            // 4.999999999999999 for LOG(243,3).
             return @base switch
             {
                 10 => Math.Log10(x),
                 2 => Math.Log2(x),
-                _ => Math.Log(x, @base),
+                _ => XLMath.SnapToInteger(Math.Log(x, @base)),
             };
         }
 

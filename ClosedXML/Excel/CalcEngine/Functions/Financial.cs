@@ -385,8 +385,13 @@ namespace ClosedXML.Excel.CalcEngine
             var result = FindRate(ctx, guess, rate =>
             {
                 // pv * (1 + rate)^nper + pmt * (1 + rate * type) * ((1 + rate)^nper - 1) / rate + fv
-                if (rate == 0.0)
-                    return (presentValue + pmt * numberOfPayments + futureValue, presentValue * numberOfPayments + pmt * (numberOfPayments * (numberOfPayments - 1) / 2 + timing * numberOfPayments));
+                if (Math.Abs(rate) < MinSeriesRate)
+                {
+                    // The quotients lose all their digits here. Their error can look like a step to the root.
+                    var valueAtZero = presentValue + pmt * numberOfPayments + futureValue;
+                    var derivativeAtZero = presentValue * numberOfPayments + pmt * (numberOfPayments * (numberOfPayments - 1) / 2 + timing * numberOfPayments);
+                    return (valueAtZero + derivativeAtZero * rate, derivativeAtZero);
+                }
 
                 var growth = Math.Pow(1 + rate, numberOfPayments);
                 var growthDerivative = numberOfPayments * Math.Pow(1 + rate, numberOfPayments - 1);
@@ -567,6 +572,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// Find the root of a function that is nearest to the guess. The method looks for a change of the sign on both
         /// sides of the guess. Then it divides the interval in half until the rate is exact.
         /// </summary>
+        /// <remarks>
+        /// The value of the function can be infinite, because its sign is enough. A value that is not a number has no
+        /// sign, so the search on that side stops there.
+        /// </remarks>
         /// <param name="ctx">Calculation context.</param>
         /// <param name="guess">The estimate of the rate.</param>
         /// <param name="function">A continuous function for each rate greater than -1.</param>
@@ -576,6 +585,9 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.NumberInvalid;
 
             var guessValue = function(guess);
+            if (double.IsNaN(guessValue))
+                return XLError.NumberInvalid;
+
             if (guessValue == 0)
                 return guess;
 
@@ -587,27 +599,46 @@ namespace ClosedXML.Excel.CalcEngine
             var isPositive = guessValue > 0;
             var low = guess;
             var high = guess;
-            for (var distance = firstStep; distance < maxLogarithm; distance = distance * stepGrowth + firstStep)
+            var searchesLow = true;
+            var searchesHigh = true;
+            for (var distance = firstStep; distance < maxLogarithm && (searchesLow || searchesHigh); distance = distance * stepGrowth + firstStep)
             {
                 ctx.ThrowIfCancelled();
-                var nextHigh = Math.Exp(center + distance) - 1;
-                if (function(nextHigh) > 0 != isPositive)
-                    return Bisect(high, nextHigh);
+                if (searchesHigh)
+                {
+                    var nextHigh = Math.Exp(center + distance) - 1;
+                    var nextValue = double.IsFinite(nextHigh) ? function(nextHigh) : double.NaN;
+                    if (double.IsNaN(nextValue))
+                        searchesHigh = false;
+                    else if (nextValue > 0 != isPositive)
+                        return Bisect(high, nextHigh);
 
-                var nextLow = Math.Exp(center - distance) - 1;
-                if (function(nextLow) > 0 != isPositive)
-                    return Bisect(low, nextLow);
+                    high = nextHigh;
+                }
 
-                (low, high) = (nextLow, nextHigh);
+                if (searchesLow)
+                {
+                    var nextLow = Math.Exp(center - distance) - 1;
+                    var nextValue = nextLow > -1 ? function(nextLow) : double.NaN;
+                    if (double.IsNaN(nextValue))
+                        searchesLow = false;
+                    else if (nextValue > 0 != isPositive)
+                        return Bisect(low, nextLow);
+
+                    low = nextLow;
+                }
             }
 
             return XLError.NumberInvalid;
 
             AnyValue Bisect(double sameSide, double otherSide)
             {
-                // Stop when the interval is as short as the distance of two doubles.
-                while (Math.Abs(otherSide - sameSide) > 1e-15 * Math.Max(1, Math.Abs(sameSide)))
+                // Stop when the interval is as short as the distance of two doubles. The largest double needs fewer than
+                // 1100 steps.
+                const int maxSteps = 1100;
+                for (var step = 0; step < maxSteps && Math.Abs(otherSide - sameSide) > 1e-15 * Math.Max(1, Math.Abs(sameSide)); step++)
                 {
+                    ctx.ThrowIfCancelled();
                     var middle = sameSide + (otherSide - sameSide) / 2;
                     if (function(middle) > 0 == isPositive)
                         sameSide = middle;

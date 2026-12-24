@@ -2958,10 +2958,49 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("INT(LOG(1000))", 3)]
         [TestCase("INT(LOG(1000,10))", 3)]
         [TestCase("INT(LOG(536870912,2))", 29)]
+        [TestCase("INT(LOG(243,3))", 5)]
+        [TestCase("INT(LOG(125,5))", 3)]
+        [TestCase("ROUNDDOWN(100000000000000+0.25,1)", 100000000000000.2)]
+        [TestCase("ROUNDUP(100000000000000+0.25,1)", 100000000000000.3)]
+        [TestCase("ROUNDDOWN(100000000000000+0.5,1)", 100000000000000.5)]
         [Issue("189")]
         public void Error_of_a_binary_fraction_does_not_change_the_step_of_a_rounding(string formula, double expected)
         {
             Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Rounding_keeps_a_difference_in_the_last_of_15_significant_digits()
+        {
+            using var wb = new XLWorkbook();
+            for (var exponent = -5; exponent <= 14; exponent++)
+            {
+                var power = (decimal)Math.Pow(10, exponent);
+                var lastDigit = (decimal)Math.Pow(10, exponent - 14);
+                AssertRounding(power - lastDigit / 10, exponent, 0);
+                AssertRounding(power, exponent, (double)power);
+                AssertRounding(power + lastDigit, exponent, (double)power);
+            }
+
+            void AssertRounding(decimal value, int exponent, double expectedAtExponent)
+            {
+                var number = value.ToString(CultureInfo.InvariantCulture);
+                var integer = (double)decimal.Floor(value);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"INT({number})"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"TRUNC({number})"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"ROUNDDOWN({number},0)"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"FLOOR({number},1)"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"FLOOR.MATH({number},1)"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"QUOTIENT({number},1)"), number);
+
+                var ceiling = (double)decimal.Ceiling(value);
+                Assert.AreEqual(ceiling, (double)wb.Evaluate($"ROUNDUP({number},0)"), number);
+                Assert.AreEqual(ceiling, (double)wb.Evaluate($"CEILING({number},1)"), number);
+
+                Assert.AreEqual(expectedAtExponent, (double)wb.Evaluate($"TRUNC({number},{-exponent})"), number);
+                Assert.AreEqual(expectedAtExponent, (double)wb.Evaluate($"ROUNDDOWN({number},{-exponent})"), number);
+            }
         }
 
         [Test]

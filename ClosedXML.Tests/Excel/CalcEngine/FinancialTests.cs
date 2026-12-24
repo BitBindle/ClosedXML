@@ -481,10 +481,28 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("RATE(360,-100,-100)")]
         [TestCase("RATE(360.5,-600,100000,0,0,-1)")]
         [TestCase("RATE(360.5,-600,100000,0,0,-1.5)")]
+        [TestCase("RATE(360,-600,100000,0,0,1E301)")]
+        [TestCase("RATE(360,-600,100000,0,0,1.7E308)")]
+        [TestCase("RATE(360,0,-1000,20000,0,1E301)")]
+        [TestCase("RATE(360,-600,100000,1E300,0,1E301)")]
+        [TestCase("RATE(1E300,-600,100000,1E300,0,-0.9999)")]
+        [TestCase("RATE(360,-600,100000,0,0,-1E301)")]
+        [TestCase("RATE(1,1E308,1E308,-1.7E308,0,1E150)")]
+        [CancelAfter(30_000)]
         [Issue("189")]
         public void Rate_returns_error_when_the_search_has_no_start_or_no_root(string formula)
         {
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("-1E-300")]
+        [TestCase("1E-300")]
+        [TestCase("1E-13")]
+        [TestCase("1000")]
+        [Issue("189")]
+        public void Rate_of_a_long_loan_is_the_same_for_a_guess_that_is_near_zero_or_far_away(string guess)
+        {
+            Assert.AreEqual(0.00500582500676, (double)XLWorkbook.EvaluateExpr($"RATE(360,-600,100000,0,0,{guess})"), 1e-11);
         }
     }
 }
