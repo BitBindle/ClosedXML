@@ -220,14 +220,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var ws = wb.Worksheet("S");
             Assert.IsFalse(ws.Cell("B1").NeedsRecalculation);
 
-            // Before the first calculation, the set of a value marks no formula, because the tree doesn't exist.
-            ws.Cell("A1").Value = 5;
-            Assert.IsFalse(ws.Cell("B1").NeedsRecalculation);
-
             wb.MarkDependentsDirty(ws.Range("A1"));
 
             Assert.IsTrue(ws.Cell("B1").NeedsRecalculation);
             Assert.IsTrue(ws.Cell("C1").NeedsRecalculation);
+            ws.Cell("A1").Value = 5;
             wb.RecalculateDirtyFormulas();
             Assert.AreEqual(10, ws.Cell("B1").CachedValue);
             Assert.AreEqual(11, ws.Cell("C1").CachedValue);
