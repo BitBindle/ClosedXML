@@ -402,8 +402,9 @@ internal class XLColumnTailTests
         ws.Column(1).Style.Fill.BackgroundColor = XLColor.Red;
         ws.Cell("E2").Style.Fill.BackgroundColor = XLColor.Blue;
 
-        // The copy clears the cell A3, so this cell has no format of its own.
+        // The clear removes the cell A3, so this cell has no format of its own.
         ws.Row(2).CopyTo(ws.Row(3));
+        ws.Row(3).Clear();
         ws.Column(1).InsertColumnsBefore(2);
         using var saved = PackageEditor.Save(wb);
         Assert.AreEqual(("..R...", "..R...", "..R..."), (ReadFills(saved, 1), ReadFills(saved, 2), ReadFills(saved, 3)));
