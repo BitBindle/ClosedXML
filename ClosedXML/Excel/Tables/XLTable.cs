@@ -753,17 +753,11 @@ namespace ClosedXML.Excel
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
-                if (_showTotalsRow)
-                {
-                    if (isChanged)
-                        this.Fields.ForEach(f => f.RestoreTotalsCell());
+                if (_showTotalsRow && isChanged)
+                    this.Fields.ForEach(f => f.RestoreTotalsCell());
 
-                    AutoFilter.Range = Worksheet.Range(
-                        RangeAddress.FirstAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber,
-                        RangeAddress.LastAddress.RowNumber - 1, RangeAddress.LastAddress.ColumnNumber);
-                }
-                else
-                    AutoFilter.Range = Worksheet.Range(RangeAddress);
+                // The getter sets the range, so a filter that the caller holds also gets the new range.
+                _ = AutoFilter;
             }
         }
 
