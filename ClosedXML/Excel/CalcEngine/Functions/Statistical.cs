@@ -186,45 +186,92 @@ namespace ClosedXML.Excel.CalcEngine
             if (successProbability is < 0 or > 1)
                 return XLError.NumberInvalid;
 
-            if (cumulativeFlag)
-            {
-                var cdf = 0d;
-                for (var y = 0; y <= numberSuccesses; ++y)
-                {
-                    var result = BinomDist(ctx, y, numberTrials, successProbability);
-                    if (!result.TryPickT0(out var pf, out var error))
-                        return error;
-
-                    cdf += pf;
-                }
-
-                if (double.IsNaN(cdf) || double.IsInfinity(cdf))
-                    return XLError.NumberInvalid;
-
-                return cdf;
-            }
-            else
-            {
-                var result = BinomDist(ctx, numberSuccesses, numberTrials, successProbability);
-                if (!result.TryPickT0(out var binomDist, out var error))
-                    return error;
-
-                return binomDist;
-            }
-        }
-
-        private static OneOf<double, XLError> BinomDist(CalcContext ctx, double x, double n, double p)
-        {
-            if (!XLMath.CombinChecked(ctx, n, x).TryPickT0(out var combinations, out var error))
-                return error;
-
-            x = Math.Floor(x);
-            n = Math.Floor(n);
-            var binomDist = combinations * Math.Pow(p, x) * Math.Pow(1 - p, n - x);
-            if (double.IsNaN(binomDist) || double.IsInfinity(binomDist))
+            if (numberSuccesses < 0 || numberTrials < 0 || numberTrials >= int.MaxValue)
                 return XLError.NumberInvalid;
 
-            return binomDist;
+            var x = Math.Floor(numberSuccesses);
+            var n = Math.Floor(numberTrials);
+            var p = successProbability;
+            if (x > n)
+                return XLError.NumberInvalid;
+
+            if (!cumulativeFlag)
+                return BinomDist(ctx, x, n, p);
+
+            // Sum only the terms that can change the result. The other ones are more than 40 standard deviations away
+            // from the mean. If the last term is before the mean, the distance is from the last term.
+            var mean = n * p;
+            var distance = 40 * (Math.Sqrt(mean * (1 - p)) + 1);
+            var first = Math.Max(0, Math.Floor(Math.Min(x, mean) - distance));
+            var last = Math.Min(x, Math.Ceiling(mean + distance));
+            var cdf = 0d;
+            for (var y = first; y <= last; ++y)
+            {
+                ctx.ThrowIfCancelled();
+                cdf += BinomDist(ctx, y, n, p);
+            }
+
+            return Math.Min(cdf, 1);
+        }
+
+        private static double BinomDist(CalcContext ctx, double x, double n, double p)
+        {
+            if (p == 0)
+                return x == 0 ? 1 : 0;
+
+            if (p == 1)
+                return x == n ? 1 : 0;
+
+            if (x == 0)
+                return Math.Exp(n * XLMath.LogOnePlus(-p));
+
+            if (x == n)
+                return Math.Exp(n * Math.Log(p));
+
+            // The product is exact enough only if each factor is a normal number. All numbers of combinations up to
+            // C(1029,514)=1.4E+308 fit into a double. A power that is too small has few digits or is zero.
+            const int maxTrialsOfProduct = 1029;
+            const double minNormalNumber = 2.2250738585072014E-308;
+            var failures = n - x;
+            if (n <= maxTrialsOfProduct)
+            {
+                var successPower = Math.Pow(p, x);
+                var failurePower = Math.Pow(1 - p, failures);
+                if (successPower >= minNormalNumber && failurePower >= minNormalNumber)
+                    return XLMath.Combin(ctx, n, x) * successPower * failurePower;
+            }
+
+            // Use the method of Catherine Loader (Fast and Accurate Computation of Binomial Probabilities). It has no
+            // large intermediate values that cancel out.
+            var exponent = XLMath.StirlingError(n) - XLMath.StirlingError(x) - XLMath.StirlingError(failures)
+                           - Deviance(x, n * p) - Deviance(failures, n * (1 - p));
+            return Math.Exp(exponent) * Math.Sqrt(n / (2 * Math.PI * x * failures));
+
+            // The value x*ln(x/mean)+mean-x.
+            static double Deviance(double x, double mean)
+            {
+                var difference = x - mean;
+                if (Math.Abs(difference) >= 0.1 * (x + mean))
+                    return x * Math.Log(x / mean) - difference;
+
+                // The terms cancel out near the mean, so use the series.
+                var ratio = difference / (x + mean);
+                var sum = difference * ratio;
+                var term = 2 * x * ratio;
+
+                // Each term is less than 1% of the term before it, so the sum is exact long before the last step.
+                for (var i = 3; i < 100; i += 2)
+                {
+                    term *= ratio * ratio;
+                    var nextSum = sum + term / i;
+                    if (nextSum == sum)
+                        break;
+
+                    sum = nextSum;
+                }
+
+                return sum;
+            }
         }
 
         private static AnyValue Correl(CalcContext ctx, Array[] arrays)
@@ -774,7 +821,7 @@ namespace ClosedXML.Excel.CalcEngine
             var k = (int)Math.Ceiling(kParam);
 
             IEnumerable<ScalarValue> values;
-            int size;
+            long size;
             if (arrayParam.TryPickScalar(out var scalar, out var collection))
             {
                 if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
@@ -786,16 +833,17 @@ namespace ClosedXML.Excel.CalcEngine
             else if (collection.TryPickT0(out var array, out var reference))
             {
                 values = array;
-                size = array.Width * array.Height;
+                size = (long)array.Width * array.Height;
             }
             else
             {
-                values = reference.GetCellsValues(ctx);
+                values = ctx.GetNonBlankValues(reference);
                 size = reference.NumberOfCells;
             }
 
-            // Pre-allocate array to reduce allocations during doubling of buffer.
-            var total = ctx.AllocateArray<double>(size);
+            // Pre-allocate array to reduce allocations during doubling of buffer. A large area is mostly blank.
+            const int maxInitialSize = 1024;
+            var total = ctx.AllocateArray<double>((int)Math.Min(size, maxInitialSize));
             var count = 0;
             foreach (var value in values)
             {
@@ -803,8 +851,17 @@ namespace ClosedXML.Excel.CalcEngine
                 if (value.IsError)
                     return value.GetError();
 
-                if (value.IsNumber)
-                    total[count++] = value.GetNumber();
+                if (!value.IsNumber)
+                    continue;
+
+                if (count == total.Length)
+                {
+                    var larger = ctx.AllocateArray<double>((int)Math.Min(size, Math.Min(2L * count, System.Array.MaxLength)));
+                    total.AsSpan().CopyTo(larger);
+                    total = larger;
+                }
+
+                total[count++] = value.GetNumber();
             }
 
             if (k > count)

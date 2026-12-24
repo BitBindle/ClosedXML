@@ -38,7 +38,7 @@ internal readonly struct Wildcard
 
         for (var i = 0; i <= input.Length; i++)
         {
-            var (isMatch, _) = MatchFromStart(pattern, input[i..]);
+            var (isMatch, _) = MatchFromStart(pattern, input[i..], matchWholeInput: false);
             if (isMatch)
                 return i;
         }
@@ -62,7 +62,7 @@ internal readonly struct Wildcard
         if (_unpairedTilda)
             pattern = pattern[..^1];
 
-        var (isMatch, inputEndIndex) = MatchFromStart(pattern, input);
+        var (isMatch, inputEndIndex) = MatchFromStart(pattern, input, matchWholeInput: true);
         return isMatch && inputEndIndex == input.Length;
     }
 
@@ -92,7 +92,11 @@ internal readonly struct Wildcard
     /// <summary>
     /// Does the start of an input match the pattern?
     /// </summary>
-    private static (bool IsMatch, int InputEndIndex) MatchFromStart(ReadOnlySpan<char> pattern, ReadOnlySpan<char> input)
+    /// <param name="pattern">The pattern.</param>
+    /// <param name="input">The text to match.</param>
+    /// <param name="matchWholeInput">If <c>true</c>, a <c>*</c> takes more characters until the match ends at the end of
+    ///   the input. If <c>false</c>, a match can end before the end of the input.</param>
+    private static (bool IsMatch, int InputEndIndex) MatchFromStart(ReadOnlySpan<char> pattern, ReadOnlySpan<char> input, bool matchWholeInput)
     {
         var inputIndex = 0;
         var patternIndex = 0;
@@ -127,6 +131,10 @@ internal readonly struct Wildcard
                     patternIndex++;
                     continue;
                 }
+            }
+            else if (!matchWholeInput)
+            {
+                return (true, inputIndex);
             }
 
             // Pattern didn't match the input. If there was a previous '*', backtrack and try next position in input.

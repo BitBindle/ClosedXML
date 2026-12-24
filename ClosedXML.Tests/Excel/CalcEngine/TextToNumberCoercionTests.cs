@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -390,6 +391,18 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 Assert.AreEqual(XLError.IncompatibleValue, parsedValue);
             else
                 Assert.AreEqual(expectedValue.Value, (double)parsedValue, tolerance);
+        }
+
+        // Excel counts the day 1900-02-29, so each time before it is one day less than in .NET.
+        [TestCase("2/28/1900 12:00", 59.5)]
+        [TestCase("2/28/1900", 59)]
+        [TestCase("3/1/1900 12:00", 61.5)]
+        [Issue("189")]
+        [SetCulture("en-US")]
+        public void Time_of_the_last_day_of_february_1900_is_before_the_day_60(string text, double expected)
+        {
+            AssertCoercion(text, expected);
+            Assert.AreEqual(expected, DateTime.Parse(text, CultureInfo.InvariantCulture).ToSerialDateTime());
         }
     }
 }

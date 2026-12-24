@@ -282,10 +282,16 @@ namespace ClosedXML.Excel
                 if (_autoFilter == null)
                     _autoFilter = new XLAutoFilter();
 
-                _autoFilter.Range = ShowTotalsRow ? Range(1, 1, RowCount() - 1, ColumnCount()) : AsRange();
+                // A delete of the totals row doesn't change ShowTotalsRow, so the table can have only one row.
+                _autoFilter.Range = ShowTotalsRow && RowCount() > 1 ? Range(1, 1, RowCount() - 1, ColumnCount()) : AsRange();
                 return _autoFilter;
             }
         }
+
+        /// <summary>
+        /// Does the table show an autofilter with a condition that can hide a row?
+        /// </summary>
+        internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
 
         public override IXLAutoFilter SetAutoFilter()
         {
@@ -296,6 +302,8 @@ namespace ClosedXML.Excel
         {
             // Two changes can give the first address again. The fields are different then.
             _lastRangeAddress = null;
+
+            Worksheet.RelocateTable(this, oldAddress, newAddress);
 
             // The table can block a spill in the new area and allow one in the old area.
             foreach (var address in new[] { oldAddress, newAddress })
@@ -451,6 +459,10 @@ namespace ClosedXML.Excel
                 }
 
                 _showTotalsRow = value;
+
+                // The totals row was the last row, so its delete removed the table.
+                if (!RangeAddress.IsValid)
+                    return;
 
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());

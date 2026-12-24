@@ -287,5 +287,36 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(defaultColumnWidth, ws.Column("G").Width, XLHelper.Epsilon);
             Assert.AreEqual(defaultColumnWidth, ws.ColumnWidth, XLHelper.Epsilon);
         }
+
+        [Test, Issue("188")]
+        public void Maximum_outline_level_of_a_column_is_7()
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            var column = ws.Column(1);
+            Assert.AreEqual(0, ws.GetMaxColumnOutline());
+
+            column.OutlineLevel = 7;
+            column.Group();
+
+            Assert.AreEqual(7, column.OutlineLevel);
+            Assert.AreEqual(7, ws.GetMaxColumnOutline());
+            Assert.Throws<ArgumentOutOfRangeException>(() => column.OutlineLevel = 8);
+        }
+
+        [TestCase(-90, 90)]
+        [TestCase(-45, 45)]
+        [Issue("188")]
+        public void Width_for_negative_text_rotation_is_the_width_for_the_positive_rotation(int rotation, int positiveRotation)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetValue("A long text for a cell").Style.Alignment.TextRotation = rotation;
+            ws.Cell("B1").SetValue("A long text for a cell").Style.Alignment.TextRotation = positiveRotation;
+
+            ws.Columns(1, 2).AdjustToContents();
+
+            Assert.AreEqual(ws.Column(2).Width, ws.Column(1).Width);
+        }
     }
 }
