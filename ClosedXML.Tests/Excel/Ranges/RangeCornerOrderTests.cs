@@ -191,8 +191,25 @@ internal class RangeCornerOrderTests
         Assert.Throws<ArgumentOutOfRangeException>(() => parent.Range(ws.Cell("C4"), ws.Cell("A1")));
         Assert.Throws<ArgumentOutOfRangeException>(() => parent.Range(ws.Cell("A3"), ws.Cell("C2")));
 
-        // The filter has no data row. The range of its data must not become the header row.
-        Assert.Throws<ArgumentOutOfRangeException>(() => ws.Range("E1:F1").SetAutoFilter().Sort(1));
+        // The rows below a header row without data rows are an empty area. It must not become the header row.
+        var header = ws.Range("E1:F1");
+        Assert.Throws<ArgumentOutOfRangeException>(() => header.Range(header.FirstCell().CellBelow(), header.LastCell()));
+    }
+
+    [Test]
+    [Issue("247")]
+    public void Autofilter_of_a_table_with_only_a_totals_row_does_not_have_the_row_above()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("B3").InsertTable(new[] { new { a = 1, b = 2 }, new { a = 3, b = 4 } });
+        table.ShowTotalsRow = true;
+        table.ShowHeaderRow = false;
+
+        table.DataRange!.Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.AreEqual("B4:C4", table.RangeAddress.ToString());
+        Assert.AreEqual("B4:C4", table.AutoFilter.Range!.RangeAddress.ToString());
     }
 
     [TestCase("SUM(B1:A3)", 66, 163)]
