@@ -196,6 +196,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
+        [Issue("220")]
+        public void Table_that_an_insert_moves_out_of_the_sheet_has_no_reference()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            Add4X3Table(ws, "E1048572");
+            ws.Cell("A1").FormulaA1 = "SUM(TableName[Second])";
+
+            ws.Range("E1:H1").InsertRowsAbove(5);
+
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value.GetError());
+        }
+
+        [Test]
         public void Structured_reference_uses_cells_from_table_worksheet()
         {
             // Structured reference uses cells from the sheet of the table, not sheet where is the formula.

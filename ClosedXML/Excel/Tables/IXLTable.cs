@@ -44,7 +44,12 @@ namespace ClosedXML.Excel
         /// The table gets its header row above the data. If the table starts in row 1, the table moves down.
         /// A loaded table can have no data row. The table then gets a data row before it hides its header row.
         /// </remarks>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// <list type="bullet">
+        /// <item>The new rows do not fit in the sheet, or they move a value out of it.</item>
+        /// <item>The table has only a header row after a delete of its data rows, and the header row would be hidden.</item>
+        /// </list>
+        /// </exception>
         Boolean ShowHeaderRow { get; set; }
 
         Boolean ShowRowStripes { get; set; }
