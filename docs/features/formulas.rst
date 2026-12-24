@@ -131,8 +131,6 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
-* The parser can't read a range operator or an intersection next to ``XLOOKUP``, e.g.
-  ``XLOOKUP(1,A1:A3,B1:B3):B3``.
 * ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of the language for texts,
   as ``IXLRange.Sort`` does. An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and
   ``LOOKUP`` also uses this order.
@@ -239,7 +237,8 @@ Local names and lambdas
   argument, so it can stop the calls. The other functions calculate all their arguments. A call is
   ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
 * An optional parameter, e.g. ``LAMBDA(x,[y],x)``, is not supported.
-* The parser can't read a call directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. Use a name.
+* A call can be directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. It can also be after another
+  function that returns a lambda, or after another call.
 
 Data table
 ==========

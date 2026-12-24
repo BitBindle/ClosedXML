@@ -305,6 +305,12 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
+        public AnyValue Visit(CalcContext context, LambdaCallNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            return CallLambda(context, node.Function.Accept(context, this), node.Arguments);
+        }
+
         private AnyValue CallLambda(CalcContext context, AnyValue called, IReadOnlyList<ValueNode> arguments)
         {
             if (called.IsError)
