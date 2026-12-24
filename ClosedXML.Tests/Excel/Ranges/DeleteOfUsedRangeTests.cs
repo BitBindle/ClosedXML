@@ -1251,6 +1251,66 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(expected, copy.Field(0).TotalsRowFormulaA1);
     }
 
+    [TestCase("Main!A2:B4", "SUM(Main!A2:B3)")]
+    [TestCase("Main!A4:B6", "SUM(Main!A4:B5)")]
+    [TestCase("Main!A2:B6", "SUM(Main!A2:B5)")]
+    [TestCase("Main!A4:B4", "SUM(#REF!)")]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_has_the_rows_that_stay_without_the_totals_row(string reference, string expected)
+    {
+        foreach (var isDeleted in new[] { true, false })
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Main");
+            var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+            table.ShowTotalsRow = true;
+            table.Field(2).TotalsRowFormulaA1 = $"SUM({reference})";
+            table.ShowTotalsRow = false;
+            var copy = ws.CopyTo("Copy").Tables.Single();
+            table.ShowTotalsRow = true;
+            var usualCell = wb.AddWorksheet("Other").Cell("A1");
+            usualCell.FormulaA1 = $"SUM({reference})";
+
+            if (isDeleted)
+                ws.Row(4).Delete();
+            else
+                table.ShowTotalsRow = false;
+
+            copy.ShowTotalsRow = true;
+
+            Assert.AreEqual(expected, copy.Field(2).TotalsRowFormulaA1);
+            Assert.AreEqual(expected, usualCell.FormulaA1);
+        }
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_to_cells_below_the_table_changes_like_a_cell_after_a_resize([Values] bool isDeleted)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(2).TotalsRowFormulaA1 = "SUM(Main!A5:E5)";
+        table.ShowTotalsRow = false;
+        var copy = ws.CopyTo("Copy").Tables.Single();
+        table.ShowTotalsRow = true;
+        table.ReplaceData(new[] { (1, 1, 1) });
+        table.Resize("A1:E3");
+        var usualCell = wb.AddWorksheet("Other").Cell("A1");
+        usualCell.FormulaA1 = "SUM(Main!A5:E5)";
+
+        if (isDeleted)
+            ws.Row(3).Delete();
+        else
+            table.ShowTotalsRow = false;
+
+        copy.ShowTotalsRow = true;
+
+        Assert.AreEqual("SUM(Main!A4:E4)", copy.Field(2).TotalsRowFormulaA1);
+        Assert.AreEqual(usualCell.FormulaA1, copy.Field(2).TotalsRowFormulaA1);
+    }
+
     [Test]
     [Issue("209")]
     public void Delete_of_the_totals_row_of_a_table_without_a_header_row_keeps_the_data_rows_and_the_totals([Values] bool areFieldsRead)

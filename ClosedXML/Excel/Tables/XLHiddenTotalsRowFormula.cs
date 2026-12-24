@@ -209,16 +209,18 @@ namespace ClosedXML.Excel
             /// Get the text of the reference.
             /// </summary>
             /// <param name="showHiddenRow">
-            /// If true, a hidden totals row gets the row that it has when it appears again. If false, a reference to a
-            /// hidden totals row is an error, like the reference of a cell.
+            /// If true, a hidden totals row gets the row that it has when it appears again. If false, the reference has only
+            /// the cells of the sheet, like the reference of a cell. A reference to only a hidden totals row is an error.
             /// </param>
             internal string GetText(bool showHiddenRow)
             {
-                var isHidden = Kind == RowKind.Totals && !Table.ShowTotalsRow && !showHiddenRow;
-                if (IsDeleted || isHidden || !Table.RangeAddress.IsValid)
+                if (IsDeleted || !Table.RangeAddress.IsValid)
                     return XLHelper.RefError;
 
-                return Reference.WithArea(GetShownArea()).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);
+                var area = showHiddenRow || Table.ShowTotalsRow ? GetShownArea() : GetAreaWithoutTotalsRow();
+                return area is not null
+                    ? Reference.WithArea(area.Value).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null)
+                    : XLHelper.RefError;
             }
 
             private TotalsRowReference ShiftRows(XLCellShift shift)
@@ -306,6 +308,23 @@ namespace ClosedXML.Excel
                 var topRow = Math.Min(FirstRow ?? totalsRow, totalsRow);
                 var bottomRow = Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow);
                 return new Area(topRow, LeftColumn, bottomRow, RightColumn);
+            }
+
+            /// <summary>
+            /// Get the area of the reference in a sheet with a hidden totals row.
+            /// </summary>
+            /// <returns><c>null</c> if the reference has only the totals row.</returns>
+            private Area? GetAreaWithoutTotalsRow()
+            {
+                if (Kind != RowKind.Totals)
+                    return GetSheetArea();
+
+                if (FirstRow is null && LastRow is null)
+                    return null;
+
+                // The first row below the table has the number of the hidden totals row.
+                var bottomRow = LastRow ?? TotalsRow - 1;
+                return new Area(Math.Min(FirstRow ?? TotalsRow, bottomRow), LeftColumn, bottomRow, RightColumn);
             }
 
             private TotalsRowReference WithRows(Area area) => this with { FirstRow = area.TopRow, LastRow = area.BottomRow };
