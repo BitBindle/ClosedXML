@@ -168,6 +168,30 @@ internal sealed class SpillTracker
     }
 
     /// <summary>
+    /// Get the spill cells of the source that become blank if the cells of the target change. If the formula of the
+    /// spill is also in the source, its copy has its own values, so the method does not return the cells.
+    /// </summary>
+    internal List<Point> GetCellsRemovedByChange(Area source, Area target)
+    {
+        var points = new List<Point>();
+        foreach (var formula in _formulas)
+        {
+            if (!HasSpill(formula) || !formula.Range.Intersects(target) || source.Contains(formula.Range.FirstPoint) ||
+                formula.Range.Intersect(source) is not { } cells)
+                continue;
+
+            using var owners = new Slice<XLCellFormula?>.Enumerator(_owners, cells);
+            while (owners.MoveNext())
+            {
+                if (ReferenceEquals(owners.Current, formula))
+                    points.Add(owners.Point);
+            }
+        }
+
+        return points;
+    }
+
+    /// <summary>
     /// Mark the formulas whose spill range has a cell in the area as dirty, also the formulas that could not
     /// spill. Call it when a merged range or a table changes.
     /// </summary>

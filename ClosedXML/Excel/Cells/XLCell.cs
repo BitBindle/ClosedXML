@@ -1171,19 +1171,39 @@ namespace ClosedXML.Excel
         /// also overlap the source.
         /// </summary>
         /// <param name="source">The copied range.</param>
-        /// <returns>The array formulas for <see cref="CopyFrom(XLRangeBase, List{XLCellFormula})"/>.</returns>
-        internal List<XLCellFormula> PrepareRangeCopy(XLRangeBase source)
+        /// <returns>The data for <see cref="CopyFrom(XLRangeBase, PreparedRangeCopy)"/>.</returns>
+        internal PreparedRangeCopy PrepareRangeCopy(XLRangeBase source)
         {
             ThrowIfCopyIsOutsideSheet(source);
-            return ArrayFormulaCopy.CreateCopies(source.Worksheet, source.SheetRange, Worksheet, Point);
+            var arrayFormulas = ArrayFormulaCopy.CreateCopies(source.Worksheet, source.SheetRange, Worksheet, Point);
+            var spillValues = new List<KeyValuePair<Point, XLCellValue>>();
+            var rowShift = _rowNumber - source.SheetRange.TopRow;
+            var columnShift = _columnNumber - source.SheetRange.LeftColumn;
+            if (source.Worksheet == Worksheet && source.SheetRange.ShiftAndClip(rowShift, columnShift) is { } target)
+            {
+                foreach (var point in _cellsCollection.FormulaSlice.Spills.GetCellsRemovedByChange(source.SheetRange, target))
+                {
+                    if (point.Row + rowShift <= XLHelper.MaxRowNumber && point.Column + columnShift <= XLHelper.MaxColumnNumber)
+                        spillValues.Add(new(new Point(point.Row + rowShift, point.Column + columnShift), _cellsCollection.ValueSlice.GetCellValue(point)));
+                }
+            }
+
+            return new PreparedRangeCopy(arrayFormulas, spillValues);
         }
+
+        /// <summary>
+        /// The data of a range copy that the source can lose when the target changes.
+        /// </summary>
+        /// <param name="ArrayFormulas">The copies of the array formulas.</param>
+        /// <param name="SpillValues">The cells of the target that get a value of a removed spill.</param>
+        internal readonly record struct PreparedRangeCopy(List<XLCellFormula> ArrayFormulas, List<KeyValuePair<Point, XLCellValue>> SpillValues);
 
         /// <summary>
         /// Copy a range to this cell.
         /// </summary>
         /// <param name="asRange">The copied range.</param>
-        /// <param name="arrayFormulaCopies">The array formulas from <see cref="PrepareRangeCopy"/>.</param>
-        internal IXLCell CopyFrom(XLRangeBase asRange, List<XLCellFormula> arrayFormulaCopies)
+        /// <param name="prepared">The data from <see cref="PrepareRangeCopy"/>.</param>
+        internal IXLCell CopyFrom(XLRangeBase asRange, PreparedRangeCopy prepared)
         {
             var maxRows = asRange.RowCount();
             var maxColumns = asRange.ColumnCount();
@@ -1213,8 +1233,11 @@ namespace ClosedXML.Excel
                 targetCell.RemoveCopiedSpillValue((XLCell)sourceCell, asRange.SheetRange);
             }
 
+            foreach (var (point, value) in prepared.SpillValues)
+                Worksheet.Cell(point.Row, point.Column).SliceCellValue = value;
+
             // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
-            ArrayFormulaCopy.SetArrayFormulas(Worksheet, arrayFormulaCopies);
+            ArrayFormulaCopy.SetArrayFormulas(Worksheet, prepared.ArrayFormulas);
 
             var rangesToMerge = asRange.Worksheet.Internals.MergedRanges
                 .Where<XLRange>(mr => asRange.Contains(mr))

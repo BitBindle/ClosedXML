@@ -592,6 +592,63 @@ public class DynamicArrayTests
     }
 
     [Test]
+    public void Copy_in_own_spill_range_keeps_values()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3, 4);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A4");
+        AssertValues(ws, "C1:C4", 1, 2, 3, 4);
+        ws.Range("C2:C3").CopyTo(ws.Cell("C3"));
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        AssertBlank(ws, "C2");
+        AssertValues(ws, "C3:C4", 2, 3);
+
+        var rows = CreateSheet(wb, 1, 2, 3);
+        rows.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(rows, "C1:C3", 1, 2, 3);
+        rows.Row(2).CopyTo(rows.Row(3));
+        Assert.AreEqual(XLError.Spill, rows.Cell("C1").Value);
+        Assert.AreEqual(2, rows.Cell("A3").Value);
+        Assert.AreEqual(2, rows.Cell("C3").Value);
+
+        var columns = wb.AddWorksheet();
+        columns.Cell("C1").SetDynamicFormulaA1("{1,2,3;4,5,6}");
+        AssertValues(columns, "C1:E2", 1, 2, 3, 4, 5, 6);
+        columns.Column("D").CopyTo(columns.Column("E"));
+        Assert.AreEqual(XLError.Spill, columns.Cell("C1").Value);
+        AssertValues(columns, "E1:E2", 2, 5);
+
+        // The copy of the formula has its own values.
+        var formulas = wb.AddWorksheet();
+        formulas.Cell("C1").SetDynamicFormulaA1("{1;2}");
+        AssertValues(formulas, "C1:C2", 1, 2);
+        formulas.Range("C1:C2").CopyTo(formulas.Cell("C2"));
+        Assert.AreEqual(XLError.Spill, formulas.Cell("C1").Value);
+    }
+
+    [Test]
+    public void Pivot_cache_has_one_item_for_errors_with_same_text_in_file()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Name";
+            ws.Cell("A2").Value = XLError.Spill;
+            ws.Cell("A3").Value = XLError.Calculation;
+            ws.Cell("A4").Value = XLError.IncompatibleValue;
+            ws.Cell("B1").InsertData(new object[] { "Number", 1, 2, 3 });
+            var pivot = wb.AddWorksheet().PivotTables.Add("Pivot", wb.Worksheet(2).Cell("A1"), ws.Range("A1:B4"));
+            pivot.RowLabels.Add("Name");
+            pivot.Values.Add("Number");
+            wb.SaveAs(stream, validate: true);
+        }
+
+        var items = ReadPart(stream, "pivotCache/pivotCacheDefinition").Descendants(MainNs + "sharedItems").First().Elements();
+        CollectionAssert.AreEqual(new[] { "#VALUE!" }, items.Select(x => x.Attribute("v")?.Value));
+    }
+
+    [Test]
     public void Rejected_table_keeps_dynamic_formula_of_header()
     {
         using var wb = new XLWorkbook();

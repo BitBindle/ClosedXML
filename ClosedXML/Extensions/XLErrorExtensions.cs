@@ -25,10 +25,13 @@ namespace ClosedXML.Extensions
         /// Get the text of an error in a file. The file format has no text for the errors of dynamic array formulas.
         /// Excel writes <c>#VALUE!</c> for them.
         /// </summary>
-        public static string ToFileString(this XLError error) =>
-            error is XLError.Spill or XLError.Calculation
-                ? XLError.IncompatibleValue.ToDisplayString()
-                : error.ToDisplayString();
+        public static string ToFileString(this XLError error) => error.ToFileError().ToDisplayString();
+
+        /// <summary>
+        /// Get the error that a file has for an error. See <see cref="ToFileString"/>.
+        /// </summary>
+        public static XLError ToFileError(this XLError error) =>
+            error is XLError.Spill or XLError.Calculation ? XLError.IncompatibleValue : error;
     }
 
     internal static class XLErrorParser

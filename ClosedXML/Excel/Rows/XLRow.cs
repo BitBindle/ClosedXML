@@ -479,14 +479,14 @@ namespace ClosedXML.Excel
 
         public IXLRow CopyTo(IXLRow row)
         {
-            // Check the copy and create its array formulas before the first change, because both steps can throw.
+            // Check the copy and read its data before the first change, because both steps can throw.
             var source = AsRange();
             var target = (XLCell)row.FirstCell();
-            var arrayFormulaCopies = target.PrepareRangeCopy(source);
+            var prepared = target.PrepareRangeCopy(source);
             row.Clear();
             var newRow = (XLRow)row;
             CopyPropertiesTo(newRow);
-            target.CopyFrom(source, arrayFormulaCopies);
+            target.CopyFrom(source, prepared);
 
             return newRow;
         }
