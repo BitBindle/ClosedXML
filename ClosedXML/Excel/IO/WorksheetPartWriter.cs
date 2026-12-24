@@ -309,7 +309,7 @@ namespace ClosedXML.Excel.IO
 
             var maxOutlineColumn = 0;
             if (xlWorksheet.ColumnCount() > 0)
-                maxOutlineColumn = xlWorksheet.GetMaxColumnOutline();
+                maxOutlineColumn = Math.Max(xlWorksheet.GetMaxColumnOutline(), xlWorksheet.Internals.ColumnsCollection.Tail?.OutlineLevel ?? 0);
 
             var maxOutlineRow = 0;
             if (xlWorksheet.RowCount() > 0)

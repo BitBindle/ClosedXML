@@ -203,7 +203,7 @@ internal class XLColumnTailTests
         ws.CollapseColumns(4);
         Assert.AreEqual((true, true), (tail.IsHidden, tail.Collapsed));
         ws.Columns().Ungroup(true);
-        Assert.AreEqual(0, ws.GetMaxColumnOutline());
+        Assert.AreEqual((0, 0), (ws.GetMaxColumnOutline(), tail.OutlineLevel));
 
         ws.Style.Font.Bold = true;
         Assert.True(ws.Cell("F3").Style.Font.Bold);
@@ -470,6 +470,15 @@ internal class XLColumnTailTests
         ws.Column(2).CopyTo(ws.Column(4));
         using var saved = PackageEditor.Save(wb);
         Assert.AreEqual(("RRRRRR", "RRRRRR"), (ReadFills(saved, 1), ReadFills(saved, 2)));
+    }
+
+    [Test]
+    public void Save_uses_outline_level_of_tail_as_maximum_level()
+    {
+        using var file = CreateFile("""<col min="2" max="2" width="12" outlineLevel="1"/><col min="5" max="16384" width="12" outlineLevel="3"/>""");
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        StringAssert.Contains("outlineLevelCol=\"3\"", PackageEditor.ReadElements(saved, Sheet, "sheetFormatPr").Single());
     }
 
     [Test]

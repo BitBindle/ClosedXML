@@ -1127,8 +1127,7 @@ namespace ClosedXML.Excel
 
         public Int32 GetMaxColumnOutline()
         {
-            var tailLevel = Internals.ColumnsCollection.Tail?.OutlineLevel ?? 0;
-            return Internals.ColumnsCollection.Values.Select(column => column.OutlineLevel).Append(tailLevel).Max();
+            return Internals.ColumnsCollection.Values.Select(column => column.OutlineLevel).DefaultIfEmpty(0).Max();
         }
 
         public Int32 GetMaxRowOutline()
