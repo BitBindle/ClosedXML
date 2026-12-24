@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using ClosedXML.Extensions;
+using ClosedXML.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using static ClosedXML.Excel.IO.OpenXmlConst;
 using static ClosedXML.Excel.XLWorkbook;
@@ -119,7 +120,7 @@ internal class PivotTableDefinitionPartWriter2
         foreach (var pf in pt.PivotFields)
         {
             xml.WriteStartElement("pivotField", Main2006SsNs);
-            xml.WriteAttributeOptional("name", pf.Name);
+            xml.WriteAttributeOptional("name", EncodeName(pf.Name));
 
             if (pf.Axis is not null)
             {
@@ -263,7 +264,7 @@ internal class PivotTableDefinitionPartWriter2
             foreach (var dataField in pt.DataFields)
             {
                 xml.WriteStartElement("dataField", Main2006SsNs);
-                xml.WriteAttributeOptional("name", dataField.DataFieldName);
+                xml.WriteAttributeOptional("name", EncodeName(dataField.DataFieldName));
                 xml.WriteAttribute("fld", dataField.Field);
                 if (dataField.Subtotal != XLPivotSummary.Sum)
                 {
@@ -573,6 +574,15 @@ internal class PivotTableDefinitionPartWriter2
         }
 
         xml.WriteEndElement(); // pivotArea
+    }
+
+    /// <summary>
+    /// Encode a field name. The default name of a field is a text from a cell, so it can contain a
+    /// character that XML doesn't allow.
+    /// </summary>
+    private static string? EncodeName(string? name)
+    {
+        return name is not null ? XmlEncoder.EncodeString(name, escapeLineFeed: true) : null;
     }
 
     private static string GetItemTypeAttr(XLPivotItemType itemType)

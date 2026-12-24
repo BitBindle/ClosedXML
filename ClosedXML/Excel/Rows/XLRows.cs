@@ -88,6 +88,7 @@ namespace ClosedXML.Excel
                 }
 
                 using var checkResumer = ArrayFormulaShiftCheck.BeginDeleteOfParts(parts, rows: true, byFirstLineNumber: true);
+                using var deletes = XLDeleteCollector.Begin(parts);
                 foreach (KeyValuePair<IXLWorksheet, List<int>> kp in toDelete)
                 {
                     foreach (int r in kp.Value.OrderByDescending(r => r))
