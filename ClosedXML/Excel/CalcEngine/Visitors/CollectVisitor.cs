@@ -115,6 +115,11 @@ internal abstract class CollectVisitor<TContext> : IAstFactory<object?, object?,
         return default;
     }
 
+    public virtual object? LambdaCall(TContext context, SymbolRange range, object? function, IReadOnlyList<object?> arguments)
+    {
+        return default;
+    }
+
     public virtual object? StructureReference(TContext context, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn,
         ReadOnlySpan<char> lastColumn)
     {

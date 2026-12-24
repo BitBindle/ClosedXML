@@ -18,7 +18,7 @@ workbook.SaveAs("HelloWorld.xlsx");
 
 ## Install
 
-The `BitBindle.ClosedXML` and `BitBindle.ClosedXML.IO` packages are on nuget.org. The packages target `net10.0`. `BitBindle.ClosedXML` needs `BitBindle.ClosedXML.Parser` 3.0.2 or later, and NuGet installs it with the package.
+The `BitBindle.ClosedXML` and `BitBindle.ClosedXML.IO` packages are on nuget.org. The packages target `net10.0`. `BitBindle.ClosedXML` needs `BitBindle.ClosedXML.Parser` 3.0.3 or later, and NuGet installs it with the package.
 
 The package IDs differ from the IDs of the original project (`ClosedXML`, `ClosedXML.IO` and `ClosedXML.Parser`). The assembly names and the namespaces stay the same. A project cannot reference both the original packages and these packages, because they contain the same assembly names. Other packages that depend on the original `ClosedXML` package bring the original assemblies. The fork does not support this case.
 
