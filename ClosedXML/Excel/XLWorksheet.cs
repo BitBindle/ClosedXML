@@ -1743,6 +1743,26 @@ namespace ClosedXML.Excel
             return table;
         }
 
+        /// <summary>
+        /// Put the table in the repository. A table that comes back to the sheet after its removal is not there.
+        /// </summary>
+        internal void RememberTable(XLTable table)
+        {
+            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
+            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
+                return;
+
+            // A range that has an entry and is also here would move two times.
+            _rangesWithoutEntry.Remove(table);
+
+            // The other table still moves with its cells.
+            if (storedTable is not null)
+                _rangesWithoutEntry.AddOrUpdate(storedTable, null);
+
+            _rangeRepository.Remove(ref key);
+            _rangeRepository.Store(ref key, table);
+        }
+
         private void CheckRangeNotOverlappingOtherEntities(XLRange range)
         {
             // Check that the range doesn't overlap with any existing tables

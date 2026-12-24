@@ -1798,6 +1798,62 @@ namespace ClosedXML.Tests.Excel
 
         [Test]
         [Issue("184")]
+        public void Table_that_comes_back_after_a_remove_moves_with_its_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } }, "T");
+            ws.Tables.Remove("T");
+            ws.Tables.Add(table);
+
+            ws.Row(1).InsertRowsAbove(2);
+
+            Assert.AreEqual("B4:C6", table.RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Table_that_comes_back_replaces_an_unused_table_object_of_its_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("B2").InsertTable(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } }, "T");
+            ws.Tables.Remove("T");
+            var unusedTable = ws.Range("B2:C4").AsTable();
+            Assert.AreNotSame(table, unusedTable);
+            ws.Tables.Add(table);
+
+            ws.Row(1).InsertRowsAbove(2);
+
+            Assert.AreEqual("B4:C6", table.RangeAddress.ToString());
+            Assert.AreEqual("B4:C6", unusedTable.RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("184")]
+        public void New_table_can_have_the_first_address_of_a_removed_table_without_a_header_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), ("C", "D"), ("x", "y") });
+            var table = ws.Range("A1:B3").CreateTable("T");
+            table.ShowHeaderRow = false;
+            Assert.AreEqual("A2:B3", table.RangeAddress.ToString());
+            ws.Tables.Remove("T");
+
+            var newTable = ws.Range("A1:B3").CreateTable("T");
+
+            Assert.AreNotSame(table, newTable);
+            Assert.IsTrue(newTable.ShowHeaderRow);
+            Assert.AreEqual("A1:B3", newTable.RangeAddress.ToString());
+            Assert.AreEqual("A2:B3", table.RangeAddress.ToString());
+
+            // The remove of the header row cleared its cells.
+            CollectionAssert.AreEqual(new[] { "Column1", "Column2" }, newTable.Fields.Select(field => field.Name));
+        }
+
+        [Test]
+        [Issue("184")]
         public void New_table_with_a_header_row_can_replace_a_table_without_a_header_row()
         {
             using var wb = new XLWorkbook();

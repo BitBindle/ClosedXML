@@ -37,6 +37,8 @@ namespace ClosedXML.Excel
         {
             var xlTable = (XLTable)table;
             _tables.Add(table.Name, xlTable);
+            if (xlTable.RangeAddress.IsValid)
+                xlTable.Worksheet.RememberTable(xlTable);
 
             // The table blocks each spill in its area. Remove the values first, so they don't become field names.
             if (xlTable.RangeAddress.IsValid)
