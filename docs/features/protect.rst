@@ -89,6 +89,10 @@ standard.
    wb.SaveAs("protect-workbook.xlsx");
 
 
+To lock or unlock the structure of a protected workbook, set the property
+``IXLWorkbook.LockStructure``. The value ``true`` locks the structure. The property
+``IXLWorkbook.LockWindows`` does the same for the windows.
+
 The locked workbook will display an rrror message when user tries to rename
 a sheet and the *+* button to add new sheet will be grayed out indicating that
 the workbook structure can't be modified.

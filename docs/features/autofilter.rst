@@ -93,6 +93,15 @@ The sort state is held by ``IXLAutoFilter.Sorted`` (indicating that range has be
 ``IXLAutoFilter.SortColumn`` (column that was used for sorting) and ``IXLAutoFilter.SortOrder``.
 The latter two values contain undefined value for unsorted autofilter.
 
+Insert and delete of columns
+============================
+
+If you insert or delete a column in the range of an autofilter, the conditions and the sort state move
+with their columns. A delete of a column removes its condition. If you delete the sorted column,
+``IXLAutoFilter.Sorted`` becomes ``false``.
+
+Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
+
 Filtering
 =========
 
@@ -328,6 +337,10 @@ The only dynamic filter supported so far is average filter. There are two method
 If column uses dynamic filter (``IXLFilterColumn.FilterType == XLFilterType.Dynamic``), the filter
 state is stored in the ``IXLFilterColumn.DynamicType`` and ``IXLFilterColumn.DynamicValue``
 properties.
+
+A file can have another dynamic filter, for example a filter for this month. The ``DynamicType`` is then
+``XLFilterDynamicType.Other``. ClosedXML does not apply this filter: a reapply of the autofilter shows all
+rows for the column. A save writes the filter back.
 
 .. code-block:: csharp
 

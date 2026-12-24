@@ -6,7 +6,7 @@ using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
-    internal class XLConditionalFormat : IXLDxfContainer, IXLConditionalFormat
+    internal class XLConditionalFormat : IXLDxfContainer, IXLConditionalFormat, IXLAreaFormulas
     {
         private readonly XLWorksheet _worksheet;
         private sealed class NoRangeCfComparer : IEqualityComparer<XLConditionalFormat>
@@ -37,6 +37,7 @@ namespace ClosedXML.Excel
                     && xx.ShowBarOnly == yy.ShowBarOnly
                     && xx.Gradient == yy.Gradient
                     && xx.DataBarOptions == yy.DataBarOptions
+                    && xx.AverageOptions == yy.AverageOptions
                     && SetEquals(xxValues, yyValues)
                     && SetEquals(xxFormulas, yyFormulas)
                     && Equals(xx.Colors, yy.Colors)
@@ -179,12 +180,15 @@ namespace ClosedXML.Excel
             ShowBarOnly = other.ShowBarOnly;
             Gradient = other.Gradient;
             DataBarOptions = other.DataBarOptions;
+            AverageOptions = other.AverageOptions;
             StopIfTrue = other.StopIfTrue;
 
             var sourceAnchor = other.Areas[0].FirstPoint;
             var targetAnchor = Areas[0].FirstPoint;
             foreach (var (key, originalValue) in other.Values)
-                Values.Add(key, originalValue?.GetAdjustedCopy(sourceAnchor, targetAnchor));
+                Values.Add(key, originalValue is null ? null : new XLFormula(originalValue));
+
+            MoveFormulas(sourceAnchor, targetAnchor);
 
             Colors = other.Colors.CopyDictionary();
             ContentTypes = other.ContentTypes.CopyDictionary();
@@ -271,9 +275,79 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLCFDataBarOptions DataBarOptions { get; set; } = XLCFDataBarOptions.Default;
 
+        /// <summary>
+        /// The options of the type <see cref="XLConditionalFormatType.AboveAverage"/>. The API has no method to set them, but
+        /// the save writes the options from the file.
+        /// </summary>
+        internal XLCFAverageOptions AverageOptions { get; set; } = XLCFAverageOptions.Default;
+
         public Boolean StopIfTrue { get; set; }
 
         internal XLAreaList Areas { get; set; }
+
+        XLAreaList IXLAreaFormulas.Areas
+        {
+            get => Areas;
+            set => Areas = value;
+        }
+
+        /// <inheritdoc/>
+        public void MoveFormulas(Point origin, Point destination)
+        {
+            if (origin != destination)
+                ChangeFormulas(formula => formula.GetAdjustedCopy(origin, destination));
+        }
+
+        /// <inheritdoc/>
+        public void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            ChangeFormulas(formula => new XLFormula(FormulaConverter.ModifyA1(formula.Value, sheetName, origin.Row, origin.Column, refMod)) { IsFormula = true });
+        }
+
+        /// <inheritdoc/>
+        IReadOnlyList<string> IXLAreaFormulas.GetRelativeFormulas()
+        {
+            var origin = Areas[0].FirstPoint;
+            return Values.Values.Where(value => value is { IsFormula: true }).Select(value => GetRelativeFormula(value!.Value)).ToList();
+
+            string GetRelativeFormula(string formula)
+            {
+                try
+                {
+                    return FormulaConverter.ToR1C1(formula, origin.Row, origin.Column);
+                }
+                catch (ParsingException)
+                {
+                    // A loaded formula can be invalid.
+                    return formula;
+                }
+            }
+        }
+
+        /// <inheritdoc/>
+        IXLAreaFormulas IXLAreaFormulas.CreateCopy(XLAreaList areas)
+        {
+            // The save sorts by the priority, so the copy must have the same one.
+            return new XLConditionalFormat(_worksheet, this, areas) { Priority = Priority };
+        }
+
+        private void ChangeFormulas(Func<XLFormula, XLFormula> change)
+        {
+            foreach (var (key, formula) in Values.ToList())
+            {
+                if (formula is not { IsFormula: true })
+                    continue;
+
+                try
+                {
+                    Values[key] = change(formula);
+                }
+                catch (ParsingException)
+                {
+                    // A loaded formula can be invalid. Keep it, so the change of the sheet does not stop in the middle.
+                }
+            }
+        }
 
         public IXLConditionalFormat SetStopIfTrue()
         {
@@ -537,19 +611,24 @@ namespace ClosedXML.Excel
         public IXLCFDataBarMin DataBar(XLColor color, Boolean showBarOnly = false)
         {
             Colors.Initialize(color);
-            ShowBarOnly = showBarOnly;
-            Gradient = true;
-            ConditionalFormatType = XLConditionalFormatType.DataBar;
-            return new XLCFDataBarMin(this);
+            return DataBar(showBarOnly);
         }
 
         public IXLCFDataBarMin DataBar(XLColor positiveColor, XLColor negativeColor, Boolean showBarOnly = false)
         {
             Colors.Initialize(positiveColor);
             Colors.Add(negativeColor);
+            return DataBar(showBarOnly);
+        }
+
+        private IXLCFDataBarMin DataBar(Boolean showBarOnly)
+        {
             ShowBarOnly = showBarOnly;
             Gradient = true;
             ConditionalFormatType = XLConditionalFormatType.DataBar;
+
+            // The caller sets new thresholds, so the thresholds from the file are not valid any more.
+            DataBarOptions = DataBarOptions with { AutomaticMinimum = null, AutomaticMaximum = null };
             return new XLCFDataBarMin(this);
         }
 

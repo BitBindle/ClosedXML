@@ -70,6 +70,9 @@ internal class StylesWriter
                     usedCellFormats.Add(columnFormat);
             }
 
+            if (sheet.Internals.ColumnsCollection.Tail?.FormatValue is { } columnTailFormat)
+                usedCellFormats.Add(columnTailFormat);
+
             foreach (var row in sheet.Internals.RowsCollection.Values)
             {
                 if (row.FormatValue is { } rowFormat)
@@ -172,6 +175,10 @@ internal class StylesWriter
                 }
             }
         }
+
+        // Pivot table styles should be retained in a workbook, even if not used in a pivot table.
+        foreach (var pivotStyle in styles.PivotStyles.Values)
+            usedDxf.UnionWith(pivotStyle.RegionFormats.Values);
 
         var settings = new XmlWriterSettings
         {
@@ -378,10 +385,10 @@ internal class StylesWriter
         WriteFlag("outline", font.Outline);
         WriteFlag("shadow", font.Shadow);
 
-        if (font.Underline is { } underline && underline != XLFontUnderlineValues.None)
+        if (font.Underline is { } underline)
             WriteFontUnderline(xml, underline);
 
-        if (font.VerticalAlignment is { } verticalAlignment && verticalAlignment != XLFontVerticalTextAlignmentValues.Baseline)
+        if (font.VerticalAlignment is { } verticalAlignment)
             WriteFontVerticalAlignment(xml, verticalAlignment);
 
         if (font.Size is { } size)
@@ -407,8 +414,9 @@ internal class StylesWriter
 
         void WriteFlag(string flagName, bool? flag)
         {
-            if (flag == true)
-                xml.WriteBooleanProperty(flagName, true, _ns);
+            // The value false removes the property from the format of the cell. A missing element keeps it.
+            if (flag is { } value)
+                xml.WriteBooleanProperty(flagName, value, _ns);
         }
     }
 
@@ -797,12 +805,12 @@ internal class StylesWriter
                 if (builtInStyle is >= BuiltInStyleValues.RowLevel1 and <= BuiltInStyleValues.RowLevel7)
                 {
                     xml.WriteAttributeOptional("builtinId", 1);
-                    xml.WriteAttribute("iLevel", BuiltInStyleValues.RowLevel1 - builtInStyle + 1);
+                    xml.WriteAttribute("iLevel", builtInStyle - BuiltInStyleValues.RowLevel1);
                 }
                 else if (builtInStyle is >= BuiltInStyleValues.ColumnLevel1 and <= BuiltInStyleValues.ColumnLevel7)
                 {
                     xml.WriteAttributeOptional("builtinId", 2);
-                    xml.WriteAttribute("iLevel", BuiltInStyleValues.ColumnLevel1 - builtInStyle + 1);
+                    xml.WriteAttribute("iLevel", builtInStyle - BuiltInStyleValues.ColumnLevel1);
                 }
                 else
                 {

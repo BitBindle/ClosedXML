@@ -178,6 +178,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get or set all ranges the conditional format applies to.
         /// </summary>
+        /// <remarks>
+        /// The relative references in the formulas are relative to the first cell of the first range. If a delete or a
+        /// clear removes that cell, the formulas move to the first cell that stays.
+        /// </remarks>
         /// <exception cref="ArgumentException">If sequence contains no elements or the range is from different worksheet.</exception>
         IEnumerable<IXLRange> Ranges { get; set; }
 

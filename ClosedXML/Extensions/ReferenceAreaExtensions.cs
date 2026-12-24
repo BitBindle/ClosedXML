@@ -40,6 +40,18 @@ namespace ClosedXML.Extensions
                 : ToAreaFromR1C1(area, anchor);
         }
 
+        /// <summary>
+        /// Convert an R1C1 reference to an A1 reference. The result is null when it is outside of the sheet.
+        /// </summary>
+        /// <param name="reference">The reference to convert.</param>
+        /// <param name="anchor">The cell of the formula.</param>
+        public static ReferenceArea? ToA1(this ReferenceArea reference, Point anchor)
+        {
+            return ToA1(reference.First, anchor) is { } first && ToA1(reference.Second, anchor) is { } second
+                ? new ReferenceArea(first, second)
+                : null;
+        }
+
         public static Area ToAreaFromA1(this ReferenceArea area)
         {
             if (area.Style != ReferenceStyle.A1)
@@ -260,6 +272,17 @@ namespace ClosedXML.Extensions
                 default:
                     throw new NotSupportedException();
             }
+        }
+
+        private static RowCol? ToA1(RowCol cell, Point anchor)
+        {
+            var row = cell.RowType == ReferenceAxisType.Relative ? anchor.Row + cell.RowValue : cell.RowValue;
+            var column = cell.ColumnType == ReferenceAxisType.Relative ? anchor.Column + cell.ColumnValue : cell.ColumnValue;
+            if ((cell.RowType == ReferenceAxisType.Relative && row is < XLHelper.MinRowNumber or > XLHelper.MaxRowNumber) ||
+                (cell.ColumnType == ReferenceAxisType.Relative && column is < XLHelper.MinColumnNumber or > XLHelper.MaxColumnNumber))
+                return null;
+
+            return new RowCol(cell.RowType, row, cell.ColumnType, column, ReferenceStyle.A1);
         }
 
         private static RowCol Set(RowCol rowCol, int row, int column)
