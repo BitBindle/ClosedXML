@@ -265,7 +265,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="filterArea">The area of the autofilter before the change.</param>
         /// <param name="shift">The insert or the delete of cells.</param>
-        internal void ShiftSortState(Area filterArea, XLCellShift shift)
+        /// <param name="hasHeaderRow">Does the first row of the filter have the headers?</param>
+        internal void ShiftSortState(Area filterArea, XLCellShift shift, Boolean hasHeaderRow)
         {
             var isMoved = shift.IsRowShift
                 ? shift.Area.LeftColumn <= filterArea.LeftColumn && shift.Area.RightColumn >= filterArea.RightColumn
@@ -273,19 +274,17 @@ namespace ClosedXML.Excel
             if (SortState is not { } sortState || !isMoved)
                 return;
 
-            if (shift.Apply(filterArea) is not { } newFilterArea)
+            // After a delete of the header row, a sorted row is the new header row.
+            var isHeaderRowDeleted = hasHeaderRow && shift is { IsInsert: false, IsRowShift: true } &&
+                                     shift.Area.TopRow <= filterArea.TopRow && shift.Area.BottomRow >= filterArea.TopRow;
+            if (isHeaderRowDeleted || shift.Apply(filterArea) is not { } newFilterArea || !sortState.TryShift(shift, filterArea, hasHeaderRow))
             {
                 RemoveSort();
                 return;
             }
 
-            if (!shift.IsRowShift && filterArea.HasFullRowWidth)
-                newFilterArea = filterArea;
-
             // The change can remove the first condition.
-            var canHaveFirstRow = sortState.FirstRow <= filterArea.TopRow;
-            var isKept = sortState.TryShift(shift, filterArea, newFilterArea);
-            UpdateSortState(sortState, newFilterArea, isKept, canHaveFirstRow);
+            SetSortState(sortState, !shift.IsRowShift && filterArea.HasFullRowWidth ? filterArea : newFilterArea);
         }
 
         /// <summary>
@@ -304,25 +303,17 @@ namespace ClosedXML.Excel
             });
 
             if (SortState is { } sortState)
-                UpdateSortState(sortState, newArea, sortState.IsKept(oldArea, newArea), sortState.FirstRow <= oldArea.TopRow);
+            {
+                // The sorted cells can include the first row. If they do not, the first row has the headers.
+                var hasValidHeaderRow = sortState.FirstRow <= oldArea.TopRow || sortState.FirstRow > newArea.TopRow;
+                if (hasValidHeaderRow && sortState.IsKept(oldArea, newArea))
+                    SetSortState(sortState, newArea);
+                else
+                    RemoveSort();
+            }
 
             if (hadCondition)
                 OnHiddenRowsChanged();
-        }
-
-        /// <summary>
-        /// Update the sort properties for the new area of the filter. Remove the sort state if it is no longer valid.
-        /// </summary>
-        /// <param name="sortState">The sort state with its new references.</param>
-        /// <param name="newArea">The new area of the filter.</param>
-        /// <param name="isKept">Does the filter still have the sorted cells that it had before the change?</param>
-        /// <param name="canHaveFirstRow">Can the sorted cells include the first row? If not, the first row has the headers.</param>
-        private void UpdateSortState(XLSortState sortState, Area newArea, Boolean isKept, Boolean canHaveFirstRow)
-        {
-            if (isKept && (canHaveFirstRow || sortState.FirstRow > newArea.TopRow))
-                SetSortState(sortState, newArea);
-            else
-                RemoveSort();
         }
 
         private static bool HasAllRows(Area filterArea, Area changedArea)

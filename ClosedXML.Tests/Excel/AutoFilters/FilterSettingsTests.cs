@@ -456,6 +456,83 @@ public class FilterSettingsTests
         AssertSortState("""<sortState ref="B2:D10"><sortCondition ref="C2:C10" /></sortState>""", wb, place);
     }
 
+    [TestCase("""<sortCondition ref="B2:B12" />""", null, 0)]
+    [TestCase("""<sortCondition ref="B1:B12" />""", null, 0)]
+    [TestCase("""<sortCondition ref="B2:B12" /><sortCondition ref="C2:C12" />""", """<sortCondition ref="B2:B10" />""", 2)]
+    [TestCase("""<sortCondition ref="A2:A12" /><sortCondition ref="B2:B12" />""", """<sortCondition ref="A2:A12" />""", 1)]
+    [Issue("248")]
+    public void Delete_of_only_the_filter_cells_of_a_column_removes_its_condition(string conditions, string expectedConditions, int sortColumn)
+    {
+        foreach (var place in Enum.GetValues<SortPlace>())
+        {
+            using var file = CreateSortedFile(place, $"""<sortState ref="A2:C12">{conditions}</sortState>""", range: "A1:C10");
+            using var wb = new XLWorkbook(file);
+
+            // The rows 11 and 12 of the sorted cells do not move.
+            if (place == SortPlace.Sheet)
+                wb.Worksheet(1).Range("B1:B10").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+            else
+                wb.Worksheet(1).Table("T").Field(1).Delete();
+
+            Assert.AreEqual(expectedConditions is not null, GetFilter(wb, place).Sorted, place.ToString());
+            if (expectedConditions is not null)
+                Assert.AreEqual(sortColumn, GetFilter(wb, place).SortColumn, place.ToString());
+
+            AssertSortState(expectedConditions is null ? null : $"""<sortState ref="A2:B10">{expectedConditions}</sortState>""", wb, place);
+        }
+    }
+
+    [TestCase("A2:D10", "A5:C5", true, "A2:C9", "B2:B9")]
+    [TestCase("A2:D12", "A5:C5", true, "A2:C9", "B2:B11")]
+    [TestCase("A2:C12", "A5:C5", true, "A2:C11", "B2:B11")]
+    [TestCase("A2:C12", "A1:A10", false, "A2:B10", "A2:A10")]
+    [TestCase("A2:C12", "C1:C10", false, "A2:B10", "B2:B12")]
+    [Issue("248")]
+    public void Delete_that_moves_only_the_cells_of_the_filter_keeps_only_their_references(string sorted, string deleted, bool rows, string expectedSorted, string expectedCondition)
+    {
+        foreach (var place in Enum.GetValues<SortPlace>())
+        {
+            var condition = sorted.EndsWith("12") ? "B2:B12" : "B2:B10";
+            using var file = CreateSortedFile(place, $"""<sortState ref="{sorted}"><sortCondition ref="{condition}" /></sortState>""", range: "A1:C10");
+            using var wb = new XLWorkbook(file);
+
+            wb.Worksheet(1).Range(deleted).Delete(rows ? XLShiftDeletedCells.ShiftCellsUp : XLShiftDeletedCells.ShiftCellsLeft);
+
+            Assert.AreEqual((true, expectedCondition[0] - 'A' + 1), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn), place.ToString());
+            AssertSortState($"""<sortState ref="{expectedSorted}"><sortCondition ref="{expectedCondition}" /></sortState>""", wb, place);
+        }
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Delete_of_all_data_rows_removes_a_sort_state_with_the_header_row()
+    {
+        using var file = CreateSortedFile(SortPlace.Sheet, """<sortState ref="A1:C10"><sortCondition ref="B1:B10" /></sortState>""", range: "A1:C10");
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Rows(2, 10).Delete();
+
+        Assert.IsFalse(wb.Worksheet(1).AutoFilter.Sorted);
+        AssertSortState(null, wb, SortPlace.Sheet);
+    }
+
+    [TestCase("A2:C10", "B1:B1", false)]
+    [TestCase("A2:D10", "A1:C1", true)]
+    [Issue("248")]
+    public void Change_of_only_the_header_row_removes_the_sort_state_of_the_cells_below(string sorted, string changed, bool rows)
+    {
+        using var file = CreateSortedFile(SortPlace.Sheet, $"""<sortState ref="{sorted}"><sortCondition ref="B2:B10" /></sortState>""", range: "A1:C1");
+        using var wb = new XLWorkbook(file);
+
+        if (rows)
+            wb.Worksheet(1).Range(changed).InsertRowsAbove(1);
+        else
+            wb.Worksheet(1).Range(changed).Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        Assert.IsFalse(wb.Worksheet(1).AutoFilter.Sorted);
+        AssertSortState(null, wb, SortPlace.Sheet);
+    }
+
     [Test]
     [Issue("248")]
     public void Insert_into_the_header_row_removes_the_sort_state_if_the_filter_loses_the_sorted_column()

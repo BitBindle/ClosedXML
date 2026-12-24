@@ -1487,10 +1487,10 @@ namespace ClosedXML.Excel
         private void ShiftSortStates(XLCellShift shift)
         {
             if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
-                AutoFilter.ShiftSortState(Excel.Area.FromRangeAddress(filterRange.RangeAddress), shift);
+                AutoFilter.ShiftSortState(Excel.Area.FromRangeAddress(filterRange.RangeAddress), shift, hasHeaderRow: true);
 
             foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
-                table.ExistingAutoFilter?.ShiftSortState(table.Area, shift);
+                table.ExistingAutoFilter?.ShiftSortState(table.Area, shift, table.ShowHeaderRow);
         }
 
         /// <summary>

@@ -119,32 +119,19 @@ namespace ClosedXML.Excel
         internal bool Intersects(Area area) => GetArea(Element).Intersects(area);
 
         /// <summary>
-        /// Move the references with their cells. Remove the conditions that lose all cells. If the change moves only the cells
-        /// of the filter, a reference no longer has its cells outside of the filter.
+        /// Move the references with their cells. Remove the conditions that lose all cells of the filter.
         /// </summary>
         /// <param name="shift">The insert or the delete of cells.</param>
-        /// <param name="oldFilterArea">The area of the filter before the change.</param>
-        /// <param name="newFilterArea">The area of the filter after the change.</param>
+        /// <param name="filterArea">The area of the filter before the change.</param>
+        /// <param name="hasHeaderRow">Does the first row of the filter have the headers?</param>
         /// <returns><c>false</c> if the change removes all sorted cells of the filter or all conditions.</returns>
-        internal bool TryShift(XLCellShift shift, Area oldFilterArea, Area newFilterArea)
+        internal bool TryShift(XLCellShift shift, Area filterArea, bool hasHeaderRow)
         {
             var isConditionRemoved = false;
             foreach (var item in GetItemsWithArea().ToList())
             {
-                var oldArea = GetArea(item);
-                Area? newFilterCells = null;
-                if (oldArea.Intersect(oldFilterArea) is { } oldFilterCells)
+                if (Shift(GetArea(item), shift, filterArea, hasHeaderRow, isCondition: item != Element) is { } area)
                 {
-                    newFilterCells = shift.Apply(oldFilterCells);
-                    if (newFilterCells is null && item == Element)
-                        return false;
-                }
-
-                if (shift.Apply(oldArea) is { } area)
-                {
-                    if (newFilterCells is { } cells && area.Intersect(newFilterArea) != cells)
-                        area = cells;
-
                     XLLoadedElement.SetAttribute(item, ReferenceName, area.ToString());
                     continue;
                 }
@@ -158,6 +145,35 @@ namespace ClosedXML.Excel
             }
 
             return !isConditionRemoved || FirstCondition is not null;
+        }
+
+        /// <summary>
+        /// Move the cells of a reference. If the change moves only the cells of the filter, the new reference does not have
+        /// the cells outside of the filter.
+        /// </summary>
+        /// <returns><c>null</c> if the filter loses all cells of the reference.</returns>
+        private static Area? Shift(Area area, XLCellShift shift, Area filterArea, bool hasHeaderRow, bool isCondition)
+        {
+            var isPartial = shift.IsRowShift
+                ? shift.Area.LeftColumn > area.LeftColumn || shift.Area.RightColumn < area.RightColumn
+                : shift.Area.TopRow > area.TopRow || shift.Area.BottomRow < area.BottomRow;
+
+            if (area.Intersect(filterArea) is { } filterCells)
+            {
+                // A reference with only the header cell of its column is valid.
+                var hasHeaderCell = hasHeaderRow && filterCells.TopRow == filterArea.TopRow;
+                var sortedCells = hasHeaderCell && filterCells.Height > 1 ? filterCells.SliceFromBottom(filterCells.Height - 1) : filterCells;
+                if (shift.Apply(sortedCells) is null)
+                    return null;
+
+                var newFilterCells = shift.Apply(filterCells);
+                return isPartial && newFilterCells != filterCells ? newFilterCells : shift.Apply(area);
+            }
+
+            // The sorted cells are below the filter. If only the header cells move, the sorted cells are in other columns.
+            var headerCells = new Area(filterArea.TopRow, area.LeftColumn, filterArea.TopRow, area.RightColumn).Intersect(filterArea);
+            var isHeaderMoved = headerCells is { } cells && shift.Apply(cells) != cells;
+            return isPartial && isHeaderMoved && (isCondition || shift.IsRowShift) ? null : shift.Apply(area);
         }
 
         private IEnumerable<OpenXmlElement> GetItemsWithArea()
