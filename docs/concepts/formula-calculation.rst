@@ -262,11 +262,10 @@ condition is a row that the filter hides.
 
 The calculation always uses the serial dates of the 1900 date system, also when
 ``IXLWorkbook.Use1904DateSystem`` is ``true``. If a cell has a date format, the
-save writes the number or the result of the formula as a date of the 1904 date
-system. A number without a date format doesn't change, e.g.
-``=DATE(2020,1,1)*1`` gives ``43831``. The 1904 date system has no date before
-1904-01-01. If a cell has such a date, a load after the save gives a date that
-is 1462 days later.
+save converts its number or result to the 1904 date system. A number without a
+date format doesn't change, e.g. ``=DATE(2020,1,1)*1`` gives ``43831``. The 1904
+date system has no date before 1904-01-01. If a cell has such a date, a load
+after the save gives a date that is 1462 days later.
 
 Wrong number of arguments
 =========================
