@@ -272,6 +272,89 @@ internal class RichTextOfFormulaTests
         Assert.IsFalse(cell.HasFormula);
     }
 
+    [Test]
+    public void Text_of_a_comment_must_not_be_null()
+    {
+        using var wb = new XLWorkbook();
+        var comment = wb.AddWorksheet().Cell("A1").CreateComment();
+        comment.AddText("text");
+
+        Assert.Throws<ArgumentNullException>(() => comment.AddText(null));
+        Assert.Throws<ArgumentNullException>(() => comment.AddText(null, wb.Style.Font));
+        Assert.Throws<ArgumentNullException>(() => comment.First().Text = null);
+
+        Assert.AreEqual("text", comment.Text);
+        Assert.AreEqual(1, comment.Count);
+        using var stream = new MemoryStream();
+        Assert.DoesNotThrow(() => wb.SaveAs(stream));
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Refused_change_keeps_the_object([ValueSource(nameof(ChangeNames))] string change)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:A2").FormulaArrayA1 = "\"te\"&\"xt\"";
+        ws.Cell("B1").FormulaA1 = "A1";
+        var richText = ws.Cell("A1").GetRichText();
+        var expected = ws.Cell("B1").GetRichText();
+
+        Assert.Throws<InvalidOperationException>(() => Changes[change](richText));
+
+        // Substring alone is not a change, but it splits the strings.
+        if (change.StartsWith("Substring"))
+            _ = change == "Substring with size" ? expected.Substring(1) : expected.Substring(1, 1);
+
+        // The comparison includes the text, the formats and the phonetics.
+        Assert.AreEqual("text", richText.Text);
+        _ = expected.Phonetics;
+        _ = richText.Phonetics;
+        Assert.IsTrue(richText.Equals(expected));
+        Assert.IsTrue(ws.Cell("A1").HasArrayFormula);
+    }
+
+    [Test]
+    public void Refused_change_of_phonetics_keeps_the_object()
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1").SetValue("text");
+        var richText = cell.CreateRichText();
+        richText.SetBold();
+        richText.Phonetics.Add("ph", 0, 2);
+
+        // A phonetic run must be in the text.
+        Assert.Catch(() => richText.Phonetics.Add("ph", 3, 9));
+        Assert.Catch(() => richText.ClearText());
+
+        Assert.AreEqual(1, richText.Phonetics.Count);
+        Assert.AreEqual("text", richText.Text);
+        richText.AddText("more");
+        Assert.AreEqual("textmore", cell.Value);
+
+        cell.Value = "new";
+        Assert.Throws<InvalidOperationException>(() => richText.Phonetics.ClearText());
+        Assert.Throws<InvalidOperationException>(() => richText.Phonetics.ClearFont());
+        Assert.AreEqual(1, richText.Phonetics.Count);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Label_of_spaces_changes_with_the_text_of_the_cell()
+    {
+        using var wb = new XLWorkbook();
+        var table = wb.AddWorksheet().Cell("A1").InsertTable(new[] { new { a = 1 } }, "Data");
+        table.ShowTotalsRow = true;
+        table.Field("a").TotalsRowLabel = "  ";
+        var richText = table.Field("a").TotalsCell.GetRichText();
+
+        richText.First().SetBold();
+        Assert.AreEqual("  ", table.Field("a").TotalsRowLabel);
+
+        richText.ClearText();
+        Assert.AreEqual(string.Empty, table.Field("a").TotalsRowLabel);
+    }
+
     [TestCase("'30", "30")]
     [TestCase("total", "total")]
     [TestCase(null, "")]

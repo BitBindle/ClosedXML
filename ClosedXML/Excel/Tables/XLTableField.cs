@@ -226,7 +226,7 @@ namespace ClosedXML.Excel
             totalsRowFunction = XLTotalsRowFunction.None;
 
             // Keep the label of the user, for example with a quote prefix, if the cell already shows it.
-            if (text == (TotalsRowLabelText ?? string.Empty))
+            if (text == GetTextWithoutPrefix(totalsRowLabel ?? string.Empty))
                 return;
 
             // A label has a quote prefix, if its text starts with a quote.
@@ -244,9 +244,11 @@ namespace ClosedXML.Excel
                 if (string.IsNullOrWhiteSpace(totalsRowLabel))
                     return null;
 
-                return totalsRowLabel[0] == '\'' ? totalsRowLabel[1..] : totalsRowLabel;
+                return GetTextWithoutPrefix(totalsRowLabel);
             }
         }
+
+        private static string GetTextWithoutPrefix(string label) => label.StartsWith('\'') ? label[1..] : label;
 
         /// <summary>
         /// Gets the label for the file. Excel repairs a workbook that has a label in the table part and a different

@@ -30,18 +30,8 @@ namespace ClosedXML.Excel
             get => _text;
             set
             {
-                var oldText = _text;
-                _text = value;
-                try
-                {
-                    _onChange();
-                }
-                catch
-                {
-                    // The owner refuses the change, for example because the text is too long.
-                    _text = oldText;
-                    throw;
-                }
+                ArgumentNullException.ThrowIfNull(value);
+                Change(ref _text, value);
             }
         }
 
@@ -238,8 +228,26 @@ namespace ClosedXML.Excel
 
         private void ChangeFont(Func<XLFontFormatValue, XLFontFormatValue> modifyFont)
         {
-            _font = _styles.GetRegisteredFontFormat(_font, modifyFont);
-            _onChange();
+            Change(ref _font, _styles.GetRegisteredFontFormat(_font, modifyFont));
+        }
+
+        /// <summary>
+        /// Set a field and use the change. If the owner refuses the change, for example because the text is too long, the
+        /// field keeps its value.
+        /// </summary>
+        private void Change<TValue>(ref TValue field, TValue value)
+        {
+            var oldValue = field;
+            field = value;
+            try
+            {
+                _onChange();
+            }
+            catch
+            {
+                field = oldValue;
+                throw;
+            }
         }
     }
 }

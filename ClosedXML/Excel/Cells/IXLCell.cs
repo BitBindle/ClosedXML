@@ -316,6 +316,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// The rich text has the text of the value. It replaces the formula of the cell, the same as a new value.
+        /// But in a merged range, a rich text also changes a cell that is not the first cell. A new value does not.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The cell is only a part of an array formula or a data table.</exception>
         IXLRichText CreateRichText();

@@ -54,6 +54,7 @@ namespace ClosedXML.Excel
 
         public IXLRichString AddText(String text)
         {
+            ArgumentNullException.ThrowIfNull(text);
             var richText = new XLRichString(text, _defaultFont, this, Styles, OnContentChanged);
             AddChangedText(richText);
             return richText;
@@ -61,6 +62,7 @@ namespace ClosedXML.Excel
 
         public IXLRichString AddText(String text, IXLFontBase font)
         {
+            ArgumentNullException.ThrowIfNull(text);
             var richFont = XLFontFormatValue.FromFontBase(font, Styles);
             var richText = new XLRichString(text, richFont, this, Styles, OnContentChanged);
             AddChangedText(richText);
@@ -74,16 +76,13 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> ClearText()
         {
-            ClearContent();
-            OnContentChanged();
+            ReplaceTexts(new List<XLRichString>());
             return this;
         }
 
         public IXLFormattedText<T> ClearFont()
         {
-            String text = Text;
-            ClearContent();
-            AddText(text);
+            ReplaceTexts(new List<XLRichString> { new(Text, _defaultFont, this, Styles, OnContentChanged) });
             return this;
         }
 
@@ -149,7 +148,6 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> CopyFrom(IXLFormattedText<T> original)
         {
-            var oldRichTexts = _richTexts;
             var newRichTexts = new List<XLRichString>(original.Count);
             foreach (var richText in original)
             {
@@ -158,17 +156,7 @@ namespace ClosedXML.Excel
                 newRichTexts.Add(copyText);
             }
 
-            _richTexts = newRichTexts;
-            try
-            {
-                OnContentChanged();
-            }
-            catch
-            {
-                _richTexts = oldRichTexts;
-                throw;
-            }
-
+            ReplaceTexts(newRichTexts);
             return this;
         }
 
@@ -261,9 +249,22 @@ namespace ClosedXML.Excel
             OnContentChanged();
         }
 
-        private void ClearContent()
+        /// <summary>
+        /// Replace all strings and use the change. If the owner refuses the change, the formatted text stays as it was.
+        /// </summary>
+        private void ReplaceTexts(List<XLRichString> newRichTexts)
         {
-            _richTexts.Clear();
+            var oldRichTexts = _richTexts;
+            _richTexts = newRichTexts;
+            try
+            {
+                OnContentChanged();
+            }
+            catch
+            {
+                _richTexts = oldRichTexts;
+                throw;
+            }
         }
     }
 }
