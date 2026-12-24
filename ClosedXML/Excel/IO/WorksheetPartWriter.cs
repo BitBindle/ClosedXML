@@ -43,6 +43,36 @@ namespace ClosedXML.Excel.IO
             StreamToPart(worksheetDom, worksheetPart, xlWorksheet, context, options);
         }
 
+        /// <summary>
+        /// Give the rules of a sheet the priorities 1, 2, 3 and so on. The rules keep their order.
+        /// </summary>
+        /// <param name="worksheet">The element with the extension list. The save keeps the rules of the list that the
+        /// load does not read. They share the priorities with the other rules, so the method also changes them.</param>
+        /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables, sorted by the priority.</param>
+        private static void SetUniquePriorities(Worksheet worksheet, List<XLConditionalFormat> conditionalFormats)
+        {
+            // An extension of a rule, for example of a data bar, has the id of the rule. It is not a rule of its own.
+            var ids = conditionalFormats.Select(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var extensionRules = worksheet.Elements<WorksheetExtensionList>()
+                .SelectMany(list => list.Descendants<X14.ConditionalFormattingRule>())
+                .Where(rule => rule.Priority is { HasValue: true } && !(rule.Id?.Value is { } id && ids.Contains(id)))
+                .OrderBy(rule => rule.Priority!.Value)
+                .ToList();
+
+            var priority = 0;
+            var extensionIndex = 0;
+            foreach (var conditionalFormat in conditionalFormats)
+            {
+                while (extensionIndex < extensionRules.Count && extensionRules[extensionIndex].Priority!.Value < conditionalFormat.Priority)
+                    extensionRules[extensionIndex++].Priority = ++priority;
+
+                conditionalFormat.Priority = ++priority;
+            }
+
+            while (extensionIndex < extensionRules.Count)
+                extensionRules[extensionIndex++].Priority = ++priority;
+        }
+
         private static Worksheet GetWorksheetDom(
             bool partIsEmpty,
             WorksheetPart worksheetPart,
@@ -678,8 +708,7 @@ namespace ClosedXML.Excel.IO
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
                 .ToList();
-            for (var i = 0; i < xlConditionalFormats.Count; ++i)
-                xlConditionalFormats[i].Priority = i + 1;
+            SetUniquePriorities(worksheet, xlConditionalFormats);
 
             if (!xlConditionalFormats.Any())
             {
@@ -766,8 +795,11 @@ namespace ClosedXML.Excel.IO
                                 .SingleOrDefault(r => String.Equals(r.Id?.Value, xlConditionalFormat.Id.WrapInBraces(), StringComparison.OrdinalIgnoreCase));
                         if (conditionalFormattingRule != null)
                         {
+                            // Other rules can have the same areas, so the element can also contain them.
                             var conditionalFormat = conditionalFormattingRule.Ancestors<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting>().SingleOrDefault();
-                            conditionalFormattings.RemoveChild<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting>(conditionalFormat);
+                            conditionalFormattingRule.Remove();
+                            if (conditionalFormat?.Elements<X14.ConditionalFormattingRule>().Any() is false)
+                                conditionalFormat.Remove();
                         }
 
                         var conditionalFormatting = new DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting();
