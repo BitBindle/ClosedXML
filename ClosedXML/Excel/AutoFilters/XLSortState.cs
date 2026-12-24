@@ -171,8 +171,9 @@ namespace ClosedXML.Excel
             }
 
             // The sorted cells are below the filter. If only the header cells move, the sorted cells are in other columns.
-            var headerCells = new Area(filterArea.TopRow, area.LeftColumn, filterArea.TopRow, area.RightColumn).Intersect(filterArea);
-            var isHeaderMoved = headerCells is { } cells && shift.Apply(cells) != cells;
+            // A condition of a column outside of the filter is not valid after a move of the filter.
+            var headerCells = new Area(filterArea.TopRow, area.LeftColumn, filterArea.TopRow, area.RightColumn).Intersect(filterArea) ?? filterArea;
+            var isHeaderMoved = shift.Apply(headerCells) != headerCells;
             return isPartial && isHeaderMoved && (isCondition || shift.IsRowShift) ? null : shift.Apply(area);
         }
 

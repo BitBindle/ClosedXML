@@ -516,12 +516,13 @@ public class FilterSettingsTests
         AssertSortState(null, wb, SortPlace.Sheet);
     }
 
-    [TestCase("A2:C10", "B1:B1", false)]
-    [TestCase("A2:D10", "A1:C1", true)]
+    [TestCase("A2:C10", "", "B1:B1", false)]
+    [TestCase("A2:D10", "", "A1:C1", true)]
+    [TestCase("A2:D10", """<sortCondition ref="D2:D10" />""", "B1:B1", false)]
     [Issue("248")]
-    public void Change_of_only_the_header_row_removes_the_sort_state_of_the_cells_below(string sorted, string changed, bool rows)
+    public void Change_of_only_the_header_row_removes_the_sort_state_of_the_cells_below(string sorted, string otherCondition, string changed, bool rows)
     {
-        using var file = CreateSortedFile(SortPlace.Sheet, $"""<sortState ref="{sorted}"><sortCondition ref="B2:B10" /></sortState>""", range: "A1:C1");
+        using var file = CreateSortedFile(SortPlace.Sheet, $"""<sortState ref="{sorted}"><sortCondition ref="B2:B10" />{otherCondition}</sortState>""", range: "A1:C1");
         using var wb = new XLWorkbook(file);
 
         if (rows)
