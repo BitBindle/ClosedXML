@@ -162,8 +162,21 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
 
-            var areas = ws.ConditionalFormats.Select(cf => cf.Range.RangeAddress.ToString());
-            Assert.AreEqual(new[] { "A1:A3", "C3:C3", "E1:E1", "C2:C2", "E2:E2", "C1:C1", "E3:E3", "G5:G5" }, areas);
+            // The first area is the anchor of the formula, so the order of the areas stays.
+            using var package = SpreadsheetDocument.Open(ms, false);
+            var rules = package.WorkbookPart!.WorksheetParts.Single().Worksheet!
+                .Descendants<ConditionalFormattingRule>()
+                .OrderBy(rule => rule.Priority!.Value)
+                .Select(rule => $"{((ConditionalFormatting)rule.Parent!).SequenceOfReferences!.InnerText} {rule.GetFirstChild<Formula>()!.Text}");
+            var expected = new[]
+            {
+                "A1:A3 A1=1",
+                "C3:C3 SUM(A1", "E1:E1 1",
+                "C2:C2 SUM(A1", "E2:E2 2",
+                "C1:C1 SUM(A1", "E3:E3 3",
+                "G5:G5 G1:G1 G5>1+",
+            };
+            Assert.AreEqual(expected, rules);
         }
 
         [Test]

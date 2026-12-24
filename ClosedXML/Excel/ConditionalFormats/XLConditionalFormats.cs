@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using ClosedXML.Excel.CalcEngine.Visitors;
 
 namespace ClosedXML.Excel
@@ -152,10 +153,11 @@ namespace ClosedXML.Excel
                     continue;
                 }
 
-                if (!formatIds.TryGetValue(format, out var id))
+                // The hash code converts the formulas, so calculate it only one time.
+                ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(formatIds, format, out var exists);
+                if (!exists)
                 {
-                    id = formatIds.Count;
-                    formatIds.Add(format, id);
+                    id = remainingCounts.Count;
                     remainingCounts.Add(0);
                 }
 
