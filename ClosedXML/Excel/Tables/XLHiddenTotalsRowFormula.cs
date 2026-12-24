@@ -236,7 +236,9 @@ namespace ClosedXML.Excel
                     case RowKind.Wide:
                         // The hide of the totals row deletes only the cells of the table. A delete of the row that has the
                         // number of the hidden totals row does not remove the cells of the totals row.
-                        var includesTotalsRow = shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
+                        // The reference of a table copy can have other rows than the totals row. It changes like the reference of a cell.
+                        var refersToTotalsRow = FirstRow <= TotalsRow && LastRow >= TotalsRow;
+                        var includesTotalsRow = refersToTotalsRow && shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
                         var isPartial = shift.Area.LeftColumn > LeftColumn || shift.Area.RightColumn < RightColumn;
                         if (includesTotalsRow && isPartial)
                             return this;
@@ -249,7 +251,9 @@ namespace ClosedXML.Excel
                         if (shift.Apply(GetSheetArea()) is { } wideArea)
                             return WithRows(wideArea) with { LeftColumn = wideArea.LeftColumn, RightColumn = wideArea.RightColumn };
 
-                        return includesTotalsRow ? this : this with { IsDeleted = true };
+                        return refersToTotalsRow && shift.Apply(Table.Area)?.BottomRow + HiddenRows is { } newTotalsRow
+                            ? this with { FirstRow = newTotalsRow, LastRow = newTotalsRow }
+                            : this with { IsDeleted = true };
 
                     default:
                         return shift.Apply(GetSheetArea()) is { } area ? WithRows(area) : this with { IsDeleted = true };

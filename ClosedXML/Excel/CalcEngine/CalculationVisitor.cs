@@ -184,6 +184,10 @@ namespace ClosedXML.Excel.CalcEngine
 
             context.Workbook.ThrowIfBlockedName(null, table.Name);
 
+            // An insert can move the table out of the sheet.
+            if (!table.RangeAddress.IsValid)
+                return XLError.CellReference;
+
             var area = table.Area;
             if (!TryGetColumn(table, node.FirstColumn, area.LeftColumn, out var colStart))
                 return XLError.CellReference;
@@ -194,9 +198,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (colStart > colEnd)
                 (colEnd, colStart) = (colStart, colEnd);
 
-            // Row range is always continuous, so the result is an area. [[#Header],[#Totals]] is
-            // not allowed by grammar.
-            if (!TryGetRows(context, table, node.Area, out var rowStart, out var rowEnd, out var error))
+            // Only a reference to this row needs the cell of the formula.
+            var formulaRow = node.Area == StructuredReferenceArea.ThisRow ? context.FormulaPoint.Row : 0;
+            if (!node.TryGetRows(table, formulaRow, out var rowStart, out var rowEnd, out var error))
                 return error;
 
             var range = new Area(rowStart, colStart, rowEnd, colEnd);
@@ -241,66 +245,6 @@ namespace ClosedXML.Excel.CalcEngine
                 }
 
                 columnNo = fieldIndex + table.Area.LeftColumn;
-                return true;
-            }
-
-            static bool TryGetRows(CalcContext context, XLTable table, StructuredReferenceArea tableArea,
-                out int rowStartNo, out int rowEndNo, out XLError error)
-            {
-                var area = table.Area;
-                var dataEndRowNo = table.ShowTotalsRow ? area.BottomRow - 1 : area.BottomRow;
-                switch (tableArea)
-                {
-                    case StructuredReferenceArea.None:
-                    case StructuredReferenceArea.Data:
-                        rowStartNo = area.TopRow + 1;
-                        rowEndNo = dataEndRowNo;
-                        break;
-                    case StructuredReferenceArea.Headers:
-                        rowStartNo = area.TopRow;
-                        rowEndNo = area.TopRow;
-                        break;
-                    case StructuredReferenceArea.Headers | StructuredReferenceArea.Data:
-                        rowStartNo = area.TopRow;
-                        rowEndNo = dataEndRowNo;
-                        break;
-                    case StructuredReferenceArea.Totals:
-                        var hasTotals = table.ShowTotalsRow;
-                        if (!hasTotals)
-                        {
-                            rowStartNo = rowEndNo = default;
-                            error = XLError.CellReference;
-                            return false;
-                        }
-
-                        rowStartNo = area.BottomRow;
-                        rowEndNo = area.BottomRow;
-                        break;
-                    case StructuredReferenceArea.Totals | StructuredReferenceArea.Data:
-                        rowStartNo = area.TopRow + 1;
-                        rowEndNo = area.BottomRow;
-                        break;
-                    case StructuredReferenceArea.All:
-                        rowStartNo = area.TopRow;
-                        rowEndNo = area.BottomRow;
-                        break;
-                    case StructuredReferenceArea.ThisRow:
-                        var thisRow = context.FormulaPoint.Row;
-                        if (area.TopRow >= thisRow || dataEndRowNo < thisRow)
-                        {
-                            rowStartNo = rowEndNo = default;
-                            error = XLError.IncompatibleValue;
-                            return false;
-                        }
-
-                        rowStartNo = thisRow;
-                        rowEndNo = thisRow;
-                        break;
-                    default:
-                        throw new NotSupportedException($"Unexpected value {tableArea}.");
-                }
-
-                error = default;
                 return true;
             }
         }
