@@ -150,8 +150,9 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void CopyConditionsFrom(XLAutoFilter other)
         {
+            var styles = ((XLWorksheet)RequiredRange.Worksheet).Workbook.Styles;
             foreach (var (columnNumber, column) in other._columns)
-                Column(columnNumber).CopyFrom(column);
+                Column(columnNumber).CopyFrom(column, styles);
 
             IsEnabled = other.IsEnabled;
             Sorted = other.Sorted;
@@ -288,8 +289,13 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException("Filter has not been enabled.");
 
             var range = RequiredRange;
-            range.Range(range.FirstCell().CellBelow(), range.LastCell()).Sort(columnToSortBy, sortOrder, matchCase,
-                                                                              ignoreBlanks);
+
+            // A range with only the header row has no rows to sort.
+            if (range.RowCount() > 1)
+            {
+                range.Range(range.FirstCell().CellBelow(), range.LastCell()).Sort(columnToSortBy, sortOrder, matchCase,
+                                                                                  ignoreBlanks);
+            }
 
             Sorted = true;
             SortOrder = sortOrder;

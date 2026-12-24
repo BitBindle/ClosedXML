@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.Formatting;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
@@ -30,7 +32,8 @@ namespace ClosedXML.Excel
         {
             _filters.Clear();
             FilterType = XLFilterType.None;
-            OtherDynamicFilter = null;
+            OtherFilter = null;
+            OtherFilterFormat = null;
             if (reapply)
                 _autoFilter.Reapply();
         }
@@ -167,15 +170,22 @@ namespace ClosedXML.Excel
         #endregion IXLFilterColumn Members
 
         /// <summary>
-        /// The filter from the file, if the <see cref="DynamicType"/> is <see cref="XLFilterDynamicType.Other"/>.
+        /// The filter from the file, if the <see cref="FilterType"/> is <see cref="XLFilterType.Other"/> or the
+        /// <see cref="DynamicType"/> is <see cref="XLFilterDynamicType.Other"/>.
         /// </summary>
-        internal DynamicFilter? OtherDynamicFilter { get; private set; }
+        internal OpenXmlElement? OtherFilter { get; private set; }
 
-        internal void LoadOtherDynamicFilter(DynamicFilter dynamicFilter)
+        /// <summary>
+        /// The format with the color of a color filter. The save can change the id of the format.
+        /// </summary>
+        internal XLDxfValue? OtherFilterFormat { get; private set; }
+
+        internal void LoadOtherFilter(OpenXmlElement filter, XLDxfValue? format)
         {
-            FilterType = XLFilterType.Dynamic;
+            FilterType = filter is DynamicFilter ? XLFilterType.Dynamic : XLFilterType.Other;
             DynamicType = XLFilterDynamicType.Other;
-            OtherDynamicFilter = (DynamicFilter)dynamicFilter.CloneNode(true);
+            OtherFilter = filter.CloneNode(true);
+            OtherFilterFormat = format;
         }
 
         /// <summary>
@@ -200,11 +210,23 @@ namespace ClosedXML.Excel
             AddFilter(XLFilter.CreateTopBottom(takeTop, percentOrItemCount), reapply);
         }
 
+        /// <summary>
+        /// Get the numbers of the column below the header cell.
+        /// </summary>
+        private IEnumerable<double> GetColumnNumbers()
+        {
+            // The filter of a table without data rows has only the header row.
+            var column = _autoFilter.RequiredRange.Column(_column);
+            if (column.CellCount() < 2)
+                return Enumerable.Empty<double>();
+
+            var subColumn = column.Column(2, column.CellCount());
+            return subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber).Select(c => c.CachedValue.GetUnifiedNumber());
+        }
+
         private double GetTopBottomFilterValue(XLTopBottomType type, int value, bool takeTop)
         {
-            var column = _autoFilter.RequiredRange.Column(_column);
-            var subColumn = column.Column(2, column.CellCount());
-            var columnNumbers = subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber).Select(c => c.CachedValue.GetUnifiedNumber());
+            var columnNumbers = GetColumnNumbers();
             var comparer = takeTop
                 ? Comparer<double>.Create((x, y) => -x.CompareTo(y))
                 : Comparer<double>.Create((x, y) => x.CompareTo(y));
@@ -240,12 +262,7 @@ namespace ClosedXML.Excel
 
         private double GetAverageFilterValue()
         {
-            var column = _autoFilter.RequiredRange.Column(_column);
-            var subColumn = column.Column(2, column.CellCount());
-            return subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber)
-                .Select(c => c.CachedValue.GetUnifiedNumber())
-                .DefaultIfEmpty(Double.NaN)
-                .Average();
+            return GetColumnNumbers().DefaultIfEmpty(Double.NaN).Average();
         }
 
         private IXLFilterConnector AddCustomFilter(XLCellValue value, XLFilterOperator op, Boolean reapply)
@@ -282,7 +299,9 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Copy the conditions of a column of a different autofilter. The method does not change the visibility of rows.
         /// </summary>
-        internal void CopyFrom(XLFilterColumn other)
+        /// <param name="other">The column with the conditions.</param>
+        /// <param name="styles">The styles of the workbook of this column. The other column can be in a different workbook.</param>
+        internal void CopyFrom(XLFilterColumn other, XLWorkbookStyles styles)
         {
             _filters.Clear();
             _filters.AddRange(other._filters.Select(static filter => filter.GetCopy()));
@@ -293,7 +312,8 @@ namespace ClosedXML.Excel
             TopBottomFilterValue = other.TopBottomFilterValue;
             DynamicType = other.DynamicType;
             DynamicValue = other.DynamicValue;
-            OtherDynamicFilter = (DynamicFilter?)other.OtherDynamicFilter?.CloneNode(true);
+            OtherFilter = other.OtherFilter?.CloneNode(true);
+            OtherFilterFormat = other.OtherFilterFormat is { } format ? styles.RegisterDxFormat(format) : null;
         }
 
         internal void AddFilter(XLFilter filter, bool reapply = false)
@@ -305,6 +325,7 @@ namespace ClosedXML.Excel
                 XLFilterType.Custom => 2,
                 XLFilterType.TopBottom => 1,
                 XLFilterType.Dynamic => 1,
+                XLFilterType.Other => 0,
                 _ => throw new NotSupportedException()
             };
             if (_filters.Count >= maxFilters)
@@ -317,7 +338,7 @@ namespace ClosedXML.Excel
 
         internal void Refresh()
         {
-            if (FilterType == XLFilterType.Dynamic && OtherDynamicFilter is null)
+            if (FilterType == XLFilterType.Dynamic && OtherFilter is null)
             {
                 // Update average value of a filter, so it is saved correctly and filter uses
                 // correct value, even is cell values changed and avg was stale.

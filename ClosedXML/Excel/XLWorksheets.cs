@@ -168,6 +168,7 @@ namespace ClosedXML.Excel
             ws.IsDeleted = true;
             _workbook.DefinedNamesInternal.OnWorksheetDeleted(ws.Name);
             _workbook.UnsupportedSheets.ForEach(sheet => sheet.DefinedNames.OnWorksheetDeleted(ws.Name));
+            _worksheets.Values.Where(sheet => sheet != ws).ForEach(sheet => sheet.DefinedNames.OnWorksheetDeleted(ws.Name));
             _workbook.NotifyWorksheetDeleting(ws);
 
             if (!String.IsNullOrWhiteSpace(ws.RelId) && !Deleted.Contains(ws.RelId))

@@ -617,6 +617,9 @@ namespace ClosedXML.Tests.Excel.Ranges
             });
             using var otherWb = new XLWorkbook();
             Assert.DoesNotThrow(() => ws.CopyTo(otherWb, "Other"));
+
+            // The new totals row needs a free row below the table.
+            ws.Row(1).Delete();
             Assert.DoesNotThrow(() => table.ShowTotalsRow = true);
         }
 
