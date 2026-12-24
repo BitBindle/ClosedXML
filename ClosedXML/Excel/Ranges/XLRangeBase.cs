@@ -1413,8 +1413,6 @@ namespace ClosedXML.Excel
 
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
             Worksheet.SparklineGroups.Remove(this);
-            if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
-                Worksheet.KeepFormulasOfLostTotalsRows(Area.FromRangeAddress(RangeAddress));
 
             // Shift formulas first
             var deletedArea = new SheetArea(Worksheet.Name, Area.FromRangeAddress(RangeAddress));
