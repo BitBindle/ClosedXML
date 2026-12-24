@@ -73,6 +73,10 @@ namespace ClosedXML.Excel
 
         public void Add(XLRange range)
         {
+            // Only a range from the repository of the sheet moves with its cells. The data range of a table is not in it.
+            if (range.RangeAddress.IsValid)
+                range = range.Worksheet.GetOrCreateRange(range.RangeAddress);
+
             if (GetRangeIndex(range.Worksheet).Add(range))
             {
                 Count++;

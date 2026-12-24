@@ -112,6 +112,7 @@ namespace ClosedXML.Excel
             if (!IsEnabled) return this;
 
             IsEnabled = false;
+            Sorted = false;
             foreach (var filterColumn in _columns.Values)
                 filterColumn.Clear(false);
 
@@ -121,6 +122,22 @@ namespace ClosedXML.Excel
                     row.WorksheetRow().Unhide();
             }
             return this;
+        }
+
+        /// <summary>
+        /// Can the filter hide a row? It hides no row without a condition.
+        /// </summary>
+        internal Boolean HasCondition => _columns.Values.Any(column => column.FilterType != XLFilterType.None);
+
+        /// <summary>
+        /// Disable the filter and remove its conditions and its sort. The rows stay as they are.
+        /// </summary>
+        internal void Remove()
+        {
+            IsEnabled = false;
+            Sorted = false;
+            foreach (var filterColumn in _columns.Values)
+                filterColumn.Clear(false);
         }
 
         internal XLAutoFilter Set(IXLRangeBase range)
