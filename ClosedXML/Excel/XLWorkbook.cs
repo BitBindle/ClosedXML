@@ -1201,7 +1201,16 @@ namespace ClosedXML.Excel
 
         internal sealed class UnsupportedSheet
         {
+            /// <summary>
+            /// Is the sheet the active tab? A hidden sheet is never active.
+            /// </summary>
             public Boolean IsActive;
+
+            /// <summary>
+            /// Did a worksheet replace this sheet as the active tab?
+            /// </summary>
+            public Boolean IsReplaced;
+
             public UInt32 SheetId;
             public Int32 Position;
         }

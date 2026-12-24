@@ -66,19 +66,12 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
 
-            SaveContext context;
-            using (package)
+            var isSource = _loadSource == XLLoadSource.File && String.Compare(OriginalFile.Trim(), filePath.Trim(), true) == 0;
+            WritePackage(package, isSource, options, () =>
             {
                 if (package.DocumentType != spreadsheetDocumentType)
-                {
                     package.ChangeDocumentType(spreadsheetDocumentType);
-                }
-
-                context = CreateParts(package, options);
-                if (options.ValidatePackage) Validate(package);
-            }
-
-            CompleteSave(context);
+            });
         }
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
@@ -87,27 +80,35 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
 
-            SaveContext context;
-            using (package)
-            {
-                context = CreateParts(package, options);
-                if (options.ValidatePackage) Validate(package);
-            }
-
-            CompleteSave(context);
+            var isSource = _loadSource == XLLoadSource.Stream && stream == _originalStream;
+            WritePackage(package, isSource, options);
         }
 
-        /// <summary>
-        /// Change the workbook to the state of the saved file. If a save fails, the next save must write the same changes again.
-        /// </summary>
-        private void CompleteSave(SaveContext context)
+        /// <param name="package">The package. The method disposes it.</param>
+        /// <param name="isSource">Is the package the source of the workbook?</param>
+        /// <param name="options">The options of the save.</param>
+        /// <param name="prepare">The changes to the package before the save.</param>
+        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action? prepare = null)
         {
-            SavedTheme = (XLTheme)Theme with { };
-            if (!context.ReplacesSelection)
-                return;
+            var context = new SaveContext();
+            var isSaved = false;
+            try
+            {
+                using (package)
+                {
+                    prepare?.Invoke();
+                    CreateParts(package, options, context);
+                    if (options.ValidatePackage) Validate(package);
+                }
 
-            foreach (var worksheet in (IEnumerable<XLWorksheet>)WorksheetsInternal)
-                worksheet.TabSelected = context.SelectedTabs.Contains(worksheet.SheetId);
+                isSaved = true;
+            }
+            finally
+            {
+                // The dispose writes the changed parts to the package, also after an exception.
+                if (isSaved || isSource)
+                    context.SourceActions.ForEach(action => action());
+            }
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
@@ -195,10 +196,8 @@ namespace ClosedXML.Excel
         }
 
         // Adds child parts and generates content of the specified part.
-        private SaveContext CreateParts(SpreadsheetDocument document, SaveOptions options)
+        private void CreateParts(SpreadsheetDocument document, SaveOptions options, SaveContext context)
         {
-            var context = new SaveContext();
-
             var workbookPart = document.WorkbookPart ?? document.AddWorkbookPart();
 
             var worksheets = WorksheetsInternal;
@@ -390,6 +389,9 @@ namespace ClosedXML.Excel
                 ThemePartWriter.UpdateColors(workbookPart.ThemePart, (XLTheme)Theme, SavedTheme);
             }
 
+            var savedTheme = (XLTheme)Theme with { };
+            context.SourceActions.Add(() => SavedTheme = savedTheme);
+
             // Custom properties
             if (CustomProperties.Any())
             {
@@ -407,7 +409,6 @@ namespace ClosedXML.Excel
 
             // Clear list of deleted worksheets to prevent errors on multiple saves
             worksheets.Deleted.Clear();
-            return context;
         }
 
         private bool DeleteExistingCommentsShapes(VmlDrawingPart? vmlDrawingPart)

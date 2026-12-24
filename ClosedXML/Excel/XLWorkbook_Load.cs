@@ -462,7 +462,9 @@ namespace ClosedXML.Excel
                 var activePosition = hasActiveTab ? (Int32)workbookView.ActiveTab!.Value + 1 : 1;
                 if (UnsupportedSheets.FirstOrDefault(us => us.Position == activePosition) is { } unsupportedSheet)
                 {
-                    unsupportedSheet.IsActive = true;
+                    // A hidden sheet can't be the active tab. The save uses a visible sheet.
+                    var state = sheets.Elements<Sheet>().ElementAt(activePosition - 1).State;
+                    unsupportedSheet.IsActive = state is null || state == SheetStateValues.Visible;
                 }
                 else
                 {

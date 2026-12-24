@@ -367,8 +367,16 @@ namespace ClosedXML.Excel.IO
                 if (hasOldSelection)
                 {
                     context.SelectedTabs.Add(activeSheet.SheetId);
-                    context.ReplacesSelection = true;
+                    context.SourceActions.Add(() =>
+                    {
+                        foreach (var worksheet in (IEnumerable<XLWorksheet>)xlWorkbook.WorksheetsInternal)
+                            worksheet.TabSelected = context.SelectedTabs.Contains(worksheet.SheetId);
+                    });
                 }
+            }
+            else if (xlWorkbook.UnsupportedSheets.Any(us => us.IsReplaced))
+            {
+                ClearUnsupportedSelection(workbookPart, sheets, xlWorkbook);
             }
 
             return (UInt32)activeSheet.Position - 1;

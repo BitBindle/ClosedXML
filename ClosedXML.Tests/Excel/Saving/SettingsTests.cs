@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -164,9 +165,7 @@ internal class SettingsTests
     [Test]
     public void Save_after_failed_save_writes_changed_theme_color()
     {
-        // The save keeps the wrong attribute, so the validation fails.
-        using var file = CreateFile();
-        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace("<x:bookViews>", "<x:fileVersion wrong=\"1\"/><x:bookViews>"));
+        using var file = CreateFileWithInvalidAttribute();
         using var wb = new XLWorkbook(file);
         wb.Theme.Accent1 = XLColor.FromHtml("#FF112233");
         Assert.Catch(() => wb.SaveAs(new MemoryStream(), validate: true));
@@ -175,6 +174,51 @@ internal class SettingsTests
         wb.SaveAs(saved, validate: false);
         using var reloaded = new XLWorkbook(saved);
         Assert.AreEqual(XLColor.FromHtml("#FF112233"), reloaded.Theme.Accent1);
+    }
+
+    [Test]
+    public void Save_after_failed_save_in_place_writes_old_theme_color([Values("file", "stream")] string source)
+    {
+        using var input = CreateFileWithInvalidAttribute();
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, input.ToArray());
+        using var wb = source == "file" ? new XLWorkbook(file.Path) : new XLWorkbook(input);
+        var oldColor = wb.Theme.Accent1;
+        wb.Theme.Accent1 = XLColor.FromHtml("#FF112233");
+        Assert.Catch(() => wb.Save(validate: true));
+
+        // The failed save changes the source, so the next save must also write the old color.
+        wb.Theme.Accent1 = oldColor;
+        wb.Save(validate: false);
+        using var reloaded = source == "file" ? new XLWorkbook(file.Path) : new XLWorkbook(input);
+        Assert.AreEqual(oldColor.Color, reloaded.Theme.Accent1.Color);
+    }
+
+    [Test]
+    public void Save_after_failed_save_to_other_file_writes_changed_theme_color()
+    {
+        using var input = CreateFileWithInvalidAttribute();
+        using var file = new TemporaryFile();
+        using var other = new TemporaryFile();
+        File.WriteAllBytes(file.Path, input.ToArray());
+        using var wb = new XLWorkbook(file.Path);
+        wb.Theme.Accent1 = XLColor.FromHtml("#FF112233");
+        Assert.Catch(() => wb.SaveAs(other.Path, validate: true));
+
+        // The failed save does not change the source, so the next save must also write the changed color.
+        wb.Save(validate: false);
+        using var reloaded = new XLWorkbook(file.Path);
+        Assert.AreEqual(XLColor.FromHtml("#FF112233"), reloaded.Theme.Accent1);
+    }
+
+    /// <summary>
+    /// The save keeps the wrong attribute, so a save with a validation fails.
+    /// </summary>
+    private static MemoryStream CreateFileWithInvalidAttribute()
+    {
+        var file = CreateFile();
+        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace("<x:bookViews>", "<x:fileVersion wrong=\"1\"/><x:bookViews>"));
+        return file;
     }
 
     private const string ThemePart = "xl/theme/theme1.xml";
@@ -448,6 +492,52 @@ internal class SettingsTests
         using (var wb = new XLWorkbook(file))
         using (var saved = PackageEditor.Save(wb))
             Assert.AreEqual((0u, 0u, "Chart"), ReadTabs(saved));
+    }
+
+    [Test]
+    public void Hidden_chart_sheet_is_not_active([Values("hidden", "veryHidden")] string state, [Values] bool hasActiveTab)
+    {
+        using var file = CreateFileWithSheets("A");
+        AddActiveChartSheet(file);
+        PackageEditor.Edit(file, WorkbookPart, xml =>
+        {
+            xml = xml.Replace("name=\"Chart\"", $"name=\"Chart\" state=\"{state}\"");
+            return hasActiveTab ? xml : xml.Replace(" activeTab=\"0\"", "");
+        });
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        var (active, first, _) = ReadTabs(saved);
+        Assert.AreEqual((1u, 1u), (active, first));
+    }
+
+    [Test]
+    public void Selected_worksheet_replaces_selection_of_active_chart_sheet()
+    {
+        using var file = CreateFileWithSheets();
+        AddActiveChartSheet(file);
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("B").SetTabActive().SetTabSelected();
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual((2u, 0u, "B"), ReadTabs(saved));
+
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual((2u, 0u, "B"), ReadTabs(saved));
+    }
+
+    [Test]
+    public void Save_after_failed_save_in_place_keeps_selection_of_active_sheet()
+    {
+        using var file = CreateFileWithSheets();
+        AddActiveChartSheet(file);
+        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace("<x:bookViews>", "<x:fileVersion wrong=\"1\"/><x:bookViews>"));
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("B").SetTabActive();
+
+        // The failed save removes the selection of the chart sheet from the source.
+        Assert.Catch(() => wb.Save(validate: true));
+        Assert.True(wb.Worksheet("B").TabSelected);
+        wb.Save(validate: false);
+        Assert.AreEqual((2u, 0u, "B"), ReadTabs(file));
     }
 
     [Test]
