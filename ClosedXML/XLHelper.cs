@@ -357,6 +357,7 @@ namespace ClosedXML.Excel
         {
             var ws = tableRange.Worksheet;
             var rows = new XLTableRows(ws);
+            ws.ThrowIfNoSpaceBelow(tableRange.Table.Area, numberOfRows);
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 

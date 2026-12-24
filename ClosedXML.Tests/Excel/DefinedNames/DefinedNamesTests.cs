@@ -728,6 +728,8 @@ namespace ClosedXML.Tests.Excel
         [TestCase("Data!Macro(1)", "'New name'!Macro(1)", "#REF!")]
         [TestCase("SUM(Data:Last!$A$1)", "SUM('New name:Last'!$A$1)", "SUM(Data:Last!$A$1)")]
         [TestCase("SUM(Other:Data!$A$1)", "SUM('Other:New name'!$A$1)", "SUM(Other:Data!$A$1)")]
+        [TestCase("SUM(Data:Last!$A$1)+Data!$A$1", "SUM('New name:Last'!$A$1)+'New name'!$A$1", "SUM(Data:Last!$A$1)+#REF!")]
+        [TestCase("Data!Area+SUM(Other:Data!$A$1)", "'New name'!Area+SUM('Other:New name'!$A$1)", "#REF!+SUM(Other:Data!$A$1)")]
         [TestCase("Other!Area", "Other!Area", "Other!Area")]
         [TestCase("[1]Data!Area", "[1]Data!Area", "[1]Data!Area")]
         [Issue("220")]

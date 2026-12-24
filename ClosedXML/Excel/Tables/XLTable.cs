@@ -503,7 +503,7 @@ namespace ClosedXML.Excel
                 var isChanged = _showTotalsRow != value;
                 if (value && isChanged)
                 {
-                    AddMissingDataRow();
+                    AddMissingDataRow(1);
                     InsertRowsBelow(1);
                 }
                 else if (isChanged)
@@ -655,6 +655,13 @@ namespace ClosedXML.Excel
             var totalsRowChanged = this.ShowTotalsRow ? range.LastRow().RowNumber() - ShownTotalsRow().RowNumber() : 0;
             var oldTotalsRowNumber = this.ShowTotalsRow ? ShownTotalsRow().RowNumber() : -1;
 
+            // Fewer rows insert a new totals row above the old one.
+            if (totalsRowChanged < 0)
+            {
+                var newRange = range.RangeAddress;
+                Worksheet.ThrowIfNoSpaceBelow(new Area(oldTotalsRowNumber, newRange.FirstAddress.ColumnNumber, oldTotalsRowNumber, newRange.LastAddress.ColumnNumber), 1);
+            }
+
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
 
@@ -699,10 +706,14 @@ namespace ClosedXML.Excel
             }
             else if (totalsRowChanged > 0)
             {
-                // The delete moves the range object up. Keep the address that the caller gave.
+                // The delete moves the range object up. Keep the address that the caller gave. The delete is before the insert,
+                // so the insert does not move a cell out of the sheet.
                 var newAddress = range.RangeAddress;
-                ShownTotalsRow().RowBelow(totalsRowChanged + 1).InsertRowsAbove(1);
+                var oldTotalsRow = ShownTotalsRow().AsRange().RangeAddress;
+                var newTotalsRowNumber = oldTotalsRow.FirstAddress.RowNumber + totalsRowChanged;
                 ShownTotalsRow().AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
+                Worksheet.Range(newTotalsRowNumber, oldTotalsRow.FirstAddress.ColumnNumber, newTotalsRowNumber, oldTotalsRow.LastAddress.ColumnNumber)
+                    .InsertRowsAbove(1);
                 range = Worksheet.Range(
                     newAddress.FirstAddress.RowNumber,
                     newAddress.FirstAddress.ColumnNumber,
@@ -766,11 +777,11 @@ namespace ClosedXML.Excel
             }
             else
             {
-                // An insert of one row below the new totals row. Then a delete of the old totals row.
+                // A delete of the old totals row. Then an insert of the new totals row.
                 var left = RangeAddress.FirstAddress.ColumnNumber;
                 var right = RangeAddress.LastAddress.ColumnNumber;
-                check.Insert(true, totalsRowNumber + totalsRowChanged + 1, 1, left, right);
                 check.Delete(true, new Area(totalsRowNumber, left, totalsRowNumber, right));
+                check.Insert(true, totalsRowNumber + totalsRowChanged, 1, left, right);
             }
 
             return check;
@@ -989,9 +1000,11 @@ namespace ClosedXML.Excel
             {
                 if (_showHeaderRow == value) return;
 
+                // The address changes before the header row does, so the property is not correct between the two changes.
+                var isLoadedWithoutData = IsLoadedWithoutData;
                 if (_showHeaderRow)
                 {
-                    AddMissingDataRow();
+                    AddMissingDataRow(0);
                     if (RowCount() == 1)
                         throw new InvalidOperationException("The table has only a header row, so the header row can't be hidden.");
 
@@ -1043,6 +1056,7 @@ namespace ClosedXML.Excel
                     }
                     else
                     {
+                        Worksheet.ThrowIfNoSpaceBelow(Area, 1);
                         var fAddress = RangeAddress.FirstAddress;
                         //var lAddress = RangeAddress.LastAddress;
 
@@ -1058,6 +1072,7 @@ namespace ClosedXML.Excel
                 }
 
                 _showHeaderRow = value;
+                IsLoadedWithoutData = isLoadedWithoutData && DataRange is null;
                 OnFilteredRowsChanged();
 
                 // Invalidate fields' columns
@@ -1309,7 +1324,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
-            AddMissingDataRow();
+            AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
@@ -1338,7 +1353,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
-            AddMissingDataRow();
+            AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
@@ -1362,7 +1377,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
-            AddMissingDataRow();
+            AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
@@ -1407,7 +1422,7 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
-            AddMissingDataRow();
+            AddMissingDataRow(materializedData.Length - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
@@ -1444,10 +1459,14 @@ namespace ClosedXML.Excel
         /// Insert a data row, if the loaded table has a header row, but no data row. The load does not do this, because the
         /// insert moves the cells below the table.
         /// </summary>
-        private void AddMissingDataRow()
+        /// <param name="otherNewRows">The number of rows that the caller inserts after this method.</param>
+        /// <exception cref="InvalidOperationException">The sheet has no space for all new rows. The table did not change.</exception>
+        private void AddMissingDataRow(int otherNewRows)
         {
             var area = Area;
-            if (!IsLoadedWithoutData || !ShowHeaderRow || area.BottomRow == XLHelper.MaxRowNumber)
+            var isMissing = IsLoadedWithoutData && ShowHeaderRow;
+            Worksheet.ThrowIfNoSpaceBelow(area, isMissing ? otherNewRows + 1 : otherNewRows);
+            if (!isMissing)
                 return;
 
             // The insert above a totals row expands the table.

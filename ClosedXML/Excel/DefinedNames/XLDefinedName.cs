@@ -167,21 +167,14 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
     internal void OnWorksheetDeleted(string worksheetName)
     {
-        RenameFormulaSheet(worksheetName, null);
+        if (_references.ContainsSheet(worksheetName))
+            RefersTo = FormulaConverter.ModifyA1(_formula, worksheetName, 1, 1, new DeletedSheetVisitor(worksheetName));
     }
 
-    private void RenameFormulaSheet(string oldSheetName, string? newSheetName)
+    private void RenameFormulaSheet(string oldSheetName, string newSheetName)
     {
-        // A 3D reference stays valid after the delete of its first or last sheet, if other sheets remain between them.
-        if (!_references.ContainsSheet(oldSheetName) && (newSheetName is null || !_references.ContainsSheetRangeEnd(oldSheetName)))
-            return;
-
-        var modified = FormulaConverter.ModifyA1(_formula, newSheetName ?? string.Empty, 1, 1, new RenameRefModVisitor
-        {
-            Sheets = new Dictionary<string, string?> { { oldSheetName, newSheetName } }
-        });
-
-        RefersTo = modified;
+        if (_references.ContainsSheet(oldSheetName) || _references.ContainsSheetRangeEnd(oldSheetName))
+            RefersTo = FormulaConverter.ModifyA1(_formula, newSheetName, 1, 1, RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
     }
 
     private static string RangeToFixed(IXLRangeBase range)

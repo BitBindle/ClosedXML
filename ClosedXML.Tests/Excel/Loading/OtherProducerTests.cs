@@ -954,6 +954,234 @@ internal class OtherProducerTests
         Assert.AreEqual("Total", ws.Cell("A1048576").Value.GetText());
     }
 
+    // The end of the sheet has no space for one of the new rows. The value below the table also needs its row.
+    [TestCase("A1048576:B1048576", "totals")]
+    [TestCase("A1048576:B1048576", "header")]
+    [TestCase("A1048576:B1048576", "append")]
+    [TestCase("A1048576:B1048576", "append table")]
+    [TestCase("A1048576:B1048576", "replace")]
+    [TestCase("A1048576:B1048576", "replace table")]
+    [TestCase("A1048575:B1048575", "totals")]
+    [TestCase("A1048575:B1048575", "header")]
+    [TestCase("A1048575:B1048575", "append")]
+    [TestCase("A1048575:B1048575", "replace")]
+    [TestCase("A1048574:B1048574", "totals")]
+    [TestCase("A1048574:B1048574", "append")]
+    [TestCase("A1048574:B1048574", "replace")]
+    [Issue("220")]
+    public void Table_without_data_rows_does_not_change_if_the_sheet_has_no_space(string area, string change)
+    {
+        var firstRow = int.Parse(area[1..8]);
+        var rangeWithData = $"A{firstRow - 1}:B{firstRow}";
+        using var file = CreateFileWithTable(rangeWithData, area, ws =>
+        {
+            ws.Cell(firstRow, 1).Value = "A";
+            ws.Cell(firstRow, 2).Value = "B";
+            for (var row = firstRow + 1; row <= XLHelper.MaxRowNumber; row++)
+                ws.Cell(row, 2).Value = row;
+        });
+        using var wb = new XLWorkbook(file);
+
+        AssertNoSpace(wb.Worksheet(1), change);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Totals_row_is_not_shown_if_the_sheet_has_no_space([Values(0, 1)] int rowsBelow)
+    {
+        AssertNoSpaceAtEndOfSheet("totals", rowsBelow, hasTotalsRow: false);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Table_does_not_change_if_the_sheet_has_no_space_for_new_rows(
+        [Values("append", "append table", "replace", "replace table", "insert rows", "insert table rows")] string change,
+        [Values(0, 1)] int rowsBelow, [Values] bool hasTotalsRow)
+    {
+        AssertNoSpaceAtEndOfSheet(change, rowsBelow, hasTotalsRow);
+    }
+
+    private static void AssertNoSpaceAtEndOfSheet(string change, int rowsBelow, bool hasTotalsRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var lastRow = XLHelper.MaxRowNumber - rowsBelow;
+        var firstRow = hasTotalsRow ? lastRow - 2 : lastRow - 1;
+        ws.Cell(firstRow, 1).InsertTable(new[] { new { A = "a", B = "b" } }, "T").ShowTotalsRow = hasTotalsRow;
+        if (hasTotalsRow)
+            ws.Table("T").Field(0).TotalsRowLabel = "Total";
+        if (rowsBelow > 0)
+            ws.Cell(XLHelper.MaxRowNumber, 2).Value = "below";
+
+        AssertNoSpace(ws, change);
+    }
+
+    private static void AssertNoSpace(IXLWorksheet ws, string change)
+    {
+        var table = ws.Table("T");
+        var state = GetState();
+        using var data = new System.Data.DataTable();
+        data.Columns.Add("A");
+        data.Columns.Add("B");
+        data.Rows.Add("a1", "b1");
+        data.Rows.Add("a2", "b2");
+        var items = new[] { new { A = "a1", B = "b1" }, new { A = "a2", B = "b2" } };
+
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            switch (change)
+            {
+                case "totals": table.ShowTotalsRow = true; break;
+                case "header": table.ShowHeaderRow = false; break;
+                case "append": table.AppendData(items); break;
+                case "append table": table.AppendData(data); break;
+                case "replace": table.ReplaceData(items); break;
+                case "replace table": table.ReplaceData(data); break;
+                case "insert rows": table.DataRange.LastRow().InsertRowsBelow(1); break;
+                case "insert table rows": table.DataRange.InsertRowsBelow(1); break;
+            }
+        });
+
+        Assert.AreEqual(state, GetState());
+
+        string GetState()
+        {
+            var cells = ws.CellsUsed().Select(c => $"{c.Address}={c.Value}");
+            return $"{table.RangeAddress} {table.ShowHeaderRow} {table.ShowTotalsRow} {string.Join(",", cells)}";
+        }
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Table_can_use_the_last_free_row_of_the_sheet([Values("totals", "append", "replace")] string change)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1048574").InsertTable(new[] { new { A = "a", B = "b" } }, "T");
+
+        if (change == "totals")
+            table.ShowTotalsRow = true;
+        else if (change == "append")
+            table.AppendData(new[] { new { A = 1, B = 2 } });
+        else
+            table.ReplaceData(new[] { new { A = 1, B = 2 }, new { A = 3, B = 4 } });
+
+        Assert.AreEqual("A1048574:B1048576", table.RangeAddress.ToString());
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Header_row_is_not_shown_if_the_sheet_has_no_space()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1048574").InsertTable(new[] { new { A = "a1", B = "b1" }, new { A = "a2", B = "b2" } }, "T");
+        table.ShowHeaderRow = false;
+        ws.Cell("A1048574").Value = "above";
+
+        Assert.Throws<InvalidOperationException>(() => table.ShowHeaderRow = true);
+
+        Assert.AreEqual(("A1048575:B1048576", false), (table.RangeAddress.ToString(), table.ShowHeaderRow));
+        Assert.AreEqual(("a1", "b2"), (ws.Cell("A1048575").GetText(), ws.Cell("B1048576").GetText()));
+
+        ws.Cell("A1048574").Clear();
+        table.ShowHeaderRow = true;
+        Assert.AreEqual("A1048574:B1048576", table.RangeAddress.ToString());
+        Assert.AreEqual(("A", "b2"), (ws.Cell("A1048574").GetText(), ws.Cell("B1048576").GetText()));
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Resize_can_move_the_totals_row_to_the_last_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1048573").InsertTable(new[] { new { A = "a", B = "b" } }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowLabel = "Total";
+
+        table.Resize("A1048573:B1048576");
+
+        Assert.AreEqual("A1048573:B1048576", table.RangeAddress.ToString());
+        Assert.AreEqual("Total", ws.Cell("A1048576").GetText());
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Resize_to_more_rows_keeps_the_value_in_the_last_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { new { A = "a", B = "b" } }, "T");
+        table.ShowTotalsRow = true;
+        ws.Cell("A5").Value = "below";
+        ws.Cell("D1").FormulaA1 = "A5";
+        ws.Cell("A1048576").Value = "last";
+
+        table.Resize("A1:B4");
+
+        Assert.AreEqual("A1:B4", table.RangeAddress.ToString());
+        Assert.AreEqual(("below", "last"), (ws.Cell("A5").GetText(), ws.Cell("A1048576").GetText()));
+        Assert.AreEqual("A5", ws.Cell("D1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Resize_to_fewer_rows_does_not_change_a_table_if_the_sheet_has_no_space([Values(0, 1)] int rowsBelow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var firstRow = XLHelper.MaxRowNumber - rowsBelow - 3;
+        var table = ws.Cell(firstRow, 1).InsertTable(new[] { new { A = "a1", B = "b1" }, new { A = "a2", B = "b2" } }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowLabel = "Total";
+        ws.Cell(XLHelper.MaxRowNumber, 2).Value = "last";
+
+        Assert.Throws<InvalidOperationException>(() => table.Resize(firstRow, 1, firstRow + 2, 2));
+
+        Assert.AreEqual($"A{firstRow}:B{firstRow + 3}", table.RangeAddress.ToString());
+        Assert.AreEqual(("a2", "Total", "last"), (ws.Cell(firstRow + 2, 1).GetText(), ws.Cell(firstRow + 3, 1).GetText(), ws.Cell(XLHelper.MaxRowNumber, 2).GetText()));
+    }
+
+    [TestCase("A1048576:B1048576")]
+    [TestCase("A1048575:B1048575")]
+    [Issue("220")]
+    public void New_table_with_only_a_header_row_needs_space_for_a_data_row(string area)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range(area).Value = "header";
+        ws.Range("A1048576:B1048576").Value = "last";
+
+        Assert.Throws<InvalidOperationException>(() => ws.Range(area).CreateTable("T"));
+
+        Assert.AreEqual((0, "last"), (ws.Tables.Count(), ws.Cell("B1048576").GetText()));
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Table_with_only_a_totals_row_can_get_a_header_row([Values] bool isRowAboveFree)
+    {
+        using var file = CreateFileWithTable("A3:B4", "A4:B4", ws =>
+        {
+            ws.Table("T").ShowHeaderRow = false;
+            ws.Cell("A3").Value = isRowAboveFree ? Blank.Value : "above";
+        });
+        PackageEditor.Edit(file, TablePart, xml => xml.Replace("totalsRowShown=\"0\"", "totalsRowCount=\"1\""));
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+        Assert.AreEqual((false, true), (table.ShowHeaderRow, table.ShowTotalsRow));
+        Assert.IsNull(table.DataRange);
+
+        table.ShowHeaderRow = true;
+
+        var area = isRowAboveFree ? "A3:B4" : "A4:B5";
+        Assert.AreEqual(area, table.RangeAddress.ToString());
+        Assert.IsNull(table.DataRange);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(area, PackageEditor.Read(saved, TablePart).Attribute("ref")!.Value);
+    }
+
     private static MemoryStream CreateFileWithoutDataRow(bool hasTotalsRow)
     {
         var file = CreateFileWithTable("A1:B2", hasTotalsRow ? "A1:B2" : "A1:B1", ws =>
@@ -1217,6 +1445,30 @@ internal class OtherProducerTests
         StringAssert.Contains(XLColor.Blue.Color.ToArgb().ToString("X"), format);
         foreach (var part in new[] { SheetPart, TablePart })
             Assert.AreEqual(new[] { """<colorFilter dxfId="0" />""" }, PackageEditor.ReadElements(saved, part, "colorFilter"));
+    }
+
+    [TestCase("""<font><color auto="1" /></font>""", "cellColor=\"0\"")]
+    [TestCase("""<font><charset val="0" /></font>""", "cellColor=\"0\"")]
+    [TestCase("""<font><family val="0" /></font>""", "cellColor=\"0\"")]
+    [TestCase("""<font><scheme val="none" /></font>""", "cellColor=\"0\"")]
+    [TestCase("""<font><u val="none" /><vertAlign val="baseline" /></font>""", "cellColor=\"0\"")]
+    [TestCase("""<fill><patternFill patternType="none"><fgColor indexed="64" /><bgColor indexed="65" /></patternFill></fill>""", "")]
+    [TestCase("""<border><left /><right /></border>""", "")]
+    [Issue("220")]
+    public void Color_filter_keeps_each_part_of_its_format(string format, string attribute)
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Range("E1:E2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Red);
+            ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage();
+        });
+        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", $"""<x:colorFilter dxfId="0" {attribute}/>"""));
+        PackageEditor.Edit(file, StylesPart, xml => System.Text.RegularExpressions.Regex.Replace(xml, "<(x:)?dxfs.*</(x:)?dxfs>", $"""<dxfs xmlns="{PackageEditor.Main}" count="1"><dxf>{format}</dxf></dxfs>"""));
+
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+
+        Assert.AreEqual(new[] { $"<dxf>{format}</dxf>" }, PackageEditor.ReadElements(saved, StylesPart, "dxf"));
     }
 
     [Test]
