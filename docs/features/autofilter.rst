@@ -342,6 +342,9 @@ A file can have another dynamic filter, for example a filter for this month. The
 ``XLFilterDynamicType.Other``. ClosedXML does not apply this filter: a reapply of the autofilter shows all
 rows for the column. A save writes the filter back.
 
+A file can also have a filter for a color or an icon. The ``FilterType`` is then ``XLFilterType.Other``.
+ClosedXML also does not apply this filter, and a save writes it back.
+
 .. code-block:: csharp
 
    using var wb = new XLWorkbook();

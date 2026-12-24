@@ -1,4 +1,5 @@
 ﻿using ClosedXML.Utils;
+using ClosedXML.Excel.Formatting;
 using ClosedXML.IO;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
@@ -18,11 +19,11 @@ internal class AutoFilterReader
             range.SetAutoFilter();
             var autoFilter = ws.AutoFilter;
             LoadAutoFilterSort(af, ws, autoFilter);
-            LoadAutoFilterColumns(af, autoFilter);
+            LoadAutoFilterColumns(af, autoFilter, ws.Workbook.Styles);
         }
     }
 
-    internal static void LoadAutoFilterColumns(AutoFilter af, XLAutoFilter autoFilter)
+    internal static void LoadAutoFilterColumns(AutoFilter af, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
         foreach (var filterColumn in af.Elements<FilterColumn>())
         {
@@ -160,10 +161,23 @@ internal class AutoFilterReader
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
             }
-            else if (filterColumn.DynamicFilter is { } otherFilter && otherFilter.Type?.Value is { } otherType &&
-                     otherType != DynamicFilterValues.AboveAverage && otherType != DynamicFilterValues.BelowAverage)
+            else if (filterColumn.DynamicFilter is { Type: { } otherType } otherFilter &&
+                     (!otherType.HasValue || (otherType.Value != DynamicFilterValues.AboveAverage && otherType.Value != DynamicFilterValues.BelowAverage)))
             {
-                xlFilterColumn.LoadOtherDynamicFilter(otherFilter);
+                // A type without a value has a text that the specification does not have.
+                xlFilterColumn.LoadOtherFilter(otherFilter, null);
+            }
+            else if (filterColumn.ColorFilter is { } colorFilter)
+            {
+                // Without its format, the filter has no color. An id that is not a number does not have a value.
+                var formatId = colorFilter.FormatId;
+                XLDxfValue? format = null;
+                if (formatId is null || (formatId is { HasValue: true, Value: <= int.MaxValue } && styles.DifferentialFormats.TryGetValue((int)formatId.Value, out format)))
+                    xlFilterColumn.LoadOtherFilter(colorFilter, format);
+            }
+            else if (filterColumn.IconFilter is { } iconFilter)
+            {
+                xlFilterColumn.LoadOtherFilter(iconFilter, null);
             }
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {

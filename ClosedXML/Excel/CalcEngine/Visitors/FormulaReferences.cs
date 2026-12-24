@@ -33,6 +33,16 @@ internal class FormulaReferences
     /// </summary>
     internal HashSet<XLSheetReference> SheetReferences { get; } = new();
 
+    /// <summary>
+    /// The sheets of areas, names and functions, for example the sheet of <c>Sheet!Name</c>.
+    /// </summary>
+    private HashSet<string> Sheets { get; } = new(XLHelper.SheetComparer);
+
+    /// <summary>
+    /// The first sheet and the last sheet of each 3D reference.
+    /// </summary>
+    private HashSet<string> SheetRangeEnds { get; } = new(XLHelper.SheetComparer);
+
     internal HashSet<(string Table, string Column, string Symbol)> StructuredReferences { get; } = new();
 
     internal static FormulaReferences ForFormula(string formula)
@@ -42,10 +52,12 @@ internal class FormulaReferences
         return references;
     }
 
-    internal bool ContainsSheet(string worksheetName)
-    {
-        return SheetReferences.Any(x => XLHelper.SheetComparer.Equals(x.Sheet, worksheetName));
-    }
+    internal bool ContainsSheet(string worksheetName) => Sheets.Contains(worksheetName);
+
+    /// <summary>
+    /// Is the sheet the first or the last sheet of a 3D reference?
+    /// </summary>
+    internal bool ContainsSheetRangeEnd(string worksheetName) => SheetRangeEnds.Contains(worksheetName);
 
     internal XLRanges GetExternalRanges(XLWorkbook workbook, Point anchor)
     {
@@ -90,8 +102,29 @@ internal class FormulaReferences
 
         public override object? SheetReference(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
         {
-            context.SheetReferences.Add(new XLSheetReference(sheet.ToString(), new XLReference(reference)));
+            var sheetName = sheet.ToString();
+            context.Sheets.Add(sheetName);
+            context.SheetReferences.Add(new XLSheetReference(sheetName, new XLReference(reference)));
             return base.SheetReference(context, range, sheet, reference);
+        }
+
+        public override object? Reference3D(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> firstSheet, ReadOnlySpan<char> lastSheet, ReferenceArea reference)
+        {
+            context.SheetRangeEnds.Add(firstSheet.ToString());
+            context.SheetRangeEnds.Add(lastSheet.ToString());
+            return base.Reference3D(context, range, firstSheet, lastSheet, reference);
+        }
+
+        public override object? SheetName(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> sheet, ReadOnlySpan<char> name)
+        {
+            context.Sheets.Add(sheet.ToString());
+            return base.SheetName(context, range, sheet, name);
+        }
+
+        public override object? Function(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> sheetName, ReadOnlySpan<char> functionName, IReadOnlyList<object?> args)
+        {
+            context.Sheets.Add(sheetName.ToString());
+            return base.Function(context, range, sheetName, functionName, args);
         }
 
         public override object? StructureReference(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area,
