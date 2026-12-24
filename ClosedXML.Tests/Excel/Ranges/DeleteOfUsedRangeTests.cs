@@ -558,6 +558,28 @@ public class DeleteOfUsedRangeTests
         }
     }
 
+    [Test]
+    public void Merged_range_does_not_change_with_a_different_range_of_the_same_address([Values(0, 25)] int otherRanges)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        for (var i = 0; i < otherRanges; i++)
+            ws.Range(1, 5 + 2 * i, 1, 6 + 2 * i).Merge();
+
+        ws.Range("A2:B3").Merge();
+        var range = ws.Range("A2:B4");
+        ws.Row(4).Delete();
+        range.InsertRowsBelow(1);
+
+        Assert.AreEqual("A2:B4", range.RangeAddress.ToString());
+        Assert.AreEqual("A2:B3", ws.MergedRanges.Last().RangeAddress.ToString());
+
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("A3:B4", ws.MergedRanges.Last().RangeAddress.ToString());
+        Assert.AreEqual(otherRanges + 1, ws.MergedRanges.Count());
+    }
+
     [TestCase("5:7", "B3:C4")]
     [TestCase("4:6", "B3:C3")]
     public void Delete_that_ends_after_a_table_keeps_the_table(string deleted, string expected)

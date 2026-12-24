@@ -12,6 +12,12 @@ namespace ClosedXML.Excel.Ranges.Index
 
         bool Remove(IXLRangeAddress rangeAddress);
 
+        /// <summary>
+        /// Update the index after a change of the address of a range. If the index does not contain this object,
+        /// the index does not change, also if it contains a different range with the old address.
+        /// </summary>
+        void Relocate(IXLAddressable range, IXLRangeAddress oldAddress);
+
         int RemoveAll(Predicate<IXLAddressable>? predicate = null);
 
         IEnumerable<IXLAddressable> GetIntersectedRanges(XLRangeAddress rangeAddress);

@@ -2058,22 +2058,12 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void RelocateRange(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            // A range that the sheet does not know does not move with its cells, so it can't replace a range in an index.
-            // An example is the data range of a table.
-            if (!MoveEntry(range, oldAddress, newAddress, isPreferred: false) && !_rangesWithoutEntry.TryGetValue(range, out _))
-                return;
+            MoveEntry(range, oldAddress, newAddress, isPreferred: false);
 
             foreach (var rangeIndex in _rangeIndices)
             {
-                if (!rangeIndex.MatchesType(range.RangeType))
-                    continue;
-
-                if (!rangeIndex.Remove(oldAddress) || !newAddress.IsValid)
-                    continue;
-
-                // Two ranges can get the same address. The index needs only one of them.
-                rangeIndex.Remove(newAddress);
-                rangeIndex.Add(range);
+                if (rangeIndex.MatchesType(range.RangeType))
+                    rangeIndex.Relocate(range, oldAddress);
             }
         }
 
@@ -2101,15 +2091,11 @@ namespace ClosedXML.Excel
         /// <param name="oldAddress">The address of the entry.</param>
         /// <param name="newAddress">The new address of the range.</param>
         /// <param name="isPreferred">Does the range get the entry of a different range with the same address?</param>
-        /// <returns>True, if the range had an entry.</returns>
-        private Boolean MoveEntry(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress, Boolean isPreferred)
+        private void MoveEntry(XLRangeBase range, XLRangeAddress oldAddress, XLRangeAddress newAddress, Boolean isPreferred)
         {
             var oldKey = new XLRangeKey(range.RangeType, oldAddress);
-            if (!RemoveEntry(ref oldKey, range))
-                return false;
-
-            if (!newAddress.IsValid)
-                return true;
+            if (!RemoveEntry(ref oldKey, range) || !newAddress.IsValid)
+                return;
 
             var newKey = new XLRangeKey(range.RangeType, newAddress);
             var rangeWithoutEntry = range;
@@ -2121,8 +2107,6 @@ namespace ClosedXML.Excel
 
             if (!ReferenceEquals(_rangeRepository.Store(ref newKey, range), range) || !ReferenceEquals(rangeWithoutEntry, range))
                 _rangesWithoutEntry.AddOrUpdate(rangeWithoutEntry, null);
-
-            return true;
         }
 
         /// <returns>True, if the entry was an entry of the range.</returns>
