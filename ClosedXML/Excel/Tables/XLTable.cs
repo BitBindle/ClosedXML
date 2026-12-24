@@ -263,7 +263,10 @@ namespace ClosedXML.Excel
                 this.Fields.ForEach(f => (f as XLTableField).UpdateTableFieldTotalsRowFormula());
 
             if (isInTables)
+            {
                 Worksheet.Tables.Rename(oldname, this);
+                Worksheet.Workbook.PivotCachesInternal.OnTableRenamed(oldname, value);
+            }
         }
 
         /// <summary>

@@ -212,7 +212,7 @@ namespace ClosedXML.Excel.IO
         {
             foreach (var cacheField in cacheFields.Elements<CacheField>())
             {
-                if (cacheField.Name?.Value is not { } fieldName)
+                if (XStringConvert.Decode(cacheField.Name?.Value) is not { } fieldName)
                     throw PartStructureException.MissingAttribute();
 
                 if (pivotCache.ContainsField(fieldName))
@@ -322,7 +322,7 @@ namespace ClosedXML.Excel.IO
                         break;
 
                     case StringItem stringItem:
-                        if (stringItem.Val?.Value is not { } text)
+                        if (XStringConvert.Decode(stringItem.Val?.Value) is not { } text)
                             throw PartStructureException.MissingAttribute();
 
                         sharedItems.AddString(text);

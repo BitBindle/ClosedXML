@@ -77,7 +77,8 @@ namespace ClosedXML.Excel
                 if (workbook.TryGetTable(Name, out var table))
                 {
                     sheet = table.Worksheet;
-                    sheetArea = table.Area;
+                    // The name of a table means the header and the data, without the totals row.
+                    sheetArea = table.ShowTotalsRow ? table.Area.SliceFromTop(table.Area.Height - 1) : table.Area;
                     return true;
                 }
 

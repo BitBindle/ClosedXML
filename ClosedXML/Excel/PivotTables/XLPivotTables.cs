@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace ClosedXML.Excel
 {
-    internal class XLPivotTables : IXLPivotTables, IEnumerable<XLPivotTable>
+    internal class XLPivotTables : IXLPivotTables, IEnumerable<XLPivotTable>, ISheetListener
     {
         private readonly Dictionary<String, XLPivotTable> _pivotTables = new(StringComparer.OrdinalIgnoreCase);
 
@@ -26,7 +26,8 @@ namespace ClosedXML.Excel
 
         public IXLPivotTable Add(string name, IXLCell targetCell, IXLPivotCache pivotCache)
         {
-            var pivotTable = new XLPivotTable(Worksheet, (XLPivotCache)pivotCache)
+            var ownCache = Worksheet.Workbook.PivotCachesInternal.GetOrCopy((XLPivotCache)pivotCache);
+            var pivotTable = new XLPivotTable(Worksheet, ownCache)
             {
                 Name = name,
                 Area = new Area(Point.FromAddress(targetCell.Address)),
@@ -89,6 +90,34 @@ namespace ClosedXML.Excel
         {
             return _pivotTables.Values.GetEnumerator();
         }
+
+        #region ISheetListener
+
+        void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
+        {
+            foreach (var pivotTable in _pivotTables.Values)
+                pivotTable.OnInsertAreaAndShiftDown(insertedArea);
+        }
+
+        void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
+        {
+            foreach (var pivotTable in _pivotTables.Values)
+                pivotTable.OnInsertAreaAndShiftRight(insertedArea);
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
+        {
+            foreach (var pivotTable in _pivotTables.Values)
+                pivotTable.OnDeleteAreaAndShiftLeft(deletedArea);
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
+        {
+            foreach (var pivotTable in _pivotTables.Values)
+                pivotTable.OnDeleteAreaAndShiftUp(deletedArea);
+        }
+
+        #endregion
 
         internal void Add(String name, IXLPivotTable pivotTable)
         {

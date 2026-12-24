@@ -33,10 +33,13 @@ internal class XLPivotTableFilters : IXLPivotFields
 
     public void Clear()
     {
+        var movedArea = GetAreaAfterRemoval(_fields.Count);
+
         foreach (var field in _fields)
             _pivotTable.RemoveFieldFromAxis(field.Field);
 
         _fields.Clear();
+        _pivotTable.Area = movedArea;
     }
 
     public Boolean Contains(String sourceName)
@@ -98,11 +101,12 @@ internal class XLPivotTableFilters : IXLPivotFields
         if (index == -1)
             return;
 
-        var heightDifference = GetHeightDifference(-1);
-        var movedArea = _pivotTable.Area.ShiftRows(heightDifference);
+        var movedArea = GetAreaAfterRemoval(1);
 
+        // The index is a position in the filters, not the index of the pivot field.
+        var fieldIndex = _fields[index].Field;
         _fields.RemoveAt(index);
-        _pivotTable.RemoveFieldFromAxis(index);
+        _pivotTable.RemoveFieldFromAxis(fieldIndex);
 
         _pivotTable.Area = movedArea;
     }
@@ -150,6 +154,18 @@ internal class XLPivotTableFilters : IXLPivotFields
     internal (int Width, int Height) GetSizeWithGap()
     {
         return GetSizeWithGap(_fields.Count, _pivotTable.FilterAreaOrder, _pivotTable.FilterFieldsPageWrap);
+    }
+
+    /// <summary>
+    /// Get the area of the pivot table after the removal of filter fields. The cell at the top of the
+    /// filters stays the same, thus the pivot table moves up. A file can have an area without enough
+    /// rows above it. The area then moves only to the first row.
+    /// </summary>
+    private Area GetAreaAfterRemoval(int removedFieldCount)
+    {
+        var area = _pivotTable.Area;
+        var heightDifference = GetHeightDifference(-removedFieldCount);
+        return area.ShiftRows(Math.Max(heightDifference, XLHelper.MinRowNumber - area.TopRow));
     }
 
     private int GetHeightDifference(int fieldChangeCount)

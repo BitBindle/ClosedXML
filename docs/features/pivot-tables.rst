@@ -221,6 +221,10 @@ data. E.g.
 
 Refresh data from the source through `IXLPivotCache.Refresh()` method.
 
+If the source is a table, the pivot cache contains the header and the data of the table, but not
+the totals row. If the source cells move, the pivot cache uses the new place. If the source sheet or
+the source table gets a new name, the pivot cache uses the new name.
+
 .. image:: img/pivot-table-ribbon-refresh-button.png 
 
 If you need to refresh all pivot tables, iterate over the individual caches

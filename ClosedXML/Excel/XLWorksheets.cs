@@ -220,6 +220,7 @@ namespace ClosedXML.Excel
             // All components that should be updated when sheet is added/removed or renamed should
             // be enumerated here.
             yield return _workbook.CalcEngine;
+            yield return _workbook.PivotCachesInternal;
 
             foreach (var sheet in _worksheets.Values)
             {

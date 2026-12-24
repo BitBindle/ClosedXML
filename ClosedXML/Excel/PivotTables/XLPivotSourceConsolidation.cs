@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel;
 
@@ -36,6 +37,20 @@ internal sealed class XLPivotSourceConsolidation : IXLPivotSource
     /// Range sets that consists the cache source.
     /// </summary>
     public IReadOnlyList<XLPivotCacheSourceConsolidationRangeSet> RangeSets { get; init; } = Array.Empty<XLPivotCacheSourceConsolidationRangeSet>();
+
+    /// <summary>
+    /// Create a source with changed range sets. Sources don't change, because the caches of two
+    /// workbooks can share a source.
+    /// </summary>
+    internal XLPivotSourceConsolidation ChangeRangeSets(Func<XLPivotCacheSourceConsolidationRangeSet, XLPivotCacheSourceConsolidationRangeSet> change)
+    {
+        return new XLPivotSourceConsolidation
+        {
+            AutoPage = AutoPage,
+            Pages = Pages,
+            RangeSets = RangeSets.Select(change).ToList(),
+        };
+    }
 
     public bool Equals(IXLPivotSource? otherSource)
     {

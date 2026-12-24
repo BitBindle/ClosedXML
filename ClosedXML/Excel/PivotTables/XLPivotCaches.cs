@@ -1,9 +1,10 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 
 namespace ClosedXML.Excel
 {
-    internal class XLPivotCaches : IXLPivotCaches, IEnumerable<XLPivotCache>
+    internal class XLPivotCaches : IXLPivotCaches, IEnumerable<XLPivotCache>, ISheetListener, IWorkbookListener
     {
         private readonly XLWorkbook _workbook;
         private readonly List<XLPivotCache> _caches = new();
@@ -40,6 +41,117 @@ namespace ClosedXML.Excel
             var newPivotCache = new XLPivotCache(source, _workbook);
             _caches.Add(newPivotCache);
             return newPivotCache;
+        }
+
+        /// <summary>
+        /// Get a cache that belongs to this workbook. A save changes the cache, thus two workbooks can't
+        /// share one cache.
+        /// </summary>
+        /// <returns>The <paramref name="cache"/>, or its copy if it belongs to another workbook.</returns>
+        internal XLPivotCache GetOrCopy(XLPivotCache cache)
+        {
+            if (cache.Workbook == _workbook)
+                return cache;
+
+            var copy = cache.CopyTo(_workbook);
+            _caches.Add(copy);
+            return copy;
+        }
+
+        internal void OnTableRenamed(string oldName, string newName)
+        {
+            foreach (var cache in _caches)
+            {
+                switch (cache.Source)
+                {
+                    case XLPivotSourceReference { UsesName: true } reference when XLHelper.NameComparer.Equals(reference.Name, oldName):
+                        cache.Source = new XLPivotSourceReference(newName);
+                        break;
+
+                    case XLPivotSourceConsolidation consolidation:
+                        cache.Source = consolidation.ChangeRangeSets(RenameTable);
+                        break;
+                }
+            }
+
+            XLPivotCacheSourceConsolidationRangeSet RenameTable(XLPivotCacheSourceConsolidationRangeSet rangeSet)
+            {
+                if (rangeSet.RelId is not null || !XLHelper.NameComparer.Equals(rangeSet.TableOrName, oldName))
+                    return rangeSet;
+
+                return new XLPivotCacheSourceConsolidationRangeSet { Indexes = rangeSet.Indexes, TableOrName = newName };
+            }
+        }
+
+        #region IWorkbookListener
+
+        void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
+        {
+            ChangeSourceAreas(oldSheetName, area => new SheetArea(newSheetName, area));
+        }
+
+        #endregion
+
+        #region ISheetListener
+
+        void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
+        {
+            ShiftSourceAreas(sheet, area => area.TryInsertAreaAndShiftDown(insertedArea, out var shifted) ? shifted : null);
+        }
+
+        void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
+        {
+            ShiftSourceAreas(sheet, area => area.TryInsertAreaAndShiftRight(insertedArea, out var shifted) ? shifted : null);
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
+        {
+            ShiftSourceAreas(sheet, area => area.TryDeleteAreaAndShiftLeft(deletedArea, out var shifted) ? shifted : null);
+        }
+
+        void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
+        {
+            ShiftSourceAreas(sheet, area => area.TryDeleteAreaAndShiftUp(deletedArea, out var shifted) ? shifted : null);
+        }
+
+        #endregion
+
+        private void ShiftSourceAreas(XLWorksheet sheet, Func<Area, Area?> shift)
+        {
+            // A shift of only a part of the area, or a delete of the whole area, has no new area. The
+            // source then stays the same.
+            ChangeSourceAreas(sheet.Name, area => new SheetArea(sheet.Name, shift(area) ?? area));
+        }
+
+        /// <summary>
+        /// Change the source areas in one sheet of this workbook. The method doesn't change a source in
+        /// another workbook.
+        /// </summary>
+        private void ChangeSourceAreas(string sheetName, Func<Area, SheetArea> getNewArea)
+        {
+            foreach (var cache in _caches)
+            {
+                switch (cache.Source)
+                {
+                    case XLPivotSourceReference { Area: { } sourceArea } when IsInSheet(sourceArea):
+                        cache.Source = new XLPivotSourceReference(getNewArea(sourceArea.Area));
+                        break;
+
+                    case XLPivotSourceConsolidation consolidation:
+                        cache.Source = consolidation.ChangeRangeSets(ChangeArea);
+                        break;
+                }
+            }
+
+            XLPivotCacheSourceConsolidationRangeSet ChangeArea(XLPivotCacheSourceConsolidationRangeSet rangeSet)
+            {
+                if (rangeSet.RelId is not null || rangeSet.Area is not { } sourceArea || !IsInSheet(sourceArea))
+                    return rangeSet;
+
+                return new XLPivotCacheSourceConsolidationRangeSet { Indexes = rangeSet.Indexes, Area = getNewArea(sourceArea.Area) };
+            }
+
+            bool IsInSheet(SheetArea area) => XLHelper.SheetComparer.Equals(area.Name, sheetName);
         }
 
         /// <summary>

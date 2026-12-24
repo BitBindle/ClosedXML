@@ -91,8 +91,7 @@ internal class XLPivotTableAxis : IXLPivotFields
         if (index == -1)
             return;
 
-        _pivotTable.RemoveFieldFromAxis(_fields[index]);
-        _fields.RemoveAt(index);
+        RemoveAt(index);
     }
 
     IEnumerator<IXLPivotField> IEnumerable<IXLPivotField>.GetEnumerator() => GetEnumerator();
@@ -163,6 +162,33 @@ internal class XLPivotTableAxis : IXLPivotFields
 
         _axisItems.Clear();
         _fields.Clear();
+    }
+
+    /// <summary>
+    /// Adjust the axis after the removal of data fields.
+    /// </summary>
+    /// <param name="dataFieldCount">Number of data fields that remain in the pivot table.</param>
+    internal void OnDataFieldsRemoved(int dataFieldCount)
+    {
+        var index = _fields.IndexOf(FieldIndex.DataField);
+        if (index == -1)
+            return;
+
+        // Excel crashes, when an axis has the 'data' field, but the pivot table has fewer than two values.
+        if (dataFieldCount < 2)
+            RemoveAt(index);
+        else
+            _axisItems.Clear();
+    }
+
+    private void RemoveAt(int index)
+    {
+        _pivotTable.RemoveFieldFromAxis(_fields[index]);
+        _fields.RemoveAt(index);
+
+        // The axis items have a value for each field of the axis, thus they are no longer valid.
+        // Excel makes them again, when it refreshes the pivot table.
+        _axisItems.Clear();
     }
 
     private Int32 IndexOf(String sourceName)

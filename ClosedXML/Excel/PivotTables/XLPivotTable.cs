@@ -24,6 +24,7 @@ namespace ClosedXML.Excel
         private readonly List<XLPivotConditionalFormat> _conditionalFormats = new();
         private XLPivotCache _cache;
         private int _filterFieldsPageWrap;
+        private String? _errorValueReplacement;
         private bool _outline = true;
         private bool _outlineData = false;
         private bool _compact = true;
@@ -68,7 +69,7 @@ namespace ClosedXML.Excel
             set
             {
                 var oldNames = _cache.FieldNames;
-                _cache = value;
+                _cache = Worksheet.Workbook.PivotCachesInternal.GetOrCopy(value);
                 UpdateCacheFields(oldNames);
             }
         }
@@ -144,8 +145,21 @@ namespace ClosedXML.Excel
 
         public IXLPivotTable CopyTo(IXLCell targetCell)
         {
+            return CopyTo(targetCell, PivotCache);
+        }
+
+        /// <summary>
+        /// Copy the pivot table to the <paramref name="targetCell"/>.
+        /// </summary>
+        /// <param name="targetCell">The first cell of the copy, including its filters.</param>
+        /// <param name="targetCache">
+        /// The cache for the copy. It has the same fields as <see cref="PivotCache"/>. If it belongs to
+        /// another workbook than the target cell, the copy of the pivot table uses a copy of the cache.
+        /// </param>
+        internal IXLPivotTable CopyTo(IXLCell targetCell, XLPivotCache targetCache)
+        {
             var addressComparer = new XLAddressComparer(ignoreFixed: true);
-            if (addressComparer.Equals(targetCell.Address, this.TargetCell.Address))
+            if (targetCell.Worksheet == Worksheet && addressComparer.Equals(targetCell.Address, TargetCell.Address))
                 throw new InvalidOperationException("Cannot copy pivot table to the target cell.");
 
             var targetSheet = targetCell.Worksheet;
@@ -160,12 +174,15 @@ namespace ClosedXML.Excel
                 pivotTableName = Name + i.ToInvariantString();
             }
 
-            var newPivotTable = (XLPivotTable)targetSheet.PivotTables.Add(pivotTableName, targetCell, PivotCache);
+            var newPivotTable = (XLPivotTable)targetSheet.PivotTables.Add(pivotTableName, targetCell, targetCache);
 
             newPivotTable.RelId = null;
 
             static void CopyPivotField(IXLPivotField originalPivotField, IXLPivotField newPivotField)
             {
+                // The 'data' field has no properties except its name.
+                if (originalPivotField.SourceName == XLConstants.PivotTable.ValuesSentinalLabel)
+                    return;
                 newPivotField
                     .SetSort(originalPivotField.SortType)
                     .SetSubtotalCaption(originalPivotField.SubtotalCaption)
@@ -216,6 +233,7 @@ namespace ClosedXML.Excel
             newPivotTable.FilterAreaOrder = FilterAreaOrder;
             newPivotTable.FilterFieldsPageWrap = FilterFieldsPageWrap;
             newPivotTable.ErrorValueReplacement = ErrorValueReplacement;
+            newPivotTable.ShowError = ShowError;
             newPivotTable.ShowMissing = ShowMissing;
             newPivotTable.MissingCaption = MissingCaption;
             newPivotTable.AutofitColumns = AutofitColumns;
@@ -881,12 +899,21 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Text to display when in cells that contain error.
         /// </summary>
-        public String? ErrorValueReplacement { get; set; }
+        public String? ErrorValueReplacement
+        {
+            get => _errorValueReplacement;
+            set
+            {
+                // Excel shows the replacement only when the flag is set.
+                _errorValueReplacement = value;
+                ShowError = value is not null;
+            }
+        }
 
         /// <summary>
         /// Flag indicating if <see cref="ErrorValueReplacement"/> should be shown when cell contain an error.
         /// </summary>
-        internal bool ShowError { get; init; } = false;
+        internal bool ShowError { get; set; } = false;
 
         /// <summary>
         /// Test to display for missing items, when <see cref="ShowMissing"/> is <c>true</c>.
@@ -1327,33 +1354,7 @@ namespace ClosedXML.Excel
 
             // If it is an axis, all possible values to field items, because they should be referenced in items.
             // Page field must have default item, otherwise Excel asks for repair.
-            var sharedItems = _cache.GetFieldSharedItems(fieldIndex);
-            for (var i = 0; i < sharedItems.Count; ++i)
-                field.AddItem(new XLPivotFieldItem(field, i));
-
-            // Subtotal items must be synchronized with subtotals. If field has a an item for
-            // subtotal function, but doesn't declare subtotals function, Excel will try to
-            // repair workbook. Subtotal items can be in any order.
-            foreach (var subtotalFunction in field.Subtotals)
-            {
-                var itemType = subtotalFunction switch
-                {
-                    XLSubtotalFunction.Automatic => XLPivotItemType.Default,
-                    XLSubtotalFunction.Sum => XLPivotItemType.Sum,
-                    XLSubtotalFunction.Count => XLPivotItemType.CountA,
-                    XLSubtotalFunction.Average => XLPivotItemType.Avg,
-                    XLSubtotalFunction.Minimum => XLPivotItemType.Min,
-                    XLSubtotalFunction.Maximum => XLPivotItemType.Max,
-                    XLSubtotalFunction.Product => XLPivotItemType.Product,
-                    XLSubtotalFunction.CountNumbers => XLPivotItemType.Count,
-                    XLSubtotalFunction.StandardDeviation => XLPivotItemType.StdDev,
-                    XLSubtotalFunction.PopulationStandardDeviation => XLPivotItemType.StdDevP,
-                    XLSubtotalFunction.Variance => XLPivotItemType.Var,
-                    XLSubtotalFunction.PopulationVariance => XLPivotItemType.VarP,
-                    _ => throw new UnreachableException(),
-                };
-                field.AddItem(new XLPivotFieldItem(field, null) { ItemType = itemType });
-            }
+            field.SynchronizeItems(_cache.GetFieldSharedItems(fieldIndex).Count);
 
             return fieldIndex;
         }
@@ -1368,11 +1369,8 @@ namespace ClosedXML.Excel
             }
             else
             {
-                var field = _fields[index];
-                field.Name = null;
-                field.Axis = null;
-                field.DataField = false;
-                field.MultipleItemSelectionAllowed = false;
+                // The field can also have a value in the data area, thus keep its data field flag.
+                _fields[index].RemoveFromAxis();
             }
         }
 
@@ -1416,6 +1414,66 @@ namespace ClosedXML.Excel
             index = default;
             return false;
         }
+
+        /// <summary>
+        /// Move the pivot table, when an insert above it moves all its cells. Excel doesn't allow an insert
+        /// that moves only a part of a pivot table, thus the pivot table stays at its place then.
+        /// </summary>
+        internal void OnInsertAreaAndShiftDown(Area insertedArea)
+        {
+            if (insertedArea.LeftColumn <= Area.LeftColumn &&
+                insertedArea.RightColumn >= Area.RightColumn &&
+                insertedArea.TopRow <= GetTopRowWithFilters() &&
+                Area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber)
+            {
+                Area = Area.ShiftRows(insertedArea.Height);
+            }
+        }
+
+        /// <inheritdoc cref="OnInsertAreaAndShiftDown"/>
+        internal void OnInsertAreaAndShiftRight(Area insertedArea)
+        {
+            if (insertedArea.TopRow <= GetTopRowWithFilters() &&
+                insertedArea.BottomRow >= Area.BottomRow &&
+                insertedArea.LeftColumn <= Area.LeftColumn &&
+                Area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber)
+            {
+                Area = Area.ShiftColumns(insertedArea.Width);
+            }
+        }
+
+        /// <summary>
+        /// Move the pivot table by the number of deleted columns before it. The delete doesn't change the
+        /// size of the pivot table, because Excel sets the size when it refreshes the pivot table.
+        /// </summary>
+        internal void OnDeleteAreaAndShiftLeft(Area deletedArea)
+        {
+            if (deletedArea.TopRow <= GetTopRowWithFilters() &&
+                deletedArea.BottomRow >= Area.BottomRow &&
+                deletedArea.LeftColumn < Area.LeftColumn)
+            {
+                var deletedBefore = Math.Min(deletedArea.RightColumn, Area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
+                Area = Area.ShiftColumns(-deletedBefore);
+            }
+        }
+
+        /// <summary>
+        /// Move the pivot table by the number of deleted rows above it. The delete doesn't change the
+        /// size of the pivot table, because Excel sets the size when it refreshes the pivot table.
+        /// </summary>
+        internal void OnDeleteAreaAndShiftUp(Area deletedArea)
+        {
+            var topRow = GetTopRowWithFilters();
+            if (deletedArea.LeftColumn <= Area.LeftColumn &&
+                deletedArea.RightColumn >= Area.RightColumn &&
+                deletedArea.TopRow < topRow)
+            {
+                var deletedAbove = Math.Min(deletedArea.BottomRow, topRow - 1) - deletedArea.TopRow + 1;
+                Area = Area.ShiftRows(-deletedAbove);
+            }
+        }
+
+        private int GetTopRowWithFilters() => Area.TopRow - Filters.GetSizeWithGap().Height;
 
         /// <summary>
         /// Refresh cache fields after cache has changed.
@@ -1484,9 +1542,11 @@ namespace ClosedXML.Excel
                 var result = new List<string>();
                 foreach (var fieldIndex in fieldIndexes)
                 {
-                    if (fieldIndex.IsDataField && includeDataField)
+                    if (fieldIndex.IsDataField)
                     {
-                        result.Add(XLConstants.PivotTable.ValuesSentinalLabel);
+                        if (includeDataField)
+                            result.Add(XLConstants.PivotTable.ValuesSentinalLabel);
+
                         continue;
                     }
 

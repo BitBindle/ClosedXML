@@ -1,0 +1,704 @@
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
+using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.PivotTables;
+
+/// <summary>
+/// Tests for changes of an existing pivot table, its source and its place in the workbook.
+/// </summary>
+[TestFixture]
+[Issue("186")]
+internal class XLPivotTableChangeTests
+{
+    private const string ValuesField = XLConstants.PivotTable.ValuesSentinalLabel;
+
+    private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    #region Delete
+
+    [Test]
+    public void Save_deletes_part_of_deleted_pivot_table_with_own_cache()
+    {
+        using var created = CreateWorkbook(out _);
+        using var wb = SaveAndLoad(created);
+
+        wb.Worksheet("P").PivotTables.Delete("pt");
+
+        using var ms = Save(wb);
+        using (var package = SpreadsheetDocument.Open(ms, false))
+        {
+            Assert.IsEmpty(package.WorkbookPart!.WorksheetParts.SelectMany(p => p.PivotTableParts));
+            Assert.IsEmpty(package.WorkbookPart.PivotTableCacheDefinitionParts);
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        Assert.IsEmpty(loaded.Worksheet("P").PivotTables);
+    }
+
+    [Test]
+    public void Save_deletes_part_of_deleted_pivot_table_with_shared_cache()
+    {
+        using var created = CreateWorkbook(out var pt);
+        var other = pt.Worksheet.PivotTables.Add("other", pt.Worksheet.Cell("H5"), pt.PivotCache);
+        other.Values.Add("Amount");
+        using var wb = SaveAndLoad(created);
+
+        wb.Worksheet("P").PivotTables.Delete("pt");
+
+        using var loaded = SaveAndLoad(wb);
+        Assert.AreEqual("other", loaded.Worksheet("P").PivotTables.Single().Name);
+    }
+
+    [Test]
+    public void New_pivot_table_can_replace_all_deleted_pivot_tables()
+    {
+        using var created = CreateWorkbook(out _);
+        using var wb = SaveAndLoad(created);
+        var ws = wb.Worksheet("P");
+
+        ws.PivotTables.DeleteAll();
+        var pt = ws.PivotTables.Add("pt", ws.Cell("C3"), wb.Worksheet("Data").Range("A1:E4"));
+        pt.Values.Add("Price");
+
+        using var loaded = SaveAndLoad(wb);
+        var loadedTable = loaded.Worksheet("P").PivotTables.Single();
+        Assert.AreEqual("Price", loadedTable.Values.Single().SourceName);
+        Assert.AreEqual("C3", loadedTable.TargetCell.Address.ToString());
+    }
+
+    #endregion
+
+    #region Remove a field
+
+    [Test]
+    public void Remove_of_filter_changes_only_that_field()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+
+        pt.ReportFilters.Remove("Color");
+
+        Assert.AreEqual(XLPivotAxis.AxisRow, GetField(pt, "City").Axis);
+        Assert.IsNull(GetField(pt, "Color").Axis);
+        Assert.IsNull(GetField(pt, "Color").Name);
+        Assert.DoesNotThrow(() => pt.ReportFilters.Add("Color"));
+        using var loaded = SaveAndLoad(wb);
+        var loadedTable = loaded.Worksheet("P").PivotTables.Single();
+        Assert.AreEqual("City", loadedTable.RowLabels.Single().SourceName);
+        Assert.AreEqual("Color", loadedTable.ReportFilters.Single().SourceName);
+    }
+
+    [Test]
+    public void Field_has_each_item_once_after_move_to_another_axis()
+    {
+        using var wb = CreateWorkbook(out var pt);
+
+        pt.RowLabels.Remove("City");
+        pt.ColumnLabels.Add("City");
+
+        CollectionAssert.AreEqual(new int?[] { 0, 1 }, GetField(pt, "City").Items.Select(i => i.ItemIndex));
+    }
+
+    [Test]
+    public void Field_moved_to_filters_has_item_for_automatic_subtotal()
+    {
+        // The row labels of ClosedXML have no subtotal. Excel repairs a page field without the default item.
+        using var wb = CreateWorkbook(out var pt);
+
+        pt.RowLabels.Remove("City");
+        pt.ReportFilters.Add("City");
+
+        var types = GetField(pt, "City").Items.Select(i => i.ItemType);
+        CollectionAssert.AreEqual(new[] { XLPivotItemType.Data, XLPivotItemType.Data, XLPivotItemType.Default }, types);
+    }
+
+    [Test]
+    public void Removed_filter_has_no_hidden_items()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Kind").AddSelectedValue("x").AddSelectedValue("z");
+        Assert.True(GetField(pt, "Kind").Items.Any(i => i.Hidden));
+
+        pt.ReportFilters.Remove("Kind");
+
+        Assert.False(GetField(pt, "Kind").Items.Any(i => i.Hidden));
+        Assert.False(GetField(pt, "Kind").MultipleItemSelectionAllowed);
+    }
+
+    [Test]
+    public void Subtotal_function_has_one_item()
+    {
+        using var wb = CreateWorkbook(out var pt);
+
+        pt.RowLabels.Get("City").AddSubtotal(XLSubtotalFunction.Sum).AddSubtotal(XLSubtotalFunction.Sum);
+
+        Assert.AreEqual(1, GetField(pt, "City").Items.Count(i => i.ItemType == XLPivotItemType.Sum));
+    }
+
+    [Test]
+    public void Remove_of_label_keeps_value_of_same_field()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("City", "cnt").SetSummaryFormula(XLPivotSummary.Count);
+
+        pt.RowLabels.Remove("City");
+
+        Assert.True(GetField(pt, "City").DataField);
+    }
+
+    [Test]
+    public void Remove_of_value_keeps_label_of_same_field()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("City", "cnt").SetSummaryFormula(XLPivotSummary.Count);
+
+        pt.Values.Remove("cnt");
+
+        Assert.AreEqual(XLPivotAxis.AxisRow, GetField(pt, "City").Axis);
+        Assert.AreEqual("City", GetField(pt, "City").Name);
+        Assert.False(GetField(pt, "City").DataField);
+        Assert.True(GetField(pt, "Amount").DataField);
+    }
+
+    [Test]
+    public void Remove_of_value_keeps_flag_when_another_value_uses_field()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Amount", "second");
+
+        pt.Values.Remove("second");
+        Assert.True(GetField(pt, "Amount").DataField);
+
+        pt.Values.Remove("Amount");
+        Assert.False(GetField(pt, "Amount").DataField);
+    }
+
+    [Test]
+    public void Clear_of_values_removes_data_field_flags()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Price");
+
+        pt.Values.Clear();
+
+        Assert.IsEmpty(pt.Values);
+        Assert.False(((XLPivotTable)pt).PivotFields.Any(f => f.DataField));
+        Assert.AreEqual(XLPivotAxis.AxisRow, GetField(pt, "City").Axis);
+    }
+
+    [Test]
+    public void Values_field_is_on_axis_only_with_several_values()
+    {
+        // Excel crashes, when an axis has the values field, but the pivot table has only one value.
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Price");
+        pt.Values.Add("Price", "Max price").SetSummaryFormula(XLPivotSummary.Maximum);
+
+        pt.Values.Remove("Max price");
+        Assert.True(pt.ColumnLabels.Contains(ValuesField));
+
+        pt.Values.Remove("Price");
+        Assert.False(pt.ColumnLabels.Contains(ValuesField));
+        Assert.IsNull(((XLPivotTable)pt).DataPosition);
+
+        pt.Values.Add("Price");
+        Assert.True(pt.ColumnLabels.Contains(ValuesField));
+    }
+
+    [Test]
+    public void Remove_of_field_removes_axis_items_that_file_has()
+    {
+        TestHelper.LoadAndAssert(wb =>
+        {
+            var pt = (XLPivotTable)wb.Worksheets.SelectMany(ws => ws.PivotTables)
+                .First(p => ((XLPivotTable)p).RowAxis.Items.Count > 0 && p.RowLabels.Any());
+
+            ((IXLPivotTable)pt).RowLabels.Remove(((IXLPivotTable)pt).RowLabels.First().SourceName);
+
+            Assert.IsEmpty(pt.RowAxis.Items);
+        }, @"Other\PivotTableReferenceFiles\VersioningAttributes\inputfile.xlsx");
+    }
+
+    [Test]
+    public void Clear_of_filters_moves_pivot_table_back()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        pt.ReportFilters.Add("Kind");
+
+        pt.ReportFilters.Clear();
+
+        Assert.AreEqual("A5", ((XLPivotTable)pt).Area.ToString());
+    }
+
+    [Test]
+    public void Clear_of_filters_does_not_move_pivot_table_out_of_sheet()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        ((XLPivotTable)pt).Area = new Area(1, 1, 1, 1);
+
+        pt.ReportFilters.Clear();
+
+        Assert.AreEqual("A1", ((XLPivotTable)pt).Area.ToString());
+    }
+
+    #endregion
+
+    #region Refresh
+
+    [Test]
+    public void Refresh_keeps_place_of_pivot_table_with_filters()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+
+        pt.PivotCache.Refresh();
+
+        Assert.AreEqual("A5", pt.TargetCell.Address.ToString());
+        Assert.AreEqual("A7", ((XLPivotTable)pt).Area.ToString());
+    }
+
+    [Test]
+    public void Refresh_removes_values_field_when_one_value_remains()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Price");
+        wb.Worksheet("Data").Cell("E1").Value = "Cost";
+
+        pt.PivotCache.Refresh();
+
+        Assert.AreEqual("Amount", pt.Values.Single().SourceName);
+        Assert.AreEqual("City", pt.RowLabels.Single().SourceName);
+        Assert.IsEmpty(pt.ColumnLabels);
+    }
+
+    [Test]
+    public void Refresh_keeps_values_field_with_several_values()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.RowLabels.Add(ValuesField);
+        pt.Values.Add("Price");
+        pt.Values.Add("Color", "Colors").SetSummaryFormula(XLPivotSummary.Count);
+        wb.Worksheet("Data").Cell("C1").Value = "Shade";
+
+        pt.PivotCache.Refresh();
+
+        CollectionAssert.AreEqual(new[] { "Amount", "Price" }, pt.Values.Select(v => v.SourceName));
+        CollectionAssert.AreEqual(new[] { "City", ValuesField }, pt.RowLabels.Select(v => v.SourceName));
+    }
+
+    #endregion
+
+    #region Source
+
+    [Test]
+    public void Table_source_does_not_have_totals_row()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddData(wb).CreateTable("Sales");
+        table.ShowTotalsRow = true;
+        table.Field("City").TotalsRowLabel = "Total";
+        var ws = wb.AddWorksheet("P");
+
+        var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), table);
+
+        var cache = (XLPivotCache)pt.PivotCache;
+        Assert.AreEqual(3, cache.RecordCount);
+        CollectionAssert.AreEqual(new XLCellValue[] { "Rome", "Oslo" }, cache.GetFieldSharedItems(0).GetCellValues());
+    }
+
+    [Test]
+    public void Source_area_moves_with_cells()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var data = wb.Worksheet("Data");
+
+        data.Row(1).InsertRowsAbove(2);
+        Assert.AreEqual("Data!A3:E6", GetSource(pt));
+
+        data.Column(1).InsertColumnsBefore(1);
+        Assert.AreEqual("Data!B3:F6", GetSource(pt));
+
+        data.Row(5).InsertRowsAbove(1);
+        Assert.AreEqual("Data!B3:F7", GetSource(pt));
+
+        data.Rows(1, 2).Delete();
+        Assert.AreEqual("Data!B1:F5", GetSource(pt));
+
+        data.Column(1).Delete();
+        Assert.AreEqual("Data!A1:E5", GetSource(pt));
+
+        pt.PivotCache.Refresh();
+        CollectionAssert.AreEqual(new[] { "City", "Kind", "Color", "Amount", "Price" }, pt.PivotCache.FieldNames);
+        Assert.AreEqual("City", pt.RowLabels.Single().SourceName);
+    }
+
+    [Test]
+    public void Source_area_stays_when_change_has_no_area_for_all_cells()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var data = wb.Worksheet("Data");
+
+        // Moves only two columns of the source.
+        data.Range("A1:B1").InsertRowsAbove(1);
+        Assert.AreEqual("Data!A1:E4", GetSource(pt));
+
+        // Another sheet has the same area.
+        wb.Worksheet("P").Row(1).InsertRowsAbove(2);
+        Assert.AreEqual("Data!A1:E4", GetSource(pt));
+
+        data.Range("A1:F5").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreEqual("Data!A1:E4", GetSource(pt));
+    }
+
+    [Test]
+    public void Source_area_uses_new_name_of_sheet()
+    {
+        using var wb = CreateWorkbook(out var pt);
+
+        wb.Worksheet("P").Name = "Pivot";
+        wb.Worksheet("Data").Name = "New data";
+
+        Assert.AreEqual("New data!A1:E4", GetSource(pt));
+        Assert.DoesNotThrow(() => pt.PivotCache.Refresh());
+        using var loaded = SaveAndLoad(wb);
+        Assert.AreEqual("New data!A1:E4", GetSource(loaded.Worksheet("Pivot").PivotTables.Single()));
+    }
+
+    [Test]
+    public void Table_source_uses_new_name_of_table()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddData(wb).CreateTable("Sales");
+        var ws = wb.AddWorksheet("P");
+        var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), table);
+
+
+
+        table.Name = "Orders";
+
+        Assert.AreEqual("Orders", GetSource(pt));
+        Assert.DoesNotThrow(() => pt.PivotCache.Refresh());
+        Assert.AreSame(pt.PivotCache, ws.PivotTables.Add("pt2", ws.Cell("H5"), table).PivotCache);
+    }
+
+    [Test]
+    public void Consolidation_source_changes_only_local_ranges()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddData(wb).Worksheet;
+        ws.Range("G1:H3").CreateTable("Sales");
+        var area = new SheetArea("Data", Area.Parse("A1:E4"));
+        var cache = wb.PivotCachesInternal.Add(new XLPivotSourceConsolidation
+        {
+            RangeSets = new XLPivotCacheSourceConsolidationRangeSet[]
+            {
+                new() { Area = area, Indexes = new uint?[] { 1 } },
+                new() { Area = area, RelId = "rId1" },
+                new() { Area = new SheetArea("Other", area.Area) },
+                new() { TableOrName = "Sales", Indexes = new uint?[] { 2 } },
+                new() { TableOrName = "Sales", RelId = "rId1" },
+            },
+        });
+        wb.PivotCachesInternal.Add(new XLPivotSourceScenario());
+
+        ws.Row(1).InsertRowsAbove(1);
+        ws.Name = "Moved";
+        ws.Tables.Single().Name = "Orders";
+
+        var rangeSets = ((XLPivotSourceConsolidation)cache.Source).RangeSets;
+        CollectionAssert.AreEqual(new[] { "Moved!A2:E5", "Data!A1:E4", "Other!A1:E4", null, null }, rangeSets.Select(r => r.Area?.ToString()));
+        CollectionAssert.AreEqual(new[] { null, null, null, "Orders", "Sales" }, rangeSets.Select(r => r.TableOrName));
+        CollectionAssert.AreEqual(new uint?[] { 1, 2 }, rangeSets.SelectMany(r => r.Indexes));
+    }
+
+    #endregion
+
+    #region Copy to another workbook
+
+    [Test]
+    public void Save_of_sheet_copy_in_another_workbook_does_not_change_first_workbook()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.PivotCache.SetSaveSourceData(false).SetItemsToRetainPerField(XLItemsToRetain.Max);
+        pt.Worksheet.PivotTables.Add("same cache", pt.Worksheet.Cell("H5"), pt.PivotCache);
+        using var other = new XLWorkbook();
+
+        var sheet = pt.Worksheet.CopyTo(other, "X");
+
+        var copies = sheet.PivotTables.ToList();
+        Assert.AreEqual(2, copies.Count);
+        Assert.AreNotSame(pt.PivotCache, copies[0].PivotCache);
+        Assert.AreSame(copies[0].PivotCache, copies[1].PivotCache);
+        Assert.AreSame(copies[0].PivotCache, other.PivotCaches.Single());
+        Assert.False(copies[0].PivotCache.SaveSourceData);
+        Assert.AreEqual(XLItemsToRetain.Max, copies[0].PivotCache.ItemsToRetainPerField);
+
+        using var loadedCopy = SaveAndLoad(other);
+        using var loaded = SaveAndLoad(wb);
+        foreach (var ws in new[] { loadedCopy.Worksheet("X"), loaded.Worksheet("P") })
+        {
+            var cache = (XLPivotCache)ws.PivotTables.First().PivotCache;
+            Assert.AreEqual(3, cache.RecordCount);
+            CollectionAssert.AreEqual(new XLCellValue[] { "Rome", "Oslo", "Rome" }, cache.GetFieldValues(0).GetCellValues());
+            CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3 }, cache.GetFieldValues(3).GetCellValues());
+        }
+    }
+
+    [Test]
+    public void Refresh_uses_data_of_own_workbook()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        using var other = new XLWorkbook();
+        wb.Worksheet("Data").CopyTo(other);
+        var copy = pt.Worksheet.CopyTo(other).PivotTables.Single();
+
+        other.Worksheet("Data").Cell("A2").Value = "Paris";
+        copy.PivotCache.Refresh();
+
+        Assert.AreEqual((XLCellValue)"Paris", ((XLPivotCache)copy.PivotCache).GetFieldValues(0).GetCellValues().First());
+        Assert.AreEqual((XLCellValue)"Rome", ((XLPivotCache)pt.PivotCache).GetFieldValues(0).GetCellValues().First());
+        CollectionAssert.AreEqual(new XLCellValue[] { "Rome", "Oslo" }, ((XLPivotCache)pt.PivotCache).GetFieldSharedItems(0).GetCellValues());
+    }
+
+    [Test]
+    public void Pivot_table_uses_copy_of_cache_from_another_workbook()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        using var other = new XLWorkbook();
+        var ws = other.AddWorksheet();
+
+        var added = ws.PivotTables.Add("added", ws.Cell("A1"), pt.PivotCache);
+        Assert.AreNotSame(pt.PivotCache, added.PivotCache);
+
+        added.PivotCache = pt.PivotCache;
+        Assert.AreNotSame(pt.PivotCache, added.PivotCache);
+        Assert.Contains(added.PivotCache, other.PivotCaches.ToList());
+        CollectionAssert.AreEqual(pt.PivotCache.FieldNames, added.PivotCache.FieldNames);
+    }
+
+    [Test]
+    public void Copy_keeps_several_values()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.Values.Add("Price");
+
+        var copy = pt.CopyTo(pt.Worksheet.Cell("H5"));
+
+        CollectionAssert.AreEqual(new[] { "Amount", "Price" }, copy.Values.Select(v => v.SourceName));
+        CollectionAssert.AreEqual(new[] { ValuesField }, copy.ColumnLabels.Select(v => v.SourceName));
+    }
+
+    #endregion
+
+    #region Collapsed
+
+    [Test]
+    public void SetCollapsed_uses_value()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var field = pt.RowLabels.Get("City");
+
+        Assert.True(field.SetCollapsed(true).Collapsed);
+        Assert.False(field.SetCollapsed(false).Collapsed);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Copy_keeps_collapsed_state(bool collapsed)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.RowLabels.Get("City").SetCollapsed(collapsed);
+
+        var copy = pt.CopyTo(pt.Worksheet.Cell("H5"));
+
+        Assert.AreEqual(collapsed, copy.RowLabels.Get("City").Collapsed);
+    }
+
+    #endregion
+
+    #region Place in the sheet
+
+    [Test]
+    public void Pivot_table_moves_with_cells()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        var ws = pt.Worksheet;
+
+        ws.Row(5).InsertRowsAbove(3);
+        Assert.AreEqual("A8", pt.TargetCell.Address.ToString());
+
+        ws.Range("A1:C2").InsertRowsAbove(1);
+        Assert.AreEqual("A9", pt.TargetCell.Address.ToString());
+
+        ws.Column(1).InsertColumnsBefore(4);
+        Assert.AreEqual("E9", pt.TargetCell.Address.ToString());
+
+        ws.Rows(2, 4).Delete();
+        Assert.AreEqual("E6", pt.TargetCell.Address.ToString());
+
+        ws.Columns("B:C").Delete();
+        Assert.AreEqual("C6", pt.TargetCell.Address.ToString());
+
+        // The delete of the first cells of the pivot table moves it only to the first deleted cell.
+        ws.Rows(5, 7).Delete();
+        ws.Columns("B:D").Delete();
+        Assert.AreEqual("B5", pt.TargetCell.Address.ToString());
+
+        using var loaded = SaveAndLoad(wb);
+        Assert.AreEqual("B5", loaded.Worksheet("P").PivotTables.Single().TargetCell.Address.ToString());
+    }
+
+    [Test]
+    public void Pivot_table_stays_when_not_all_cells_move()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        ((XLPivotTable)pt).Area = Area.Parse("C7:E10");
+        var ws = pt.Worksheet;
+
+        // Below, to the right, or in the middle of the pivot table.
+        ws.Row(6).InsertRowsAbove(1);
+        ws.Row(11).InsertRowsAbove(1);
+        ws.Column("F").InsertColumnsBefore(1);
+        ws.Column("D").InsertColumnsBefore(1);
+        ws.Row(8).Delete();
+        ws.Column("D").Delete();
+
+        // Only a part of the columns or the rows.
+        ws.Range("D1:H1").InsertRowsAbove(1);
+        ws.Range("A8:A9").InsertColumnsBefore(1);
+        ws.Range("D1:H1").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Range("A8:A9").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        // Out of the sheet.
+        ((XLPivotTable)pt).OnInsertAreaAndShiftDown(new Area(1, 1, XLHelper.MaxRowNumber - 9, XLHelper.MaxColumnNumber));
+        ((XLPivotTable)pt).OnInsertAreaAndShiftRight(new Area(1, 1, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber - 4));
+
+        Assert.AreEqual("C7:E10", ((XLPivotTable)pt).Area.ToString());
+        Assert.AreEqual("C5", pt.TargetCell.Address.ToString());
+    }
+
+    #endregion
+
+    #region Save
+
+    [Test]
+    public void Source_texts_with_special_characters_are_kept()
+    {
+        const string header = "City\u000B\n_x0041_";
+        const string value = "Ro\u000Bme\r\n_x0041_";
+        using var wb = new XLWorkbook();
+        var data = AddData(wb);
+        data.Cell(1, 1).Value = header;
+        data.Cell(2, 1).Value = value;
+        var ws = wb.AddWorksheet("P");
+        var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), data);
+        pt.RowLabels.Add(header);
+        pt.Values.Add(header).SetSummaryFormula(XLPivotSummary.Count);
+
+        using var loaded = SaveAndLoad(wb);
+
+        var loadedTable = loaded.Worksheet("P").PivotTables.Single();
+        var cache = (XLPivotCache)loadedTable.PivotCache;
+        Assert.AreEqual(header, cache.FieldNames[0]);
+        Assert.AreEqual((XLCellValue)value, cache.GetFieldValues(0).GetCellValues().First());
+        Assert.AreEqual((XLCellValue)value, cache.GetFieldSharedItems(0).GetCellValues().First());
+        Assert.AreEqual(header, loadedTable.RowLabels.Single().CustomName);
+        Assert.AreEqual(header, loadedTable.Values.Single().CustomName);
+
+        cache.Refresh();
+        Assert.AreEqual(header, loadedTable.RowLabels.Single().SourceName);
+    }
+
+    [TestCase("n/a", "1", "n/a")]
+    [TestCase("", "1", null)]
+    [TestCase(null, null, null)]
+    public void Error_replacement_is_shown_when_it_is_set(string replacement, string expectedShowError, string expectedCaption)
+    {
+        using var wb = CreateWorkbook(out var pt);
+
+        pt.SetErrorValueReplacement("other").SetErrorValueReplacement(replacement);
+
+        var definition = GetPivotTableDefinition(wb);
+        Assert.AreEqual(expectedShowError, definition.Attribute("showError")?.Value);
+        Assert.AreEqual(expectedCaption, definition.Attribute("errorCaption")?.Value);
+    }
+
+    [Test]
+    public void Copy_keeps_error_replacement_that_is_not_shown()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ErrorValueReplacement = "n/a";
+        ((XLPivotTable)pt).ShowError = false;
+
+        var copy = (XLPivotTable)pt.CopyTo(pt.Worksheet.Cell("H5"));
+
+        Assert.AreEqual("n/a", copy.ErrorValueReplacement);
+        Assert.False(copy.ShowError);
+    }
+
+    #endregion
+
+    private static XLWorkbook CreateWorkbook(out IXLPivotTable pivotTable)
+    {
+        var wb = new XLWorkbook();
+        var data = AddData(wb);
+        var ws = wb.AddWorksheet("P");
+        pivotTable = ws.PivotTables.Add("pt", ws.Cell("A5"), data);
+        pivotTable.RowLabels.Add("City");
+        pivotTable.Values.Add("Amount");
+        return wb;
+    }
+
+    private static IXLRange AddData(XLWorkbook wb)
+    {
+        return wb.AddWorksheet("Data").Cell("A1").InsertData(new object[]
+        {
+            ("City", "Kind", "Color", "Amount", "Price"),
+            ("Rome", "x", "red", 1, 10),
+            ("Oslo", "y", "blue", 2, 20),
+            ("Rome", "z", "red", 3, 30),
+        });
+    }
+
+    private static XLPivotTableField GetField(IXLPivotTable pivotTable, string sourceName)
+    {
+        ((XLPivotCache)pivotTable.PivotCache).TryGetFieldIndex(sourceName, out var index);
+        return ((XLPivotTable)pivotTable).PivotFields[index];
+    }
+
+    private static string GetSource(IXLPivotTable pivotTable)
+    {
+        var source = (XLPivotSourceReference)((XLPivotCache)pivotTable.PivotCache).Source;
+        return source.Name ?? source.Area.ToString();
+    }
+
+    private static XElement GetPivotTableDefinition(XLWorkbook wb)
+    {
+        using var ms = Save(wb);
+        using var package = SpreadsheetDocument.Open(ms, false);
+        using var stream = package.WorkbookPart!.WorksheetParts.SelectMany(p => p.PivotTableParts).Single().GetStream();
+        return XDocument.Load(stream).Element(Main + "pivotTableDefinition");
+    }
+
+    private static MemoryStream Save(XLWorkbook wb)
+    {
+        var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        ms.Position = 0;
+        return ms;
+    }
+
+    private static XLWorkbook SaveAndLoad(XLWorkbook wb)
+    {
+        // The loaded workbook uses the stream for the next save.
+        return new XLWorkbook(Save(wb));
+    }
+}

@@ -664,7 +664,18 @@ namespace ClosedXML.Excel
 
             Tables.ForEach<XLTable>(t => t.CopyTo(targetSheet, false));
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
-            PivotTables.ForEach<XLPivotTable>(pt => pt.CopyTo(targetSheet.Cell(pt.TargetCell.Address.CastTo<XLAddress>().WithoutWorksheet())));
+            // Pivot tables that share a cache also share its copy in another workbook.
+            var pivotCaches = new Dictionary<XLPivotCache, XLPivotCache>();
+            foreach (var pivotTable in PivotTables)
+            {
+                if (!pivotCaches.TryGetValue(pivotTable.PivotCache, out var targetCache))
+                {
+                    targetCache = workbook.PivotCachesInternal.GetOrCopy(pivotTable.PivotCache);
+                    pivotCaches.Add(pivotTable.PivotCache, targetCache);
+                }
+
+                pivotTable.CopyTo(targetSheet.Cell(pivotTable.TargetCell.Address.CastTo<XLAddress>().WithoutWorksheet()), targetCache);
+            }
             foreach (var cf in ConditionalFormats)
                 cf.CopyTo(targetSheet);
 
@@ -1346,6 +1357,8 @@ namespace ClosedXML.Excel
                 Hyperlinks,
                 Workbook.DefinedNamesInternal,
                 DataValidations,
+                Workbook.PivotCachesInternal,
+                PivotTables,
             };
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.DefinedNames);

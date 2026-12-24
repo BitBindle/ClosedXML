@@ -213,7 +213,7 @@ internal class XLPivotTableAxisField : IXLPivotField
 
     public IXLPivotField SetCollapsed(bool value)
     {
-        Collapsed = true;
+        Collapsed = value;
         return this;
     }
 
