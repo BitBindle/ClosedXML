@@ -122,11 +122,21 @@ namespace ClosedXML.Excel
         /// <summary>
         /// An indication that value of this cell is calculated by a array formula
         /// that calculates values for cells in the referenced address. Null if not part of such formula.
+        /// For the cell of a dynamic array formula, it is the spill range of the last calculation.
         /// </summary>
-        /// <exception cref="ArgumentException">The set value is <c>null</c>, and the cell has an array formula or a data table.</exception>
+        /// <exception cref="ArgumentException">
+        /// The set value is <c>null</c>, and the cell has an array formula or a data table. Or the cell has a dynamic
+        /// array formula, because the calculation sets its range.
+        /// </exception>
         IXLRangeAddress? FormulaReference { get; set; }
 
         Boolean HasArrayFormula { get; }
+
+        /// <summary>
+        /// Does the cell have a dynamic array formula? The other cells of the spill range have no formula.
+        /// </summary>
+        /// <seealso cref="SetDynamicFormulaA1"/>
+        Boolean HasDynamicFormula { get; }
 
         Boolean HasComment { get; }
 
@@ -393,6 +403,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Returns the value of the cell if it formatted as a rich text.
         /// </summary>
+        /// <remarks>
+        /// If the cell has no rich text, the method writes the value to the cell as a rich text. In a spill range, use
+        /// <see cref="GetFormattedString"/>, because a write to a cell of the range removes the spill.
+        /// </remarks>
         IXLRichText GetRichText();
 
         IXLCells InsertCellsAbove(int numberOfRows);
@@ -524,6 +538,24 @@ namespace ClosedXML.Excel
         IXLCell SetActive(Boolean value = true);
 
         IXLCell SetFormulaA1(String formula);
+
+        /// <summary>
+        /// Set a dynamic array formula. The formula calculates without implicit intersection. When the result is an
+        /// array, the calculation puts the values in the cells below and to the right (the spill range).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// If something blocks the spill range, the value of this cell is <see cref="XLError.Spill"/>. The other cells
+        /// stay as they are.
+        /// </para>
+        /// <para>
+        /// The operator <c>#</c> gives the spill range in a formula, e.g. <c>SUM(D1#)</c>. A change of a spill cell
+        /// removes the values of the spill. The next calculation finds whether the result can spill again.
+        /// </para>
+        /// </remarks>
+        /// <param name="formula">The formula in A1 form. An empty text removes the formula.</param>
+        /// <returns>This cell.</returns>
+        IXLCell SetDynamicFormulaA1(String? formula);
 
         IXLCell SetFormulaR1C1(String formula);
 

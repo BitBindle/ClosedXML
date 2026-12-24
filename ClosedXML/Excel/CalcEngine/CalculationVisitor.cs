@@ -36,7 +36,7 @@ namespace ClosedXML.Excel.CalcEngine
                 UnaryOp.Add => arg.UnaryPlus(),
                 UnaryOp.Subtract => arg.UnaryMinus(context),
                 UnaryOp.Percentage => arg.UnaryPercent(context),
-                UnaryOp.SpillRange => throw new NotImplementedException("Evaluation of spill range operator is not implemented."),
+                UnaryOp.SpillRange => context.GetSpillRange(arg),
                 UnaryOp.ImplicitIntersection => arg.ImplicitIntersectionOperator(context),
                 _ => throw new NotSupportedException($"Unknown operator {node.Operation}.")
             };
@@ -107,7 +107,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue Visit(CalcContext context, NameNode node)
         {
-            return node.GetValue(context.Worksheet, context.CalcEngine);
+            return node.GetValue(context);
         }
 
         public AnyValue Visit(CalcContext context, NotSupportedNode node)

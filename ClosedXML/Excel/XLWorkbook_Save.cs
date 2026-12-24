@@ -214,6 +214,13 @@ namespace ClosedXML.Excel
 
             ExtendedFilePropertiesPartWriter.GenerateContent(extendedFilePropertiesPart, this);
 
+            // The writer of a sheet goes through the used cells, so the spill must fill the cells before.
+            if (options.EvaluateFormulasBeforeSaving)
+                CalcEngine.CalculateSpills(this);
+
+            if (WorksheetsInternal.Any<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count > 0))
+                context.DynamicArrayMetaIndex = DynamicArrayMetadata.EnsureIndex(workbookPart, context);
+
             WorkbookPartWriter.GenerateContent(workbookPart, this, options, context);
 
             var workbookStylesPart = workbookPart.WorkbookStylesPart ??

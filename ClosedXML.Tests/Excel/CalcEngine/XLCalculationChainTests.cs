@@ -259,6 +259,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             chain.Reset();
 
             CollectionAssert.AreEqual(new[] { 0, 0, 0 }, GetPositions(chain));
+            Assert.False(chain.IsCurrentInCycle);
         }
 
         private static IEnumerable<SheetPoint> GetPoints(XLCalculationChain chain)

@@ -415,13 +415,13 @@ namespace ClosedXML.Excel
 
         public IXLColumn CopyTo(IXLColumn column)
         {
-            // Check the copy and create its array formulas before the first change, because both steps can throw.
+            // Check the copy and read its data before the first change, because both steps can throw.
             var target = (XLCell)column.FirstCell();
-            var arrayFormulaCopies = target.PrepareRangeCopy(this);
+            var prepared = target.PrepareRangeCopy(this);
             column.Clear();
             var newColumn = (XLColumn)column;
             CopyPropertiesTo(newColumn);
-            target.CopyFrom(this, arrayFormulaCopies);
+            target.CopyFrom(this, prepared);
 
             return newColumn;
         }

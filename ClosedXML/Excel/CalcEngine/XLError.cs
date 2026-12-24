@@ -52,6 +52,22 @@ namespace ClosedXML.Excel
         /// <c>#N/A</c> - Intended to indicate when a designated value is not available.
         /// </summary>
         /// <example>The value is used for extra cells of an array formula that is applied on an array of a smaller size that the array formula.</example>
-        NoValueAvailable = 6
+        NoValueAvailable = 6,
+
+        /// <summary>
+        /// <c>#SPILL!</c> - The result of a dynamic array formula can't spill.
+        /// </summary>
+        /// <remarks>
+        /// A cell of the spill range is not empty, or it is in a merged range or in a table. The error also occurs if the
+        /// range doesn't fit in the sheet. Files have the text <c>#VALUE!</c> for this error, because older versions of
+        /// Excel don't know it.
+        /// </remarks>
+        Spill = 8,
+
+        /// <summary>
+        /// <c>#CALC!</c> - The calculation of an array is not possible, e.g. because the array has no elements.
+        /// </summary>
+        /// <remarks>Files have the text <c>#VALUE!</c> for this error, because older versions of Excel don't know it.</remarks>
+        Calculation = 13
     }
 }

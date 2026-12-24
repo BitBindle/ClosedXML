@@ -29,7 +29,7 @@ internal class Criteria
     private static readonly HashSet<string> LocaleNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "TRUE", "FALSE", "WAHR", "FALSCH",
-        "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A",
+        "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#SPILL!", "#CALC!",
         "#WERT!", "#BEZUG!", "#ZAHL!", "#NV",
     };
 

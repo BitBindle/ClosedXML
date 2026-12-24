@@ -76,7 +76,7 @@ namespace ClosedXML.Excel
                 CellsCollection = new XLCellsCollection(this),
                 ColumnsCollection = new XLColumnsCollection(),
                 RowsCollection = new XLRowsCollection(),
-                MergedRanges = new XLRanges(this)
+                MergedRanges = new XLRanges(this, InvalidateSpills)
             };
             PageSetup = new XLPageSetup((XLPageSetup)workbook.PageOptions, this);
             Outline = new XLOutline(workbook.Outline);
@@ -632,7 +632,12 @@ namespace ClosedXML.Excel
             // of one row can have only part of an array formula, so copy only the properties here.
             Internals.ColumnsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Column(kp.Key)));
             Internals.RowsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Row(kp.Key)));
-            Internals.CellsCollection.GetCells().ForEach(c => targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber).CopyFromInternal(c, XLCellCopyOptions.Values | XLCellCopyOptions.Styles));
+            Internals.CellsCollection.GetCells().ForEach(c =>
+            {
+                var targetCell = targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber);
+                targetCell.CopyFromInternal(c, XLCellCopyOptions.Values | XLCellCopyOptions.Styles);
+                targetCell.RemoveCopiedSpillValue(c, Excel.Area.Full);
+            });
             ArrayFormulaCopy.CopyAll(this, targetSheet);
             foreach (var dataValidation in DataValidations)
             {
@@ -695,6 +700,12 @@ namespace ClosedXML.Excel
             // All cells of the range share the formula, so this marks all cells.
             arrayFormula.IsDirty = true;
         }
+
+        /// <summary>
+        /// Mark the dynamic array formulas that need a cell of the area for their spill as dirty. A merged range or a
+        /// table of the area changed, so it can block the spill or allow it.
+        /// </summary>
+        internal void InvalidateSpills(Area area) => Internals.CellsCollection.FormulaSlice.Spills.Invalidate(area);
 
         /// <summary>
         /// Set a data table formula. A data table has its formula only in the first cell of its range.
@@ -1477,6 +1488,14 @@ namespace ClosedXML.Excel
 
             if (addToTables && !Tables.Contains(table))
             {
+                // A header is a text. The table blocks the spill of the formula, so its value would become an error. The
+                // load doesn't check the name rules. It keeps the formula, because the first row can be a data row.
+                if (checkExcelNameRules)
+                {
+                    foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
+                        cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
+                }
+
                 Tables.Add(table);
             }
 
@@ -1818,6 +1837,19 @@ namespace ClosedXML.Excel
                             value = value.GetText().Substring(1);
 
                         formatSlice.Set(point, modifiedStyle);
+                    }
+
+                    var formulaSlice = Internals.CellsCollection.FormulaSlice;
+                    if (formulaSlice.Spills.Count > 0)
+                    {
+                        // The next calculation would put the values of the spill in the cells again.
+                        if (formulaSlice.Get(point) is { IsDynamic: true })
+                        {
+                            formulaSlice.Set(point, null);
+                            valueSlice.SetShareString(point, true);
+                        }
+                        else
+                            formulaSlice.Spills.ReleaseCell(point);
                     }
 
                     valueSlice.SetCellValue(point, value);

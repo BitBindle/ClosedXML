@@ -242,6 +242,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal void Reset()
         {
+            // Else the next traversal reports a cycle for its first link.
+            IsCurrentInCycle = false;
             if (_current is null)
                 return;
 

@@ -13,7 +13,13 @@ namespace ClosedXML.Excel
         {
             _sheet = sheet;
             _engine = sheet.Workbook.CalcEngine;
+            Spills = new SpillTracker(sheet, _engine);
         }
+
+        /// <summary>
+        /// The spill ranges of the dynamic array formulas.
+        /// </summary>
+        internal SpillTracker Spills { get; }
 
         public bool IsEmpty => _formulas.IsEmpty;
 
@@ -38,17 +44,20 @@ namespace ClosedXML.Excel
 
         public void Clear(Area area)
         {
+            Spills.RemoveFormulas(this, area);
             _formulas.Clear(area);
         }
 
         public void DeleteAreaAndShiftLeft(Area areaToDelete)
         {
             _formulas.DeleteAreaAndShiftLeft(areaToDelete);
+            Spills.Refresh(this);
         }
 
         public void DeleteAreaAndShiftUp(Area areaToDelete)
         {
             _formulas.DeleteAreaAndShiftUp(areaToDelete);
+            Spills.Refresh(this);
         }
 
         public IEnumerator<Point> GetEnumerator(Area area, bool reverse = false)
@@ -59,11 +68,13 @@ namespace ClosedXML.Excel
         public void InsertAreaAndShiftDown(Area areaToInsert)
         {
             _formulas.InsertAreaAndShiftDown(areaToInsert);
+            Spills.Refresh(this);
         }
 
         public void InsertAreaAndShiftRight(Area areaToInsert)
         {
             _formulas.InsertAreaAndShiftRight(areaToInsert);
+            Spills.Refresh(this);
         }
 
         public bool IsUsed(Point address)
@@ -114,6 +125,7 @@ namespace ClosedXML.Excel
             if (ReferenceEquals(original, formula))
                 return;
 
+            Spills.OnFormulaChanging(point, original, formula);
             _formulas.Set(point, formula);
             if (formula?.Type == FormulaType.DataTable)
                 _dataTables.Add(formula);
@@ -143,6 +155,7 @@ namespace ClosedXML.Excel
                     var point = new Point(row, col);
                     var original = _formulas[point];
 
+                    Spills.OnFormulaChanging(point, original, arrayFormula);
                     _formulas.Set(point, arrayFormula);
 
                     // The formula removal removes formula from dependency tree
@@ -173,6 +186,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void MarkDirty(Area range)
         {
+            _engine.OnContentChanged();
             using var enumerator = GetForwardEnumerator(range);
             while (enumerator.MoveNext())
             {

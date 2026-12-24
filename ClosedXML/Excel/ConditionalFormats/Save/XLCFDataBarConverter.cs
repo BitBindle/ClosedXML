@@ -70,9 +70,9 @@ namespace ClosedXML.Excel
                 conditionalFormatValueObject.Type = defaultType;
             }
 
-            if (cf.Values.TryGetValue(index, out var value1) && value1?.Value != null)
+            if (XLCFBaseConverter.GetThreshold(cf, index) is { } threshold)
             {
-                conditionalFormatValueObject.Val = value1.Value;
+                conditionalFormatValueObject.Val = threshold;
             }
 
             return conditionalFormatValueObject;

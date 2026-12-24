@@ -74,8 +74,24 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(2, ws.Cell("B1").Value);
         }
 
+        [Test]
+        public void Cycle_at_end_of_chain_does_not_fail_first_formula_of_next_recalculation()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("S");
+            ws.Cell("A1").FormulaA1 = "1+1";
+            ws.Cell("B1").FormulaA1 = "B1";
+
+            for (var i = 0; i < 2; ++i)
+            {
+                var failed = new List<IXLCell>();
+                wb.RecalculateAllFormulas(failed);
+                CollectionAssert.AreEqual(new[] { "B1" }, failed.Select(x => x.Address.ToString()));
+            }
+        }
+
         [TestCase("1+")] // Doesn't parse
-        [TestCase("A2#")] // Throws NotImplementedException
+        [TestCase("[1]Sheet1!A2")] // Throws NotImplementedException
         public void Recalculation_with_failed_cells_continues_after_failed_formula(string formula)
         {
             using var wb = new XLWorkbook();

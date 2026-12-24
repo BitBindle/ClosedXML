@@ -45,6 +45,17 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private readonly Dictionary<string, SheetDependencyTree> _sheetTrees = new(XLHelper.SheetComparer);
 
+        /// <summary>
+        /// The areas that the results of the dynamic array formulas need, also when a cell blocks the spill. The
+        /// key is the sheet name. A formula in this tree doesn't read the cells of the area.
+        /// </summary>
+        private readonly Dictionary<string, SheetDependencyTree> _spillTrees = new(XLHelper.SheetComparer);
+
+        /// <summary>
+        /// The area of each formula in <see cref="_spillTrees"/>.
+        /// </summary>
+        private readonly Dictionary<XLCellFormula, SheetArea> _spillAreas = new();
+
         public DependencyTree()
         {
             _visitor = new DependenciesVisitor();
@@ -76,6 +87,8 @@ namespace ClosedXML.Excel.CalcEngine
                         {
                             var bookArea = new SheetArea(sheet.Name, new Area(point, point));
                             tree.AddFormula(bookArea, formula, workbook);
+                            if (formula.IsDynamic)
+                                tree.SetSpillArea(new SheetPoint(sheet.Name, point), formula, formula.GetSpillRange(point));
                         }
                         else if (formula.Type == FormulaType.Array)
                         {
@@ -138,6 +151,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="formula">Formula to remove.</param>
         internal void RemoveFormula(XLCellFormula formula)
         {
+            RemoveSpillArea(formula);
             if (!_dependencies.TryGetValue(formula, out var dependencies))
                 return;
 
@@ -151,8 +165,34 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
+        /// <summary>
+        /// Set the area that the result of a dynamic array formula needs. A change of a cell in the area, or of its
+        /// merged ranges or tables, can block the spill or allow it.
+        /// </summary>
+        internal void SetSpillArea(SheetPoint formulaPoint, XLCellFormula formula, Area area)
+        {
+            var spillArea = new SheetArea(formulaPoint.SheetName, area);
+            if (_spillAreas.TryGetValue(formula, out var oldArea) && oldArea.Equals(spillArea))
+                return;
+
+            RemoveSpillArea(formula);
+            if (area.Width == 1 && area.Height == 1)
+                return;
+
+            var formulaArea = new SheetArea(formulaPoint.SheetName, new Area(formulaPoint.Point));
+            _spillTrees[formulaPoint.SheetName].AddDependent(area, new Dependent(formulaArea, formula));
+            _spillAreas.Add(formula, spillArea);
+        }
+
+        private void RemoveSpillArea(XLCellFormula formula)
+        {
+            if (_spillAreas.Remove(formula, out var spillArea))
+                _spillTrees[spillArea.Name].RemoveDependent(spillArea.Area, formula);
+        }
+
         internal void AddSheetTree(IXLWorksheet sheet)
         {
+            _spillTrees.Add(sheet.Name, new SheetDependencyTree());
             _sheetTrees.Add(sheet.Name, new SheetDependencyTree());
         }
 
@@ -167,19 +207,56 @@ namespace ClosedXML.Excel.CalcEngine
 
             foreach (var sheetTree in _sheetTrees.Values)
                 sheetTree.RenameSheet(oldSheetName, newSheetName);
+
+            // A spill area is always in the sheet of its formula.
+            _spillTrees.Remove(oldSheetName, out var renamedSpillTree);
+            renamedSpillTree!.RenameSheet(oldSheetName, newSheetName);
+            _spillTrees.Add(newSheetName, renamedSpillTree);
+            foreach (var (formula, spillArea) in _spillAreas.ToList())
+            {
+                if (XLHelper.SheetComparer.Equals(spillArea.Name, oldSheetName))
+                    _spillAreas[formula] = new SheetArea(newSheetName, spillArea.Area);
+            }
         }
 
         /// <summary>
-        /// Mark all formulas that depend (directly or transitively) on the area as dirty.
+        /// Mark all formulas that depend (directly or transitively) on the area as dirty. The formulas whose result
+        /// spills to a cell of the area are also dirty, because the change can block the spill or allow it.
         /// </summary>
-        internal void MarkDirty(SheetArea dirtyArea)
+        /// <param name="dirtyArea">The changed area.</param>
+        /// <param name="spillingFormula">The formula that changed the area with its spill. The spill doesn't block itself.</param>
+        /// <returns><c>true</c> if a formula became dirty.</returns>
+        internal bool MarkDirty(SheetArea dirtyArea, XLCellFormula? spillingFormula = null)
         {
             // BFS vs DFS: Although the longest chain found in the wild is 1000
             // formulas long, attacker could supply malicious excel with recursion
             // leading to stack overflow => use queue even with extra allocation cost.
             var queue = new Queue<SheetArea>();
-            var visited = new HashSet<AreaDependents>();
             queue.Enqueue(dirtyArea);
+            return PropagateDirty(queue, dirtyArea, spillingFormula);
+        }
+
+        /// <summary>
+        /// Mark the dynamic array formulas that need a cell of the area for their spill as dirty, with their dependents.
+        /// </summary>
+        internal void MarkSpillsDirty(SheetArea area)
+        {
+            PropagateDirty(new Queue<SheetArea>(), area, null);
+        }
+
+        private bool PropagateDirty(Queue<SheetArea> queue, SheetArea dirtyArea, XLCellFormula? spillingFormula)
+        {
+            var anyMarked = false;
+            var visited = new HashSet<AreaDependents>();
+            foreach (var spillArea in _spillTrees[dirtyArea.Name].FindDependentsAreas(dirtyArea.Area))
+            {
+                foreach (var dependent in spillArea.Dependents)
+                {
+                    if (!ReferenceEquals(dependent.Formula, spillingFormula))
+                        MarkDependent(dependent);
+                }
+            }
+
             while (queue.Count > 0)
             {
                 var affectedArea = queue.Dequeue();
@@ -192,15 +269,21 @@ namespace ClosedXML.Excel.CalcEngine
                         continue;
 
                     foreach (var dependent in area.Dependents)
-                    {
-                        // Ensure we don't end up in an infinite cycle
-                        if (dependent.IsDirty)
-                            continue;
-
-                        dependent.MarkDirty();
-                        queue.Enqueue(dependent.FormulaArea);
-                    }
+                        MarkDependent(dependent);
                 }
+            }
+
+            return anyMarked;
+
+            void MarkDependent(Dependent dependent)
+            {
+                // Ensure we don't end up in an infinite cycle
+                if (dependent.IsDirty)
+                    return;
+
+                dependent.MarkDirty();
+                anyMarked = true;
+                queue.Enqueue(dependent.FormulaArea);
             }
         }
 
@@ -294,18 +377,23 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private readonly struct Dependent
         {
+            private readonly SheetArea _formulaArea;
+
             /// <summary>
             /// Area that is invalidated, when precedent area is marked as
             /// dirty. Generally, it is an area of formula (1x1 for normal
-            /// formulas), larger for array formulas. Cell formula by itself
+            /// formulas), larger for array formulas. It is the current spill
+            /// range for dynamic array formulas. Cell formula by itself
             /// doesn't contain it's address to make it easier add/delete
             /// rows/cols.
             /// </summary>
-            internal readonly SheetArea FormulaArea;
+            internal SheetArea FormulaArea => Formula.IsDynamic
+                ? new SheetArea(_formulaArea.Name, Formula.GetSpillRange(_formulaArea.Area.FirstPoint))
+                : _formulaArea;
 
             internal Dependent(SheetArea formulaArea, XLCellFormula formula)
             {
-                FormulaArea = formulaArea;
+                _formulaArea = formulaArea;
                 Formula = formula;
             }
 

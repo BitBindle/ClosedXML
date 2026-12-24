@@ -308,7 +308,7 @@ namespace ClosedXML.Excel.IO
                         XLDataType.Boolean => new BooleanItem { Val = value.GetBoolean() },
                         XLDataType.Number => new NumberItem { Val = value.GetNumber() },
                         XLDataType.Text => new StringItem { Val = value.GetText() },
-                        XLDataType.Error => new ErrorItem { Val = value.GetError().ToDisplayString() },
+                        XLDataType.Error => new ErrorItem { Val = value.GetError().ToFileString() },
                         XLDataType.DateTime => new DateTimeItem { Val = value.GetDateTime() },
                         XLDataType.TimeSpan => new DateTimeItem { Val = DateTime.FromOADate(value.GetUnifiedNumber()) },
                         _ => throw new InvalidOperationException()

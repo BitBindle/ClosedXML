@@ -571,3 +571,28 @@ These functions give a different result, which agrees with Excel:
 * ``IPMT`` gives 0 for period 1 when the payment is at the start of the period.
 * A function gives ``#NUM!`` when its result is infinite or is not a number, for example
   ``PMT(12,360,1000)``. Before, the calculation threw ``ArgumentException``.
+
+*****************************************
+Dynamic array formulas
+*****************************************
+
+The calculation supports dynamic array formulas. Refer to the page about formulas for the rules.
+These changes can affect existing code:
+
+* ``IXLCell`` has the new members ``SetDynamicFormulaA1`` and ``HasDynamicFormula``. A class that
+  implements ``IXLCell`` does not compile until it adds them.
+* A dynamic array formula of a file was a legacy array formula after the load. It is now a dynamic
+  array formula. ``IXLCell.HasArrayFormula`` is ``false`` for it, and ``HasDynamicFormula`` is
+  ``true``. The other cells of the spill range have no formula.
+* The enum ``XLError`` has the new values ``Spill`` (``#SPILL!``) and ``Calculation`` (``#CALC!``).
+* A formula with the operator ``#`` threw ``NotImplementedException``. It now gives the spill range,
+  or ``#REF!`` if the cell has no dynamic array formula.
+* A save wrote the operator ``@`` as it is, but a file can't have it. It now writes the function, e.g.
+  ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
+* A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
+  formula that is not calculated.
+* A sort and a transpose of a range did not mark the formulas that read the range as dirty. They now do.
+* ``IXLRange.Transpose`` swapped cells outside the range if the numbers of its first row and its first
+  column were different. It now changes only the cells of the range.
+* After a recalculation with a cycle, the next recalculation could report a cycle for a formula that
+  is not in one. This does not occur now.

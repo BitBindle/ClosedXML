@@ -54,10 +54,11 @@ namespace ClosedXML.Excel.CalcEngine
             // Operand is a reference
             if (node.Operation is UnaryOp.ImplicitIntersection or UnaryOp.SpillRange)
             {
-                // Both operators are ignored for now, because *spill* operators
-                // is part of dynamic arrays (=ignore until they are implemented)
-                // and *Implicit intersection* only makes area smaller and is pretty
-                // rare operators = also skip for now (won't affect correctness).
+                // The spill range is known only after the calculation. A change of the
+                // range marks the first cell as dirty, so the operand is enough.
+                // *Implicit intersection* only makes area smaller and is pretty
+                // rare operators = skip for now (won't affect correctness).
+                context.HasSpillReference |= node.Operation == UnaryOp.SpillRange;
 
                 // The reference must be propagated upward, because there could be
                 // a range operator (e.g. `B7:@A1:A5`)
@@ -113,6 +114,10 @@ namespace ClosedXML.Excel.CalcEngine
                         for (var i = 1; i < sheetAreas.Count; ++i)
                             rangeArea = rangeArea.Range(sheetAreas[i].Area);
 
+                        // An operand can be larger than its area, e.g. D1#:F1.
+                        if (context.HasSpillReference)
+                            rangeArea = new Area(rangeArea.FirstPoint, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber));
+
                         rangeResult.Add(new SheetArea(sheetGroup.Key, rangeArea));
                     }
 
@@ -125,7 +130,7 @@ namespace ClosedXML.Excel.CalcEngine
                 {
                     // Intersection makes range smaller, so it's rather hard to optimize
                     // areas. We make a special case for the most frequent case.
-                    if (leftAreas.Count == 1 && rightAreas.Count == 1)
+                    if (leftAreas.Count == 1 && rightAreas.Count == 1 && !context.HasSpillReference)
                     {
                         var leftArea = leftAreas[0];
                         var rightArea = rightAreas[0];
@@ -262,12 +267,23 @@ namespace ClosedXML.Excel.CalcEngine
                     // Range operator across sheets can return an empty list.
                     var height = rangeAreas?.Select(x => x.Area.Height).DefaultIfEmpty(1).Max() ?? 1;
                     var width = rangeAreas?.Select(x => x.Area.Width).DefaultIfEmpty(1).Max() ?? 1;
+
+                    // The range can be larger than its area, e.g. SUMIF(C1#,">0",D1).
+                    if (context.HasSpillReference)
+                        (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
                         .ExtendBelow(Math.Max(0, height - x.Area.Height))
                         .ExtendRight(Math.Max(0, width - x.Area.Width)))).ToList());
                 }
 
                 return null;
+            }
+
+            if (XLHelper.FunctionComparer.Equals(node.Name, "ANCHORARRAY") && node.Parameters.Count == 1)
+            {
+                context.HasSpillReference = true;
+                return node.Parameters[0].Accept(context, this);
             }
 
             // All other functions can have references as arguments, but not as an output value.

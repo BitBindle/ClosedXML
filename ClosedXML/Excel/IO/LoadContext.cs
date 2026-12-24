@@ -13,6 +13,11 @@ internal class LoadContext
     /// </summary>
     private readonly Dictionary<string, List<XLConditionalFormat>> _pivotCfs = new(XLHelper.SheetComparer);
 
+    /// <summary>
+    /// The values of the <c>cm</c> attribute for a cell with a dynamic array formula.
+    /// </summary>
+    internal HashSet<uint> DynamicArrayMetaIndexes { get; init; } = new();
+
     internal void AddPivotTableCf(string sheetName, XLConditionalFormat conditionalFormat)
     {
         if (!_pivotCfs.TryGetValue(sheetName, out var list))

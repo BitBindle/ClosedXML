@@ -11,6 +11,11 @@ namespace ClosedXML.Excel
         private readonly XLWorkbook _workbook;
 
         /// <summary>
+        /// The collection calls it with the area of each added and removed range.
+        /// </summary>
+        private readonly Action<Area>? _onChanged;
+
+        /// <summary>
         /// Normally, XLRanges collection includes ranges from a single worksheet, but not necessarily.
         /// </summary>
         private readonly Dictionary<IXLWorksheet, IXLRangeIndex<XLRange>> _indexes;
@@ -27,9 +32,10 @@ namespace ClosedXML.Excel
             return rangeIndex;
         }
 
-        public XLRanges(XLWorksheet worksheet)
+        public XLRanges(XLWorksheet worksheet, Action<Area>? onChanged = null)
             : this(worksheet.Workbook)
         {
+            _onChanged = onChanged;
         }
 
         public XLRanges(XLWorkbook workbook)
@@ -68,7 +74,10 @@ namespace ClosedXML.Excel
         public void Add(XLRange range)
         {
             if (GetRangeIndex(range.Worksheet).Add(range))
+            {
                 Count++;
+                OnChanged(range.RangeAddress);
+            }
         }
 
         public void Add(IXLRangeBase range)
@@ -86,10 +95,18 @@ namespace ClosedXML.Excel
             if (GetRangeIndex(range.Worksheet).Remove(range.RangeAddress))
             {
                 Count--;
+                OnChanged(range.RangeAddress);
                 return true;
             }
 
             return false;
+        }
+
+        private void OnChanged(IXLRangeAddress address)
+        {
+            // A delete of all cells of a range makes its address invalid.
+            if (address.IsValid)
+                _onChanged?.Invoke(Area.FromRangeAddress(address));
         }
 
         /// <summary>
@@ -105,6 +122,9 @@ namespace ClosedXML.Excel
             {
                 Count -= index.RemoveAll(match ?? (_ => true));
             }
+
+            // The caller can remove many ranges, so don't collect the area of each one.
+            _onChanged?.Invoke(Area.Full);
         }
 
         public int Count { get; private set; }

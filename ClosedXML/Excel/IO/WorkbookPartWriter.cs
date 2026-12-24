@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.IO;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
@@ -272,7 +273,7 @@ namespace ClosedXML.Excel.IO
                     {
                         Name = xlDefinedName.Name,
                         LocalSheetId = sheetId,
-                        Text = xlDefinedName.ToString()
+                        Text = FormulaTransformation.ReplaceDynamicArrayOperators(xlDefinedName.RefersTo)
                     };
 
                     if (!xlDefinedName.Visible)
@@ -326,7 +327,7 @@ namespace ClosedXML.Excel.IO
                 var definedName = new DefinedName
                 {
                     Name = xlDefinedName.Name,
-                    Text = xlDefinedName.RefersTo
+                    Text = FormulaTransformation.ReplaceDynamicArrayOperators(xlDefinedName.RefersTo)
                 };
 
                 if (!xlDefinedName.Visible)

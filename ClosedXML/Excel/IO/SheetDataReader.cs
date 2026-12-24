@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Extensions;
 using ClosedXML.IO;
@@ -50,8 +51,19 @@ internal partial class SheetDataReader
     /// </summary>
     private char[] _cellValueBuffer = new char[64];
 
-    internal SheetDataReader(XmlTreeReader reader, XLWorksheet ws, XLWorkbookStyles styles, List<StringItem> sst)
+    /// <summary>
+    /// The values of the <c>cm</c> attribute for a cell with a dynamic array formula.
+    /// </summary>
+    private readonly HashSet<uint> _dynamicArrayMetaIndexes;
+
+    /// <summary>
+    /// The dynamic array formulas with their spill ranges.
+    /// </summary>
+    private readonly List<(Point Cell, XLCellFormula Formula, Area SpillRange)> _dynamicFormulas = new();
+
+    internal SheetDataReader(XmlTreeReader reader, XLWorksheet ws, XLWorkbookStyles styles, List<StringItem> sst, HashSet<uint> dynamicArrayMetaIndexes)
     {
+        _dynamicArrayMetaIndexes = dynamicArrayMetaIndexes;
         _reader = reader;
         _ws = ws;
         _styles = styles;
@@ -196,7 +208,9 @@ internal partial class SheetDataReader
         if (showPhonetic)
             xlCell.ShowPhonetic = true;
 
-        var cellMetaIndex = cm != 0 ? cm : (uint?)null;
+        // The formula keeps the property of a dynamic array formula. The writer sets the index of the property.
+        var isDynamic = _dynamicArrayMetaIndexes.Contains(cm);
+        var cellMetaIndex = cm != 0 && !isDynamic ? cm : (uint?)null;
         if (cellMetaIndex is not null)
             xlCell.CellMetaIndex = cellMetaIndex.Value;
 
@@ -207,7 +221,7 @@ internal partial class SheetDataReader
         var cellHasFormula = HasFormula;
         XLCellFormula? formula = null;
         if (cellHasFormula)
-            formula = SetCellFormula(cellAddress);
+            formula = SetCellFormula(cellAddress, isDynamic);
 
         // Unified code to load value. Value can be empty and only type specified (e.g. when formula doesn't save values)
         // String type is only for formulas, while shared string/inline string/date is only for pure cell values.
@@ -236,6 +250,10 @@ internal partial class SheetDataReader
             formula.IsDirty = true;
         }
 
+        // The file has the text #VALUE! for #SPILL! and #CALC!, so only a calculation finds the correct error.
+        if (formula is { IsDynamic: true } && xlCell.CachedValue is { IsError: true } value && value.GetError() == XLError.IncompatibleValue)
+            formula.IsDirty = true;
+
         // Inline text is dealt separately, because it is in a separate element.
         //var cellHasInlineString = @is is not null;
         if (@is is not null)
@@ -261,7 +279,7 @@ internal partial class SheetDataReader
         ResetFormula();
     }
 
-    private XLCellFormula? SetCellFormula(Point cellAddress)
+    private XLCellFormula? SetCellFormula(Point cellAddress, bool isDynamic)
     {
         if (!HasFormula)
             return null;
@@ -281,11 +299,20 @@ internal partial class SheetDataReader
         // Always set shareString flag to `false`, because the text result of
         // formula is stored directly in the sheet, not shared string table.
         XLCellFormula? formula = null;
+        var formulaText = FormulaTransformation.RestoreSpillOperator(_formulaText);
         if (formulaType == CellFormulaValues.Normal)
         {
-            formula = XLCellFormula.NormalA1(_formulaText);
+            formula = XLCellFormula.NormalA1(formulaText);
             formulaSlice.Set(cellAddress, formula);
             valueSlice.SetShareString(cellAddress, false);
+        }
+        else if (formulaType == CellFormulaValues.Array && isDynamic && _formulaArea is { } spillRange)
+        {
+            // The file has no formula in the other cells of the spill range, but they are read later.
+            formula = XLCellFormula.DynamicA1(formulaText);
+            formulaSlice.Set(cellAddress, formula);
+            valueSlice.SetShareString(cellAddress, false);
+            _dynamicFormulas.Add((cellAddress, formula, spillRange));
         }
         else if (formulaType == CellFormulaValues.Array && _formulaArea is { } arrayArea) // Child cells of an array may have array type, but not ref, that is reserved for master cell
         {
@@ -293,7 +320,7 @@ internal partial class SheetDataReader
 
             // Because cells are read from top-to-bottom, from left-to-right, none of child cells have
             // a formula yet. Also, Excel doesn't allow change of array data, only through parent formula.
-            formula = XLCellFormula.Array(_formulaText, arrayArea, aca);
+            formula = XLCellFormula.Array(formulaText, arrayArea, aca);
             formulaSlice.SetArray(arrayArea, formula);
 
             for (var col = arrayArea.FirstPoint.Column; col <= arrayArea.LastPoint.Column; ++col)
@@ -314,11 +341,11 @@ internal partial class SheetDataReader
             {
                 // Spec: The first formula in a group of shared formulas is saved
                 // in the f element. This is considered the 'master' formula cell.
-                formula = XLCellFormula.NormalA1(_formulaText);
+                formula = XLCellFormula.NormalA1(formulaText);
                 formulaSlice.Set(cellAddress, formula);
 
                 // The key reason why Excel hates shared formulas is likely relative addressing and the messy situation it creates
-                var formulaR1C1 = FormulaConverter.ToR1C1(_formulaText, cellAddress.Row, cellAddress.Column);
+                var formulaR1C1 = FormulaConverter.ToR1C1(formulaText, cellAddress.Row, cellAddress.Column);
                 _sharedFormulasR1C1.Add(sharedIndex, formulaR1C1);
             }
             else
@@ -356,6 +383,16 @@ internal partial class SheetDataReader
         }
 
         return formula;
+    }
+
+    /// <summary>
+    /// Set the spill ranges of the dynamic array formulas. Call it when all cells are read.
+    /// </summary>
+    internal void SetSpillRanges()
+    {
+        var spills = _ws.Internals.CellsCollection.FormulaSlice.Spills;
+        foreach (var (cell, formula, spillRange) in _dynamicFormulas)
+            spills.SetLoadedRange(cell, formula, spillRange);
     }
 
     private void SetCellValue(CellValues dataType, ReadOnlySpan<char> cellValue, XLCell xlCell, XLCellFormatValue format)

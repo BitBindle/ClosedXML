@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using ClosedXML.Excel.Cells;
+using ClosedXML.Extensions;
 
 namespace ClosedXML.Excel
 {
@@ -269,6 +270,10 @@ namespace ClosedXML.Excel
             for (var row = area.TopRow + 1; row <= area.BottomRow; ++row)
             {
                 var value = valueSlice.GetCellValue(new Point(row, column));
+
+                // A file has one text for some errors. The shared items must be different.
+                if (value.IsError)
+                    value = value.GetError().ToFileError();
 
                 // Add to shared items first, because value can be an index to shared items.
                 if (uniqueItems.Add(value))

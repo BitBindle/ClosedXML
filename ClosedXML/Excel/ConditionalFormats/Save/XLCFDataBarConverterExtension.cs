@@ -48,7 +48,7 @@ namespace ClosedXML.Excel
                 ? GetCFType(contentType1.ToOpenXml())
                 : ConditionalFormattingValueObjectTypeValues.AutoMin;
             var cfMin = new ConditionalFormattingValueObject { Type = cfMinType };
-            if (cf.Values.Any() && cf.Values[1]?.Value is { } minValue)
+            if (XLCFBaseConverter.GetThreshold(cf, 1) is { } minValue)
             {
                 cfMin.Type = ConditionalFormattingValueObjectTypeValues.Numeric;
                 cfMin.Append(new Formula() { Text = minValue });
@@ -58,7 +58,7 @@ namespace ClosedXML.Excel
                 ? GetCFType(contentType2.ToOpenXml())
                 : ConditionalFormattingValueObjectTypeValues.AutoMax;
             var cfMax = new ConditionalFormattingValueObject { Type = cfMaxType };
-            if (cf.Values.Count >= 2 && cf.Values[2]?.Value is { } maxValue)
+            if (XLCFBaseConverter.GetThreshold(cf, 2) is { } maxValue)
             {
                 cfMax.Type = ConditionalFormattingValueObjectTypeValues.Numeric;
                 cfMax.Append(new Formula() { Text = maxValue });

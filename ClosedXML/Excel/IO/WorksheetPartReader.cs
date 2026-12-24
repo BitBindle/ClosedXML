@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Xml;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Extensions;
 using ClosedXML.IO;
 using ClosedXML.Utils;
@@ -92,7 +93,7 @@ internal class WorksheetPartReader
                 else if (reader.ElementType == typeof(Columns))
                     LoadColumns(ws, LoadElement<Columns>(reader));
                 else if (reader.ElementType == typeof(SheetData))
-                    LoadSheetData(ws, sst, reader);
+                    LoadSheetData(ws, sst, context, reader);
                 else if (reader.ElementType == typeof(AutoFilter))
                     AutoFilterReader.LoadAutoFilter(LoadElement<AutoFilter>(reader), ws);
                 else if (reader.ElementType == typeof(SheetProtection))
@@ -127,7 +128,7 @@ internal class WorksheetPartReader
     }
 
     // TODO: Replace temporary method to read <SheetData>, so it doesn't have to touch the OpenXmlPartReader internals
-    private static void LoadSheetData(XLWorksheet ws, List<StringItem> sst, OpenXmlPartReader reader)
+    private static void LoadSheetData(XLWorksheet ws, List<StringItem> sst, LoadContext context, OpenXmlPartReader reader)
     {
         var xmlReader = OpenXmlPartXmlReaderField.GetValue(reader) as XmlReader
             ?? throw new InvalidOperationException("OpenXmlPartReader has no XML reader.");
@@ -138,8 +139,9 @@ internal class WorksheetPartReader
 
         using (var treeReader = new XmlTreeReader(xmlReader, XmlToEnumMapper.Instance, ws.Workbook.StrictAttributeParsing, leaveOpen: true))
         {
-            var sheetDataReader = new SheetDataReader(treeReader, ws, ws.Workbook.Styles, sst);
+            var sheetDataReader = new SheetDataReader(treeReader, ws, ws.Workbook.Styles, sst, context.DynamicArrayMetaIndexes);
             sheetDataReader.ParseCtSheetData("sheetData", OpenXmlConst.Main2006SsNs);
+            sheetDataReader.SetSpillRanges();
         }
 
         if (xmlReader.NodeType == XmlNodeType.EndElement)
@@ -368,7 +370,7 @@ internal class WorksheetPartReader
                 // non-empty formulas should also be ignored (Excel behavior).
                 var nonEmptyFormulas = fr.Elements<Formula>()
                     .Where(static f => !String.IsNullOrEmpty(f.Text))
-                    .Select<Formula, XLFormula>(f => GetFormula(XStringConvert.Decode(f.Text)))
+                    .Select<Formula, XLFormula>(f => GetFormula(DecodeFormula(f.Text)))
                     .ToList();
                 if (conditionalFormat.Operator is XLCFOperator.Between or XLCFOperator.NotBetween)
                 {
@@ -398,7 +400,7 @@ internal class WorksheetPartReader
                 if (formula is null)
                     throw PartStructureException.IncorrectElementsCount();
 
-                conditionalFormat.Values.Add(GetFormula(XStringConvert.Decode(formula.Text)));
+                conditionalFormat.Values.Add(GetFormula(DecodeFormula(formula.Text)));
             }
             else if (conditionalFormat.ConditionalFormatType is
                      XLConditionalFormatType.ContainsText or
@@ -466,6 +468,11 @@ internal class WorksheetPartReader
         }
     }
 
+    /// <summary>
+    /// Get the text of an <c>ST_Formula</c>. It can contain escaped characters (<c>_xHHHH_</c>).
+    /// </summary>
+    private static string DecodeFormula(string text) => FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(text));
+
     private static XLFormula GetFormula(String value)
     {
         var formula = new XLFormula();
@@ -480,8 +487,8 @@ internal class WorksheetPartReader
         {
             if (c.Type != null)
                 conditionalFormat.ContentTypes.Add(c.Type.Value.ToClosedXml());
-            if (c.Val != null)
-                conditionalFormat.Values.Add(new XLFormula { Value = c.Val.Value });
+            if (c.Val?.Value is { } threshold)
+                conditionalFormat.Values.Add(new XLFormula { Value = FormulaTransformation.RestoreSpillOperator(threshold) });
             else
                 conditionalFormat.Values.Add(null);
 
@@ -518,9 +525,8 @@ internal class WorksheetPartReader
                 if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
                 if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
                 if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                // The formulas are ST_Formula values. They can contain escaped characters (_xHHHH_).
-                if (dvs.Formula1 != null) dvt.MinValue = XStringConvert.Decode(dvs.Formula1.Text);
-                if (dvs.Formula2 != null) dvt.MaxValue = XStringConvert.Decode(dvs.Formula2.Text);
+                if (dvs.Formula1 != null) dvt.MinValue = DecodeFormula(dvs.Formula1.Text);
+                if (dvs.Formula2 != null) dvt.MaxValue = DecodeFormula(dvs.Formula2.Text);
             }
         }
     }
@@ -713,8 +719,8 @@ internal class WorksheetPartReader
                 if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
                 if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
                 if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                if (dvs.DataValidationForumla1 != null) dvt.MinValue = dvs.DataValidationForumla1.InnerText;
-                if (dvs.DataValidationForumla2 != null) dvt.MaxValue = dvs.DataValidationForumla2.InnerText;
+                if (dvs.DataValidationForumla1 != null) dvt.MinValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla1.InnerText);
+                if (dvs.DataValidationForumla2 != null) dvt.MaxValue = FormulaTransformation.RestoreSpillOperator(dvs.DataValidationForumla2.InnerText);
             }
         }
 

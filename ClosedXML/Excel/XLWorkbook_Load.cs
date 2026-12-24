@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.IO;
 using ClosedXML.IO;
 using ClosedXML.Utils;
@@ -87,11 +88,11 @@ namespace ClosedXML.Excel
 
         private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet)
         {
-            var context = new LoadContext();
             ShapeIdManager = new XLIdManager();
             SetProperties(dSpreadsheet);
 
             var workbookPart = dSpreadsheet.WorkbookPart ?? throw PartStructureException.RequiredElementIsMissing("workbook");
+            var context = new LoadContext { DynamicArrayMetaIndexes = DynamicArrayMetadata.GetIndexes(workbookPart) };
             var workbook = workbookPart.Workbook ?? throw PartStructureException.RequiredElementIsMissing("workbook");
 
             LoadWorkbookTheme(workbookPart.ThemePart, this);
@@ -360,7 +361,7 @@ namespace ClosedXML.Excel
                                 xlField.TotalsRowFunction = tableColumn.TotalsRowFunction.Value.ToClosedXml();
 
                             if (tableColumn.TotalsRowFormula != null)
-                                xlField.TotalsRowFormulaA1 = XStringConvert.Decode(tableColumn.TotalsRowFormula.Text);
+                                xlField.LoadTotalsRowFormula(FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));
 
                             if (tableColumn.TotalsRowLabel != null)
                                 xlField.TotalsRowLabel = tableColumn.TotalsRowLabel.Value;
@@ -1039,7 +1040,7 @@ namespace ClosedXML.Excel
                 if (definedName.LocalSheetId?.HasValue ?? false) localSheetId = Convert.ToInt32(definedName.LocalSheetId.Value);
 
                 // The text is an ST_Formula. It can contain escaped characters (_xHHHH_).
-                var text = XStringConvert.Decode(definedName.Text);
+                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(definedName.Text));
 
                 if (name == "_xlnm.Print_Area")
                 {

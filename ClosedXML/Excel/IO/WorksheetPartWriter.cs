@@ -1,3 +1,4 @@
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.ContentManagers;
 using ClosedXML.Excel.Exceptions;
 using ClosedXML.Extensions;
@@ -897,6 +898,11 @@ namespace ClosedXML.Excel.IO
                 }
             }
 
+            static string GetDataValidationText(string value)
+            {
+                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(value));
+            }
+
             // Save validations that don't use another sheet. It must have at least 1 child, XML doesn't allow 0.
             if (!dataValidationsStandard.Any(d => d.DataValidation.IsDirty()))
             {
@@ -921,8 +927,8 @@ namespace ClosedXML.Excel.IO
                     var dataValidation = new DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
-                        Formula1 = new Formula1(XmlEncoder.EncodeString(minValue)),
-                        Formula2 = new Formula2(XmlEncoder.EncodeString(maxValue)),
+                        Formula1 = new Formula1(GetDataValidationText(minValue)),
+                        Formula2 = new Formula2(GetDataValidationText(maxValue)),
                         Type = dv.AllowedValues.ToOpenXml(),
                         ShowErrorMessage = dv.ShowErrorMessage,
                         Prompt = XmlEncoder.EncodeString(dv.InputMessage),
@@ -999,8 +1005,8 @@ namespace ClosedXML.Excel.IO
                     var dataValidation = new X14.DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
-                        DataValidationForumla1 = !string.IsNullOrWhiteSpace(minValue) ? new X14.DataValidationForumla1(new OfficeExcel.Formula(minValue)) : null,
-                        DataValidationForumla2 = !string.IsNullOrWhiteSpace(maxValue) ? new X14.DataValidationForumla2(new OfficeExcel.Formula(maxValue)) : null,
+                        DataValidationForumla1 = !string.IsNullOrWhiteSpace(minValue) ? new X14.DataValidationForumla1(new OfficeExcel.Formula(FormulaTransformation.ReplaceDynamicArrayOperators(minValue))) : null,
+                        DataValidationForumla2 = !string.IsNullOrWhiteSpace(maxValue) ? new X14.DataValidationForumla2(new OfficeExcel.Formula(FormulaTransformation.ReplaceDynamicArrayOperators(maxValue))) : null,
                         Type = dv.AllowedValues.ToOpenXml(),
                         ShowErrorMessage = dv.ShowErrorMessage,
                         Prompt = XmlEncoder.EncodeString(dv.InputMessage),
@@ -1443,7 +1449,7 @@ namespace ClosedXML.Excel.IO
             if (dataType == XLDataType.Text)
             {
                 var text = xlCell.GetText();
-                if (xlCell.HasFormula)
+                if (xlCell.HasFormula || xlCell.SpillOwner is not null)
                 {
                     WriteStringValue(w, text);
                 }
@@ -1501,7 +1507,7 @@ namespace ClosedXML.Excel.IO
             }
             else if (dataType == XLDataType.Error)
             {
-                WriteStringValue(w, xlCell.Value.GetError().ToDisplayString());
+                WriteStringValue(w, xlCell.Value.GetError().ToFileString());
             }
             else
             {
@@ -2346,7 +2352,12 @@ namespace ClosedXML.Excel.IO
                 // the thickBot/thickBot attributes.
             }
 
-            static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId)
+            static string? GetFormulaText(XLCell xlCell)
+            {
+                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(xlCell.FormulaA1));
+            }
+
+            static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId, SaveContext context)
             {
                 w.WriteStartElement("c", Main2006SsNs);
 
@@ -2363,8 +2374,9 @@ namespace ClosedXML.Excel.IO
                 if (xlCell.ShowPhonetic)
                     w.WriteAttributeString("ph", TrueValue);
 
-                if (xlCell.CellMetaIndex is not null)
-                    w.WriteAttribute("cm", xlCell.CellMetaIndex.Value);
+                var cellMetaIndex = xlCell.HasDynamicFormula ? context.DynamicArrayMetaIndex : xlCell.CellMetaIndex;
+                if (cellMetaIndex is not null)
+                    w.WriteAttribute("cm", cellMetaIndex.Value);
 
                 if (xlCell.ValueMetaIndex is not null)
                     w.WriteAttribute("vm", xlCell.ValueMetaIndex.Value);
@@ -2393,7 +2405,7 @@ namespace ClosedXML.Excel.IO
                         }
                     }
 
-                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, dataType, styleId);
+                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, dataType, styleId, context);
 
                     var xlFormula = xlCell.Formula;
                     if (xlFormula.Type == FormulaType.DataTable)
@@ -2431,23 +2443,23 @@ namespace ClosedXML.Excel.IO
 
                         xml.WriteEndElement(); // f
                     }
-                    else if (xlCell.HasArrayFormula)
+                    else if (xlCell.HasArrayFormula || xlCell.HasDynamicFormula)
                     {
-                        var isMasterCell = xlCell.Formula.Range.FirstPoint == xlCell.Point;
+                        var isMasterCell = xlCell.HasDynamicFormula || xlCell.Formula.Range.FirstPoint == xlCell.Point;
                         if (isMasterCell)
                         {
                             xml.WriteStartElement("f", Main2006SsNs);
                             xml.WriteAttributeString("t", "array");
                             var formulaReference = xlCell.FormulaReference ?? throw new InvalidOperationException("The array formula has no range.");
                             xml.WriteAttributeString("ref", formulaReference.ToStringRelative());
-                            xml.WriteString(XmlEncoder.EncodeString(xlCell.FormulaA1));
+                            xml.WriteString(GetFormulaText(xlCell));
                             xml.WriteEndElement(); // f
                         }
                     }
                     else
                     {
                         xml.WriteStartElement("f", Main2006SsNs);
-                        xml.WriteString(XmlEncoder.EncodeString(xlCell.FormulaA1));
+                        xml.WriteString(GetFormulaText(xlCell));
                         xml.WriteEndElement(); // f
                     }
 
@@ -2455,6 +2467,16 @@ namespace ClosedXML.Excel.IO
                     {
                         WriteCellValue(xml, xlCell, context);
                     }
+
+                    xml.WriteEndElement(); // cell
+                }
+                else if (xlCell.SpillOwner is not null)
+                {
+                    // The value is a result of the formula, so write it only when the formula cell also has its value.
+                    var writeValue = options.EvaluateFormulasBeforeSaving && !xlCell.NeedsRecalculation;
+                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, writeValue ? FormulaDataType[(int)xlCell.DataType] : null, styleId, context);
+                    if (writeValue)
+                        WriteCellValue(xml, xlCell, context);
 
                     xml.WriteEndElement(); // cell
                 }
@@ -2467,7 +2489,7 @@ namespace ClosedXML.Excel.IO
                     // Excel requires that table totals row label attribute in tableColumn must match the cell
                     // string from SST. If they don't match, Excel will consider it a corrupt workbook.
                     var sharedStringId = context.GetSharedStringId(xlCell, totalsRowLabel);
-                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, "s", styleId);
+                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, "s", styleId, context);
                     xml.WriteStartElement("v", Main2006SsNs);
                     xml.WriteNumberValue(sharedStringId);
                     xml.WriteEndElement();
@@ -2477,7 +2499,7 @@ namespace ClosedXML.Excel.IO
                 {
                     // Cell contains only a value
                     var dataType = GetCellValueType(xlCell);
-                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, dataType, styleId);
+                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, dataType, styleId, context);
 
                     WriteCellValue(xml, xlCell, context);
                     xml.WriteEndElement(); // cell
@@ -2486,7 +2508,7 @@ namespace ClosedXML.Excel.IO
                 {
                     // Cell is blank and should be written only if it has different style from parent.
                     // Non-written cells use inherited style of a row.
-                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, null, styleId);
+                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, null, styleId, context);
                     xml.WriteEndElement(); // cell
                 }
             }

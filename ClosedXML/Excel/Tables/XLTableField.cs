@@ -133,6 +133,17 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Set the formula of the table part. The cell keeps its formula if the text is the same, because the table
+        /// part doesn't have the type and the value of the formula.
+        /// </summary>
+        internal void LoadTotalsRowFormula(string formula)
+        {
+            totalsRowFunction = XLTotalsRowFunction.Custom;
+            if (TotalsCell is { } cell && cell.FormulaA1 != formula)
+                cell.FormulaA1 = formula;
+        }
+
         public XLTotalsRowFunction TotalsRowFunction
         {
             get { return totalsRowFunction; }

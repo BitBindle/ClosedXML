@@ -30,7 +30,7 @@ namespace ClosedXML.Excel
         public string SheetName { get; }
 
         /// <inheritdoc cref="Excel.Point.Row"/>
-        public int Row => Point.Column;
+        public int Row => Point.Row;
 
         /// <inheritdoc cref="Excel.Point.Column"/>
         public int Column => Point.Column;

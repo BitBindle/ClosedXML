@@ -39,6 +39,12 @@ namespace ClosedXML.Excel
             public uint TableId { get; set; }
 
             /// <summary>
+            /// The value of the <c>cm</c> attribute for a cell with a dynamic array formula. It is <c>null</c> when the
+            /// workbook has no such formula.
+            /// </summary>
+            internal uint? DynamicArrayMetaIndex { get; set; }
+
+            /// <summary>
             /// The names of the saved tables. Excel compares table names without case.
             /// </summary>
             public HashSet<string> TableNames { get; private set; }

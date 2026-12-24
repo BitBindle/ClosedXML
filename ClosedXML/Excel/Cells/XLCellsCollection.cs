@@ -87,18 +87,22 @@ namespace ClosedXML.Excel
 
         internal void Clear(Area clearRange)
         {
+            FormulaSlice.Spills.RetractAll(clearRange);
             foreach (var slice in _slices)
                 slice.Clear(clearRange);
         }
 
         internal void DeleteAreaAndShiftLeft(Area rangeToDelete)
         {
+            // The calculation spills the formulas again, because a shift marks all formulas as dirty.
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftLeft(rangeToDelete);
         }
 
         internal void DeleteAreaAndShiftUp(Area rangeToDelete)
         {
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftUp(rangeToDelete);
         }
@@ -183,12 +187,14 @@ namespace ClosedXML.Excel
 
         internal void InsertAreaAndShiftDown(Area insertedRange)
         {
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftDown(insertedRange);
         }
 
         internal void InsertAreaAndShiftRight(Area insertedRange)
         {
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftRight(insertedRange);
         }
@@ -210,7 +216,9 @@ namespace ClosedXML.Excel
         /// <param name="sheetRange">Sheet that should have its rows rearranged.</param>
         internal void RemapRows(IList<int> map, Area sheetRange)
         {
+            FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.TopRow, SwapRows);
+            _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapRows(int prevRowNumber, int currentRowNumber)
             {
@@ -231,7 +239,9 @@ namespace ClosedXML.Excel
         /// <param name="sheetRange">Sheet that should have its columns rearranged.</param>
         internal void RemapColumns(IList<int> map, Area sheetRange)
         {
+            FormulaSlice.Spills.RetractAll(sheetRange);
             RemapRanges(map, sheetRange.LeftColumn, SwapColumns);
+            _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapColumns(int prevColNumber, int currentColNumber)
             {
@@ -356,6 +366,10 @@ namespace ClosedXML.Excel
             return false;
         }
 
+        /// <summary>
+        /// Swap two cells. The caller removes the spills from the cells first and marks their dependents as dirty at the
+        /// end, one time for all cells.
+        /// </summary>
         internal void SwapCellsContent(Point sp1, Point sp2)
         {
             ValueSlice.Swap(sp1, sp2);

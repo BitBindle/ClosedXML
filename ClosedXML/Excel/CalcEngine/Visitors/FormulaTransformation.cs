@@ -2,15 +2,21 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine.Visitors;
 
-internal static class FormulaTransformation
+internal static partial class FormulaTransformation
 {
+    private const string AnchorArray = "_xlfn.ANCHORARRAY(";
+
     private static readonly Lazy<PrefixTree> FutureFunctionSet = new(() => PrefixTree.Build(XLConstants.FutureFunctionMap.Value.Keys));
 
     private static readonly RenameFunctionsVisitor RemapFutureFunctions = new(XLConstants.FutureFunctionMap);
+
+    private static readonly OperatorVisitor ReplaceOperators = new();
 
     /// <summary>
     /// Add necessary prefixes to a user-supplied future functions without a prefix (e.g.
@@ -36,6 +42,128 @@ internal static class FormulaTransformation
         }
     }
 
+    /// <summary>
+    /// Replace the operators <c>#</c> and <c>@</c> with their functions (e.g. <c>SUM(D1#)</c> with
+    /// <c>SUM(_xlfn.ANCHORARRAY(D1))</c>). A formula in a file can't have the operators.
+    /// </summary>
+    /// <param name="formula">The formula in A1 form.</param>
+    internal static string ReplaceDynamicArrayOperators(string formula)
+    {
+        // Most formulas don't have the operators, so don't parse them.
+        if (!MightContainOperator(formula))
+            return formula;
+
+        // A formula of a data validation can start with the equals sign.
+        if (formula.StartsWith('='))
+            return "=" + ReplaceDynamicArrayOperators(formula[1..]);
+
+        try
+        {
+            // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
+            return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, ReplaceOperators);
+        }
+        catch (ParsingException)
+        {
+            // The text is not a formula, e.g. a text in a data validation.
+            return formula;
+        }
+    }
+
+    /// <summary>
+    /// Replace the function of the spill range operator with the operator (e.g. <c>SUM(_xlfn.ANCHORARRAY(D1))</c>
+    /// with <c>SUM(D1#)</c>) in a formula from a file. The parser can read the operator before a range operator or an
+    /// intersection (e.g. <c>D1#:E1</c>), but not the function.
+    /// </summary>
+    internal static string RestoreSpillOperator(string formula)
+    {
+        if (!formula.Contains(AnchorArray, StringComparison.OrdinalIgnoreCase))
+            return formula;
+
+        var restored = RestoreOperator(formula);
+
+        // The operator doesn't accept each argument of the function, e.g. a number.
+        return IsParsable(restored) ? restored : formula;
+
+        static bool IsParsable(string text)
+        {
+            try
+            {
+                FormulaConverter.ModifyA1(text, string.Empty, 1, 1, ReplaceOperators);
+                return true;
+            }
+            catch (ParsingException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Replace each function that has a cell or a name as its argument. The method goes through the text one time and
+    /// skips each text and each quoted sheet name.
+    /// </summary>
+    private static string RestoreOperator(string formula)
+    {
+        var restored = new StringBuilder(formula.Length);
+        var copied = 0;
+        var brackets = 0;
+        var i = 0;
+        while (i < formula.Length)
+        {
+            var c = formula[i];
+            if (c == '"' || (c == '\'' && brackets == 0))
+            {
+                // Two quotes in a text or a name are one quote. The loop reads them as the end and a new start.
+                var end = formula.IndexOf(c, i + 1);
+                i = end < 0 ? formula.Length : end + 1;
+                continue;
+            }
+
+            // In brackets, an apostrophe is before a special character of a column name, e.g. Table['[].
+            if (c == '\'')
+            {
+                i += 2;
+                continue;
+            }
+
+            if (c == '[')
+                brackets++;
+            else if (c == ']' && brackets > 0)
+                brackets--;
+
+            var isFunction = c == '_' && brackets == 0 && (i == 0 || !IsNameCharacter(formula[i - 1])) &&
+                             string.Compare(formula, i, AnchorArray, 0, AnchorArray.Length, StringComparison.OrdinalIgnoreCase) == 0;
+            if (!isFunction)
+            {
+                i++;
+                continue;
+            }
+
+            var argumentStart = i + AnchorArray.Length;
+            var argument = AnchorArgumentRegex().Match(formula, argumentStart);
+            if (!argument.Success)
+            {
+                i = argumentStart;
+                continue;
+            }
+
+            // The match ends with the parenthesis of the function.
+            restored.Append(formula, copied, i - copied).Append(argument.ValueSpan[..^1]).Append('#');
+            i = argumentStart + argument.Length;
+            copied = i;
+        }
+
+        return restored.Append(formula, copied, formula.Length - copied).ToString();
+
+        static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || c is '_' or '.';
+    }
+
+    /// <summary>
+    /// Matches a cell or a name, e.g. <c>'Sheet 1'!A1</c>, with the end of the function.
+    /// </summary>
+    [GeneratedRegex(@"\G(?:(?:'(?>(?:[^']|'')+)'|[\w.\[\]]+)!)?[\w.$?\\]+\)", RegexOptions.CultureInvariant)]
+    private static partial Regex AnchorArgumentRegex();
+
     private static bool MightContainFutureFunction(ReadOnlySpan<char> formula)
     {
         for (var i = 0; i < formula.Length; ++i)
@@ -45,6 +173,51 @@ internal static class FormulaTransformation
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The operator is after its operand, e.g. <c>D1#</c>. An error and a part of a structured reference have a
+    /// different character before the <c>#</c>, e.g. <c>#REF!</c> or <c>Table[#Data]</c>.
+    /// </summary>
+    private static bool MightContainOperator(ReadOnlySpan<char> formula)
+    {
+        if (formula.StartsWith("@"))
+            return true;
+
+        for (var i = 1; i < formula.Length; ++i)
+        {
+            // A structured reference has the character after a bracket, e.g. [@Name].
+            if (formula[i] == '@' && formula[i - 1] != '[')
+                return true;
+
+            if (formula[i] == '#' && (char.IsLetterOrDigit(formula[i - 1]) || formula[i - 1] is ')' or ']' or '_' or '.' or '?' or '\\'))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Replaces the operators of dynamic arrays with the functions that a file has for them.
+    /// </summary>
+    private sealed class OperatorVisitor : CopyVisitor
+    {
+        public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
+        {
+            var function = operation switch
+            {
+                UnaryOperation.SpillRange => "_xlfn.ANCHORARRAY",
+                UnaryOperation.ImplicitIntersection => "_xlfn.SINGLE",
+                _ => null
+            };
+            if (function is null)
+                return base.Unary(ctx, range, operation, arg);
+
+            // The range can include the spaces after the operator. A space can be the intersection operator.
+            var text = ctx.Formula.AsSpan(range.Start, range.End - range.Start);
+            var spaces = text[text.TrimEnd().Length..];
+            return TransformedSymbol.ToText(ctx.Formula, range, $"{function}({arg.AsSpan().TrimEnd()}){spaces}");
+        }
     }
 
     /// <summary>

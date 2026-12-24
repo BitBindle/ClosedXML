@@ -1,6 +1,8 @@
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using ClosedXML.Utils;
+using DocumentFormat.OpenXml;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -110,10 +112,10 @@ namespace ClosedXML.Excel.IO
 
                 if (xlField.IsConsistentFormula())
                 {
-                    string formula = xlField.Column.Cells()
+                    var formulaCell = (XLCell)xlField.Column.Cells()
                         .Skip(xlTable.ShowHeaderRow ? 1 : 0)
-                        .First()
-                        .FormulaA1;
+                        .First();
+                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(formulaCell.FormulaA1);
 
                     while (formula.StartsWith("=") && formula.Length > 1)
                         formula = formula.Substring(1);
@@ -122,7 +124,8 @@ namespace ClosedXML.Excel.IO
                     {
                         tableColumn.CalculatedColumnFormula = new CalculatedColumnFormula
                         {
-                            Text = XmlEncoder.EncodeString(formula)
+                            Text = XmlEncoder.EncodeString(formula),
+                            Array = IsArrayFormula(formulaCell)
                         };
                     }
                 }
@@ -136,7 +139,15 @@ namespace ClosedXML.Excel.IO
                         tableColumn.TotalsRowFunction = xlField.TotalsRowFunction.ToOpenXml();
 
                         if (xlField.TotalsRowFunction == XLTotalsRowFunction.Custom)
-                            tableColumn.TotalsRowFormula = new TotalsRowFormula(XmlEncoder.EncodeString(xlField.TotalsRowFormulaA1));
+                        {
+                            var totalsCell = (XLCell)xlField.TotalsCell!;
+                            var formula = FormulaTransformation.ReplaceDynamicArrayOperators(totalsCell.FormulaA1);
+                            tableColumn.TotalsRowFormula = new TotalsRowFormula
+                            {
+                                Text = XmlEncoder.EncodeString(formula),
+                                Array = IsArrayFormula(totalsCell)
+                            };
+                        }
                     }
 
                     if (!String.IsNullOrWhiteSpace(xlField.TotalsRowLabel))
@@ -177,6 +188,11 @@ namespace ClosedXML.Excel.IO
             table.AppendChild(tableStyleInfo1);
 
             tableDefinitionPart.Table = table;
+        }
+
+        private static BooleanValue? IsArrayFormula(XLCell cell)
+        {
+            return cell.HasDynamicFormula || cell.HasArrayFormula ? true : null;
         }
 
         private static string GetTableName(XLTable xlTable, SaveContext context)
