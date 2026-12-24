@@ -25,19 +25,24 @@ internal class MovedAreaRefModVisitor : CopyVisitor
     private readonly int _columns;
     private readonly XLAreaShift _shift;
     private readonly bool _keepsDistance;
+    private readonly int _ruleRows;
+    private readonly int _ruleColumns;
 
     /// <param name="movedArea">The area before the move.</param>
     /// <param name="rows">The number of rows of the move.</param>
     /// <param name="columns">The number of columns of the move.</param>
     /// <param name="shift">The insert or the delete.</param>
     /// <param name="origin">The first cell of the rule before the move.</param>
-    internal MovedAreaRefModVisitor(SheetArea movedArea, int rows, int columns, XLAreaShift shift, Point origin)
+    /// <param name="destination">The first cell of the rule after the move. It can differ from the move of the area.</param>
+    internal MovedAreaRefModVisitor(SheetArea movedArea, int rows, int columns, XLAreaShift shift, Point origin, Point destination)
     {
         _movedArea = movedArea;
         _rows = rows;
         _columns = columns;
         _shift = shift;
-        _keepsDistance = shift.ShiftPoint(origin) != new Point(origin.Row + rows, origin.Column + columns);
+        _keepsDistance = shift.ShiftPoint(origin) != destination;
+        _ruleRows = destination.Row - origin.Row;
+        _ruleColumns = destination.Column - origin.Column;
     }
 
     public override TransformedSymbol SheetReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
@@ -84,8 +89,8 @@ internal class MovedAreaRefModVisitor : CopyVisitor
         if (!_keepsDistance)
             return shifted;
 
-        var hasRelativePart = IsRelative(reference.First) || IsRelative(reference.Second);
-        if (shifted is null && !hasRelativePart)
+        // A relative row or column has a new cell at the same distance, but an absolute one is no longer in the sheet.
+        if (shifted is null && !IsRelative(reference.First) && !IsRelative(reference.Second))
             return null;
 
         var other = shifted ?? reference;
@@ -93,12 +98,12 @@ internal class MovedAreaRefModVisitor : CopyVisitor
     }
 
     /// <summary>
-    /// Move the relative row and the relative column by the offset of the area. The absolute ones come from the shift.
+    /// Move the relative row and the relative column by the offset of the rule. The absolute ones come from the shift.
     /// </summary>
     private RowCol MoveRelative(RowCol cell, RowCol shifted)
     {
-        var row = cell.RowType == ReferenceAxisType.Relative ? cell.RowValue + _rows : shifted.RowValue;
-        var column = cell.ColumnType == ReferenceAxisType.Relative ? cell.ColumnValue + _columns : shifted.ColumnValue;
+        var row = cell.RowType == ReferenceAxisType.Relative ? cell.RowValue + _ruleRows : shifted.RowValue;
+        var column = cell.ColumnType == ReferenceAxisType.Relative ? cell.ColumnValue + _ruleColumns : shifted.ColumnValue;
 
         // The distance can be to a cell outside of the sheet.
         if (cell.RowType == ReferenceAxisType.Relative && row is < XLHelper.MinRowNumber or > XLHelper.MaxRowNumber)
@@ -110,9 +115,12 @@ internal class MovedAreaRefModVisitor : CopyVisitor
         return new RowCol(cell.RowType, row, cell.ColumnType, column, cell.Style);
     }
 
-    private static bool IsRelative(RowCol cell)
+    /// <summary>
+    /// Is the row relative, if the shift changes rows, or the column, if it changes columns?
+    /// </summary>
+    private bool IsRelative(RowCol cell)
     {
-        return cell.RowType == ReferenceAxisType.Relative || cell.ColumnType == ReferenceAxisType.Relative;
+        return (_shift.MovesRows ? cell.RowType : cell.ColumnType) == ReferenceAxisType.Relative;
     }
 
     private bool IsInMovedArea(ReferenceArea reference)

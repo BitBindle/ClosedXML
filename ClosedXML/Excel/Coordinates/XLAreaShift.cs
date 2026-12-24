@@ -115,6 +115,9 @@ internal sealed class XLAreaShift
             point => point.InRangeOrToRight(area) ? Move(point, 0, area.Width) : point);
     }
 
+    /// <inheritdoc cref="_movesRows"/>
+    internal bool MovesRows => _movesRows;
+
     /// <summary>
     /// Get the new position of a cell of the changed sheet. The result is null when the shift removes the cell.
     /// </summary>

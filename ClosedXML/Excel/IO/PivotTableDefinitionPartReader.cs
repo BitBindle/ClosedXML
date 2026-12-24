@@ -357,7 +357,7 @@ internal class PivotTableDefinitionPartReader
         var subtotalCaption = XStringConvert.Decode(pivotField.SubtotalCaption?.Value);
         var showDropDowns = pivotField.ShowDropDowns?.Value ?? true;
         var hiddenLevel = pivotField.HiddenLevel?.Value ?? false;
-        var uniqueMemberProperty = pivotField.UniqueMemberProperty?.Value;
+        var uniqueMemberProperty = XStringConvert.Decode(pivotField.UniqueMemberProperty?.Value);
         var compact = pivotField.Compact?.Value ?? true;
         var allDrilled = pivotField.AllDrilled?.Value ?? false;
         var numberFormatId = checked((int?)pivotField.NumberFormatId?.Value);

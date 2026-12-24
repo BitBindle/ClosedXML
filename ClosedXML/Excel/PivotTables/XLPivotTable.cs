@@ -1512,10 +1512,10 @@ namespace ClosedXML.Excel
             foreach (var format in formats)
             {
                 var origin = format.Areas[0].FirstPoint;
-                var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns, shift, origin);
+                var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area).ToList();
+                var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns, shift, origin, areas[0].FirstPoint);
                 format.ModifyFormulas(_worksheet.Name, origin, refMod);
-                var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
-                format.Areas = new XLAreaList(areas.ToList());
+                format.Areas = new XLAreaList(areas);
             }
         }
 

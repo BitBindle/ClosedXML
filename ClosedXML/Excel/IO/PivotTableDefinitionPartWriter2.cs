@@ -133,7 +133,7 @@ internal class PivotTableDefinitionPartWriter2
             xml.WriteAttributeOptional("subtotalCaption", EncodeText(pf.SubtotalCaption));
             xml.WriteAttributeDefault("showDropDowns", pf.ShowDropDowns, true);
             xml.WriteAttributeDefault("hiddenLevel", pf.HiddenLevel, false);
-            xml.WriteAttributeOptional("uniqueMemberProperty", pf.UniqueMemberProperty);
+            xml.WriteAttributeOptional("uniqueMemberProperty", EncodeText(pf.UniqueMemberProperty));
             xml.WriteAttributeDefault("compact", pf.Compact, true);
             xml.WriteAttributeDefault("allDrilled", pf.AllDrilled, false);
             xml.WriteAttributeOptional("numFmtId", context.GetNumberFormatId(pf.NumberFormatValue));
