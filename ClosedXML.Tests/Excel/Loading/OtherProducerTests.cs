@@ -188,6 +188,9 @@ internal class OtherProducerTests
     [TestCase("OFFSET($A$1,0,0,5,2)", "")]
     [TestCase("OFFSET('S1'!$A$1", "")]
     [TestCase("'S1'!$A$1:$B$2,$D$1,$E$2", "A1:B2")]
+    // An older version of ClosedXML writes this text after a delete of a part of a print area.
+    [TestCase("S1!#REF!:$C$1", "")]
+    [TestCase("S1!#REF!:$C$1,S1!$A$1:$B$2", "A1:B2")]
     public void Print_area_that_is_not_a_valid_name_does_not_stop_load(string formula, string expected)
     {
         using var file = CreateFileWithDefinedNames($"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""");
