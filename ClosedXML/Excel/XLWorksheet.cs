@@ -726,9 +726,10 @@ namespace ClosedXML.Excel
         private void CopyTablesTo(XLWorksheet targetSheet)
         {
             var newNames = new Dictionary<string, string>();
+            var usedNames = TableNameGenerator.GetTableNames(targetSheet.Workbook);
             foreach (var table in Tables)
             {
-                var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name);
+                var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);
                 table.CopyTo(targetSheet, copyData: false, newName);
                 if (newName != table.Name)
                     newNames.Add(table.Name, newName);
@@ -737,6 +738,7 @@ namespace ClosedXML.Excel
             if (newNames.Count == 0)
                 return;
 
+            var tableRename = new RenameRefModVisitor { Tables = newNames };
             var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;
             var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();
             using (var enumerator = formulaSlice.GetForwardEnumerator(Excel.Area.Full))
@@ -747,7 +749,7 @@ namespace ClosedXML.Excel
                     if (enumerator.Current is not { } formula || (formula.Type == FormulaType.Array && formula.Range.FirstPoint != enumerator.Point))
                         continue;
 
-                    if (formula.GetCopyWithTableNames(enumerator.Point, targetSheet.Name, newNames) is { } renamedFormula)
+                    if (formula.GetCopyWithTableNames(enumerator.Point, targetSheet.Name, tableRename) is { } renamedFormula)
                         renamedFormulas.Add((enumerator.Point, renamedFormula));
                 }
             }

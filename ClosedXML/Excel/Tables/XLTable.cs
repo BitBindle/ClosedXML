@@ -743,12 +743,13 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void InitializeHeaderRow(Boolean hasHeaderRow)
         {
+            // The header cells can have new values since the last read of the fields.
+            _lastRangeAddress = null;
             if (hasHeaderRow && _showHeaderRow)
                 return;
 
             _showHeaderRow = hasHeaderRow;
             _fieldNames = CreateFieldNames();
-            _lastRangeAddress = null;
         }
 
         internal void OnAddedToTables()
@@ -1068,10 +1069,10 @@ namespace ClosedXML.Excel
 
             var targetRange = targetSheet.Range(RangeAddress.WithoutWorksheet());
 
-            // A table without used cells has nothing to copy. The copy of a sheet copies the cells
-            // before the tables, so it does not copy the data.
+            // Copy all cells of the table, because its first row and its first column can be blank. The copy of a
+            // sheet copies the cells before the tables, so it does not copy the data.
             if (copyData)
-                RangeUsed()?.CopyTo(targetRange);
+                CopyTo((IXLRangeBase)targetRange);
 
             // The name belongs to an existing table. A name from a file can break a rule of Excel.
             var newTable = (XLTable)targetSheet.Table(targetRange, name ?? Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, hasHeaderRow: ShowHeaderRow);

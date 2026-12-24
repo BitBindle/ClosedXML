@@ -378,9 +378,9 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
         /// <param name="sheetName">The name of the sheet of the formula.</param>
-        /// <param name="tableNames">The new name of each table. The key is the old name.</param>
+        /// <param name="tableRename">The visitor that changes the names of the tables.</param>
         /// <returns>The changed copy, or <c>null</c> when the formula does not use the tables.</returns>
-        internal XLCellFormula? GetCopyWithTableNames(Point origin, string sheetName, IReadOnlyDictionary<string, string> tableNames)
+        internal XLCellFormula? GetCopyWithTableNames(Point origin, string sheetName, RenameRefModVisitor tableRename)
         {
             // Most formulas do not use a table, so do not parse them.
             if (Type == FormulaType.DataTable || !A1.Contains('['))
@@ -389,7 +389,7 @@ namespace ClosedXML.Excel
             string renamed;
             try
             {
-                renamed = FormulaConverter.ModifyA1(A1, sheetName, origin.Row, origin.Column, new RenameRefModVisitor { Tables = tableNames });
+                renamed = FormulaConverter.ModifyA1(A1, sheetName, origin.Row, origin.Column, tableRename);
             }
             catch (ParsingException)
             {

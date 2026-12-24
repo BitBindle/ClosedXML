@@ -37,20 +37,28 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the names of all tables of the workbook.
+        /// </summary>
+        internal static HashSet<string> GetTableNames(XLWorkbook workbook)
+        {
+            return new HashSet<string>(
+                workbook.WorksheetsInternal.SelectMany<XLWorksheet, XLTable>(ws => ws.Tables).Select(table => table.Name),
+                XLHelper.NameComparer);
+        }
+
+        /// <summary>
         /// Get a name for the copy of a table. The copy keeps the name, unless the workbook already uses it.
         /// </summary>
         /// <param name="workbook">The workbook of the copy.</param>
         /// <param name="tableName">The name of the copied table.</param>
-        internal static string GetCopyName(XLWorkbook workbook, string tableName)
+        /// <param name="usedNames">The names of the tables of the workbook. The method adds the new name.</param>
+        internal static string GetCopyName(XLWorkbook workbook, string tableName, HashSet<string> usedNames)
         {
-            var usedNames = new HashSet<string>(
-                workbook.WorksheetsInternal.SelectMany<XLWorksheet, XLTable>(ws => ws.Tables).Select(table => table.Name),
-                XLHelper.NameComparer);
-
             var name = tableName;
             for (var i = 1; usedNames.Contains(name) || workbook.HasDefinedName(name); ++i)
                 name = AddNumber(tableName, i);
 
+            usedNames.Add(name);
             return name;
         }
 

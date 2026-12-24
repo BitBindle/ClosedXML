@@ -1952,6 +1952,61 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(start + "1", copy.Tables.Single().Name);
         }
 
+        [TestCase(null, 20, null, 30)]
+        [TestCase(null, null, 10, 30)]
+        [TestCase(null, null, null, null)]
+        [Issue("184")]
+        public void Copy_of_a_table_keeps_the_position_of_blank_cells(int? a2, int? b2, int? a3, int? b3)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var ws2 = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), (a2, b2), (a3, b3) });
+            var table = ws.Range("A1:B3").CreateTable();
+            table.ShowHeaderRow = false;
+            ws2.Cells("A2:B3").Value = "Old";
+
+            var copy = table.CopyTo(ws2);
+
+            Assert.AreEqual("A2:B3", copy.RangeAddress.ToString());
+            CollectionAssert.AreEqual(ws.Cells("A2:B3").Select(cell => cell.Value), ws2.Cells("A2:B3").Select(cell => cell.Value));
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_table_keeps_the_formats_and_the_data_validations_of_blank_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var ws2 = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B", "C"), ("x", "y", "z"), ("x", "y", "z") });
+            var table = ws.Range("A1:C5").CreateTable();
+            ws.Cell("A5").Style.Fill.BackgroundColor = XLColor.Red;
+            ws.Range("C4:C5").CreateDataValidation().WholeNumber.GreaterThan(5);
+
+            table.CopyTo(ws2);
+
+            Assert.AreEqual(XLColor.Red, ws2.Cell("A5").Style.Fill.BackgroundColor);
+            Assert.AreEqual("C4:C5", ws2.DataValidations.Single().Ranges.Single().RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("184")]
+        public void New_table_reads_the_changed_header_cells_of_an_unused_table_object()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), (1, 2) });
+            var unusedTable = ws.Range("A1:B2").AsTable();
+            CollectionAssert.AreEqual(new[] { "A", "B" }, unusedTable.Fields.Select(field => field.Name));
+            ws.Cell("A1").Value = "New";
+
+            var table = ws.Range("A1:B2").CreateTable();
+
+            CollectionAssert.AreEqual(new[] { "New", "B" }, table.Fields.Select(field => field.Name));
+            GC.KeepAlive(unusedTable);
+        }
+
         private static void AssertTablesAreEqual(IXLTable table1, IXLTable table2)
         {
             Assert.AreEqual(table1.RangeAddress.ToString(XLReferenceStyle.A1, false), table2.RangeAddress.ToString(XLReferenceStyle.A1, false));
