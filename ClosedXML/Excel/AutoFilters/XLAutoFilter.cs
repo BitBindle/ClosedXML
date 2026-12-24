@@ -130,11 +130,6 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Can the filter hide a row? It hides no row without a condition.
-        /// </summary>
-        internal Boolean HasCondition => _columns.Values.Any(column => column.FilterType != XLFilterType.None);
-
-        /// <summary>
         /// Disable the filter and remove its conditions and its sort. The rows stay as they are.
         /// </summary>
         internal void Remove()
