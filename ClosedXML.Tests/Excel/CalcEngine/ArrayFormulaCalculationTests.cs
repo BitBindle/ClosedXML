@@ -34,6 +34,40 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(2, ws.Cell("A2").Value);
         }
 
+        [TestCase("IF(A1:A3>1,A1:A3*10,A1:A3)", 1, 20, 30)]
+        [TestCase("IF(A1:A3>1,A1:A3)", false, 2, 3)]
+        [TestCase("IF({TRUE;FALSE;TRUE},{1;2;3},7)", 1, 7, 3)]
+        [TestCase("IF(TRUE,A1:A3,0)", 1, 2, 3)]
+        [TestCase("CHOOSE({1;2;1},A1:A3,A1:A3*10)", 1, 20, 3)]
+        public void Each_item_of_condition_uses_result_at_its_position(string formula, object first, object second, object third)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+            ws.Range("C1:C3").FormulaArrayA1 = formula;
+            ws.Cell("E1").SetDynamicFormulaA1(formula);
+
+            foreach (var column in new[] { "C", "E" })
+            {
+                Assert.AreEqual(first, ws.Cell(column + "1").Value);
+                Assert.AreEqual(second, ws.Cell(column + "2").Value);
+                Assert.AreEqual(third, ws.Cell(column + "3").Value);
+            }
+        }
+
+        [Test]
+        public void Array_argument_uses_result_of_condition_at_each_position()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { new object[] { "a", 1 }, new object[] { "b", 2 }, new object[] { "c", 3 } });
+            Assert.AreEqual(5, ws.Evaluate("SUMPRODUCT(IF(B1:B3>1,B1:B3,0))"));
+
+            // CHOOSE changes the order of the columns.
+            ws.Cell("D1").SetDynamicFormulaA1("VLOOKUP(2,CHOOSE({1,2},B1:B3,A1:A3),2,FALSE)");
+            Assert.AreEqual("b", ws.Cell("D1").Value);
+        }
+
         [Test]
         public void OnlyLeftmostValuesAreUsedWhenCellGroupHasFewerColumnsThanValue()
         {

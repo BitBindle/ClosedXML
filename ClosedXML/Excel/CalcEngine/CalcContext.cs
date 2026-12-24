@@ -14,6 +14,13 @@ namespace ClosedXML.Excel.CalcEngine;
 
 internal sealed class CalcContext
 {
+    private readonly IXLAddress? _formulaAddress;
+
+    /// <summary>
+    /// The context that counts the allocated bytes. A formula and the names that it uses have one limit.
+    /// </summary>
+    private readonly CalcContext _memoryOwner;
+
     private long _allocatedBytes;
 
     public CalcContext(XLCalcEngine calcEngine, CultureInfo culture, XLCell cell)
@@ -26,8 +33,10 @@ internal sealed class CalcContext
         CalcEngine = calcEngine;
         Workbook = workbook;
         Worksheet = worksheet;
-        FormulaAddress = formulaAddress;
+        _formulaAddress = formulaAddress;
+        _memoryOwner = this;
         HasFormulaAddress = formulaAddress is not null;
+        HasWorksheet = worksheet is not null;
         IsRecursive = recursive;
         Culture = culture;
 
@@ -35,6 +44,24 @@ internal sealed class CalcContext
         CancellationToken = workbook?.CancellationToken ?? CancellationToken.None;
         MaxCalculationMemoryBytes = workbook?.MaxCalculationMemoryBytes ?? 0;
         TimeProvider = workbook?.TimeProvider ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    /// Create a context for the formula of a defined name.
+    /// </summary>
+    /// <param name="user">The context of the formula that uses the name. The name reads the cells with the same rules.</param>
+    /// <param name="nameScope">The sheet of the name, or <c>null</c> for a name with the scope of the workbook.</param>
+    internal CalcContext(CalcContext user, XLWorksheet? nameScope)
+        : this(user.CalcEngine, user.Culture, user.Workbook, user.Worksheet, user._formulaAddress, user.IsRecursive)
+    {
+        _memoryOwner = user._memoryOwner;
+        NameScope = nameScope;
+        RecalculateSheetName = user.RecalculateSheetName;
+        LambdaDepth = user.LambdaDepth;
+
+        // The name has no cell, so an implicit intersection of an operand is not possible.
+        HasFormulaAddress = false;
+        IsArrayCalculation = true;
     }
 
     // LEGACY: Remove once legacy functions are migrated
@@ -51,14 +78,36 @@ internal sealed class CalcContext
     public XLWorksheet Worksheet => field ?? throw new MissingContextException();
 
     /// <summary>
-    /// Address of the calculated formula.
+    /// Address of the calculated formula. For a formula of a defined name, it is the address of the formula that uses the name.
     /// </summary>
-    public IXLAddress FormulaAddress => field ?? throw new MissingContextException();
+    public IXLAddress FormulaAddress => _formulaAddress ?? throw new MissingContextException();
+
+    /// <summary>
+    /// The sheet of the defined name whose formula is calculated. A name without a sheet in this formula is first a
+    /// name of this sheet. It is <c>null</c> for a cell formula and for a name with the scope of the workbook.
+    /// </summary>
+    internal XLWorksheet? NameScope { get; }
 
     /// <summary>
     /// Is the formula calculated for a cell? E.g. a formula of a defined name isn't.
     /// </summary>
     internal bool HasFormulaAddress { get; }
+
+    /// <summary>
+    /// Does the formula have a worksheet? A formula of <see cref="XLWorkbook.EvaluateExpr"/> or of
+    /// <see cref="XLWorkbook.Evaluate"/> doesn't. Such a formula can't use a defined name.
+    /// </summary>
+    internal bool HasWorksheet { get; }
+
+    /// <summary>
+    /// The names of <c>LET</c> and the parameters of <c>LAMBDA</c> that the evaluated part of the formula can use.
+    /// </summary>
+    internal LocalNames<AnyValue>? LocalNames { get; set; }
+
+    /// <summary>
+    /// The number of lambda calls that are in progress.
+    /// </summary>
+    internal int LambdaDepth { get; set; }
 
     /// <summary>
     /// Does a read of a dirty cell calculate the cell? Only an evaluation outside the calculation chain does it.
@@ -128,11 +177,11 @@ internal sealed class CalcContext
         if (MaxCalculationMemoryBytes == 0)
             return new T[length];
 
-        var remainingBytesUntilLimit = MaxCalculationMemoryBytes - _allocatedBytes;
+        var remainingBytesUntilLimit = MaxCalculationMemoryBytes - _memoryOwner._allocatedBytes;
         if (!TryGetByteCount<T>(length, out var bytes) || bytes > remainingBytesUntilLimit)
             throw new LimitExceededException($"Calculation exceeded the memory limit of {MaxCalculationMemoryBytes} bytes.");
 
-        _allocatedBytes += bytes;
+        _memoryOwner._allocatedBytes += bytes;
         return new T[length];
     }
 
@@ -148,11 +197,11 @@ internal sealed class CalcContext
         if (MaxCalculationMemoryBytes == 0)
             return new T[rows, columns];
 
-        var remainingBytesUntilLimit = MaxCalculationMemoryBytes - _allocatedBytes;
+        var remainingBytesUntilLimit = MaxCalculationMemoryBytes - _memoryOwner._allocatedBytes;
         if (!TryGetByteCount<T>(rows, columns, out var bytes) || bytes > remainingBytesUntilLimit)
             throw new LimitExceededException($"Calculation exceeded the memory limit of {MaxCalculationMemoryBytes} bytes.");
 
-        _allocatedBytes += bytes;
+        _memoryOwner._allocatedBytes += bytes;
         return new T[rows, columns];
     }
 

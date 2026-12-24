@@ -12,6 +12,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         public TResult Visit(TContext context, FunctionNode node);
 
+        public TResult Visit(TContext context, LetNode node);
+
+        public TResult Visit(TContext context, LambdaNode node);
+
         public TResult Visit(TContext context, NotSupportedNode node);
 
         public TResult Visit(TContext context, ReferenceNode node);
