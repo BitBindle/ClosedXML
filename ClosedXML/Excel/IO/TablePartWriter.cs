@@ -211,15 +211,6 @@ namespace ClosedXML.Excel.IO
             if (xlTable.ShowAutoFilter)
             {
                 var autoFilter1 = new AutoFilter();
-                if (xlTable.ShowTotalsRow)
-                {
-                    xlTable.AutoFilter.Range = xlTable.Worksheet.Range(
-                        xlTable.RangeAddress.FirstAddress.RowNumber, xlTable.RangeAddress.FirstAddress.ColumnNumber,
-                        xlTable.RangeAddress.LastAddress.RowNumber - 1, xlTable.RangeAddress.LastAddress.ColumnNumber);
-                }
-                else
-                    xlTable.AutoFilter.Range = xlTable.Worksheet.Range(xlTable.RangeAddress);
-
                 WorksheetPartWriter.PopulateAutoFilter(xlTable.AutoFilter, autoFilter1, context);
 
                 table.AppendChild(autoFilter1);
