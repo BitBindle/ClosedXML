@@ -37,6 +37,13 @@ public class LetLambdaTests
     [TestCase("LET(twice,LAMBDA(f,x,f(f(x))),g,LAMBDA(n,n*3),twice(g,2))", 18)]
     [TestCase("LET(f,IF(TRUE,LAMBDA(x,x+1),LAMBDA(x,x-1)),f(1))", 2)]
     [TestCase("LET(sum,LAMBDA(x,x*100),sum(2))", 200)]
+    [TestCase("LAMBDA(x,x+1)(5)", 6)]
+    [TestCase("LAMBDA(x,x+1)(5)*2", 12)]
+    [TestCase("_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(5)", 6)]
+    [TestCase("LAMBDA(a,LAMBDA(b,a-b))(5)(3)", 2)]
+    [TestCase("IF(TRUE,LAMBDA(x,x+1),LAMBDA(x,x-1))(1)", 2)]
+    [TestCase("LET(a,10,LAMBDA(x,x+a)(a))", 20)]
+    [TestCase("LET(sum,LAMBDA(x,x*100)(2),sum(sum,3))", 203)]
     [TestCase("LET(f,LAMBDA(x,x*100),sum,f,sum(2))", 200)]
     [TestCase("LET(f,2,sum,f,sum(sum,3))", 5)]
     [TestCase("LET(x,5,f,LAMBDA(x,x+1),f(1)+x)", 7)]
@@ -59,6 +66,10 @@ public class LetLambdaTests
     [TestCase("LET(f,LAMBDA(x,x+1),f(1,2))", XLError.IncompatibleValue)]
     [TestCase("LET(f,LAMBDA(x,x+1),f())", XLError.IncompatibleValue)]
     [TestCase("LET(f,5,f(1))", XLError.IncompatibleValue)]
+    [TestCase("LAMBDA(x,x+1)(1,2)", XLError.IncompatibleValue)]
+    [TestCase("SUM(1,2)(3)", XLError.IncompatibleValue)]
+    [TestCase("LAMBDA(x,LAMBDA(y,x+y))(1)", XLError.Calculation)]
+    [TestCase("LAMBDA(x,1/0)(1)", XLError.DivisionByZero)]
     [TestCase("LET(f,1/0,f(1))", XLError.DivisionByZero)]
     [TestCase("LET(x,1,y)", XLError.NameNotRecognized)]
     [TestCase("LET(x,1,x)+x", XLError.NameNotRecognized)]
@@ -386,6 +397,12 @@ public class LetLambdaTests
     [TestCase("LET(f,LAMBDA(g,x,g(x)),f(LAMBDA(first,SUM(first:C1)),A1))", "A1,A1:C1")]
     [TestCase("LET(f,LAMBDA(x,x),g,f,SUM(g(A1),B1))", "A1,B1")]
     [TestCase("LET(f,IF(D1,LAMBDA(x,C1),LAMBDA(x,B1)),f(A1))", "D1,A1,A1:XFD1048576")]
+    [TestCase("LAMBDA(first,SUM(first:C1))(A1)", "A1,A1:C1")]
+    [TestCase("LAMBDA(x,x)(A1:A3)", "A1:A3")]
+    [TestCase("IF(D1,LAMBDA(x,C1),LAMBDA(x,B1))(A1)", "D1,A1,A1:XFD1048576")]
+    [TestCase("INDEX(B1:B3,1)(A1)", "B1:B3,A1,A1:XFD1048576")]
+    [TestCase("SUM(XLOOKUP(2,A1:A3,B1:B3):C5)", "A1:A3,B1:C5")]
+    [TestCase("SUM(XLOOKUP(2,A1:A3,D1:E3) D2:D5)", "A1:A3,D2:D3")]
     [TestCase("missing(A1)", "A1")]
     [TestCase("Name(A1)", "A1,A1:XFD1048576,E1")]
     [TestCase("Recursive(A1,3)", "A1,D1")]
@@ -441,6 +458,8 @@ public class LetLambdaTests
     [TestCase("LET(leftb,1,LEFTB(leftb))", "_xlfn.LET(_xlpm.leftb,1,LEFTB(_xlpm.leftb))")]
     [TestCase("LET(rtd,1,RTD(rtd)+GETPIVOTDATA(1,A1))", "_xlfn.LET(_xlpm.rtd,1,RTD(_xlpm.rtd)+GETPIVOTDATA(1,A1))")]
     [TestCase("LET(encodeurl,1,ENCODEURL(encodeurl))", "_xlfn.LET(_xlpm.encodeurl,1,ENCODEURL(_xlpm.encodeurl))")]
+    [TestCase("LAMBDA(x,x+x)(LET(y,A1,y))", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x+_xlpm.x)(_xlfn.LET(_xlpm.y,A1,_xlpm.y))")]
+    [TestCase("LET(sum,LAMBDA(x,x)(2),sum(sum,3))", "_xlfn.LET(_xlpm.sum,_xlfn.LAMBDA(_xlpm.x,_xlpm.x)(2),sum(_xlpm.sum,3))")]
     [TestCase("LET(g,f(1),g(2))", "_xlfn.LET(_xlpm.g,f(1),_xlpm.g(2))")]
     [TestCase("LET(x,'Sheet1'!A1,x)", "_xlfn.LET(_xlpm.x,Sheet1!A1,_xlpm.x)")]
     [TestCase("LET(x,", "LET(x,")]
@@ -461,6 +480,66 @@ public class LetLambdaTests
         using var wb = new XLWorkbook();
         wb.AddWorksheet("Sheet1");
         Assert.AreEqual(expected, wb.DefinedNames.Add("Name", formula).RefersTo);
+    }
+
+    [Test]
+    public void Insert_and_rename_change_references_of_direct_call()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var other = wb.AddWorksheet("Other");
+        other.Cell("A1").Value = 4;
+        ws.Cell("A1").Value = 3;
+        ws.Cell("C1").FormulaA1 = "LAMBDA(x,y,x*y+Other!A1)(A1,Other!A1)";
+        Assert.AreEqual(16, ws.Cell("C1").Value);
+
+        ws.Row(1).InsertRowsAbove(1);
+        other.Name = "New";
+
+        Assert.AreEqual("_xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x*_xlpm.y+New!A1)(A2,New!A1)", ws.Cell("C2").FormulaA1);
+        ws.Cell("A2").Value = 5;
+        Assert.AreEqual(24, ws.Cell("C2").Value);
+    }
+
+    [TestCase("SUM(XLOOKUP(1,A1:A3,B1:B3):XLOOKUP(2,A1:A3,B1:B3))", 30)]
+    [TestCase("SUM(XLOOKUP(2,A1:A3,B1:B3):B3)", 50)]
+    [TestCase("SUM(_xlfn.XLOOKUP(2,A1:A3,A1:B3) B1:B3)", 20)]
+    [Issue("165")]
+    public void Xlookup_can_be_operand_of_reference_operator(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { (1, 10), (2, 20), (3, 30) });
+        ws.Cell("F1").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("F1").Value);
+    }
+
+    [TestCase("SUM(_xlfn.SINGLE(A1):A3)", 6, 104)]
+    [TestCase("SUM(_xlfn.SINGLE(A1:A1):_xlfn.SINGLE(A3))", 6, 104)]
+    public void Range_after_implicit_intersection_depends_on_all_its_cells(string formula, double before, double after)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+        ws.Cell("F1").FormulaA1 = formula;
+        Assert.AreEqual(before, ws.Cell("F1").Value);
+
+        ws.Cell("A2").Value = 100;
+
+        Assert.AreEqual(after, ws.Cell("F1").Value);
+    }
+
+    [Test]
+    public void Subtotal_ignores_cell_with_subtotal_in_direct_call()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 1, 2 });
+        ws.Cell("A3").FormulaA1 = "LAMBDA(x,SUBTOTAL(9,x))(A1:A2)";
+        ws.Cell("A4").FormulaA1 = "SUBTOTAL(9,A1:A3)";
+
+        Assert.AreEqual(3, ws.Cell("A3").Value);
+        Assert.AreEqual(3, ws.Cell("A4").Value);
     }
 
     [Test]
@@ -496,6 +575,7 @@ public class LetLambdaTests
             ws.Cell("A1").Value = 3;
             ws.Cell("B1").FormulaA1 = "LET(x,A1,x+1)";
             ws.Cell("B2").FormulaA1 = "Twice(A1)";
+            ws.Cell("B3").FormulaA1 = "LAMBDA(x,x+1)(A1)";
             wb.DefinedNames.Add("Twice", "LAMBDA(x,x*2)");
             wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true, ValidatePackage = true });
         }
@@ -505,7 +585,9 @@ public class LetLambdaTests
         Assert.AreEqual("_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)", sheet.Cell("B1").FormulaA1);
         Assert.AreEqual("_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)", loaded.DefinedName("Twice")!.RefersTo);
         loaded.RecalculateAllFormulas();
+        Assert.AreEqual("_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(A1)", sheet.Cell("B3").FormulaA1);
         Assert.AreEqual(4, sheet.Cell("B1").Value);
+        Assert.AreEqual(4, sheet.Cell("B3").Value);
         Assert.AreEqual(6, sheet.Cell("B2").Value);
     }
 
