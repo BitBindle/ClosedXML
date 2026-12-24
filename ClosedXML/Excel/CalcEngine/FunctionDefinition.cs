@@ -44,8 +44,8 @@ namespace ClosedXML.Excel.CalcEngine
         public int MaxParams { get; }
 
         /// <summary>
-        /// The first and the last index of the parameters that can be the result, e.g. the second and the third parameter
-        /// of IF or <c>if_not_found</c> of XLOOKUP. The parameters accept an array. If the function is calculated for each
+        /// The first and the last index of the parameters that can be the result. Examples are the second and the third
+        /// parameter of IF, and <c>if_not_found</c> of XLOOKUP. The parameters accept an array. If the function is calculated for each
         /// item of another argument, an item gets only the value at its position, e.g. <c>IF({TRUE;FALSE},{1;2},{3;4})</c>
         /// is <c>{1;4}</c>.
         /// </summary>

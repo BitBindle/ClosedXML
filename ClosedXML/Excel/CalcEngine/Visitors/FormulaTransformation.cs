@@ -27,7 +27,9 @@ internal static partial class FormulaTransformation
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
         // * Risk management, parser might fail for some formulas and limit fallout in such case.
-        if (!MightContainFutureFunction(formula.AsSpan()))
+        // * The parse can change the text of a reference without a function, e.g. 'Sheet1'!A1 has the text of the
+        //   future function SHEET, and the result has no quotes.
+        if (!formula.Contains('(') || !MightContainFutureFunction(formula.AsSpan()))
             return formula;
 
         try

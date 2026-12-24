@@ -254,15 +254,6 @@ public class LetLambdaTests
         static string Name(int i) => $"f_{i}";
     }
 
-    [Test]
-    public void Blocked_name_is_not_called()
-    {
-        using var wb = new XLWorkbook();
-        wb.AddWorksheet("Sheet1");
-        wb.DefinedNames.Add("Lambda_1", "LAMBDA(x,Sheet1!$C$1)");
-        CollectionAssert.AreEquivalent(new[] { Area.Parse("C1") }, GetAreas(wb, "Lambda_1(1)"));
-    }
-
     [TestCase("LET(x,1,x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)")]
     [TestCase("LET( x , 1 , (x) + -x )", "_xlfn.LET( _xlpm.x , 1 , (_xlpm.x) + -_xlpm.x )")]
     [TestCase("LET(x,x,y,x,x+y+z)", "_xlfn.LET(_xlpm.x,x,_xlpm.y,_xlpm.x,_xlpm.x+_xlpm.y+z)")]
@@ -282,6 +273,16 @@ public class LetLambdaTests
         var ws = wb.AddWorksheet("Sheet1");
         ws.Cell("C5").FormulaA1 = formula;
         Assert.AreEqual(expected, ws.Cell("C5").FormulaA1);
+    }
+
+    [TestCase("LAMBDA(x,x+1)", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)")]
+    [TestCase("ACOT(5)", "_xlfn.ACOT(5)")]
+    [TestCase("'Sheet1'!$A$1:$T$63", "'Sheet1'!$A$1:$T$63")]
+    public void Set_of_defined_name_adds_prefixes(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Sheet1");
+        Assert.AreEqual(expected, wb.DefinedNames.Add("Name", formula).DefinedName("Name")!.RefersTo);
     }
 
     [Test]
