@@ -489,7 +489,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("RATE(360,-600,100000,0,0,-1E301)")]
         [TestCase("RATE(1,1E308,1E308,-1.7E308,0,1E150)")]
         [TestCase("RATE(1E300,-600,100000,0,0,0)")]
-        [TestCase("RATE(360.5,-100,-100,0,0,-0.9999999999)")]
+        [TestCase("RATE(360.5,-1,1000,1000,0,0.1)")]
+        [TestCase("RATE(360.5,-1,1000,1000,0,-0.9999999999)")]
+        [TestCase("RATE(16,20000,-2,0,1)")] // The terms are zero for the rate -1
         [CancelAfter(30_000)]
         [Issue("189")]
         public void Rate_returns_error_when_the_search_has_no_start_or_no_root(string formula)
