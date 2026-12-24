@@ -282,7 +282,7 @@ public class LetLambdaTests
     {
         using var wb = new XLWorkbook();
         wb.AddWorksheet("Sheet1");
-        Assert.AreEqual(expected, wb.DefinedNames.Add("Name", formula).DefinedName("Name")!.RefersTo);
+        Assert.AreEqual(expected, wb.DefinedNames.Add("Name", formula).RefersTo);
     }
 
     [Test]
