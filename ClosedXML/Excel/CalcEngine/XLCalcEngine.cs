@@ -47,6 +47,24 @@ namespace ClosedXML.Excel.CalcEngine
         private const int MinPendingChangesLimit = 1024;
 
         /// <summary>
+        /// The names of the tables that changed after the last update of the dependency tree. A change of a table only
+        /// adds its name here. The next read of a result updates the areas of the formulas that depend on the tables.
+        /// </summary>
+        private readonly HashSet<string> _changedTables = new(XLTables.NameComparer);
+
+        /// <summary>
+        /// The sheets of the tables in <see cref="_changedTables"/>.
+        /// </summary>
+        private readonly HashSet<XLWorksheet> _changedTableSheets = new();
+
+        /// <summary>
+        /// The cells that lost their formula during the calculation. A structured reference reads the header cells of a
+        /// changed table and replaces a formula there with its text. The links stay in the chain until the calculation
+        /// ends, because the calculation goes from link to link.
+        /// </summary>
+        private readonly HashSet<SheetPoint> _removedPoints = new();
+
+        /// <summary>
         /// Can a formula have a result from a file, while no dependency tree exists? If not, each formula is dirty
         /// until the engine builds the tree.
         /// </summary>
@@ -94,7 +112,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var area = new SheetArea(sheet.Name, range);
                 _dependencyTree.AddFormula(area, arrayFormula, sheet.Workbook);
-                _chain.AppendArea(area);
+                foreach (var point in area)
+                    AddToChain(_chain, point);
             }
         }
 
@@ -108,8 +127,15 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var pointArea = new SheetArea(sheetName, new Area(point.Point, point.Point));
                 _dependencyTree.AddFormula(pointArea, formula, workbook);
-                _chain.AddLast(point);
+                AddToChain(_chain, point);
             }
+        }
+
+        private void AddToChain(XLCalculationChain chain, SheetPoint point)
+        {
+            // The link of a formula that the calculation removed is still in the chain.
+            if (!_removedPoints.Remove(point))
+                chain.AddLast(point);
         }
 
         /// <summary>
@@ -125,7 +151,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (_chain is not null && _dependencyTree is not null)
             {
                 _dependencyTree.RemoveFormula(formula);
-                _chain.Remove(point);
+                if (_isRecalculating)
+                    _removedPoints.Add(point);
+                else
+                    _chain.Remove(point);
             }
         }
 
@@ -179,6 +208,7 @@ namespace ClosedXML.Excel.CalcEngine
             OnContentChanged();
             _dependencyTree = null;
             _chain = null;
+            _removedPoints.Clear();
             ForgetPendingChanges();
 
             // Mark everything as dirty, because there can be stale values
@@ -208,23 +238,44 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Call after a change of the area, the rows, the fields or the name of a table, and after an add or a remove.
+        /// </summary>
+        /// <param name="sheet">The sheet of the table.</param>
+        /// <param name="tableName">The name of the table. For a rename, call the method for the old name and the new name.</param>
+        internal void OnTableChanged(XLWorksheet sheet, string tableName)
+        {
+            OnContentChanged();
+
+            // Without a tree and a result of a file, all formulas are dirty.
+            if (_dependencyTree is null && !_hasLoadedResults)
+                return;
+
+            _changedTables.Add(tableName);
+            _changedTableSheets.Add(sheet);
+        }
+
+        /// <summary>
         /// Call after the load of a workbook. A formula with a value in the file is not dirty. A formula without a
         /// value is dirty.
         /// </summary>
         internal void OnLoaded(XLWorkbook wb)
         {
+            // A header cell with a formula makes the load of a table calculate. The other tables and their settings are
+            // not in the workbook yet, so the results can be wrong.
+            if (_dependencyTree is not null)
+                Purge(wb.WorksheetsInternal);
+
             ForgetPendingChanges();
-            _hasLoadedResults = _dependencyTree is null &&
-                                wb.WorksheetsInternal.Any<XLWorksheet>(x => !x.Internals.CellsCollection.FormulaSlice.IsEmpty);
+            _hasLoadedResults = wb.WorksheetsInternal.Any<XLWorksheet>(x => !x.Internals.CellsCollection.FormulaSlice.IsEmpty);
         }
 
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _changedTables.Count > 0;
 
         /// <summary>
-        /// Mark the formulas that depend on a change after the load as dirty. Call it before code reads
+        /// Mark the formulas that depend on a change after the load or on a change of a table as dirty. Call it before code reads
         /// <see cref="XLCellFormula.IsDirty"/> of a formula.
         /// </summary>
         internal void ApplyPendingChanges(XLWorkbook wb)
@@ -299,6 +350,13 @@ namespace ClosedXML.Excel.CalcEngine
             _hasLoadedResults = false;
             _pendingChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
+            ForgetChangedTables();
+        }
+
+        private void ForgetChangedTables()
+        {
+            _changedTables.Clear();
+            _changedTableSheets.Clear();
         }
 
         /// <summary>
@@ -376,10 +434,18 @@ namespace ClosedXML.Excel.CalcEngine
                 foreach (var (sheet, area) in _pendingChanges)
                     tree.MarkDirty(new SheetArea(sheet.Name, area));
 
+                if (_changedTables.Count > 0)
+                    tree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
+
                 // If an exception occurs before, the engine keeps the changes for the next build of the tree.
                 _chain = chain;
                 _dependencyTree = tree;
                 ForgetPendingChanges();
+            }
+            else if (_changedTables.Count > 0)
+            {
+                _dependencyTree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
+                ForgetChangedTables();
             }
         }
 
@@ -421,6 +487,16 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 _isRecalculating = isOuterRecalculating;
                 _evaluatedNames = outerEvaluatedNames;
+                if (!_isRecalculating)
+                    RemoveLinks();
+            }
+
+            void RemoveLinks()
+            {
+                foreach (var point in _removedPoints)
+                    _chain?.Remove(point);
+
+                _removedPoints.Clear();
             }
         }
 
@@ -468,6 +544,9 @@ namespace ClosedXML.Excel.CalcEngine
                         var cellFormula = sheetInfo.FormulaSlice.Get(current.Point);
                         if (cellFormula is null)
                         {
+                            if (_removedPoints.Contains(current))
+                                break;
+
                             throw new InvalidOperationException($"Calculation chain contains a {current}, but the cell doesn't contain a formula.");
                         }
 
@@ -664,7 +743,10 @@ namespace ClosedXML.Excel.CalcEngine
                     sheet,
                     new XLAddress(sheet, appliedPoint.Row, appliedPoint.Column, true, true),
                     recalculateSheetName: recalculateSheetName);
-                valueSlice.SetCellValue(appliedPoint, single.ToCellValue());
+
+                // The evaluation can replace the formula with a name of a table field.
+                if (!_removedPoints.Contains(new SheetPoint(sheet.Name, appliedPoint)))
+                    valueSlice.SetCellValue(appliedPoint, single.ToCellValue());
             }
             else if (formula.Type == FormulaType.Array)
             {

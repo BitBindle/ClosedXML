@@ -129,11 +129,54 @@ namespace ClosedXML.Excel
             return value.IsText ? value.GetText() : null;
         }
 
+        /// <summary>
+        /// Get the position of a field without a change of the fields and the header cells.
+        /// </summary>
+        /// <returns>
+        /// <c>false</c> if the table does not have the field, or if only the next read of the fields finds its name.
+        /// </returns>
+        internal bool TryGetFieldIndex(string name, out int index)
+        {
+            var areFieldsCurrent = _lastRangeAddress is not null && _lastRangeAddress.Equals(RangeAddress);
+            if (areFieldsCurrent || !ShowHeaderRow)
+            {
+                index = _fieldNames.TryGetValue(name, out var field) ? field.Index : -1;
+                return index >= 0;
+            }
+
+            var area = Area;
+            var valueSlice = Worksheet.Internals.CellsCollection.ValueSlice;
+            for (index = 0; index < area.Width; ++index)
+            {
+                var headerValue = valueSlice.GetCellValue(new Point(area.TopRow, area.LeftColumn + index));
+                if (_fieldNames.Comparer.Equals(headerValue.ToString(CultureInfo.CurrentCulture), name))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Call after a change that can change the cells of a structured reference to the table.
+        /// </summary>
+        private void OnChanged()
+        {
+            // A new table has no name yet. The object from IXLRange.AsTable is not a table of the sheet.
+            if (_name is not null && Worksheet.Tables.TryGetTable(_name, out var sheetTable) && ReferenceEquals(sheetTable, this))
+                XLTables.OnChanged(this, _name);
+        }
+
         internal XLTableField AddField(string fieldName)
         {
             var field = new XLTableField(this, fieldName) { Index = _fieldNames.Count };
             _fieldNames.Add(fieldName, field);
             return field;
+        }
+
+        internal void RemoveField(String name)
+        {
+            FieldNames.Remove(name);
+            OnChanged();
         }
 
         internal void RenameField(String oldName, String newName)
@@ -143,6 +186,7 @@ namespace ClosedXML.Excel
 
             _fieldNames.Remove(oldName);
             _fieldNames.Add(newName, field);
+            OnChanged();
         }
 
         internal String? RelId { get; set; }
@@ -198,6 +242,8 @@ namespace ClosedXML.Excel
                 if (address.IsValid)
                     Worksheet.InvalidateSpills(Excel.Area.FromRangeAddress(address));
             }
+
+            OnChanged();
         }
 
         #region IXLTable Members
@@ -354,6 +400,8 @@ namespace ClosedXML.Excel
                 }
                 else
                     AutoFilter.Range = Worksheet.Range(RangeAddress);
+
+                OnChanged();
             }
         }
 
@@ -848,6 +896,7 @@ namespace ClosedXML.Excel
 
                 // Invalidate fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
+                OnChanged();
             }
         }
 
@@ -1059,6 +1108,8 @@ namespace ClosedXML.Excel
                 tableField.totalsRowLabel = tField.totalsRowLabel;
                 tableField.totalsRowFunction = tField.totalsRowFunction;
             }
+
+            newTable.OnChanged();
             return newTable;
         }
 
@@ -1268,6 +1319,9 @@ namespace ClosedXML.Excel
                         // string in OOXML and Excel converts it to string as well.
                         field.Name = value.ToString(CultureInfo.CurrentCulture);
                     }
+
+                    // The read of the field can set the new name already.
+                    OnChanged();
                 }
             }
         }

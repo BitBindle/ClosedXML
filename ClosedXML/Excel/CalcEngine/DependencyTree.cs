@@ -46,6 +46,11 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly Dictionary<string, SheetDependencyTree> _sheetTrees = new(XLHelper.SheetComparer);
 
         /// <summary>
+        /// The formulas that depend on a table.
+        /// </summary>
+        private readonly TableDependents _tableDependents = new();
+
+        /// <summary>
         /// The areas that the results of the dynamic array formulas need, also when a cell blocks the spill. The
         /// key is the sheet name. A formula in this tree doesn't read the cells of the area.
         /// </summary>
@@ -142,6 +147,7 @@ namespace ClosedXML.Excel.CalcEngine
             var precedents = GetFormulaPrecedents(formulaArea, formula, workbook);
 
             _dependencies.Add(formula, precedents);
+            _tableDependents.Add(formulaArea, formula, precedents);
 
             foreach (var precedentArea in precedents.Areas)
             {
@@ -167,10 +173,16 @@ namespace ClosedXML.Excel.CalcEngine
         {
             RemoveSpillArea(formula);
             _formulasWithoutMark.Remove(formula);
+            RemoveDependencies(formula);
+        }
+
+        private void RemoveDependencies(XLCellFormula formula)
+        {
             if (!_dependencies.TryGetValue(formula, out var dependencies))
                 return;
 
             _dependencies.Remove(formula);
+            _tableDependents.Remove(formula, dependencies);
             foreach (var precedentArea in dependencies.Areas)
             {
                 // The add of a formula ignores a sheet that the workbook doesn't have.
@@ -215,6 +227,8 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var formulaDependencies in _dependencies.Values)
                 formulaDependencies.RenameSheet(oldSheetName, newSheetName);
 
+            _tableDependents.RenameSheet(oldSheetName, newSheetName);
+
             var renamedSheetTree = _sheetTrees[oldSheetName];
             _sheetTrees.Remove(oldSheetName);
             _sheetTrees.Add(newSheetName, renamedSheetTree);
@@ -247,7 +261,26 @@ namespace ClosedXML.Excel.CalcEngine
             // leading to stack overflow => use queue even with extra allocation cost.
             var queue = new Queue<SheetArea>();
             queue.Enqueue(dirtyArea);
-            return PropagateDirty(queue, dirtyArea, spillingFormula);
+            return PropagateDirty(queue, FindSpills(dirtyArea, spillingFormula));
+        }
+
+        /// <summary>
+        /// Update the areas of the formulas that depend on the changed tables. Mark these formulas and their dependents
+        /// as dirty.
+        /// </summary>
+        /// <param name="tableNames">The names of the changed tables. A renamed table has the old name and the new name.</param>
+        /// <param name="sheets">The sheets of the changed tables.</param>
+        /// <param name="workbook">The workbook with the tables.</param>
+        internal void OnTablesChanged(IEnumerable<string> tableNames, IEnumerable<XLWorksheet> sheets, XLWorkbook workbook)
+        {
+            var formulas = _tableDependents.Find(tableNames, sheets);
+            foreach (var (formula, formulaArea) in formulas)
+            {
+                RemoveDependencies(formula);
+                AddFormula(formulaArea, formula, workbook);
+            }
+
+            PropagateDirty(new Queue<SheetArea>(), formulas.Select(x => new Dependent(x.Value, x.Key)));
         }
 
         /// <summary>
@@ -255,21 +288,29 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void MarkSpillsDirty(SheetArea area)
         {
-            PropagateDirty(new Queue<SheetArea>(), area, null);
+            PropagateDirty(new Queue<SheetArea>(), FindSpills(area, null));
         }
 
-        private bool PropagateDirty(Queue<SheetArea> queue, SheetArea dirtyArea, XLCellFormula? spillingFormula)
+        private IEnumerable<Dependent> FindSpills(SheetArea area, XLCellFormula? spillingFormula)
         {
-            var anyMarked = false;
-            var visited = new HashSet<AreaDependents>();
-            foreach (var spillArea in _spillTrees[dirtyArea.Name].FindDependentsAreas(dirtyArea.Area))
+            foreach (var spillArea in _spillTrees[area.Name].FindDependentsAreas(area.Area))
             {
                 foreach (var dependent in spillArea.Dependents)
                 {
                     if (!ReferenceEquals(dependent.Formula, spillingFormula))
-                        MarkDependent(dependent);
+                        yield return dependent;
                 }
             }
+        }
+
+        /// <param name="queue">The changed areas. The method marks the formulas that depend on them.</param>
+        /// <param name="dependents">The formulas that become dirty in addition.</param>
+        private bool PropagateDirty(Queue<SheetArea> queue, IEnumerable<Dependent> dependents)
+        {
+            var anyMarked = false;
+            var visited = new HashSet<AreaDependents>();
+            foreach (var dependent in dependents)
+                MarkDependent(dependent);
 
             while (queue.Count > 0)
             {

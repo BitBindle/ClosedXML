@@ -190,8 +190,8 @@ that breaks a rule.
 
 You can change table name through `IXLTable.Name` property.
 
-.. warning::
-   Evaluation of structured references is not yet supported.
+The formula with the structured reference calculates again after a change of the
+table or of its cells.
 
 Header & Fields
 ===============

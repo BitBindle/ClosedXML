@@ -9,7 +9,6 @@ namespace ClosedXML.Excel.CalcEngine
     internal class DependenciesContext
     {
         private readonly Dictionary<string, ValueNode> _nameNodes = new();
-        private bool _hasAllCells;
 
         internal DependenciesContext(SheetArea formulaArea, XLWorkbook workbook)
         {
@@ -72,10 +71,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void AddAllCells()
         {
-            if (_hasAllCells)
+            if (Dependencies.HasAllCells)
                 return;
 
-            _hasAllCells = true;
+            Dependencies.HasAllCells = true;
             foreach (var sheet in Workbook.WorksheetsInternal)
                 AddAreas(new List<SheetArea> { new(sheet.Name, Area.Full) });
         }

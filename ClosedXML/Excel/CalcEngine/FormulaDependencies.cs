@@ -12,6 +12,11 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<XLName> _names = new();
 
         /// <summary>
+        /// Most formulas don't use a table, so the set exists only for the other formulas.
+        /// </summary>
+        private HashSet<string>? _tables;
+
+        /// <summary>
         /// List of areas the formula depends on. It is likely a superset of accurate
         /// result for unusual formulas, but if a value in an areas changes, the dependent
         /// formula should be marked as dirty.
@@ -26,6 +31,23 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public IReadOnlyCollection<XLName> Names => _names;
 
+        /// <summary>
+        /// The names of the tables in the structured references of the formula. The workbook can be without
+        /// such a table. If a table changes, the areas of the formula can change.
+        /// </summary>
+        public IReadOnlyCollection<string> Tables => (IReadOnlyCollection<string>?)_tables ?? [];
+
+        /// <summary>
+        /// Does the formula have a structured reference without a table name? It uses the table that contains the
+        /// cell of the formula.
+        /// </summary>
+        internal bool HasTableOfCell { get; set; }
+
+        /// <summary>
+        /// Does the formula depend on all cells, because only the calculation can find the areas?
+        /// </summary>
+        internal bool HasAllCells { get; set; }
+
         internal void AddAreas(List<SheetArea> sheetAreas)
         {
             _areas.UnionWith(sheetAreas);
@@ -34,6 +56,12 @@ namespace ClosedXML.Excel.CalcEngine
         internal void AddName(XLName name)
         {
             _names.Add(name);
+        }
+
+        internal void AddTable(string tableName)
+        {
+            _tables ??= new HashSet<string>(XLTables.NameComparer);
+            _tables.Add(tableName);
         }
 
         internal void RenameSheet(string oldSheetName, string newSheetName)

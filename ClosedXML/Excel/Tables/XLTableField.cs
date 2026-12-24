@@ -196,7 +196,7 @@ namespace ClosedXML.Excel
             }
 
             fields.Where(f => f.Index > this.Index).ForEach(f => f.Index--);
-            table.FieldNames.Remove(this.Name);
+            table.RemoveField(this.Name);
         }
 
         public bool IsConsistentDataType()

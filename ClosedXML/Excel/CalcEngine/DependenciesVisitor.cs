@@ -303,7 +303,7 @@ namespace ClosedXML.Excel.CalcEngine
                         (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
 
                     // The first cell of the sum range can be each cell of the area, e.g. SUMIF(A1:A3,">0",INDEX(B1:B3,3)).
-                    var isAnyCellFirst = node.Parameters[2] is not ReferenceNode;
+                    var isAnyCellFirst = node.Parameters[2] is not (ReferenceNode or StructuredReferenceNode);
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
                         .ExtendBelow(isAnyCellFirst ? height - 1 : Math.Max(0, height - x.Area.Height))
                         .ExtendRight(isAnyCellFirst ? width - 1 : Math.Max(0, width - x.Area.Width)))).ToList());
@@ -581,8 +581,41 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, StructuredReferenceNode node)
         {
-            // TODO: Structured reference should be evaluated into a reference and propagated.
-            return null;
+            // External links are not supported.
+            if (node.Prefix is not null)
+                return null;
+
+            // Add the table also when the result is an error. A change of the tables can give a reference later.
+            XLTable? table;
+            var formulaPoint = context.FormulaArea.Area.FirstPoint;
+            if (node.Table is not null)
+            {
+                context.Dependencies.AddTable(node.Table);
+                if (!context.Workbook.TryGetTable(node.Table, out table))
+                    return null;
+            }
+            else
+            {
+                context.Dependencies.HasTableOfCell = true;
+                if (!context.Workbook.TryGetWorksheet(context.FormulaArea.Name, out XLWorksheet? sheet) || !sheet.Tables.TryGetTable(formulaPoint, out table))
+                    return null;
+            }
+
+            if (!table.RangeAddress.IsValid || !node.TryGetRows(table, formulaPoint.Row, out var firstRow, out var lastRow, out _))
+                return null;
+
+            // The calculation reads the header cells of a changed table and can correct them. The visitor must not
+            // change the cells. If it does not find the name, it adds all columns.
+            var area = table.Area;
+            var (firstColumn, lastColumn) = (area.LeftColumn, area.RightColumn);
+            if (node.FirstColumn is not null && node.LastColumn is not null &&
+                table.TryGetFieldIndex(node.FirstColumn, out var firstIndex) && table.TryGetFieldIndex(node.LastColumn, out var lastIndex))
+            {
+                firstColumn = area.LeftColumn + Math.Min(firstIndex, lastIndex);
+                lastColumn = area.LeftColumn + Math.Max(firstIndex, lastIndex);
+            }
+
+            return [new SheetArea(table.Worksheet.Name, new Area(firstRow, firstColumn, lastRow, lastColumn))];
         }
 
         public List<SheetArea> Visit(DependenciesContext context, PrefixNode node)
