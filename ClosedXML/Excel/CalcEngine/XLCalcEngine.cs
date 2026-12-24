@@ -124,9 +124,19 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Does the engine know the formulas of the workbook? If not, a removed formula does not matter.
+        /// Call after a clear of all cells of a sheet. The formulas that the clear does not affect stay clean.
         /// </summary>
-        internal bool HasChain => _chain is not null;
+        internal void OnClearedSheet(XLWorksheet sheet)
+        {
+            MarkDirty(sheet, Area.Full);
+            if (_dependencyTree is null)
+                return;
+
+            // The chain and the tree have the removed formulas. A new build is faster than a removal of each formula.
+            _dependencyTree = null;
+            _chain = null;
+            _hasLoadedResults = true;
+        }
 
         internal void OnAddedSheet(XLWorksheet sheet)
         {

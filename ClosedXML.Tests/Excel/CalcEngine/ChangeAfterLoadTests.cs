@@ -342,6 +342,26 @@ public class ChangeAfterLoadTests
     }
 
     [Test]
+    public void Clear_and_dispose_after_a_formula_that_the_parser_cannot_read([Values] bool rows)
+    {
+        var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "1+1";
+        Assert.AreEqual(2, ws.Cell("A1").Value);
+        Assert.Catch(() => ws.Cell("B1").FormulaA1 = "SUM(");
+
+        if (rows)
+            Assert.DoesNotThrow(() => ws.Rows().Delete());
+        else
+            Assert.DoesNotThrow(() => ws.Columns().Delete());
+
+        ws.Cell("A1").FormulaA1 = "2+2";
+        Assert.AreEqual(4, ws.Cell("A1").Value);
+        Assert.Catch(() => ws.Cell("B1").FormulaA1 = "SUM(");
+        Assert.DoesNotThrow(wb.Dispose);
+    }
+
+    [Test]
     public void Delete_of_all_rows_or_columns_calculates_dependents([Values] bool rows, [Values] bool readBeforeDelete)
     {
         using var wb = Load(ws =>
@@ -370,6 +390,8 @@ public class ChangeAfterLoadTests
         Assert.AreEqual(0, ws.Cell("B1").Value);
         Assert.AreEqual(99, ws.Cell("B2").Value);
 
+        // The engine builds a new tree. It must know the changes before and after the build.
+        ws.Cell("C1").Value = 5;
         second.Cell("A1").Value = 3;
         second.Cell("C1").FormulaA1 = "A1*3";
         Assert.AreEqual(9, second.Cell("C1").Value);
