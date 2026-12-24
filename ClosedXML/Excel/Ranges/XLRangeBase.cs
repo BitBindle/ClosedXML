@@ -1035,6 +1035,10 @@ namespace ClosedXML.Excel
         {
             int columnCount = ColumnCount();
             int firstColumn = RangeAddress.FirstAddress.ColumnNumber + columnCount;
+            // An empty last column can move out of the sheet. The insert must not remove values, so it throws for other columns.
+            if (firstColumn > XLHelper.MaxColumnNumber && AsRange().LastColumn().IsEmpty(XLCellsUsedOptions.Contents))
+                firstColumn = XLHelper.MaxColumnNumber;
+
             XLWorksheet.ThrowIfInsertDoesNotFit(firstColumn, numberOfColumns, rows: false);
             int lastColumn = firstColumn + ColumnCount() - 1;
             if (lastColumn > XLHelper.MaxColumnNumber)
@@ -1198,6 +1202,10 @@ namespace ClosedXML.Excel
         {
             int rowCount = RowCount();
             int firstRow = RangeAddress.FirstAddress.RowNumber + rowCount;
+            // An empty last row can move out of the sheet. The insert must not remove values, so it throws for other rows.
+            if (firstRow > XLHelper.MaxRowNumber && AsRange().LastRow().IsEmpty(XLCellsUsedOptions.Contents))
+                firstRow = XLHelper.MaxRowNumber;
+
             XLWorksheet.ThrowIfInsertDoesNotFit(firstRow, numberOfRows, rows: true);
             int lastRow = firstRow + RowCount() - 1;
             if (lastRow > XLHelper.MaxRowNumber)
