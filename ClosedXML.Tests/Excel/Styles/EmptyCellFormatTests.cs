@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Formatting;
 using NUnit.Framework;
@@ -230,7 +231,7 @@ public class EmptyCellFormatTests
         var target = CreateRandomSheet(random.Next(3) == 0 ? otherWorkbook : wb, random);
         for (var step = 0; step < 3; ++step)
         {
-            var kind = random.Next(6);
+            var kind = random.Next(7);
             var top = random.Next(1, 6);
             var left = random.Next(1, 6);
             var bottom = top + random.Next(6);
@@ -246,6 +247,9 @@ public class EmptyCellFormatTests
 
             if (kind == 5)
                 (top, bottom, right) = (1, XLHelper.MaxRowNumber, left);
+
+            if (kind == 6)
+                (top, bottom, right) = (1, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
 
             // The last cells of a copy beside the first row or column are not in the sheet. The source has only empty cells there.
             var targetRow = random.Next(1, 6);
@@ -275,6 +279,136 @@ public class EmptyCellFormatTests
 
             Assert.AreEqual(expected, ReadFormats(target), $"Step {step}, kind {kind}, source {top},{left}:{bottom},{right}, target {targetRow},{targetColumn}");
         }
+    }
+
+    [Test]
+    public void Copy_of_full_sheet_does_not_make_cells_in_new_rows([Values] bool hasBoldColumn)
+    {
+        using var wb = new XLWorkbook();
+        using var otherWorkbook = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var target = (XLWorksheet)otherWorkbook.AddWorksheet();
+        ws.Style.Font.FontSize = 20;
+        if (hasBoldColumn)
+            ws.Column("D").Style.Font.Bold = true;
+
+        ws.AsRange().CopyTo(target.Cell("A1"));
+        target.Row(3).Height = 30;
+        target.Row(3).Style.Font.Italic = true;
+
+        Assert.AreEqual(hasBoldColumn ? new[] { "D3" } : Array.Empty<string>(), GetCellsWithFormat(target));
+        Assert.AreEqual(hasBoldColumn ? 1 : 0, target.Internals.ColumnsCollection.Count);
+        Assert.AreEqual((hasBoldColumn, true, 20), ReadFormat(target, 3, 4));
+        Assert.AreEqual((false, true, 20), ReadFormat(target, 3, XLHelper.MaxColumnNumber));
+        Assert.AreEqual((false, false, 20), ReadFormat(target, XLHelper.MaxRowNumber, 1));
+    }
+
+    [Test]
+    public void Copy_of_last_columns_sets_one_format_for_columns_without_object()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var target = (XLWorksheet)wb.AddWorksheet();
+        ws.Style.Font.Bold = true;
+        target.Column("F").Width = 30;
+
+        ws.Range("C:XFD").CopyTo(target.Cell("C1"));
+
+        var columns = target.Internals.ColumnsCollection;
+        Assert.AreEqual(1, columns.Count);
+        Assert.AreEqual(3, columns.Tail.FirstColumn);
+        Assert.AreEqual(target.ColumnWidth, columns.Tail.Width);
+        Assert.AreEqual(30, target.Column("F").Width);
+        Assert.IsEmpty(GetCellsWithFormat(target));
+
+        using var saved = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(saved);
+        foreach (var sheet in new[] { target, (XLWorksheet)loaded.Worksheet(2) })
+        {
+            Assert.False(ReadFormat(sheet, 1, 2).Bold);
+            Assert.True(ReadFormat(sheet, 1, 3).Bold);
+            Assert.True(ReadFormat(sheet, 1, 6).Bold);
+            Assert.True(ReadFormat(sheet, 1, XLHelper.MaxColumnNumber).Bold);
+        }
+    }
+
+    [TestCase("C:XFD", "C1", 2, 5, Description = "The tail starts after the first copied column.")]
+    [TestCase("H:XFD", "H1", 3, 8, Description = "The tail starts before the first copied column.")]
+    public void Copy_of_last_columns_keeps_other_properties_of_target_columns(string source, string address, int columnCount, int firstTailColumn)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var target = (XLWorksheet)wb.AddWorksheet();
+        ws.Style.Font.Bold = true;
+        target.Internals.ColumnsCollection.Tail = new XLColumnTail(5, 25)
+        {
+            IsHidden = true,
+            Collapsed = true,
+            OutlineLevel = 2,
+            FormatValue = GetFormat(wb, false, true, 11)
+        };
+
+        ws.Range(source).CopyTo(target.Cell(address));
+
+        var tail = target.Internals.ColumnsCollection.Tail;
+        Assert.AreEqual(columnCount, target.Internals.ColumnsCollection.Count);
+        Assert.AreEqual((firstTailColumn, 25, true, true, 2), (tail.FirstColumn, tail.Width, tail.IsHidden, tail.Collapsed, tail.OutlineLevel));
+        Assert.IsEmpty(GetCellsWithFormat(target));
+        for (var column = 1; column <= 9; ++column)
+        {
+            var isCopied = column >= target.Cell(address).Address.ColumnNumber;
+            Assert.AreEqual((isCopied, !isCopied && column >= 5, 11), ReadFormat(target, 1, column), $"Column {column}");
+            Assert.AreEqual(column >= 5, target.Column(column).IsHidden, $"Column {column}");
+        }
+    }
+
+    [Test]
+    public void Copy_of_full_columns_keeps_format_of_rows_above()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var target = (XLWorksheet)wb.AddWorksheet();
+        ws.Style.Font.Bold = true;
+
+        ws.AsRange().CopyTo(target.Cell("A2"));
+
+        Assert.False(target.Cell("A1").Style.Font.Bold);
+        Assert.False(target.Cell("XFD1").Style.Font.Bold);
+        Assert.True(target.Cell("A2").Style.Font.Bold);
+        Assert.True(target.Cell("XFD1048576").Style.Font.Bold);
+        Assert.IsEmpty(GetCellsWithFormat(target));
+    }
+
+    [Test]
+    public void Copy_does_not_make_cells_for_equal_font_of_loaded_file()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Column("C").Style.Font.Bold = true;
+        using var saved = PackageEditor.Save(wb);
+
+        // The file has each font two times. The formats of the cells use the second one. They do not have the attribute that
+        // marks a font as different from the cell style, so they are not equal to the copied formats.
+        const string fontCount = "fonts count=\"";
+        using var stream = PackageEditor.Edit(saved, "xl/styles.xml", text =>
+        {
+            var start = text.IndexOf('>', text.IndexOf("<fonts", StringComparison.Ordinal)) + 1;
+            var end = text.IndexOf("</fonts>", StringComparison.Ordinal);
+            var fonts = text[start..end];
+            var count = Regex.Matches(fonts, "<font>").Count;
+            Assert.Greater(count, 1);
+            var cellFormats = text.IndexOf("<cellXfs", StringComparison.Ordinal);
+            return Regex.Replace(text[..end], fontCount + "\\d+", fontCount + 2 * count) + fonts + text[end..cellFormats] +
+                   Regex.Replace(text[cellFormats..], "fontId=\"(\\d+)\"", match => $"fontId=\"{int.Parse(match.Groups[1].Value) + count}\"")
+                       .Replace("applyFont=\"1\"", "applyFont=\"0\"");
+        });
+        using var loaded = new XLWorkbook(stream);
+        var target = (XLWorksheet)loaded.Worksheet(1);
+        Assert.True(target.Cell("C1").Style.Font.Bold);
+
+        ws.Range("A1:D3").CopyTo(target.Cell("A1"));
+
+        Assert.IsEmpty(GetCellsWithFormat(target));
     }
 
     /// <summary>

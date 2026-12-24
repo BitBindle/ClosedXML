@@ -39,15 +39,25 @@ internal sealed class EmptyCellFormatCopy
 
     private void Copy()
     {
+        // A copy of the full sheet gives the sheet the format of the last column. A new row then also has this format.
+        if (_sourceArea == Area.Full && _targetArea == Area.Full)
+        {
+            var lastColumnFormat = _source.Internals.ColumnsCollection.GetFormat(XLHelper.MaxColumnNumber) ?? _source.GetFormat();
+            var sheetFormat = _target.Workbook.Styles.GetRegisteredCellFormat(lastColumnFormat);
+            if (!HasSameLook(sheetFormat, _target.GetFormat()))
+                _target.FormatValue = sheetFormat;
+        }
+
         // A copy of full rows can change the format of the row. Then the cells beside the copy keep their format.
         var canSetRows = _sourceArea.Width == XLHelper.MaxColumnNumber;
         var segments = GetSegments(canSetRows);
         if (_sourceArea.Height == XLHelper.MaxRowNumber && _targetArea.Height > _targetArea.TopRow - 1)
-            CopyToColumns(segments);
+            CopyToColumns(segments, canSetRows);
 
+        var rowCopy = new RowCopy(_target, segments, canSetRows);
         var rowsWithFormat = GetRowsWithFormat();
         foreach (var rowNumber in rowsWithFormat)
-            CopyToRow(rowNumber, GetRowFormat(_source, rowNumber - _targetArea.TopRow + _sourceArea.TopRow), segments, canSetRows);
+            rowCopy.CopyTo(rowNumber, GetRowFormat(_source, rowNumber - _targetArea.TopRow + _sourceArea.TopRow));
 
         if (segments.All(segment => HasSameLook(segment.Copied, segment.Column)))
             return;
@@ -55,7 +65,7 @@ internal sealed class EmptyCellFormatCopy
         for (var rowNumber = _targetArea.TopRow; rowNumber <= _targetArea.BottomRow; ++rowNumber)
         {
             if (!rowsWithFormat.Contains(rowNumber))
-                CopyToRow(rowNumber, null, segments, canSetRows);
+                rowCopy.CopyTo(rowNumber, null);
         }
     }
 
@@ -141,28 +151,61 @@ internal sealed class EmptyCellFormatCopy
     /// <summary>
     /// Set the formats of the columns for a copy of full columns. A format for each cell would need up to 1 048 576 cells.
     /// </summary>
-    private void CopyToColumns(List<Segment> segments)
+    private void CopyToColumns(List<Segment> segments, bool canSetRows)
     {
-        var formatSlice = _target.Internals.CellsCollection.FormatSlice;
+        var segmentsAbove = new List<Segment>(segments.Count);
         for (var i = 0; i < segments.Count; ++i)
         {
             var segment = segments[i];
-            if (segment.Copied is null || HasSameLook(segment.Copied, segment.Column))
-                continue;
-
-            for (var column = segment.FirstColumn; column <= segment.LastColumn; ++column)
+            var copiedFormat = segment.Copied;
+            if (copiedFormat is null || HasSameLook(copiedFormat, segment.Column))
             {
-                for (var row = XLHelper.MinRowNumber; row < _targetArea.TopRow; ++row)
-                {
-                    if (GetRowFormat(_target, row) is null)
-                        SetFormat(formatSlice, new Point(row, column), segment.Column);
-                }
-
-                _target.Column(column, false).FormatValue = segment.Copied;
+                segmentsAbove.Add(segment with { Copied = segment.Column });
+                continue;
             }
 
-            segments[i] = segment with { Column = segment.Copied };
+            SetColumnFormat(segment, copiedFormat);
+            segmentsAbove.Add(segment with { Copied = segment.Column, Column = copiedFormat });
+            segments[i] = segment with { Column = copiedFormat };
         }
+
+        // The rows above the copy keep their visible format.
+        var rowCopy = new RowCopy(_target, segmentsAbove, canSetRows);
+        for (var rowNumber = XLHelper.MinRowNumber; rowNumber < _targetArea.TopRow; ++rowNumber)
+        {
+            if (GetRowFormat(_target, rowNumber) is null)
+                rowCopy.CopyTo(rowNumber, null);
+        }
+    }
+
+    private void SetColumnFormat(Segment segment, XLCellFormatValue format)
+    {
+        var columns = _target.Internals.ColumnsCollection;
+        var lastColumn = segment.LastColumn;
+        if (lastColumn == XLHelper.MaxColumnNumber)
+        {
+            // One object has the format of all last columns. An object for each column would give each new row a cell in
+            // each of these columns.
+            var tail = columns.Tail ??= new XLColumnTail(segment.FirstColumn, _target.ColumnWidth);
+
+            // The columns of the tail before the segment keep the format of the tail.
+            for (var column = tail.FirstColumn; column < segment.FirstColumn; ++column)
+                _target.Column(column, false);
+
+            tail.FirstColumn = Math.Max(tail.FirstColumn, segment.FirstColumn);
+            tail.FormatValue = format;
+            foreach (var (columnNumber, column) in columns)
+            {
+                if (columnNumber >= tail.FirstColumn)
+                    column.FormatValue = format;
+            }
+
+            // The columns of the segment before the tail keep their width.
+            lastColumn = tail.FirstColumn - 1;
+        }
+
+        for (var column = segment.FirstColumn; column <= lastColumn; ++column)
+            _target.Column(column, false).FormatValue = format;
     }
 
     /// <summary>
@@ -197,95 +240,14 @@ internal sealed class EmptyCellFormatCopy
         }
     }
 
-    private void CopyToRow(int rowNumber, XLCellFormatValue? sourceRowFormat, List<Segment> segments, bool canSetRow)
-    {
-        var copiedRowFormat = sourceRowFormat is null ? null : _target.Workbook.Styles.GetRegisteredCellFormat(sourceRowFormat);
-        var oldRowFormat = GetRowFormat(_target, rowNumber);
-        var newRowFormat = oldRowFormat;
-        if (canSetRow)
-        {
-            newRowFormat = GetRowFormatWithFewestCells();
-            if (!ReferenceEquals(newRowFormat, oldRowFormat))
-                _target.Row(rowNumber, false).FormatValue = newRowFormat;
-        }
-
-        var formatSlice = _target.Internals.CellsCollection.FormatSlice;
-        foreach (var segment in segments)
-        {
-            var format = GetVisibleFormat(segment);
-            if (HasSameLook(format, newRowFormat ?? segment.Column))
-                continue;
-
-            for (var column = segment.FirstColumn; column <= segment.LastColumn; ++column)
-                SetFormat(formatSlice, new Point(rowNumber, column), format);
-        }
-
-        return;
-
-        XLCellFormatValue GetVisibleFormat(Segment segment)
-        {
-            if (segment.Copied is null)
-                return oldRowFormat ?? segment.Column;
-
-            return copiedRowFormat ?? segment.Copied;
-        }
-
-        XLCellFormatValue? GetRowFormatWithFewestCells()
-        {
-            var bestFormat = oldRowFormat;
-            var fewestCells = CountCells(oldRowFormat);
-            Compare(null);
-            if (copiedRowFormat is not null)
-            {
-                Compare(copiedRowFormat);
-            }
-            else
-            {
-                foreach (var segment in segments)
-                    Compare(segment.Copied);
-            }
-
-            return bestFormat;
-
-            void Compare(XLCellFormatValue? rowFormat)
-            {
-                if (fewestCells == 0)
-                    return;
-
-                var cells = CountCells(rowFormat);
-                if (cells < fewestCells)
-                    (bestFormat, fewestCells) = (rowFormat, cells);
-            }
-        }
-
-        int CountCells(XLCellFormatValue? rowFormat)
-        {
-            var count = 0;
-            foreach (var segment in segments)
-            {
-                if (!HasSameLook(GetVisibleFormat(segment), rowFormat ?? segment.Column))
-                    count += segment.LastColumn - segment.FirstColumn + 1;
-            }
-
-            return count;
-        }
-    }
-
     private static XLCellFormatValue? GetRowFormat(XLWorksheet sheet, int rowNumber)
     {
         return sheet.Internals.RowsCollection.TryGetValue(rowNumber, out var row) ? row.FormatValue : null;
     }
 
-    private static void SetFormat(FormatSlice formatSlice, Point point, XLCellFormatValue format)
-    {
-        // The copy of the used cells already set the format of a used cell.
-        if (formatSlice.GetFormat(point) is null)
-            formatSlice.Set(point, format);
-    }
-
     /// <summary>
     /// Do the formats differ only in their cell style? Two workbooks have different cell styles, but an empty cell looks
-    /// the same. The styles of the target have only one instance for the same component.
+    /// the same. A loaded file can have equal components with different instances.
     /// </summary>
     private static bool HasSameLook(XLCellFormatValue? lhs, XLCellFormatValue rhs)
     {
@@ -293,11 +255,11 @@ internal sealed class EmptyCellFormatCopy
             return true;
 
         return lhs.NumberFormat.Equals(rhs.NumberFormat) &&
-               ReferenceEquals(lhs.Alignment, rhs.Alignment) &&
-               ReferenceEquals(lhs.Protection, rhs.Protection) &&
-               ReferenceEquals(lhs.Font, rhs.Font) &&
-               ReferenceEquals(lhs.Fill, rhs.Fill) &&
-               ReferenceEquals(lhs.Border, rhs.Border) &&
+               lhs.Alignment.Equals(rhs.Alignment) &&
+               lhs.Protection.Equals(rhs.Protection) &&
+               lhs.Font.Equals(rhs.Font) &&
+               lhs.Fill.Equals(rhs.Fill) &&
+               lhs.Border.Equals(rhs.Border) &&
                lhs.IncludeQuotePrefix == rhs.IncludeQuotePrefix;
     }
 
@@ -311,4 +273,104 @@ internal sealed class EmptyCellFormatCopy
     /// </param>
     /// <param name="Column">The format of an empty cell in the target, if its row has no format.</param>
     private readonly record struct Segment(int FirstColumn, int LastColumn, XLCellFormatValue? Copied, XLCellFormatValue Column);
+
+    /// <summary>
+    /// The copy to rows of the target. Rows with the same formats need the same change, so calculate it only one time.
+    /// </summary>
+    private sealed class RowCopy
+    {
+        private readonly XLWorksheet _target;
+        private readonly List<Segment> _segments;
+        private readonly bool _canSetRows;
+        private readonly Dictionary<(XLCellFormatValue? Source, XLCellFormatValue? Old), RowChange> _changes = new();
+
+        /// <param name="target">The sheet of the copy.</param>
+        /// <param name="segments">The columns of the target.</param>
+        /// <param name="canSetRows">Can the copy change the format of a row? Then the segments have all columns.</param>
+        internal RowCopy(XLWorksheet target, List<Segment> segments, bool canSetRows)
+        {
+            _target = target;
+            _segments = segments;
+            _canSetRows = canSetRows;
+        }
+
+        internal void CopyTo(int rowNumber, XLCellFormatValue? sourceRowFormat)
+        {
+            var oldRowFormat = GetRowFormat(_target, rowNumber);
+            if (!_changes.TryGetValue((sourceRowFormat, oldRowFormat), out var change))
+            {
+                change = GetChange(sourceRowFormat, oldRowFormat);
+                _changes.Add((sourceRowFormat, oldRowFormat), change);
+            }
+
+            if (!ReferenceEquals(change.RowFormat, oldRowFormat))
+                _target.Row(rowNumber, false).FormatValue = change.RowFormat;
+
+            var formatSlice = _target.Internals.CellsCollection.FormatSlice;
+            foreach (var (firstColumn, lastColumn, format) in change.Cells)
+            {
+                for (var column = firstColumn; column <= lastColumn; ++column)
+                {
+                    // The copy of the used cells already set the format of a used cell.
+                    var point = new Point(rowNumber, column);
+                    if (formatSlice.GetFormat(point) is null)
+                        formatSlice.Set(point, format);
+                }
+            }
+        }
+
+        private RowChange GetChange(XLCellFormatValue? sourceRowFormat, XLCellFormatValue? oldRowFormat)
+        {
+            var copiedRowFormat = sourceRowFormat is null ? null : _target.Workbook.Styles.GetRegisteredCellFormat(sourceRowFormat);
+            var visibleFormats = _segments.ConvertAll(segment => segment.Copied is null
+                ? oldRowFormat ?? segment.Column
+                : copiedRowFormat ?? segment.Copied);
+
+            var newRowFormat = _canSetRows ? GetRowFormatWithFewestCells(visibleFormats, oldRowFormat) : oldRowFormat;
+            var cells = new List<(int FirstColumn, int LastColumn, XLCellFormatValue Format)>();
+            for (var i = 0; i < _segments.Count; ++i)
+            {
+                if (!HasSameLook(visibleFormats[i], newRowFormat ?? _segments[i].Column))
+                    cells.Add((_segments[i].FirstColumn, _segments[i].LastColumn, visibleFormats[i]));
+            }
+
+            return new RowChange(newRowFormat, cells);
+        }
+
+        private XLCellFormatValue? GetRowFormatWithFewestCells(List<XLCellFormatValue> visibleFormats, XLCellFormatValue? oldRowFormat)
+        {
+            var bestFormat = oldRowFormat;
+            var fewestCells = CountCells(oldRowFormat);
+            foreach (var rowFormat in visibleFormats.Distinct().Prepend(null))
+            {
+                if (fewestCells == 0)
+                    break;
+
+                var cells = CountCells(rowFormat);
+                if (cells < fewestCells)
+                    (bestFormat, fewestCells) = (rowFormat, cells);
+            }
+
+            return bestFormat;
+
+            int CountCells(XLCellFormatValue? rowFormat)
+            {
+                var count = 0;
+                for (var i = 0; i < _segments.Count; ++i)
+                {
+                    if (!HasSameLook(visibleFormats[i], rowFormat ?? _segments[i].Column))
+                        count += _segments[i].LastColumn - _segments[i].FirstColumn + 1;
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>
+        /// The change of a row.
+        /// </summary>
+        /// <param name="RowFormat">The new format of the row.</param>
+        /// <param name="Cells">The columns that need a cell with a format.</param>
+        private readonly record struct RowChange(XLCellFormatValue? RowFormat, List<(int FirstColumn, int LastColumn, XLCellFormatValue Format)> Cells);
+    }
 }
