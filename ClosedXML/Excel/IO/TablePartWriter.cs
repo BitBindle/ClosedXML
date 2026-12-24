@@ -1,5 +1,6 @@
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
+using ClosedXML.Excel.Formatting;
 using ClosedXML.Extensions;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
@@ -16,6 +17,42 @@ namespace ClosedXML.Excel.IO
     /// </summary>
     internal class TablePartWriter
     {
+        /// <summary>
+        /// Set an id for each table and each field that has no id. The other ids do not change, because a slicer refers
+        /// to a table and a column by their ids.
+        /// </summary>
+        internal static void SetIds(XLWorkbook workbook)
+        {
+            var tables = workbook.WorksheetsInternal
+                .Cast<XLWorksheet>()
+                .OrderBy(ws => ws.Position)
+                .SelectMany(ws => ws.Tables.Cast<XLTable>())
+                .ToList();
+            workbook.MaxTableId = SetIds(tables, workbook.MaxTableId, table => table.Id, (table, id) => table.Id = id);
+
+            foreach (var table in tables)
+                table.MaxFieldId = SetIds(table.Fields.ToList(), table.MaxFieldId, field => field.Id, (field, id) => field.Id = id);
+        }
+
+        private static UInt32 SetIds<T>(List<T> items, UInt32 maxId, Func<T, UInt32?> getId, Action<T, UInt32> setId)
+        {
+            // The first item keeps an id that the file has two times.
+            var usedIds = new HashSet<UInt32>();
+            var itemsWithoutId = items.Where(item => getId(item) is not { } id || !usedIds.Add(id)).ToList();
+            foreach (var item in itemsWithoutId)
+            {
+                // Do not use the id of a deleted item. After the largest number, start again at 1.
+                do
+                {
+                    maxId = maxId == UInt32.MaxValue ? 1 : maxId + 1;
+                } while (!usedIds.Add(maxId));
+
+                setId(item, maxId);
+            }
+
+            return maxId;
+        }
+
         internal static void SynchronizeTableParts(XLTables tables, WorksheetPart worksheetPart, SaveContext context)
         {
             // Remove table definition parts that are not a part of workbook
@@ -51,15 +88,20 @@ namespace ClosedXML.Excel.IO
 
         private static void GenerateTableDefinitionPartContent(TableDefinitionPart tableDefinitionPart, XLTable xlTable, SaveContext context)
         {
-            context.TableId++;
             var reference = xlTable.RangeAddress.FirstAddress + ":" + xlTable.RangeAddress.LastAddress;
             var tableName = GetTableName(xlTable, context);
             var table = new Table
             {
-                Id = context.TableId,
+                Id = xlTable.Id,
                 Name = tableName,
                 DisplayName = tableName,
-                Reference = reference
+                Reference = reference,
+                HeaderRowFormatId = GetDxfId(xlTable.Formats.HeaderRow, context),
+                DataFormatId = GetDxfId(xlTable.Formats.Data, context),
+                TotalsRowFormatId = GetDxfId(xlTable.Formats.TotalsRow, context),
+                HeaderRowBorderFormatId = GetDxfId(xlTable.Formats.HeaderRowBorder, context),
+                BorderFormatId = GetDxfId(xlTable.Formats.TableBorder, context),
+                TotalsRowBorderFormatId = GetDxfId(xlTable.Formats.TotalsRowBorder, context)
             };
 
             if (!xlTable.ShowHeaderRow)
@@ -72,14 +114,12 @@ namespace ClosedXML.Excel.IO
 
             var tableColumns = new TableColumns { Count = (UInt32)xlTable.ColumnCount() };
 
-            UInt32 columnId = 0;
             foreach (var xlField in xlTable.Fields)
             {
-                columnId++;
                 var fieldName = xlField.Name;
                 var tableColumn = new TableColumn
                 {
-                    Id = columnId,
+                    Id = xlField.Id,
                     Name = XmlEncoder.EncodeString(fieldName, escapeLineFeed: true)
                 };
 
@@ -188,7 +228,20 @@ namespace ClosedXML.Excel.IO
             table.AppendChild(tableColumns);
             table.AppendChild(tableStyleInfo1);
 
+            // Keep the comment and the extensions of a loaded table, for example the alternative text.
+            if (tableDefinitionPart.Table is { } loadedTable)
+            {
+                table.Comment = loadedTable.Comment;
+                if (loadedTable.GetFirstChild<TableExtensionList>() is { } extensions)
+                    table.AppendChild(extensions.CloneNode(true));
+            }
+
             tableDefinitionPart.Table = table;
+        }
+
+        private static UInt32Value? GetDxfId(XLDxfValue? format, SaveContext context)
+        {
+            return format is not null ? context.GetDxfId(format) : null;
         }
 
         private static BooleanValue? IsArrayFormula(XLCell cell)

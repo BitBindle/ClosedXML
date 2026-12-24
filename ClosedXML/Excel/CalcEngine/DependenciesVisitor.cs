@@ -615,18 +615,24 @@ namespace ClosedXML.Excel.CalcEngine
             if (!table.RangeAddress.IsValid || !node.TryGetRows(table, formulaPoint.Row, out var firstRow, out var lastRow, out _))
                 return null;
 
-            // The calculation reads the header cells of a changed table and can correct them. The visitor must not
-            // change the cells. If it does not find the name, it adds all columns.
             var area = table.Area;
-            var (firstColumn, lastColumn) = (area.LeftColumn, area.RightColumn);
-            if (node.FirstColumn is not null && node.LastColumn is not null &&
-                table.TryGetFieldIndex(node.FirstColumn, out var firstIndex) && table.TryGetFieldIndex(node.LastColumn, out var lastIndex))
-            {
-                firstColumn = area.LeftColumn + Math.Min(firstIndex, lastIndex);
-                lastColumn = area.LeftColumn + Math.Max(firstIndex, lastIndex);
-            }
+            var tableSheetName = table.Worksheet.Name;
+            var allColumns = new SheetArea(tableSheetName, new Area(firstRow, area.LeftColumn, lastRow, area.RightColumn));
+            if (node.FirstColumn is null || node.LastColumn is null)
+                return [allColumns];
 
-            return [new SheetArea(table.Worksheet.Name, new Area(firstRow, firstColumn, lastRow, lastColumn))];
+            // The calculation of the header row can give the name to a different column.
+            if (table.HasFieldNameFromFormula())
+                return [allColumns, new SheetArea(tableSheetName, area.SliceFromTop(1))];
+
+            // Without the column, the result is an error until the table changes.
+            if (table.GetFieldIndexForCalculation(node.FirstColumn) is not { } firstIndex ||
+                table.GetFieldIndexForCalculation(node.LastColumn) is not { } lastIndex)
+                return null;
+
+            var firstColumn = area.LeftColumn + Math.Min(firstIndex, lastIndex);
+            var lastColumn = area.LeftColumn + Math.Max(firstIndex, lastIndex);
+            return [new SheetArea(tableSheetName, new Area(firstRow, firstColumn, lastRow, lastColumn))];
         }
 
         public List<SheetArea> Visit(DependenciesContext context, PrefixNode node)

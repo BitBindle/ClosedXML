@@ -63,13 +63,6 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<XLWorksheet> _changedTableSheets = new();
 
         /// <summary>
-        /// The cells that lost their formula during the calculation. A structured reference reads the header cells of a
-        /// changed table and replaces a formula there with its text. The links stay in the chain until the calculation
-        /// ends, because the calculation goes from link to link.
-        /// </summary>
-        private readonly HashSet<SheetPoint> _removedPoints = new();
-
-        /// <summary>
         /// Can a formula have a result from a file, while no dependency tree exists? If not, each formula is dirty
         /// until the engine builds the tree.
         /// </summary>
@@ -117,8 +110,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var area = new SheetArea(sheet.Name, range);
                 _dependencyTree.AddFormula(area, arrayFormula, sheet.Workbook);
-                foreach (var point in area)
-                    AddToChain(_chain, point);
+                _chain.AppendArea(area);
             }
         }
 
@@ -145,15 +137,8 @@ namespace ClosedXML.Excel.CalcEngine
                     // The calculation of the cell throws the same exception and reports the cell.
                 }
 
-                AddToChain(_chain, point);
+                _chain.AddLast(point);
             }
-        }
-
-        private void AddToChain(XLCalculationChain chain, SheetPoint point)
-        {
-            // The link of a formula that the calculation removed is still in the chain.
-            if (!_removedPoints.Remove(point))
-                chain.AddLast(point);
         }
 
         /// <summary>
@@ -171,12 +156,7 @@ namespace ClosedXML.Excel.CalcEngine
                 _dependencyTree.RemoveFormula(formula);
 
                 // A write of a formula that the parser can't read throws. The cell has the formula, but the chain does not.
-                if (!_chain.Contains(point))
-                    return;
-
-                if (_isRecalculating)
-                    _removedPoints.Add(point);
-                else
+                if (_chain.Contains(point))
                     _chain.Remove(point);
             }
         }
@@ -231,7 +211,6 @@ namespace ClosedXML.Excel.CalcEngine
             OnContentChanged();
             _dependencyTree = null;
             _chain = null;
-            _removedPoints.Clear();
             ForgetPendingChanges();
 
             // Mark everything as dirty, because there can be stale values
@@ -266,13 +245,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private void OnHeaderCellsChanged(XLWorksheet sheet, Area area)
         {
-            // The calculation can correct a header cell when it reads the fields, but it already uses the new name.
-            if (_isRecalculating)
-                return;
-
             foreach (var table in sheet.Tables)
             {
-                if (table.ShowHeaderRow && table.RangeAddress.IsValid && table.Area.SliceFromTop(1).Intersects(area))
+                if (table.IsHeaderRowIn(area))
                     OnTableChanged(sheet, table.Name);
             }
         }
@@ -542,6 +517,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal void Recalculate(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed = null, ICollection<XLCalculationRecord>? records = null)
         {
+            if (!_isRecalculating)
+            {
+                foreach (var sheet in wb.WorksheetsInternal)
+                {
+                    foreach (var table in sheet.Tables)
+                        table.ReadFieldNamesBeforeCalculation();
+                }
+            }
+
             // An exception can stop the recalculation when some spills are not calculated.
             OnContentChanged();
             var isOuterRecalculating = _isRecalculating;
@@ -559,16 +543,6 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 _isRecalculating = isOuterRecalculating;
                 _evaluatedNames = outerEvaluatedNames;
-                if (!_isRecalculating)
-                    RemoveLinks();
-            }
-
-            void RemoveLinks()
-            {
-                foreach (var point in _removedPoints)
-                    _chain?.Remove(point);
-
-                _removedPoints.Clear();
             }
         }
 
@@ -616,9 +590,6 @@ namespace ClosedXML.Excel.CalcEngine
                         var cellFormula = sheetInfo.FormulaSlice.Get(current.Point);
                         if (cellFormula is null)
                         {
-                            if (_removedPoints.Contains(current))
-                                break;
-
                             throw new InvalidOperationException($"Calculation chain contains a {current}, but the cell doesn't contain a formula.");
                         }
 
@@ -820,10 +791,7 @@ namespace ClosedXML.Excel.CalcEngine
                     sheet,
                     new XLAddress(sheet, appliedPoint.Row, appliedPoint.Column, true, true),
                     recalculateSheetName: recalculateSheetName);
-
-                // The evaluation can replace the formula with a name of a table field.
-                if (!_removedPoints.Contains(new SheetPoint(sheet.Name, appliedPoint)))
-                    valueSlice.SetCellValue(appliedPoint, single.ToCellValue());
+                valueSlice.SetCellValue(appliedPoint, single.ToCellValue());
             }
             else if (formula.Type == FormulaType.Array)
             {

@@ -145,6 +145,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal TimeProvider TimeProvider { get; }
 
+        /// <summary>
+        /// The largest <see cref="XLTable.Id"/> that a table of the workbook has or had.
+        /// </summary>
+        internal UInt32 MaxTableId { get; set; }
+
         internal XLPivotCaches PivotCachesInternal
         {
             get

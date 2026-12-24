@@ -98,6 +98,8 @@ internal class StructuredReferenceDependencyTests
     [TestCase("Missing[First]")]
     [TestCase("[First]")]
     [TestCase("Data[[#This Row],[First]]")]
+    [TestCase("Data[Missing]")]
+    [TestCase("Data[[First]:[Missing]]")]
     public void Reference_without_cells_has_no_area(string formula)
     {
         using var wb = CreateWorkbook(out _, out _);
@@ -154,11 +156,26 @@ internal class StructuredReferenceDependencyTests
     }
 
     [Test]
-    public void Unknown_column_depends_on_all_columns()
+    public void Column_name_from_formula_depends_on_header_row_and_all_columns()
     {
-        // The next read of the fields can find the column.
-        using var wb = CreateWorkbook(out _, out _);
-        CollectionAssert.AreEqual(new[] { "Table!C5:E7" }, GetAreas(wb, "Data[Missing]", "G6"));
+        // The table does not read the header row, so the calculation can still change the name of the column.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Table");
+        ws.Cell("A1").Value = "First";
+        ws.Cell("B1").FormulaA1 = "D1";
+        ws.Cell("A2").Value = 1;
+        ws.Cell("B2").Value = 2;
+        ws.Cell("D1").Value = "Second";
+        wb.RecalculateAllFormulas();
+        ws.Range("A1:B2").CreateTable("Data");
+        CollectionAssert.AreEqual(new[] { "Table!A2:B2", "Table!A1:B1" }, GetAreas(wb, "Data[Second]", "G6"));
+
+        ws.Cell("G6").FormulaA1 = "SUM(Data[Second])";
+        Assert.AreEqual(2, ws.Cell("G6").Value);
+
+        ws.Cell("D1").Value = "Other";
+        Assert.True(ws.Cell("G6").NeedsRecalculation);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("G6").Value);
     }
 
     [TestCase("SUM(Data[Second])")]
@@ -319,11 +336,10 @@ internal class StructuredReferenceDependencyTests
         using var wb = CreateWorkbook(out var table, out var formulas);
         table.ShowTotalsRow = false;
         formulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
-        formulas.Cell("B1").Value = "Other";
         Assert.AreEqual(60, formulas.Cell("A1").Value);
 
-        // The copy does not change the field. The resize reads the header cells again.
-        formulas.Cell("B1").CopyTo(wb.Worksheet("Table").Cell("D4"));
+        // The rich text does not change the field. The resize reads the header cells again.
+        wb.Worksheet("Table").Cell("D4").GetRichText().ClearText().AddText("Other");
         Assert.AreEqual(60, formulas.Cell("A1").Value);
 
         table.Resize(table.AsRange());
@@ -518,11 +534,11 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(2, wb.Worksheet("First").Cell("C1").Value);
     }
 
-    [TestCase(true, "#REF!")]
-    [TestCase(false, "Column1")]
-    public void Header_cell_with_formula_that_uses_its_table_becomes_text(bool isCalculatedBefore, string expectedName)
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Header_cell_with_formula_can_use_its_table(bool isCalculatedBefore)
     {
-        // The calculation of the header cell reads the fields of the table. The read replaces the formula.
+        // The calculation of the header cell reads the names of the columns, and this cell has one of the names.
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
         ws.Cell("A1").FormulaA1 = "SUM(Data[Second])";
@@ -536,9 +552,10 @@ internal class StructuredReferenceDependencyTests
 
         ws.Range("A1:B2").CreateTable("Data");
 
-        Assert.AreEqual(expectedName + "2", ws.Cell("E1").Value);
-        Assert.False(ws.Cell("A1").HasFormula);
-        Assert.AreEqual(expectedName, ws.Cell("A1").Value);
+        Assert.AreEqual("22", ws.Cell("E1").Value);
+        Assert.True(ws.Cell("A1").HasFormula);
+        ws.Cell("B2").Value = 3;
+        Assert.AreEqual("33", ws.Cell("E1").Value);
 
         ws.Cell("A1").Value = "First";
         ws.Cell("D1").FormulaA1 = "SUM(Data[First])";

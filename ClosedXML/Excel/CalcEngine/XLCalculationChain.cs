@@ -109,6 +109,15 @@ namespace ClosedXML.Excel.CalcEngine
         internal void AddLast(SheetPoint point) => AddLast(point, 0);
 
         /// <summary>
+        /// Add all cells from the area to the end of the chain.
+        /// </summary>
+        internal void AppendArea(SheetArea area)
+        {
+            foreach (var point in area)
+                AddLast(point);
+        }
+
+        /// <summary>
         /// Append formula at the end of the chain.
         /// </summary>
         private void AddLast(SheetPoint point, int lastPosition)
