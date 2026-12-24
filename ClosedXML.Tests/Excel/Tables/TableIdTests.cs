@@ -268,6 +268,20 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
+    public void Write_of_a_header_cell_corrects_equal_names_of_a_new_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { new object[] { "a", "a" }, new object[] { 1, 2 } });
+        var table = ws.Range("A1:B2").CreateTable("T");
+
+        ws.Cell("B1").Value = "b";
+
+        CollectionAssert.AreEqual(new[] { "a", "b" }, table.Fields.Select(f => f.Name));
+    }
+
+    [Test]
+    [Issue("192")]
     public void Write_to_a_data_cell_does_not_allocate_memory_for_the_table()
     {
         using var file = CreateWorkbook();
