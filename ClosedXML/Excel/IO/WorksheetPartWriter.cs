@@ -615,9 +615,22 @@ namespace ClosedXML.Excel.IO
                 .SelectMany<XLPivotTable, XLConditionalFormat>(pt => pt.ConditionalFormats.Select(cf => cf.Format))
                 .ToHashSet();
 
-            // Elements in sheet.ConditionalFormats were sorted according to priority during load,
-            // but new ones have priority 0. CFs are also interleaved with sheet CF. To deal with
-            // these situations, set correct unique priority (also required for pivot CF).
+            // Elements in sheet.ConditionalFormats were sorted according to priority during load.
+            // A new one has the priority 0, and one that the user adds again or adds from another
+            // sheet has its old priority. The order of the collection is the correct order, so an
+            // element goes after the element before it. The sort is stable, so the same priority
+            // keeps the order.
+            var lastPriority = 0;
+            foreach (XLConditionalFormat sheetCf in xlWorksheet.ConditionalFormats)
+            {
+                if (sheetCf.Priority < lastPriority)
+                    sheetCf.Priority = lastPriority;
+
+                lastPriority = sheetCf.Priority;
+            }
+
+            // Pivot CFs are also interleaved with sheet CF. To deal with this situation, set
+            // correct unique priority (also required for pivot CF).
             var xlConditionalFormats = xlWorksheet.ConditionalFormats.Cast<XLConditionalFormat>()
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
@@ -639,7 +652,7 @@ namespace ClosedXML.Excel.IO
                     .GroupBy(
                         c => new
                         {
-                            SeqRefs = GetSequenceOfReferences(c.Ranges, relative: true),
+                            SeqRefs = GetSequenceOfReferences(xlWorksheet, c.Areas, relative: true),
                             IsPivot = xlSheetPivotCfs.Contains(c),
                         },
                         c => c,
@@ -698,7 +711,7 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var cfGroup in exlst
                     .GroupBy(
-                        c => GetSequenceOfReferences(c.Ranges, relative: true),
+                        c => GetSequenceOfReferences(xlWorksheet, c.Areas, relative: true),
                         c => c,
                         (key, g) => new { RangeId = key, CfList = g.ToList<IXLConditionalFormat>() }
                         )
@@ -1412,6 +1425,34 @@ namespace ClosedXML.Excel.IO
             #endregion LegacyDrawingHeaderFooter
 
             return worksheet;
+        }
+
+        /// <summary>
+        /// Get the text of a sequence of references (<c>sqref</c>). A space separates the areas. The text keeps the
+        /// order of the areas, because the formulas of a rule belong to the first area.
+        /// </summary>
+        /// <param name="worksheet">The sheet of the areas.</param>
+        /// <param name="areas">The areas.</param>
+        /// <param name="relative">Write the areas without a <c>$</c> before a fixed row or column.</param>
+        private static string GetSequenceOfReferences(XLWorksheet worksheet, XLAreaList areas, bool relative)
+        {
+            var sequence = new StringBuilder();
+            Span<char> address = stackalloc char[XLRangeAddress.MaxTextLength];
+            foreach (var area in areas)
+            {
+                var rangeAddress = XLRangeAddress.FromSheetRange(worksheet, area);
+
+                // The relative text has no sheet prefix. The ranges are on the sheet that the writer
+                // saves, so the sheet is not deleted and the text needs no "#REF!" prefix.
+                Debug.Assert(!relative || rangeAddress.Worksheet is not { IsDeleted: true }, "The sheet of the range is deleted.");
+                var length = relative ? rangeAddress.FormatRelative(address) : rangeAddress.Format(address);
+                if (sequence.Length > 0)
+                    sequence.Append(' ');
+
+                sequence.Append(address[..length]);
+            }
+
+            return sequence.ToString();
         }
 
         /// <summary>
