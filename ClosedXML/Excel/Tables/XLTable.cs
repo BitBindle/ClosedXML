@@ -147,6 +147,36 @@ namespace ClosedXML.Excel
 
         internal String? RelId { get; set; }
 
+        /// <summary>
+        /// The id of the table part. It is unique in the workbook. A slicer refers to it. The value is null, until a
+        /// load or a save sets it.
+        /// </summary>
+        internal UInt32? Id { get; set; }
+
+        /// <summary>
+        /// The largest <see cref="XLTableField.Id"/> that a field of the table has or had.
+        /// </summary>
+        internal UInt32 MaxFieldId { get; set; }
+
+        /// <summary>
+        /// Formats of the table elements. The load sets them, and the save writes them without a change.
+        /// </summary>
+        internal XLTableFormats Formats { get; set; } = XLTableFormats.None;
+
+        /// <summary>
+        /// Remove the properties that connect the table with its table part. The worksheet uses the same object again
+        /// for a new table with the same address. The new table is not the table of the part.
+        /// </summary>
+        internal void ClearFileProperties()
+        {
+            RelId = null;
+            Id = null;
+            MaxFieldId = 0;
+            Formats = XLTableFormats.None;
+            foreach (var field in _fieldNames.Values)
+                field.Id = null;
+        }
+
         public IXLTableRange? DataRange
         {
             get

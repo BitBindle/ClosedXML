@@ -138,6 +138,8 @@ internal class StylesWriter
 
             foreach (var table in ws.Tables)
             {
+                usedDxf.UnionWith(table.Formats.All);
+
                 foreach (var field in table.Fields)
                 {
                     if (field.HeaderFormatValue is { } headerDxf)

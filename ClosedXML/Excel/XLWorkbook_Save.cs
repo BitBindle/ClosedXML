@@ -264,6 +264,8 @@ namespace ClosedXML.Excel
                 GeneratePivotCaches(workbookPart, context);
             }
 
+            TablePartWriter.SetIds(this);
+
             foreach (var worksheet in WorksheetsInternal.Cast<XLWorksheet>().OrderBy(w => w.Position))
             {
                 WorksheetPart worksheetPart;

@@ -90,6 +90,8 @@ namespace ClosedXML.Excel
 
             if (relId is not null)
                 Deleted.Add(relId);
+
+            table.ClearFileProperties();
         }
 
         /// <summary>

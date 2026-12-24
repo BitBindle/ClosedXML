@@ -221,6 +221,26 @@ contents and the format of the merged cells. Before, the merge cleared the cells
 cell and changed their borders.
 
 *****************************************
+Ids of tables
+*****************************************
+
+A save now keeps the ids of the tables and of the table columns of a loaded workbook. A slicer of a
+table uses these ids. Before, each save gave new ids, and a slicer referred to a different column or
+to no table.
+
+A new table or a new column gets an id that is larger than all other ids. Before, the ids were always
+1, 2, 3 and so on. A copy of a table gets a new id.
+
+A save also keeps these properties of a loaded table:
+
+* the comment
+* the alternative text
+* the formats of the header row, the data area and the totals row
+* the formats of the borders
+
+Before, the save removed them.
+
+*****************************************
 Table over an array formula
 *****************************************
 

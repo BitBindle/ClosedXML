@@ -23,6 +23,12 @@ namespace ClosedXML.Excel
             this.name = name;
         }
 
+        /// <summary>
+        /// The id of the column in the table part. A slicer refers to it. The value is null, until a load or a save
+        /// sets it.
+        /// </summary>
+        internal UInt32? Id { get; set; }
+
         public IXLRangeColumn Column
         {
             get

@@ -16,7 +16,6 @@ namespace ClosedXML.Excel
             public SaveContext()
             {
                 RelIdGenerator = new RelIdGenerator();
-                TableId = 0;
                 TableNames = new HashSet<String>(XLHelper.NameComparer);
                 PivotSourceCacheId = 0;
             }
@@ -35,8 +34,6 @@ namespace ClosedXML.Excel
             internal Dictionary<XLCellFormatValue, uint> FormatMap = new();
 
             internal Dictionary<XLDxfValue, uint> DxfMap = new();
-
-            public uint TableId { get; set; }
 
             /// <summary>
             /// The value of the <c>cm</c> attribute for a cell with a dynamic array formula. It is <c>null</c> when the
