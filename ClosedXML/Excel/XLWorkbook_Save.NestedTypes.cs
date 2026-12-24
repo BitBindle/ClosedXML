@@ -47,7 +47,6 @@ namespace ClosedXML.Excel
             /// </summary>
             internal HashSet<uint> SelectedTabs { get; } = new();
 
-
             public uint TableId { get; set; }
 
             /// <summary>
