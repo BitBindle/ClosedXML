@@ -793,6 +793,63 @@ internal class VmlDrawingTests
             root.Elements().Where(e => e.Name.LocalName == "shape").Select(e => e.Attribute("id")!.Value));
     }
 
+    [TestCase("<v:shape id=\"_x0000_s9\" type=\"#_x0000_t201\"><v:textbox><div>Text</div>")]
+    [TestCase("<v:shape id=\"_x0000_s9\" type=\"#_x0000_t202\"><v:textbox><div>Text</div>")]
+    [TestCase("<v:shapetype id=\"_x0000_t202\"><v:path/>")]
+    [TestCase("<v:group id=\"_x0000_s9\"><v:shape id=\"_x0000_s8\"></v:shape>")]
+    [TestCase("<v:rect id=\"_x0000_s9\"><v:fill/>")]
+    [TestCase("<v:shape id=\"_x0000_s9\" title=\"a>b")]
+    [TestCase("</v:group><v:shape id=\"_x0000_s9\"></v:rect>")]
+    [Issue("214")]
+    public void Save_does_not_put_comments_in_a_shape_that_has_no_end(string incompleteShape)
+    {
+        const string rootTag = "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">";
+        var otherShapes = "<v:rect id=\"_x0000_s7\"/>" + Button(1, "First<br>Second");
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(rootTag + otherShapes + incompleteShape));
+            ws.GetPartById(LegacyDrawingId).FeedData(stream);
+        });
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            var comment = ws.Cell("B2").CreateComment().SetVisible();
+            comment.AddText("b2");
+            comment.Style.Size.SetWidth(50);
+        });
+        using var savedAgain = LoadAndSave(saved, ws =>
+        {
+            var comment = ws.Cell("B2").GetComment();
+            Assert.AreEqual((true, 50), (comment.Visible, comment.Style.Size.Width));
+        });
+
+        foreach (var workbook in new[] { saved, savedAgain })
+        {
+            var text = ReadLegacyDrawing(workbook);
+            StringAssert.StartsWith(rootTag + otherShapes, text);
+            var elements = XDocument.Parse(text.Replace("<br>", "")).Root!.Elements().ToList();
+            CollectionAssert.AreEquivalent(new[] { "rect", "shape", "shapetype", "shape" }, elements.Select(e => e.Name.LocalName));
+            Assert.AreEqual(1, elements.Where(e => e.Name.LocalName == "shape").Count(IsNote));
+        }
+    }
+
+    [Test]
+    [Issue("214")]
+    public void Save_with_comments_replaces_vml_part_that_has_only_an_empty_root_element()
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<v:xml/>"));
+            ws.GetPartById(LegacyDrawingId).FeedData(stream);
+        });
+
+        using var saved = LoadAndSave(ms, ws => ws.Cell("B2").CreateComment().AddText("b2"));
+
+        Assert.AreEqual(1, GetLegacyShapes(saved).Count(IsNote));
+    }
+
     [Test]
     [Issue("214")]
     public void Save_with_comments_replaces_vml_part_without_a_tag()

@@ -141,21 +141,24 @@ namespace ClosedXML.Excel.IO
         /// <summary>
         /// Adds elements at the end of the root element.
         /// </summary>
-        /// <remarks>If the root element has no end tag, the method adds one after the last tag of the text.</remarks>
+        /// <remarks>
+        /// If the root element has no end tag, the method adds one after the last complete shape. An incomplete shape is
+        /// not kept, because the new elements must not be in it.
+        /// </remarks>
         /// <returns>The new text, or <c>null</c> if the text has no root element.</returns>
         internal static string? AddElements(string text, Action<XmlWriter> writeElements)
         {
             var root = AnyStartTagRegex().Match(text);
-            var endOfLastTag = text.LastIndexOf('>') + 1;
-            if (!root.Success || endOfLastTag <= root.Index)
+            var endOfRootTag = root.Success ? text.IndexOf('>', root.Index) + 1 : 0;
+            if (endOfRootTag == 0 || text[endOfRootTag - 2] == '/')
                 return null;
 
             var rootName = root.Value[1..];
             var endOfRoot = FindLastEndTag(text, "xml") ?? FindLastEndTag(text, rootName);
             if (endOfRoot is null)
             {
-                text = $"{text.AsSpan(0, endOfLastTag)}</{rootName}>";
-                endOfRoot = endOfLastTag;
+                endOfRoot = GetEndOfCompleteShapes(text, endOfRootTag);
+                text = $"{text.AsSpan(0, endOfRoot.Value)}</{rootName}>";
             }
 
             // The encoding of the text is not known. In ASCII, the writer makes a character reference of each other character.
@@ -165,6 +168,32 @@ namespace ClosedXML.Excel.IO
                 writeElements(writer);
 
             return text.Insert(endOfRoot.Value, Encoding.ASCII.GetString(stream.GetBuffer(), 0, (int)stream.Length));
+        }
+
+        /// <summary>
+        /// Gets the position before the first shape without an end tag. If all shapes have an end tag, gets the
+        /// position after the last of them.
+        /// </summary>
+        private static int GetEndOfCompleteShapes(string text, int endOfRootTag)
+        {
+            var endOfShapes = endOfRootTag;
+            var openShapes = new Stack<string>();
+            foreach (Match tag in ShapeTagRegex().Matches(text, endOfRootTag))
+            {
+                var name = tag.Groups["name"].Value;
+                if (!tag.Groups["end"].Success)
+                    openShapes.Push(name);
+
+                var isEnd = tag.Groups["end"].Success || tag.Groups["empty"].Success;
+                if (!isEnd || !openShapes.TryPeek(out var openShape) || openShape != name)
+                    continue;
+
+                openShapes.Pop();
+                if (openShapes.Count == 0)
+                    endOfShapes = tag.Index + tag.Length;
+            }
+
+            return endOfShapes;
         }
 
         private static int? FindLastEndTag(string text, string name)
@@ -287,6 +316,12 @@ namespace ClosedXML.Excel.IO
             """<(?:(?<end>/)(?:[\w.-]+:)?group|(?:[\w.-]+:)?group(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*>""",
             RegexOptions.CultureInvariant)]
         private static partial Regex GroupTagRegex();
+
+        // The shape elements of VML and the layout, because each of them can be a child of the root element.
+        [GeneratedRegex(
+            """<(?<end>/)?(?<name>(?:[\w.-]+:)?(?:shape|shapetype|shapelayout|group|rect|roundrect|oval|line|polyline|curve|arc|image))(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*(?<empty>/)?>""",
+            RegexOptions.CultureInvariant)]
+        private static partial Regex ShapeTagRegex();
 
         [GeneratedRegex("""<(?:[\w.-]+:)?(?<name>[\w.-]+)""", RegexOptions.CultureInvariant)]
         private static partial Regex AnyStartTagRegex();
