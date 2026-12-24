@@ -14,8 +14,6 @@ internal static partial class FormulaTransformation
 
     private static readonly Lazy<PrefixTree> FutureFunctionSet = new(() => PrefixTree.Build(XLConstants.FutureFunctionMap.Value.Keys));
 
-    private static readonly RenameFunctionsVisitor RemapFutureFunctions = new(XLConstants.FutureFunctionMap);
-
     private static readonly OperatorVisitor ReplaceOperators = new();
 
     /// <summary>
@@ -27,17 +25,42 @@ internal static partial class FormulaTransformation
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
         // * Risk management, parser might fail for some formulas and limit fallout in such case.
-        if (!MightContainFutureFunction(formula.AsSpan()))
+        if (!formula.Contains('(') || !MightContainFutureFunction(formula.AsSpan()))
             return formula;
 
         try
         {
-            return FormulaConverter.ModifyA1(formula, sheetName, origin.Row, origin.Column, RemapFutureFunctions);
+            var prefixedFormula = LocalNameVisitor.AddPrefixes(formula);
+            var renameVisitor = new RenameFunctionsVisitor(XLConstants.FutureFunctionMap);
+            var renamedFormula = FormulaConverter.ModifyA1(prefixedFormula, sheetName, origin.Row, origin.Column, renameVisitor);
+
+            // The converter also changes the text of a reference, e.g. 'Sheet1'!A1 to Sheet1!A1. The name of a sheet can
+            // look like a future function. So a formula without a future function keeps its text.
+            return renameVisitor.HasRenamed ? renamedFormula : prefixedFormula;
         }
-        catch (ParsingException)
+        catch (Exception ex) when (ex is ParsingException or ExpressionParseException)
         {
             // The method does not parse a formula without a future function. Thus it also keeps
             // an unparsable formula with a future function.
+            return formula;
+        }
+    }
+
+    /// <summary>
+    /// Add the prefix to the names of <c>LET</c> and <c>LAMBDA</c> in a formula that the user evaluates without a cell.
+    /// </summary>
+    internal static string FixLocalNames(string formula)
+    {
+        try
+        {
+            // The parser doesn't accept the equals sign, but the evaluation does.
+            return formula.StartsWith('=')
+                ? "=" + LocalNameVisitor.AddPrefixes(formula[1..])
+                : LocalNameVisitor.AddPrefixes(formula);
+        }
+        catch (Exception ex) when (ex is ParsingException or ExpressionParseException)
+        {
+            // The evaluation throws the exception for the text of the user.
             return formula;
         }
     }
@@ -53,14 +76,13 @@ internal static partial class FormulaTransformation
         if (!MightContainOperator(formula))
             return formula;
 
-        // A formula of a data validation can start with the equals sign.
-        if (formula.StartsWith('='))
-            return "=" + ReplaceDynamicArrayOperators(formula[1..]);
-
         try
         {
+            // A formula of a data validation can start with the equals sign.
             // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
-            return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, ReplaceOperators);
+            return formula.StartsWith('=')
+                ? "=" + FormulaConverter.ModifyA1(formula[1..], string.Empty, 1, 1, ReplaceOperators)
+                : FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, ReplaceOperators);
         }
         catch (ParsingException)
         {

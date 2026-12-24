@@ -16,5 +16,11 @@ namespace ClosedXML.Excel.CalcEngine
             : base(message)
         {
         }
+
+        /// <summary>
+        /// Does the formula have too many nesting levels for the stack of the thread, or does a <c>LAMBDA</c> call
+        /// itself too many times?
+        /// </summary>
+        internal bool IsTooDeep { get; init; }
     }
 }

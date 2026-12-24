@@ -19,10 +19,16 @@ internal class RenameFunctionsVisitor : RefModVisitor
         _functionMap = functionMap;
     }
 
+    /// <summary>
+    /// Did the visitor change the name of a function?
+    /// </summary>
+    internal bool HasRenamed { get; private set; }
+
     protected override ReadOnlySpan<char> ModifyFunction(ModContext ctx, ReadOnlySpan<char> functionName)
     {
         if (_functionMap.Value.TryGetValue(functionName.ToString(), out var mapped))
         {
+            HasRenamed = true;
             return mapped.AsSpan();
         }
 
