@@ -278,7 +278,7 @@ internal class PivotTableDefinitionPartReader
 
         var xlPivotTable = new XLPivotTable(sheet, cache)
         {
-            Name = name,
+            LoadedName = name,
             DataOnRows = dataOnRows,
             DataPosition = null, // The load of the axes sets it.
             AutoFormatId = autoFormatId,

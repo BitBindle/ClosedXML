@@ -300,6 +300,15 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// The <see cref="Name"/> from a file. Excel accepts names that the setter of <see cref="Name"/> refuses, e.g. a name
+        /// that starts with a digit.
+        /// </summary>
+        internal String LoadedName
+        {
+            init => _name = value;
+        }
+
         public IXLPivotTable SetName(String value)
         {
             Name = value; return this;

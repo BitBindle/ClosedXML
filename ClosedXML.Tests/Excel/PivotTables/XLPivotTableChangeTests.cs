@@ -120,6 +120,26 @@ internal class XLPivotTableChangeTests
         Assert.AreEqual(encoded, savedFilter.Attribute("cap")?.Value);
     }
 
+    [TestCase("_x0031_Table", "1Table")]
+    [TestCase("1Table", "1Table")]
+    [TestCase("_x000B_a", "\u000Ba")]
+    [Issue("226")]
+    public void Load_accepts_each_name(string encodedName, string expected)
+    {
+        using var created = CreateWorkbook(out _);
+        using var file = Save(created);
+        using (var package = SpreadsheetDocument.Open(file, true))
+            package.WorkbookPart!.WorksheetParts.SelectMany(p => p.PivotTableParts).Single().PivotTableDefinition!.Name = encodedName;
+
+        file.Position = 0;
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(expected, wb.Worksheet("P").PivotTables.Single().Name);
+        Assert.True(wb.Worksheet("P").PivotTables.Contains(expected));
+
+        using var loaded = SaveAndLoad(wb);
+        Assert.AreEqual(expected, loaded.Worksheet("P").PivotTables.Single().Name);
+    }
+
     [TestCase(false, true, "Values Kind", "0")]
     [TestCase(false, true, "Kind Values", null)]
     [TestCase(false, false, "Values Kind", "0")]
@@ -1250,6 +1270,10 @@ internal class XLPivotTableChangeTests
     [TestCase("G1:G1048576", false, false, "B11>$G$1+H11+Data!A1")]
     [TestCase("H1:H1", false, true, "B11>#REF!+I11+Data!A1")]
     [TestCase("C15:C15", true, true, "B11>$H$1+I11+Data!A1")]
+    // As for a format of a sheet, the first cell of the format gives the formula of all cells.
+    [TestCase("I11:I11", true, false, "B11>$H$1+J11+Data!A1")]
+    [TestCase("I11:I11", false, false, "B11>$H$1+#REF!+Data!A1")]
+    [TestCase("I12:I12", true, false, "B11>$H$1+I11+Data!A1")]
     [Issue("226")]
     public void Formula_of_conditional_format_follows_cells_outside_of_pivot_table(string area, bool isInsert, bool movesRows, string expected)
     {
