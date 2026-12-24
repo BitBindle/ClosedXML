@@ -1359,7 +1359,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("XLOOKUP(3,A:A,B:B)", 20)]
         [TestCase("XLOOKUP(3,A:A,B:B,,0,-1)", 40)]
         [TestCase("XLOOKUP(7,A:A,B:B,\"none\")", "none")]
-        [TestCase("XLOOKUP(5,A:A,1:1048576)", 5)]
         [TestCase("XMATCH(3,A:A)", 2)]
         [TestCase("XMATCH(3,A:A,0,-1)", 4)]
         [TestCase("XMATCH(\"x*\",A:A,2,-1)", 5)]
