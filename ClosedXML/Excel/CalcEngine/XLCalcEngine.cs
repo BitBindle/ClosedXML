@@ -40,6 +40,11 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
 
         /// <summary>
+        /// Did a filter change after the load of a workbook, before the dependency tree exists?
+        /// </summary>
+        private bool _hasPendingFilterChange;
+
+        /// <summary>
         /// The number of items in <see cref="_pendingChanges"/> that starts a search for areas that can be joined.
         /// </summary>
         private int _pendingChangesLimit = MinPendingChangesLimit;
@@ -224,6 +229,19 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Call after a change of the rows that a filter hides. Each formula that can call <c>SUBTOTAL</c> becomes dirty,
+        /// because a reference to a table is not in the dependency tree.
+        /// </summary>
+        internal void OnFilterChanged()
+        {
+            OnContentChanged();
+            if (_dependencyTree is not null)
+                _dependencyTree.MarkFilterDependentsDirty();
+            else if (_hasLoadedResults)
+                _hasPendingFilterChange = true;
+        }
+
+        /// <summary>
         /// Call after the load of a workbook. A formula with a value in the file is not dirty. A formula without a
         /// value is dirty.
         /// </summary>
@@ -237,7 +255,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _hasPendingFilterChange;
 
         /// <summary>
         /// Mark the formulas that depend on a change after the load as dirty. Call it before code reads
@@ -313,6 +331,7 @@ namespace ClosedXML.Excel.CalcEngine
         private void ForgetPendingChanges()
         {
             _hasLoadedResults = false;
+            _hasPendingFilterChange = false;
             _pendingChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
         }
@@ -406,6 +425,9 @@ namespace ClosedXML.Excel.CalcEngine
                 var tree = DependencyTree.CreateFrom(wb, skipUnparsable, _hasLoadedResults);
                 foreach (var (sheet, area) in _pendingChanges)
                     tree.MarkDirty(new SheetArea(sheet.Name, area));
+
+                if (_hasPendingFilterChange)
+                    tree.MarkFilterDependentsDirty();
 
                 // If an exception occurs before, the engine keeps the changes for the next build of the tree.
                 _chain = chain;

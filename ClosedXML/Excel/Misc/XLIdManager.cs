@@ -6,26 +6,20 @@ namespace ClosedXML.Excel
     internal class XLIdManager
     {
         private HashSet<Int32> _hash = new HashSet<Int32>();
-        
+
+        /// <summary>
+        /// The last id that <see cref="GetNext"/> returned. All smaller ids are in use, because no method releases an id.
+        /// </summary>
+        private Int32 _lastId;
 
         public Int32 GetNext()
         {
-            if (_hash.Count == 0)
+            do
             {
-                _hash.Add(1);
-                return 1;
-            }
+                _lastId++;
+            } while (!_hash.Add(_lastId));
 
-            Int32 id = 1;
-            while (true)
-            {
-                if (!_hash.Contains(id))
-                {
-                    _hash.Add(id);
-                    return id;
-                }
-                id++;
-            }
+            return _lastId;
         }
         public void Add(Int32 value)
         {
