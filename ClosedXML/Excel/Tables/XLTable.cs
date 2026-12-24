@@ -147,6 +147,20 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Keeps the fields of a table without a header row at their columns when the table gets new columns at its left
+        /// side. Call the method before the table gets its new address.
+        /// </summary>
+        internal void ExpandFieldsWithoutHeaderRow(XLRangeAddress newAddress)
+        {
+            if (ShowHeaderRow || !RangeAddress.IsValid)
+                return;
+
+            var newColumns = RangeAddress.FirstAddress.ColumnNumber - newAddress.FirstAddress.ColumnNumber;
+            foreach (var field in FieldNames.Values)
+                field.Index += newColumns;
+        }
+
+        /// <summary>
         /// Gets the field name that the header cell at the <paramref name="position"/> gives. The
         /// name is the same as the name that the table gets when it reads the header row.
         /// </summary>
@@ -1195,7 +1209,11 @@ namespace ClosedXML.Excel
                 var tableField = newTable.Field(f) as XLTableField;
                 var tField = Field(f) as XLTableField;
                 tableField.Index = tField.Index;
-                tableField.Name = tField.Name;
+
+                // A field of a file can have an empty name. The property does not accept it.
+                if (tField.Name.Length > 0)
+                    tableField.Name = tField.Name;
+
                 tableField.CopyTotalsRowFrom(tField);
             }
             return newTable;

@@ -792,6 +792,86 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(lastValue, table.Field("C").DataCells.First().Value);
         }
 
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        [TestCase(true, 3)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(false, 3)]
+        public void Delete_of_a_table_column_removes_only_its_field(bool showHeaderRow, int column)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowTotalsRow = true;
+            table.Field("A").TotalsRowLabel = "Label";
+            table.Field("B").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field("C").TotalsRowFunction = XLTotalsRowFunction.Maximum;
+            table.ShowHeaderRow = showHeaderRow;
+            if (!showHeaderRow)
+            {
+                // The method finds the field with the text of the first cell.
+                table.DataRange.FirstRow().Cell(column).Value = table.Field(column - 1).Name;
+            }
+
+            var expected = GetFields();
+            expected.RemoveAt(column - 1);
+
+            table.Column(column).Delete();
+
+            CollectionAssert.AreEqual(expected, GetFields());
+            CollectionAssert.AreEqual(new[] { 0, 1 }, table.Fields.Select(f => f.Index));
+            using var loaded = SaveAndLoad(wb);
+            table = loaded.Worksheet(1).Table("T");
+            CollectionAssert.AreEqual(expected, GetFields());
+
+            List<(string, XLTotalsRowFunction, string)> GetFields()
+            {
+                return table.Fields.Select(f => (f.Name, f.TotalsRowFunction, f.TotalsRowLabel)).ToList();
+            }
+        }
+
+        [Test]
+        public void Delete_of_all_columns_of_a_table_removes_the_table([Values] bool showHeaderRow)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A");
+            table.ShowHeaderRow = showHeaderRow;
+            table.FirstRow().Cell(1).Value = "A";
+
+            table.Column(1).Delete();
+
+            Assert.IsFalse(table.RangeAddress.IsValid);
+            Assert.IsFalse(wb.Worksheet(1).Tables.Any());
+        }
+
+        [Test]
+        public void New_first_columns_of_a_table_without_header_row_keep_the_other_fields_at_their_columns()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+            table.ShowHeaderRow = false;
+            var lastValue = table.Field("B").DataCells.First().Value;
+
+            table.InsertColumnsBefore(2, true);
+
+            Assert.AreEqual("A2:D4", table.RangeAddress.ToString());
+            Assert.AreEqual(new[] { "Column1", "Column2", "A", "B" }, Names(table));
+            Assert.AreEqual(lastValue, table.Field("B").DataCells.First().Value);
+        }
+
+        [TestCase("")]
+        [TestCase(null)]
+        public void Field_does_not_accept_an_empty_name(string name)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B");
+
+            Assert.Throws<ArgumentException>(() => table.Field(0).Name = name);
+
+            Assert.AreEqual(new[] { "A", "B" }, Names(table));
+            Assert.AreEqual("A", table.Worksheet.Cell("A1").Value);
+        }
+
         [Test]
         public void Insert_of_a_column_ignores_a_table_that_is_out_of_the_sheet()
         {
