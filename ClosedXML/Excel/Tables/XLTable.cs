@@ -467,9 +467,16 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Does the table in the file have no data row? The save writes such a table back. The value is <c>false</c> after
-        /// the table gets a data row.
+        /// the table gets a data row, and also while the table does not have one row for each header row and totals row that
+        /// it shows. A delete of such a row has this effect.
         /// </summary>
-        internal Boolean IsLoadedWithoutData { get; set; }
+        internal Boolean IsLoadedWithoutData
+        {
+            get => _isLoadedWithoutData && RowCount() == (_showHeaderRow ? 1 : 0) + (_showTotalsRow ? 1 : 0);
+            set => _isLoadedWithoutData = value;
+        }
+
+        private Boolean _isLoadedWithoutData;
 
         /// <summary>
         /// The id of the table part. It is unique in the workbook. A slicer refers to it. The value is null, until a
@@ -543,8 +550,9 @@ namespace ClosedXML.Excel
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            if (IsLoadedWithoutData && newAddress.IsValid)
-                IsLoadedWithoutData = DataRange is null;
+            // The setter of ShowTotalsRow deletes the row before it changes the field, so read the field and not the property.
+            if (_isLoadedWithoutData && newAddress.IsValid)
+                _isLoadedWithoutData = DataRange is null;
 
             Worksheet.RelocateTable(this, oldAddress, newAddress);
             OnFilteredRowsChanged();

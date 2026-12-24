@@ -97,7 +97,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
         /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
-        /// A loaded table can have no data row. The table then gets one for the new data.
+        /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean propagateExtraColumns = false);
@@ -115,7 +115,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
         /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
-        /// A loaded table can have no data row. The table then gets one for the new data.
+        /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean transpose, Boolean propagateExtraColumns = false);
@@ -131,7 +131,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
         /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
-        /// A loaded table can have no data row. The table then gets one for the new data.
+        /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(DataTable dataTable, Boolean propagateExtraColumns = false);
@@ -148,7 +148,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
         /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
-        /// A loaded table can have no data row. The table then gets one for the new data.
+        /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData<T>(IEnumerable<T>? data, Boolean propagateExtraColumns = false);

@@ -544,8 +544,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Add the row below a table that has only a header row, because Excel and ClosedXML need a data row. The row is
-        /// free, if it has no content and no other table, merged range or autofilter.
+        /// Add the row below a table that has only a header row, because ClosedXML needs a data row for the values. The row
+        /// is free, if it has no content and no other table, merged range or autofilter.
         /// </summary>
         /// <returns>The range of the table with the row. If the row is not free, the range of the table.</returns>
         private static XLRange AddFreeDataRow(WorksheetPart worksheetPart, TableDefinitionPart tablePart, XLWorksheet ws, XLRange tableRange)
