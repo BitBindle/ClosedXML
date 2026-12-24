@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel.CalcEngine
 {
@@ -10,6 +11,11 @@ namespace ClosedXML.Excel.CalcEngine
     {
         private readonly HashSet<SheetArea> _areas = new();
         private readonly HashSet<XLName> _names = new();
+
+        /// <summary>
+        /// Most formulas don't use a table, so the set exists only for the other formulas.
+        /// </summary>
+        private HashSet<string>? _tables;
 
         /// <summary>
         /// List of areas the formula depends on. It is likely a superset of accurate
@@ -27,10 +33,44 @@ namespace ClosedXML.Excel.CalcEngine
         public IReadOnlyCollection<XLName> Names => _names;
 
         /// <summary>
+        /// The names of the tables in the structured references of the formula. The workbook can be without
+        /// such a table. If a table changes, the areas of the formula can change.
+        /// </summary>
+        public IReadOnlyCollection<string> Tables => (IReadOnlyCollection<string>?)_tables ?? [];
+
+        /// <summary>
+        /// Does the formula have a structured reference without a table name? It uses the table that contains the
+        /// cell of the formula.
+        /// </summary>
+        internal bool HasTableOfCell { get; set; }
+
+        /// <summary>
+        /// Does the formula depend on all cells, because only the calculation can find the areas?
+        /// </summary>
+        internal bool HasAllCells { get; set; }
+
+        /// <summary>
         /// Can the formula call <c>SUBTOTAL</c>? The function ignores the rows that a filter hides, so a change of a
         /// filter changes its result.
         /// </summary>
         internal bool UsesFilteredRows { get; set; }
+
+        /// <summary>
+        /// Can a change of a table change the dependencies? If not, the formula can still have a new result, for example
+        /// through <c>INDIRECT</c>.
+        /// </summary>
+        internal bool CanChangeWithTable => HasTableOfCell || Tables.Count > 0;
+
+        internal bool HasSameDependencies(FormulaDependencies other)
+        {
+            return HasTableOfCell == other.HasTableOfCell &&
+                   HasAllCells == other.HasAllCells &&
+                   UsesFilteredRows == other.UsesFilteredRows &&
+                   _areas.SetEquals(other._areas) &&
+                   _names.SetEquals(other._names) &&
+                   Tables.Count == other.Tables.Count &&
+                   Tables.All(other.Tables.Contains);
+        }
 
         internal void AddAreas(List<SheetArea> sheetAreas)
         {
@@ -40,6 +80,12 @@ namespace ClosedXML.Excel.CalcEngine
         internal void AddName(XLName name)
         {
             _names.Add(name);
+        }
+
+        internal void AddTable(string tableName)
+        {
+            _tables ??= new HashSet<string>(XLTables.NameComparer);
+            _tables.Add(tableName);
         }
 
         internal void RenameSheet(string oldSheetName, string newSheetName)
