@@ -202,7 +202,8 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Call after the load of a workbook. The formulas have the results from the file and are not dirty.
+        /// Call after the load of a workbook. A formula with a value in the file is not dirty. A formula without a
+        /// value is dirty.
         /// </summary>
         internal void OnLoaded(XLWorkbook wb)
         {
@@ -419,7 +420,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         private void RecalculateChain(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records, SpillPasses? passes)
         {
-            EnsureChainAndTree(wb, skipUnparsable: failed is not null);
+            // A formula of the file that the parser can't read keeps its value. It throws only if it is dirty.
+            EnsureChainAndTree(wb, skipUnparsable: failed is not null || _hasLoadedResults);
 
             var sheetMap = wb.WorksheetsInternal
                 .ToDictionary<XLWorksheet, string, (XLWorksheet Sheet, ValueSlice ValueSlice, FormulaSlice FormulaSlice)>(

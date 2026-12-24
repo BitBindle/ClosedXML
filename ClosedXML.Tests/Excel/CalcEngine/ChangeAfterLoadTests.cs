@@ -160,7 +160,7 @@ public class ChangeAfterLoadTests
     }
 
     [Test]
-    public void Change_in_workbook_with_unparsable_formula_calculates_dependents()
+    public void Change_in_workbook_with_unparsable_formula_calculates_dependents([Values] bool recalculateFirst)
     {
         using var wb = Load(ws =>
         {
@@ -171,7 +171,26 @@ public class ChangeAfterLoadTests
         ws.Cell("D1").FormulaA1 = "SUM(";
         ((XLCell)ws.Cell("D1")).Formula!.IsDirty = false;
         ws.Cell("A1").Value = 5;
+        if (recalculateFirst)
+            wb.RecalculateDirtyFormulas();
+
         Assert.AreEqual(50, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Clear_of_range_with_empty_text_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = string.Empty;
+            ws.Cell("B1").FormulaA1 = "ISBLANK(A1)";
+        });
+        var ws = wb.Worksheet(1);
+        Assert.AreEqual(false, ws.Cell("B1").Value);
+
+        ws.Range("A1:A2").Clear();
+
+        Assert.AreEqual(true, ws.Cell("B1").Value);
     }
 
     [Test]
