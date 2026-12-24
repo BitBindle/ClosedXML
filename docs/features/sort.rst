@@ -30,7 +30,7 @@ Sorting is stable.
 Sorting methods may contain two flags that modify how are values sorted.
 
 The ``matchCase`` flag
-------------------
+----------------------
 
 The flag determines if text values are sorted in a case-sensitive (using current culture) manner:
 
@@ -41,7 +41,7 @@ The flag determines if text values are sorted in a case-sensitive (using current
   the culture.
 
 The ``ignoreBlanks`` flag
----------------------
+-------------------------
 
 This flag determines how should blank values be treated during sorting:
 

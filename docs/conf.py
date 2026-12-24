@@ -11,16 +11,19 @@
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 #
 import os
+import re
+import subprocess
 import sys
-import sphinx_rtd_theme
 sys.path.insert(0, os.path.abspath('../ClosedXML'))
 
 # -- Project information -----------------------------------------------------
 
 project = 'ClosedXML'
 
-# The full version, including alpha/beta/rc tags
-release = '0.102.0'
+# Directory.Build.props defines the major and the minor version of the library.
+docs_dir = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(docs_dir, '..', 'Directory.Build.props'), encoding='utf-8') as props:
+    release = re.search('<VersionMajorMinor>(.+?)</VersionMajorMinor>', props.read()).group(1)
 
 # -- General configuration ---------------------------------------------------
 
@@ -45,13 +48,8 @@ templates_path = ['_templates']
 exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 
 # -- Options for doxygen output ----------------------------------------------
-import subprocess, os
-
-read_the_docs_build = os.environ.get('READTHEDOCS', None) == 'True'
-
-if read_the_docs_build:
-     subprocess.call('doxygen', shell=True)
-     subprocess.call('pip install git+https://github.com/rogerbarton/sphinx-csharp.git', shell=True)
+# The API pages read the XML files that Doxygen makes from the source code.
+subprocess.run(['doxygen', '-q'], cwd=docs_dir, check=True)
 
 # -- Options for HTML output -------------------------------------------------
 

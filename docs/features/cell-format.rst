@@ -102,11 +102,12 @@ exhaustive.
 The other option just change the value in the saves excel (`/xl/styles.xml`,
 tag `xf`, attribute `numFmtId`) and observe results in different locales.
 On Windows, you can change locale through Settings dialogue:
- * Open *Settings*
- * Go to *Time & language* on the left panel
- * Open *Language & region *in the right panel
- * Change *Regional format*
- * Restart Excel
+
+* Open *Settings*
+* Go to *Time & language* on the left panel
+* Open *Language & region* in the right panel
+* Change *Regional format*
+* Restart Excel
 
 Custom number format
 --------------------
