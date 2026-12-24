@@ -176,7 +176,7 @@ internal class XLCells : IXLCells, IEnumerable<XLCell>
 
     public XLCellValue Value
     {
-        set { this.ForEach<XLCell>(c => c.Value = value); }
+        set { ChangeCells(c => c.Value = value); }
     }
 
     public IXLCells Clear(XLClearOptions clearOptions = XLClearOptions.All)
@@ -187,6 +187,17 @@ internal class XLCells : IXLCells, IEnumerable<XLCell>
             cells.ForEach(c => c.Clear(clearOptions));
 
         return this;
+    }
+
+    /// <summary>
+    /// Write a value or a formula to each cell. The cells together must contain all cells of each array formula.
+    /// </summary>
+    private void ChangeCells(Action<XLCell> change)
+    {
+        // Read the cells one time, so the check and the change use the same cells.
+        var cells = this.ToList<XLCell>();
+        using (ArrayFormulaShiftCheck.BeginWrite(cells))
+            cells.ForEach(change);
     }
 
     public void DeleteComments()
@@ -201,12 +212,12 @@ internal class XLCells : IXLCells, IEnumerable<XLCell>
 
     public String FormulaA1
     {
-        set { this.ForEach<XLCell>(c => c.FormulaA1 = value); }
+        set { ChangeCells(c => c.FormulaA1 = value); }
     }
 
     public String FormulaR1C1
     {
-        set { this.ForEach<XLCell>(c => c.FormulaR1C1 = value); }
+        set { ChangeCells(c => c.FormulaR1C1 = value); }
     }
 
     public IXLStyle Style

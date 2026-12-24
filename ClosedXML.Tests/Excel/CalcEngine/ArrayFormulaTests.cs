@@ -1,6 +1,9 @@
 using System;
+using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine
@@ -122,6 +125,542 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             Assert.IsNull(cell.FormulaReference);
             Assert.AreEqual("2+5", cell.FormulaA1);
+        }
+
+        private static readonly object[] PartialWrites =
+        {
+            new object[] { "value", (Action<IXLWorksheet>)(ws => ws.Cell("C3").Value = 7) },
+            new object[] { "blank value", (Action<IXLWorksheet>)(ws => ws.Cell("B2").Value = Blank.Value) },
+            new object[] { "set value", (Action<IXLWorksheet>)(ws => ws.Cell("C3").SetValue(7)) },
+            new object[] { "date", (Action<IXLWorksheet>)(ws => ws.Cell("C3").Value = new DateTime(2020, 1, 1)) },
+            new object[] { "A1 formula", (Action<IXLWorksheet>)(ws => ws.Cell("C3").FormulaA1 = "1+1") },
+            new object[] { "no A1 formula", (Action<IXLWorksheet>)(ws => ws.Cell("C3").FormulaA1 = null) },
+            new object[] { "R1C1 formula", (Action<IXLWorksheet>)(ws => ws.Cell("C3").FormulaR1C1 = "1+1") },
+            new object[] { "dynamic formula", (Action<IXLWorksheet>)(ws => ws.Cell("C3").SetDynamicFormulaA1("1+1")) },
+            new object[] { "value of a range", (Action<IXLWorksheet>)(ws => ws.Range("A1:B3").Value = 7) },
+            new object[] { "set value of a range", (Action<IXLWorksheet>)(ws => ws.Range("A1:B3").SetValue(7)) },
+            new object[] { "A1 formula of a range", (Action<IXLWorksheet>)(ws => ws.Range("A1:B3").FormulaA1 = "1+1") },
+            new object[] { "R1C1 formula of a range", (Action<IXLWorksheet>)(ws => ws.Range("A1:B3").FormulaR1C1 = "1+1") },
+            new object[] { "value of ranges", (Action<IXLWorksheet>)(ws => ws.Ranges("A1,B2:B3").Value = 7) },
+            new object[] { "value of cells", (Action<IXLWorksheet>)(ws => ws.Cells("A1,B2:B3").Value = 7) },
+            new object[] { "A1 formula of cells", (Action<IXLWorksheet>)(ws => ws.Cells("A1,B2:B3").FormulaA1 = "1+1") },
+            new object[] { "R1C1 formula of cells", (Action<IXLWorksheet>)(ws => ws.Cells("A1,B2:B3").FormulaR1C1 = "1+1") },
+        };
+
+        [TestCaseSource(nameof(PartialWrites))]
+        [Issue("173")]
+        public void Write_to_part_of_array_formula_throws_and_keeps_the_cells(string write, Action<IXLWorksheet> change)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 4;
+            ws.Range("B2:C3").FormulaArrayA1 = "A1*2";
+            Assert.AreEqual(8, ws.Cell("C3").Value);
+
+            Assert.That(() => change(ws),
+                Throws.TypeOf<InvalidOperationException>()
+                    .With.Message.EqualTo("The operation changes only part of the array formula or data table in B2:C3. Change all cells of the range, or remove the formula first."),
+                write);
+
+            Assert.AreEqual(4, ws.Cell("A1").Value, write);
+            Assert.AreEqual(0, ws.Cell("C3").Style.NumberFormat.NumberFormatId, write);
+
+            // A change of the source cell calculates all cells.
+            ws.Cell("A1").Value = 5;
+            foreach (var cell in ws.Range("B2:C3").Cells())
+            {
+                Assert.AreEqual(10, cell.Value, write);
+                Assert.AreEqual("B2:C3", cell.FormulaReference?.ToStringRelative(), write);
+            }
+        }
+
+        private static readonly object[] FullWrites =
+        {
+            new object[] { "value", "", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").Value = 7) },
+            new object[] { "set value", "", (Action<IXLWorksheet>)(ws => ws.Range("A2:D4").SetValue(7)) },
+            new object[] { "A1 formula", "3+4", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaA1 = "3+4") },
+            new object[] { "R1C1 formula", "3+4", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaR1C1 = "3+4") },
+            new object[] { "value of ranges", "", (Action<IXLWorksheet>)(ws => ws.Ranges("B2:B3,C2:C3").Value = 7) },
+            new object[] { "value of cells", "", (Action<IXLWorksheet>)(ws => ws.Cells("B2,B3,C2:C3").Value = 7) },
+            new object[] { "A1 formula of cells", "3+4", (Action<IXLWorksheet>)(ws => ws.Cells("B2:C3").FormulaA1 = "3+4") },
+            new object[] { "R1C1 formula of cells", "3+4", (Action<IXLWorksheet>)(ws => ws.Cells("B2:C3").FormulaR1C1 = "3+4") },
+        };
+
+        [TestCaseSource(nameof(FullWrites))]
+        [Issue("173")]
+        public void Write_to_all_cells_of_array_formula_removes_the_formula(string write, string expectedFormula, Action<IXLWorksheet> change)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("B2:C3").FormulaArrayA1 = "2+5*2";
+
+            change(ws);
+            wb.RecalculateAllFormulas();
+
+            foreach (var cell in ws.Range("B2:C3").Cells())
+            {
+                Assert.False(cell.HasArrayFormula, write);
+                Assert.AreEqual(expectedFormula, cell.FormulaA1, write);
+                Assert.AreEqual(7, cell.Value, write);
+            }
+
+            // The check is active again.
+            ws.Range("B2:C3").FormulaArrayA1 = "2+5";
+            Assert.Throws<InvalidOperationException>(() => ws.Cell("B2").Value = 1);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Write_to_array_formula_in_one_cell_removes_the_formula()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("B2:B2").FormulaArrayA1 = "2+5";
+            ws.Range("C2:C2").FormulaArrayA1 = "2+5";
+
+            ws.Cell("B2").Value = 1;
+            ws.Cell("C2").FormulaA1 = "1+1";
+
+            Assert.False(ws.Cell("B2").HasFormula);
+            Assert.False(ws.Cell("C2").HasArrayFormula);
+            Assert.AreEqual(2, ws.Cell("C2").Value);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Write_to_cell_of_data_table_throws()
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            ws.SetDataTable(XLCellFormula.DataTable1D(Area.Parse("B2:C3"), new Point(1, 1), false, true));
+
+            // Only the first cell of a data table has the formula.
+            Assert.Throws<InvalidOperationException>(() => ws.Cell("C3").Value = 1);
+            Assert.Throws<InvalidOperationException>(() => ws.Range("B2:C2").Value = 1);
+            ws.Range("B2:C3").Value = 1;
+
+            Assert.False(ws.Cell("B2").HasFormula);
+            Assert.AreEqual(1, ws.Cell("C3").Value);
+        }
+
+        private static readonly object[] FormulaRemovals =
+        {
+            new object[] { "empty A1 formula", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaA1 = "") },
+            new object[] { "no A1 formula", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaA1 = null!) },
+            new object[] { "equal sign", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaA1 = "=") },
+            new object[] { "empty R1C1 formula", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaR1C1 = "") },
+            new object[] { "no R1C1 formula", (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaR1C1 = null!) },
+        };
+
+        [TestCaseSource(nameof(FormulaRemovals))]
+        [Issue("173")]
+        public void Empty_formula_for_all_cells_removes_the_array_formula_and_keeps_the_values(string write, Action<IXLWorksheet> change)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("B2:C3").FormulaArrayA1 = "2+5";
+            wb.RecalculateAllFormulas();
+
+            change(ws);
+
+            foreach (var cell in ws.Range("B2:C3").Cells())
+            {
+                Assert.False(cell.HasFormula, write);
+                Assert.AreEqual(7, cell.Value, write);
+            }
+        }
+
+        private static readonly object[] MergedWrites =
+        {
+            new object[] { "value of a range", 1, (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").Value = 1) },
+            new object[] { "value of cells", 1, (Action<IXLWorksheet>)(ws => ws.Cells("B2:C3").Value = 1) },
+            new object[] { "value of ranges", 1, (Action<IXLWorksheet>)(ws => ws.Ranges("B2:C2,B3:C3").Value = 1) },
+            new object[] { "A1 formula", 1, (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaA1 = "2-1") },
+            new object[] { "R1C1 formula", 1, (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").FormulaR1C1 = "2-1") },
+            new object[] { "clear", Blank.Value, (Action<IXLWorksheet>)(ws => ws.Range("B2:C3").Clear(XLClearOptions.Contents)) },
+        };
+
+        [TestCaseSource(nameof(MergedWrites))]
+        [Issue("173")]
+        public void Write_removes_the_array_formula_from_merged_cells(string write, object expectedValue, Action<IXLWorksheet> change)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("B2:C3").FormulaArrayA1 = "2+5";
+            ws.Range("B2:C2").Merge(false);
+
+            change(ws);
+            wb.RecalculateAllFormulas();
+
+            foreach (var cell in ws.Range("B2:C3").Cells())
+                Assert.False(cell.HasArrayFormula, write);
+
+            Assert.AreEqual(expectedValue, ws.Cell("B2").Value, write);
+            Assert.AreEqual(expectedValue, ws.Cell("C3").Value, write);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Write_to_a_range_removes_an_array_formula_that_has_only_skipped_merged_cells([Values] bool clear)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("C2:C3").FormulaArrayA1 = "2+5";
+            ws.Range("B2:C2").Merge(false);
+            ws.Range("B3:C3").Merge(false);
+
+            // A write to one skipped cell changes nothing.
+            ws.Cell("C2").Value = 1;
+            Assert.True(ws.Cell("C2").HasArrayFormula);
+
+            if (clear)
+                ws.Range("B2:C3").Clear(XLClearOptions.Contents);
+            else
+                ws.Range("B2:C3").Value = 1;
+
+            Assert.False(ws.Range("B2:C3").Cells().Any(cell => cell.HasFormula));
+        }
+
+        [TestCase("1+", false)]
+        [TestCase("1+", true)]
+        [Issue("173")]
+        public void Formula_that_the_parser_cannot_read_keeps_the_array_formula(string formula, bool dynamic)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("B2:B2").FormulaArrayA1 = "2+5";
+            ws.Range("C2:C3").FormulaArrayA1 = "2+5";
+            Assert.AreEqual(7, ws.Cell("C3").Value);
+
+            if (dynamic)
+                Assert.Catch(() => ws.Cell("B2").SetDynamicFormulaA1(formula));
+            else
+                Assert.Catch(() => ws.Range("B2:C3").FormulaA1 = formula);
+
+            foreach (var cell in ws.Cells("B2,C2:C3"))
+                Assert.True(cell.HasArrayFormula);
+
+            Assert.AreEqual(7, ws.Cell("B2").Value);
+        }
+
+        [TestCase("C3:C4")]
+        [TestCase("B2:B2")]
+        [Issue("173")]
+        public void Array_formula_over_a_part_of_a_data_table_throws(string range)
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            ws.SetDataTable(XLCellFormula.DataTable1D(Area.Parse("B2:C3"), new Point(1, 1), false, true));
+
+            Assert.Throws<InvalidOperationException>(() => ws.Range(range).FormulaArrayA1 = "2+5");
+            Assert.AreEqual(1, ws.Internals.CellsCollection.FormulaSlice.GetDataTables().Count);
+
+            ws.Range("B2:C4").FormulaArrayA1 = "2+5";
+            Assert.IsEmpty(ws.Internals.CellsCollection.FormulaSlice.GetDataTables());
+            Assert.AreEqual(7, ws.Cell("C3").Value);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Table_writes_replace_an_array_formula()
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            var table = ws.Cell("A2").InsertTable(new[] { new { a = 1, b = 2 }, new { a = 3, b = 4 } }, "Data");
+            table.ShowTotalsRow = true;
+            table.Field("a").TotalsRowFormulaR1C1 = "1+2";
+            table.Field("b").TotalsRowFormulaA1 = "2+2";
+            ws.SetArrayFormula(XLCellFormula.Array("7", Area.Parse("A2:B2"), false));
+            ws.SetArrayFormula(XLCellFormula.Array("7", Area.Parse("A5:B5"), false));
+
+            table.Field("a").Name = "x";
+            table.Field("x").TotalsRowFormulaR1C1 = "3+4";
+
+            Assert.False(ws.Cells("A2:B5").Any<IXLCell>(cell => cell.HasArrayFormula));
+            Assert.AreEqual("x", ws.Cell("A2").Value);
+            Assert.AreEqual("3+4", ws.Cell("A5").FormulaA1);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Copy_of_a_row_or_a_column_over_a_part_of_an_array_formula_throws([Values] bool row, [Values] bool dataTable)
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            SetRangeFormula(ws, "B2:C3", dataTable);
+            ws.Cells("B10:C10").Value = 5;
+            ws.Cells("J2:J3").Value = 5;
+
+            Assert.Throws<InvalidOperationException>(() => CopyLine(ws, row));
+
+            Assert.True(HasRangeFormula(ws, dataTable));
+            Assert.AreNotEqual(5, ws.Cell("B2").CachedValue);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Copy_of_a_row_or_a_column_over_a_full_array_formula_removes_it([Values] bool row, [Values] bool dataTable)
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            SetRangeFormula(ws, row ? "B2:C2" : "B2:B3", dataTable);
+            ws.Cells("B10:C10").Value = 5;
+            ws.Cells("J2:J3").Value = 5;
+
+            CopyLine(ws, row);
+
+            Assert.False(HasRangeFormula(ws, dataTable));
+            Assert.AreEqual(5, ws.Cell("B2").Value);
+            Assert.AreEqual(5, ws.Cell(row ? "C2" : "B3").Value);
+
+            // The operation ended, so a write to one cell has the check again.
+            SetRangeFormula(ws, "E5:F6", dataTable);
+            Assert.Throws<InvalidOperationException>(() => ws.Cell("E5").Value = 1);
+        }
+
+        private static void CopyLine(XLWorksheet ws, bool row)
+        {
+            if (row)
+                ws.Cell("A2").CopyFrom(ws.Row(10));
+            else
+                ws.Cell("B1").CopyFrom(ws.Column("J"));
+        }
+
+        private static void SetRangeFormula(XLWorksheet ws, string range, bool dataTable)
+        {
+            if (dataTable)
+                ws.SetDataTable(XLCellFormula.DataTable1D(Area.Parse(range), new Point(1, 1), false, true));
+            else
+                ws.Range(range).FormulaArrayA1 = "2+5";
+        }
+
+        private static bool HasRangeFormula(XLWorksheet ws, bool dataTable)
+        {
+            return dataTable
+                ? ws.Internals.CellsCollection.FormulaSlice.GetDataTables().Count > 0
+                : ws.Cells("B2:C3").Any<IXLCell>(cell => cell.HasArrayFormula);
+        }
+
+        private static readonly Action<IXLRange>[] RangeChanges =
+        [
+            range => range.Value = 7,
+            range => range.SetValue(7),
+            range => range.FormulaA1 = "1+1",
+            range => range.FormulaR1C1 = "1+1",
+            range => range.Clear(),
+            range => range.Clear(XLClearOptions.Contents),
+            range => range.Delete(XLShiftDeletedCells.ShiftCellsUp)
+        ];
+
+        [Test]
+        [Issue("173")]
+        public void Change_of_a_range_with_corners_in_a_different_order_checks_all_its_cells(
+            [Range(0, 6)] int change, [Values("B1:A3", "A3:B1", "B3:A1")] string address)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:C3").FormulaArrayA1 = "2+5";
+
+            Assert.Throws<InvalidOperationException>(() => RangeChanges[change](ws.Range(address)));
+            Assert.True(ws.Cells("A1:C3").All<IXLCell>(cell => cell.HasArrayFormula));
+        }
+
+        [TestCase("B1:A3")]
+        [TestCase("A3:B1")]
+        [TestCase("B3:A1")]
+        [Issue("173")]
+        public void Change_of_a_range_with_corners_in_a_different_order_removes_the_array_formula(string address)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:B3").FormulaArrayA1 = "2+5";
+
+            ws.Range(address).FormulaA1 = "1+1";
+
+            foreach (var cell in ws.Cells("A1:B3"))
+            {
+                Assert.False(cell.HasArrayFormula);
+                Assert.AreEqual("1+1", cell.FormulaA1);
+                Assert.AreEqual("A1:B3", cell.FormulaReference.ToString());
+            }
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Array_formula_ignores_merged_ranges_and_tables_that_an_insert_moved_out_of_the_sheet([Values] bool isTable)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            if (isTable)
+                ws.Range("A1048575:B1048576").CreateTable("T");
+            else
+                ws.Range("A2:B1048576").Merge();
+
+            ws.Row(1).InsertRowsAbove(5);
+            ws.Range("D2:E3").FormulaArrayA1 = "1+1";
+
+            Assert.AreEqual(2, ws.Cell("E3").Value);
+
+            ws.Range("D2:E3").CopyTo(ws.Cell("G2"));
+            Assert.AreEqual(2, ws.Cell("H3").Value);
+            ws.Cell("J2").InsertTable(new[] { new { Value = 1 } }, "Inserted");
+            Assert.AreEqual("J2:J3", ws.Table("Inserted").RangeAddress.ToString());
+        }
+
+        [TestCase("B1:A3")]
+        [TestCase("A3:B1")]
+        [TestCase("B3:A1")]
+        [Issue("173")]
+        public void Array_formula_for_a_range_with_corners_in_a_different_order_checks_all_its_cells(string address)
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+
+            ws.Range("B2:C2").Merge();
+            Assert.Throws<InvalidOperationException>(() => ws.Range(address).FormulaArrayA1 = "2+5");
+            ws.Range("B2:C2").Unmerge();
+
+            var table = ws.Range("B2:C4").CreateTable();
+            Assert.Throws<InvalidOperationException>(() => ws.Range(address).FormulaArrayA1 = "2+5");
+            ws.Tables.Remove(table.Name);
+
+            SetRangeFormula(ws, "B2:C2", dataTable: false);
+            Assert.Throws<InvalidOperationException>(() => ws.Range(address).FormulaArrayA1 = "2+5");
+
+            ws.Range("B2:C2").Clear();
+            SetRangeFormula(ws, "A1:B1", dataTable: false);
+            ws.Range(address).FormulaArrayA1 = "2+5";
+            Assert.AreEqual("A1:B3", ws.Cell("B2").FormulaReference.ToString());
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Array_formula_that_the_parser_cannot_read_does_not_change_the_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("B2:C2").FormulaArrayA1 = "2+5";
+            ws.Cell("B3").FormulaA1 = "1+1";
+            Assert.AreEqual(7, ws.Cell("C2").Value);
+
+            Assert.Catch(() => ws.Range("B2:C3").FormulaArrayA1 = "1+");
+
+            Assert.AreEqual("B2:C2", ws.Cell("B2").FormulaReference.ToString());
+            Assert.AreEqual("1+1", ws.Cell("B3").FormulaA1);
+            Assert.False(ws.Cell("C3").HasFormula);
+            Assert.AreEqual(7, ws.Cell("C2").Value);
+        }
+
+        private static readonly object[] Shifts =
+        {
+            new object[] { "delete of a row", "E5+1", "B4:C7", (Action<IXLWorksheet>)(ws => ws.Row(1).Delete()) },
+            new object[] { "delete of cells", "E5+1", "B4:C7", (Action<IXLWorksheet>)(ws => ws.Range("A1:F1").Delete(XLShiftDeletedCells.ShiftCellsUp)) },
+            new object[] { "delete of a column", "F1+1", "A5:B8", (Action<IXLWorksheet>)(ws => ws.Column(1).Delete()) },
+            new object[] { "insert of cells above", "E5+1", "B6:C9", (Action<IXLWorksheet>)(ws => ws.Range("A1:F1").InsertRowsAbove(1)) },
+            new object[] { "insert of cells before", "F1+1", "C5:D8", (Action<IXLWorksheet>)(ws => ws.Range("A1:A9").InsertColumnsBefore(1)) },
+        };
+
+        [TestCaseSource(nameof(Shifts))]
+        [Issue("173")]
+        public void Shift_of_other_formula_keeps_the_data_table(string shift, string formula, string expectedRange, Action<IXLWorksheet> change)
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            ws.SetDataTable(XLCellFormula.DataTable1D(Area.Parse("B5:C8"), new Point(1, 10), false, true));
+            ws.Cell("E6").FormulaA1 = formula;
+
+            change(ws);
+
+            var range = Area.Parse(expectedRange);
+            Assert.AreEqual(range, ws.Internals.CellsCollection.FormulaSlice.GetDataTables().Single().Range, shift);
+            Assert.Throws<InvalidOperationException>(() => ws.Cell(range.BottomRow, range.RightColumn).Value = 1, shift);
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Field_names_replace_an_array_formula_in_the_header_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("E1").InsertData(new[] { 1, 2, 3 });
+            ws.Range("A1:C2").FormulaArrayA1 = "TRANSPOSE(E1:E3)";
+            wb.RecalculateAllFormulas();
+
+            var names = ws.Range("A1:C5").AsTable().Fields.Select(field => field.Name).ToList();
+            wb.RecalculateAllFormulas();
+
+            Assert.AreEqual(new[] { "1", "2", "3" }, names);
+            Assert.AreEqual("2", ws.Cell("B1").Value);
+            Assert.AreEqual(2, ws.Cell("B2").Value);
+            Assert.False(ws.Range("A1:C2").Cells().Any(cell => cell.HasFormula));
+        }
+
+        [Test]
+        [Issue("173")]
+        public void Load_and_save_accept_array_formulas_in_the_header_and_the_totals_row_of_a_table()
+        {
+            using var original = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = (XLWorksheet)wb.AddWorksheet();
+                ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 2, c = 3 } }, "Data").SetShowTotalsRow(true);
+                ws.Table("Data").Field("a").TotalsRowLabel = "Total";
+                ws.Table("Data").Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+                ws.Table("Data").Field("c").TotalsRowFormulaA1 = "1+2";
+                ws.SetArrayFormula(XLCellFormula.Array("{\"a\",\"b\",\"c\"}", Area.Parse("A1:C1"), false));
+                ws.SetArrayFormula(XLCellFormula.Array("7", Area.Parse("A3:C3"), false));
+                wb.SaveAs(original);
+            }
+
+            // The header cells have numbers, so the table writes the names of the fields.
+            using (var package = SpreadsheetDocument.Open(original, true))
+            {
+                var worksheet = package.WorkbookPart!.WorksheetParts.Single().Worksheet!;
+                var headerCells = worksheet.Descendants<Row>().First().Elements<Cell>().ToList();
+                Assert.AreEqual("A1:C1", headerCells[0].CellFormula!.Reference!.Value);
+                for (var i = 0; i < headerCells.Count; ++i)
+                {
+                    headerCells[i].DataType = null;
+                    headerCells[i].CellValue = new CellValue(i + 1);
+                }
+
+                worksheet.Save();
+
+                // The save writes no label for a totals cell with a formula.
+                var tablePart = package.WorkbookPart.WorksheetParts.Single().TableDefinitionParts.Single();
+                tablePart.Table!.Descendants<TableColumn>().First().TotalsRowLabel = "Total";
+                tablePart.Table.Save();
+            }
+
+            using var loaded = new XLWorkbook(original);
+            using var saved = new MemoryStream();
+            Assert.DoesNotThrow(() => loaded.SaveAs(saved));
+
+            var sheet = loaded.Worksheet(1);
+            Assert.False(sheet.Cells("A1:C3").Any(cell => cell.HasArrayFormula));
+            Assert.AreEqual("1", sheet.Cell("A1").Value);
+            Assert.AreEqual("Total", sheet.Cell("A3").Value);
+            // The names of the fields are the texts of the header cells.
+            Assert.AreEqual("SUBTOTAL(109,[2])", sheet.Cell("B3").FormulaA1);
+            // The save wrote the formula of the cell to the table part.
+            Assert.AreEqual("7", sheet.Cell("C3").FormulaA1);
+        }
+
+        [TestCase("B2")]
+        [TestCase("C3")]
+        [Issue("173")]
+        public void Inserted_data_removes_the_data_table_from_all_its_cells(string address)
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet();
+            ws.SetDataTable(XLCellFormula.DataTable1D(Area.Parse("B2:C3"), new Point(1, 1), false, true));
+
+            ws.Cell(address).InsertData(new[] { 5 });
+
+            Assert.False(ws.Cell("B2").HasFormula);
+            Assert.AreEqual(5, ws.Cell(address).Value);
+            Assert.IsEmpty(ws.Internals.CellsCollection.FormulaSlice.GetDataTables());
+            Assert.DoesNotThrow(() => ws.Cell("C2").Value = 1);
         }
 
         [TestCase("B2:B3", XLClearOptions.All)]
@@ -351,9 +890,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             using var wb = new XLWorkbook();
             var ws = (XLWorksheet)wb.AddWorksheet();
+            ws.Cell("C3").Value = 5;
             var formula = XLCellFormula.DataTable1D(Area.Parse("B2:C3"), new Point(1, 1), false, true);
             ws.Internals.CellsCollection.FormulaSlice.Set(new Point(2, 2), formula);
-            ws.Cell("C3").Value = 5;
 
             ws.Range("B2:C3").Clear();
             ws.Cell("C3").Value = 6;

@@ -13,6 +13,7 @@ namespace ClosedXML.Excel
         /// <see cref="IXLStyle.IncludeQuotePrefix"/> in Excel too and the value of cell is set to to non-quoted text.
         /// </para>
         /// </summary>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         XLCellValue Value { set; }
 
         /// <summary>
@@ -36,12 +37,14 @@ namespace ClosedXML.Excel
         /// Sets the cells' formula with A1 references.
         /// </summary>
         /// <value>The formula with A1 references.</value>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         String FormulaA1 { set; }
 
         /// <summary>
         /// Sets the cells' formula with R1C1 references.
         /// </summary>
         /// <value>The formula with R1C1 references.</value>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         String FormulaR1C1 { set; }
 
         IXLStyle Style { get; set; }

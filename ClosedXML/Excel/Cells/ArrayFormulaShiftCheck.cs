@@ -5,7 +5,7 @@ using System.Linq;
 namespace ClosedXML.Excel
 {
     /// <summary>
-    /// Stops an insert, a delete or a clear that changes only part of an array formula or a data table.
+    /// Stops an insert, a delete, a clear or a write that changes only part of an array formula or a data table.
     /// Excel does not allow these operations, because the cells of an array formula must stay
     /// together as one rectangle.
     /// </summary>
@@ -132,20 +132,8 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The clear removes the contents of only part of an array formula or a data table.</exception>
         internal static void ThrowIfClearSplits(XLCell cell, XLClearOptions clearOptions)
         {
-            var sheet = cell.Worksheet;
-            if (!clearOptions.HasFlag(XLClearOptions.Contents) || sheet.ArrayFormulaChecksSuspended > 0)
-                return;
-
-            var cellArea = new Area(cell.Point);
-            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
-            if (formulas.Get(cell.Point) is { Type: FormulaType.Array } formula && formula.Range != cellArea)
-                throw CreateException(formula.Range);
-
-            foreach (var dataTable in formulas.GetDataTables())
-            {
-                if (dataTable.Range.Contains(cell.Point) && dataTable.Range != cellArea)
-                    throw CreateException(dataTable.Range);
-            }
+            if (clearOptions.HasFlag(XLClearOptions.Contents))
+                ThrowIfWriteSplits(cell);
         }
 
         /// <summary>
@@ -159,6 +147,52 @@ namespace ClosedXML.Excel
         internal static IDisposable? BeginClear(IEnumerable<XLCell> cells, XLClearOptions clearOptions)
         {
             return BeginClear(cells.Select(static cell => (cell.Worksheet, GetClearedArea(cell))), clearOptions);
+        }
+
+        /// <summary>
+        /// Throw when a write to one cell removes the formula of only part of an array formula or a data table.
+        /// </summary>
+        /// <remarks>
+        /// Each write to a cell calls the method, so it does not allocate.
+        /// </remarks>
+        /// <param name="cell">The changed cell.</param>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
+        internal static void ThrowIfWriteSplits(XLCell cell)
+        {
+            var sheet = cell.Worksheet;
+            if (sheet.ArrayFormulaChecksSuspended > 0)
+                return;
+
+            var cellArea = new Area(cell.Point);
+            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+            if (formulas.Get(cell.Point) is { Type: FormulaType.Array } formula && formula.Range != cellArea)
+                throw CreateException(formula.Range);
+
+            if (formulas.GetDataTable(cell.Point) is { } dataTable && dataTable.Range != cellArea)
+                throw CreateException(dataTable.Range);
+        }
+
+        /// <summary>
+        /// Check that a write to ranges does not remove the formula of only part of an array formula or a data
+        /// table. Then suspend the check until you dispose the returned object.
+        /// </summary>
+        /// <param name="parts">The changed ranges.</param>
+        /// <returns>An object that resumes the check when you dispose it.</returns>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
+        internal static IDisposable? BeginWrite(IEnumerable<XLRangeBase> parts)
+        {
+            return BeginClear(parts, XLClearOptions.Contents);
+        }
+
+        /// <inheritdoc cref="BeginWrite(IEnumerable{XLRangeBase})"/>
+        /// <param name="cells">The changed cells.</param>
+        internal static IDisposable? BeginWrite(List<XLCell> cells)
+        {
+            // Without a formula in the sheets, there is nothing to check. Then do not create an area for each cell.
+            if (cells.TrueForAll(static cell => cell.Worksheet.Internals.CellsCollection.FormulaSlice.IsEmpty))
+                return null;
+
+            return BeginClear(cells.Select(static cell => (cell.Worksheet, new Area(cell.Point))), XLClearOptions.Contents);
         }
 
         /// <summary>
