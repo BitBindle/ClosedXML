@@ -239,7 +239,7 @@ Changes of a pivot table
 ------------------------
 
 If you remove a label, a filter or a value, the other uses of the same field stay the same. The
-removed field loses its hidden items.
+removed field loses its hidden items and its subtotal functions.
 
 Excel can't open a file that has the *Values* field on an axis with fewer than two values. Thus
 ClosedXML removes the *Values* field from its axis when fewer than two values remain in

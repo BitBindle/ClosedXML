@@ -149,6 +149,9 @@ internal class XLPivotTableAxis : IXLPivotFields
     {
         var index = _pivotTable.AddFieldToAxis(sourceName, customName, _axis);
         _fields.Add(index);
+
+        // The axis items of a file don't have a value for the new field.
+        _axisItems.Clear();
         return new XLPivotTableAxisField(_pivotTable, index);
     }
 

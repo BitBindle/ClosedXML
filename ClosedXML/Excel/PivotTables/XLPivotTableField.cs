@@ -263,9 +263,11 @@ internal class XLPivotTableField
         }
 
         // The automatic subtotal is the default of a field. The items must have an item for it, otherwise
-        // Excel repairs the workbook.
-        if (Subtotals.Count == 0)
-            AddSubtotal(XLSubtotalFunction.Automatic);
+        // Excel repairs the workbook. A page field also needs that item, thus don't keep other subtotals.
+        foreach (var subtotal in Subtotals.Where(static s => s != XLSubtotalFunction.Automatic).ToList())
+            RemoveSubtotal(subtotal);
+
+        AddSubtotal(XLSubtotalFunction.Automatic);
     }
 
     internal void SetLayout(XLPivotLayout value)

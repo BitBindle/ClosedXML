@@ -50,9 +50,7 @@ namespace ClosedXML.Excel
         {
             get
             {
-                var filterRows = Filters.GetSizeWithGap().Height;
-                var tableCorner = Area.FirstPoint;
-                var targetPoint = tableCorner.ShiftRow(-filterRows);
+                var targetPoint = new Point(GetTopRowWithFilters(), Area.LeftColumn);
                 return _worksheet.Internals.CellsCollection.GetCell(targetPoint);
             }
             set
@@ -1493,9 +1491,8 @@ namespace ClosedXML.Excel
 
         private void Shift(int rows, int columns)
         {
-            // The filters move with the pivot table. A file can have an area without enough rows for the filters above it.
-            var topRow = Math.Max(GetTopRowWithFilters(), XLHelper.MinRowNumber);
-            var movedArea = new Area(topRow, Area.LeftColumn, Area.BottomRow, Area.RightColumn);
+            // The filters move with the pivot table.
+            var movedArea = new Area(GetTopRowWithFilters(), Area.LeftColumn, Area.BottomRow, Area.RightColumn);
             Area = Area.ShiftRows(rows).ShiftColumns(columns);
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
@@ -1509,7 +1506,14 @@ namespace ClosedXML.Excel
             }
         }
 
-        private int GetTopRowWithFilters() => Area.TopRow - Filters.GetSizeWithGap().Height;
+        /// <summary>
+        /// Get the first row of the filters, or of the pivot table without filters. A file can have an area
+        /// without enough rows for the filters above it. The filters then start in the first row.
+        /// </summary>
+        private int GetTopRowWithFilters()
+        {
+            return Math.Max(Area.TopRow - Filters.GetSizeWithGap().Height, XLHelper.MinRowNumber);
+        }
 
         /// <summary>
         /// Refresh cache fields after cache has changed.

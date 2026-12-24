@@ -179,6 +179,21 @@ internal class XLPivotTableChangeTests
     }
 
     [Test]
+    public void Removed_label_with_subtotal_functions_has_only_the_automatic_subtotal()
+    {
+        // Excel repairs a page field without the default item.
+        using var wb = CreateWorkbook(out var pt);
+        pt.RowLabels.Get("City").AddSubtotal(XLSubtotalFunction.Sum).AddSubtotal(XLSubtotalFunction.Average);
+
+        pt.RowLabels.Remove("City");
+        pt.ReportFilters.Add("City");
+
+        CollectionAssert.AreEqual(new[] { XLSubtotalFunction.Automatic }, GetField(pt, "City").Subtotals);
+        var types = GetField(pt, "City").Items.Select(i => i.ItemType);
+        CollectionAssert.AreEqual(new[] { XLPivotItemType.Data, XLPivotItemType.Data, XLPivotItemType.Default }, types);
+    }
+
+    [Test]
     public void Subtotal_function_has_one_item()
     {
         using var wb = CreateWorkbook(out var pt);
@@ -333,6 +348,80 @@ internal class XLPivotTableChangeTests
 
             Assert.IsEmpty(pt.RowAxis.Items);
         }, @"Other\PivotTableReferenceFiles\VersioningAttributes\inputfile.xlsx");
+    }
+
+    [Test]
+    public void Add_of_field_removes_axis_items_that_file_has()
+    {
+        TestHelper.LoadAndAssert(wb =>
+        {
+            var pt = (XLPivotTable)wb.Worksheets.SelectMany(ws => ws.PivotTables)
+                .First(p => ((XLPivotTable)p).RowAxis.Items.Count > 0 && p.RowLabels.Any());
+            var newField = pt.PivotCache.FieldNames.First(name =>
+                pt.PivotCache.TryGetFieldIndex(name, out var index) && !pt.IsFieldUsedOnAxis(index));
+
+            ((IXLPivotTable)pt).RowLabels.Add(newField);
+
+            Assert.IsEmpty(pt.RowAxis.Items);
+        }, @"Other\PivotTableReferenceFiles\VersioningAttributes\inputfile.xlsx");
+    }
+
+    // The count of the filters is a multiple of the wrap, or it is not.
+    [TestCase(XLFilterAreaOrder.DownThenOver, 2, 1, 1, 1)]
+    [TestCase(XLFilterAreaOrder.DownThenOver, 2, 2, 2, 1)]
+    [TestCase(XLFilterAreaOrder.DownThenOver, 2, 3, 2, 2)]
+    [TestCase(XLFilterAreaOrder.DownThenOver, 1, 3, 1, 3)]
+    [TestCase(XLFilterAreaOrder.DownThenOver, 0, 3, 3, 1)]
+    [TestCase(XLFilterAreaOrder.OverThenDown, 2, 1, 1, 1)]
+    [TestCase(XLFilterAreaOrder.OverThenDown, 2, 2, 1, 2)]
+    [TestCase(XLFilterAreaOrder.OverThenDown, 2, 3, 2, 2)]
+    [TestCase(XLFilterAreaOrder.OverThenDown, 1, 3, 3, 1)]
+    [TestCase(XLFilterAreaOrder.OverThenDown, 0, 3, 1, 3)]
+    public void Pivot_table_has_place_for_filters_with_page_wrap(XLFilterAreaOrder order, int wrap, int filterCount, int rowCount, int columnCount)
+    {
+        using var created = CreateWorkbook(out var createdTable);
+        createdTable.SetFilterAreaOrder(order).SetFilterFieldsPageWrap(wrap);
+        foreach (var name in new[] { "Color", "Kind", "Price" }.Take(filterCount))
+            createdTable.ReportFilters.Add(name);
+
+        // The filters start in A5. One blank row is between them and the pivot table.
+        var location = GetPivotTableDefinition(created).Element(Main + "location");
+        var tableRow = 5 + rowCount + 1;
+        Assert.AreEqual($"A{tableRow}", location.Attribute("ref")?.Value);
+        Assert.AreEqual(rowCount.ToString(), location.Attribute("rowPageCount")?.Value);
+        Assert.AreEqual(columnCount.ToString(), location.Attribute("colPageCount")?.Value);
+
+        using var wb = SaveAndLoad(created);
+        var pt = wb.Worksheet("P").PivotTables.Single();
+
+        // An insert in the row of the first filter moves all cells. An insert below that row does not.
+        pt.Worksheet.Row(5).InsertRowsAbove(1);
+        pt.Worksheet.Row(7).InsertRowsAbove(1);
+        Assert.AreEqual($"A{tableRow + 1}", ((XLPivotTable)pt).Area.ToString());
+        Assert.AreEqual("A6", pt.TargetCell.Address.ToString());
+
+        pt.ReportFilters.Clear();
+        Assert.AreEqual("A6", ((XLPivotTable)pt).Area.ToString());
+    }
+
+    [TestCase("A3")]
+    [TestCase("A2")]
+    public void Pivot_table_with_filters_in_first_row_moves(string area)
+    {
+        // A file can have an area without enough rows for the filters and the blank row above it.
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        ((XLPivotTable)pt).Area = Area.Parse(area);
+        var ws = pt.Worksheet;
+        Assert.AreEqual("A1", pt.TargetCell.Address.ToString());
+
+        ws.Row(1).InsertRowsAbove(2);
+        ws.Column(1).InsertColumnsBefore(1);
+        Assert.AreEqual(Area.Parse(area).ShiftRows(2).ShiftColumns(1), ((XLPivotTable)pt).Area);
+
+        ws.Row(1).Delete();
+        ws.Column(1).Delete();
+        Assert.AreEqual(Area.Parse(area).ShiftRows(1), ((XLPivotTable)pt).Area);
     }
 
     [Test]

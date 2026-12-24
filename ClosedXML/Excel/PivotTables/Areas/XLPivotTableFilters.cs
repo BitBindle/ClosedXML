@@ -177,16 +177,17 @@ internal class XLPivotTableFilters : IXLPivotFields
 
     private static (int Width, int Height) GetSize(int fieldCount, XLFilterAreaOrder order, int filterWrap)
     {
-        if (filterWrap == 0)
-            filterWrap = int.MaxValue;
+        if (fieldCount == 0)
+            return (0, 0);
 
-        var dim1 = Math.DivRem(fieldCount, filterWrap, out var dim2);
-        dim1 = fieldCount > 0 ? dim1 + 1 : dim1;
+        // The wrap is the maximum number of fields in one line. The order gives the direction of a line.
+        var lineLength = filterWrap == 0 ? fieldCount : Math.Min(fieldCount, filterWrap);
+        var lineCount = (fieldCount - 1) / lineLength + 1;
 
         return order switch
         {
-            XLFilterAreaOrder.DownThenOver => new(dim1, dim2),
-            XLFilterAreaOrder.OverThenDown => new(dim2, dim1),
+            XLFilterAreaOrder.DownThenOver => new(lineCount, lineLength),
+            XLFilterAreaOrder.OverThenDown => new(lineLength, lineCount),
             _ => throw new UnreachableException(),
         };
     }
