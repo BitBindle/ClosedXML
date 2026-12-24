@@ -62,17 +62,9 @@ ClosedXML allows you to create Excel files without the Excel application. The ty
 
 .. toctree::
    :maxdepth: 3
-   :caption: Migrations
+   :caption: Release notes
 
-   migrations/migrate-to-0.100
-   migrations/migrate-to-0.101
    migrations/release-notes-0.101
-   migrations/migrate-to-0.102
-   migrations/migrate-to-0.103
-   migrations/migrate-to-0.104
-   migrations/migrate-to-0.105
-   migrations/migrate-to-0.106
-   migrations/migrate-to-0.107
 
 .. toctree::
    :maxdepth: 2
