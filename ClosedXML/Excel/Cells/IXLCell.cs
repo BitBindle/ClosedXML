@@ -422,6 +422,10 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="data">The IEnumerable data.</param>
         /// <returns>The range occupied by the inserted data, or <c>null</c> if <paramref name="data"/> is <c>null</c> or a string.</returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep their values.
+        /// </remarks>
         IXLRange? InsertData(IEnumerable? data);
 
         /// <summary>
@@ -430,6 +434,10 @@ namespace ClosedXML.Excel
         /// <param name="data">The IEnumerable data.</param>
         /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting.</param>
         /// <returns>The range occupied by the inserted data, or <c>null</c> if <paramref name="data"/> is <c>null</c> or a string.</returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep their values.
+        /// </remarks>
         IXLRange? InsertData(IEnumerable? data, Boolean transpose);
 
         /// <summary>
@@ -437,6 +445,10 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="dataTable">The data table.</param>
         /// <returns>The range occupied by the inserted data, or <c>null</c> if <paramref name="dataTable"/> is <c>null</c>.</returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep their values.
+        /// </remarks>
         IXLRange? InsertData(DataTable? dataTable);
 
         /// <summary>

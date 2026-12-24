@@ -604,3 +604,11 @@ These changes can affect existing code:
   column were different. It now changes only the cells of the range.
 * After a recalculation with a cycle, the next recalculation could report a cycle for a formula that
   is not in one. This does not occur now.
+
+*****************************************
+Formulas of cells that get inserted data
+*****************************************
+
+``IXLCell.InsertData`` and ``IXLTable.ReplaceData`` remove the formulas of the cells that they write.
+Before, the formula stayed, and the next calculation replaced the inserted value. If a written cell is
+a part of an array formula, the insert removes that formula from all its cells.
