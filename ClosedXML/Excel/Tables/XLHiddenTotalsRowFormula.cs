@@ -243,7 +243,9 @@ namespace ClosedXML.Excel
                     case RowKind.Wide:
                         // The hide of the totals row deletes only the cells of the table. A delete of the row that has the
                         // number of the hidden totals row does not remove the cells of the totals row.
-                        var includesTotalsRow = shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
+                        // The reference of a table copy can have other rows than the totals row. It changes like the reference of a cell.
+                        var refersToTotalsRow = FirstRow <= TotalsRow && LastRow >= TotalsRow;
+                        var includesTotalsRow = refersToTotalsRow && shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
                         var isPartial = shift.Area.LeftColumn > LeftColumn || shift.Area.RightColumn < RightColumn;
                         if (includesTotalsRow && isPartial)
                             return this;
@@ -255,7 +257,7 @@ namespace ClosedXML.Excel
                         // The hidden totals row is after the last row of the sheet. It follows the table if all columns move.
                         if (lastShownRow > XLHelper.MaxRowNumber)
                         {
-                            var newLastRow = isPartial ? lastShownRow : shift.Apply(Table.Area)?.BottomRow + HiddenRows;
+                            var newLastRow = isPartial ? lastShownRow : GetNewTotalsRow(shift);
                             return newLastRow is null
                                 ? this with { IsDeleted = true }
                                 : this with { FirstRow = wideArea?.TopRow ?? newLastRow, LastRow = newLastRow };
@@ -264,12 +266,28 @@ namespace ClosedXML.Excel
                         if (wideArea is { } newWideArea)
                             return WithRows(newWideArea) with { LeftColumn = newWideArea.LeftColumn, RightColumn = newWideArea.RightColumn };
 
-                        return includesTotalsRow ? this : this with { IsDeleted = true };
+                        return refersToTotalsRow && GetNewTotalsRow(shift) is { } newTotalsRow
+                            ? this with { FirstRow = newTotalsRow, LastRow = newTotalsRow }
+                            : this with { IsDeleted = true };
 
                     default:
                         var (firstOtherRow, lastOtherRow) = (FirstRow ?? TotalsRow, LastRow ?? TotalsRow);
                         return ShiftArea(shift, firstOtherRow, lastOtherRow) is { } area ? WithRows(area) : this with { IsDeleted = true };
                 }
+            }
+
+            /// <summary>
+            /// Get the totals row after a change that moves all columns of the table. It is after the last row of the sheet if
+            /// the sheet has no space for it. It is <c>null</c> if the table goes away.
+            /// </summary>
+            private int? GetNewTotalsRow(XLCellShift shift)
+            {
+                var lastRow = Table.Area.BottomRow;
+                if (!shift.IsInsert)
+                    return shift.Apply(Table.Area)?.BottomRow + HiddenRows;
+
+                var newLastRow = shift.Area.TopRow <= lastRow ? lastRow + shift.Area.Height : lastRow;
+                return Math.Min(newLastRow + HiddenRows, XLHelper.MaxRowNumber + 1);
             }
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)

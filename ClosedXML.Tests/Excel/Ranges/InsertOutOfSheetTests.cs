@@ -620,6 +620,31 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.DoesNotThrow(() => table.ShowTotalsRow = true);
         }
 
+        [TestCase("A1048574:E1048575", 1048571, 1, "A1048575:E1048576")]
+        [TestCase("A1048574:E1048575", 1048571, 2, "A1048576:E1048576")]
+        [TestCase("A1048574:E1048575", 1048571, 3, "#REF!")]
+        [TestCase("A1048574:E1048575", 1048573, 3, "#REF!")]
+        [TestCase("A1048573:E1048575", 1048573, 3, "A1048576:E1048576")]
+        [TestCase("A1048573:E1048575", 1048573, 4, "#REF!")]
+        [Issue("205")]
+        public void Formula_of_a_table_copy_loses_cells_that_an_insert_moves_out_of_the_sheet(string reference, int row, int count, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Main");
+            var table = ws.Cell("B1048570").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+            table.ShowTotalsRow = true;
+            table.Field(2).TotalsRowFormulaA1 = "SUM(Main!A1048573:E1048573)";
+            table.Field(1).TotalsRowFormulaA1 = $"SUM(Main!{reference})+Main!C1048573";
+            table.ShowTotalsRow = false;
+            var copy = ws.CopyTo("Copy").Tables.Single();
+            table.ShowTotalsRow = true;
+
+            ws.Row(row).InsertRowsAbove(count);
+            copy.ShowTotalsRow = true;
+
+            StringAssert.StartsWith(expected == "#REF!" ? "SUM(#REF!)" : $"SUM(Main!{expected})", copy.Field(1).TotalsRowFormulaA1);
+        }
+
         [Test]
         [Issue("205")]
         public void Table_of_all_columns_has_the_fields_of_its_columns([Values] bool hasHeaderRow, [Values(1, 3)] int column, [Values] bool isDelete)
