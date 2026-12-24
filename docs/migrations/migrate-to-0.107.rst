@@ -569,3 +569,5 @@ These functions give a different result, which agrees with Excel:
 * ``SUMIF`` and ``SUMIFS`` give the error of a summed cell when the cell meets the criteria.
   Before, they ignored the error.
 * ``IPMT`` gives 0 for period 1 when the payment is at the start of the period.
+* A function gives ``#NUM!`` when its result is infinite or is not a number, for example
+  ``PMT(12,360,1000)``. Before, the calculation threw ``ArgumentException``.

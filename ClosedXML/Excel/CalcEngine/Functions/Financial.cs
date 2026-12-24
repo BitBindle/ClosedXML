@@ -74,18 +74,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue CumIpmt(CalcContext ctx, double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type)
         {
-            return SumPeriods(ctx, rate, numberOfPayments, presentValue, startPeriod, endPeriod, type, principal: false);
+            return SumPeriods(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type, principal: false);
         }
 
         private static AnyValue CumPrinc(CalcContext ctx, double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type)
         {
-            return SumPeriods(ctx, rate, numberOfPayments, presentValue, startPeriod, endPeriod, type, principal: true);
+            return SumPeriods(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type, principal: true);
         }
 
         /// <summary>
         /// Sum the interest or the principal parts of the payments from the start period to the end period.
         /// </summary>
-        private static AnyValue SumPeriods(CalcContext ctx, double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type, bool principal)
+        private static AnyValue SumPeriods(double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type, bool principal)
         {
             numberOfPayments = Math.Truncate(numberOfPayments);
             startPeriod = Math.Truncate(startPeriod);
@@ -96,16 +96,27 @@ namespace ClosedXML.Excel.CalcEngine
             if (startPeriod < 1 || startPeriod > endPeriod || endPeriod > numberOfPayments || type is not (0 or 1))
                 return XLError.NumberInvalid;
 
-            var payment = PmtInternal(rate, numberOfPayments, presentValue, 0, type);
-            var sum = 0.0;
-            for (var period = startPeriod; period <= endPeriod; period++)
+            // The principal part of a payment is payment / (1 + rate)^(numberOfPayments - period + 1), so the parts are
+            // a geometric series. The sum has no loop, because the number of periods has no limit.
+            var discount = 1 / (1 + rate);
+            var payment = -presentValue * rate / (1 - Math.Pow(discount, numberOfPayments));
+            var principalSum = 0.0;
+            var seriesStart = startPeriod;
+            if (type != 0)
             {
-                ctx.ThrowIfCancelled();
-                var interest = IpmtInternal(rate, period, payment, presentValue, type);
-                sum += principal ? payment - interest : interest;
+                payment *= discount;
+                if (startPeriod == 1)
+                {
+                    // The first payment is at the start of the first period, so all of it is principal.
+                    principalSum = payment;
+                    seriesStart = 2;
+                }
             }
 
-            return ToResult(sum);
+            if (seriesStart <= endPeriod)
+                principalSum += payment * (Math.Pow(discount, numberOfPayments - endPeriod) - Math.Pow(discount, numberOfPayments - seriesStart + 1)) / rate;
+
+            return principal ? principalSum : payment * (endPeriod - startPeriod + 1) - principalSum;
         }
 
         private static AnyValue Db(double cost, double salvage, double life, double period, double month)

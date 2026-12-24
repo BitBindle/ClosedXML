@@ -51,6 +51,10 @@ ClosedXML can evaluate formula functions.
    * ``IXLCell.Style.Alignment.WrapText`` doesn't correctly auto-size cell height
      when opened in Excel (#1833).
 
+.. note::
+   The database functions, for example ``DSUM``, do not calculate a criterion that is a formula.
+   The result is then ``#VALUE!``. Excel calculates such a criterion for each record.
+
 Standard functions
 ##################
 

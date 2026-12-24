@@ -366,6 +366,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("CUMIPMT(0.1,2,1000,1,2,1)", -47.61904761904762)]
         [TestCase("CUMPRINC(0.1,2,1000,1,2,1)", -1000)]
         [TestCase("CUMPRINC(0.1,2.9,1000,1.9,2.9,1)", -1000)] // Periods are truncated
+        [TestCase("CUMIPMT(0.1,3,1000,2,3,1)-IPMT(0.1,2,3,1000,0,1)-IPMT(0.1,3,3,1000,0,1)", 0)]
+        [TestCase("CUMPRINC(0.1,3,1000,2,3,1)-PPMT(0.1,2,3,1000,0,1)-PPMT(0.1,3,3,1000,0,1)", 0)]
+        [TestCase("CUMPRINC(0.1,1E+17,1000,1E+16,1E+17,0)", -1000)] // The number of periods has no limit
+        [TestCase("CUMIPMT(0.1,1E+17,1000,1,1E+10,0)", -1E+12)]
         [TestCase("SLN(100,200,10)", -10)]
         [TestCase("DB(0,100,5,1)", 0)]
         [TestCase("DB(1000,0,5,1)", 1000)]
@@ -399,7 +403,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("CUMIPMT(0.1,2,1000,2,1,0)", XLError.NumberInvalid)]
         [TestCase("CUMIPMT(0.1,2,1000,1,3,0)", XLError.NumberInvalid)]
         [TestCase("CUMPRINC(0.1,2,1000,1,2,2)", XLError.NumberInvalid)]
-        [TestCase("CUMPRINC(1E+200,2,1000,1,2,0)", XLError.NumberInvalid)] // The payment is too large
+        [TestCase("CUMPRINC(1E+200,2,1E+200,1,2,0)", XLError.NumberInvalid)] // The payment is too large
         [TestCase("EFFECT(0,4)", XLError.NumberInvalid)]
         [TestCase("EFFECT(0.1,0.9)", XLError.NumberInvalid)]
         [TestCase("EFFECT(1E+200,4)", XLError.NumberInvalid)]
