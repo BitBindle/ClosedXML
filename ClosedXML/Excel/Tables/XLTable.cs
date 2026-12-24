@@ -718,9 +718,6 @@ namespace ClosedXML.Excel
             _showHeaderRow = true;
             if (setAutofilter)
                 InitializeAutoFilter();
-
-            if (RowCount() == 1)
-                InsertRowsBelow(1);
         }
 
         public void InitializeAutoFilter()
@@ -730,6 +727,10 @@ namespace ClosedXML.Excel
 
         internal void OnAddedToTables()
         {
+            // The first row of a table without a header row has data, not names.
+            if (!_showHeaderRow)
+                return;
+
             var uniqueNames = new HashSet<string>();
             _uniqueNames = uniqueNames;
             Int32 co = 1;
@@ -1022,10 +1023,19 @@ namespace ClosedXML.Excel
             if (sheet != Worksheet)
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
 
-            return CopyTo(sheet);
+            return CopyTo(sheet, copyData: true);
         }
 
-        internal IXLTable CopyTo(XLWorksheet targetSheet, bool copyData = true)
+        /// <summary>
+        /// Copy the table to the same cells of a different sheet.
+        /// </summary>
+        /// <param name="targetSheet">The sheet of the copy.</param>
+        /// <param name="copyData">
+        /// If false, the sheet already has the cells of the table and the visibility of its rows. Then the method also
+        /// copies the conditions of the filter.
+        /// </param>
+        /// <param name="name">The name of the copy. The copy keeps the name of the table when it is <c>null</c>.</param>
+        internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string? name = null)
         {
             if (targetSheet == Worksheet)
                 throw new InvalidOperationException("Cannot copy table to the worksheet it already belongs to.");
@@ -1038,16 +1048,23 @@ namespace ClosedXML.Excel
                 RangeUsed()?.CopyTo(targetRange);
 
             // The name belongs to an existing table. A name from a file can break a rule of Excel.
-            var newTable = (XLTable)targetSheet.Table(targetRange, Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false);
+            var newTable = (XLTable)targetSheet.Table(targetRange, name ?? Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, hasHeaderRow: ShowHeaderRow);
 
             newTable.RelId = null;
             newTable.EmphasizeFirstColumn = EmphasizeFirstColumn;
             newTable.EmphasizeLastColumn = EmphasizeLastColumn;
             newTable.ShowRowStripes = ShowRowStripes;
             newTable.ShowColumnStripes = ShowColumnStripes;
-            newTable.ShowAutoFilter = ShowAutoFilter;
+            newTable._showAutoFilter = _showAutoFilter;
             newTable.Theme = Theme;
             newTable._showTotalsRow = ShowTotalsRow;
+
+            // The cells do not have the names of a table without a header row.
+            if (!ShowHeaderRow)
+            {
+                foreach (var field in Fields.ToList())
+                    newTable.AddField(field.Name);
+            }
 
             Int32 fieldCount = ColumnCount();
             for (Int32 f = 0; f < fieldCount; f++)
@@ -1059,6 +1076,10 @@ namespace ClosedXML.Excel
                 tableField.totalsRowLabel = tField.totalsRowLabel;
                 tableField.totalsRowFunction = tField.totalsRowFunction;
             }
+
+            if (!copyData)
+                newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
+
             return newTable;
         }
 

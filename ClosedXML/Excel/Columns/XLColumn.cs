@@ -489,7 +489,7 @@ namespace ClosedXML.Excel
 
         private XLCellFormatValue GetFormat()
         {
-            return FormatValue ?? Worksheet.Workbook.Styles.DefaultCellFormat;
+            return FormatValue ?? Worksheet.GetFormat();
         }
 
         #endregion

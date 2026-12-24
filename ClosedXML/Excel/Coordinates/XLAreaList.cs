@@ -59,6 +59,21 @@ internal class XLAreaList : IEnumerable<Area>
         return new XLAreaList(new List<Area>(_areas) { area });
     }
 
+    /// <summary>
+    /// Get the same areas, but put the area that starts at the point first. If no area starts there, keep the order.
+    /// </summary>
+    internal XLAreaList WithFirstPoint(Point firstPoint)
+    {
+        var index = _areas.FindIndex(area => area.FirstPoint == firstPoint);
+        if (index <= 0)
+            return this;
+
+        var newList = new List<Area>(_areas);
+        newList.RemoveAt(index);
+        newList.Insert(0, _areas[index]);
+        return new XLAreaList(newList);
+    }
+
     internal XLAreaList Without(Area area)
     {
         var indexToDelete = _areas.IndexOf(area);

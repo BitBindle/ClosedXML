@@ -1664,6 +1664,118 @@ namespace ClosedXML.Tests.Excel
             }
         }
 
+        [TestCase("B2:C4")]
+        [TestCase("B2:C2")]
+        [Issue("184")]
+        public void Copy_of_a_sheet_keeps_a_table_without_a_header_row(string expectedRange)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("B1").InsertData(new object[] { ("Column2", "x"), (20, 21), (30, Blank.Value), (40, 41) });
+            ws.Cell("B9").Value = "End";
+            var table = ws.Range("B1:" + expectedRange.Split(':')[1]).CreateTable("T");
+            table.ShowHeaderRow = false;
+            ws.Cell("C2").Value = Blank.Value;
+
+            var copy = ws.CopyTo("Copy");
+
+            var tableCopy = copy.Tables.Single();
+            Assert.IsFalse(tableCopy.ShowHeaderRow);
+            Assert.AreEqual(expectedRange, tableCopy.RangeAddress.ToString());
+            CollectionAssert.AreEqual(new[] { "Column2", "x" }, tableCopy.Fields.Select(field => field.Name));
+            Assert.AreEqual(20, copy.Cell("B2").Value);
+            Assert.AreEqual(Blank.Value, copy.Cell("C2").Value);
+            Assert.AreEqual("End", copy.Cell("B9").Value);
+
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms, validate: true);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_uses_the_copied_table_in_formulas()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A x", "B"), (20, 1), (30, 2), (40, 3) });
+            var table = ws.Range("A1:B4").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+            ws.Cell("D1").FormulaA1 = "SUM(T[B])+T2";
+            ws.Range("D2:D3").FormulaArrayA1 = "SUM(T[B])";
+            ws.Cell("D5").SetDynamicFormulaA1("T[B]");
+            ws.Cell("D9").FormulaA1 = "SUM(Other[B])";
+            ws.DefinedNames.Add("Total", "SUM(T[B])");
+
+            var copy = ws.CopyTo("Copy");
+            copy.Cell("A2").Value = 1000;
+            copy.Cell("B2").Value = 100;
+
+            Assert.AreEqual("T_1", copy.Tables.Single().Name);
+            Assert.AreEqual("SUBTOTAL(109,T_1[A x])", copy.Cell("A5").FormulaA1);
+            Assert.AreEqual(1070, copy.Cell("A5").Value);
+            Assert.AreEqual("SUM(T_1[B])+T2", copy.Cell("D1").FormulaA1);
+            Assert.AreEqual(105, copy.Cell("D3").Value);
+            Assert.AreEqual(100, copy.Cell("D5").Value);
+            Assert.AreEqual(3, copy.Cell("D7").Value);
+            Assert.AreEqual("SUM(Other[B])", copy.Cell("D9").FormulaA1);
+            Assert.AreEqual("SUM(T_1[B])", copy.DefinedNames.Single().RefersTo);
+            Assert.AreEqual(90, ws.Cell("A5").Value);
+            Assert.AreEqual("SUM(T[B])+T2", ws.Cell("D1").FormulaA1);
+            Assert.AreEqual(6, ws.Cell("D3").Value);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_keeps_an_array_formula_that_the_parser_cannot_read()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:B3").CreateTable("T");
+
+            // A loaded file can have such a formula.
+            ((XLCell)ws.Cell("D1")).Formula = XLCellFormula.Array("SUM(T[B]", new Area(1, 4, 1, 4), false);
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual("SUM(T[B]", ((XLCell)copy.Cell("D1")).Formula!.A1);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_gives_a_table_a_name_that_the_workbook_does_not_use()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A2").CreateTable("AB");
+            wb.DefinedNames.Add("AB_1", "Sheet1!$C$1");
+            using var otherWb = new XLWorkbook();
+
+            var copy = ws.CopyTo("Copy");
+            var otherCopy = ws.CopyTo(otherWb);
+
+            // AB1 is a cell reference.
+            Assert.AreEqual("AB_2", copy.Tables.Single().Name);
+            Assert.AreEqual("AB", otherCopy.Tables.Single().Name);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_keeps_the_filter_of_a_table()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("A", "B"), (20, 1), (30, 2) });
+            ws.Range("A1:B3").CreateTable("T").AutoFilter.Column(1).AddFilter(20);
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.IsTrue(copy.Row(3).IsHidden);
+            copy.Row(3).Unhide();
+            copy.Tables.Single().AutoFilter.Reapply();
+            Assert.IsTrue(copy.Row(3).IsHidden);
+        }
+
         private static void AssertTablesAreEqual(IXLTable table1, IXLTable table2)
         {
             Assert.AreEqual(table1.RangeAddress.ToString(XLReferenceStyle.A1, false), table2.RangeAddress.ToString(XLReferenceStyle.A1, false));

@@ -247,6 +247,22 @@ namespace ClosedXML.Excel
             FilterType = type;
         }
 
+        /// <summary>
+        /// Copy the conditions of a column of a different autofilter. The method does not change the visibility of rows.
+        /// </summary>
+        internal void CopyFrom(XLFilterColumn other)
+        {
+            _filters.Clear();
+            _filters.AddRange(other._filters.Select(static filter => filter.GetCopy()));
+            FilterType = other.FilterType;
+            TopBottomValue = other.TopBottomValue;
+            TopBottomType = other.TopBottomType;
+            TopBottomPart = other.TopBottomPart;
+            TopBottomFilterValue = other.TopBottomFilterValue;
+            DynamicType = other.DynamicType;
+            DynamicValue = other.DynamicValue;
+        }
+
         internal void AddFilter(XLFilter filter, bool reapply = false)
         {
             var maxFilters = FilterType switch

@@ -785,10 +785,16 @@ namespace ClosedXML.Excel
         {
             if (source.Formula is not { Type: FormulaType.Normal } formula)
                 FormulaR1C1 = null;
-            else if (formula.IsDynamic)
-                SetDynamicFormulaA1(FormulaConverter.ToA1(source.FormulaR1C1, _rowNumber, _columnNumber));
             else
-                FormulaR1C1 = source.FormulaR1C1;
+                SetCopiedFormula(source.FormulaR1C1, formula.IsDynamic);
+        }
+
+        private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
+        {
+            if (isDynamic && formulaR1C1 is not null)
+                SetDynamicFormulaA1(FormulaConverter.ToA1(formulaR1C1, _rowNumber, _columnNumber));
+            else
+                FormulaR1C1 = formulaR1C1;
         }
 
         /// <summary>
@@ -797,9 +803,14 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void RemoveCopiedSpillValue(XLCell source, Area copiedArea)
         {
-            if (source.SpillOwner is { } owner && copiedArea.Contains(owner.Range.FirstPoint))
+            if (source.IsSpillOf(copiedArea))
                 SliceCellValue = Blank.Value;
         }
+
+        /// <summary>
+        /// Is the value of the cell a spill of a formula in the area?
+        /// </summary>
+        private bool IsSpillOf(Area area) => SpillOwner is { } owner && area.Contains(owner.Range.FirstPoint);
 
         [AllowNull]
         public string FormulaR1C1
@@ -1166,7 +1177,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Check a copy of a range to this cell and create the copies of its array formulas. Call it before
+        /// Check a copy of a range to this cell and read the data that the copy needs. Call it before
         /// the first change to the target, because it throws when the copy is not possible. The target can
         /// also overlap the source.
         /// </summary>
@@ -1179,8 +1190,13 @@ namespace ClosedXML.Excel
             var spillValues = new List<KeyValuePair<Point, XLCellValue>>();
             var rowShift = _rowNumber - source.SheetRange.TopRow;
             var columnShift = _columnNumber - source.SheetRange.LeftColumn;
+            List<CopiedCell>? cells = null;
             if (source.Worksheet == Worksheet && source.SheetRange.ShiftAndClip(rowShift, columnShift) is { } target)
             {
+                // The clear of the target and the copy of the first cells change the source, so read all cells first.
+                if (target.Intersects(source.SheetRange))
+                    cells = ReadCopiedCells(source).ToList();
+
                 foreach (var point in _cellsCollection.FormulaSlice.Spills.GetCellsRemovedByChange(source.SheetRange, target))
                 {
                     if (point.Row + rowShift <= XLHelper.MaxRowNumber && point.Column + columnShift <= XLHelper.MaxColumnNumber)
@@ -1188,7 +1204,34 @@ namespace ClosedXML.Excel
                 }
             }
 
-            return new PreparedRangeCopy(arrayFormulas, spillValues);
+            var mergedAreas = source.Worksheet.Internals.MergedRanges
+                .Where<XLRange>(source.Contains)
+                .Select(mergedRange => mergedRange.SheetRange)
+                .Select(area => new Area(area.TopRow + rowShift, area.LeftColumn + columnShift, area.BottomRow + rowShift, area.RightColumn + columnShift))
+                .ToList();
+            var dataValidations = Worksheet.DataValidations.CreateCopies(source.Worksheet, source.SheetRange, Point);
+            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(source.Worksheet, source.SheetRange, Point);
+            return new PreparedRangeCopy(arrayFormulas, spillValues, cells, mergedAreas, dataValidations, conditionalFormats);
+        }
+
+        /// <summary>
+        /// Read the used cells of a range for a copy to this cell. The method reads each cell when the caller needs it.
+        /// </summary>
+        private IEnumerable<CopiedCell> ReadCopiedCells(XLRangeBase source)
+        {
+            var sourceArea = source.SheetRange;
+            foreach (var sourceCell in source.CellsUsed(CopiedCellsUsedOptions).Cast<XLCell>())
+            {
+                var targetCell = Worksheet.Cell(
+                    _rowNumber + sourceCell._rowNumber - sourceArea.TopRow,
+                    _columnNumber + sourceCell._columnNumber - sourceArea.LeftColumn);
+
+                // The copy copies conditional formats and data validations separately.
+                yield return new CopiedCell(sourceCell, targetCell, CopiedCellOptions)
+                {
+                    IsCopiedSpill = sourceCell.IsSpillOf(sourceArea)
+                };
+            }
         }
 
         /// <summary>
@@ -1196,7 +1239,92 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="ArrayFormulas">The copies of the array formulas.</param>
         /// <param name="SpillValues">The cells of the target that get a value of a removed spill.</param>
-        internal readonly record struct PreparedRangeCopy(List<XLCellFormula> ArrayFormulas, List<KeyValuePair<Point, XLCellValue>> SpillValues);
+        /// <param name="Cells">
+        /// The cells of a source that overlaps the target. The value is <c>null</c> when they do not overlap. Then the
+        /// copy reads one cell at a time.
+        /// </param>
+        /// <param name="MergedAreas">The merged ranges of the target.</param>
+        /// <param name="DataValidations">The data validations of the target. They do not belong to the sheet yet.</param>
+        /// <param name="ConditionalFormats">The conditional formats of the target. They do not belong to the sheet yet.</param>
+        internal readonly record struct PreparedRangeCopy(
+            List<XLCellFormula> ArrayFormulas,
+            List<KeyValuePair<Point, XLCellValue>> SpillValues,
+            List<CopiedCell>? Cells,
+            List<Area> MergedAreas,
+            List<XLDataValidation> DataValidations,
+            List<XLConditionalFormat> ConditionalFormats);
+
+        /// <summary>
+        /// The data that a copy reads from the source cell. It does not change when the source cell changes.
+        /// </summary>
+        internal readonly struct CopiedCell
+        {
+            /// <summary>
+            /// Read the source cell.
+            /// </summary>
+            /// <param name="source">The source cell.</param>
+            /// <param name="target">The cell of the copy.</param>
+            /// <param name="options">The parts of the cell to read.</param>
+            internal CopiedCell(XLCell source, XLCell target, XLCellCopyOptions options)
+            {
+                Source = source;
+                Target = target;
+                if (options.HasFlag(XLCellCopyOptions.Values))
+                {
+                    // Rich text is basically a super set of a value.
+                    RichText = source.SliceRichText;
+                    Value = RichText is null ? source.SliceCellValue : Blank.Value;
+
+                    // An array formula and a data table have one formula for many cells. The caller copies them separately.
+                    if (source.Formula is { Type: FormulaType.Normal } formula)
+                    {
+                        FormulaR1C1 = source.FormulaR1C1;
+                        IsDynamicFormula = formula.IsDynamic;
+                    }
+
+                    Comment = source.SliceComment == null ? null : XLComment.CreateAsCopy(target, source, source.SliceComment);
+                    if (source.Worksheet.Hyperlinks.TryGet(source.Point, out var hyperlink))
+                        Hyperlink = new XLHyperlink(hyperlink);
+                }
+
+                // Other cell might be from a different workbook.
+                if (options.HasFlag(XLCellCopyOptions.Styles))
+                    Format = target.Styles.GetRegisteredCellFormat(source.GetFormat());
+
+                if (options.HasFlag(XLCellCopyOptions.Sparklines) && source.Sparkline is { } sparkline)
+                {
+                    SparklineGroup = sparkline.SparklineGroup;
+                    SparklineData = sparkline.SourceData;
+                }
+            }
+
+            internal XLCell Source { get; }
+
+            internal XLCell Target { get; }
+
+            internal XLCellValue Value { get; }
+
+            internal XLImmutableRichText? RichText { get; }
+
+            internal string? FormulaR1C1 { get; }
+
+            internal bool IsDynamicFormula { get; }
+
+            internal XLComment? Comment { get; }
+
+            internal XLHyperlink? Hyperlink { get; }
+
+            internal XLCellFormatValue? Format { get; }
+
+            internal IXLSparklineGroup? SparklineGroup { get; }
+
+            internal IXLRange? SparklineData { get; }
+
+            /// <summary>
+            /// The copy also has the formula of the spill. The calculation puts the value in the cell again. The copied value would block it.
+            /// </summary>
+            internal bool IsCopiedSpill { get; init; }
+        }
 
         /// <summary>
         /// Copy a range to this cell.
@@ -1218,19 +1346,11 @@ namespace ClosedXML.Excel
                 targetRange.Clear();
             }
 
-            var minRow = asRange.RangeAddress.FirstAddress.RowNumber;
-            var minColumn = asRange.RangeAddress.FirstAddress.ColumnNumber;
-            var cellsUsed = asRange.CellsUsed(CopiedCellsUsedOptions);
-            foreach (var sourceCell in cellsUsed)
+            foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
             {
-                var targetCell = Worksheet.Cell(
-                    _rowNumber + sourceCell.Address.RowNumber - minRow,
-                    _columnNumber + sourceCell.Address.ColumnNumber - minColumn);
-                targetCell.CopyFromInternal((XLCell)sourceCell,
-                    XLCellCopyOptions.All
-                        & ~XLCellCopyOptions.ConditionalFormats
-                        & ~XLCellCopyOptions.DataValidations); //Conditional formats and data validation are copied separately
-                targetCell.RemoveCopiedSpillValue((XLCell)sourceCell, asRange.SheetRange);
+                copiedCell.Target.CopyFromInternal(copiedCell, CopiedCellOptions);
+                if (copiedCell.IsCopiedSpill)
+                    copiedCell.Target.SliceCellValue = Blank.Value;
             }
 
             foreach (var (point, value) in prepared.SpillValues)
@@ -1239,53 +1359,22 @@ namespace ClosedXML.Excel
             // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
             ArrayFormulaCopy.SetArrayFormulas(Worksheet, prepared.ArrayFormulas);
 
-            var rangesToMerge = asRange.Worksheet.Internals.MergedRanges
-                .Where<XLRange>(mr => asRange.Contains(mr))
-                .Select(mr =>
-                {
-                    var firstRow = _rowNumber + (mr.RangeAddress.FirstAddress.RowNumber - asRange.RangeAddress.FirstAddress.RowNumber);
-                    var firstColumn = _columnNumber + (mr.RangeAddress.FirstAddress.ColumnNumber - asRange.RangeAddress.FirstAddress.ColumnNumber);
-                    return (IXLRange)Worksheet.Range
-                    (
-                        firstRow,
-                        firstColumn,
-                        firstRow + mr.RowCount() - 1,
-                        firstColumn + mr.ColumnCount() - 1
-                    );
-                })
-                .ToList();
+            foreach (var mergedArea in prepared.MergedAreas)
+                Worksheet.Range(mergedArea).Merge(false);
 
-            rangesToMerge.ForEach(r => r.Merge(false));
+            foreach (var dataValidation in prepared.DataValidations)
+                Worksheet.DataValidations.Add(dataValidation);
 
-            var dataValidations = asRange.Worksheet.DataValidations
-                .GetAllInRange(asRange.RangeAddress)
-                .ToList();
+            foreach (var conditionalFormat in prepared.ConditionalFormats)
+                Worksheet.ConditionalFormats.Add(conditionalFormat);
 
-            foreach (var dataValidation in dataValidations)
-            {
-                XLDataValidation? newDataValidation = null;
-                foreach (var dvRange in dataValidation.Ranges.Where(r => r.Intersects(asRange)))
-                {
-                    // Copy only the part of the validation in the source. The copy of an empty cell can be after
-                    // the last row or the last column, so remove that part of the validation.
-                    var copiedArea = Area.FromRangeAddress(dvRange.RangeAddress).Intersect(asRange.SheetRange);
-                    if (copiedArea?.ShiftAndClip(_rowNumber - minRow, _columnNumber - minColumn) is not { } dvTargetArea)
-                        continue;
-
-                    var dvTargetRange = Worksheet.Range(dvTargetArea.TopRow, dvTargetArea.LeftColumn, dvTargetArea.BottomRow, dvTargetArea.RightColumn);
-                    if (newDataValidation == null)
-                    {
-                        newDataValidation = dvTargetRange.CreateDataValidation();
-                        newDataValidation.CopyFrom(dataValidation);
-                    }
-                    else
-                        newDataValidation.AddRange(dvTargetRange);
-                }
-            }
-
-            Worksheet.ConditionalFormats.CopyFrom(asRange.Worksheet, asRange.SheetRange, Point);
             return this;
         }
+
+        /// <summary>
+        /// The parts of a cell that a range copy copies cell by cell.
+        /// </summary>
+        private const XLCellCopyOptions CopiedCellOptions = XLCellCopyOptions.Values | XLCellCopyOptions.Styles | XLCellCopyOptions.Sparklines;
 
         /// <summary>
         /// The options that select the source cells of a range copy. The copy copies conditional formats,
@@ -1354,23 +1443,18 @@ namespace ClosedXML.Excel
             return XLCellFormula.GetFormula(value, FormulaConversionType.R1C1ToA1, new Point(_rowNumber, _columnNumber));
         }
 
-        internal void CopyValuesFrom(XLCell source)
+        private void CopyValuesFrom(in CopiedCell source)
         {
-            // Rich text is basically a super set of a value. Setting a value would override rich text and vice versa.
-            var sourceRichText = source.SliceRichText;
-            if (sourceRichText is null)
-                SliceCellValue = source.SliceCellValue;
+            // Setting a value would override rich text and vice versa.
+            if (source.RichText is null)
+                SliceCellValue = source.Value;
             else
-                SliceRichText = sourceRichText;
+                SliceRichText = source.RichText;
 
-            // An array formula and a data table have one formula for many cells. The caller copies them separately.
-            CopyFormulaFrom(source);
-            SliceComment = source.SliceComment == null ? null : XLComment.CreateAsCopy(this, source, source.SliceComment);
-
-            if (source.Worksheet.Hyperlinks.TryGet(source.Point, out var sourceHyperlink))
-            {
-                SetCellHyperlink(new XLHyperlink(sourceHyperlink));
-            }
+            SetCopiedFormula(source.FormulaR1C1, source.IsDynamicFormula);
+            SliceComment = source.Comment;
+            if (source.Hyperlink is not null)
+                SetCellHyperlink(source.Hyperlink);
         }
 
         private IXLCell GetTargetCell(String target, XLWorksheet defaultWorksheet)
@@ -1387,15 +1471,20 @@ namespace ClosedXML.Excel
 
         internal IXLCell CopyFromInternal(XLCell otherCell, XLCellCopyOptions options)
         {
-            if (options.HasFlag(XLCellCopyOptions.Values))
-                CopyValuesFrom(otherCell);
+            return CopyFromInternal(new CopiedCell(otherCell, this, options), options);
+        }
 
-            // Other cell might be from a different workbook.
+        private IXLCell CopyFromInternal(in CopiedCell copiedCell, XLCellCopyOptions options)
+        {
+            var otherCell = copiedCell.Source;
+            if (options.HasFlag(XLCellCopyOptions.Values))
+                CopyValuesFrom(copiedCell);
+
             if (options.HasFlag(XLCellCopyOptions.Styles))
-                FormatValue = Styles.GetRegisteredCellFormat(otherCell.GetFormat());
+                FormatValue = copiedCell.Format;
 
             if (options.HasFlag(XLCellCopyOptions.Sparklines))
-                CopySparklineFrom(otherCell);
+                CopySparklineFrom(copiedCell);
 
             if (options.HasFlag(XLCellCopyOptions.ConditionalFormats))
                 Worksheet.ConditionalFormats.CopyFrom(otherCell.Worksheet, otherCell.Point, Point, true);
@@ -1406,13 +1495,14 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        private void CopySparklineFrom(XLCell otherCell)
+        private void CopySparklineFrom(in CopiedCell copiedCell)
         {
-            if (otherCell.Sparkline is not { } otherSparkline) return;
+            if (copiedCell.SparklineGroup is not { } otherSparklineGroup) return;
 
             // A sparkline without source data has nothing to show, thus it is not copied.
-            if (otherSparkline.SourceData is not XLRangeBase otherSourceData) return;
+            if (copiedCell.SparklineData is not XLRangeBase otherSourceData) return;
 
+            var otherCell = copiedCell.Source;
             var sourceDataAddress = otherSourceData.RangeAddress.ToString();
             var shiftedRangeAddress = GetFormulaA1(otherCell.GetFormulaR1C1(sourceDataAddress));
             var sourceDataWorksheet = otherCell.Worksheet == otherSourceData.Worksheet
@@ -1427,12 +1517,12 @@ namespace ClosedXML.Excel
             IXLSparklineGroup group;
             if (otherCell.Worksheet == Worksheet)
             {
-                group = otherSparkline.SparklineGroup;
+                group = otherSparklineGroup;
             }
             else
             {
-                group = Worksheet.SparklineGroups.Add(new XLSparklineGroup(Worksheet, otherSparkline.SparklineGroup));
-                if (otherSparkline.SparklineGroup.DateRange is XLRangeBase otherDateRange)
+                group = Worksheet.SparklineGroups.Add(new XLSparklineGroup(Worksheet, otherSparklineGroup));
+                if (otherSparklineGroup.DateRange is XLRangeBase otherDateRange)
                 {
                     var dateRangeWorksheet =
                         otherCell.Worksheet == otherDateRange.Worksheet
@@ -1479,20 +1569,20 @@ namespace ClosedXML.Excel
         private void CopyDataValidationFrom(XLCell otherCell)
         {
             if (otherCell.HasDataValidation)
-                CopyDataValidation(otherCell, otherCell.GetDataValidation());
-            else if (HasDataValidation)
-            {
+                CopyDataValidation(otherCell.GetDataValidation());
+            else
                 Worksheet.DataValidations.Delete(new Area(Point));
-            }
         }
 
-        internal void CopyDataValidation(XLCell otherCell, IXLDataValidation otherDv)
+        private void CopyDataValidation(IXLDataValidation otherDv)
         {
-            var thisDv = (XLDataValidation)GetDataValidation();
-            thisDv.CopyFrom(otherDv);
-            thisDv.Value = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.Value));
-            thisDv.MinValue = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.MinValue));
-            thisDv.MaxValue = GetFormulaA1(otherCell.GetFormulaR1C1(otherDv.MaxValue));
+            // The cells already have the same data validation.
+            if (ReferenceEquals(FindDataValidation(), otherDv))
+                return;
+
+            // The current validation can belong to other cells too. The copy takes only this cell from it.
+            var copy = new XLDataValidation(Worksheet, (XLDataValidation)otherDv, new XLAreaList(new Area(Point)));
+            Worksheet.DataValidations.Add(copy);
         }
 
         /// <summary>

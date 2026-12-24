@@ -399,5 +399,124 @@ namespace ClosedXML.Tests.Excel.DataValidations
                 Assert.AreSame(range1, dv.Ranges.Single());
             }
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Issue("184")]
+        public void Copy_to_one_cell_keeps_the_data_validation_of_the_other_cells(bool sourceHasValidation)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().WholeNumber.Between(1, 5);
+            if (sourceHasValidation)
+                ws.Cell("C1").CreateDataValidation().List("\"a,b\"");
+
+            ws.Cell("C1").CopyTo("A5");
+
+            Assert.AreEqual(XLAllowedValues.WholeNumber, ws.Cell("A4").GetDataValidation().AllowedValues);
+            Assert.AreEqual(XLAllowedValues.WholeNumber, ws.Cell("A6").GetDataValidation().AllowedValues);
+            Assert.AreEqual(sourceHasValidation, ws.Cell("A5").HasDataValidation);
+            if (sourceHasValidation)
+                Assert.AreEqual(XLAllowedValues.List, ws.Cell("A5").GetDataValidation().AllowedValues);
+        }
+
+        [TestCase("A1", "A2:A10", "B2>5")]
+        [TestCase("A5", "A1:A4 A6:A10", "B1>5")]
+        [Issue("184")]
+        public void Copy_to_one_cell_keeps_the_formula_of_the_other_cells(string target, string expectedRanges, string expectedFormula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().Custom("B1>5");
+
+            ws.Cell("C1").CopyTo(target);
+
+            var validation = ws.DataValidations.Single();
+            Assert.AreEqual(expectedRanges, validation.Ranges.ToSpaceList());
+            Assert.AreEqual(expectedFormula, validation.Value);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_to_the_only_cell_of_a_data_validation_removes_it()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").CreateDataValidation().Custom("B1>5");
+
+            ws.Cell("C1").CopyTo("A1");
+
+            Assert.IsFalse(ws.DataValidations.Any());
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_to_a_cell_in_the_first_row_of_a_data_validation_keeps_the_formula()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:C3").CreateDataValidation().Custom("E1>5");
+
+            ws.Cell("H1").CopyTo("B1");
+
+            var validation = ws.DataValidations.Single();
+            Assert.AreEqual("A1", validation.Ranges.First().RangeAddress.FirstAddress.ToString());
+            Assert.AreEqual("E1>5", validation.Value);
+            Assert.IsFalse(ws.Cell("B1").HasDataValidation);
+            Assert.IsTrue(ws.Cell("C1").HasDataValidation);
+            Assert.IsTrue(ws.Cell("B2").HasDataValidation);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_to_a_cell_with_the_same_data_validation_does_not_split_it()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().Custom("B1>5");
+
+            ws.Cell("A2").CopyTo("A5");
+
+            var validation = ws.DataValidations.Single();
+            Assert.AreEqual("A1:A10", validation.Ranges.Single().RangeAddress.ToString());
+            Assert.AreEqual("B1>5", validation.Value);
+        }
+
+        [Test]
+        [Issue("183")]
+        [Issue("184")]
+        public void Copy_moves_the_relative_references_of_a_data_validation()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var validation = ws.Range("A1:A3").CreateDataValidation();
+            validation.WholeNumber.Between("=B1", "$C$1+B1");
+
+            // The formula of the validation is relative to A1, not to the copied cell.
+            ws.Cell("A2").CopyTo("D5");
+            ws.Range("A2:A3").CopyTo(ws.Cell("D10"));
+
+            var cellCopy = ws.Cell("D5").GetDataValidation();
+            Assert.AreEqual("=E5", cellCopy.MinValue);
+            Assert.AreEqual("$C$1+E5", cellCopy.MaxValue);
+            var rangeCopy = ws.Cell("D11").GetDataValidation();
+            Assert.AreEqual("D10:D11", rangeCopy.Ranges.Single().RangeAddress.ToString());
+            Assert.AreEqual("=E10", rangeCopy.MinValue);
+            Assert.AreEqual("$C$1+E10", rangeCopy.MaxValue);
+        }
+
+        [TestCase("Yes,No, 100 %")]
+        [TestCase("\"Yes,No\"")]
+        [Issue("184")]
+        public void Copy_keeps_the_text_of_a_data_validation_list(string list)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").CreateDataValidation().List(list);
+
+            ws.Range("A1:A1").CopyTo(ws.Cell("D5"));
+
+            Assert.AreEqual(list, ws.Cell("D5").GetDataValidation().Value);
+        }
     }
 }

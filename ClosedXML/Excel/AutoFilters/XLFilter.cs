@@ -36,6 +36,11 @@ namespace ClosedXML.Excel
         /// </summary>
         public Object? Value { get; set; }
 
+        /// <summary>
+        /// Get a copy of the filter for a different column. The condition does not depend on the column of the filter.
+        /// </summary>
+        internal XLFilter GetCopy() => (XLFilter)MemberwiseClone();
+
         internal static XLFilter CreateCustomFilter(XLCellValue value, XLFilterOperator op, XLConnector connector)
         {
             // Keep in closure, so it doesn't have to be checked for every cell.

@@ -918,6 +918,144 @@ namespace ClosedXML.Tests
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("184")]
+        public void Copied_sheet_has_its_own_print_areas(bool sameWorkbook)
+        {
+            using var wb = new XLWorkbook();
+            using var otherWb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.PageSetup.PrintAreas.Add("A1:B3");
+            var copy = ws.CopyTo(sameWorkbook ? wb : otherWb, "Copy");
+
+            ws.Row(1).InsertRowsAbove(2);
+            copy.Column(1).InsertColumnsBefore(1);
+
+            Assert.AreEqual("A3:B5", ws.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+            Assert.AreEqual("B1:C3", copy.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_does_not_copy_a_deleted_print_area()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.PageSetup.PrintAreas.Add("A1:B3");
+            ws.PageSetup.PrintAreas.Add("A10:B13");
+            ws.Rows(1, 3).Delete();
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual("A7:B10", copy.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_copies_the_view_and_the_protection()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.TabColor = XLColor.Red;
+            ws.RightToLeft = true;
+            ws.ShowFormulas = true;
+            ws.ShowGridLines = false;
+            ws.ShowOutlineSymbols = false;
+            ws.ShowRowColHeaders = false;
+            ws.ShowRuler = false;
+            ws.ShowWhiteSpace = false;
+            ws.ShowZeros = false;
+            ws.SheetView.View = XLSheetViewOptions.PageBreakPreview;
+            ws.SheetView.ZoomScale = 70;
+            ws.SheetView.ZoomScaleNormal = 80;
+            ws.SheetView.ZoomScaleSheetLayoutView = 90;
+            ws.PageSetup.DifferentFirstPageOnHF = true;
+            ws.PageSetup.DifferentOddEvenPagesOnHF = true;
+            ws.Protect("x");
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual(XLColor.Red, copy.TabColor);
+            Assert.IsTrue(copy.RightToLeft);
+            Assert.IsTrue(copy.ShowFormulas);
+            Assert.IsFalse(copy.ShowGridLines);
+            Assert.IsFalse(copy.ShowOutlineSymbols);
+            Assert.IsFalse(copy.ShowRowColHeaders);
+            Assert.IsFalse(copy.ShowRuler);
+            Assert.IsFalse(copy.ShowWhiteSpace);
+            Assert.IsFalse(copy.ShowZeros);
+            Assert.AreEqual(XLSheetViewOptions.PageBreakPreview, copy.SheetView.View);
+            Assert.AreEqual(70, copy.SheetView.ZoomScale);
+            Assert.AreEqual(80, copy.SheetView.ZoomScaleNormal);
+            Assert.AreEqual(70, copy.SheetView.ZoomScalePageLayoutView);
+            Assert.AreEqual(90, copy.SheetView.ZoomScaleSheetLayoutView);
+            Assert.IsTrue(copy.PageSetup.DifferentFirstPageOnHF);
+            Assert.IsTrue(copy.PageSetup.DifferentOddEvenPagesOnHF);
+            Assert.IsTrue(copy.IsPasswordProtected);
+
+            copy.Unprotect("x");
+            Assert.IsTrue(ws.IsProtected);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_copies_the_outline_levels()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Row(2).Group(2, true);
+            ws.Column(3).Group(1, true);
+
+            var copy = ws.CopyTo("Copy");
+
+            Assert.AreEqual(2, copy.Row(2).OutlineLevel);
+            Assert.IsTrue(((XLWorksheet)copy).Row(2).Collapsed);
+            Assert.AreEqual(1, copy.Column(3).OutlineLevel);
+            Assert.IsTrue(((XLWorksheet)copy).Column(3).Collapsed);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_keeps_the_sheet_format_of_rows_and_columns_with_a_size()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Style.Font.Bold = true;
+            ws.Column(1).Width = 20;
+            ws.Row(2).Height = 22;
+
+            var copy = ws.CopyTo("Copy");
+
+            foreach (var address in new[] { "A2", "A5", "B2", "C3" })
+                Assert.IsTrue(copy.Cell(address).Style.Font.Bold, address);
+        }
+
+        [Test]
+        [Issue("184")]
+        public void Copy_of_a_sheet_keeps_the_conditions_of_the_autofilter()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { ("Name", "Count"), ("x", 3), ("y", 1), ("z", 2) });
+            var filter = ws.Range("A1:B4").SetAutoFilter();
+            filter.Sort(2);
+            filter.Column(2).Top(2, XLTopBottomType.Items);
+            filter.Column(1).NotEqualTo("z");
+
+            var copy = ws.CopyTo("Copy");
+
+            CollectionAssert.AreEqual(new[] { 2, 3 }, copy.RowsUsed(row => row.IsHidden).Select(row => row.RowNumber()));
+            Assert.IsTrue(copy.AutoFilter.Sorted);
+            Assert.AreEqual(2, copy.AutoFilter.SortColumn);
+            Assert.AreEqual(XLTopBottomPart.Top, copy.AutoFilter.Column(2).TopBottomPart);
+
+            // The copy has its own conditions.
+            ws.AutoFilter.Column(1).Clear();
+            copy.AutoFilter.Reapply();
+            CollectionAssert.AreEqual(new[] { 2, 3 }, copy.RowsUsed(row => row.IsHidden).Select(row => row.RowNumber()));
+        }
+
         [Test]
         public void CopyWorksheetPreservesSparklineGroups()
         {

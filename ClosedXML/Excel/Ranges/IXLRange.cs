@@ -334,6 +334,15 @@ namespace ClosedXML.Excel
 
         IXLRange? RangeUsed();
 
+        /// <summary>
+        /// Copy this range to an area of the same size that starts at the target cell. The area can overlap this range.
+        /// </summary>
+        /// <remarks>
+        /// The copy changes the data validation of only the target cells. It moves the relative references of a copied
+        /// data validation with the cells.
+        /// </remarks>
+        /// <param name="target">The first cell of the copy.</param>
+        /// <returns>The range of the copy.</returns>
         IXLRange CopyTo(IXLCell target);
 
         IXLRange CopyTo(IXLRangeBase target);

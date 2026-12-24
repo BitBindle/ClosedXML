@@ -15,8 +15,12 @@ namespace ClosedXML.Excel
 
         public XLPrintAreas(XLPrintAreas defaultPrintAreas, XLWorksheet? worksheet)
         {
-            ranges = defaultPrintAreas.ranges.ToList();
             this.worksheet = worksheet;
+
+            // A shift of cells changes the range objects of a sheet, so each sheet needs its own objects. A copied
+            // range is not valid after a delete of its cells. The default print areas of a workbook have no ranges.
+            if (worksheet is not null)
+                ranges.AddRange(defaultPrintAreas.ranges.Where(range => range.RangeAddress.IsValid).Select(range => worksheet.Range(((XLRangeBase)range).SheetRange)));
         }
 
         /// <summary>

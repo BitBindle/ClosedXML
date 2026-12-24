@@ -628,10 +628,32 @@ namespace ClosedXML.Excel
 
             var targetSheet = (XLWorksheet)workbook.WorksheetsInternal.Add(newSheetName, position);
 
+            // A new row or column gets the format and the size of the sheet, so set them first.
+            targetSheet.ColumnWidth = ColumnWidth;
+            targetSheet.ColumnWidthChanged = ColumnWidthChanged;
+            targetSheet.RowHeight = RowHeight;
+            targetSheet.RowHeightChanged = RowHeightChanged;
+            if (FormatValue is not null)
+                targetSheet.FormatValue = workbook.Styles.GetRegisteredCellFormat(FormatValue);
+
             // The copy of the cells below copies the cells of the rows and columns. A copy of the cells
             // of one row can have only part of an array formula, so copy only the properties here.
-            Internals.ColumnsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Column(kp.Key)));
-            Internals.RowsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Row(kp.Key)));
+            foreach (var (columnNumber, column) in Internals.ColumnsCollection)
+            {
+                var targetColumn = targetSheet.Column(columnNumber);
+                column.CopyPropertiesTo(targetColumn);
+                targetColumn.OutlineLevel = column.OutlineLevel;
+                targetColumn.Collapsed = column.Collapsed;
+            }
+
+            foreach (var (rowNumber, row) in Internals.RowsCollection)
+            {
+                var targetRow = targetSheet.Row(rowNumber);
+                row.CopyPropertiesTo(targetRow);
+                targetRow.OutlineLevel = row.OutlineLevel;
+                targetRow.Collapsed = row.Collapsed;
+            }
+
             Internals.CellsCollection.GetCells().ForEach(c =>
             {
                 var targetCell = targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber);
@@ -645,13 +667,16 @@ namespace ClosedXML.Excel
             }
 
             targetSheet.Visibility = Visibility;
-            targetSheet.ColumnWidth = ColumnWidth;
-            targetSheet.ColumnWidthChanged = ColumnWidthChanged;
-            targetSheet.RowHeight = RowHeight;
-            targetSheet.RowHeightChanged = RowHeightChanged;
-            if (FormatValue is not null)
-                targetSheet.FormatValue = workbook.Styles.GetRegisteredCellFormat(FormatValue);
-
+            targetSheet.TabColor = TabColor;
+            targetSheet.Protection = Protection;
+            targetSheet.ShowFormulas = ShowFormulas;
+            targetSheet.ShowGridLines = ShowGridLines;
+            targetSheet.ShowOutlineSymbols = ShowOutlineSymbols;
+            targetSheet.ShowRowColHeaders = ShowRowColHeaders;
+            targetSheet.ShowRuler = ShowRuler;
+            targetSheet.ShowWhiteSpace = ShowWhiteSpace;
+            targetSheet.ShowZeros = ShowZeros;
+            targetSheet.RightToLeft = RightToLeft;
             targetSheet.PageSetup = new XLPageSetup((XLPageSetup)PageSetup, targetSheet);
             ((XLHeaderFooter)targetSheet.PageSetup.Header).Changed = true;
             ((XLHeaderFooter)targetSheet.PageSetup.Footer).Changed = true;
@@ -662,7 +687,7 @@ namespace ClosedXML.Excel
             foreach (var picture in Pictures)
                 picture.CopyTo(targetSheet);
 
-            Tables.ForEach<XLTable>(t => t.CopyTo(targetSheet, false));
+            CopyTablesTo(targetSheet);
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
             PivotTables.ForEach<XLPivotTable>(pt => pt.CopyTo(targetSheet.Cell(pt.TargetCell.Address.CastTo<XLAddress>().WithoutWorksheet())));
             foreach (var cf in ConditionalFormats)
@@ -678,9 +703,52 @@ namespace ClosedXML.Excel
             {
                 var range = targetSheet.Range(((XLRangeAddress)AutoFilter.Range.RangeAddress).WithoutWorksheet());
                 range.SetAutoFilter();
+                targetSheet.AutoFilter.CopyConditionsFrom(AutoFilter);
             }
 
             return targetSheet;
+        }
+
+        /// <summary>
+        /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
+        /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
+        /// </summary>
+        private void CopyTablesTo(XLWorksheet targetSheet)
+        {
+            var newNames = new Dictionary<string, string>();
+            foreach (var table in Tables)
+            {
+                var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name);
+                table.CopyTo(targetSheet, copyData: false, newName);
+                if (newName != table.Name)
+                    newNames.Add(table.Name, newName);
+            }
+
+            if (newNames.Count == 0)
+                return;
+
+            var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;
+            var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();
+            using (var enumerator = formulaSlice.GetForwardEnumerator(Excel.Area.Full))
+            {
+                while (enumerator.MoveNext())
+                {
+                    // All cells of an array formula share the formula, so change it only one time.
+                    if (enumerator.Current is not { } formula || (formula.Type == FormulaType.Array && formula.Range.FirstPoint != enumerator.Point))
+                        continue;
+
+                    if (formula.GetCopyWithTableNames(enumerator.Point, targetSheet.Name, newNames) is { } renamedFormula)
+                        renamedFormulas.Add((enumerator.Point, renamedFormula));
+                }
+            }
+
+            foreach (var (point, formula) in renamedFormulas)
+            {
+                if (formula.Type == FormulaType.Array)
+                    targetSheet.SetArrayFormula(formula);
+                else
+                    formulaSlice.Set(point, formula);
+            }
         }
 
         /// <summary>
@@ -1468,12 +1536,13 @@ namespace ClosedXML.Excel
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
 
-        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules)
+        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true)
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
-            if (range.Rows().Count() == 1)
+            if (hasHeaderRow && range.RowCount() == 1)
             {
+                // A table with a header row has at least one data row.
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
             }
@@ -1482,6 +1551,8 @@ namespace ClosedXML.Excel
 
             var rangeKey = new XLRangeKey(XLRangeType.Table, rangeAddress);
             var table = (XLTable)_rangeRepository.GetOrCreate(ref rangeKey);
+            if (!hasHeaderRow)
+                table._showHeaderRow = false;
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);

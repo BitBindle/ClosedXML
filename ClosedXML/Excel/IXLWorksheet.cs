@@ -338,9 +338,21 @@ namespace ClosedXML.Excel
         IXLTables Tables { get; }
 
         /// <summary>
-        /// Copies the
+        /// Copy this sheet to a new sheet of the same workbook.
         /// </summary>
-        /// <param name="newSheetName"></param>
+        /// <remarks>
+        /// <para>
+        /// The copy has its own print areas, tables, filters and data validations. It also keeps the view,
+        /// the outline and the protection with its password.
+        /// </para>
+        /// <para>
+        /// A table name is unique in a workbook. If the workbook already uses the name of a table, the copy
+        /// of the table gets a new name, for example <c>Sales1</c> for <c>Sales</c>. The formulas of the new
+        /// sheet use the new name. To find the copy of a table, use <see cref="Tables"/> of the new sheet.
+        /// </para>
+        /// </remarks>
+        /// <param name="newSheetName">Name of the new sheet. The new sheet is in the last position.</param>
+        /// <returns>The new sheet.</returns>
         IXLWorksheet CopyTo(String newSheetName);
 
         IXLWorksheet CopyTo(String newSheetName, Int32 position);

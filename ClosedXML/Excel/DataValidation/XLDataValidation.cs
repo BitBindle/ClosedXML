@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -13,6 +14,21 @@ namespace ClosedXML.Excel
         {
             _worksheet = worksheet;
             Initialize();
+        }
+
+        /// <summary>
+        /// Create a copy of a data validation for other cells. The relative references of the formulas move
+        /// with the cells. The copy does not belong to the <paramref name="worksheet"/> yet.
+        /// </summary>
+        /// <param name="worksheet">The sheet of the copy.</param>
+        /// <param name="original">The copied data validation. It must have an area.</param>
+        /// <param name="areas">The cells of the copy.</param>
+        internal XLDataValidation(XLWorksheet worksheet, XLDataValidation original, XLAreaList areas)
+            : this(worksheet)
+        {
+            Areas = areas;
+            CopyFrom(original);
+            MoveFormulas(original.Areas[0].FirstPoint, areas[0].FirstPoint);
         }
 
         internal XLWorksheet Worksheet => _worksheet;
@@ -42,8 +58,40 @@ namespace ClosedXML.Excel
             ErrorStyle = dataValidation.ErrorStyle;
             AllowedValues = dataValidation.AllowedValues;
             Operator = dataValidation.Operator;
-            MinValue = dataValidation.MinValue;
-            MaxValue = dataValidation.MaxValue;
+
+            // A moved formula can be longer than the limit of the setter, so set the fields.
+            minValue = dataValidation.MinValue;
+            maxValue = dataValidation.MaxValue;
+        }
+
+        /// <summary>
+        /// Change the relative references of the formulas for a new first cell. A formula is relative to the first
+        /// cell of the first area.
+        /// </summary>
+        /// <param name="origin">The old first cell.</param>
+        /// <param name="destination">The new first cell.</param>
+        internal void MoveFormulas(Point origin, Point destination)
+        {
+            if (origin == destination)
+                return;
+
+            // The formula can become longer than the limit of the setter, so set the fields.
+            minValue = MoveFormula(minValue, origin, destination);
+            maxValue = MoveFormula(maxValue, origin, destination);
+        }
+
+        private static string MoveFormula(string formula, Point origin, Point destination)
+        {
+            try
+            {
+                var formulaR1C1 = XLCellFormula.GetFormula(formula.Trim(), FormulaConversionType.A1ToR1C1, origin);
+                return XLCellFormula.GetFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination);
+            }
+            catch (ParsingException)
+            {
+                // The value can be a text that is not a formula. Keep it.
+                return formula;
+            }
         }
 
         public Boolean IsDirty()
