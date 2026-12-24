@@ -290,6 +290,8 @@ namespace ClosedXML.Excel
                     // Other producers can write a name that breaks a rule of Excel. Keep it as it is.
                     var tableRange = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
                     var hasHeaderRow = dTable.HeaderRowCount is null || dTable.HeaderRowCount.Value != 0;
+                    // The only row of a table with a header row is not a totals row.
+                    var hasTotalsRow = dTable.TotalsRowCount is { Value: > 0 } && (!hasHeaderRow || tableRange.RowCount() > 1);
                     // The insert of a row for the data would move the cells below the table, so the load keeps the area.
                     if (hasHeaderRow && tableRange.RowCount() == 1)
                         tableRange = AddFreeDataRow(worksheetPart, tableDefinitionPart, ws, tableRange);
@@ -321,8 +323,7 @@ namespace ClosedXML.Excel
                             xlField.TotalFormatValue = Styles.DifferentialFormats[checked((int)totalsDxfId.Value)];
                     }
 
-                    if (dTable.TotalsRowCount != null && dTable.TotalsRowCount.Value > 0)
-                        xlTable._showTotalsRow = true;
+                    xlTable._showTotalsRow = hasTotalsRow;
 
                     xlTable.IsLoadedWithoutData = xlTable.DataRange is null;
 

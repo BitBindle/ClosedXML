@@ -834,6 +834,126 @@ internal class OtherProducerTests
         }
     }
 
+    [TestCase("SUM(T[])", false, "#REF!")]
+    [TestCase("SUM(T[A])", false, "#REF!")]
+    [TestCase("SUM(T[[#Data],[A]])", false, "#REF!")]
+    [TestCase("SUM(T[[#Data],[#Totals]])", false, "#REF!")]
+    [TestCase("ROWS(T[[#Headers],[#Data]])", false, "1")]
+    [TestCase("ROWS(T[#All])", false, "1")]
+    [TestCase("SUM(INDIRECT(\"T[A]\"))", false, "#REF!")]
+    [TestCase("SUM(Data)", false, "#REF!")]
+    [TestCase("SUM(T[A])", true, "#REF!")]
+    [TestCase("ROWS(T[[#Data],[#Totals]])", true, "1")]
+    [TestCase("ROWS(T[[#Headers],[#Data]])", true, "1")]
+    [TestCase("ROWS(T[#All])", true, "2")]
+    [Issue("220")]
+    public void Reference_to_the_data_of_a_table_without_data_rows_is_an_error(string formula, bool hasTotalsRow, string expected)
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        wb.DefinedNames.Add("Data", "T[A]");
+        ws.Cell("D1").FormulaA1 = formula;
+
+        wb.RecalculateAllFormulas();
+
+        Assert.IsNull(ws.Table("T").DataRange);
+        Assert.AreEqual(expected, ws.Cell("D1").Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Totals_of_a_table_without_data_rows_are_an_error()
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow: true);
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+        table.Field("A").TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual("SUBTOTAL(109,[A])", table.TotalsRow().Cell(1).FormulaA1);
+        Assert.AreEqual(XLError.CellReference, table.TotalsRow().Cell(1).Value.GetError());
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Reference_to_the_data_of_a_table_without_a_header_row_starts_at_the_first_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertTable(new[] { 5 }).ShowHeaderRow = false;
+        ws.Cell("D1").FormulaA1 = $"SUM({ws.Tables.Single().Name}[])";
+
+        Assert.AreEqual(5, ws.Cell("D1").Value.GetNumber());
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Other_features_accept_a_table_without_data_rows([Values] bool hasTotalsRow)
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        wb.DefinedNames.Add("Data", "T[A]");
+        ws.Cell("F1").CreateDataValidation().List("=INDIRECT(\"T[A]\")", true);
+        var pivotTable = wb.AddWorksheet("Pivot").PivotTables.Add("P", ws.Cell("A1"), table);
+        pivotTable.RowLabels.Add("A");
+        pivotTable.Values.Add("B");
+
+        Assert.IsEmpty(wb.DefinedName("Data").Ranges);
+        using var saved = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(saved);
+        Assert.AreEqual(1, loaded.Worksheet("Pivot").PivotTables.Count());
+        Assert.IsNull(loaded.Worksheet(1).Table("T").DataRange);
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Totals_row_of_a_table_with_one_row_is_ignored([Values] bool isRowFree)
+    {
+        using var file = CreateFileWithTable("A1:B2", "A1:B1", ws =>
+        {
+            if (!isRowFree)
+                ws.Cell("A2").Value = "below";
+        });
+        PackageEditor.Edit(file, TablePart, xml => xml
+            .Replace("totalsRowShown=\"0\"", "totalsRowCount=\"1\"")
+            .Replace("name=\"A\"", "name=\"A\" totalsRowFunction=\"sum\""));
+        StringAssert.Contains("totalsRowCount=\"1\"", PackageEditor.Read(file, TablePart).ToString());
+        StringAssert.Contains("totalsRowFunction=\"sum\"", PackageEditor.Read(file, TablePart).ToString());
+
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        Assert.IsFalse(table.ShowTotalsRow);
+        Assert.AreEqual("A", ws.Cell("A1").Value.GetText());
+        Assert.IsFalse(ws.Cell("A1").HasFormula);
+        Assert.AreEqual(isRowFree ? "A1:B2" : "A1:B1", table.RangeAddress.ToString());
+        PackageEditor.Save(wb).Dispose();
+    }
+
+    [Test]
+    [Issue("220")]
+    public void Table_with_a_totals_row_in_the_last_row_gets_no_data_row()
+    {
+        using var file = CreateFileWithTable("A1048574:B1048575", "A1048574:B1048575", ws => ws.Table("T").ShowTotalsRow = true);
+        PackageEditor.Edit(file, TablePart, xml => xml.Replace("A1048574:B1048576", "A1048575:B1048576"));
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1048575").Value = "A";
+        ws.Cell("B1048575").Value = "B";
+        ws.Cell("A1048576").Value = "Total";
+        var table = ws.Table("T");
+        Assert.IsNull(table.DataRange);
+
+        Assert.Throws<InvalidOperationException>(() => table.AppendData(new[] { new { A = 1, B = 2 } }));
+
+        Assert.AreEqual("A1048575:B1048576", table.RangeAddress.ToString());
+        Assert.AreEqual("Total", ws.Cell("A1048576").Value.GetText());
+    }
+
     private static MemoryStream CreateFileWithoutDataRow(bool hasTotalsRow)
     {
         var file = CreateFileWithTable("A1:B2", hasTotalsRow ? "A1:B2" : "A1:B1", ws =>

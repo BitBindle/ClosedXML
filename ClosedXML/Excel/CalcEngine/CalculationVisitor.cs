@@ -248,12 +248,13 @@ namespace ClosedXML.Excel.CalcEngine
                 out int rowStartNo, out int rowEndNo, out XLError error)
             {
                 var area = table.Area;
+                var dataStartRowNo = table.ShowHeaderRow ? area.TopRow + 1 : area.TopRow;
                 var dataEndRowNo = table.ShowTotalsRow ? area.BottomRow - 1 : area.BottomRow;
                 switch (tableArea)
                 {
                     case StructuredReferenceArea.None:
                     case StructuredReferenceArea.Data:
-                        rowStartNo = area.TopRow + 1;
+                        rowStartNo = dataStartRowNo;
                         rowEndNo = dataEndRowNo;
                         break;
                     case StructuredReferenceArea.Headers:
@@ -277,7 +278,7 @@ namespace ClosedXML.Excel.CalcEngine
                         rowEndNo = area.BottomRow;
                         break;
                     case StructuredReferenceArea.Totals | StructuredReferenceArea.Data:
-                        rowStartNo = area.TopRow + 1;
+                        rowStartNo = dataStartRowNo;
                         rowEndNo = area.BottomRow;
                         break;
                     case StructuredReferenceArea.All:
@@ -286,7 +287,7 @@ namespace ClosedXML.Excel.CalcEngine
                         break;
                     case StructuredReferenceArea.ThisRow:
                         var thisRow = context.FormulaPoint.Row;
-                        if (area.TopRow >= thisRow || dataEndRowNo < thisRow)
+                        if (thisRow < dataStartRowNo || dataEndRowNo < thisRow)
                         {
                             rowStartNo = rowEndNo = default;
                             error = XLError.IncompatibleValue;
@@ -298,6 +299,13 @@ namespace ClosedXML.Excel.CalcEngine
                         break;
                     default:
                         throw new NotSupportedException($"Unexpected value {tableArea}.");
+                }
+
+                // A loaded table can be without data rows.
+                if (rowStartNo > rowEndNo)
+                {
+                    error = XLError.CellReference;
+                    return false;
                 }
 
                 error = default;

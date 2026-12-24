@@ -1447,7 +1447,7 @@ namespace ClosedXML.Excel
         private void AddMissingDataRow()
         {
             var area = Area;
-            if (!IsLoadedWithoutData || !ShowHeaderRow || area.TopRow == XLHelper.MaxRowNumber)
+            if (!IsLoadedWithoutData || !ShowHeaderRow || area.BottomRow == XLHelper.MaxRowNumber)
                 return;
 
             // The insert above a totals row expands the table.

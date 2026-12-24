@@ -1729,7 +1729,6 @@ namespace ClosedXML.Excel.IO
                         break;
 
                     case XLFilterType.Dynamic:
-
                         var dynamicFilter = new DynamicFilter
                         {
                             Type = xlFilterColumn.DynamicType.ToOpenXml(),
