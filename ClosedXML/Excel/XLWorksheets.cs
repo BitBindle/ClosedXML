@@ -153,6 +153,10 @@ namespace ClosedXML.Excel
                     "Can't delete the worksheet because there are multiple worksheets associated with that index.");
 
             var ws = _worksheets.Values.Single(w => w.Position == position);
+            ws.IsDeleted = true;
+            _workbook.DefinedNamesInternal.OnWorksheetDeleted(ws.Name);
+            _workbook.NotifyWorksheetDeleting(ws);
+
             if (!String.IsNullOrWhiteSpace(ws.RelId) && !Deleted.Contains(ws.RelId))
                 Deleted.Add(ws.RelId);
 
