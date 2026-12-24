@@ -1,3 +1,4 @@
+using ClosedXML.Excel.CalcEngine.Visitors;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
 
@@ -28,7 +29,10 @@ namespace ClosedXML.Excel
         {
             String value = formula.Value;
 
-            if (formula.IsFormula ||
+            if (formula.IsFormula)
+                return FormulaTransformation.ReplaceDynamicArrayOperators(value);
+
+            if (
                 value.StartsWith("\"") && value.EndsWith("\"") ||
                 Double.TryParse(value, XLHelper.NumberStyle, XLHelper.ParseCulture, out _))
             {

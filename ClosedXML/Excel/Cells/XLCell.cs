@@ -63,6 +63,7 @@ namespace ClosedXML.Excel
             get => _cellsCollection.ValueSlice.GetCellValue(Point);
             set
             {
+                _cellsCollection.FormulaSlice.Spills.ReleaseCell(Point);
                 _cellsCollection.ValueSlice.SetCellValue(Point, value);
                 Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, Point);
             }
@@ -72,7 +73,11 @@ namespace ClosedXML.Excel
         private XLImmutableRichText? SliceRichText
         {
             get => _cellsCollection.ValueSlice.GetRichText(Point);
-            set => _cellsCollection.ValueSlice.SetRichText(Point, value);
+            set
+            {
+                _cellsCollection.FormulaSlice.Spills.ReleaseCell(Point);
+                _cellsCollection.ValueSlice.SetRichText(Point, value);
+            }
         }
 
         private XLComment? SliceComment
@@ -476,6 +481,7 @@ namespace ClosedXML.Excel
             }
 
             Formula.IsDirty = true;
+            Worksheet.Workbook.CalcEngine.OnContentChanged();
         }
 
         /// <summary>
@@ -540,7 +546,20 @@ namespace ClosedXML.Excel
                 if (Formula is not null)
                 {
                     Evaluate(false);
+                    return SliceCellValue;
                 }
+
+                var value = SliceCellValue;
+                var spills = _cellsCollection.FormulaSlice.Spills;
+                if (!spills.NeedsCalculation(Point, value.IsBlank))
+                    return value;
+
+                // A formula of another cell can fill this cell.
+                Worksheet.Workbook.CalcEngine.CalculateSpills(Worksheet.Workbook);
+
+                // The formula of this cell can fail. Then the calculation throws the exception, as for a cell with a formula.
+                if (NeedsRecalculation)
+                    Worksheet.Workbook.CalcEngine.Recalculate(Worksheet.Workbook, null);
 
                 return SliceCellValue;
             }
@@ -735,6 +754,48 @@ namespace ClosedXML.Excel
             }
         }
 
+        public IXLCell SetDynamicFormulaA1(string? formula)
+        {
+            var formulaA1 = formula?.TrimFormulaEqual();
+            if (String.IsNullOrWhiteSpace(formulaA1))
+            {
+                FormulaA1 = null;
+                return this;
+            }
+
+            if (IsInferiorMergedCell())
+                return this;
+
+            var fixedFormula = FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point);
+            Formula = XLCellFormula.DynamicA1(fixedFormula);
+            InvalidateFormula();
+            return this;
+        }
+
+        /// <summary>
+        /// Set a copy of the formula of a different cell. The relative references move with the cell. An array formula
+        /// and a data table have one formula for many cells, so this cell gets no formula.
+        /// </summary>
+        internal void CopyFormulaFrom(XLCell source)
+        {
+            if (source.Formula is not { Type: FormulaType.Normal } formula)
+                FormulaR1C1 = null;
+            else if (formula.IsDynamic)
+                SetDynamicFormulaA1(FormulaConverter.ToA1(source.FormulaR1C1, _rowNumber, _columnNumber));
+            else
+                FormulaR1C1 = source.FormulaR1C1;
+        }
+
+        /// <summary>
+        /// Remove the value that <see cref="CopyValuesFrom"/> copied from a spill cell, when the copy also has the
+        /// formula of the spill. The calculation puts the value in the cell again. The copied value would block it.
+        /// </summary>
+        internal void RemoveCopiedSpillValue(XLCell source, Area copiedArea)
+        {
+            if (source.SpillOwner is { } owner && copiedArea.Contains(owner.Range.FirstPoint))
+                SliceCellValue = Blank.Value;
+        }
+
         [AllowNull]
         public string FormulaR1C1
         {
@@ -841,7 +902,12 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Flag indicating that previously calculated cell value may be not valid anymore and has to be re-evaluated.
         /// </summary>
-        public bool NeedsRecalculation => Formula is not null && Formula.IsDirty;
+        public bool NeedsRecalculation => (Formula ?? SpillOwner) is { IsDirty: true };
+
+        /// <summary>
+        /// The dynamic array formula that calculates the value of this cell, if the formula is in another cell.
+        /// </summary>
+        internal XLCellFormula? SpillOwner => _cellsCollection.FormulaSlice.Spills.GetOwner(Point);
 
         public XLCellValue CachedValue => SliceCellValue;
 
@@ -1132,13 +1198,14 @@ namespace ClosedXML.Excel
             var cellsUsed = asRange.CellsUsed(CopiedCellsUsedOptions);
             foreach (var sourceCell in cellsUsed)
             {
-                Worksheet.Cell(
+                var targetCell = Worksheet.Cell(
                     _rowNumber + sourceCell.Address.RowNumber - minRow,
-                    _columnNumber + sourceCell.Address.ColumnNumber - minColumn
-                    ).CopyFromInternal((XLCell)sourceCell,
+                    _columnNumber + sourceCell.Address.ColumnNumber - minColumn);
+                targetCell.CopyFromInternal((XLCell)sourceCell,
                     XLCellCopyOptions.All
                         & ~XLCellCopyOptions.ConditionalFormats
                         & ~XLCellCopyOptions.DataValidations); //Conditional formats and data validation are copied separately
+                targetCell.RemoveCopiedSpillValue((XLCell)sourceCell, asRange.SheetRange);
             }
 
             // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
@@ -1269,7 +1336,7 @@ namespace ClosedXML.Excel
                 SliceRichText = sourceRichText;
 
             // An array formula and a data table have one formula for many cells. The caller copies them separately.
-            FormulaR1C1 = source.Formula is { Type: not FormulaType.Normal } ? null : source.FormulaR1C1;
+            CopyFormulaFrom(source);
             SliceComment = source.SliceComment == null ? null : XLComment.CreateAsCopy(this, source, source.SliceComment);
 
             if (source.Worksheet.Hyperlinks.TryGet(source.Point, out var sourceHyperlink))
@@ -1441,6 +1508,13 @@ namespace ClosedXML.Excel
                 return;
             }
 
+            if (formula.IsDynamic)
+            {
+                Formula = formula.WithA1(shiftedFormulaA1);
+                InvalidateFormula();
+                return;
+            }
+
             FormulaA1 = shiftedFormulaA1;
         }
 
@@ -1550,12 +1624,17 @@ namespace ClosedXML.Excel
 
         public Boolean HasArrayFormula => Formula?.Type == FormulaType.Array;
 
+        public Boolean HasDynamicFormula => Formula is { IsDynamic: true };
+
         public IXLRangeAddress? FormulaReference
         {
             get
             {
                 if (Formula is null)
                     return null;
+
+                if (Formula.IsDynamic)
+                    return XLRangeAddress.FromSheetRange(Worksheet, Formula.GetSpillRange(Point));
 
                 // An array formula and a data table always have a range. The default range is A1:A1,
                 // so a comparison with the default range is correct only for a normal formula.
@@ -1569,6 +1648,9 @@ namespace ClosedXML.Excel
             {
                 if (Formula is null)
                     throw new ArgumentException("Cell doesn't contain a formula.");
+
+                if (Formula.IsDynamic)
+                    throw new ArgumentException("The calculation sets the range of a dynamic array formula.");
 
                 if (value is null)
                 {

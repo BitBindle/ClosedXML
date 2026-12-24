@@ -987,7 +987,7 @@ internal class SheetDataReaderTests
         IReadOnlyList<StringItem> sst = null)
     {
         using var xmlReader = OpenWorksheet(sheetDataXml);
-        var parsed = new SheetDataReader(xmlReader, (XLWorksheet)ws, wb.Styles, [.. sst ?? []])
+        var parsed = new SheetDataReader(xmlReader, (XLWorksheet)ws, wb.Styles, [.. sst ?? []], [])
             .ParseCtSheetData("sheetData", Ns);
         Assert.True(parsed.IsSuccess);
     }

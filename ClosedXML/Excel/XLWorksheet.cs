@@ -632,7 +632,12 @@ namespace ClosedXML.Excel
             // of one row can have only part of an array formula, so copy only the properties here.
             Internals.ColumnsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Column(kp.Key)));
             Internals.RowsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Row(kp.Key)));
-            Internals.CellsCollection.GetCells().ForEach(c => targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber).CopyFromInternal(c, XLCellCopyOptions.Values | XLCellCopyOptions.Styles));
+            Internals.CellsCollection.GetCells().ForEach(c =>
+            {
+                var targetCell = targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber);
+                targetCell.CopyFromInternal(c, XLCellCopyOptions.Values | XLCellCopyOptions.Styles);
+                targetCell.RemoveCopiedSpillValue(c, Excel.Area.Full);
+            });
             ArrayFormulaCopy.CopyAll(this, targetSheet);
             foreach (var dataValidation in DataValidations)
             {
@@ -695,6 +700,12 @@ namespace ClosedXML.Excel
             // All cells of the range share the formula, so this marks all cells.
             arrayFormula.IsDirty = true;
         }
+
+        /// <summary>
+        /// Mark the dynamic array formulas that need a cell of the area for their spill as dirty. A merged range or a
+        /// table of the area changed, so it can block the spill or allow it.
+        /// </summary>
+        internal void InvalidateSpills(Area area) => Internals.CellsCollection.FormulaSlice.Spills.Invalidate(area);
 
         /// <summary>
         /// Set a data table formula. A data table has its formula only in the first cell of its range.
@@ -1820,6 +1831,7 @@ namespace ClosedXML.Excel
                         formatSlice.Set(point, modifiedStyle);
                     }
 
+                    Internals.CellsCollection.FormulaSlice.Spills.ReleaseCell(point);
                     valueSlice.SetCellValue(point, value);
                     column++;
                 }

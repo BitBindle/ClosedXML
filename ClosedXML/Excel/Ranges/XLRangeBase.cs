@@ -313,6 +313,7 @@ namespace ClosedXML.Excel
             }
 
             Worksheet.Internals.MergedRanges.Add(asRange);
+            Worksheet.InvalidateSpills(SheetRange);
             return asRange;
         }
 
@@ -347,7 +348,10 @@ namespace ClosedXML.Excel
             string tAddress = RangeAddress.ToString();
             var asRange = AsRange();
             if (Worksheet.Internals.MergedRanges.Select<XLRange, string>(m => m.RangeAddress.ToString()).Any(mAddress => mAddress == tAddress))
+            {
                 Worksheet.Internals.MergedRanges.Remove(asRange);
+                Worksheet.InvalidateSpills(SheetRange);
+            }
 
             return asRange;
         }
@@ -1285,6 +1289,8 @@ namespace ClosedXML.Excel
         {
             var mergeToDelete = Worksheet.Internals.MergedRanges.GetIntersectedRanges(RangeAddress).ToList();
             mergeToDelete.ForEach(m => Worksheet.Internals.MergedRanges.Remove(m));
+            foreach (var merge in mergeToDelete)
+                Worksheet.InvalidateSpills(Area.FromRangeAddress(merge.RangeAddress));
         }
 
         public Boolean Contains(IXLCell cell)

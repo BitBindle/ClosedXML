@@ -55,7 +55,7 @@ namespace ClosedXML.Excel.IO
                             break;
                         case XLPivotCacheValueType.Error:
                             xml.WriteStartElement("e");
-                            xml.WriteAttribute("v", value.GetError().ToDisplayString());
+                            xml.WriteAttribute("v", value.GetError().ToFileString());
                             xml.WriteEndElement();
                             break;
                         case XLPivotCacheValueType.String:

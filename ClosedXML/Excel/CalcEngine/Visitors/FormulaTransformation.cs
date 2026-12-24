@@ -12,6 +12,10 @@ internal static class FormulaTransformation
 
     private static readonly RenameFunctionsVisitor RemapFutureFunctions = new(XLConstants.FutureFunctionMap);
 
+    private static readonly OperatorVisitor ReplaceSpillOperator = new(false);
+
+    private static readonly OperatorVisitor ReplaceDynamicOperators = new(true);
+
     /// <summary>
     /// Add necessary prefixes to a user-supplied future functions without a prefix (e.g.
     /// <c>acot(A5)/2</c> to <c>_xlfn.ACOT(A5)/2</c>).
@@ -36,6 +40,33 @@ internal static class FormulaTransformation
         }
     }
 
+    /// <summary>
+    /// Replace the operators of dynamic arrays with their functions (e.g. <c>SUM(D1#)</c> with
+    /// <c>SUM(_xlfn.ANCHORARRAY(D1))</c>). A formula in a file can't have the operators.
+    /// </summary>
+    /// <param name="formula">The formula in A1 form.</param>
+    /// <param name="isDynamic">
+    /// Is it a dynamic array formula? Only such a formula needs the function of the implicit intersection operator
+    /// <c>@</c>, because each other formula uses the implicit intersection without an operator.
+    /// </param>
+    internal static string ReplaceDynamicArrayOperators(string formula, bool isDynamic = false)
+    {
+        // Most formulas don't have the operators, so don't parse them.
+        if (!MightContainSpillOperator(formula) && !(isDynamic && formula.Contains('@')))
+            return formula;
+
+        try
+        {
+            // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
+            return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, isDynamic ? ReplaceDynamicOperators : ReplaceSpillOperator);
+        }
+        catch (ParsingException)
+        {
+            // The text is not a formula, e.g. a text in a data validation.
+            return formula;
+        }
+    }
+
     private static bool MightContainFutureFunction(ReadOnlySpan<char> formula)
     {
         for (var i = 0; i < formula.Length; ++i)
@@ -45,6 +76,47 @@ internal static class FormulaTransformation
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The operator is after its operand, e.g. <c>D1#</c>. An error and a part of a structured reference have a
+    /// different character before the <c>#</c>, e.g. <c>#REF!</c> or <c>Table[#Data]</c>.
+    /// </summary>
+    private static bool MightContainSpillOperator(ReadOnlySpan<char> formula)
+    {
+        for (var i = 1; i < formula.Length; ++i)
+        {
+            if (formula[i] == '#' && (char.IsLetterOrDigit(formula[i - 1]) || formula[i - 1] is ')' or ']' or '_' or '.'))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Replaces the operators of dynamic arrays with the functions that a file has for them.
+    /// </summary>
+    private sealed class OperatorVisitor : CopyVisitor
+    {
+        private readonly bool _replaceIntersection;
+
+        internal OperatorVisitor(bool replaceIntersection)
+        {
+            _replaceIntersection = replaceIntersection;
+        }
+
+        public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
+        {
+            var function = operation switch
+            {
+                UnaryOperation.SpillRange => "_xlfn.ANCHORARRAY",
+                UnaryOperation.ImplicitIntersection when _replaceIntersection => "_xlfn.SINGLE",
+                _ => null
+            };
+            return function is null
+                ? base.Unary(ctx, range, operation, arg)
+                : TransformedSymbol.ToText(ctx.Formula, range, $"{function}({arg.AsSpan()})");
+        }
     }
 
     /// <summary>

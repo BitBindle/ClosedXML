@@ -51,7 +51,8 @@ namespace ClosedXML.Excel
         internal FormulaType Type { get; private init; }
 
         /// <summary>
-        /// Range for array and data table formulas, otherwise default value.
+        /// Range for array and data table formulas, the last spill range for a dynamic array formula,
+        /// otherwise default value. Read the range of a dynamic array formula with <see cref="GetSpillRange"/>.
         /// </summary>
         /// <remarks>Doesn't contain sheet, so it doesn't have to deal with
         /// sheet renames and moving formula around.</remarks>
@@ -118,6 +119,12 @@ namespace ClosedXML.Excel
         /// </summary>
         internal Boolean AlwaysCalculateArray => _flags.HasFlag(FormulaFlags.AlwaysCalculateArray);
 
+        /// <summary>
+        /// Is it a dynamic array formula? The formula is in one cell and has the type <see cref="FormulaType.Normal"/>.
+        /// The calculation puts an array result in the cells of the spill range.
+        /// </summary>
+        internal Boolean IsDynamic => _flags.HasFlag(FormulaFlags.Dynamic);
+
         private XLCellFormula(string a1)
         {
             A1 = a1;
@@ -182,6 +189,42 @@ namespace ClosedXML.Excel
                 _flags = aca ? FormulaFlags.AlwaysCalculateArray : FormulaFlags.None,
                 Range = range
             };
+        }
+
+        /// <summary>
+        /// A factory method to create a dynamic array formula. Doesn't affect recalculation version.
+        /// </summary>
+        /// <param name="formulaA1">Formula in A1 form. Shouldn't start with <c>=</c>.</param>
+        internal static XLCellFormula DynamicA1(string formulaA1)
+        {
+            return new XLCellFormula(formulaA1)
+            {
+                Type = FormulaType.Normal,
+                _flags = FormulaFlags.Dynamic
+            };
+        }
+
+        /// <summary>
+        /// Create a formula of one cell with a different text. A dynamic array formula stays dynamic.
+        /// </summary>
+        /// <param name="formulaA1">Formula in A1 form. Shouldn't start with <c>=</c>.</param>
+        internal XLCellFormula WithA1(string formulaA1)
+        {
+            Debug.Assert(Type == FormulaType.Normal, "An array formula and a data table have more than one cell.");
+            return IsDynamic ? DynamicA1(formulaA1) : NormalA1(formulaA1);
+        }
+
+        /// <summary>
+        /// Get the current spill range of a dynamic array formula, including the cell of the formula.
+        /// </summary>
+        /// <param name="point">
+        /// The cell of the formula. An insert or a delete of cells moves the formula, but it removes the spill
+        /// first. Thus a range that starts in a different cell is not a spill range.
+        /// </param>
+        internal Area GetSpillRange(Point point)
+        {
+            Debug.Assert(IsDynamic);
+            return Range.FirstPoint == point ? Range : new Area(point);
         }
 
         /// <summary>
@@ -293,6 +336,11 @@ namespace ClosedXML.Excel
             /// this flag is set.
             /// </summary>
             Input2Deleted = 16,
+
+            /// <summary>
+            /// For a formula of one cell. The formula has the dynamic array flag in the cell metadata.
+            /// </summary>
+            Dynamic = 32,
         }
 
         /// <summary>
@@ -417,7 +465,7 @@ namespace ClosedXML.Excel
 
             var originR1C1 = FormulaConverter.ToR1C1(A1, origin.Row, origin.Column);
             var targetA1 = FormulaConverter.ToA1(originR1C1, destination.Row, destination.Column);
-            var targetFormula = NormalA1(targetA1);
+            var targetFormula = WithA1(targetA1);
             targetFormula.IsDirty = true;
             return targetFormula;
         }

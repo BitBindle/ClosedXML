@@ -9,13 +9,15 @@ Feature overview
 Cell of a workbook can have formulas, i.e. a recipe to calculate the output
 value from other cell values, constants, operations and functions.
 
-Excel supports four types of formulas:
+Excel supports five types of formulas:
 
 * Normal - Formula calculates a single value and the result of the calculation
   is set as a value of the cell.
 * Array - A range of cells are calculated at once, using a single formula.
   Array formula can be set even on a single cell, which results in a 1x1 array
   formula.
+* Dynamic array - A cell has the formula. If the result is an array, the values
+  spill to the cells below and to the right of the cell.
 * Data table - Used for what-if analysis, uses a formula along with a set of
   values to calculates a range of values (e.g. calculate monthly payment based
   on the mortgage rate and amount financed).
@@ -85,6 +87,96 @@ or explicitely set.
    
    wb.SaveAs("array-formula-clear.xlsx");
 
+
+Dynamic array formulas
+======================
+
+Set a dynamic array formula
+---------------------------
+
+Use ``IXLCell.SetDynamicFormulaA1`` to set a dynamic array formula. The formula
+calculates without implicit intersection. A formula that you set through
+``IXLCell.FormulaA1`` keeps the implicit intersection.
+
+.. code-block:: csharp
+
+   using var wb = new XLWorkbook();
+   var ws = wb.AddWorksheet();
+   ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+
+   ws.Cell("C1").SetDynamicFormulaA1("A1:A3*2");
+   ws.Cell("E1").FormulaA1 = "SUM(C1#)";
+
+   var last = ws.Cell("C3").Value; // 6
+   var sum = ws.Cell("E1").Value; // 12
+
+   wb.SaveAs("dynamic-array.xlsx", new SaveOptions { EvaluateFormulasBeforeSaving = true });
+
+The range of the values is the *spill range*. In the example, it is ``C1:C3``.
+
+* ``IXLCell.HasDynamicFormula`` is ``true`` for the cell of the formula. The
+  other cells of the spill range have no formula.
+* ``IXLCell.HasArrayFormula`` is ``false`` for the cell of the formula.
+* ``IXLCell.FormulaReference`` of the cell of the formula is the spill range of
+  the last calculation. You can't set it.
+* The operator ``#`` after a reference to the cell of the formula gives the spill
+  range, e.g. ``SUM(C1#)``. For each other cell, the result is ``#REF!``.
+* A file has functions for the operators ``#`` and ``@``. The save writes
+  ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``
+  in a dynamic array formula. A loaded formula keeps the functions. The parser
+  can't read a range operator or an intersection after ``ANCHORARRAY``, e.g.
+  ``_xlfn.ANCHORARRAY(C1):D1``.
+
+Spill range
+-----------
+
+The value of the formula cell is ``#SPILL!`` (``XLError.Spill``), and the other
+cells stay as they are, in these cases:
+
+* A different cell of the spill range has a value or a formula.
+* A cell of the spill range is in a merged range, in a table or in the spill range
+  of a different formula.
+* The spill range doesn't fit in the sheet.
+* The result has more than 16,777,216 cells. This is the number of cells in 16
+  full columns.
+
+These rules apply to the spill range:
+
+* The cells of the spill range keep the values. A read of
+  ``IXLCell.Value`` calculates the formula first, if it is necessary. This is also
+  the case for a blank cell, because a dynamic array formula can put a value in it.
+* A change of a cell in the spill range, except the cell of the formula, removes
+  all values of the spill. The next calculation gives ``#SPILL!`` if the cell is
+  not blank. If the cell is blank, the formula spills again.
+* An insert, a delete or a sort of cells also removes the values. The formula moves
+  with its cell, and the next calculation spills from the new cell. So an insert
+  in a spill range does not split it.
+* A copy of the formula cell has its own spill range. A copy of the other cells has
+  only the values.
+
+Recalculation order
+-------------------
+
+The size of a spill range is known only after the calculation of the formula. If
+the size changes, the engine marks the formulas that use a cell of the old or the
+new spill range as dirty. It then calculates the dirty formulas again in the same
+recalculation.
+
+A formula that uses a cell of its own spill range is part of a cycle. A formula is
+also part of a cycle if its spill range never stops changing. In both cases, the
+calculation throws an ``InvalidOperationException``.
+``IXLWorkbook.RecalculateAllFormulas(ICollection<IXLCell>)`` adds the cell to the
+failed cells instead.
+
+Dynamic array formulas in a file
+--------------------------------
+
+A dynamic array formula in a file is an array formula with a property in the
+metadata part of the workbook. The load reads this property and the save writes it.
+
+The save writes ``#SPILL!`` and ``#CALC!`` as ``#VALUE!``, as Excel does. So a load
+marks a dynamic array formula with the value ``#VALUE!`` as dirty, and the next
+calculation finds the correct error.
 
 Data table
 ==========

@@ -60,7 +60,7 @@ namespace ClosedXML.Excel
 
         private XLCellValue(XLError error) : this()
         {
-            if (error < XLError.NullValue || error > XLError.NoValueAvailable)
+            if (error is (< XLError.NullValue or > XLError.NoValueAvailable) and not (XLError.Spill or XLError.Calculation))
                 throw new ArgumentOutOfRangeException(nameof(error));
 
             Type = XLDataType.Error;

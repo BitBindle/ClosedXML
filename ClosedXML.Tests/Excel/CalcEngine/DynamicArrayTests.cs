@@ -1,0 +1,1080 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Xml.Linq;
+using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// The calculation of dynamic array formulas, their spill ranges and the spill range operator.
+/// </summary>
+[TestFixture]
+[SetCulture("en-US")]
+[Issue("158")]
+public class DynamicArrayTests
+{
+    private const string MainNs = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}";
+
+    #region Spill
+
+    [Test]
+    public void Array_result_spills_from_formula_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C2").SetDynamicFormulaA1("=A1:A3*{1,10}");
+
+        AssertValues(ws, "C2:D4", 1, 10, 2, 20, 3, 30);
+        Assert.IsTrue(ws.Cell("C2").HasDynamicFormula);
+        Assert.IsTrue(ws.Cell("C2").HasFormula);
+        Assert.IsFalse(ws.Cell("C2").HasArrayFormula);
+        Assert.IsFalse(ws.Cell("C3").HasDynamicFormula);
+        Assert.IsFalse(ws.Cell("C3").HasFormula);
+        Assert.AreEqual("C2:D4", ws.Cell("C2").FormulaReference?.ToString());
+        Assert.IsNull(ws.Cell("C3").FormulaReference);
+    }
+
+    [Test]
+    public void Read_of_spill_cell_calculates_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+
+        Assert.AreEqual(3, ws.Cell("C3").Value);
+        Assert.IsFalse(ws.Cell("C3").NeedsRecalculation);
+
+        ws.Cell("A3").Value = 30;
+        Assert.IsTrue(ws.Cell("C3").NeedsRecalculation);
+        Assert.AreEqual(30, ws.Cell("C3").Value);
+    }
+
+    [Test]
+    public void Legacy_formula_keeps_implicit_intersection()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C2").FormulaA1 = "A1:A3*2";
+        ws.Cell("D2").SetDynamicFormulaA1("@A1:A3*2");
+
+        Assert.AreEqual(4, ws.Cell("C2").Value);
+        Assert.AreEqual(4, ws.Cell("D2").Value);
+        Assert.AreEqual("D2:D2", ws.Cell("D2").FormulaReference?.ToString());
+        AssertBlank(ws, "C1", "C3", "D1", "D3");
+    }
+
+    [Test]
+    public void Single_value_result_uses_only_formula_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("SUM(A1:A3*A1:A3)");
+        ws.Cell("C2").Value = "other";
+
+        Assert.AreEqual(14, ws.Cell("C1").Value);
+        Assert.AreEqual("other", ws.Cell("C2").Value);
+    }
+
+    [Test]
+    public void Blank_cell_and_text_and_error_spill_as_values()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "text";
+        ws.Cell("A3").Value = XLError.NoValueAvailable;
+        ws.Cell("A4").Value = true;
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A4");
+
+        Assert.AreEqual("text", ws.Cell("C1").Value);
+        Assert.AreEqual(0, ws.Cell("C2").Value);
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("C3").Value);
+        Assert.AreEqual(true, ws.Cell("C4").Value);
+    }
+
+    [Test]
+    public void Smaller_result_removes_old_values()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("B1").Value = 1;
+        ws.Cell("C1").SetDynamicFormulaA1("IF(B1=1,A1:A3,A1)");
+        ws.Cell("E1").FormulaA1 = "COUNT(C1:C10)";
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        Assert.AreEqual(3, ws.Cell("E1").Value);
+
+        ws.Cell("B1").Value = 2;
+        Assert.AreEqual(1, ws.Cell("C1").Value);
+        AssertBlank(ws, "C2", "C3");
+        Assert.AreEqual(1, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void Removed_formula_removes_spill_values()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Cell("C1").SetDynamicFormulaA1(string.Empty);
+        Assert.IsFalse(ws.Cell("C1").HasFormula);
+        AssertBlank(ws, "C2", "C3");
+
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        ws.Cell("C1").Value = 5;
+        Assert.AreEqual(5, ws.Cell("C1").Value);
+        AssertBlank(ws, "C2", "C3");
+    }
+
+    [Test]
+    public void Legacy_formula_replaces_dynamic_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Cell("C1").FormulaA1 = "A1:A3";
+        Assert.IsFalse(ws.Cell("C1").HasDynamicFormula);
+        Assert.AreEqual(1, ws.Cell("C1").Value);
+        AssertBlank(ws, "C2", "C3");
+    }
+
+    [Test]
+    public void Reference_of_dynamic_formula_cannot_be_set()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.Throws<ArgumentException>(() => ws.Cell("C1").FormulaReference = ws.Range("C1:C2").RangeAddress);
+        Assert.Throws<ArgumentException>(() => ws.Cell("C1").FormulaReference = null);
+    }
+
+    [Test]
+    public void Dynamic_formula_is_not_set_in_inferior_cell_of_merged_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("B1:B2").Merge();
+        ws.Cell("B2").SetDynamicFormulaA1("1+1");
+        Assert.IsFalse(ws.Cell("B2").HasFormula);
+    }
+
+    #endregion
+
+    #region Blocked spill
+
+    [Test]
+    public void Used_cell_blocks_spill_until_it_is_clear()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C3").Value = "block";
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        AssertBlank(ws, "C2");
+        Assert.AreEqual("block", ws.Cell("C3").Value);
+        Assert.AreEqual("C1:C1", ws.Cell("C1").FormulaReference?.ToString());
+
+        ws.Cell("C3").Clear();
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Formula_blocks_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C2").FormulaA1 = "1+1";
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        Assert.AreEqual(2, ws.Cell("C2").Value);
+
+        ws.Cell("C2").FormulaA1 = string.Empty;
+        ws.Cell("C2").Value = Blank.Value;
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Write_to_spill_cell_blocks_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("E1").FormulaA1 = "SUM(C2:C3)";
+        Assert.AreEqual(5, ws.Cell("E1").Value);
+
+        ws.Cell("C2").Value = 100;
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        Assert.AreEqual(100, ws.Cell("C2").Value);
+        AssertBlank(ws, "C3");
+        Assert.AreEqual(100, ws.Cell("E1").Value);
+
+        // An empty value removes the block, and the formula spills again.
+        ws.Cell("C2").Value = Blank.Value;
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        Assert.AreEqual(5, ws.Cell("E1").Value);
+    }
+
+    [TestCase("formula")]
+    [TestCase("dynamic formula")]
+    [TestCase("array formula")]
+    [TestCase("rich text")]
+    [TestCase("inserted data")]
+    public void Each_content_of_spill_cell_blocks_spill(string content)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        switch (content)
+        {
+            case "formula":
+                ws.Cell("C2").FormulaA1 = "5";
+                break;
+            case "dynamic formula":
+                ws.Cell("C2").SetDynamicFormulaA1("5");
+                break;
+            case "array formula":
+                ws.Range("C2:D2").FormulaArrayA1 = "5";
+                break;
+            case "rich text":
+                ws.Cell("C2").CreateRichText().ClearText().AddText("5");
+                break;
+            case "inserted data":
+                ws.Cell("C2").InsertData(new[] { 5 });
+                break;
+        }
+
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        Assert.AreEqual("5", ws.Cell("C2").GetString());
+        AssertBlank(ws, "C3");
+    }
+
+    [Test]
+    public void Merged_range_blocks_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Range("C3:D3").Merge();
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        AssertBlank(ws, "C2", "C3");
+
+        ws.Range("C3:D3").Unmerge();
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Range("C3:D3").Merge();
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+        ws.Cell("C3").Clear(XLClearOptions.MergedRanges);
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Table_blocks_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("D3").Value = "Header";
+        var table = ws.Range("D3:D4").CreateTable();
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3*{1,1}");
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+
+        ws.Cell("F1").Value = "Header 2";
+        table.Resize("F1:F2");
+        ws.Cell("D3").Clear();
+        AssertValues(ws, "C1:D3", 1, 1, 2, 2, 3, 3);
+
+        table.Resize("F1:G2");
+        ws.Cell("E1").SetDynamicFormulaA1("{1,2}");
+        Assert.AreEqual(XLError.Spill, ws.Cell("E1").Value);
+
+        ws.Tables.Remove(table.Name);
+        ws.Range("F1:G2").Clear();
+        AssertValues(ws, "E1:F1", 1, 2);
+    }
+
+    [Test]
+    public void Blank_cells_of_table_block_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("D1").Value = "Header";
+        var table = ws.Range("D1:D3").CreateTable();
+        ws.Cell("C2").SetDynamicFormulaA1("{1,2}");
+        Assert.AreEqual(XLError.Spill, ws.Cell("C2").Value);
+        AssertBlank(ws, "D2");
+
+        ws.Tables.Remove(table.Name);
+        AssertValues(ws, "C2:D2", 1, 2);
+
+        // A new table over the spill range removes the spill.
+        ws.Range("D1:D3").CreateTable();
+        Assert.AreEqual(XLError.Spill, ws.Cell("C2").Value);
+        AssertBlank(ws, "D2");
+    }
+
+    [Test]
+    public void Delete_of_row_with_merged_range_allows_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2);
+        ws.Range("C2:D2").Merge();
+        ws.Cell("C1").SetDynamicFormulaA1("$A$1:$A$2");
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+
+        ws.Range("C2:D2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        AssertValues(ws, "C1:C2", 1, 2);
+    }
+
+    [Test]
+    public void Spill_out_of_sheet_is_spill_error()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        var lastRow = ws.Cell(XLHelper.MaxRowNumber - 1, 3).SetDynamicFormulaA1("A1:A3");
+        var lastColumn = ws.Cell(1, XLHelper.MaxColumnNumber).SetDynamicFormulaA1("{1,2}");
+        Assert.AreEqual(XLError.Spill, lastRow.Value);
+        Assert.AreEqual(XLError.Spill, lastColumn.Value);
+    }
+
+    [Test]
+    public void Spill_with_too_many_cells_is_spill_error()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("Sheet2!A:Q");
+        wb.AddWorksheet("Sheet2");
+        Assert.AreEqual(XLError.Spill, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Second_formula_cannot_use_cells_of_first_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("B3").SetDynamicFormulaA1("{7,8}");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        Assert.AreEqual(XLError.Spill, ws.Cell("B3").Value);
+
+        // The first formula frees the cell in the same calculation.
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+        AssertValues(ws, "C1:C2", 1, 2);
+        AssertValues(ws, "B3:C3", 7, 8);
+    }
+
+    #endregion
+
+    #region Dependencies
+
+    [Test]
+    public void New_size_of_spill_calculates_dependents()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3, 4);
+        ws.Cell("B1").Value = 2;
+
+        // The dependent formulas are before the dynamic formula in the calculation chain.
+        ws.Cell("E1").FormulaA1 = "SUM(C1:C10)";
+        ws.Cell("E2").FormulaA1 = "C4+1";
+        ws.Cell("C1").SetDynamicFormulaA1("CHOOSE(B1,A1,A1:A3,A1:A4)");
+        Assert.AreEqual(6, ws.Cell("E1").Value);
+        Assert.AreEqual(1, ws.Cell("E2").Value);
+
+        ws.Cell("B1").Value = 3;
+        Assert.AreEqual(10, ws.Cell("E1").Value);
+        Assert.AreEqual(5, ws.Cell("E2").Value);
+
+        ws.Cell("B1").Value = 1;
+        Assert.AreEqual(1, ws.Cell("E1").Value);
+        Assert.AreEqual(1, ws.Cell("E2").Value);
+    }
+
+    [Test]
+    public void Chain_of_dynamic_formulas_uses_final_sizes()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("G1").SetDynamicFormulaA1("E1#+1");
+        ws.Cell("E1").SetDynamicFormulaA1("C1#*2");
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "G1:G3", 3, 5, 7);
+
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+        AssertValues(ws, "G1:G2", 3, 5);
+        AssertBlank(ws, "G3", "E3", "C3");
+    }
+
+    [Test]
+    public void Formula_that_reads_own_spill_range_is_cycle()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("C1").SetDynamicFormulaA1("C2:C4");
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("C1").Value);
+
+        var failed = new List<IXLCell>();
+        wb.RecalculateAllFormulas(failed);
+        CollectionAssert.AreEqual(new[] { "C1" }, failed.Select(x => x.Address.ToString()));
+    }
+
+    [Test]
+    public void Number_of_changes_of_spill_range_has_limit()
+    {
+        var passes = new SpillPasses(1);
+        var formula = XLCellFormula.DynamicA1("{1;2}");
+        var point = new SheetPoint("Sheet1", new Point(1, 1));
+        for (var i = 0; i < 12; ++i)
+            passes.CountRangeChange(formula, point);
+
+        Assert.That(() => passes.CountRangeChange(formula, point), Throws.InvalidOperationException.With.Message.Contains("Sheet1!A1 is part of a cycle"));
+    }
+
+    [Test]
+    public void Spill_range_that_never_stops_changing_is_cycle()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+
+        // With a spill, C3 is not empty, so the result is one cell. Then C3 is empty, so the result spills.
+        ws.Cell("C1").SetDynamicFormulaA1("IF(E1=0,A1:A3,A1)");
+        ws.Cell("E1").FormulaA1 = "COUNT(C3)";
+        ws.Cell("F1").FormulaA1 = "1+1";
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("C1").Value);
+
+        var failed = new List<IXLCell>();
+        wb.RecalculateAllFormulas(failed);
+        Assert.AreEqual(1, failed.Count);
+        Assert.AreEqual(2, ws.Cell("F1").CachedValue);
+    }
+
+    [Test]
+    public void Read_of_blank_cell_does_not_fail_for_other_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("E1").SetDynamicFormulaA1("E2:E4");
+        ws.Cell("G1").FormulaA1 = "G1";
+
+        AssertBlank(ws, "H1");
+        Assert.AreEqual(3, ws.Cell("C3").Value);
+        Assert.AreEqual(6, ws.Evaluate("SUM(C1:C3)"));
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("E1").Value);
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("G1").Value);
+    }
+
+    [Test]
+    public void Failed_formula_with_spill_fails_read_of_spill_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Cell("A3").FormulaA1 = "C1";
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("C3").Value);
+    }
+
+    [Test]
+    public void Evaluated_expression_reads_spill_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(6, ws.Evaluate("SUM(C1:C10)"));
+        Assert.AreEqual(6, ws.Evaluate("SUM(C1#)"));
+
+        ws.Cell("A3").Value = 10;
+        Assert.AreEqual(10, ws.Evaluate("C3"));
+        Assert.AreEqual(3, ((XLWorksheet)ws).Evaluate("ROWS(C1#)"));
+    }
+
+    [Test]
+    public void Calculation_of_one_sheet_uses_values_of_other_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        var other = wb.AddWorksheet("Other");
+        other.Cell("A1").SetDynamicFormulaA1("Sheet1!C1#*2");
+        AssertValues(other, "A1:A3", 2, 4, 6);
+
+        ws.Cell("A3").Value = 10;
+        other.RecalculateAllFormulas();
+        Assert.AreEqual(6, other.Cell("A3").CachedValue);
+
+        wb.RecalculateAllFormulas();
+        AssertValues(other, "A1:A3", 2, 4, 20);
+    }
+
+    [Test]
+    public void Records_have_each_formula_once()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("E1").FormulaA1 = "SUM(C1:C5)+\"1\"";
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3+\"1\"");
+
+        var failed = new List<IXLCell>();
+        var records = new List<XLCalculationRecord>();
+        wb.RecalculateAllFormulas(failed, records);
+
+        CollectionAssert.IsEmpty(failed);
+        CollectionAssert.AreEquivalent(new[] { "C1", "E1" }, records.Select(x => x.Cell.Address.ToString()));
+        Assert.AreEqual(10, ws.Cell("E1").CachedValue);
+    }
+
+    #endregion
+
+    #region Spill range operator
+
+    [TestCase("SUM(C1#)", 6)]
+    [TestCase("SUM(_xlfn.ANCHORARRAY(C1))", 6)]
+    [TestCase("ROWS($C$1#)", 3)]
+    [TestCase("SUM(Sheet1!C1#)", 6)]
+    [TestCase("SUM(C1#:D1)", 16)]
+    [TestCase("SUM(C1# C3:C9)", 3)]
+    [TestCase("SUM(spill:D1)", 16)]
+    [TestCase("SUM(spill C3:C9)", 3)]
+    [TestCase("SUM(anchor#)", 6)]
+    [TestCase("SUM(spill)", 6)]
+    [TestCase("SUM(INDIRECT(\"C1#\"))", 6)]
+    [TestCase("SUM(INDEX(C1#,2))", 2)]
+    public void Operator_gives_spill_range(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("D3").Value = 10;
+        wb.DefinedNames.Add("anchor", "Sheet1!$C$1");
+        wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
+        ws.Cell("F1").FormulaA1 = formula;
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(expected, ws.Cell("F1").Value);
+
+        // The operator also gives the new range after a change of the size.
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+        _ = ws.Cell("F1").Value;
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(expected, ws.Cell("F1").Value);
+    }
+
+    [TestCase("SUM(A1#)")] // A value
+    [TestCase("SUM(D1#)")] // A legacy formula
+    [TestCase("SUM(C2#)")] // A spill cell without the formula
+    [TestCase("SUM(ANCHORARRAY(C1:C2))")]
+    [TestCase("SUM(ANCHORARRAY(1))")]
+    public void Operator_on_other_cell_is_reference_error(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("D1").FormulaA1 = "A1:A3";
+        ws.Cell("F1").FormulaA1 = formula;
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F1").Value);
+    }
+
+    [Test]
+    public void Operator_keeps_error_of_operand()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("F1").FormulaA1 = "ANCHORARRAY(NA())";
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("F1").Value);
+    }
+
+    [Test]
+    public void Operators_have_function_form_in_file()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, 1, 2, 3);
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            ws.Cell("F1").FormulaA1 = "SUM(C1#,CONCAT(C1#))";
+            ws.Cell("F2").SetDynamicFormulaA1("@A1:A3+C1#");
+            ws.Cell("H1").FormulaA1 = "LEN(\"C1#\")+#REF!";
+            ws.Cell("H2").FormulaA1 = "1+";
+            ws.Cell("H3").FormulaA1 = "C1#+";
+            ws.Cell("H4").FormulaA1 = "-C1#%";
+            wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
+            ws.Cell("I1").CreateDataValidation().List("C1#");
+            ws.Cell("I2").AddConditionalFormat().WhenIsTrue("SUM(C1#)>1").Font.SetBold();
+            Assert.AreEqual("SUM(C1#,_xlfn.CONCAT(C1#))", ws.Cell("F1").FormulaA1);
+            wb.SaveAs(stream);
+        }
+
+        var cells = ReadCells(stream);
+        Assert.AreEqual("SUM(_xlfn.ANCHORARRAY(C1),_xlfn.CONCAT(_xlfn.ANCHORARRAY(C1)))", cells["F1"].Element(MainNs + "f")?.Value);
+        Assert.AreEqual("_xlfn.SINGLE(A1:A3)+_xlfn.ANCHORARRAY(C1)", cells["F2"].Element(MainNs + "f")?.Value);
+        Assert.AreEqual("LEN(\"C1#\")+#REF!", cells["H1"].Element(MainNs + "f")?.Value);
+        Assert.AreEqual("1+", cells["H2"].Element(MainNs + "f")?.Value);
+        Assert.AreEqual("C1#+", cells["H3"].Element(MainNs + "f")?.Value);
+        Assert.AreEqual("-_xlfn.ANCHORARRAY(C1)%", cells["H4"].Element(MainNs + "f")?.Value);
+        var sheet = ReadPart(stream, "xl/worksheets/sheet1.xml");
+        Assert.AreEqual("_xlfn.ANCHORARRAY(C1)", sheet.Descendants(MainNs + "formula1").Single().Value);
+        Assert.AreEqual("SUM(_xlfn.ANCHORARRAY(C1))>1", sheet.Descendants(MainNs + "formula").Single().Value);
+        Assert.AreEqual("_xlfn.ANCHORARRAY(Sheet1!$C$1)", ReadPart(stream, "xl/workbook.xml").Descendants(MainNs + "definedName").Single().Value);
+
+        using var loaded = new XLWorkbook(stream);
+        loaded.Worksheet(1).Cell("H1").FormulaA1 = "SUM(spill)";
+        loaded.Worksheet(1).Range("H2:H3").Clear();
+        AssertValues(loaded.Worksheet(1), "F2:F4", 3, 4, 5);
+        Assert.AreEqual(6, loaded.Worksheet(1).Cell("H1").Value);
+    }
+
+    #endregion
+
+    #region Change of the structure
+
+    [Test]
+    public void Inserted_row_in_spill_range_keeps_one_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("$A$1:$A$3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Row(2).InsertRowsAbove(1);
+        Assert.AreEqual("$A$1:$A$4", ws.Cell("C1").FormulaA1);
+        Assert.IsTrue(ws.Cell("C1").HasDynamicFormula);
+        AssertValues(ws, "C1:C4", 1, 0, 2, 3);
+        AssertBlank(ws, "C5");
+    }
+
+    [Test]
+    public void Inserted_and_deleted_cells_move_spill_with_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("E1").FormulaA1 = "SUM(C1#)";
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Column(2).InsertColumnsBefore(1);
+        AssertValues(ws, "D1:D3", 1, 2, 3);
+        AssertBlank(ws, "C1", "C2", "C3");
+        Assert.AreEqual(6, ws.Cell("F1").Value);
+
+        ws.Row(1).InsertRowsAbove(2);
+        AssertValues(ws, "D3:D5", 1, 2, 3);
+        AssertBlank(ws, "D1", "D2", "D6");
+
+        ws.Rows(1, 2).Delete();
+        ws.Column(2).Delete();
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        Assert.AreEqual(6, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void Deleted_row_of_spill_range_changes_only_source()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Row(2).Delete();
+        AssertValues(ws, "C1:C2", 1, 3);
+        AssertBlank(ws, "C3");
+    }
+
+    [Test]
+    public void Deleted_and_cleared_formula_removes_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C2").SetDynamicFormulaA1("$A$1:$A$3");
+        AssertValues(ws, "C2:C4", 1, 2, 3);
+        ws.Range("C2:C2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        AssertBlank(ws, "C2", "C3", "C4");
+
+        ws.Cell("C2").SetDynamicFormulaA1("$A$1:$A$3");
+        AssertValues(ws, "C2:C4", 1, 2, 3);
+        ws.Cell("C2").Clear();
+        AssertBlank(ws, "C2", "C3", "C4");
+    }
+
+    [Test]
+    public void Clear_of_spill_cells_spills_again()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        ws.Range("C2:C3").Clear();
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Renamed_sheet_keeps_dependencies()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("E1").FormulaA1 = "SUM(C1#)";
+        ws.Cell("G2").Value = 1;
+        ws.Cell("G1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(6, ws.Cell("E1").Value);
+        Assert.AreEqual(XLError.Spill, ws.Cell("G1").Value);
+
+        ws.Name = "Renamed";
+        ws.Cell("A2").Value = 20;
+        ws.Cell("G2").Value = Blank.Value;
+        Assert.AreEqual(24, ws.Cell("E1").Value);
+        AssertValues(ws, "G1:G3", 1, 20, 3);
+    }
+
+    [Test]
+    public void Sorted_rows_move_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 2;
+        ws.Cell("A2").Value = 1;
+        ws.Cell("B1").SetDynamicFormulaA1("{7,8}");
+        AssertValues(ws, "B1:C1", 7, 8);
+
+        ws.Range("A1:C2").Sort("1");
+        Assert.IsTrue(ws.Cell("B2").HasDynamicFormula);
+        AssertValues(ws, "B2:C2", 7, 8);
+        AssertBlank(ws, "B1", "C1");
+    }
+
+    #endregion
+
+    #region Copy
+
+    [Test]
+    public void Copied_cell_and_range_have_own_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("$A1:$A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        ws.Cell("C1").CopyTo("E1");
+        Assert.IsTrue(ws.Cell("E1").HasDynamicFormula);
+        AssertValues(ws, "E1:E3", 1, 2, 3);
+
+        ws.Range("C1:C3").CopyTo(ws.Cell("G1"));
+        AssertValues(ws, "G1:G3", 1, 2, 3);
+        Assert.IsFalse(ws.Cell("G2").HasFormula);
+
+        // Without the formula, the copy has the values.
+        ws.Range("C2:C3").CopyTo(ws.Cell("I1"));
+        AssertValues(ws, "I1:I2", 2, 3);
+        Assert.IsFalse(ws.Cell("I1").HasFormula);
+    }
+
+    [Test]
+    public void Copied_sheet_has_own_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+
+        var copy = ws.CopyTo("Copy");
+        copy.Cell("A3").Value = 30;
+        AssertValues(copy, "C1:C3", 1, 2, 30);
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+    }
+
+    #endregion
+
+    #region Load and save
+
+    [Test]
+    public void Save_and_load_keep_formula_and_values()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { "one", 2, true });
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            ws.Cell("E1").SetDynamicFormulaA1("SUM(A2:A3)");
+            ws.Cell("F1").FormulaA1 = "A2";
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        var cells = ReadCells(stream);
+        Assert.AreEqual("1", cells["C1"].Attribute("cm")?.Value);
+        Assert.AreEqual("1", cells["E1"].Attribute("cm")?.Value);
+        Assert.IsNull(cells["C2"].Attribute("cm"));
+        Assert.IsNull(cells["F1"].Attribute("cm"));
+        var formula = cells["C1"].Element(MainNs + "f");
+        Assert.AreEqual("array", formula?.Attribute("t")?.Value);
+        Assert.AreEqual("C1:C3", formula?.Attribute("ref")?.Value);
+        Assert.AreEqual("one", cells["C1"].Element(MainNs + "v")?.Value);
+        Assert.AreEqual("str", cells["C1"].Attribute("t")?.Value);
+        Assert.AreEqual("2", cells["C2"].Element(MainNs + "v")?.Value);
+        Assert.IsNull(cells["C2"].Element(MainNs + "f"));
+
+        using var loaded = new XLWorkbook(stream);
+        var sheet = loaded.Worksheet(1);
+        Assert.IsTrue(sheet.Cell("C1").HasDynamicFormula);
+        Assert.IsTrue(sheet.Cell("E1").HasDynamicFormula);
+        Assert.IsFalse(sheet.Cell("F1").HasDynamicFormula);
+        Assert.IsFalse(sheet.Cell("C1").NeedsRecalculation);
+        Assert.AreEqual("C1:C3", sheet.Cell("C1").FormulaReference?.ToString());
+        Assert.AreEqual(2, sheet.Cell("C2").CachedValue);
+
+        sheet.Cell("A2").Value = 20;
+        loaded.RecalculateAllFormulas();
+        Assert.AreEqual(20, sheet.Cell("C2").Value);
+        sheet.Cell("C3").Value = "block";
+        Assert.AreEqual(XLError.Spill, sheet.Cell("C1").Value);
+    }
+
+    [Test]
+    public void Spill_text_of_saved_file_is_loaded()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { "one", "two" });
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        Assert.AreEqual("two", loaded.Worksheet(1).Cell("C2").CachedValue);
+
+        // The second save writes the loaded values again.
+        using var secondStream = new MemoryStream();
+        loaded.SaveAs(secondStream, validate: true, evaluateFormulae: true);
+        Assert.AreEqual("two", ReadCells(secondStream)["C2"].Element(MainNs + "v")?.Value);
+    }
+
+    [TestCase("C1:C1048576")] // The next formula is in the range
+    [TestCase("C1:R1048576")] // More cells than the limit
+    [TestCase("B1:C2")] // The formula is not in the first cell
+    public void Loaded_formula_with_incorrect_range_is_calculated(string range)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, 1, 2);
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+            ws.Cell("C5").SetDynamicFormulaA1("A1:A2");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        ChangeSheet(stream, xml => xml.Replace("ref=\"C1:C2\"", $"ref=\"{range}\""));
+
+        using var loaded = new XLWorkbook(stream);
+        Assert.IsTrue(loaded.Worksheet(1).Cell("C1").NeedsRecalculation);
+        loaded.Worksheet(1).Cell("C2").Clear();
+        AssertValues(loaded.Worksheet(1), "C1:C2", 1, 2);
+        AssertValues(loaded.Worksheet(1), "C5:C6", 1, 2);
+    }
+
+    [Test]
+    public void Calculation_removes_value_metadata_of_old_value()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)CreateSheet(wb, 1, 2);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+        AssertValues(ws, "C1:C2", 1, 2);
+        ws.Cell("C1").ValueMetaIndex = 1;
+        ws.Cell("C2").ValueMetaIndex = 1;
+
+        ws.Cell("A1").Value = 5;
+        AssertValues(ws, "C1:C2", 5, 2);
+        Assert.IsNull(ws.Cell("C1").ValueMetaIndex);
+        Assert.IsNull(ws.Cell("C2").ValueMetaIndex);
+    }
+
+    [Test]
+    public void Save_without_evaluation_writes_no_spill_value()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, 1, 2, 3);
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            AssertValues(ws, "C1:C3", 1, 2, 3);
+            wb.SaveAs(stream, validate: true);
+        }
+
+        var cells = ReadCells(stream);
+        Assert.IsNull(cells["C1"].Element(MainNs + "v"));
+        Assert.IsNull(cells["C2"].Element(MainNs + "v"));
+
+        using var loaded = new XLWorkbook(stream);
+        AssertValues(loaded.Worksheet(1), "C1:C3", 1, 2, 3);
+    }
+
+    [Test]
+    public void Spill_error_has_value_error_in_file()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, 1, 2, 3);
+            ws.Cell("C2").Value = "block";
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        Assert.AreEqual("#VALUE!", ReadCells(stream)["C1"].Element(MainNs + "v")?.Value);
+
+        using var loaded = new XLWorkbook(stream);
+        Assert.AreEqual(XLError.Spill, loaded.Worksheet(1).Cell("C1").Value);
+    }
+
+    [Test]
+    public void Save_with_calculation_chain_has_spill_range()
+    {
+        using var stream = new MemoryStream();
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+        wb.SaveAs(stream, new ClosedXML.Excel.SaveOptions { GenerateCalculationChain = true, EvaluateFormulasBeforeSaving = true, ValidatePackage = true });
+
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
+        using var part = archive.Entries.Single(x => x.Name.StartsWith("calcChain", StringComparison.Ordinal)).Open();
+        var points = XDocument.Load(part).Root!.Elements().Select(x => x.Attribute("r")?.Value + x.Attribute("a")?.Value).ToList();
+        CollectionAssert.AreEqual(new[] { "C11", "C1", "C2" }, points);
+    }
+
+    [Test]
+    public void Second_save_uses_property_of_first_save()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet().Cell("C1").SetDynamicFormulaA1("{1;2}");
+            wb.SaveAs(stream, validate: true);
+        }
+
+        using (var wb = new XLWorkbook(stream))
+        {
+            wb.Worksheet(1).Cell("D1").SetDynamicFormulaA1("{1;2}");
+            wb.Worksheet(1).Cell("C1").FormulaA1 = "5";
+            wb.Save(validate: true);
+        }
+
+        var cells = ReadCells(stream);
+        Assert.IsNull(cells["C1"].Attribute("cm"));
+        Assert.AreEqual("1", cells["D1"].Attribute("cm")?.Value);
+        var metadata = ReadMetadata(stream);
+        Assert.AreEqual(1, metadata.Element(MainNs + "cellMetadata")?.Elements().Count());
+    }
+
+    [Test]
+    public void Property_is_added_to_metadata_of_other_features()
+    {
+        using var input = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\Cubes\CubeFromRange-Input.xlsx"));
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook(input))
+        {
+            wb.AddWorksheet("Dynamic").Cell("A1").SetDynamicFormulaA1("{1;2}");
+            wb.SaveAs(stream);
+        }
+
+        var metadata = ReadMetadata(stream);
+        CollectionAssert.AreEqual(
+            new[] { "metadataTypes", "metadataStrings", "mdxMetadata", "futureMetadata", "cellMetadata", "valueMetadata" },
+            metadata.Elements().Select(x => x.Name.LocalName));
+        var record = metadata.Element(MainNs + "cellMetadata")!.Descendants(MainNs + "rc").Single();
+        Assert.AreEqual("2", record.Attribute("t")?.Value);
+        Assert.AreEqual("0", record.Attribute("v")?.Value);
+
+        using var loaded = new XLWorkbook(stream);
+        Assert.IsTrue(loaded.Worksheet("Dynamic").Cell("A1").HasDynamicFormula);
+    }
+
+    #endregion
+
+    #region Errors
+
+    [TestCase(XLError.Spill, "#SPILL!", 9)]
+    [TestCase(XLError.Calculation, "#CALC!", 14)]
+    public void Error_has_text_and_type(XLError error, string text, int type)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = error;
+        ws.Cell("A2").FormulaA1 = "ERROR.TYPE(A1)";
+        ws.Cell("A3").FormulaA1 = $"COUNTIF(A1,\"{text}\")";
+
+        Assert.AreEqual(text, ws.Cell("A1").GetString());
+        Assert.AreEqual(type, ws.Cell("A2").Value);
+        Assert.AreEqual(1, ws.Cell("A3").Value);
+    }
+
+    [TestCase(7)]
+    [TestCase(9)]
+    [TestCase(14)]
+    public void Unknown_error_is_not_a_value(int error)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = (XLCellValue)(XLError)error);
+    }
+
+    #endregion
+
+    private static IXLWorksheet CreateSheet(XLWorkbook wb, params int[] columnA)
+    {
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(columnA);
+        return ws;
+    }
+
+    private static void AssertValues(IXLWorksheet ws, string range, params int[] expected)
+    {
+        CollectionAssert.AreEqual(expected.Select(x => (XLCellValue)x), ws.Range(range).Cells().Select(x => x.Value).ToList());
+    }
+
+    private static void AssertBlank(IXLWorksheet ws, params string[] cells)
+    {
+        foreach (var cell in cells)
+            Assert.AreEqual(Blank.Value, ws.Cell(cell).Value, cell);
+    }
+
+    private static Dictionary<string, XElement> ReadCells(Stream stream)
+    {
+        return ReadPart(stream, "xl/worksheets/sheet1.xml")
+            .Descendants(MainNs + "c")
+            .ToDictionary(x => x.Attribute("r")!.Value);
+    }
+
+    private static void ChangeSheet(Stream stream, Func<string, string> change)
+    {
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Update, true);
+        var entry = archive.GetEntry("xl/worksheets/sheet1.xml")!;
+        string xml;
+        using (var reader = new StreamReader(entry.Open()))
+            xml = reader.ReadToEnd();
+
+        var changedXml = change(xml);
+        Assert.AreNotEqual(xml, changedXml);
+        using var part = entry.Open();
+        part.SetLength(0);
+        using var writer = new StreamWriter(part);
+        writer.Write(changedXml);
+    }
+
+    private static XElement ReadMetadata(Stream stream) => ReadPart(stream, "xl/metadata");
+
+    private static XElement ReadPart(Stream stream, string namePrefix)
+    {
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
+        using var part = archive.Entries.Single(x => x.FullName.StartsWith(namePrefix, StringComparison.Ordinal)).Open();
+        return XDocument.Load(part).Root!;
+    }
+}

@@ -188,10 +188,18 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var valueSlice = sheet.Internals.CellsCollection.ValueSlice;
         var point = new Point(rowNumber, columnNumber);
+        var formulaPoint = point;
         var formula = sheet.Internals.CellsCollection.FormulaSlice.Get(point);
 
         if (formula is null)
-            return valueSlice.GetCellValue(point);
+        {
+            // A dynamic array formula calculates the value of a spill cell.
+            formula = sheet.Internals.CellsCollection.FormulaSlice.Spills.GetOwner(point);
+            if (formula is null)
+                return valueSlice.GetCellValue(point);
+
+            formulaPoint = formula.Range.FirstPoint;
+        }
 
         if (!formula.IsDirty)
             return valueSlice.GetCellValue(point);
@@ -209,7 +217,31 @@ internal sealed class CalcContext
             return cell?.Value ?? Blank.Value;
         }
 
-        throw new GettingDataException(new SheetPoint(sheet.Name, new Point(rowNumber, columnNumber)));
+        throw new GettingDataException(new SheetPoint(sheet.Name, formulaPoint));
+    }
+
+    /// <summary>
+    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>.
+    /// </summary>
+    /// <param name="value">A reference to the cell of the formula.</param>
+    internal AnyValue GetSpillRange(AnyValue value)
+    {
+        if (value.TryPickError(out var error))
+            return error;
+
+        if (!value.TryPickReference(out var reference, out _) || !reference.IsSingleCell())
+            return XLError.CellReference;
+
+        var sheet = reference.Areas[0].Worksheet ?? Worksheet;
+        var point = Area.FromRangeAddress(reference.Areas[0]).FirstPoint;
+        if (sheet.Internals.CellsCollection.FormulaSlice.Get(point) is not { IsDynamic: true } formula)
+            return XLError.CellReference;
+
+        // The calculation finds the size of the range, so calculate a dirty formula first.
+        if (formula.IsDirty)
+            GetCellValue(sheet, point.Row, point.Column);
+
+        return new Reference(XLRangeAddress.FromSheetRange(sheet, formula.GetSpillRange(point)));
     }
 
     /// <summary>

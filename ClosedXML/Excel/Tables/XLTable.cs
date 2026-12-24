@@ -524,7 +524,10 @@ namespace ClosedXML.Excel
                     newAddress.LastAddress.ColumnNumber);
             }
 
+            var oldArea = Area;
             this.RangeAddress = (XLRangeAddress)range.RangeAddress;
+            Worksheet.InvalidateSpills(oldArea);
+            Worksheet.InvalidateSpills(Area);
             RescanFieldNames();
 
             if (this.ShowTotalsRow)
@@ -1209,7 +1212,7 @@ namespace ClosedXML.Excel
                     .ForEach(c =>
                     {
                         if (cell.HasFormula)
-                            c.FormulaR1C1 = cell.FormulaR1C1;
+                            ((XLCell)c).CopyFormulaFrom((XLCell)cell);
                         else
                             c.Value = cell.Value;
                     });

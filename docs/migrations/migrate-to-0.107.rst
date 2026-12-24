@@ -556,3 +556,23 @@ New member of IXLWorksheet
 implicit intersection: a value, the ranges of a reference or the values of an array. A class that
 implements ``IXLWorksheet`` does not compile until it adds the method. ``IXLWorksheet.Evaluate``
 does not change.
+
+*****************************************
+Dynamic array formulas
+*****************************************
+
+The calculation supports dynamic array formulas. Refer to the page about formulas for the rules.
+These changes can affect existing code:
+
+* ``IXLCell`` has the new members ``SetDynamicFormulaA1`` and ``HasDynamicFormula``. A class that
+  implements ``IXLCell`` does not compile until it adds them.
+* A dynamic array formula of a file was a legacy array formula after the load. It is now a dynamic
+  array formula. ``IXLCell.HasArrayFormula`` is ``false`` for it, and ``HasDynamicFormula`` is
+  ``true``. The other cells of the spill range have no formula.
+* The enum ``XLError`` has the new values ``Spill`` (``#SPILL!``) and ``Calculation`` (``#CALC!``).
+* A formula with the operator ``#`` threw ``NotImplementedException``. It now gives the spill range,
+  or ``#REF!`` if the cell has no dynamic array formula.
+* A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
+  formula that is not calculated.
+* After a recalculation with a cycle, the next recalculation could report a cycle for a formula that
+  is not in one. This does not occur now.

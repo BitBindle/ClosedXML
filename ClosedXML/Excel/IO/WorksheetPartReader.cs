@@ -92,7 +92,7 @@ internal class WorksheetPartReader
                 else if (reader.ElementType == typeof(Columns))
                     LoadColumns(ws, LoadElement<Columns>(reader));
                 else if (reader.ElementType == typeof(SheetData))
-                    LoadSheetData(ws, sst, reader);
+                    LoadSheetData(ws, sst, context, reader);
                 else if (reader.ElementType == typeof(AutoFilter))
                     AutoFilterReader.LoadAutoFilter(LoadElement<AutoFilter>(reader), ws);
                 else if (reader.ElementType == typeof(SheetProtection))
@@ -127,7 +127,7 @@ internal class WorksheetPartReader
     }
 
     // TODO: Replace temporary method to read <SheetData>, so it doesn't have to touch the OpenXmlPartReader internals
-    private static void LoadSheetData(XLWorksheet ws, List<StringItem> sst, OpenXmlPartReader reader)
+    private static void LoadSheetData(XLWorksheet ws, List<StringItem> sst, LoadContext context, OpenXmlPartReader reader)
     {
         var xmlReader = OpenXmlPartXmlReaderField.GetValue(reader) as XmlReader
             ?? throw new InvalidOperationException("OpenXmlPartReader has no XML reader.");
@@ -138,8 +138,9 @@ internal class WorksheetPartReader
 
         using (var treeReader = new XmlTreeReader(xmlReader, XmlToEnumMapper.Instance, ws.Workbook.StrictAttributeParsing, leaveOpen: true))
         {
-            var sheetDataReader = new SheetDataReader(treeReader, ws, ws.Workbook.Styles, sst);
+            var sheetDataReader = new SheetDataReader(treeReader, ws, ws.Workbook.Styles, sst, context.DynamicArrayMetaIndexes);
             sheetDataReader.ParseCtSheetData("sheetData", OpenXmlConst.Main2006SsNs);
+            sheetDataReader.SetSpillRanges();
         }
 
         if (xmlReader.NodeType == XmlNodeType.EndElement)

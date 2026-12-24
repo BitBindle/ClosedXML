@@ -59,9 +59,9 @@ namespace ClosedXML.Excel.IO
                         {
                             // Do nothing, Excel doesn't generate calc chain for data table
                         }
-                        else if (c.HasArrayFormula)
+                        else if (c.HasArrayFormula || c.HasDynamicFormula)
                         {
-                            var formulaRange = formula.Range;
+                            var formulaRange = c.HasDynamicFormula ? formula.GetSpillRange(c.Point) : formula.Range;
                             if (formulaRange.FirstPoint == c.Point)
                             {
                                 WriteCell(xml, reference, c.Point, sheetId, isArray: true);

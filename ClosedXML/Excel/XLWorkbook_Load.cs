@@ -87,11 +87,11 @@ namespace ClosedXML.Excel
 
         private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet)
         {
-            var context = new LoadContext();
             ShapeIdManager = new XLIdManager();
             SetProperties(dSpreadsheet);
 
             var workbookPart = dSpreadsheet.WorkbookPart ?? throw PartStructureException.RequiredElementIsMissing("workbook");
+            var context = new LoadContext { DynamicArrayMetaIndexes = DynamicArrayMetadata.GetIndexes(workbookPart) };
             var workbook = workbookPart.Workbook ?? throw PartStructureException.RequiredElementIsMissing("workbook");
 
             LoadWorkbookTheme(workbookPart.ThemePart, this);

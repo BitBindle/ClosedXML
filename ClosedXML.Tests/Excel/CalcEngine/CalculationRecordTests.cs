@@ -151,7 +151,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Failed_cell_keeps_records_of_operations_before_failure()
         {
-            using var wb = Workbook("TEXT(1,\"0\")&A2#");
+            using var wb = Workbook("TEXT(1,\"0\")&[1]Sheet1!A2");
             wb.Worksheet(1).Cell("F1").FormulaA1 = "\"1\"+0";
             var failed = new List<IXLCell>();
             var records = new List<XLCalculationRecord>();
@@ -208,7 +208,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Collection_that_reads_cell_values_gets_the_same_records()
         {
             // E1 fails. E2 and E4 wait for E3. The collection reads the value of each recorded cell.
-            using var wb = Workbook("TEXT(1,\"0\")&A2#");
+            using var wb = Workbook("TEXT(1,\"0\")&[1]Sheet1!A2");
             var ws = wb.Worksheet(1);
             ws.Cell("E2").FormulaA1 = "E3+1";
             ws.Cell("E3").FormulaA1 = "\"5\"+0";
@@ -263,7 +263,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             using var wb = Workbook("\"1\"+B1");
             var ws = wb.Worksheet(1);
             ws.Cell("E2").FormulaA1 = "\"2\"+0";
-            ws.Cell("E3").FormulaA1 = "TEXT(B1,\"0\")&A2#";
+            ws.Cell("E3").FormulaA1 = "TEXT(B1,\"0\")&[1]Sheet1!A2";
             var records = new List<XLCalculationRecord>();
             wb.RecalculateAllFormulas(new List<IXLCell>(), records);
             CollectionAssert.AreEqual(new[] { Locale, "E2:LocaleOperation", "E3:LocaleOperation" }, Texts(records));

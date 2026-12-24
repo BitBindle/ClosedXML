@@ -16,8 +16,19 @@ namespace ClosedXML.Extensions
                 XLError.NoValueAvailable => "#N/A",
                 XLError.NullValue => "#NULL!",
                 XLError.NumberInvalid => "#NUM!",
+                XLError.Spill => "#SPILL!",
+                XLError.Calculation => "#CALC!",
                 _ => throw new ArgumentOutOfRangeException()
             };
+
+        /// <summary>
+        /// Get the text of an error in a file. The file format has no text for the errors of dynamic array formulas.
+        /// Excel writes <c>#VALUE!</c> for them.
+        /// </summary>
+        public static string ToFileString(this XLError error) =>
+            error is XLError.Spill or XLError.Calculation
+                ? XLError.IncompatibleValue.ToDisplayString()
+                : error.ToDisplayString();
     }
 
     internal static class XLErrorParser
@@ -30,7 +41,9 @@ namespace ClosedXML.Extensions
             ["#NAME?"] = XLError.NameNotRecognized,
             ["#N/A"] = XLError.NoValueAvailable,
             ["#NULL!"] = XLError.NullValue,
-            ["#NUM!"] = XLError.NumberInvalid
+            ["#NUM!"] = XLError.NumberInvalid,
+            ["#SPILL!"] = XLError.Spill,
+            ["#CALC!"] = XLError.Calculation
         };
 
         public static bool TryParseError(String input, out XLError error)

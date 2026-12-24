@@ -32,6 +32,12 @@ namespace ClosedXML.Excel.CalcEngine
         internal void AddAreas(List<SheetArea> sheetAreas) => Dependencies.AddAreas(sheetAreas);
 
         /// <summary>
+        /// Does the formula have a spill range operator or <c>ANCHORARRAY</c>? The result of the operator can be
+        /// larger than the area of the operand, but it always contains the operand.
+        /// </summary>
+        internal bool HasSpillReference { get; set; }
+
+        /// <summary>
         /// Add name to a list of names the formula depends on. Disregards duplicate entries.
         /// </summary>
         internal void AddName(XLName name) => Dependencies.AddName(name);

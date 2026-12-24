@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
@@ -10,6 +11,37 @@ namespace ClosedXML.Tests.Excel.CalcEngine
     internal class DependencyTreeTests
     {
         #region Add formula to dependency tree
+
+        [Test]
+        public void Renamed_sheet_keeps_spill_areas()
+        {
+            using var wb = new XLWorkbook();
+            var ws = (XLWorksheet)wb.AddWorksheet("Old");
+            ws.Cell("A1").SetDynamicFormulaA1("{1;2}");
+            var formula = ws.Cell("A1").Formula!;
+            var tree = DependencyTree.CreateFrom(wb);
+            tree.SetSpillArea(new SheetPoint("Old", new Point(1, 1)), formula, new SheetArea("Old", Area.Parse("A1:A2")).Area);
+
+            tree.RenameSheet("Old", "New");
+            formula.IsDirty = false;
+            tree.MarkSpillsDirty(new SheetArea("New", Area.Parse("A2")));
+            Assert.True(formula.IsDirty);
+
+            tree.SetSpillArea(new SheetPoint("New", new Point(1, 1)), formula, Area.Parse("A1"));
+            formula.IsDirty = false;
+            tree.MarkSpillsDirty(new SheetArea("New", Area.Parse("A2")));
+            Assert.False(formula.IsDirty);
+        }
+
+        // The spill range can have any size, so the range can go to the end of the sheet.
+        [TestCase("F2#:A7", "A2:XFD1048576")]
+        [TestCase("SUM(F2#)", "F2")]
+        [TestCase("SUM(F2# F3:G4)", "F2", "F3:G4")]
+        public void Spill_range_operator_depends_on_formula_cell(string formula, params string[] expectedAreas)
+        {
+            var dependencies = GetDependencies(formula);
+            CollectionAssert.AreEquivalent(expectedAreas, dependencies.Areas.Select(x => x.Area.ToString()));
+        }
 
         [Test]
         [TestCaseSource(nameof(AreaDependenciesTestCases))]
@@ -489,18 +521,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                     {
                         // Implicit intersection 
                         new SheetArea("Sheet", Area.Parse("A1:A4")),
-                    }
-                };
-
-                // Unary spill operator propagates a reference
-                yield return new object[]
-                {
-                    "F2#:A7",
-                    new[]
-                    {
-                        // This is not correct, but until spill operator works,
-                        // but for now it provides best approximate for now.
-                        new SheetArea("Sheet", Area.Parse("A2:F7")),
                     }
                 };
 

@@ -1,6 +1,7 @@
 using ClosedXML.Excel.CalcEngine.Functions;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
@@ -25,6 +26,16 @@ namespace ClosedXML.Excel.CalcEngine
         private DependencyTree? _dependencyTree;
         private XLCalculationChain? _chain;
         private readonly HashSet<string> _evaluatedNames = new();
+
+        /// <summary>
+        /// Is a recalculation in progress? Code of the caller can evaluate a formula during a recalculation.
+        /// </summary>
+        private bool _isRecalculating;
+
+        /// <summary>
+        /// <see cref="CalculateSpills"/> calculated the workbook, and no content changed after it.
+        /// </summary>
+        internal bool SpillsAreCurrent { get; private set; }
 
         /// <param name="culture">The culture of the conversions in formulas.</param>
         /// <param name="wrongArgumentCountAsErrorValue">See <see cref="LoadOptions.WrongArgumentCountAsErrorValue"/>.</param>
@@ -53,6 +64,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void AddArrayFormula(Area range, XLCellFormula arrayFormula, XLWorksheet sheet)
         {
+            OnContentChanged();
             if (_chain is not null && _dependencyTree is not null)
             {
                 var area = new SheetArea(sheet.Name, range);
@@ -66,6 +78,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void AddNormalFormula(SheetPoint point, string sheetName, XLCellFormula formula, XLWorkbook workbook)
         {
+            OnContentChanged();
             if (_chain is not null && _dependencyTree is not null)
             {
                 var pointArea = new SheetArea(sheetName, new Area(point.Point, point.Point));
@@ -83,6 +96,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void RemoveFormula(SheetPoint point, XLCellFormula formula)
         {
+            OnContentChanged();
             if (_chain is not null && _dependencyTree is not null)
             {
                 _dependencyTree.RemoveFormula(formula);
@@ -128,6 +142,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private void Purge(XLWorksheets sheets)
         {
+            OnContentChanged();
             _dependencyTree = null;
             _chain = null;
 
@@ -145,10 +160,55 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal void MarkDirty(XLWorksheet sheet, Area area)
         {
+            OnContentChanged();
             if (_dependencyTree is not null)
             {
                 var bookArea = new SheetArea(sheet.Name, area);
                 _dependencyTree.MarkDirty(bookArea);
+            }
+        }
+
+        /// <summary>
+        /// A formula or a value changed, so <see cref="CalculateSpills"/> can have a different result.
+        /// </summary>
+        internal void OnContentChanged() => SpillsAreCurrent = false;
+
+        /// <summary>
+        /// Calculate the workbook, if it has a dirty dynamic array formula, so the cells have the values of the
+        /// spill ranges. Call it before code reads the cells of the workbook without a formula. A formula that
+        /// can't be calculated stays dirty, with its dependents. It fails when code reads its value.
+        /// </summary>
+        internal void CalculateSpills(XLWorkbook wb)
+        {
+            // Without a change, the calculation fails for the same formulas. So don't repeat it for each cell.
+            if (SpillsAreCurrent || _isRecalculating)
+                return;
+
+            if (HasDirtyDynamicFormula(wb))
+            {
+                var failed = new List<IXLCell>();
+                Recalculate(wb, null, failed);
+                foreach (var cell in failed)
+                {
+                    var xlCell = (XLCell)cell;
+                    if (xlCell.Formula is { } formula)
+                        formula.IsDirty = true;
+
+                    MarkDirty(xlCell.Worksheet, xlCell.Point);
+                }
+            }
+
+            SpillsAreCurrent = true;
+
+            static bool HasDirtyDynamicFormula(XLWorkbook wb)
+            {
+                foreach (var sheet in wb.WorksheetsInternal)
+                {
+                    if (sheet.Internals.CellsCollection.FormulaSlice.Spills.HasDirtyFormula)
+                        return true;
+                }
+
+                return false;
             }
         }
 
@@ -188,7 +248,29 @@ namespace ClosedXML.Excel.CalcEngine
         /// If not <c>null</c>, each formula cell that uses an operation of a <see cref="XLCalculationRecordKind"/>
         /// is added to this collection, one time for each kind.
         /// </param>
+        /// <remarks>
+        /// The size of a spill range is known only after the calculation of its formula. So the recalculation goes
+        /// through the chain again when a change of a spill range marks a calculated formula as dirty. If the spill
+        /// range of a formula never stops changing, the formula is part of a cycle.
+        /// </remarks>
         internal void Recalculate(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed = null, ICollection<XLCalculationRecord>? records = null)
+        {
+            // An exception can stop the recalculation when some spills are not calculated.
+            OnContentChanged();
+            var isOuterRecalculating = _isRecalculating;
+            _isRecalculating = true;
+            try
+            {
+                var dynamicFormulaCount = wb.WorksheetsInternal.Sum<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count);
+                RecalculateChain(wb, recalculateSheetName, failed, records, dynamicFormulaCount == 0 ? null : new SpillPasses(dynamicFormulaCount));
+            }
+            finally
+            {
+                _isRecalculating = isOuterRecalculating;
+            }
+        }
+
+        private void RecalculateChain(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records, SpillPasses? passes)
         {
             EnsureChainAndTree(wb, skipUnparsable: failed is not null);
 
@@ -206,7 +288,7 @@ namespace ClosedXML.Excel.CalcEngine
             try
             {
                 // Each outer loop moves chain one cell ahead.
-                while (_chain.MoveAhead())
+                while (_chain.MoveAhead() || TryStartNextPass())
                 {
                     // Inner loop that pushes supporting formulas ahead of current.
                     // It ends when a cell has been calculated and thus chain can move ahead.
@@ -239,7 +321,7 @@ namespace ClosedXML.Excel.CalcEngine
                             if (failed is null)
                                 throw new InvalidOperationException($"Formula in a cell {current} is part of a cycle.");
 
-                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point);
+                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point, passes);
                             break;
                         }
 
@@ -250,9 +332,22 @@ namespace ClosedXML.Excel.CalcEngine
                         {
                             // The records of an array formula go to its first cell, the cell with the formula.
                             recorder?.BeginCell(sheetInfo.Sheet, cellFormula.Type == FormulaType.Array ? cellFormula.Range.FirstPoint : current.Point);
-                            ApplyFormula(cellFormula, current.Point, sheetInfo.Sheet, sheetInfo.ValueSlice,
-                                recalculateSheetName);
-                            cellFormula.IsDirty = false;
+                            if (cellFormula.IsDynamic)
+                            {
+                                var (oldRange, newRange) = ApplyDynamicFormula(cellFormula, current.Point, sheetInfo.Sheet, recalculateSheetName);
+                                if (oldRange != newRange)
+                                    passes?.CountRangeChange(cellFormula, current);
+
+                                cellFormula.IsDirty = false;
+                                if (oldRange != newRange && MarkSpillDirty(cellFormula, sheetName, oldRange, newRange) && passes is not null)
+                                    passes.NeedsNextPass = true;
+                            }
+                            else
+                            {
+                                ApplyFormula(cellFormula, current.Point, sheetInfo.Sheet, sheetInfo.ValueSlice,
+                                    recalculateSheetName);
+                                cellFormula.IsDirty = false;
+                            }
                         }
                         catch (GettingDataException ex)
                         {
@@ -266,14 +361,15 @@ namespace ClosedXML.Excel.CalcEngine
                             // The records go to the collection after the cell is no longer dirty. An exception
                             // of a collection is not a failure of the formula, so it stops the recalculation.
                             var failedKinds = recorder?.TakeCell() ?? default;
-                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point);
-                            recorder?.Write(failedKinds);
+                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point, passes);
+                            WriteRecords(failedKinds);
 
                             break;
                         }
 
+                        passes?.Failed.Remove(current);
                         if (recorder is not null)
-                            recorder.Write(recorder.TakeCell());
+                            WriteRecords(recorder.TakeCell());
 
                         // Break out of the inner loop, a dirty cell has been
                         // calculated and thus chain can move ahead.
@@ -290,13 +386,106 @@ namespace ClosedXML.Excel.CalcEngine
                 // to diagnose issues.
                 _chain.Reset();
             }
+
+            if (passes is null)
+                return;
+
+            // The recalculation can calculate a formula more than once, so only the last result counts.
+            foreach (var cell in passes.Failed.Values)
+                failed?.Add(cell);
+
+            foreach (var kinds in passes.Records.Values)
+                recorder?.Write(kinds);
+
+            bool TryStartNextPass()
+            {
+                if (passes is not { NeedsNextPass: true })
+                    return false;
+
+                passes.NeedsNextPass = false;
+                _chain.Reset();
+                return _chain.MoveAhead();
+            }
+
+            void WriteRecords(CalculationRecorder.CellKinds kinds)
+            {
+                if (passes is null)
+                    recorder?.Write(kinds);
+                else if (kinds.Sheet is not null)
+                    passes.Records[new SheetPoint(kinds.Sheet.Name, kinds.Point)] = kinds;
+            }
         }
 
-        private static void AddFailedCell(ICollection<IXLCell> failed, XLCellFormula formula, XLWorksheet sheet, Point point)
+        private static void AddFailedCell(ICollection<IXLCell> failed, XLCellFormula formula, XLWorksheet sheet, Point point, SpillPasses? passes)
         {
             // The cell keeps its value. Its dependents use that value, because the cell is no longer dirty.
             formula.IsDirty = false;
-            failed.Add(sheet.Cell(point.Row, point.Column));
+            var cell = sheet.Cell(point.Row, point.Column);
+            if (passes is null)
+                failed.Add(cell);
+            else
+                passes.Failed[new SheetPoint(sheet.Name, point)] = cell;
+        }
+
+        /// <summary>
+        /// Mark the formulas that a change of a spill range affects as dirty.
+        /// </summary>
+        /// <returns><c>true</c> if a formula became dirty.</returns>
+        private bool MarkSpillDirty(XLCellFormula formula, string sheetName, Area oldRange, Area newRange)
+        {
+            Debug.Assert(_dependencyTree is not null);
+            var oldMarked = _dependencyTree.MarkDirty(new SheetArea(sheetName, oldRange), formula);
+            var newMarked = _dependencyTree.MarkDirty(new SheetArea(sheetName, newRange), formula);
+            return oldMarked || newMarked;
+        }
+
+        /// <summary>
+        /// Mark the dynamic array formulas that need a cell of the area for their spill as dirty.
+        /// </summary>
+        internal void MarkSpillsDirty(XLWorksheet sheet, Area area)
+        {
+            OnContentChanged();
+            _dependencyTree?.MarkSpillsDirty(new SheetArea(sheet.Name, area));
+        }
+
+        /// <summary>
+        /// Calculate a dynamic array formula and put the result in the cells.
+        /// </summary>
+        /// <returns>The spill range before and after the calculation.</returns>
+        private (Area OldRange, Area NewRange) ApplyDynamicFormula(XLCellFormula formula, Point point, XLWorksheet sheet, string? recalculateSheetName)
+        {
+            Debug.Assert(_dependencyTree is not null);
+            var ctx = new CalcContext(this, _culture, sheet.Cell(point.Row, point.Column))
+            {
+                IsArrayCalculation = true,
+                RecalculateSheetName = recalculateSheetName
+            };
+            var array = EvaluateArray(formula.A1, ctx);
+            var spills = sheet.Internals.CellsCollection.FormulaSlice.Spills;
+            var spillArea = new Area(point);
+            XLCellValue[,]? values = null;
+            if (array.Height <= XLHelper.MaxRowNumber - point.Row + 1 &&
+                array.Width <= XLHelper.MaxColumnNumber - point.Column + 1 &&
+                (long)array.Width * array.Height <= SpillTracker.MaxCells)
+            {
+                spillArea = new Area(point.Row, point.Column, point.Row + array.Height - 1, point.Column + array.Width - 1);
+                if (spillArea == new Area(point) || !spills.IsBlocked(point, formula, spillArea))
+                {
+                    // Read all values before the first change of a cell. The read of a dirty cell stops the calculation.
+                    values = ctx.AllocateArray<XLCellValue>(array.Height, array.Width);
+                    for (var row = 0; row < array.Height; ++row)
+                    {
+                        ctx.ThrowIfCancelled();
+                        for (var column = 0; column < array.Width; ++column)
+                            values[row, column] = array[row, column].ToCellValue();
+                    }
+                }
+            }
+
+            values ??= new XLCellValue[,] { { XLError.Spill } };
+            _dependencyTree.SetSpillArea(new SheetPoint(sheet.Name, point), formula, spillArea);
+            var oldRange = spills.SetValues(point, formula, values);
+            return (oldRange, formula.GetSpillRange(point));
         }
 
         private void ApplyFormula(XLCellFormula formula, Point appliedPoint, XLWorksheet sheet, ValueSlice valueSlice, string? recalculateSheetName)
@@ -363,6 +552,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal ScalarValue EvaluateFormula(string expression, XLWorkbook? wb = null, XLWorksheet? ws = null, IXLAddress? address = null, bool recursive = false, string? recalculateSheetName = null)
         {
+            if (recursive && wb is not null)
+                CalculateSpills(wb);
+
             var ctx = new CalcContext(this, _culture, wb, ws, address, recursive)
             {
                 RecalculateSheetName = recalculateSheetName
@@ -390,6 +582,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal AnyValue EvaluateFormulaWithoutIntersection(string expression, XLWorksheet ws, IXLAddress? address)
         {
+            CalculateSpills(ws.Workbook);
             var ctx = new CalcContext(this, _culture, ws.Workbook, ws, address, recursive: true);
             return EvaluateFormula(expression, ctx);
         }
@@ -401,6 +594,11 @@ namespace ClosedXML.Excel.CalcEngine
                 IsArrayCalculation = true,
                 RecalculateSheetName = recalculateSheetName
             };
+            return EvaluateArray(expression, ctx);
+        }
+
+        private Array EvaluateArray(string expression, CalcContext ctx)
+        {
             var result = EvaluateFormula(expression, ctx);
             if (result.TryPickSingleOrMultiValue(out var single, out var multi, ctx))
                 return new ScalarArray(single, 1, 1);
@@ -466,7 +664,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return new Reference(new XLReference(area).ToRangeAddress(sheet, anchor));
             }
 
-            if (root is not (NameNode or StructuredReferenceNode))
+            if (root is not (NameNode or StructuredReferenceNode or UnaryNode { Operation: UnaryOp.SpillRange }))
                 return XLError.CellReference;
 
             var value = root.Accept(ctx, _visitor);
@@ -535,6 +733,44 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (_dependencyTree is not null)
                 _dependencyTree.RenameSheet(oldSheetName, newSheetName);
+        }
+    }
+
+    /// <summary>
+    /// The state of a recalculation of a workbook with dynamic array formulas. The recalculation can calculate a
+    /// formula more than once.
+    /// </summary>
+    internal sealed class SpillPasses
+    {
+        private readonly Dictionary<XLCellFormula, int> _rangeChanges = new(ReferenceEqualityComparer.Instance);
+        private readonly int _maxRangeChanges;
+
+        internal SpillPasses(int dynamicFormulaCount)
+        {
+            // Each other formula can change the input of a formula, and also free or block its cells.
+            _maxRangeChanges = 2 * dynamicFormulaCount + 10;
+        }
+
+        internal OrderedDictionary<SheetPoint, IXLCell> Failed { get; } = new();
+
+        internal OrderedDictionary<SheetPoint, CalculationRecorder.CellKinds> Records { get; } = new();
+
+        /// <summary>
+        /// Did the change of a spill range mark a formula as dirty? The recalculation can already be after it.
+        /// </summary>
+        internal bool NeedsNextPass { get; set; }
+
+        /// <summary>
+        /// Count a change of the spill range of a formula. The limit makes sure that each recalculation ends.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The range changed more often than possible without a cycle.</exception>
+        internal void CountRangeChange(XLCellFormula formula, SheetPoint point)
+        {
+            var changes = _rangeChanges.GetValueOrDefault(formula) + 1;
+            if (changes > _maxRangeChanges)
+                throw new InvalidOperationException($"Formula in a cell {point} is part of a cycle, because its spill range never stops changing.");
+
+            _rangeChanges[formula] = changes;
         }
     }
 

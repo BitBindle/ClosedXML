@@ -44,6 +44,7 @@ namespace ClosedXML.Excel
             "ACOT",
             "ACOTH",
             "AGGREGATE",
+            "ANCHORARRAY",
             "ARABIC",
             "BASE",
             "BETA.DIST",
@@ -192,6 +193,7 @@ namespace ClosedXML.Excel
             "WRAPCOLS",
             "WRAPROWS",
             "XLOOKUP",
+            "XMATCH",
             "XOR",
             "Z.TEST",
         });

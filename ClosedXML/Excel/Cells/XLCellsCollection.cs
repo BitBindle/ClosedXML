@@ -87,18 +87,22 @@ namespace ClosedXML.Excel
 
         internal void Clear(Area clearRange)
         {
+            FormulaSlice.Spills.RetractAll(clearRange);
             foreach (var slice in _slices)
                 slice.Clear(clearRange);
         }
 
         internal void DeleteAreaAndShiftLeft(Area rangeToDelete)
         {
+            // The calculation spills the formulas again, because a shift marks all formulas as dirty.
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftLeft(rangeToDelete);
         }
 
         internal void DeleteAreaAndShiftUp(Area rangeToDelete)
         {
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftUp(rangeToDelete);
         }
@@ -183,12 +187,14 @@ namespace ClosedXML.Excel
 
         internal void InsertAreaAndShiftDown(Area insertedRange)
         {
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftDown(insertedRange);
         }
 
         internal void InsertAreaAndShiftRight(Area insertedRange)
         {
+            FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftRight(insertedRange);
         }
@@ -358,6 +364,8 @@ namespace ClosedXML.Excel
 
         internal void SwapCellsContent(Point sp1, Point sp2)
         {
+            FormulaSlice.Spills.RetractAll(new Area(sp1));
+            FormulaSlice.Spills.RetractAll(new Area(sp2));
             ValueSlice.Swap(sp1, sp2);
             FormulaSlice.Swap(sp1, sp2);
             FormatSlice.Swap(sp1, sp2);

@@ -281,7 +281,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase]
         public void Reference_function_call_can_be_reference_with_spill_range_operator()
         {
-            AssertCanParseButNotEvaluate("=A1#", "Evaluation of spill range operator is not implemented.");
+            Assert.AreEqual(XLError.CellReference, new XLWorkbook().AddWorksheet().Evaluate("=A1#"));
         }
 
         #endregion
