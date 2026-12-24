@@ -124,7 +124,8 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Gets the <c>shape</c> and <c>shapetype</c> elements. These elements are not in each other.
+        /// Gets the <c>shape</c> and <c>shapetype</c> elements that are not in a <c>group</c>. These elements are not in
+        /// each other. The shape of a comment is not in a group.
         /// </summary>
         /// <remarks>The time increases in proportion to the length of the text, also if elements have no end tag.</remarks>
         private static IEnumerable<Element> GetElements(string text)
@@ -133,9 +134,20 @@ namespace ClosedXML.Excel.IO
                 .GroupBy(endTag => endTag.Groups["name"].Value)
                 .ToDictionary(group => group.Key, group => new Queue<Match>(group));
 
+            var groups = GetGroups(text);
             var position = 0;
             while (StartTagRegex().Match(text, position) is { Success: true } startTag)
             {
+                var endOfGroup = 0;
+                while (groups.TryPeek(out var group) && group.Start < startTag.Index)
+                    endOfGroup = Math.Max(endOfGroup, groups.Dequeue().End);
+
+                if (startTag.Index < endOfGroup)
+                {
+                    position = endOfGroup;
+                    continue;
+                }
+
                 position = startTag.Index + startTag.Length;
                 if (startTag.Groups["empty"].Success)
                 {
@@ -155,6 +167,24 @@ namespace ClosedXML.Excel.IO
                 position = endOfElement.Index + endOfElement.Length;
                 yield return new Element(startTag, startTag.Index, position);
             }
+        }
+
+        /// <summary>
+        /// Gets the <c>group</c> elements that have a start tag and an end tag, in the order of the start tags.
+        /// </summary>
+        private static Queue<(int Start, int End)> GetGroups(string text)
+        {
+            var groups = new List<(int Start, int End)>();
+            var starts = new Stack<int>();
+            foreach (Match tag in GroupTagRegex().Matches(text))
+            {
+                if (!tag.Groups["end"].Success)
+                    starts.Push(tag.Index);
+                else if (starts.TryPop(out var start))
+                    groups.Add((start, tag.Index + tag.Length));
+            }
+
+            return new Queue<(int Start, int End)>(groups.OrderBy(group => group.Start));
         }
 
         private static bool IsCommentElement(Element element)
@@ -192,6 +222,12 @@ namespace ClosedXML.Excel.IO
 
         [GeneratedRegex("""</(?<name>(?:[\w.-]+:)?shape(?:type)?)\s*>""", RegexOptions.CultureInvariant)]
         private static partial Regex EndTagRegex();
+
+        // A group without content is not a match.
+        [GeneratedRegex(
+            """<(?:(?<end>/)(?:[\w.-]+:)?group|(?:[\w.-]+:)?group(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*>""",
+            RegexOptions.CultureInvariant)]
+        private static partial Regex GroupTagRegex();
 
         [GeneratedRegex("""<(?:[\w.-]+:)?(?<name>[\w.-]+)""", RegexOptions.CultureInvariant)]
         private static partial Regex AnyStartTagRegex();

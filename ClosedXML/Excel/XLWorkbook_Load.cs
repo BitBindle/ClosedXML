@@ -395,7 +395,8 @@ namespace ClosedXML.Excel
                     var comments = commentList.ChildElements.OfType<Comment>().ToList();
 
                     // **** MAYBE FUTURE SHAPE SIZE SUPPORT
-                    var shapes = GetCommentShapes(worksheetPart, ws);
+                    // A shape without client data is a text box.
+                    var shapes = GetCommentShapes(worksheetPart, ws).Where(shape => GetClientData(shape) is not null).ToList();
                     var shapesByCell = GetCommentShapesByCell(shapes);
 
                     for (var i = 0; i < comments.Count; i++)
@@ -438,8 +439,7 @@ namespace ClosedXML.Excel
                         {
                             LoadShapeProperties(xlComment, shape);
 
-                            var clientData = shape.Elements().First(e => e.Name.LocalName == "ClientData");
-                            LoadClientData(xlComment, clientData);
+                            LoadClientData(xlComment, GetClientData(shape)!);
 
                             // The textbox element is optional (CT_Shape of VML).
                             var textBox = shape.Elements().FirstOrDefault(e => e.Name.LocalName == "textbox");
@@ -707,7 +707,7 @@ namespace ClosedXML.Excel
         /// </summary>
         private static (int Row, int Column)? GetCellOfCommentShape(XElement shape)
         {
-            var clientData = shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
+            var clientData = GetClientData(shape);
             if (GetIndex(clientData, "Row") is not { } row || GetIndex(clientData, "Column") is not { } column)
                 return null;
 
@@ -718,6 +718,11 @@ namespace ClosedXML.Excel
                 var text = clientData?.Elements().FirstOrDefault(e => e.Name.LocalName == elementName)?.Value;
                 return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) ? index : null;
             }
+        }
+
+        private static XElement? GetClientData(XElement shape)
+        {
+            return shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
         }
 
         private static bool IsCommentShape(XElement element)

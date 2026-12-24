@@ -291,6 +291,9 @@ internal class VmlDrawingTests
     [TestCase("", "</v:shape ")]
     [TestCase("", "<v:shape type=\"#_x0000_t202\"><br></v:shape>")]
     [TestCase("", "<v:shape type=\"#_x0000_t202\"/>")]
+    [TestCase("", "<v:group>")]
+    [TestCase("", "<v:group><v:shape type=\"#_x0000_t202\"/></v:group>")]
+    [TestCase("", "</v:group ")]
     [TestCase("", "<")]
     [TestCase("", " id=\"")]
     [TestCase("", " id=' id=\"")]
@@ -299,6 +302,8 @@ internal class VmlDrawingTests
     [TestCase("<v:shape ", "a")]
     [TestCase("<", "a")]
     [TestCase("<v:shape id", " ")]
+    [TestCase("<v:group", " ")]
+    [TestCase("<v:group", " a=\"b\"")]
     [TestCase("</", "a.")]
     [Issue("179")]
     public async Task Repeated_text_does_not_make_the_search_slow(string start, string repeatedText)
@@ -310,6 +315,61 @@ internal class VmlDrawingTests
         await RunWithTimeLimit(() => VmlDrawingText.GetCommentShapes(text).Count());
         await RunWithTimeLimit(() => VmlDrawingText.RemoveCommentShapes(text));
         await RunWithTimeLimit(() => VmlDrawingText.AddElements(text, writer => writer.WriteElementString("a", "")));
+    }
+
+    [TestCase("", false)]
+    [TestCase("", true)]
+    [TestCase("<br>", false)]
+    [TestCase("<br>", true)]
+    [Issue("179")]
+    public void Text_box_in_a_group_is_not_the_shape_of_a_comment(string caption, bool hasComment)
+    {
+        const string group = "<v:group id=\"G\"><v:shape id=\"T\" type=\"#_x0000_t202\"><v:textbox/></v:shape></v:group>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, group + Button(1, caption), LegacyDrawingId);
+            if (hasComment)
+                AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => ws.Cell("C3").CreateComment().AddText("c3"));
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        using var reader = new StreamReader(document.WorkbookPart!.WorksheetParts.Single().VmlDrawingParts.Single().GetStream());
+        var root = XDocument.Parse(reader.ReadToEnd().Replace("<br>", "")).Root!;
+        var textBox = root.Elements().Single(e => e.Name.LocalName == "group").Elements().Single();
+        Assert.AreEqual("T", textBox.Attribute("id")!.Value);
+        Assert.AreEqual(hasComment ? 2 : 1, root.Elements().Count(e => e.Name.LocalName == "shape" && IsNote(e)));
+    }
+
+    [TestCase("")]
+    [TestCase("<br>")]
+    [Issue("179")]
+    public void Comment_does_not_get_a_shape_without_client_data(string caption)
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            var textBox = $"<v:shape id=\"T\" type=\"{NoteShapeType}\"><v:textbox/></v:shape>";
+            AddVmlPart(ws, textBox + Button(1, caption) + Note(2, null, null, true, 300), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var wb = new XLWorkbook(ms);
+
+        var comment = wb.Worksheets.Single().Cell("B2").GetComment();
+        Assert.AreEqual((2, true, 40), (comment.ShapeId, comment.Visible, comment.Style.Size.Width));
+    }
+
+    // A tag without a partner does not change the other elements.
+    [TestCase("</v:shape><v:shape type=\"#_x0000_t202\"></v:shape>", "</v:shape>")]
+    [TestCase("<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"/></v:group>", "<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"/></v:group>")]
+    [TestCase("<v:group/><v:shape type=\"#_x0000_t202\"/></v:group>", "<v:group/></v:group>")]
+    [TestCase("<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"/>", "<v:group><v:group></v:group>")]
+    [TestCase("<v:group><v:shape type=\"#_x0000_t202\"></v:shape></v:group><v:shape type=\"#_x0000_t202\"></v:shape>", "<v:group><v:shape type=\"#_x0000_t202\"></v:shape></v:group>")]
+    [Issue("179")]
+    public void Only_comment_shapes_outside_a_group_are_removed(string text, string expectedText)
+    {
+        Assert.AreEqual(expectedText, VmlDrawingText.RemoveCommentShapes(text));
     }
 
     [Test]
