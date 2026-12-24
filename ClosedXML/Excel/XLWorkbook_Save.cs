@@ -264,7 +264,10 @@ namespace ClosedXML.Excel
 
             var worksheets = WorksheetsInternal;
 
-            var partsToRemove = workbookPart.Parts.Where(s => worksheets.Deleted.Contains(s.RelationshipId)).ToList();
+            // After a failed save, a part of a different type can have the id of a deleted sheet.
+            var partsToRemove = workbookPart.Parts
+                .Where(s => s.OpenXmlPart is WorksheetPart && worksheets.Deleted.Contains(s.RelationshipId))
+                .ToList();
 
             var pivotCacheDefinitionsToRemove = partsToRemove
                 .SelectMany(s => ((WorksheetPart)s.OpenXmlPart).PivotTableParts.Select(pt => pt.PivotTableCacheDefinitionPart))
@@ -284,6 +287,9 @@ namespace ClosedXML.Excel
             }
 
             worksheets.Deleted.ToList().ForEach(ws => DeleteSheetAndDependencies(workbookPart, ws));
+
+            // The next save must not delete the sheets again. A failed save to a different package does not change the source.
+            context.SourceActions.Add(worksheets.Deleted.Clear);
 
             // Ensure all RelId's have been added to the context
             context.RelIdGenerator.AddExistingValues(workbookPart, this);
@@ -480,9 +486,6 @@ namespace ClosedXML.Excel
                     document.DeletePart(document.CustomFilePropertiesPart);
             }
             SetPackageProperties(document);
-
-            // Clear list of deleted worksheets to prevent errors on multiple saves
-            worksheets.Deleted.Clear();
         }
 
         private bool DeleteExistingCommentsShapes(VmlDrawingPart? vmlDrawingPart)

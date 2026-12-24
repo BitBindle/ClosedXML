@@ -595,6 +595,22 @@ internal class PictureAnchorTests
 
     [Test]
     [Issue("207")]
+    public void Save_gives_a_new_id_to_a_shape_with_an_id_that_is_not_valid()
+    {
+        using var ms = CreateWorkbook(
+            TwoCellAnchor(0, 0, Picture(3, "P1", "rId1")) +
+            TwoCellAnchor(3, 3, Shape(-1, "A")) +
+            TwoCellAnchor(6, 6, AlternateContent(Group(Shape(-1, "B") + Shape(4294967296, "C")))));
+
+        using var saved = LoadAndSave(ms);
+
+        AssertDrawing(saved, (_, drawing) => CollectionAssert.AreEqual(
+            new[] { ("P1", 3U), ("A", 4U), ("Group", 5U), ("B", 6U), ("C", 7U), ("Group", 5U), ("B", 6U), ("C", 7U) },
+            GetShapeIds(drawing)));
+    }
+
+    [Test]
+    [Issue("207")]
     public void Load_reads_a_shared_image_one_time()
     {
         const int size = 1_000_000;
@@ -890,6 +906,31 @@ internal class PictureAnchorTests
         var worksheetPart = document.WorkbookPart!.WorksheetParts.Single();
         CollectionAssert.IsEmpty(worksheetPart.VmlDrawingParts);
         CollectionAssert.IsEmpty(worksheetPart.Worksheet!.Elements<Spreadsheet.LegacyDrawing>());
+    }
+
+    [Test]
+    [Issue("207")]
+    public void Save_after_a_failed_save_does_not_write_a_deleted_sheet()
+    {
+        // The validation fails after the save of all parts.
+        var invalidShape = Shape(2, "Shape").Replace("<xdr:sp ", "<xdr:sp unknown=\"1\" ");
+        using var ms = CreateWorkbook(TwoCellAnchor(1, 1, invalidShape));
+        using (var wb = new XLWorkbook(ms))
+        {
+            wb.AddWorksheet("Deleted");
+            wb.Save();
+        }
+
+        using var result = new MemoryStream();
+        using (var wb = new XLWorkbook(ms))
+        {
+            wb.Worksheet("Deleted").Delete();
+            Assert.Catch(() => wb.SaveAs(new MemoryStream(), validate: true));
+            wb.SaveAs(result, validate: false);
+        }
+
+        using var saved = new XLWorkbook(result);
+        Assert.AreEqual(1, saved.Worksheets.Count);
     }
 
     [TestCase("First", false, "First")]

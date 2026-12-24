@@ -36,7 +36,7 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Give a new id to each shape that has no id or has the id of a different shape. The other shapes keep their ids,
+        /// Give a new id to each shape that has no valid id or has the id of a different shape. The other shapes keep their ids,
         /// because a connector refers to the ids of its shapes.
         /// </summary>
         internal void SetUniqueIds(Xdr.WorksheetDrawing worksheetDrawing)
@@ -45,7 +45,7 @@ namespace ClosedXML.Excel.IO
             var ids = new HashSet<UInt32>();
             var shapesWithoutId = worksheetDrawing.Descendants<Xdr.NonVisualDrawingProperties>()
                 .Where(properties => !properties.Ancestors<AlternateContentFallback>().Any())
-                .Where(properties => properties.Id?.Value is not { } id || !ids.Add(id))
+                .Where(properties => properties.Id is not { HasValue: true } id || !ids.Add(id.Value))
                 .ToList();
             foreach (var properties in shapesWithoutId)
             {
@@ -62,16 +62,17 @@ namespace ClosedXML.Excel.IO
         /// </summary>
         private static Xdr.NonVisualDrawingProperties? GetFallback(Xdr.NonVisualDrawingProperties properties)
         {
-            if (properties.Id?.Value is not { } id || properties.Ancestors<AlternateContentChoice>().FirstOrDefault() is not { } choice)
+            // Compare the text, because an id that is not a number has no value.
+            if (properties.Id?.InnerText is not { } id || properties.Ancestors<AlternateContentChoice>().FirstOrDefault() is not { } choice)
                 return null;
 
             // A shape before this shape can have the same id. The first shape in the fallback is then its second form.
             var index = choice.Descendants<Xdr.NonVisualDrawingProperties>()
                 .TakeWhile(other => other != properties)
-                .Count(other => other.Id?.Value == id);
+                .Count(other => other.Id?.InnerText == id);
             return choice.Parent?.GetFirstChild<AlternateContentFallback>()?
                 .Descendants<Xdr.NonVisualDrawingProperties>()
-                .Where(other => other.Id?.Value == id)
+                .Where(other => other.Id?.InnerText == id)
                 .ElementAtOrDefault(index);
         }
 
