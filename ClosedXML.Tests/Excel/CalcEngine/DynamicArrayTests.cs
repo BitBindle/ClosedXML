@@ -527,9 +527,11 @@ public class DynamicArrayTests
         var formula = XLCellFormula.DynamicA1("{1;2}");
         var point = new SheetPoint("Sheet1", new Point(1, 1));
         for (var i = 0; i < 12; ++i)
-            passes.CountRangeChange(formula, point);
+            passes.CountRangeChange(formula);
 
-        Assert.That(() => passes.CountRangeChange(formula, point), Throws.InvalidOperationException.With.Message.Contains("Sheet1!A1 is part of a cycle"));
+        Assert.DoesNotThrow(() => passes.ThrowIfInCycle(formula, point));
+        passes.CountRangeChange(formula);
+        Assert.That(() => passes.ThrowIfInCycle(formula, point), Throws.InvalidOperationException.With.Message.Contains("Sheet1!A1 is part of a cycle"));
     }
 
     [Test]
@@ -548,6 +550,61 @@ public class DynamicArrayTests
         wb.RecalculateAllFormulas(failed);
         Assert.AreEqual(1, failed.Count);
         Assert.AreEqual(2, ws.Cell("F1").CachedValue);
+    }
+
+    [TestCase("absolute", 1, 2, 3)]
+    [TestCase("absolute*2", 2, 4, 6)]
+    [TestCase("SUM(absolute)", 6)]
+    public void Name_calculates_function_for_each_item(string formula, params int[] expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, -1, -2, -3);
+        wb.DefinedNames.Add("absolute", "ABS(Sheet1!$A$1:$A$3)");
+        ws.Cell("C1").SetDynamicFormulaA1(formula);
+        AssertValues(ws, $"C1:C{expected.Length}", expected);
+
+        ws.Range($"E1:E{expected.Length}").FormulaArrayA1 = formula;
+        AssertValues(ws, $"E1:E{expected.Length}", expected);
+    }
+
+    [Test]
+    public void Table_over_spill_range_has_names_of_its_header_cells()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("C1").SetDynamicFormulaA1("{\"a\",\"b\";1,2}");
+            Assert.AreEqual("b", ws.Cell("D1").Value);
+
+            var table = ws.Range("C1:D2").CreateTable();
+            CollectionAssert.AreEqual(new[] { "a", "Column2" }, table.Fields.Select(x => x.Name));
+            Assert.IsFalse(ws.Cell("C1").HasFormula);
+            Assert.AreEqual("a", ws.Cell("C1").Value);
+            Assert.AreEqual("Column2", ws.Cell("D1").Value);
+            AssertBlank(ws, "C2", "D2");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        CollectionAssert.AreEqual(new[] { "a", "Column2" }, loaded.Worksheet(1).Tables.Single().Fields.Select(x => x.Name));
+    }
+
+    [Test]
+    public void Load_calculates_formula_whose_range_has_cells_without_value()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            CreateSheet(wb, 1, 2, 3).Cell("C1").SetDynamicFormulaA1("A1:A3");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        ChangeSheet(stream, xml => xml.Replace("C1:C3", "C1:K1048576"));
+        using var loaded = new XLWorkbook(stream);
+        var ws = loaded.Worksheet(1);
+        AssertValues(ws, "C1:C3", 1, 2, 3);
+        Assert.AreEqual("C1:C3", ws.Cell("C1").FormulaReference!.ToString());
     }
 
     [Test]
@@ -1310,6 +1367,25 @@ public class DynamicArrayTests
         using var loaded = new XLWorkbook(stream);
         Assert.AreEqual("UNKNOWN(A1)", loaded.Worksheet(1).Cell("C1").FormulaA1);
         Assert.AreEqual(XLError.NoValueAvailable, loaded.Worksheet(1).Cell("C1").Value);
+    }
+
+    [Test]
+    public void Load_keeps_empty_text_of_spill()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet().Cell("C1").SetDynamicFormulaA1("{1;\"\";3}");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        // An unknown function can't replace the values, so the test finds an unwanted calculation.
+        ChangeSheet(stream, xml => xml.Replace(">{1;\"\";3}</", ">UNKNOWN()</"));
+        using var loaded = new XLWorkbook(stream);
+        var ws = loaded.Worksheet(1);
+        Assert.AreEqual(1, ws.Cell("C1").Value);
+        Assert.AreEqual("", ws.Cell("C2").Value);
+        Assert.AreEqual(3, ws.Cell("C3").Value);
     }
 
     [Test]

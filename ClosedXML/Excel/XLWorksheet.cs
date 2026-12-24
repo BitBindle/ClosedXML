@@ -1463,7 +1463,13 @@ namespace ClosedXML.Excel
         {
             // The load does not use this method, so a file with such a table still loads.
             if (addToTables)
+            {
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
+
+                // A header is a text. The table blocks the spill of the formula, so its value would become an error.
+                foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
+                    cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
+            }
 
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }

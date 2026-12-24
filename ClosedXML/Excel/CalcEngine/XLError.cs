@@ -55,10 +55,13 @@ namespace ClosedXML.Excel
         NoValueAvailable = 6,
 
         /// <summary>
-        /// <c>#SPILL!</c> - The result of a dynamic array formula can't spill, because a cell of the spill range is
-        /// not empty, is in a merged range or in a table, or because the range doesn't fit in the sheet.
+        /// <c>#SPILL!</c> - The result of a dynamic array formula can't spill.
         /// </summary>
-        /// <remarks>Files have the text <c>#VALUE!</c> for this error, because older versions of Excel don't know it.</remarks>
+        /// <remarks>
+        /// A cell of the spill range is not empty, or it is in a merged range or in a table. The error also occurs if the
+        /// range doesn't fit in the sheet. Files have the text <c>#VALUE!</c> for this error, because older versions of
+        /// Excel don't know it.
+        /// </remarks>
         Spill = 8,
 
         /// <summary>

@@ -545,8 +545,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// <para>
-        /// If a cell of the spill range is not empty, is in a merged range or in a table, or if the range doesn't fit in
-        /// the sheet, the value of this cell is <see cref="XLError.Spill"/> and the other cells stay as they are.
+        /// If something blocks the spill range, the value of this cell is <see cref="XLError.Spill"/>. The other cells
+        /// stay as they are.
         /// </para>
         /// <para>
         /// The operator <c>#</c> gives the spill range in a formula, e.g. <c>SUM(D1#)</c>. A change of a spill cell

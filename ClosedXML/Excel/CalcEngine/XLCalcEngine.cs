@@ -347,13 +347,15 @@ namespace ClosedXML.Excel.CalcEngine
                             recorder?.BeginCell(sheetInfo.Sheet, GetFormulaCell(cellFormula, current).Point);
                             if (cellFormula.IsDynamic)
                             {
+                                passes?.ThrowIfInCycle(cellFormula, current);
                                 var (oldRange, newRange) = ApplyDynamicFormula(cellFormula, current.Point, sheetInfo.Sheet, recalculateSheetName);
-                                if (oldRange != newRange)
-                                    passes?.CountRangeChange(cellFormula, current);
-
                                 cellFormula.IsDirty = false;
-                                if (oldRange != newRange && MarkSpillDirty(cellFormula, sheetName, oldRange, newRange) && passes is not null)
-                                    passes.NeedsNextPass = true;
+                                if (oldRange != newRange)
+                                {
+                                    passes?.CountRangeChange(cellFormula);
+                                    if (MarkSpillDirty(cellFormula, sheetName, oldRange, newRange) && passes is not null)
+                                        passes.NeedsNextPass = true;
+                                }
                             }
                             else
                             {
@@ -640,6 +642,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var ws = formulaContext.Worksheet;
                 var ctx = new CalcContext(this, _culture, ws.Workbook, ws, null, formulaContext.IsRecursive)
                 {
+                    IsArrayCalculation = formulaContext.IsArrayCalculation,
                     RecalculateSheetName = formulaContext.RecalculateSheetName
                 };
                 return EvaluateFormula(nameFormula, ctx);
@@ -787,16 +790,22 @@ namespace ClosedXML.Excel.CalcEngine
         internal bool NeedsNextPass { get; set; }
 
         /// <summary>
-        /// Count a change of the spill range of a formula. The limit makes sure that each recalculation ends.
+        /// Count a change of the spill range of a formula.
+        /// </summary>
+        internal void CountRangeChange(XLCellFormula formula)
+        {
+            _rangeChanges[formula] = _rangeChanges.GetValueOrDefault(formula) + 1;
+        }
+
+        /// <summary>
+        /// Call before a calculation of the formula. The limit makes sure that each recalculation ends. The dependents of
+        /// the last spill range are already dirty, so they get the values of that range.
         /// </summary>
         /// <exception cref="InvalidOperationException">The range changed more often than possible without a cycle.</exception>
-        internal void CountRangeChange(XLCellFormula formula, SheetPoint point)
+        internal void ThrowIfInCycle(XLCellFormula formula, SheetPoint point)
         {
-            var changes = _rangeChanges.GetValueOrDefault(formula) + 1;
-            if (changes > _maxRangeChanges)
+            if (_rangeChanges.GetValueOrDefault(formula) > _maxRangeChanges)
                 throw new InvalidOperationException($"Formula in a cell {point} is part of a cycle, because its spill range never stops changing.");
-
-            _rangeChanges[formula] = changes;
         }
     }
 

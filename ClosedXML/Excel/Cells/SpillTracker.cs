@@ -235,11 +235,7 @@ internal sealed class SpillTracker
     {
         var oldRange = formula.GetSpillRange(origin);
         var newRange = new Area(origin.Row, origin.Column, origin.Row + values.GetLength(0) - 1, origin.Column + values.GetLength(1) - 1);
-        foreach (var point in oldRange)
-        {
-            if (!newRange.Contains(point))
-                ClearCell(point);
-        }
+        ClearSpillCells(formula, oldRange, newRange);
 
         var cells = _sheet.Internals.CellsCollection;
         foreach (var point in newRange)
@@ -260,31 +256,40 @@ internal sealed class SpillTracker
     /// </summary>
     internal void SetLoadedRange(Point origin, XLCellFormula formula, Area range)
     {
-        if (!CanOwn())
+        var cellCount = (long)range.Width * range.Height;
+        if (range.FirstPoint != origin || cellCount > MaxCells || !TryGetSpillCells(out var spillCells))
         {
             // The calculation finds the correct range.
             formula.IsDirty = true;
             return;
         }
 
-        foreach (var point in range)
-        {
-            if (point != origin)
-                Own(point, formula);
-        }
+        foreach (var point in spillCells)
+            Own(point, formula);
 
         formula.Range = range;
 
-        bool CanOwn()
-        {
-            if (range.FirstPoint != origin || (long)range.Width * range.Height > MaxCells)
-                return false;
+        // Excel writes a value for each cell of the range.
+        if (spillCells.Count < cellCount - 1)
+            formula.IsDirty = true;
 
-            var formulas = _sheet.Internals.CellsCollection.FormulaSlice;
-            foreach (var point in range)
+        // The range of a file can be much larger than the number of its cells. So use only the cells with a value.
+        bool TryGetSpillCells(out List<Point> spillCells)
+        {
+            spillCells = new List<Point>();
+            var cells = _sheet.Internals.CellsCollection;
+            var used = cells.ForValuesAndFormulas(range);
+            while (used.MoveNext())
             {
-                if (point != origin && (formulas.Get(point) is not null || _owners[point] is not null))
+                var point = used.Current;
+                if (point == origin)
+                    continue;
+
+                if (cells.FormulaSlice.Get(point) is not null || _owners[point] is not null)
                     return false;
+
+                if (!cells.ValueSlice.GetCellValue(point).IsBlank)
+                    spillCells.Add(point);
             }
 
             return true;
@@ -305,12 +310,7 @@ internal sealed class SpillTracker
 
         var range = formula.Range;
         formula.Range = new Area(range.FirstPoint);
-        foreach (var point in range)
-        {
-            if (point != range.FirstPoint)
-                ClearCell(point);
-        }
-
+        ClearSpillCells(formula, range, formula.Range);
         _engine.MarkDirty(_sheet, range);
     }
 
@@ -320,6 +320,30 @@ internal sealed class SpillTracker
 
         // The sheet part keeps the text result of a formula, not the shared string table.
         _sheet.Internals.CellsCollection.ValueSlice.SetShareString(point, false);
+    }
+
+    /// <summary>
+    /// Clear the spill cells of a formula, except the cells in the kept range.
+    /// </summary>
+    private void ClearSpillCells(XLCellFormula formula, Area range, Area keptRange)
+    {
+        // Most calculations don't change the size.
+        if (range == keptRange)
+            return;
+
+        // A range from a file can have many more cells than spill cells.
+        var points = new List<Point>();
+        using (var owners = new Slice<XLCellFormula?>.Enumerator(_owners, range))
+        {
+            while (owners.MoveNext())
+            {
+                if (ReferenceEquals(owners.Current, formula) && !keptRange.Contains(owners.Point))
+                    points.Add(owners.Point);
+            }
+        }
+
+        foreach (var point in points)
+            ClearCell(point);
     }
 
     private void ClearCell(Point point)
