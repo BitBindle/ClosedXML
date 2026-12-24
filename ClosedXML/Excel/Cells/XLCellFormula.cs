@@ -457,11 +457,16 @@ namespace ClosedXML.Excel
             return copy;
         }
 
-        internal XLCellFormula GetMovedTo(Point origin, Point destination)
+        internal void ThrowIfNotMovable()
         {
             // I could in theory swap 1x1 array or dataTable, but not worth it in this path.
             if (Type != FormulaType.Normal)
                 throw new InvalidOperationException("Can only swap normal formulas.");
+        }
+
+        internal XLCellFormula GetMovedTo(Point origin, Point destination)
+        {
+            ThrowIfNotMovable();
 
             var targetFormula = WithA1(GetTargetA1());
             targetFormula.IsDirty = true;

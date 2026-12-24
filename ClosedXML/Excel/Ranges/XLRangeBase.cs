@@ -1634,11 +1634,11 @@ namespace ClosedXML.Excel
         public IXLRangeBase SortLeftToRight(XLSortOrder sortOrder = XLSortOrder.Ascending, Boolean matchCase = false, Boolean ignoreBlanks = true)
         {
             SortRows.Clear();
-            Int32 maxRow = RowCount();
 
             // A range without used cells is sorted by its first row.
-            if (maxRow == XLHelper.MaxRowNumber)
-                maxRow = LastCellUsed(XLCellsUsedOptions.All)?.Address.RowNumber ?? 1;
+            var firstRow = RangeAddress.FirstAddress.RowNumber;
+            var lastRowUsed = LastCellUsed(XLCellsUsedOptions.All)?.Address.RowNumber ?? firstRow;
+            var maxRow = lastRowUsed - firstRow + 1;
 
             for (int i = 1; i <= maxRow; i++)
             {

@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
 using System;
 using System.Threading;
@@ -269,12 +270,10 @@ namespace ClosedXML.Tests.Excel.Ranges
             AssertCellCanChange(ws, "C1");
         }
 
-        [TestCase("SIN(1,2)", 2)]
-        [TestCase("SIN(1,2)", 3)]
-        [TestCase("SIN(", 2)]
-        [TestCase("SIN(", 3)]
+        [TestCase("SIN(1,2)")]
+        [TestCase("SIN(")]
         [Issue("188")]
-        public void Sort_of_columns_moves_a_formula_that_the_parser_cannot_read(string formula, int rows)
+        public void Sort_of_columns_moves_a_formula_that_the_parser_cannot_read(string formula)
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
@@ -283,11 +282,8 @@ namespace ClosedXML.Tests.Excel.Ranges
             ws.Range("A2:B2").FormulaA1 = "1+0";
             ws.Cell("A3").FormulaA1 = "3+0";
             ws.Cell("B3").FormulaA1 = formula;
-            var range = ws.Range("A1:B3");
-            for (var row = 1; row <= rows; ++row)
-                range.SortRows.Add(row);
 
-            range.SortLeftToRight();
+            ws.Range("A1:B3").SortLeftToRight();
 
             Assert.AreEqual(1, ws.Cell("A1").Value);
             Assert.AreEqual(formula, ws.Cell("A3").FormulaA1);
@@ -311,6 +307,88 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.AreEqual(formula, ws.Cell("A2").FormulaA1);
             Assert.IsFalse(ws.Cell("B1").HasFormula);
             AssertCellCanChange(ws, "A2");
+        }
+
+        [Test, Issue("188")]
+        public void Sort_after_a_formula_that_the_parser_rejected_moves_the_formula()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "2+0";
+            ws.Cell("A2").FormulaA1 = "1+0";
+            Assert.AreEqual(2, ws.Cell("A1").Value);
+            Assert.Throws<ExpressionParseException>(() => ws.Cell("B2").FormulaA1 = "SIN(");
+
+            ws.Range("A1:B2").Sort(1);
+
+            Assert.AreEqual("SIN(", ws.Cell("B1").FormulaA1);
+            AssertCellCanChange(ws, "B1");
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+        }
+
+        [Test, Issue("188")]
+        public void Formula_that_the_parser_rejected_can_change()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "2+0";
+            Assert.AreEqual(2, ws.Cell("A1").Value);
+            Assert.Throws<ExpressionParseException>(() => ws.Cell("B2").FormulaA1 = "SIN(");
+
+            AssertCellCanChange(ws, "B2");
+        }
+
+        [Issue("188")]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        public void Sort_that_must_move_an_array_formula_changes_no_cell(bool isRowSort, bool isKey)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("F1").Value = 3;
+            ws.Cell("F2").Value = 1;
+            var area = isKey ? "A1:A2" : "B1:B2";
+            var other = isKey ? "B" : "A";
+            ws.Cell(other + "1").Value = 3;
+            ws.Cell(other + "2").Value = 1;
+            if (isRowSort)
+            {
+                ws.Range(area).FormulaArrayA1 = "F1:F2*1";
+                Assert.Throws<InvalidOperationException>(() => ws.Range("A1:B2").Sort(1));
+                Assert.AreEqual(3, ws.Cell("A1").Value);
+                Assert.AreEqual(3, ws.Cell("B1").Value);
+                Assert.AreEqual(1, ws.Cell("A2").Value);
+                Assert.AreEqual(1, ws.Cell("B2").Value);
+            }
+            else
+            {
+                ws.Cell("A3").Value = 3;
+                ws.Cell("B3").Value = 1;
+                ws.Range("A4:B4").FormulaArrayA1 = "A3:B3*1";
+                var range = isKey ? "A4:B4" : "A3:B4";
+                Assert.Throws<InvalidOperationException>(() => ws.Range(range).SortLeftToRight());
+                Assert.AreEqual(3, ws.Cell("A3").Value);
+                Assert.AreEqual(3, ws.Cell("A4").Value);
+                Assert.AreEqual(1, ws.Cell("B4").Value);
+            }
+        }
+
+        [Test, Issue("188")]
+        public void Sort_that_does_not_move_an_array_formula_works()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "1+0";
+            ws.Cell("A2").Value = 3;
+            ws.Cell("A3").Value = 2;
+            ws.Range("B1:B1").FormulaArrayA1 = "A2:A2*1";
+
+            ws.Range("A1:B3").Sort(1);
+
+            Assert.AreEqual(2, ws.Cell("A2").Value);
+            Assert.AreEqual(2, ws.Cell("B1").Value);
         }
 
         private static void AssertCellCanChange(IXLWorksheet ws, string address)
@@ -356,10 +434,26 @@ namespace ClosedXML.Tests.Excel.Ranges
             var ws = wb.AddWorksheet();
             ws.Cell("A1").InsertData(new[] { new[] { 1, 1 }, new[] { 1, 1 }, new[] { 2, 1 } });
 
-            ws.Range("A:B").SortLeftToRight();
+            var range = ws.Range("A:B");
+            range.SortLeftToRight();
 
             Assert.AreEqual(1, ws.Cell("A3").Value);
             Assert.AreEqual(2, ws.Cell("B3").Value);
+            Assert.AreEqual(3, range.SortRows.Count());
+        }
+
+        [Test, Issue("188")]
+        public void Sort_of_columns_uses_no_rows_below_the_last_used_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A4").InsertData(new[] { new[] { 1, 1 }, new[] { 2, 1 } });
+
+            var range = ws.Range("A3:B1048576");
+            range.SortLeftToRight();
+
+            Assert.AreEqual(1, ws.Cell("A5").Value);
+            Assert.AreEqual(3, range.SortRows.Count());
         }
     }
 }

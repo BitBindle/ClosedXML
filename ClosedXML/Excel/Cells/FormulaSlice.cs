@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ClosedXML.Excel.CalcEngine;
 
@@ -92,6 +93,21 @@ namespace ClosedXML.Excel
 
             Set(sp1, value2, skipUnparsable: true);
             Set(sp2, value1, skipUnparsable: true);
+        }
+
+        /// <summary>
+        /// Throw before the first change of the cells if a swap can't move a formula.
+        /// </summary>
+        /// <param name="range">The range with the cells.</param>
+        /// <param name="isMoved">Does the swap move the cell?</param>
+        internal void ThrowIfNotMovable(Area range, Func<Point, Boolean> isMoved)
+        {
+            using var enumerator = GetForwardEnumerator(range);
+            while (enumerator.MoveNext())
+            {
+                if (enumerator.Current is { } formula && isMoved(enumerator.Point))
+                    formula.ThrowIfNotMovable();
+            }
         }
 
         internal XLCellFormula? Get(Point point)

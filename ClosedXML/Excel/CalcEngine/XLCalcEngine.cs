@@ -138,7 +138,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (_chain is not null && _dependencyTree is not null)
             {
                 _dependencyTree.RemoveFormula(formula);
-                _chain.Remove(point);
+
+                // A write of a formula that the parser can't read throws. The cell has the formula, but the chain does not.
+                if (_chain.Contains(point))
+                    _chain.Remove(point);
             }
         }
 
