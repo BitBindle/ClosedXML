@@ -1462,7 +1462,9 @@ namespace ClosedXML.Excel
             }
 
             ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsLost);
-            foreach (var mergedRange in Internals.MergedRanges.Where<XLRange>(IsLost).ToList())
+
+            var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
+            foreach (var mergedRange in mergedRanges.Where(IsLost).ToList())
                 Internals.MergedRanges.Remove(mergedRange);
 
             void ShowFilteredRows(XLAutoFilter filter, IXLRangeBase range)
@@ -1510,8 +1512,13 @@ namespace ClosedXML.Excel
             // If full rows move, the rows of a removed filter are also out of the sheet, and other rows have their numbers.
             RemovePartsWithoutCells(lostArea, showFilteredRows: !(rows && lostArea.HasFullRowWidth));
 
+            // A merged range has more than one cell.
+            var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
+            foreach (var mergedRange in mergedRanges.Where(KeepsOneCell).ToList())
+                Internals.MergedRanges.Remove(mergedRange);
+
             // The last row of the table is a data row after the insert.
-            foreach (var table in Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid))
+            foreach (var table in Enumerable.Where<XLTable>(Tables, table => rows && table.ShowTotalsRow && table.RangeAddress.IsValid))
             {
                 var totalsRow = table.Area.SliceFromBottom(1);
                 if (lostArea.Contains(totalsRow.FirstPoint) && lostArea.Contains(totalsRow.LastPoint))
@@ -1519,6 +1526,15 @@ namespace ClosedXML.Excel
             }
 
             return GetLostMarkers(lostArea, rows);
+
+            bool KeepsOneCell(IXLRange mergedRange)
+            {
+                // An insert after the first cell makes the merged range larger.
+                var mergedArea = Excel.Area.FromRangeAddress(mergedRange.RangeAddress);
+                return rows
+                    ? mergedArea.Width == 1 && area.TopRow <= mergedArea.TopRow && mergedArea.TopRow == lostArea.TopRow - 1
+                    : mergedArea.Height == 1 && area.LeftColumn <= mergedArea.LeftColumn && mergedArea.LeftColumn == lostArea.LeftColumn - 1;
+            }
         }
 
         /// <summary>
@@ -2196,6 +2212,14 @@ namespace ClosedXML.Excel
                         sparklineGroup.DateRange = oldRange;
                 }
             }
+        }
+
+        /// <summary>
+        /// Shift a range again that has a valid address after an insert moved it out of the sheet.
+        /// </summary>
+        internal void RestoreRange(XLRangeBase range)
+        {
+            _rangesWithoutEntry.AddOrUpdate(range, null);
         }
 
         /// <summary>

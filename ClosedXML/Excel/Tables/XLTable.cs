@@ -883,7 +883,7 @@ namespace ClosedXML.Excel
         {
             RangeAddress = new XLRangeAddress(
                 RangeAddress.FirstAddress,
-                new XLAddress(Worksheet, RangeAddress.LastAddress.RowNumber + rows,
+                new XLAddress(Worksheet, Math.Min(RangeAddress.LastAddress.RowNumber + rows, XLHelper.MaxRowNumber),
                                          RangeAddress.LastAddress.ColumnNumber,
                                          RangeAddress.LastAddress.FixedRow,
                                          RangeAddress.LastAddress.FixedColumn));

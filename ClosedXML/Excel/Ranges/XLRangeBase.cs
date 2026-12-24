@@ -912,16 +912,17 @@ namespace ClosedXML.Excel
         /// </summary>
         private void Expand(XLRangeAddress expandedAddress)
         {
-            if (this is not XLRange range || RangeType != XLRangeType.Range)
-            {
-                RangeAddress = expandedAddress;
-                return;
-            }
-
             var oldAddress = RangeAddress;
             if (!oldAddress.IsValid)
             {
                 // The insert moved the range out of the sheet, so there is no old area to keep.
+                RangeAddress = expandedAddress;
+                Worksheet.RestoreRange(this);
+                return;
+            }
+
+            if (this is not XLRange range || RangeType != XLRangeType.Range)
+            {
                 RangeAddress = expandedAddress;
                 return;
             }
@@ -1034,6 +1035,11 @@ namespace ClosedXML.Excel
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(Worksheet, rows: false, RangeAddress.FirstAddress.ColumnNumber, numberOfColumns,
                 RangeAddress.FirstAddress.RowNumber, RangeAddress.LastAddress.RowNumber);
 
+            // This throws if the inserted cells do not fit in the sheet, so do it before the first change.
+            var insertedRange = new Area(
+                Point.FromAddress(RangeAddress.FirstAddress),
+                new Point(RangeAddress.LastAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber + numberOfColumns - 1));
+
             var insertedColumns = Area.FromRangeAddress(RangeAddress).SliceFromLeft(1).ExtendRight(numberOfColumns - 1);
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedColumns), shiftDown: false));
 
@@ -1042,7 +1048,8 @@ namespace ClosedXML.Excel
             // shifting in this method.
             if (!onlyUsedCells)
             {
-                int lastColumn = Worksheet.Internals.CellsCollection.MaxColumnUsed;
+                // The insert moves the last columns out of the sheet.
+                int lastColumn = Math.Min(Worksheet.Internals.CellsCollection.MaxColumnUsed, XLHelper.MaxColumnNumber - numberOfColumns);
                 if (lastColumn > 0)
                 {
                     int firstColumn = RangeAddress.FirstAddress.ColumnNumber;
@@ -1056,10 +1063,6 @@ namespace ClosedXML.Excel
                     }
                 }
             }
-
-            var insertedRange = new Area(
-                Point.FromAddress(RangeAddress.FirstAddress),
-                new Point(RangeAddress.LastAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber + numberOfColumns - 1));
 
             Worksheet.Internals.CellsCollection.InsertAreaAndShiftRight(insertedRange);
 
@@ -1196,12 +1199,18 @@ namespace ClosedXML.Excel
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(Worksheet, rows: true, RangeAddress.FirstAddress.RowNumber, numberOfRows,
                 RangeAddress.FirstAddress.ColumnNumber, RangeAddress.LastAddress.ColumnNumber);
 
+            // This throws if the inserted cells do not fit in the sheet, so do it before the first change.
+            var insertedRange = new Area(
+                Point.FromAddress(RangeAddress.FirstAddress),
+                new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
+
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
             if (!onlyUsedCells)
             {
-                int lastRow = Worksheet.Internals.CellsCollection.MaxRowUsed;
+                // The insert moves the last rows out of the sheet.
+                int lastRow = Math.Min(Worksheet.Internals.CellsCollection.MaxRowUsed, XLHelper.MaxRowNumber - numberOfRows);
                 if (lastRow > 0)
                 {
                     int firstRow = RangeAddress.FirstAddress.RowNumber;
@@ -1215,10 +1224,6 @@ namespace ClosedXML.Excel
                     }
                 }
             }
-
-            var insertedRange = new Area(
-                Point.FromAddress(RangeAddress.FirstAddress),
-                new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
 
             // Only an insert of sheet rows sets this parameter. The new rows get their heights after this move.
             Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange, areRowsMoved: onlyUsedCells);
@@ -1356,9 +1361,6 @@ namespace ClosedXML.Excel
                     rowModifier = RowCount();
                     break;
             }
-
-            var mergesToRemove = Worksheet.Internals.MergedRanges.Where<XLRange>(Contains).ToList();
-            mergesToRemove.ForEach(r => Worksheet.Internals.MergedRanges.Remove(r));
 
             var shiftedRange = AsRange();
             if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
