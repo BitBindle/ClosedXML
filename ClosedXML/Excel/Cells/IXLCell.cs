@@ -457,7 +457,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="data">The table data.</param>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
         IXLTable InsertTable<T>(IEnumerable<T> data);
 
         /// <summary>
@@ -475,7 +475,8 @@ namespace ClosedXML.Excel
         /// cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
-        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula with more than one cell.
+        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
+        /// more than one cell.
         /// </exception>
         IXLTable InsertTable<T>(IEnumerable<T> data, Boolean createTable);
 
@@ -485,7 +486,7 @@ namespace ClosedXML.Excel
         /// <param name="data">The table data.</param>
         /// <param name="tableName">Name of the table.</param>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
         IXLTable InsertTable<T>(IEnumerable<T> data, String? tableName);
 
         /// <summary>
@@ -503,7 +504,8 @@ namespace ClosedXML.Excel
         /// cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
-        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula with more than one cell.
+        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
+        /// more than one cell.
         /// </exception>
         IXLTable InsertTable<T>(IEnumerable<T> data, String? tableName, Boolean createTable);
 
@@ -514,7 +516,7 @@ namespace ClosedXML.Excel
         /// <param name="data">The table data.</param>
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
         IXLTable? InsertTable(DataTable? data);
 
         /// <summary>
@@ -533,7 +535,8 @@ namespace ClosedXML.Excel
         /// cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
-        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula with more than one cell.
+        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
+        /// more than one cell.
         /// </exception>
         IXLTable? InsertTable(DataTable? data, Boolean createTable);
 
@@ -544,7 +547,7 @@ namespace ClosedXML.Excel
         /// <param name="tableName">Name of the table.</param>
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
         IXLTable? InsertTable(DataTable? data, String? tableName);
 
         /// <summary>
@@ -563,7 +566,8 @@ namespace ClosedXML.Excel
         /// cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
-        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula with more than one cell.
+        /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
+        /// more than one cell.
         /// </exception>
         IXLTable? InsertTable(DataTable? data, String? tableName, Boolean createTable);
 

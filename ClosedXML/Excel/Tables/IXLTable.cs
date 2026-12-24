@@ -72,6 +72,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange? AppendData(IEnumerable? data, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -83,6 +87,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange? AppendData(IEnumerable? data, Boolean transpose, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -93,6 +101,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The range of the new rows, or <c>null</c> if the data table has no rows.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange? AppendData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -104,6 +116,10 @@ namespace ClosedXML.Excel
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
+        /// <remarks>
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
+        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// </remarks>
         IXLRange? AppendData<T>(IEnumerable<T>? data, Boolean propagateExtraColumns = false);
 
         /// <summary>
