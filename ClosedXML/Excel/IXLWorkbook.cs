@@ -26,6 +26,15 @@ namespace ClosedXML.Excel
         /// </summary>
         Double ColumnWidth { get; set; }
 
+        /// <summary>
+        /// Gets an object to manage the custom properties of the workbook.
+        /// </summary>
+        /// <remarks>
+        /// The value of a property from a file with an integer or a decimal number is a <see cref="Double"/>. A save keeps
+        /// the type of a property from the file if its value does not change. A property with a type that ClosedXML does not
+        /// read, for example a vector, is not in the object, but a save keeps it. A new property with the same name
+        /// replaces it.
+        /// </remarks>
         IXLCustomProperties CustomProperties { get; }
 
         Boolean DefaultRightToLeft { get; }
@@ -52,8 +61,18 @@ namespace ClosedXML.Excel
 
         Boolean FullPrecision { get; set; }
 
+        /// <summary>
+        /// The value is <c>true</c> if a user can't add, delete, move, hide or rename the sheets of the workbook.
+        /// The value <c>true</c> locks the structure, and <c>false</c> unlocks it.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">You set the value, but the workbook has no protection.</exception>
         Boolean LockStructure { get; set; }
 
+        /// <summary>
+        /// The value is <c>true</c> if a user can't move, resize or close the windows of the workbook.
+        /// The value <c>true</c> locks the windows, and <c>false</c> unlocks them.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">You set the value, but the workbook has no protection.</exception>
         Boolean LockWindows { get; set; }
 
         [Obsolete($"Use {nameof(DefinedNames)} instead.")]
@@ -129,6 +148,16 @@ namespace ClosedXML.Excel
         /// </summary>
         IXLTheme Theme { get; }
 
+        /// <summary>
+        /// Does the file store dates in the 1904 date system? Its first day is 1904-01-01, and its serial dates are
+        /// 1462 less than those of the 1900 date system. The save and the load convert the dates of the cells.
+        /// </summary>
+        /// <remarks>
+        /// The calculation always uses the 1900 date system. The save converts a number and the result of a formula
+        /// only if the cell has a date format. It does not convert such a number or result below 1462, which is
+        /// a date before 1904-01-01. A load after the save gives a date that is 1462 days later. A cell with a
+        /// <see cref="DateTime"/> value keeps its date.
+        /// </remarks>
         Boolean Use1904DateSystem { get; set; }
 
         /// <summary>
@@ -432,8 +461,10 @@ namespace ClosedXML.Excel
         /// <param name="searchFormulae">if set to <c>true</c> search formulae instead of cell values.</param>
         IEnumerable<IXLCell> Search(String searchText, CompareOptions compareOptions = CompareOptions.Ordinal, Boolean searchFormulae = false);
 
+        /// <inheritdoc cref="LockStructure"/>
         XLWorkbook SetLockStructure(Boolean value);
 
+        /// <inheritdoc cref="LockWindows"/>
         XLWorkbook SetLockWindows(Boolean value);
 
         XLWorkbook SetUse1904DateSystem();

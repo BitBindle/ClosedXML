@@ -420,5 +420,30 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.IsTrue(cell.IsEmpty(XLCellsUsedOptions.NormalFormats));
             Assert.AreEqual(XLColor.Red, cell.Style.Fill.BackgroundColor);
         }
+
+        [Test, Issue("188")]
+        public void Used_rows_and_columns_start_at_the_first_used_cell()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("C5").Value = 1;
+            ws.Cell("C7").Value = 1;
+            ws.Cell("E7").Value = 1;
+            var range = ws.Range("B2:F10");
+
+            CollectionAssert.AreEqual(new[] { 5, 7 }, range.RowsUsed().Select(row => row.RowNumber()));
+            CollectionAssert.AreEqual(new[] { 3, 5 }, range.ColumnsUsed().Select(column => column.ColumnNumber()));
+            Assert.AreEqual(7, range.RowsUsed(row => row.RowNumber() > 5).Single().RowNumber());
+        }
+
+        [Test, Issue("188")]
+        public void Blank_range_has_no_used_rows_and_columns()
+        {
+            using var wb = new XLWorkbook();
+            var range = wb.AddWorksheet().Range("B2:F10");
+
+            Assert.AreEqual(0, range.RowsUsed().Count());
+            Assert.AreEqual(0, range.ColumnsUsed().Count());
+        }
     }
 }

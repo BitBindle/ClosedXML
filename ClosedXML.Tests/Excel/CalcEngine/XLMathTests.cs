@@ -19,5 +19,65 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.IsTrue(XLMath.IsOdd(3));
             Assert.IsFalse(XLMath.IsOdd(2));
         }
+
+        [Test]
+        [Issue("189")]
+        public void Rounding_keeps_a_number_that_has_fewer_digits()
+        {
+            for (var hundredths = -10000; hundredths <= 10000; hundredths++)
+            {
+                var value = hundredths / 100d;
+                Assert.AreEqual(value, XLMath.RoundUp(value, 2));
+                Assert.AreEqual(value, XLMath.RoundDown(value, 2));
+            }
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Rounding_goes_to_the_next_number_with_the_digits()
+        {
+            for (var thousandths = -10000; thousandths <= 10000; thousandths++)
+            {
+                var value = thousandths / 1000d;
+                var sign = value < 0 ? -1 : 1;
+                Assert.AreEqual(decimal.Truncate(thousandths / 10m) / 100, (decimal)XLMath.RoundDown(value, 2));
+                Assert.AreEqual(sign * decimal.Ceiling(sign * thousandths / 10m) / 100, (decimal)XLMath.RoundUp(value, 2));
+            }
+        }
+
+        [TestCase(0, 0)]
+        [TestCase(6.999999999999999, 7)]
+        [TestCase(-6.999999999999999, -7)]
+        [TestCase(6.99999999999, 6.99999999999)]
+        [TestCase(900000000000000.625, 900000000000000.625)]
+        [TestCase(1e-300, 1e-300)]
+        [Issue("189")]
+        public void SnapToInteger_removes_only_the_error_of_an_operation(double value, double expected)
+        {
+            Assert.AreEqual(expected, XLMath.SnapToInteger(value));
+        }
+
+        // The other factors have more than 15 digits, or the result is out of the range of a decimal.
+        [TestCase(3, 0.1, 0.3)]
+        [TestCase(-7, 0.1, -0.7)]
+        [TestCase(2, 1 / 3d, 2 / 3d)]
+        [TestCase(3, 1e200, 3e200)]
+        [TestCase(1e15, 0.5, 5e14)]
+        [Issue("189")]
+        public void MultiplyStep_gives_the_decimal_result(double count, double step, double expected)
+        {
+            Assert.AreEqual(expected, XLMath.MultiplyStep(count, step));
+        }
+
+        // The expected values are ln(n!)-ln(sqrt(2*pi*n)*(n/e)^n) with 20 digits.
+        [TestCase(1, 0.081061466795327258)]
+        [TestCase(15, 0.0055547335519628014)]
+        [TestCase(16, 0.0052076559196096404)]
+        [TestCase(1000, 0.000083333330555556349)]
+        [Issue("189")]
+        public void StirlingError_is_the_error_of_the_approximation(double n, double expected)
+        {
+            Assert.AreEqual(expected, XLMath.StirlingError(n), 2e-14);
+        }
     }
 }

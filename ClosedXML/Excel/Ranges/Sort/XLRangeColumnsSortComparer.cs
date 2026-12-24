@@ -14,8 +14,8 @@ namespace ClosedXML.Excel
             if (!sortRows.Any())
                 throw new ArgumentException("Empty sort specification.");
 
-            if (sortRange.Width < sortRows.Max(x => x.ElementNumber))
-                throw new ArgumentException("Range has fewer columns that sort specification.");
+            if (sortRange.Height < sortRows.Max(x => x.ElementNumber))
+                throw new ArgumentException("Range has fewer rows than sort specification.");
 
             _valueSlice = sheet.Internals.CellsCollection.ValueSlice;
             _rowComparers = sortRows.Select(se => (se.ElementNumber + sortRange.TopRow - 1, new XLCellValueSortComparer(se))).ToList();

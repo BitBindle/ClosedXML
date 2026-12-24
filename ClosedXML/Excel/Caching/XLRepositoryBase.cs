@@ -66,10 +66,13 @@ namespace ClosedXML.Excel.Caching
 
             do
             {
-                if (_storage.TryGetValue(key, out var cachedReference) &&
-                    cachedReference.Target is Tvalue storedValue)
+                if (_storage.TryGetValue(key, out var cachedReference))
                 {
-                    return storedValue;
+                    if (cachedReference.Target is Tvalue storedValue)
+                        return storedValue;
+
+                    // The garbage collector removed the entity. Without the removal of its entry, no add succeeds.
+                    _storage.TryRemove(KeyValuePair.Create(key, cachedReference));
                 }
             } while (!_storage.TryAdd(key, new WeakReference(value)));
 
@@ -87,17 +90,6 @@ namespace ClosedXML.Excel.Caching
             _storage.TryRemove(key, out _);
             var value = _createNew(key);
             return Store(ref key, value)!;
-        }
-
-        public Tvalue? Replace(ref Tkey oldKey, ref Tkey newKey)
-        {
-            if (_storage.TryRemove(oldKey, out var cachedReference) && cachedReference != null)
-            {
-                _storage.TryAdd(newKey, cachedReference);
-                return GetOrCreate(ref newKey);
-            }
-
-            return null;
         }
 
         public void Remove(ref Tkey key)

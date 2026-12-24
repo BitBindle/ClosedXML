@@ -114,7 +114,13 @@ namespace ClosedXML.Excel
                 internalColumn.FormatValue = FormatValue; // Is within a worbook
                 internalColumn.Collapsed = Collapsed;
                 internalColumn.IsHidden = IsHidden;
-                internalColumn._outlineLevel = OutlineLevel;
+
+                // The sheet counts the outline levels of its columns, so use the property.
+                internalColumn.OutlineLevel = OutlineLevel;
+
+                // A new column gives a format to its cells in the rows that the sheet has. At that time, the column has no format.
+                foreach (var row in Worksheet.Internals.RowsCollection.Keys)
+                    Worksheet.Cell(row, internalColumn.ColumnNumber()).FormatValue = Worksheet.GetStyleValue(new Point(row, columnNum));
             }
 
             return newColumns;
@@ -131,7 +137,9 @@ namespace ClosedXML.Excel
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: false, columnNum, numberOfColumns))
             {
                 Worksheet.Internals.ColumnsCollection.ShiftColumnsRight(columnNum, numberOfColumns);
-                Worksheet.Column(columnNum).InsertColumnsBeforeVoid(true, numberOfColumns);
+
+                // Do not make the new column here. It gives a format to its cells, and these cells still have to move.
+                Worksheet.Range(1, columnNum, XLHelper.MaxRowNumber, columnNum).InsertColumnsBeforeVoid(true, numberOfColumns);
             }
 
             return Worksheet.Columns(columnNum, columnNum + numberOfColumns - 1);
@@ -290,6 +298,9 @@ namespace ClosedXML.Excel
                 if (textRotationDeg > 90)
                     textRotationDeg = 90 - textRotationDeg;
 
+                // A negative angle turns the text down. It needs the same space as a positive angle.
+                textRotationDeg = Math.Abs(textRotationDeg);
+
                 var totalWidth = 0d;
                 var maxHeight = 0d;
                 foreach (var glyph in glyphs)
@@ -323,11 +334,9 @@ namespace ClosedXML.Excel
             get { return _outlineLevel; }
             set
             {
-                if (value < 0 || value > 8)
-                    throw new ArgumentOutOfRangeException("value", "Outline level must be between 0 and 8.");
+                if (value is < 0 or > XLHelper.MaxOutlineLevel)
+                    throw new ArgumentOutOfRangeException(nameof(value), $"Outline level must be between 0 and {XLHelper.MaxOutlineLevel}.");
 
-                Worksheet.IncrementColumnOutline(value);
-                Worksheet.DecrementColumnOutline(_outlineLevel);
                 _outlineLevel = value;
             }
         }
@@ -339,7 +348,7 @@ namespace ClosedXML.Excel
 
         public IXLColumn Group(Boolean collapse)
         {
-            if (OutlineLevel < 8)
+            if (OutlineLevel < XLHelper.MaxOutlineLevel)
                 OutlineLevel += 1;
 
             Collapsed = collapse;

@@ -17,6 +17,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Gets or sets the default column width for this worksheet.
         /// </summary>
+        /// <remarks>
+        /// A file can have one record for all columns up to the last column of the sheet. A load uses the width of this
+        /// record only if the records of the file cover all columns and this record is visible.
+        /// </remarks>
         Double ColumnWidth { get; set; }
 
         /// <summary>
@@ -271,25 +275,25 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Collapses the outlined rows of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet CollapseRows(Int32 outlineLevel);
 
         /// <summary>
         /// Collapses the outlined columns of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet CollapseColumns(Int32 outlineLevel);
 
         /// <summary>
         /// Expands the outlined rows of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet ExpandRows(Int32 outlineLevel);
 
         /// <summary>
         /// Expands the outlined columns of the specified level.
         /// </summary>
-        /// <param name="outlineLevel">The outline level.</param>
+        /// <param name="outlineLevel">The outline level. The minimum is 1 and the maximum is 7.</param>
         IXLWorksheet ExpandColumns(Int32 outlineLevel);
 
         /// <summary>
@@ -415,8 +419,20 @@ namespace ClosedXML.Excel
 
         IXLWorksheet SetTabColor(XLColor color);
 
+        /// <summary>
+        /// The tab of the worksheet is selected. Excel applies an edit to all selected sheets.
+        /// </summary>
+        /// <remarks>
+        /// If the active sheet is not one of the selected sheets, a save selects only the active sheet.
+        /// </remarks>
         Boolean TabSelected { get; set; }
 
+        /// <summary>
+        /// The worksheet is the sheet that Excel shows after it opens the file.
+        /// </summary>
+        /// <remarks>
+        /// If the active sheet is hidden, a save makes a visible sheet the active sheet.
+        /// </remarks>
         Boolean TabActive { get; set; }
 
         IXLWorksheet SetTabSelected(); IXLWorksheet SetTabSelected(Boolean value);

@@ -1551,6 +1551,108 @@ namespace ClosedXML.Tests.Excel.Saving
         }
 
         [Test]
+        [Issue("189")]
+        public void Date_result_of_a_formula_keeps_its_value_in_the_1904_date_system()
+        {
+            var date = new DateTime(2020, 1, 1);
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook { Use1904DateSystem = true })
+            {
+                var ws = wb.AddWorksheet();
+                ws.Columns("A:G").Style.NumberFormat.Format = "yyyy-mm-dd";
+                ws.Cell("A1").Value = date;
+                ws.Cell("B1").FormulaA1 = "A1";
+                ws.Cell("C1").FormulaA1 = "DATE(2020,1,1)";
+                ws.Range("D1:D2").FormulaArrayA1 = "A1+1";
+                ws.Cell("E1").SetDynamicFormulaA1("SEQUENCE(2,1,A1)");
+                ws.Cell("F1").FormulaA1 = "Z1";
+                ws.Cell("G1").FormulaA1 = "DATE(1904,1,1)";
+                ws.Cell("H1").FormulaA1 = "A1";
+                ws.Cell("H1").Style.NumberFormat.Format = "0";
+                ws.Cell("I1").FormulaA1 = "0.25";
+                ws.Cell("I1").Style.NumberFormat.Format = "h:mm";
+                ws.Cell("A2").Value = 43831;
+                ws.Cell("A3").Value = 43831.5;
+                ws.Cell("H2").Value = 43831;
+                wb.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+            }
+
+            AssertDates(ms);
+
+            // The second save writes the values that the load read, without a calculation.
+            using var secondSave = new MemoryStream();
+            using (var wb = new XLWorkbook(ms))
+                wb.SaveAs(secondSave, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+
+            AssertDates(secondSave);
+
+            // The third save writes the values of a new calculation.
+            using var thirdSave = new MemoryStream();
+            using (var wb = new XLWorkbook(secondSave))
+            {
+                wb.RecalculateAllFormulas();
+                wb.SaveAs(thirdSave, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+            }
+
+            AssertDates(thirdSave);
+
+            void AssertDates(Stream stream)
+            {
+                using var wb = new XLWorkbook(stream);
+                var ws = wb.Worksheets.First();
+                Assert.AreEqual(date, ws.Cell("A1").CachedValue.GetDateTime());
+                Assert.AreEqual(date, ws.Cell("B1").CachedValue.GetDateTime());
+                Assert.AreEqual(date, ws.Cell("C1").CachedValue.GetDateTime());
+                Assert.AreEqual(date.AddDays(1), ws.Cell("D1").CachedValue.GetDateTime());
+                Assert.AreEqual(date.AddDays(1), ws.Cell("D2").CachedValue.GetDateTime());
+                Assert.AreEqual(date, ws.Cell("E1").CachedValue.GetDateTime());
+                Assert.AreEqual(date.AddDays(1), ws.Cell("E2").CachedValue.GetDateTime());
+
+                // The number 0 is the first day of the date system.
+                Assert.AreEqual(new DateTime(1904, 1, 1), ws.Cell("F1").CachedValue.GetDateTime());
+                Assert.AreEqual(new DateTime(1904, 1, 1), ws.Cell("G1").CachedValue.GetDateTime());
+
+                // A number with a date format is a date after the load, as a result of a formula.
+                Assert.AreEqual(date, ws.Cell("A2").CachedValue.GetDateTime());
+                Assert.AreEqual(date.AddHours(12), ws.Cell("A3").CachedValue.GetDateTime());
+
+                // A number without a date format does not change.
+                Assert.AreEqual(43831, ws.Cell("H2").CachedValue.GetNumber());
+                Assert.AreEqual(43831, ws.Cell("H1").CachedValue.GetNumber());
+                Assert.AreEqual(TimeSpan.FromHours(6), ws.Cell("I1").CachedValue.GetTimeSpan());
+            }
+        }
+
+        // The serial dates of the days in January and February 1904 are less than 60. The 1900 date system has a
+        // correction for such numbers, but the 1904 date system does not.
+        [TestCase("1904-01-01", "0")]
+        [TestCase("1904-02-29", "59")]
+        [TestCase("1904-03-01", "60")]
+        [TestCase("1904-03-02 12:00", "61.5")]
+        [TestCase("2020-01-01", "42369")]
+        [TestCase("1900-01-01", "-1460")]
+        [Issue("189")]
+        public void Date_value_has_the_serial_date_of_the_1904_date_system(string dateText, string serialDate)
+        {
+            var date = DateTime.Parse(dateText, CultureInfo.InvariantCulture);
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook { Use1904DateSystem = true })
+            {
+                wb.AddWorksheet().Cell("A1").Value = date;
+                wb.SaveAs(ms);
+            }
+
+            using (var package = SpreadsheetDocument.Open(ms, false))
+            {
+                var sheet = package.WorkbookPart!.WorksheetParts.Single().Worksheet;
+                Assert.AreEqual(serialDate, sheet!.Descendants<DocumentFormat.OpenXml.Spreadsheet.CellValue>().Single().Text);
+            }
+
+            using var loaded = new XLWorkbook(ms);
+            Assert.AreEqual(date, loaded.Worksheets.First().Cell("A1").GetDateTime());
+        }
+
+        [Test]
         [Issue("191")]
         public void Column_width_of_a_workbook_is_the_saved_width_of_a_new_sheet()
         {

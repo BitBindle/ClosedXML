@@ -153,7 +153,7 @@ internal partial class SheetDataReader
             xlRow.Collapsed = true;
 
         if (outlineLevel > 0)
-            xlRow.OutlineLevel = outlineLevel;
+            xlRow.OutlineLevel = Math.Min((int)outlineLevel, XLHelper.MaxOutlineLevel);
 
         if (ph)
             xlRow.ShowPhonetic = true;
@@ -266,13 +266,6 @@ internal partial class SheetDataReader
                 else
                     SetCellText(xlCell, richText);
             }
-        }
-
-        if (_ws.Workbook.Use1904DateSystem && xlCell.DataType == XLDataType.DateTime)
-        {
-            // Internally ClosedXML stores cells as standard 1900-based style
-            // so if a workbook is in 1904-format, we do that adjustment here and when saving.
-            xlCell.SetOnlyValue(xlCell.GetDateTime().AddDays(1462));
         }
 
         _column = cellAddress.Column + 1;
@@ -405,7 +398,7 @@ internal partial class SheetDataReader
                 var numberDataType = format.NumberFormat.GetNumberDataType();
                 var cellNumber = numberDataType switch
                 {
-                    XLDataType.DateTime => XLCellValue.FromSerialDateTime(number),
+                    XLDataType.DateTime => GetSerialDateValue(number),
                     XLDataType.TimeSpan => XLCellValue.FromSerialTimeSpan(number),
                     _ => number // Normal number
                 };
@@ -452,13 +445,24 @@ internal partial class SheetDataReader
             else if (TryParseNumber(cellValue, out var serialDate))
             {
                 // Some producers write a serial date number into a date cell.
-                xlCell.SetOnlyValue(XLCellValue.FromSerialDateTime(serialDate));
+                xlCell.SetOnlyValue(GetSerialDateValue(serialDate));
             }
             else
             {
                 throw new FormatException($"The value '{cellValue.ToString()}' of a date cell is not an ISO 8601 date or a serial date.");
             }
         }
+    }
+
+    private XLCellValue GetSerialDateValue(double serialDate)
+    {
+        // Internally ClosedXML stores cells as standard 1900-based style
+        // so if a workbook is in 1904-format, we do that adjustment here and when saving.
+        // The 1904 date system has no day 1900-02-29, so its serial date needs no correction.
+        // An ISO 8601 date is the same in both date systems, so it needs no adjustment.
+        return _ws.Workbook.Use1904DateSystem
+            ? DateTime.FromOADate(serialDate).AddDays(XLHelper.Calendar1904Offset)
+            : XLCellValue.FromSerialDateTime(serialDate);
     }
 
     private static bool TryParseNumber(ReadOnlySpan<char> text, out double number)
