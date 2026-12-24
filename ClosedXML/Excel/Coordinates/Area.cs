@@ -231,15 +231,19 @@ internal readonly struct Area : IEquatable<Area>, IEnumerable<Point>
         return new Area(FirstPoint, new Point(LastPoint.Row, column));
     }
 
+    /// <summary>
+    /// Get the area of the address. The two addresses can be any two opposite corners of the area.
+    /// </summary>
     internal static Area FromRangeAddress<T>(T address)
         where T : IXLRangeAddress
     {
-        var firstPoint = Point.FromAddress(address.FirstAddress);
-        var lastPoint = Point.FromAddress(address.LastAddress);
-        if (firstPoint.Row > lastPoint.Row || firstPoint.Column > lastPoint.Column)
-            return new Area(lastPoint, firstPoint);
-
-        return new Area(firstPoint, lastPoint);
+        var first = Point.FromAddress(address.FirstAddress);
+        var last = Point.FromAddress(address.LastAddress);
+        return new Area(
+            Math.Min(first.Row, last.Row),
+            Math.Min(first.Column, last.Column),
+            Math.Max(first.Row, last.Row),
+            Math.Max(first.Column, last.Column));
     }
 
     /// <summary>

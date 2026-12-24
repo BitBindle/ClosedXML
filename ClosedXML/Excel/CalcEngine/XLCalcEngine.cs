@@ -90,6 +90,16 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Throw if <see cref="AddNormalFormula"/> throws for a formula that the parser can't read. Call it before a change
+        /// that the exception must not stop in the middle.
+        /// </summary>
+        internal void ThrowIfNotAddable(XLCellFormula formula)
+        {
+            if (_chain is not null && _dependencyTree is not null)
+                formula.GetAst(this);
+        }
+
+        /// <summary>
         /// Add an array formula to the calc engine to manage dirty tracking and evaluation.
         /// </summary>
         internal void AddArrayFormula(Area range, XLCellFormula arrayFormula, XLWorksheet sheet)

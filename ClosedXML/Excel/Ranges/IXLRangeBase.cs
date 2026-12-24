@@ -21,6 +21,7 @@ namespace ClosedXML.Excel
         /// <see cref="IXLStyle.IncludeQuotePrefix"/> in Excel too and the value of cell is set to to non-quoted text.
         /// </para>
         /// </summary>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         XLCellValue Value { set; }
 
         /// <summary>
@@ -32,6 +33,7 @@ namespace ClosedXML.Excel
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
         /// </remarks>
         /// <value>The formula with A1 references.</value>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         String FormulaA1 { set; }
 
         /// <summary>
@@ -42,7 +44,7 @@ namespace ClosedXML.Excel
         /// formula contains unprefixed future function (e.g. <c>CONCAT</c>), it will be correctly
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
         /// </remarks>
-        /// <exception cref="InvalidOperationException">When the range overlaps with a table, pivot table, merged cells or partially overlaps another array formula.</exception>
+        /// <exception cref="InvalidOperationException">The range overlaps with a table, a pivot table or merged cells. Or the range has only a part of a different array formula or of a data table.</exception>
         String FormulaArrayA1 { set; }
 
         /// <summary>
@@ -54,6 +56,7 @@ namespace ClosedXML.Excel
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
         /// </remarks>
         /// <value>The formula with R1C1 references.</value>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         String FormulaR1C1 { set; }
 
         IXLStyle Style { get; set; }
@@ -258,6 +261,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Set value to all cells in the range.
         /// </summary>
+        /// <inheritdoc cref="Value"/>
         IXLRangeBase SetValue(XLCellValue value);
 
         /// <summary>
