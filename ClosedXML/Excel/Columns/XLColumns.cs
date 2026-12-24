@@ -80,8 +80,7 @@ namespace ClosedXML.Excel
             if (AllColumnsOfSheet)
             {
                 _worksheet.Internals.ColumnsCollection.Clear();
-                _worksheet.Internals.CellsCollection.Clear();
-                _worksheet.Workbook.CalcEngine.OnClearedSheet(_worksheet);
+                _worksheet.DeleteAllCells(rows: false);
             }
             else
             {

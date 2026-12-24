@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Parser;
@@ -23,6 +24,12 @@ namespace ClosedXML.Excel
             this.table = table;
             this.name = name;
         }
+
+        /// <summary>
+        /// The id of the column in the table part. A slicer refers to it. The value is null, until a load or a save
+        /// sets it.
+        /// </summary>
+        internal UInt32? Id { get; set; }
 
         public IXLRangeColumn Column
         {
@@ -114,6 +121,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void SetNameFromCell(string newName)
         {
+            // A method can write the totals cell and not change the field. Do not write the old function over that cell.
+            if (table.ShowTotalsRow)
+                ReadTotalFromCell();
+
             name = newName;
 
             // The formula of the total refers to the name.
@@ -227,11 +238,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
-        /// <param name="index">The position of the field in the table. <see cref="Index"/> can be the old position.</param>
-        internal void KeepTotalsRowFormula(Int32 index)
+        internal void KeepTotalsRowFormula()
         {
             HiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
-                ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(index + 1))
+                ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
                 : null;
         }
 
@@ -365,36 +375,65 @@ namespace ClosedXML.Excel
         /// </summary>
         private static readonly String[] QuotedTableFieldCharacters = { "'", "#", "[", "]" };
 
+        private (string FunctionCode, string ColumnReference) GetTotalsRowFunctionArguments()
+        {
+            var functionCode = totalsRowFunction switch
+            {
+                XLTotalsRowFunction.Sum => "109",
+                XLTotalsRowFunction.Minimum => "105",
+                XLTotalsRowFunction.Maximum => "104",
+                XLTotalsRowFunction.Average => "101",
+                XLTotalsRowFunction.Count => "103",
+                XLTotalsRowFunction.CountNumbers => "102",
+                XLTotalsRowFunction.StandardDeviation => "107",
+                XLTotalsRowFunction.Variance => "110",
+                _ => string.Empty,
+            };
+
+            var modifiedName = Name;
+            QuotedTableFieldCharacters.ForEach(c => modifiedName = modifiedName.Replace(c, "'" + c));
+
+            if (modifiedName.StartsWith(" ") || modifiedName.EndsWith(" "))
+                modifiedName = "[" + modifiedName + "]";
+
+            return (functionCode, $"[{modifiedName}]");
+        }
+
+        /// <summary>
+        /// Changes the total to the content of the totals cell, after a method wrote the cell and not the field.
+        /// </summary>
+        internal void ReadTotalFromCell()
+        {
+            var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
+            if (cell.HasFormula)
+            {
+                // Excel always writes the name of the table.
+                var (functionCode, columnReference) = GetTotalsRowFunctionArguments();
+                var isFormulaOfFunction = new[] { string.Empty, table.Name }.Any(tableName =>
+                    cell.FormulaA1.Equals($"SUBTOTAL({functionCode},{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase));
+                if (isFormulaOfFunction)
+                    return;
+
+                totalsRowFunction = XLTotalsRowFunction.Custom;
+                totalsRowLabel = null;
+            }
+            else if (GetLabelOfTotalsCell() is null)
+            {
+                totalsRowFunction = XLTotalsRowFunction.None;
+                totalsRowLabel = cell.CachedValue.IsBlank ? null : cell.CachedValue.ToString(CultureInfo.CurrentCulture);
+            }
+        }
+
         internal void UpdateTableFieldTotalsRowFormula()
         {
             // A table that does not show the totals row keeps the function, but has no cell for the formula.
             if (TotalsRowFunction != XLTotalsRowFunction.None && TotalsRowFunction != XLTotalsRowFunction.Custom && table.ShowTotalsRow)
             {
                 var cell = table.ShownTotalsRow().Cell(Index + 1);
-                var formulaCode = String.Empty;
-                switch (TotalsRowFunction)
-                {
-                    case XLTotalsRowFunction.Sum: formulaCode = "109"; break;
-                    case XLTotalsRowFunction.Minimum: formulaCode = "105"; break;
-                    case XLTotalsRowFunction.Maximum: formulaCode = "104"; break;
-                    case XLTotalsRowFunction.Average: formulaCode = "101"; break;
-                    case XLTotalsRowFunction.Count: formulaCode = "103"; break;
-                    case XLTotalsRowFunction.CountNumbers: formulaCode = "102"; break;
-                    case XLTotalsRowFunction.StandardDeviation: formulaCode = "107"; break;
-                    case XLTotalsRowFunction.Variance: formulaCode = "110"; break;
-                }
+                var (formulaCode, columnReference) = GetTotalsRowFunctionArguments();
+                var prependTableName = columnReference.Contains(" ");
 
-                var modifiedName = Name;
-                QuotedTableFieldCharacters.ForEach(c => modifiedName = modifiedName.Replace(c, "'" + c));
-
-                if (modifiedName.StartsWith(" ") || modifiedName.EndsWith(" "))
-                {
-                    modifiedName = "[" + modifiedName + "]";
-                }
-
-                var prependTableName = modifiedName.Contains(" ");
-
-                cell.FormulaA1 = $"SUBTOTAL({formulaCode},{(prependTableName ? table.Name : string.Empty)}[{modifiedName}])";
+                cell.FormulaA1 = $"SUBTOTAL({formulaCode},{(prependTableName ? table.Name : string.Empty)}{columnReference})";
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)
                 {

@@ -41,6 +41,10 @@ namespace ClosedXML.Excel
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.RememberTable(xlTable);
 
+            // A removed table can come back. If a save deleted its part, the table gets a new part.
+            if (xlTable.RelId is { } relId && !Deleted.Remove(relId))
+                xlTable.RelId = null;
+
             // The table blocks each spill in its area. Remove the values first, so they don't become field names.
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.Internals.CellsCollection.FormulaSlice.Spills.RetractAll(xlTable.Area);
@@ -153,7 +157,7 @@ namespace ClosedXML.Excel
         {
             foreach (var table in _tables.Values)
             {
-                table.ShiftFieldsWithoutHeaderRow(shift);
+                table.ShiftFields(shift);
                 table.ForgetReadFieldNames(shift);
             }
 
