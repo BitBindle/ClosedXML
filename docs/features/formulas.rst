@@ -122,8 +122,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * The operator ``#`` after a reference to the cell of the formula gives the spill
   range, e.g. ``SUM(C1#)``. For each other cell, the result is ``#REF!``.
 * A file has functions for the operators ``#`` and ``@``. The save writes
-  ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``
-  in a dynamic array formula. The load puts the operator ``#`` back if the
+  ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
+  The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
 
 Spill range

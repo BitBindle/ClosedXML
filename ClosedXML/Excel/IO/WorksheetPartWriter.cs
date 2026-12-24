@@ -2354,7 +2354,7 @@ namespace ClosedXML.Excel.IO
 
             static string? GetFormulaText(XLCell xlCell)
             {
-                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(xlCell.FormulaA1, xlCell.HasDynamicFormula));
+                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(xlCell.FormulaA1));
             }
 
             static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId, SaveContext context)

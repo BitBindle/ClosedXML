@@ -288,14 +288,21 @@ internal sealed class SpillTracker
             return;
         }
 
+        // Excel writes a value for each cell of the range. If a value is missing, remove the other ones, because they
+        // would block the spill. The range then changes at the calculation, so the dependents become dirty.
+        if (spillCells.Count < cellCount - 1)
+        {
+            foreach (var point in spillCells)
+                ClearCell(point);
+
+            formula.IsDirty = true;
+            return;
+        }
+
         foreach (var point in spillCells)
             Own(point, formula);
 
         formula.Range = range;
-
-        // Excel writes a value for each cell of the range.
-        if (spillCells.Count < cellCount - 1)
-            formula.IsDirty = true;
 
         // The range of a file can be much larger than the number of its cells. So use only the cells with a value.
         bool TryGetSpillCells(out List<Point> spillCells)

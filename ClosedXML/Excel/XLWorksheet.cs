@@ -1844,7 +1844,10 @@ namespace ClosedXML.Excel
                     {
                         // The next calculation would put the values of the spill in the cells again.
                         if (formulaSlice.Get(point) is { IsDynamic: true })
+                        {
                             formulaSlice.Set(point, null);
+                            valueSlice.SetShareString(point, true);
+                        }
                         else
                             formulaSlice.Spills.ReleaseCell(point);
                     }

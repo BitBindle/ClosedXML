@@ -16,9 +16,7 @@ internal static partial class FormulaTransformation
 
     private static readonly RenameFunctionsVisitor RemapFutureFunctions = new(XLConstants.FutureFunctionMap);
 
-    private static readonly OperatorVisitor ReplaceSpillOperator = new(false);
-
-    private static readonly OperatorVisitor ReplaceDynamicOperators = new(true);
+    private static readonly OperatorVisitor ReplaceOperators = new();
 
     /// <summary>
     /// Add necessary prefixes to a user-supplied future functions without a prefix (e.g.
@@ -45,28 +43,24 @@ internal static partial class FormulaTransformation
     }
 
     /// <summary>
-    /// Replace the operators of dynamic arrays with their functions (e.g. <c>SUM(D1#)</c> with
+    /// Replace the operators <c>#</c> and <c>@</c> with their functions (e.g. <c>SUM(D1#)</c> with
     /// <c>SUM(_xlfn.ANCHORARRAY(D1))</c>). A formula in a file can't have the operators.
     /// </summary>
     /// <param name="formula">The formula in A1 form.</param>
-    /// <param name="isDynamic">
-    /// Is it a dynamic array formula? Only such a formula needs the function of the implicit intersection operator
-    /// <c>@</c>, because each other formula uses the implicit intersection without an operator.
-    /// </param>
-    internal static string ReplaceDynamicArrayOperators(string formula, bool isDynamic = false)
+    internal static string ReplaceDynamicArrayOperators(string formula)
     {
         // Most formulas don't have the operators, so don't parse them.
-        if (!MightContainSpillOperator(formula) && !(isDynamic && formula.Contains('@')))
+        if (!MightContainOperator(formula))
             return formula;
 
         // A formula of a data validation can start with the equals sign.
         if (formula.StartsWith('='))
-            return "=" + ReplaceDynamicArrayOperators(formula[1..], isDynamic);
+            return "=" + ReplaceDynamicArrayOperators(formula[1..]);
 
         try
         {
             // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
-            return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, isDynamic ? ReplaceDynamicOperators : ReplaceSpillOperator);
+            return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, ReplaceOperators);
         }
         catch (ParsingException)
         {
@@ -94,7 +88,7 @@ internal static partial class FormulaTransformation
         {
             try
             {
-                FormulaConverter.ModifyA1(text, string.Empty, 1, 1, ReplaceSpillOperator);
+                FormulaConverter.ModifyA1(text, string.Empty, 1, 1, ReplaceOperators);
                 return true;
             }
             catch (ParsingException)
@@ -185,10 +179,17 @@ internal static partial class FormulaTransformation
     /// The operator is after its operand, e.g. <c>D1#</c>. An error and a part of a structured reference have a
     /// different character before the <c>#</c>, e.g. <c>#REF!</c> or <c>Table[#Data]</c>.
     /// </summary>
-    private static bool MightContainSpillOperator(ReadOnlySpan<char> formula)
+    private static bool MightContainOperator(ReadOnlySpan<char> formula)
     {
+        if (formula.StartsWith("@"))
+            return true;
+
         for (var i = 1; i < formula.Length; ++i)
         {
+            // A structured reference has the character after a bracket, e.g. [@Name].
+            if (formula[i] == '@' && formula[i - 1] != '[')
+                return true;
+
             if (formula[i] == '#' && (char.IsLetterOrDigit(formula[i - 1]) || formula[i - 1] is ')' or ']' or '_' or '.' or '?' or '\\'))
                 return true;
         }
@@ -201,19 +202,12 @@ internal static partial class FormulaTransformation
     /// </summary>
     private sealed class OperatorVisitor : CopyVisitor
     {
-        private readonly bool _replaceIntersection;
-
-        internal OperatorVisitor(bool replaceIntersection)
-        {
-            _replaceIntersection = replaceIntersection;
-        }
-
         public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
         {
             var function = operation switch
             {
                 UnaryOperation.SpillRange => "_xlfn.ANCHORARRAY",
-                UnaryOperation.ImplicitIntersection when _replaceIntersection => "_xlfn.SINGLE",
+                UnaryOperation.ImplicitIntersection => "_xlfn.SINGLE",
                 _ => null
             };
             if (function is null)

@@ -115,7 +115,7 @@ namespace ClosedXML.Excel.IO
                     var formulaCell = (XLCell)xlField.Column.Cells()
                         .Skip(xlTable.ShowHeaderRow ? 1 : 0)
                         .First();
-                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(formulaCell.FormulaA1, formulaCell.HasDynamicFormula);
+                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(formulaCell.FormulaA1);
 
                     while (formula.StartsWith("=") && formula.Length > 1)
                         formula = formula.Substring(1);
@@ -141,7 +141,7 @@ namespace ClosedXML.Excel.IO
                         if (xlField.TotalsRowFunction == XLTotalsRowFunction.Custom)
                         {
                             var totalsCell = (XLCell)xlField.TotalsCell!;
-                            var formula = FormulaTransformation.ReplaceDynamicArrayOperators(totalsCell.FormulaA1, totalsCell.HasDynamicFormula);
+                            var formula = FormulaTransformation.ReplaceDynamicArrayOperators(totalsCell.FormulaA1);
                             tableColumn.TotalsRowFormula = new TotalsRowFormula
                             {
                                 Text = XmlEncoder.EncodeString(formula),

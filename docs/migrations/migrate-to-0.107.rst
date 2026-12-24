@@ -572,6 +572,8 @@ These changes can affect existing code:
 * The enum ``XLError`` has the new values ``Spill`` (``#SPILL!``) and ``Calculation`` (``#CALC!``).
 * A formula with the operator ``#`` threw ``NotImplementedException``. It now gives the spill range,
   or ``#REF!`` if the cell has no dynamic array formula.
+* A save wrote the operator ``@`` as it is, but a file can't have it. It now writes the function, e.g.
+  ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
 * A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
   formula that is not calculated.
 * A sort and a transpose of a range did not mark the formulas that read the range as dirty. They now do.

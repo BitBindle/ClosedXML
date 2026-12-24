@@ -591,6 +591,26 @@ public class DynamicArrayTests
         CollectionAssert.AreEqual(new[] { "a", "Column2" }, loaded.Worksheet(1).Tables.Single().Fields.Select(x => x.Name));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Load_without_values_calculates_dependent_before_formula(bool recalculate)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, 1, 2, 3);
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            ws.Cell("B1").FormulaA1 = "C2+1";
+            ws.Cell("B2").FormulaA1 = "SUM(C2:C3)";
+            AssertValues(ws, "C1:C3", 1, 2, 3);
+            wb.SaveAs(stream, validate: true);
+        }
+
+        using var loaded = new XLWorkbook(stream, new ClosedXML.Excel.LoadOptions { RecalculateAllFormulas = recalculate });
+        AssertValues(loaded.Worksheet(1), "B1:B2", 3, 5);
+        AssertValues(loaded.Worksheet(1), "C1:C3", 1, 2, 3);
+    }
+
     [Test]
     public void Copy_in_own_spill_range_keeps_values()
     {
@@ -672,6 +692,7 @@ public class DynamicArrayTests
         var table = ws.Cell("C1").InsertTable(new[] { new { A = 1, B = 2 } });
         CollectionAssert.AreEqual(new[] { "A", "B" }, table.Fields.Select(x => x.Name));
         Assert.IsFalse(ws.Cell("C1").HasFormula);
+        Assert.IsTrue(((XLCell)ws.Cell("C1")).ShareString);
 
         ws.Cell("G1").SetDynamicFormulaA1("A1:A3");
         AssertValues(ws, "G1:G3", 1, 2, 3);
@@ -1030,6 +1051,7 @@ public class DynamicArrayTests
             ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
             ws.Cell("F1").FormulaA1 = "SUM(C1#,CONCAT(C1#))";
             ws.Cell("F2").SetDynamicFormulaA1("@A1:A3+C1#");
+            ws.Cell("F6").FormulaA1 = "@A1:A9*2";
             ws.Cell("H1").FormulaA1 = "LEN(\"C1#\")+#REF!";
             ws.Cell("H2").FormulaA1 = "1+";
             ws.Cell("H3").FormulaA1 = "C1#+";
@@ -1053,6 +1075,7 @@ public class DynamicArrayTests
         var cells = ReadCells(stream);
         Assert.AreEqual("SUM(_xlfn.ANCHORARRAY(C1),_xlfn.CONCAT(_xlfn.ANCHORARRAY(C1)))", cells["F1"].Element(MainNs + "f")?.Value);
         Assert.AreEqual("_xlfn.SINGLE(A1:A3)+_xlfn.ANCHORARRAY(C1)", cells["F2"].Element(MainNs + "f")?.Value);
+        Assert.AreEqual("_xlfn.SINGLE(A1:A9)*2", cells["F6"].Element(MainNs + "f")?.Value);
         Assert.AreEqual("LEN(\"C1#\")+#REF!", cells["H1"].Element(MainNs + "f")?.Value);
         Assert.AreEqual("1+", cells["H2"].Element(MainNs + "f")?.Value);
         Assert.AreEqual("C1#+", cells["H3"].Element(MainNs + "f")?.Value);
