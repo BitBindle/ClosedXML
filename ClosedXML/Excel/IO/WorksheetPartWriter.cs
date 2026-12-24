@@ -82,7 +82,8 @@ namespace ClosedXML.Excel.IO
         /// </summary>
         /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables, sorted by the priority.</param>
         /// <param name="extensionRules">The rules from <see cref="GetExtensionRules"/>. They share the priorities with the other rules.</param>
-        private static void SetUniquePriorities(List<XLConditionalFormat> conditionalFormats, List<X14.ConditionalFormattingRule> extensionRules)
+        /// <param name="context">The method adds the priorities of the <paramref name="conditionalFormats"/> to it.</param>
+        private static void SetUniquePriorities(List<XLConditionalFormat> conditionalFormats, List<X14.ConditionalFormattingRule> extensionRules, SaveContext context)
         {
             var priority = 0;
             var extensionIndex = 0;
@@ -91,11 +92,59 @@ namespace ClosedXML.Excel.IO
                 while (extensionIndex < extensionRules.Count && extensionRules[extensionIndex].Priority!.Value < conditionalFormat.Priority)
                     extensionRules[extensionIndex++].Priority = ++priority;
 
-                conditionalFormat.Priority = ++priority;
+                context.ConditionalFormatPriorities.Add(conditionalFormat, ++priority);
             }
 
             while (extensionIndex < extensionRules.Count)
                 extensionRules[extensionIndex++].Priority = ++priority;
+
+            // After a failed save, the source still has the old priorities of the extension list. The next save compares
+            // them with the priorities of the formats.
+            context.SourceActions.Add(() => conditionalFormats.ForEach(cf => cf.Priority = context.ConditionalFormatPriorities[cf]));
+        }
+
+        /// <summary>
+        /// Remove the extensions of the data bars that the user deleted. A rule of the extension list with a priority is
+        /// not an extension of a different rule, so it stays.
+        /// </summary>
+        private static void RemoveExtensionsOfDeletedDataBars(Worksheet worksheet, List<XLConditionalFormat> conditionalFormats, XLWorksheetContentManager cm)
+        {
+            if (worksheet.Elements<WorksheetExtensionList>().FirstOrDefault() is not { } extensionList)
+                return;
+
+            var ids = conditionalFormats.Select(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var deletedRules = extensionList.Descendants<X14.ConditionalFormattingRule>()
+                .Where(rule => rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null && rule.Id?.Value is { } id && !ids.Contains(id))
+                .ToList();
+            foreach (var rule in deletedRules)
+                RemoveExtensionRule(rule);
+
+            if (deletedRules.Count == 0)
+                return;
+
+            foreach (var extension in extensionList.Elements<WorksheetExtension>().ToList())
+            {
+                if (extension.GetFirstChild<X14.ConditionalFormattings>() is { HasChildren: false })
+                    extension.Remove();
+            }
+
+            if (!extensionList.HasChildren)
+            {
+                extensionList.Remove();
+                cm.SetElement(XLWorksheetContents.WorksheetExtensionList, null);
+            }
+        }
+
+        /// <summary>
+        /// Remove a rule of the extension list. Other rules can have the same areas, so the parent element can also
+        /// contain them. Remove the parent element only if it has no other rule.
+        /// </summary>
+        private static void RemoveExtensionRule(X14.ConditionalFormattingRule rule)
+        {
+            var parent = rule.Parent;
+            rule.Remove();
+            if (parent?.Elements<X14.ConditionalFormattingRule>().Any() is false)
+                parent.Remove();
         }
 
         private static Worksheet GetWorksheetDom(
@@ -738,7 +787,8 @@ namespace ClosedXML.Excel.IO
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
                 .ToList();
-            SetUniquePriorities(xlConditionalFormats, extensionRules);
+            SetUniquePriorities(xlConditionalFormats, extensionRules, context);
+            RemoveExtensionsOfDeletedDataBars(worksheet, xlConditionalFormats, cm);
 
             if (!xlConditionalFormats.Any())
             {
@@ -770,7 +820,7 @@ namespace ClosedXML.Excel.IO
                     };
                     foreach (var cf in cfGroup.CfList)
                     {
-                        var xlCf = XLCFConverters.Convert(cf, cf.Priority, context);
+                        var xlCf = XLCFConverters.Convert(cf, context.ConditionalFormatPriorities[cf], context);
 
                         // A formula of a rule is an ST_Formula. It is an ST_Xstring, so encode special characters.
                         foreach (var formula in xlCf.Elements<Formula>())
@@ -824,13 +874,7 @@ namespace ClosedXML.Excel.IO
                         var conditionalFormattingRule = conditionalFormattings.Descendants<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormattingRule>()
                                 .SingleOrDefault(r => String.Equals(r.Id?.Value, xlConditionalFormat.Id.WrapInBraces(), StringComparison.OrdinalIgnoreCase));
                         if (conditionalFormattingRule != null)
-                        {
-                            // Other rules can have the same areas, so the element can also contain them.
-                            var conditionalFormat = conditionalFormattingRule.Ancestors<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting>().SingleOrDefault();
-                            conditionalFormattingRule.Remove();
-                            if (conditionalFormat?.Elements<X14.ConditionalFormattingRule>().Any() is false)
-                                conditionalFormat.Remove();
-                        }
+                            RemoveExtensionRule(conditionalFormattingRule);
 
                         var conditionalFormatting = new DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting();
                         conditionalFormatting.AddNamespaceDeclaration("xm", XmMain2006);
