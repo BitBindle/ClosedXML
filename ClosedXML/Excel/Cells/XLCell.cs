@@ -77,6 +77,7 @@ namespace ClosedXML.Excel
             {
                 _cellsCollection.FormulaSlice.Spills.ReleaseCell(Point);
                 _cellsCollection.ValueSlice.SetRichText(Point, value);
+                Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, Point);
             }
         }
 

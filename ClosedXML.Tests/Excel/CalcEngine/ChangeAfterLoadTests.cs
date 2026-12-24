@@ -367,7 +367,6 @@ public class ChangeAfterLoadTests
         using var wb = Load(ws =>
         {
             ws.Cell("B1").FormulaA1 = "SUM(Second!A1:A3)";
-            ws.Cell("B2").FormulaA1 = "5+5";
             var second = ws.Workbook.AddWorksheet("Second");
             second.Cell("A1").Value = 7;
             second.Cell("C1").FormulaA1 = "A1*2";
@@ -375,7 +374,6 @@ public class ChangeAfterLoadTests
         });
         var ws = wb.Worksheet(1);
         var second = wb.Worksheet("Second");
-        ws.Cell("B2").SetSavedValue(99);
         if (readBeforeDelete)
         {
             second.Cell("A1").Value = 8;
@@ -388,14 +386,48 @@ public class ChangeAfterLoadTests
             second.Columns().Delete();
 
         Assert.AreEqual(0, ws.Cell("B1").Value);
-        Assert.AreEqual(99, ws.Cell("B2").Value);
 
-        // The engine builds a new tree. It must know the changes before and after the build.
-        ws.Cell("C1").Value = 5;
         second.Cell("A1").Value = 3;
         second.Cell("C1").FormulaA1 = "A1*3";
         Assert.AreEqual(9, second.Cell("C1").Value);
         Assert.AreEqual(3, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Delete_of_all_rows_or_columns_keeps_blocked_spill_of_other_sheet_correct([Values] bool rows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var second = wb.AddWorksheet("Second");
+        second.Cell("A1").Value = 1;
+        ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+        ws.Cell("C3").Value = "block";
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+
+        if (rows)
+            second.Rows().Delete();
+        else
+            second.Columns().Delete();
+
+        ws.Cell("C3").Clear();
+        Assert.AreEqual(1, ws.Cell("C1").Value);
+        Assert.AreEqual(3, ws.Cell("C3").Value);
+    }
+
+    [Test]
+    public void New_rich_text_calculates_dependents()
+    {
+        using var wb = Load(ws =>
+        {
+            ws.Cell("A1").Value = 5;
+            ws.Cell("B1").FormulaA1 = "ISTEXT(A1)";
+        });
+        var ws = wb.Worksheet(1);
+
+        ws.Cell("A1").CreateRichText();
+
+        Assert.AreEqual(true, ws.Cell("B1").Value);
     }
 
     [Test]

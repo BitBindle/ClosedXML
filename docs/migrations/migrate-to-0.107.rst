@@ -614,7 +614,7 @@ formulas kept the values of the file until the first calculation of the workbook
 
 A read of such a formula now calculates the dirty formulas of the workbook. A formula with a function that
 ClosedXML does not support then has the value ``#NAME?``. The read throws an exception if a dirty formula is
-part of a cycle, or if the parser can't read it.
+part of a cycle. A formula of the file that the parser can't read keeps its value from the file.
 
 ``IXLWorksheets.Delete`` now does the same as ``IXLWorksheet.Delete``. A defined name that refers to the
 deleted sheet gets ``#REF!``, and the formulas of the workbook become dirty. Before, they did not change.

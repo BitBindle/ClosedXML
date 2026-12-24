@@ -124,18 +124,12 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Call after a clear of all cells of a sheet. The formulas that the clear does not affect stay clean.
+        /// Call after a clear of all cells of a sheet. All formulas become dirty, as after a delete of some rows.
         /// </summary>
         internal void OnClearedSheet(XLWorksheet sheet)
         {
-            MarkDirty(sheet, Area.Full);
-            if (_dependencyTree is null)
-                return;
-
-            // The chain and the tree have the removed formulas. A new build is faster than a removal of each formula.
-            _dependencyTree = null;
-            _chain = null;
-            _hasLoadedResults = true;
+            // The chain and the tree have the removed formulas.
+            Purge(sheet.Workbook.WorksheetsInternal);
         }
 
         internal void OnAddedSheet(XLWorksheet sheet)
