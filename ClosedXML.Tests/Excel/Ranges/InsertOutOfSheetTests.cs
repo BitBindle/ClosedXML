@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using NUnit.Framework;
@@ -320,15 +319,16 @@ namespace ClosedXML.Tests.Excel.Ranges
 
         [Test]
         [Issue("205")]
-        public void Table_keeps_the_formulas_of_a_lost_totals_row()
+        public void Table_forgets_the_totals_of_a_row_that_an_insert_moves_out_of_the_sheet()
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
-            ws.Cell("A1048573").InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) });
-            var table = ws.Range("A1048573:B1048575").CreateTable("T");
+            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (3, 4, 5) });
+            var table = ws.Range("A1048573:C1048575").CreateTable("T");
             table.ShowTotalsRow = true;
-            table.Field("a").TotalsRowFormulaA1 = "SUM(A1048574:A1048575)";
+            table.Field("a").TotalsRowLabel = "Total";
             table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field("c").TotalsRowFormulaA1 = "SUM(C1048574:C1048575)";
 
             ws.Row(1).InsertRowsAbove(1);
 
@@ -339,9 +339,56 @@ namespace ClosedXML.Tests.Excel.Ranges
             ws.Row(1).Delete();
             table.ShowTotalsRow = true;
 
-            Assert.AreEqual("SUM(A1048574:A1048575)", ws.Cell("A1048576").FormulaA1);
-            Assert.AreEqual(4, ws.Cell("A1048576").Value);
-            Assert.AreEqual(6, ws.Cell("B1048576").Value);
+            // A delete of the totals row gives the same result.
+            Assert.AreEqual("A1048573:C1048576", GetAddress(table));
+            Assert.IsTrue(table.TotalsRow().IsEmpty());
+            CollectionAssert.AreEqual(Enumerable.Repeat(XLTotalsRowFunction.None, 3), table.Fields.Select(field => field.TotalsRowFunction));
+        }
+
+        [TestCase("SUM(Main!A1048574:A1048575)")]
+        [TestCase("SUM(Main!A1048575:E1048576)")]
+        [TestCase("Main!D1048576+Main!D1")]
+        [TestCase("SUM(Main!A1:A1048576)")]
+        [TestCase("SUM(Main!B:B)+T[[#Totals],[a]]")]
+        [Issue("205")]
+        public void Formula_of_a_hidden_totals_row_changes_like_the_formula_of_a_cell_after_an_insert(string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Main");
+            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range("A1048573:C1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("c").TotalsRowFormulaA1 = formula;
+            var cell = wb.AddWorksheet("Other").Cell("A1");
+            cell.FormulaA1 = formula;
+            table.ShowTotalsRow = false;
+
+            // The table ends at the last row between the insert and the delete, so the sheet has no space for a totals row.
+            ws.Row(1).InsertRowsAbove(1);
+            Assert.AreEqual("A1048574:C1048576", GetAddress(table));
+            ws.Row(2).Delete();
+            ws.Column(2).InsertColumnsBefore(1);
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(cell.FormulaA1, table.Field("c").TotalsRowFormulaA1);
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Resize_of_a_table_at_the_end_of_the_sheet_moves_the_references_to_the_totals_row([Values(1048574, 1048576)] int oldLastRow, [Values(1048574, 1048576)] int newLastRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell(1048570, 1).InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range(1048570, 1, oldLastRow - 1, 3).CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("a").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field("c").TotalsRowFormulaA1 = $"A{oldLastRow}+SUM(B1048571:B{oldLastRow})";
+
+            table.Resize(ws.Range(1048570, 1, newLastRow, 3));
+
+            Assert.AreEqual($"A{newLastRow}+SUM(B1048571:B{newLastRow})", table.Field("c").TotalsRowFormulaA1);
+            Assert.AreEqual(12, ws.Cell(newLastRow, 3).Value);
         }
 
         [Test]
@@ -378,73 +425,6 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.Throws<ArgumentOutOfRangeException>(() => ws.Range(address).Transpose(option));
 
             CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3, 4, 5, 6 }, ws.Range(address).Cells().Select(cell => cell.Value));
-        }
-
-        private static readonly TestCaseData[] ChangesOfTableWithoutTotalsRow = new (string Name, Action<IXLWorksheet> Change, string Formula)[]
-        {
-            ("nothing", _ => { }, "A1048576/B1048576+SUM(A1048574:A1048576)+Sheet1!B1048576+D1"),
-            ("insert of a column", ws => ws.Column(1).InsertColumnsBefore(1), "B1048576/C1048576+SUM(B1048574:B1048576)+Sheet1!C1048576+E1"),
-            ("insert of a column in the table", ws => ws.Column(2).InsertColumnsBefore(1), "A1048576/C1048576+SUM(A1048574:A1048576)+Sheet1!C1048576+E1"),
-            ("delete of a column", ws => ws.Column(2).Delete(), "A1048576/#REF!+SUM(A1048574:A1048576)+#REF!+C1"),
-            ("insert and delete of rows", ws => { ws.Row(1048575).InsertRowsAbove(1); ws.Row(1048575).Delete(); }, "A1048575/B1048575+SUM(A1048574:A1048575)+Sheet1!B1048575+D1"),
-            ("rename of the table", ws => ws.Table("T").Name = "Other", "A1048576/B1048576+SUM(A1048574:A1048576)+Sheet1!B1048576+D1"),
-            ("rename of the sheet", ws => ws.Name = "Other", "A1048576/B1048576+SUM(A1048574:A1048576)+Other!B1048576+D1")
-        }.SelectMany(x => new[] { false, true }.Select(isHiddenFirst =>
-            new TestCaseData(isHiddenFirst, x.Change, x.Formula).SetArgDisplayNames(isHiddenFirst ? "hidden" : "lost", x.Name))).ToArray();
-
-        [TestCaseSource(nameof(ChangesOfTableWithoutTotalsRow))]
-        [Issue("205")]
-        public void Formula_of_a_totals_row_that_does_not_fit_in_the_sheet_changes_with_the_sheet(bool isHiddenFirst, Action<IXLWorksheet> change, string expected)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Sheet1");
-            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
-            var table = ws.Range("A1048573:C1048575").CreateTable("T");
-            table.ShowTotalsRow = true;
-            table.Field("c").TotalsRowFormulaA1 = "A1048576/B1048576+SUM(A1048574:A1048576)+Sheet1!B1048576+D1";
-            if (isHiddenFirst)
-                table.ShowTotalsRow = false;
-
-            // The table now ends at the last row.
-            ws.Range("A1:C1").InsertRowsAbove(1);
-            Assert.AreEqual("A1048574:C1048576", GetAddress(table));
-            Assert.IsFalse(table.ShowTotalsRow);
-
-            change(ws);
-            using (SaveAndLoad(wb))
-            {
-            }
-
-            // The totals row fits again.
-            table.Worksheet.Range(1, 1, 1, table.RangeAddress.LastAddress.ColumnNumber).Delete(XLShiftDeletedCells.ShiftCellsUp);
-            table.ShowTotalsRow = true;
-
-            Assert.AreEqual(expected, table.Field("c").TotalsRowFormulaA1);
-        }
-
-        [Test]
-        [Issue("205")]
-        public void Copy_of_a_table_has_the_formula_of_a_totals_row_that_does_not_fit_in_the_sheet([Values] bool isOtherWorkbook, [Values("Sheet1", "Other")] string sheetName)
-        {
-            using var wb = new XLWorkbook();
-            using var otherWb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Sheet1");
-            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
-            var table = ws.Range("A1048573:C1048575").CreateTable("T");
-            table.ShowTotalsRow = true;
-            table.Field("c").TotalsRowFormulaA1 = "SUM(A1048574:A1048576)+Sheet1!B1048576";
-            ws.Range("A1:C1").InsertRowsAbove(1);
-            if (!isOtherWorkbook && sheetName == "Sheet1")
-                ws.Name = "Old";
-
-            var copy = isOtherWorkbook ? ws.CopyTo(otherWb, sheetName) : ws.CopyTo(sheetName);
-            copy.Range("A1:C1").Delete(XLShiftDeletedCells.ShiftCellsUp);
-            var copiedTable = copy.Tables.Single();
-            copiedTable.ShowTotalsRow = true;
-
-            // In the same workbook, the reference with a sheet name refers to the hidden row of the first table.
-            var isPlaceOfCopy = isOtherWorkbook && sheetName == "Sheet1";
-            Assert.AreEqual($"SUM(A1048574:A1048576)+{(isPlaceOfCopy ? "Sheet1!B1048576" : "#REF!")}", copiedTable.Field("c").TotalsRowFormulaA1);
         }
 
         [TestCase("B1:D5", "E", 6)]
@@ -623,194 +603,6 @@ namespace ClosedXML.Tests.Excel.Ranges
             }
         }
 
-        [Test]
-        [Issue("205")]
-        public void Formula_with_a_reference_wider_than_the_table_includes_a_totals_row_after_the_sheet(
-            [Values("A1", "A1:XFD1", "D1:D3")] string changedCells, [Values] bool isDelete)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Sheet1");
-            ws.Cell("A1048573").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
-            var table = ws.Range("A1048573:C1048575").CreateTable("T");
-            table.ShowTotalsRow = true;
-            table.Field("c").TotalsRowFormulaA1 = "SUM(A1048570:A1048576)";
-            ws.Range("A1:C1").InsertRowsAbove(1);
-
-            // The table does not have the column A now.
-            table.InsertColumnsBefore(1);
-
-            Assert.DoesNotThrow(() =>
-            {
-                if (isDelete)
-                    ws.Range(changedCells).Delete(XLShiftDeletedCells.ShiftCellsUp);
-                else
-                    ws.Range(changedCells).InsertRowsAbove(1);
-
-                ws.Column("F").InsertColumnsBefore(1);
-            });
-            using var otherWb = new XLWorkbook();
-            Assert.DoesNotThrow(() => ws.CopyTo(otherWb, "Other"));
-
-            // The new totals row needs a free row below the table.
-            ws.Row(1).Delete();
-            Assert.DoesNotThrow(() => table.ShowTotalsRow = true);
-        }
-
-        [TestCase("A1048574:E1048575", 1048571, 1, "A1048575:E1048576")]
-        [TestCase("A1048574:E1048575", 1048571, 2, "A1048576:E1048576")]
-        [TestCase("A1048574:E1048575", 1048571, 3, "#REF!")]
-        [TestCase("A1048574:E1048575", 1048573, 3, "#REF!")]
-        [TestCase("A1048573:E1048575", 1048573, 3, "A1048576:E1048576")]
-        [TestCase("A1048573:E1048575", 1048573, 4, "#REF!")]
-        [Issue("205")]
-        public void Formula_of_a_table_copy_loses_cells_that_an_insert_moves_out_of_the_sheet(string reference, int row, int count, string expected)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Main");
-            var table = ws.Cell("B1048570").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(2).TotalsRowFormulaA1 = "SUM(Main!A1048573:E1048573)";
-            table.Field(1).TotalsRowFormulaA1 = $"SUM(Main!{reference})+Main!C1048573";
-            table.ShowTotalsRow = false;
-            var copy = ws.CopyTo("Copy").Tables.Single();
-            table.ShowTotalsRow = true;
-
-            ws.Row(row).InsertRowsAbove(count);
-            copy.ShowTotalsRow = true;
-
-            StringAssert.StartsWith(expected == "#REF!" ? "SUM(#REF!)" : $"SUM(Main!{expected})", copy.Field(1).TotalsRowFormulaA1);
-        }
-
-        [TestCase("B2:B5", "B2:B3", "B4:B5", true)]
-        [TestCase("B2:B5", "B2:B3", "B4:B5", false)]
-        [TestCase("B2:B5", "A2:B2", "B3:B5", true)]
-        [TestCase("B2:B5", "A2:B2", "B3:B5", false)]
-        [TestCase("B2:B5", "B3", "B2:B5", true)]
-        [TestCase("B2:B5", "B3", "B2:B5", false)]
-        [TestCase("B4:B5", "B3", "B4:B5", true)]
-        [TestCase("B4:B5", "B3", "B4:B5", false)]
-        [TestCase("B4:B8", "B4:B8", "#REF!", false)]
-        [TestCase("B4:B8", "B5:B9", "B4:B5", false)]
-        [TestCase("B4:B8", "B4", "B5:B8", false)]
-        [TestCase("A4:C5", "A1:A4", "A4:B5", true)]
-        [TestCase("A4:C5", "A1:A4", "A4:B5", false)]
-        [Issue("205")]
-        public void Hidden_totals_formula_loses_the_deleted_cells_like_the_formula_of_a_cell(string reference, string deletedCells, string expected, bool isAtEnd)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet();
-            var rows = isAtEnd ? XLHelper.MaxRowNumber - 5 : 0;
-            var table = ws.Cell(rows + 1, 1).InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(2).TotalsRowFormulaA1 = $"SUM({MoveRows(reference, rows)})";
-            table.ShowTotalsRow = false;
-
-            // At the end of the sheet, the hidden totals row is now after the last row.
-            if (isAtEnd)
-                ws.Row(1).InsertRowsAbove(1);
-
-            ws.Range(MoveRows(deletedCells, isAtEnd ? rows + 1 : 0)).Delete(XLShiftDeletedCells.ShiftCellsLeft);
-
-            if (isAtEnd)
-                ws.Row(1).Delete();
-
-            table.ShowTotalsRow = true;
-            Assert.AreEqual($"SUM({MoveRows(expected, rows)})", table.TotalsRow().CellsUsed().Single().FormulaA1);
-        }
-
-        [Test]
-        [Issue("205")]
-        public void Reference_wider_than_the_table_loses_rows_after_the_sheet_when_the_totals_row_goes_out()
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet();
-            var table = ws.Cell("B1048574").InsertTable(new[] { (1, 2, 3) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(2).TotalsRowFormulaA1 = "SUM(A1048576:E1048576)";
-
-            ws.Row(1).InsertRowsAbove(1);
-            ws.Row(1).Delete();
-            table.ShowTotalsRow = true;
-
-            Assert.AreEqual("SUM(#REF!)", ws.Cell("D1048576").FormulaA1);
-        }
-
-        [Test]
-        [Issue("205")]
-        public void Visible_totals_row_of_the_first_table_is_a_usual_row_for_the_formula_of_a_copy()
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Main");
-            var table = ws.Cell("B2").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(1).TotalsRowFormulaA1 = "SUM(Main!A3:E5)";
-            table.ShowTotalsRow = false;
-            var copySheet = ws.CopyTo("Copy");
-            var copy = copySheet.Tables.Single();
-            table.ShowTotalsRow = true;
-
-            ws.Range("A5:E5").Delete(XLShiftDeletedCells.ShiftCellsUp);
-            copy.ShowTotalsRow = true;
-
-            Assert.AreEqual("SUM(Main!A3:E4)", copySheet.Cell("C5").FormulaA1);
-        }
-
-        [TestCase("A2", "A1:A1048576")]
-        [TestCase("A1", "A2:A1048576")]
-        [Issue("205")]
-        public void Hidden_totals_formula_with_the_first_row_of_the_sheet_loses_only_the_deleted_cells(string deletedCell, string expected)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet();
-            var table = ws.Cell("A1048574").InsertTable(new[] { (1, 2) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(1).TotalsRowFormulaA1 = "SUM(A1:A1048576)";
-
-            ws.Row(5).InsertRowsAbove(1);
-            ws.Range(deletedCell).Delete(XLShiftDeletedCells.ShiftCellsLeft);
-            ws.Row(5).Delete();
-            table.ShowTotalsRow = true;
-
-            Assert.AreEqual($"SUM({expected})", ws.Cell("B1048576").FormulaA1);
-        }
-
-        [Test]
-        [Issue("205")]
-        public void Hidden_totals_formula_has_an_error_after_the_delete_of_the_first_table()
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet("Main");
-            var table = ws.Cell("B2").InsertTable(new[] { (1, 2) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(1).TotalsRowFormulaA1 = "Main!B4";
-            table.ShowTotalsRow = false;
-            var copySheet = ws.CopyTo("Copy");
-
-            ws.Rows(2, 3).Delete();
-            copySheet.Tables.Single().ShowTotalsRow = true;
-
-            Assert.AreEqual("#REF!", copySheet.Cell("C4").FormulaA1);
-        }
-
-        [Test]
-        [Issue("205")]
-        public void Reference_wider_than_the_table_ends_in_the_sheet_after_the_totals_row_goes_out()
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet();
-            var table = ws.Cell("B1048574").InsertTable(new[] { (1, 2, 3) }, "T");
-            table.ShowTotalsRow = true;
-            table.Field(2).TotalsRowFormulaA1 = "SUM(A1048575:E1048576)";
-
-            ws.Row(1).InsertRowsAbove(1);
-            Assert.IsFalse(table.ShowTotalsRow);
-            ws.Row(1).Delete();
-            table.ShowTotalsRow = true;
-
-            // The insert moves the last row of the reference out of the sheet, as for the formula of a cell.
-            Assert.AreEqual("SUM(A1048575:E1048575)", ws.Cell("D1048576").FormulaA1);
-        }
-
         [TestCase("A1:A1048576", true, 1048575)]
         [TestCase("A1:A1048576", true, 1048576)]
         [TestCase("A1:B1048576", true, 1048575)]
@@ -831,11 +623,6 @@ namespace ClosedXML.Tests.Excel.Ranges
 
             Assert.AreEqual(ws.Range(address), ws.MergedRanges.Single());
             Assert.AreEqual(ws.Range(address), ws.PageSetup.PrintAreas.Single());
-        }
-
-        private static string MoveRows(string address, int rows)
-        {
-            return Regex.Replace(address, "[0-9]+", match => (int.Parse(match.Value) + rows).ToString());
         }
 
         [Test]

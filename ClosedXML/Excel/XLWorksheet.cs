@@ -1515,6 +1515,11 @@ namespace ClosedXML.Excel
                 ShiftPageBreaks(PageSetup.RowBreaks, range.RangeAddress.FirstAddress.RowNumber, rowsShifted, XLHelper.MaxRowNumber);
         }
 
+        private List<XLTable> GetTablesWithTotalsRowIn(Area area)
+        {
+            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && area.Covers(table.Area.SliceFromBottom(1))).ToList();
+        }
+
         /// <summary>
         /// Remove the filter, the tables, the print areas and the merged ranges that lose all cells.
         /// </summary>
@@ -1568,29 +1573,6 @@ namespace ClosedXML.Excel
 
                 var area = Excel.Area.FromRangeAddress(range.RangeAddress);
                 return lostArea.Contains(area.FirstPoint) && lostArea.Contains(area.LastPoint) && isFixed?.Invoke(area) != true;
-            }
-        }
-
-        /// <summary>
-        /// Keep the formulas of the totals rows that lose their cells, so a table can show its totals row again.
-        /// Call it before the cells change.
-        /// </summary>
-        /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
-        internal void KeepFormulasOfLostTotalsRows(Area lostArea)
-        {
-            // A table that loses all its cells goes away.
-            foreach (var table in GetTablesWithTotalsRowIn(lostArea).Where(table => !lostArea.Contains(table.Area.FirstPoint)))
-                table.KeepTotalsRowFormulas();
-        }
-
-        private List<XLTable> GetTablesWithTotalsRowIn(Area area)
-        {
-            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && IsTotalsRowIn(table)).ToList();
-
-            bool IsTotalsRowIn(XLTable table)
-            {
-                var totalsRow = table.Area.SliceFromBottom(1);
-                return area.Contains(totalsRow.FirstPoint) && area.Contains(totalsRow.LastPoint);
             }
         }
 
@@ -1752,7 +1734,7 @@ namespace ClosedXML.Excel
             var isDelete = rowsShifted < 0;
             var lostArea = isDelete ? area : GetLostArea(area, rowsShifted, rows: true);
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : BeforeInsertOfRange(area, lostArea, rows: true, areRowsMoved);
-            var tablesWithoutTotalsRow = isDelete ? [] : GetTablesWithTotalsRowIn(lostArea);
+            var tablesWithoutTotalsRow = GetTablesWithTotalsRowIn(lostArea);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1766,9 +1748,8 @@ namespace ClosedXML.Excel
                     storedRange.WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
             }
 
-            // The last row of the table is now a data row. The shift of a kept formula needs the state before the insert.
             foreach (var table in tablesWithoutTotalsRow)
-                table._showTotalsRow = false;
+                table.OnLostTotalsRow();
 
             MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
             if (!isDelete)

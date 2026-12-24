@@ -60,7 +60,11 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
         /// This applies to the labels and formulas from <see cref="IXLTableField"/>, not to a formula that you set in a cell.
+        /// A custom formula changes like the formula of a cell. Thus a cell reference to the hidden totals row becomes
+        /// <c>#REF!</c>. A structured reference, for example <c>Sales[[#Totals],[Amount]]</c>, stays.
         /// A save with a hidden totals row does not write its labels and formulas to the file.
+        /// If you delete the full totals row, for example with its sheet row, the value becomes <c>false</c>. An insert that moves
+        /// the full row out of the sheet has the same result. The table then does not keep the labels and the formulas.
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
