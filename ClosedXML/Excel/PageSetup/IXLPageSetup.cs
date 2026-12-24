@@ -106,6 +106,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Sets the rows to repeat on the top of the printed pages.
         /// </summary>
+        /// <remarks>An insert or a delete of full rows in the sheet also changes these rows.</remarks>
         /// <param name="range">The range of rows to repeat on the top of the printed pages.</param>
         void SetRowsToRepeatAtTop(String range);
         /// <summary>
@@ -130,6 +131,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Sets the rows to repeat on the left of the printed pages.
         /// </summary>
+        /// <remarks>An insert or a delete of full columns in the sheet also changes these columns.</remarks>
         /// <param name="range">The range of rows to repeat on the left of the printed pages.</param>
         void SetColumnsToRepeatAtLeft(String range);
 

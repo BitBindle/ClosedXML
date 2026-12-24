@@ -910,8 +910,8 @@ namespace ClosedXML.Excel.IO
             // content, it gets saved into 1 of 2 possible locations in the XML structure.
             // First phase, save all the data validations that aren't references to other sheets into
             // the standard data validations section.
-            var dataValidationsStandard = new List<(IXLDataValidation DataValidation, string MinValue, string MaxValue)>();
-            var dataValidationsExtension = new List<(IXLDataValidation DataValidation, string MinValue, string MaxValue)>();
+            var dataValidationsStandard = new List<(XLDataValidation DataValidation, string MinValue, string MaxValue)>();
+            var dataValidationsExtension = new List<(XLDataValidation DataValidation, string MinValue, string MaxValue)>();
             if (options.ConsolidateDataValidationRanges)
             {
                 xlWorksheet.DataValidations.Consolidate();
@@ -919,6 +919,10 @@ namespace ClosedXML.Excel.IO
 
             foreach (var dv in xlWorksheet.DataValidations)
             {
+                // The user can remove all areas of a data validation, but a rule in the file must have one.
+                if (dv.Areas.Count == 0)
+                    continue;
+
                 var (minReferencesAnotherSheet, minValue) = UsesExternalSheet(xlWorksheet, dv.MinValue);
                 var (maxReferencesAnotherSheet, maxValue) = UsesExternalSheet(xlWorksheet, dv.MaxValue);
 
@@ -979,7 +983,7 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var (dv, minValue, maxValue) in dataValidationsStandard)
                 {
-                    var sequence = GetSequenceOfReferences(dv.Ranges, relative: false);
+                    var sequence = GetSequenceOfReferences(xlWorksheet, dv.Areas, relative: false);
                     var dataValidation = new DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
@@ -1057,7 +1061,7 @@ namespace ClosedXML.Excel.IO
 
                 foreach (var (dv, minValue, maxValue) in dataValidationsExtension)
                 {
-                    var sequence = GetSequenceOfReferences(dv.Ranges, relative: false);
+                    var sequence = GetSequenceOfReferences(xlWorksheet, dv.Areas, relative: false);
                     var dataValidation = new X14.DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
@@ -1456,32 +1460,6 @@ namespace ClosedXML.Excel.IO
             foreach (var area in areas)
             {
                 var rangeAddress = XLRangeAddress.FromSheetRange(worksheet, area);
-
-                // The relative text has no sheet prefix. The ranges are on the sheet that the writer
-                // saves, so the sheet is not deleted and the text needs no "#REF!" prefix.
-                Debug.Assert(!relative || rangeAddress.Worksheet is not { IsDeleted: true }, "The sheet of the range is deleted.");
-                var length = relative ? rangeAddress.FormatRelative(address) : rangeAddress.Format(address);
-                if (sequence.Length > 0)
-                    sequence.Append(' ');
-
-                sequence.Append(address[..length]);
-            }
-
-            return sequence.ToString();
-        }
-
-        /// <summary>
-        /// Get the text of a sequence of references (<c>sqref</c>). A space separates the ranges.
-        /// </summary>
-        /// <param name="ranges">The ranges.</param>
-        /// <param name="relative">Write the ranges without a <c>$</c> before a fixed row or column.</param>
-        private static string GetSequenceOfReferences(IEnumerable<IXLRange> ranges, bool relative)
-        {
-            var sequence = new StringBuilder();
-            Span<char> address = stackalloc char[XLRangeAddress.MaxTextLength];
-            foreach (var range in ranges)
-            {
-                var rangeAddress = ((XLRangeBase)range).RangeAddress;
 
                 // The relative text has no sheet prefix. The ranges are on the sheet that the writer
                 // saves, so the sheet is not deleted and the text needs no "#REF!" prefix.

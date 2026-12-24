@@ -93,6 +93,15 @@ The sort state is held by ``IXLAutoFilter.Sorted`` (indicating that range has be
 ``IXLAutoFilter.SortColumn`` (column that was used for sorting) and ``IXLAutoFilter.SortOrder``.
 The latter two values contain undefined value for unsorted autofilter.
 
+Insert and delete of columns
+============================
+
+If you insert or delete a column in the range of an autofilter, the conditions and the sort state move
+with their columns. A delete of a column removes its condition. If you delete the sorted column,
+``IXLAutoFilter.Sorted`` becomes ``false``.
+
+Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
+
 Filtering
 =========
 

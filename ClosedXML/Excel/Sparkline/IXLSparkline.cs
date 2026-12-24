@@ -23,7 +23,8 @@ public interface IXLSparkline
     /// </summary>
     /// <remarks>
     /// If source data is a single sheet reference, it must contain cells from either a single
-    /// row or a single column.
+    /// row or a single column. The source data changes after an insert or a delete of cells
+    /// and after a rename of a sheet.
     /// </remarks>
     /// <exception cref="ArgumentException">Throws when trying to set a range is from different
     ///   worksheet than the sparkline.</exception>

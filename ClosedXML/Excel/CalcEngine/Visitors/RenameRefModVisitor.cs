@@ -27,6 +27,14 @@ internal class RenameRefModVisitor : RefModVisitor
         init => _tables = value.ToDictionary(x => x.Key, x => x.Value, XLHelper.NameComparer);
     }
 
+    /// <summary>
+    /// Create a visitor for the rename of one sheet.
+    /// </summary>
+    internal static RenameRefModVisitor ForSheet(string oldSheetName, string newSheetName)
+    {
+        return new RenameRefModVisitor { Sheets = new Dictionary<string, string?> { { oldSheetName, newSheetName } } };
+    }
+
     protected override ReadOnlySpan<char> ModifySheet(ModContext ctx, ReadOnlySpan<char> sheetName)
     {
         // The span of a null name is empty. An empty result means that the sheet has been deleted.

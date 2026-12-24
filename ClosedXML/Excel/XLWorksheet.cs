@@ -1264,6 +1264,7 @@ namespace ClosedXML.Excel
             }
 
             ShiftPageBreaksColumns(range, columnsShifted);
+            ShiftColumnNumbers(range, columnsShifted);
 
             var sheetListeners = GetSheetListeners();
 
@@ -1331,6 +1332,7 @@ namespace ClosedXML.Excel
             }
 
             ShiftPageBreaksRows(range, rowsShifted);
+            ShiftRowNumbers(range, rowsShifted);
 
             var sheetListeners = GetSheetListeners();
 
@@ -1351,6 +1353,57 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Shift the parts of the sheet that have row numbers instead of ranges.
+        /// </summary>
+        private void ShiftRowNumbers(XLRange range, int rowsShifted)
+        {
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            if (!area.HasFullRowWidth)
+                return;
+
+            var pageSetup = (XLPageSetup)PageSetup;
+            if (rowsShifted > 0)
+                pageSetup.InsertRows(area.TopRow, rowsShifted);
+            else
+                pageSetup.DeleteRows(area.TopRow, -rowsShifted);
+        }
+
+        /// <summary>
+        /// Shift the parts of the sheet that have column numbers instead of ranges.
+        /// </summary>
+        private void ShiftColumnNumbers(XLRange range, int columnsShifted)
+        {
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            if (area.HasFullColumnHeight)
+            {
+                var pageSetup = (XLPageSetup)PageSetup;
+                if (columnsShifted > 0)
+                    pageSetup.InsertColumns(area.LeftColumn, columnsShifted);
+                else
+                    pageSetup.DeleteColumns(area.LeftColumn, -columnsShifted);
+            }
+
+            // The ranges of the filters have not been shifted yet.
+            if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
+                ShiftFilter(AutoFilter, filterRange.RangeAddress);
+
+            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
+            {
+                if (table.ExistingAutoFilter is { } tableFilter)
+                    ShiftFilter(tableFilter, table.RangeAddress);
+            }
+
+            void ShiftFilter(XLAutoFilter filter, IXLRangeAddress filterAddress)
+            {
+                var filterArea = Excel.Area.FromRangeAddress(filterAddress);
+                if (columnsShifted > 0)
+                    filter.InsertColumns(filterArea, area.SliceFromLeft(1).ExtendRight(columnsShifted - 1));
+                else
+                    filter.DeleteColumns(filterArea, area);
+            }
+        }
+
         private List<ISheetListener> GetSheetListeners()
         {
             var sheetListeners = new List<ISheetListener>
@@ -1358,7 +1411,6 @@ namespace ClosedXML.Excel
                 Workbook.CalcEngine,
                 Hyperlinks,
                 Workbook.DefinedNamesInternal,
-                DataValidations,
             };
             foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
                 sheetListeners.Add(unsupportedSheet.DefinedNames);
@@ -1366,11 +1418,13 @@ namespace ClosedXML.Excel
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.DefinedNames);
 
-            sheetListeners.AddRange(SparklineGroupsInternal);
-
-            // CF can contain formulas for any worksheet, notify about all changes
+            // Their formulas can refer to any worksheet, notify about all changes
             foreach (var worksheet in Workbook.WorksheetsInternal)
+            {
+                sheetListeners.Add(worksheet.DataValidations);
+                sheetListeners.AddRange(worksheet.SparklineGroupsInternal);
                 sheetListeners.Add(worksheet.ConditionalFormats);
+            }
 
             return sheetListeners;
         }

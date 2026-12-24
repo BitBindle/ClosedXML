@@ -187,6 +187,11 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// The autofilter, if something already uses it. The <see cref="XLAutoFilter.Range"/> can be out of date.
+        /// </summary>
+        internal XLAutoFilter? ExistingAutoFilter => _autoFilter;
+
+        /// <summary>
         /// Does the table show an autofilter with a condition that can hide a row?
         /// </summary>
         internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
