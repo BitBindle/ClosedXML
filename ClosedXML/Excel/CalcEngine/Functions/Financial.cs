@@ -25,15 +25,15 @@ namespace ClosedXML.Excel.CalcEngine
             // COUPNCD Returns the next coupon date after the settlement date
             // COUPNUM Returns the number of coupons payable between the settlement date and maturity date
             // COUPPCD Returns the previous coupon date before the settlement date
-            // CUMIPMT Returns the cumulative interest paid between two periods
-            // CUMPRINC Returns the cumulative principal paid on a loan between two periods
-            // DB Returns the depreciation of an asset for a specified period by using the fixed-declining balance method
-            // DDB Returns the depreciation of an asset for a specified period by using the double-declining balance method or some other method that you specify
+            ce.RegisterFunction("CUMIPMT", 6, 6, AdaptLastThreeOptional(CumIpmt, 0, 0, 0), FunctionFlags.Scalar); // Returns the cumulative interest paid between two periods
+            ce.RegisterFunction("CUMPRINC", 6, 6, AdaptLastThreeOptional(CumPrinc, 0, 0, 0), FunctionFlags.Scalar); // Returns the cumulative principal paid on a loan between two periods
+            ce.RegisterFunction("DB", 4, 5, AdaptLastTwoOptional(Db, 0, 12), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the fixed-declining balance method
+            ce.RegisterFunction("DDB", 4, 5, AdaptLastTwoOptional(Ddb, 0, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the double-declining balance method or some other method that you specify
             // DISC Returns the discount rate for a security
             // DOLLARDE Converts a dollar price, expressed as a fraction, into a dollar price, expressed as a decimal number
             // DOLLARFR Converts a dollar price, expressed as a decimal number, into a dollar price, expressed as a fraction
             // DURATION Returns the annual duration of a security with periodic interest payments
-            // EFFECT Returns the effective annual interest rate
+            ce.RegisterFunction("EFFECT", 2, 2, AdaptWithoutLogical(Effect), FunctionFlags.Scalar); // Returns the effective annual interest rate
             ce.RegisterFunction("FV", 3, 5, AdaptLastTwoOptional(Fv, 0, 0), FunctionFlags.Scalar); // Returns the future value of an investment
             // FVSCHEDULE Returns the future value of an initial principal after applying a series of compound interest rates
             // INTRATE Returns the interest rate for a fully invested security
@@ -41,8 +41,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IRR", 1, 2, AdaptLastOptional(Irr, 0.1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Returns the internal rate of return for a series of cash flows
             // ISPMT Calculates the interest paid during a specific period of an investment
             // MDURATION Returns the Macauley modified duration for a security with an assumed par value of $100
-            // MIRR Returns the internal rate of return where positive and negative cash flows are financed at different rates
-            // NOMINAL Returns the annual nominal interest rate
+            ce.RegisterFunction("MIRR", 3, 3, Adapt(Mirr), FunctionFlags.Range, AllowRange.Only, 0); // Returns the internal rate of return where positive and negative cash flows are financed at different rates
+            ce.RegisterFunction("NOMINAL", 2, 2, AdaptWithoutLogical(Nominal), FunctionFlags.Scalar); // Returns the annual nominal interest rate
             ce.RegisterFunction("NPER", 3, 5, AdaptLastTwoOptional(Nper, 0, 0), FunctionFlags.Scalar); // Returns the number of periods for an investment
             ce.RegisterFunction("NPV", 2, 255, Adapt(Npv), FunctionFlags.Range, AllowRange.Except, 0); // Returns the net present value of an investment based on a series of periodic cash flows and a discount rate
             // ODDFPRICE Returns the price per $100 face value of a security with an odd first period
@@ -51,7 +51,7 @@ namespace ClosedXML.Excel.CalcEngine
             // ODDLYIELD Returns the yield of a security with an odd last period
             // PDURATION Returns the number of periods required by an investment to reach a specified value
             ce.RegisterFunction("PMT", 3, 5, AdaptLastTwoOptional(Pmt, 0, 0), FunctionFlags.Scalar); // Returns the periodic payment for an annuity
-            // PPMT Returns the payment on the principal for an investment for a given period
+            ce.RegisterFunction("PPMT", 4, 6, AdaptLastTwoOptional(Ppmt, 0, 0), FunctionFlags.Scalar); // Returns the payment on the principal for an investment for a given period
             // PRICE Returns the price per $100 face value of a security that pays periodic interest
             // PRICEDISC Returns the price per $100 face value of a discounted security
             // PRICEMAT Returns the price per $100 face value of a security that pays interest at maturity
@@ -59,17 +59,115 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("RATE", 3, 6, AdaptLastThreeOptional(Rate, 0, 0, 0.1), FunctionFlags.Scalar); // Returns the interest rate per period of an annuity
             // RECEIVED Returns the amount received at maturity for a fully invested security
             // RRI Returns an equivalent interest rate for the growth of an investment
-            // SLN Returns the straight-line depreciation of an asset for one period
-            // SYD Returns the sum-of-years' digits depreciation of an asset for a specified period
+            ce.RegisterFunction("SLN", 3, 3, Adapt(Sln), FunctionFlags.Scalar); // Returns the straight-line depreciation of an asset for one period
+            ce.RegisterFunction("SYD", 4, 4, Adapt(Syd), FunctionFlags.Scalar); // Returns the sum-of-years' digits depreciation of an asset for a specified period
             // TBILLEQ Returns the bond-equivalent yield for a Treasury bill
             // TBILLPRICE Returns the price per $100 face value for a Treasury bill
             // TBILLYIELD Returns the yield for a Treasury bill
             // VDB Returns the depreciation of an asset for a specified or partial period by using a declining balance method
-            // XIRR Returns the internal rate of return for a schedule of cash flows that is not necessarily periodic
-            // XNPV Returns the net present value for a schedule of cash flows that is not necessarily periodic
+            ce.RegisterFunction("XIRR", 2, 3, AdaptLastOptional(XIrr, 0.1), FunctionFlags.Range, AllowRange.Only, 0, 1); // Returns the internal rate of return for a schedule of cash flows that is not necessarily periodic
+            ce.RegisterFunction("XNPV", 3, 3, Adapt(XNpv), FunctionFlags.Range, AllowRange.Except, 0); // Returns the net present value for a schedule of cash flows that is not necessarily periodic
             // YIELD Returns the yield on a security that pays periodic interest
             // YIELDDISC Returns the annual yield for a discounted security; for example, a Treasury bill
             // YIELDMAT Returns the annual yield of a security that pays interest at maturity
+        }
+
+        private static AnyValue CumIpmt(CalcContext ctx, double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type)
+        {
+            return SumPeriods(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type, principal: false);
+        }
+
+        private static AnyValue CumPrinc(CalcContext ctx, double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type)
+        {
+            return SumPeriods(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type, principal: true);
+        }
+
+        /// <summary>
+        /// Sum the interest or the principal parts of the payments from the start period to the end period.
+        /// </summary>
+        private static AnyValue SumPeriods(double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type, bool principal)
+        {
+            numberOfPayments = Math.Truncate(numberOfPayments);
+            startPeriod = Math.Truncate(startPeriod);
+            endPeriod = Math.Truncate(endPeriod);
+            if (rate <= 0 || numberOfPayments <= 0 || presentValue <= 0)
+                return XLError.NumberInvalid;
+
+            if (startPeriod < 1 || startPeriod > endPeriod || endPeriod > numberOfPayments || type is not (0 or 1))
+                return XLError.NumberInvalid;
+
+            // The principal part of a payment is payment / (1 + rate)^(numberOfPayments - period + 1), so the parts are
+            // a geometric series. The sum has no loop, because the number of periods has no limit.
+            var discount = 1 / (1 + rate);
+            var payment = -presentValue * rate / (1 - Math.Pow(discount, numberOfPayments));
+            var principalSum = 0.0;
+            var seriesStart = startPeriod;
+            if (type != 0)
+            {
+                payment *= discount;
+                if (startPeriod == 1)
+                {
+                    // The first payment is at the start of the first period, so all of it is principal.
+                    principalSum = payment;
+                    seriesStart = 2;
+                }
+            }
+
+            if (seriesStart <= endPeriod)
+                principalSum += payment * (Math.Pow(discount, numberOfPayments - endPeriod) - Math.Pow(discount, numberOfPayments - seriesStart + 1)) / rate;
+
+            return principal ? principalSum : payment * (endPeriod - startPeriod + 1) - principalSum;
+        }
+
+        private static AnyValue Db(double cost, double salvage, double life, double period, double month)
+        {
+            month = Math.Truncate(month);
+            if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || month is < 1 or > 12)
+                return XLError.NumberInvalid;
+
+            // An incomplete first year moves the rest of its depreciation to one extra year.
+            var lastPeriod = month < 12 ? life + 1 : life;
+            if (period > lastPeriod)
+                return XLError.NumberInvalid;
+
+            if (cost == 0)
+                return 0;
+
+            var rate = Math.Round(1 - Math.Pow(salvage / cost, 1 / life), 3, MidpointRounding.AwayFromZero);
+            var firstDepreciation = cost * rate * month / 12;
+            if (period <= 1)
+                return firstDepreciation;
+
+            // Each full period leaves (1 - rate) of the value.
+            var isExtraPeriod = period > life;
+            var fullPeriods = Math.Ceiling(isExtraPeriod ? life : period) - (isExtraPeriod ? 1 : 2);
+            var value = (cost - firstDepreciation) * Math.Pow(1 - rate, fullPeriods);
+            return isExtraPeriod
+                ? value * rate * (12 - month) / 12
+                : value * rate;
+        }
+
+        private static AnyValue Ddb(double cost, double salvage, double life, double period, double factor)
+        {
+            if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || factor <= 0 || period > life)
+                return XLError.NumberInvalid;
+
+            // The rate can't take more than the full value in the first period.
+            var rate = Math.Min(factor / life, 1);
+            var startValue = period <= 1 ? cost : cost * Math.Pow(1 - rate, period - 1);
+            var endValue = period <= 1 ? cost * (1 - rate) : cost * Math.Pow(1 - rate, period);
+
+            return Math.Max(startValue - Math.Max(endValue, salvage), 0);
+        }
+
+        private static ScalarValue Effect(CalcContext ctx, double nominalRate, double periodsPerYear)
+        {
+            periodsPerYear = Math.Truncate(periodsPerYear);
+            if (nominalRate <= 0 || periodsPerYear < 1)
+                return XLError.NumberInvalid;
+
+            var rate = Math.Pow(1 + nominalRate / periodsPerYear, periodsPerYear) - 1;
+            return double.IsInfinity(rate) ? XLError.NumberInvalid : rate;
         }
 
         private static AnyValue Fv(double rate, double numberOfPayments, double pmt, double presentValue, double type)
@@ -101,12 +199,22 @@ namespace ClosedXML.Excel.CalcEngine
             if (period < 1 || period > numberOfPayments)
                 return XLError.NumberInvalid;
 
-            double ipmt = FvInternal(rate, period - 1, PmtInternal(rate, numberOfPayments, presentValue, futureValue, type), presentValue, type) * rate;
+            var payment = PmtInternal(rate, numberOfPayments, presentValue, futureValue, type);
+            return IpmtInternal(rate, period, payment, presentValue, type);
+        }
 
+        private static double IpmtInternal(double rate, double period, double payment, double presentValue, double type)
+        {
             if (type != 0.0)
-                ipmt /= (1 + rate);
+            {
+                // The first payment is at the start of the first period, so there is no interest yet.
+                if (period <= 1)
+                    return 0;
 
-            return ipmt;
+                return FvInternal(rate, period - 1, payment, presentValue, type) * rate / (1 + rate);
+            }
+
+            return FvInternal(rate, period - 1, payment, presentValue, type) * rate;
         }
 
         private static AnyValue Irr(CalcContext ctx, AnyValue values, double guess)
@@ -131,6 +239,47 @@ namespace ClosedXML.Excel.CalcEngine
 
                 return (value, derivative);
             });
+        }
+
+        private static AnyValue Mirr(CalcContext ctx, AnyValue values, double financeRate, double reinvestRate)
+        {
+            if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
+                return error;
+
+            var cashFlows = state.Values;
+            if (!cashFlows.Exists(static x => x > 0) || !cashFlows.Exists(static x => x < 0))
+                return XLError.DivisionByZero;
+
+            // The payments use the finance rate to the first period, the income uses the reinvest rate to the last period.
+            var lastPeriod = cashFlows.Count - 1;
+            var payments = 0.0;
+            var income = 0.0;
+            for (var i = 0; i <= lastPeriod; i++)
+            {
+                if (cashFlows[i] < 0)
+                    payments += cashFlows[i] / Math.Pow(1 + financeRate, i);
+                else
+                    income += cashFlows[i] * Math.Pow(1 + reinvestRate, lastPeriod - i);
+            }
+
+            // A rate of -100% has no present value.
+            if (double.IsInfinity(payments))
+                return XLError.DivisionByZero;
+
+            var rate = Math.Pow(-income / payments, 1.0 / lastPeriod) - 1;
+            if (double.IsNaN(rate) || double.IsInfinity(rate))
+                return XLError.DivisionByZero;
+
+            return rate;
+        }
+
+        private static ScalarValue Nominal(CalcContext ctx, double effectiveRate, double periodsPerYear)
+        {
+            periodsPerYear = Math.Truncate(periodsPerYear);
+            if (effectiveRate <= 0 || periodsPerYear < 1)
+                return XLError.NumberInvalid;
+
+            return (Math.Pow(1 + effectiveRate, 1 / periodsPerYear) - 1) * periodsPerYear;
         }
 
         private static AnyValue Nper(double rate, double pmt, double presentValue, double futureValue, double type)
@@ -189,6 +338,20 @@ namespace ClosedXML.Excel.CalcEngine
                (1 + rate * timingOffset) / ((Math.Pow(1.0 + rate, numberOfPayments) - 1) / rate);
         }
 
+        private static AnyValue Ppmt(double rate, double period, double numberOfPayments, double presentValue, double futureValue, double type)
+        {
+            if (numberOfPayments <= 0 || rate <= -1)
+                return XLError.NumberInvalid;
+
+            numberOfPayments = Math.Ceiling(numberOfPayments);
+
+            if (period < 1 || period > numberOfPayments)
+                return XLError.NumberInvalid;
+
+            var payment = PmtInternal(rate, numberOfPayments, presentValue, futureValue, type);
+            return payment - IpmtInternal(rate, period, payment, presentValue, type);
+        }
+
         private static AnyValue Pv(double rate, double numberOfPayments, double pmt, double futureValue, double type)
         {
             if (rate <= -1)
@@ -230,16 +393,125 @@ namespace ClosedXML.Excel.CalcEngine
             });
         }
 
+        private static ScalarValue Sln(CalcContext ctx, double cost, double salvage, double life)
+        {
+            if (life == 0)
+                return XLError.DivisionByZero;
+
+            return (cost - salvage) / life;
+        }
+
+        private static ScalarValue Syd(CalcContext ctx, double cost, double salvage, double life, double period)
+        {
+            if (salvage < 0 || period < 1 || period > life)
+                return XLError.NumberInvalid;
+
+            return (cost - salvage) * (life - period + 1) * 2 / (life * (life + 1));
+        }
+
+        private static AnyValue XIrr(CalcContext ctx, AnyValue values, AnyValue dates, double guess)
+        {
+            if (guess <= -1)
+                return XLError.NumberInvalid;
+
+            if (!GetDatedCashFlows(ctx, values, dates).TryPickT0(out var cashFlows, out var error))
+                return error;
+
+            if (!cashFlows.Exists(static x => x.Amount > 0) || !cashFlows.Exists(static x => x.Amount < 0))
+                return XLError.NumberInvalid;
+
+            const int maxIterations = 100;
+            const double accuracy = 1e-8;
+            return FindRate(ctx, guess, rate =>
+            {
+                var value = 0.0;
+                var derivative = 0.0;
+                foreach (var (amount, years) in cashFlows)
+                {
+                    var discounted = amount / Math.Pow(1 + rate, years);
+                    value += discounted;
+                    derivative -= years * discounted / (1 + rate);
+                }
+
+                return (value, derivative);
+            }, maxIterations, accuracy, minimumRate: -1);
+        }
+
+        private static AnyValue XNpv(CalcContext ctx, double rate, AnyValue values, AnyValue dates)
+        {
+            if (rate < 0)
+                return XLError.NumberInvalid;
+
+            if (!GetDatedCashFlows(ctx, values, dates).TryPickT0(out var cashFlows, out var error))
+                return error;
+
+            var sum = 0.0;
+            foreach (var (amount, years) in cashFlows)
+                sum += amount / Math.Pow(1 + rate, years);
+
+            return sum;
+        }
+
         /// <summary>
-        /// Find a root of a function by Newton's method, as IRR and RATE do in Excel.
+        /// Get the cash flows of <c>XIRR</c> and <c>XNPV</c>. A year has 365 days and starts at the first date.
+        /// </summary>
+        private static OneOf<List<(double Amount, double Years)>, XLError> GetDatedCashFlows(CalcContext ctx, AnyValue values, AnyValue dates)
+        {
+            var amounts = new List<double>();
+            foreach (var value in ctx.GetAllValues(values))
+            {
+                ctx.ThrowIfCancelled();
+                if (!ToNumber(value).TryPickT0(out var amount, out var error))
+                    return error;
+
+                amounts.Add(amount);
+            }
+
+            var cashFlows = new List<(double Amount, double Years)>(amounts.Count);
+            var firstDate = 0.0;
+            foreach (var value in ctx.GetAllValues(dates))
+            {
+                ctx.ThrowIfCancelled();
+                if (!ToNumber(value).TryPickT0(out var date, out var error))
+                    return error;
+
+                if (date < 0 || date >= ctx.DateSystemUpperLimit)
+                    return XLError.IncompatibleValue;
+
+                date = Math.Truncate(date);
+                if (cashFlows.Count == 0)
+                    firstDate = date;
+
+                if (date < firstDate || cashFlows.Count == amounts.Count)
+                    return XLError.NumberInvalid;
+
+                cashFlows.Add((amounts[cashFlows.Count], (date - firstDate) / 365));
+            }
+
+            if (cashFlows.Count != amounts.Count)
+                return XLError.NumberInvalid;
+
+            return cashFlows;
+
+            OneOf<double, XLError> ToNumber(ScalarValue value)
+            {
+                return value.IsLogical ? XLError.IncompatibleValue : value.ToNumber(ctx.Culture, ctx.TimeProvider);
+            }
+        }
+
+        /// <summary>
+        /// Find a root of a function by Newton's method, as IRR, RATE and XIRR do in Excel.
         /// </summary>
         /// <param name="ctx">Calculation context.</param>
         /// <param name="guess">The first estimate of the rate.</param>
         /// <param name="function">The value of the function and its derivative for a rate.</param>
-        private static AnyValue FindRate(CalcContext ctx, double guess, Func<double, (double Value, double Derivative)> function)
+        /// <param name="maxIterations">The maximum number of iterations.</param>
+        /// <param name="accuracy">The search ends when the rate changes by less than this value.</param>
+        /// <param name="minimumRate">The function is not defined for this rate and for lower rates.</param>
+        private static AnyValue FindRate(CalcContext ctx, double guess, Func<double, (double Value, double Derivative)> function, int maxIterations = MaxIterations, double accuracy = Accuracy, double minimumRate = double.NegativeInfinity)
         {
             var rate = guess;
-            for (var iteration = 0; iteration < MaxIterations; iteration++)
+            for (var iteration = 0; iteration < maxIterations; iteration++)
             {
                 ctx.ThrowIfCancelled();
                 var (value, derivative) = function(rate);
@@ -247,7 +519,16 @@ namespace ClosedXML.Excel.CalcEngine
                 if (double.IsNaN(nextRate) || double.IsInfinity(nextRate))
                     return XLError.NumberInvalid;
 
-                if (Math.Abs(nextRate - rate) < Accuracy)
+                // Go only half of the way to the limit when the step goes past it. A shorter step doesn't show that
+                // the rate is near a root.
+                if (nextRate <= minimumRate)
+                {
+                    rate = (rate + minimumRate) / 2;
+                    continue;
+                }
+
+                // Near the limit, each step is small, also far from a root. So compare the step with the distance.
+                if (Math.Abs(nextRate - rate) < accuracy * Math.Min(1, rate - minimumRate))
                     return nextRate;
 
                 rate = nextRate;

@@ -123,6 +123,53 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
+        public static CalcEngineFunction Adapt(Func<CalcContext, double, double, double, double, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = ToNumber(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = ToNumber(args[2], ctx);
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                var arg3Converted = ToNumber(args[3], ctx);
+                if (!arg3Converted.TryPickT0(out var arg3, out var err3))
+                    return err3;
+
+                return f(ctx, arg0, arg1, arg2, arg3).ToAnyValue();
+            };
+        }
+
+        /// <summary>
+        /// An adapter for <c>CONVERT</c>. The number can't be a logical.
+        /// </summary>
+        public static CalcEngineFunction AdaptWithoutLogical(Func<CalcContext, double, string, string, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumberWithoutLogical(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = ToText(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = ToText(args[2], ctx);
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                return f(ctx, arg0, arg1, arg2).ToAnyValue();
+            };
+        }
+
         public static CalcEngineFunction Adapt(Func<CalcContext, double, double, string, ScalarValue> f)
         {
             return (ctx, args) =>
@@ -286,6 +333,46 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return err1;
 
                 return f(ctx, arg0, arg1);
+            };
+        }
+
+        public static CalcEngineFunction Adapt(Func<CalcContext, double, AnyValue, AnyValue, AnyValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                return f(ctx, arg0, args[1], args[2]);
+            };
+        }
+
+        public static CalcEngineFunction Adapt(Func<CalcContext, AnyValue, double, double, AnyValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg1Converted = ToNumber(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = ToNumber(args[2], ctx);
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                return f(ctx, args[0], arg1, arg2);
+            };
+        }
+
+        public static CalcEngineFunction AdaptLastOptional(Func<CalcContext, AnyValue, AnyValue, double, AnyValue> f, double lastDefault)
+        {
+            return (ctx, args) =>
+            {
+                var arg2Converted = args.Length > 2 ? ToNumber(args[2], ctx) : lastDefault;
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                return f(ctx, args[0], args[1], arg2);
             };
         }
 
@@ -730,6 +817,75 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 var arg2 = args.Length > 2 ? args[2] : default(AnyValue?);
                 return f(ctx, arg0, args[1], arg2);
+            };
+        }
+
+        /// <summary>
+        /// An adapter for <c>RANK</c>. The last argument is a number, any number except 0 is <c>true</c>.
+        /// </summary>
+        public static CalcEngineFunction AdaptRank(Func<CalcContext, double, AnyValue, bool, AnyValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg2Converted = args.Length > 2 ? ToNumber(args[2], ctx) : 0;
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                return f(ctx, arg0, args[1], arg2 != 0);
+            };
+        }
+
+        /// <summary>
+        /// An adapter for <c>{NETWORKDAYS,WORKDAY}.INTL</c>. An omitted argument is blank.
+        /// </summary>
+        public static CalcEngineFunction AdaptLastTwoOptional(Func<CalcContext, ScalarValue, ScalarValue, ScalarValue, AnyValue, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToScalarValue(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = ToScalarValue(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = args.Length > 2 ? ToScalarValue(args[2], ctx) : ScalarValue.Blank;
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                var arg3 = args.Length > 3 ? args[3] : AnyValue.Blank;
+
+                return f(ctx, arg0, arg1, arg2, arg3).ToAnyValue();
+            };
+        }
+
+        /// <summary>
+        /// An adapter for functions that convert a number between two numeral systems. The number can be a number
+        /// or a text.
+        /// </summary>
+        public static CalcEngineFunction AdaptLastOptional(Func<CalcContext, ScalarValue, double?, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToScalarValue(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                double? arg1 = null;
+                if (args.Length > 1)
+                {
+                    if (!ToNumberWithoutLogical(args[1], ctx).TryPickT0(out var arg1Number, out var err1))
+                        return err1;
+
+                    arg1 = arg1Number;
+                }
+
+                return f(ctx, arg0, arg1).ToAnyValue();
             };
         }
 

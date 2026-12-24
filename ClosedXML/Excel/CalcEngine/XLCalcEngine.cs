@@ -713,6 +713,7 @@ namespace ClosedXML.Excel.CalcEngine
             var fr = new FunctionRegistry();
 
             // register built-in functions (and constants)
+            Database.Register(fr);
             Engineering.Register(fr);
             Information.Register(fr);
             Logical.Register(fr);

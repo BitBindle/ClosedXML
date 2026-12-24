@@ -69,7 +69,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            return _function(ctx, args);
+            return Invoke(ctx, args);
         }
 
         /// <summary>
@@ -79,14 +79,14 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (_flags.HasFlag(FunctionFlags.ReturnsArray) && _allowRanges == AllowRange.All)
             {
-                return _function!(ctx, args);
+                return Invoke(ctx, args);
             }
 
             // Without a multi-value argument of a scalar parameter, there is nothing to calculate per item and
             // the result can stay a reference or an array, e.g. INDEX(A1:B3,0,1).
             if (!HasMultiValueScalarArgument(args))
             {
-                return _function(ctx, args);
+                return Invoke(ctx, args);
             }
 
             // Step 1: For scalar parameters of function, determine maximum size of scalar
@@ -152,7 +152,7 @@ namespace ClosedXML.Excel.CalcEngine
                             : item.ToAnyValue();
                     }
 
-                    var itemResult = _function(ctx, itemArg);
+                    var itemResult = Invoke(ctx, itemArg);
 
                     // Even if function returns an array, only the top-left value of array is used
                     // as a result for the item, per tests with FILTERXML.
@@ -163,6 +163,17 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return new ConstArray(result);
+        }
+
+        /// <summary>
+        /// Call the function. A cell can't have a value that is not a finite number, so such a result is <c>#NUM!</c>.
+        /// </summary>
+        private AnyValue Invoke(CalcContext ctx, Span<AnyValue> args)
+        {
+            var result = _function(ctx, args);
+            return result.TryPickScalar(out var scalar, out _) && scalar.IsNumber && !double.IsFinite(scalar.GetNumber())
+                ? XLError.NumberInvalid
+                : result;
         }
 
         private void IntersectArguments(CalcContext ctx, Span<AnyValue> args)

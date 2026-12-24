@@ -18,16 +18,16 @@ internal class TallyCriteria : ITally
     private readonly List<(XLRangeAddress Area, Criteria Criteria)> _criteriaRanges = new();
 
     /// <summary>
-    /// A method to convert a value in the tally area to a number. If scalar value shouldn't be tallied, return null.
+    /// A method to convert a value in the tally area to a number. If null, only numbers are tallied and an error is
+    /// the result of the tally.
     /// </summary>
-    private readonly Func<ScalarValue, double?> _toNumber;
+    private readonly Func<ScalarValue, double>? _toNumber;
 
     internal TallyCriteria()
-        : this(static cellValue => cellValue.TryPickNumber(out var number) ? number : null)
     {
     }
 
-    internal TallyCriteria(Func<ScalarValue, double?> toNumber)
+    internal TallyCriteria(Func<ScalarValue, double> toNumber)
     {
         _toNumber = toNumber;
     }
@@ -77,9 +77,12 @@ internal class TallyCriteria : ITally
                 var origin = area.FirstAddress;
                 var shifted = new Point(origin.RowNumber + rowOfs, origin.ColumnNumber + colOfs);
                 var cellValue = ctx.GetCellValue(area.Worksheet, shifted.Row, shifted.Column);
-                var number = _toNumber(cellValue);
-                if (number is not null)
-                    state = state.Tally(number.Value);
+                if (_toNumber is not null)
+                    state = state.Tally(_toNumber(cellValue));
+                else if (cellValue.TryPickNumber(out var number, out var cellError))
+                    state = state.Tally(number);
+                else if (cellValue.IsError)
+                    return cellError;
             }
         }
 

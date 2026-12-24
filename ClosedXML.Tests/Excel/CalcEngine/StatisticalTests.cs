@@ -1415,5 +1415,218 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate($"{functionName}(B1)"));
             Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate($"{functionName}(B1:B2)"));
         }
+
+        [TestCase("AVERAGEIF(B2:B5,\"<23000\")", 14000)]
+        [TestCase("AVERAGEIF(A2:A5,\"<250000\")", 150000)]
+        [TestCase("AVERAGEIF(A2:A5,\">250000\",B2:B5)", 24500)]
+        [TestCase("AVERAGEIF(A2:A5,\">250000\",B2)", 24500)] // The average range gets the shape of the range
+        [TestCase("AVERAGEIF(C2:C6,\"=*West\",D2:D6)", 16733.5)]
+        [TestCase("AVERAGEIF(C2:C6,\"<>*(New Office)\",D2:D6)", 18589)]
+        [TestCase("AVERAGEIFS(B2:B5,A2:A5,\">100000\",A2:A5,\"<400000\")", 17500)]
+        [TestCase("AVERAGEIFS(D2:D6,C2:C6,\"*e*\",D2:D6,\">10000\")", 34733.5)]
+        public void AverageIf_averages_cells_that_match_criteria(string formula, double expected)
+        {
+            using var wb = CreateAverageIfWorkbook();
+            Assert.AreEqual(expected, (double)wb.Worksheet(1).Evaluate(formula), XLHelper.Epsilon);
+        }
+
+        [TestCase("AVERAGEIF(A2:A5,\"<95000\")", XLError.DivisionByZero)]
+        [TestCase("AVERAGEIF(C2:C5,\"East\")", XLError.DivisionByZero)] // A text is not averaged
+        [TestCase("AVERAGEIF({1,2},1)", XLError.IncompatibleValue)]
+        [TestCase("AVERAGEIF(A2:A5,1,{1,2})", XLError.IncompatibleValue)]
+        [TestCase("AVERAGEIFS(A2:A5,B2:B5,0)", XLError.DivisionByZero)]
+        [TestCase("AVERAGEIFS(A2:A5,B2:B4,7000)", XLError.IncompatibleValue)] // Different size
+        [TestCase("AVERAGEIFS({1,2},B2:B4,7000)", XLError.IncompatibleValue)]
+        [TestCase("AVERAGEIFS(A2:A5,{1,2},7000)", XLError.IncompatibleValue)]
+        public void AverageIf_error(string formula, XLError expected)
+        {
+            using var wb = CreateAverageIfWorkbook();
+            Assert.AreEqual(expected, wb.Worksheet(1).Evaluate(formula));
+        }
+
+        [TestCase("SUMIF(A1:A3,\">1\",B1:B3)")]
+        [TestCase("SUMIFS(B1:B3,A1:A3,\">1\")")]
+        [TestCase("AVERAGEIF(A1:A3,\">1\",B1:B3)")]
+        [TestCase("AVERAGEIFS(B1:B3,A1:A3,\">1\")")]
+        public void Error_in_matched_cell_is_result(string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { 1, 2, 3 });
+            ws.Cell("B1").InsertData(new object[] { 1, 2, 3 });
+            ws.Cell("B2").Value = XLError.NoValueAvailable;
+
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(formula));
+            Assert.AreNotEqual(XLError.NoValueAvailable, ws.Evaluate(formula.Replace(">1", "<>2")));
+        }
+
+        private static XLWorkbook CreateAverageIfWorkbook()
+        {
+            var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[][]
+            {
+                new object[] { "Property Value", "Commission", "Region", "Profits" },
+                new object[] { 100000, 7000, "East", 45678 },
+                new object[] { 200000, 14000, "West", 23789 },
+                new object[] { 300000, 21000, "North", -4789 },
+                new object[] { 400000, 28000, "South (New Office)", 0 },
+                new object[] { null, null, "MidWest", 9678 },
+            });
+            return wb;
+        }
+
+        [TestCase("CORREL({3,2,4,5,6},{9,7,12,15,17})", 0.997054485501581)]
+        [TestCase("PEARSON({9,7,5,3,1},{10,6,1,5,3})", 0.6993786061802354)]
+        [TestCase("RSQ({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})", 0.057950191570881)]
+        [TestCase("COVAR({3,2,4,5,6},{9,7,12,15,17})", 5.2)]
+        [TestCase("SLOPE({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})", 0.305555555555556)]
+        [TestCase("INTERCEPT({2,3,9,1,8},{6,5,11,7,5})", 0.048387096774194)]
+        [TestCase("FORECAST(30,{6,7,9,15,21},{20,28,31,38,40})", 10.607253086419753)]
+        [TestCase("SLOPE({1;2;3},{1,2,3})", 1)] // The shape can be different
+        [TestCase("SLOPE({1,\"text\",3,4},{1,2,TRUE,4})", 1)] // A pair with another type is ignored
+        [TestCase("SLOPE({1,2,3}*2,{1,2,3})", 2)]
+        [TestCase("COVAR(2,3)", 0)]
+        public void Function_of_paired_numbers(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), 1e-12);
+        }
+
+        [TestCase("CORREL({1,2},{1,2,3})", XLError.NoValueAvailable)]
+        [TestCase("CORREL({1,2},{3,3})", XLError.DivisionByZero)]
+        [TestCase("CORREL({3,3},{1,2})", XLError.DivisionByZero)]
+        [TestCase("CORREL({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
+        [TestCase("RSQ({1,2},{3,3})", XLError.DivisionByZero)]
+        [TestCase("RSQ({1,2},{1,2,3})", XLError.NoValueAvailable)]
+        [TestCase("RSQ({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
+        [TestCase("PEARSON({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
+        [TestCase("PEARSON({1,2},{3,3})", XLError.DivisionByZero)]
+        [TestCase("COVAR({1,2},{1,2,3})", XLError.NoValueAvailable)]
+        [TestCase("COVAR({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
+        [TestCase("SLOPE({1,2,3},{0.1,0.1,0.1})", XLError.DivisionByZero)] // The mean differs from 0.1 in the last digit
+        [TestCase("SLOPE({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
+        [TestCase("INTERCEPT({1,2,3},{1,1,1})", XLError.DivisionByZero)]
+        [TestCase("FORECAST(1,{1,2,3},{1,1,1})", XLError.DivisionByZero)]
+        [TestCase("FORECAST(\"text\",{1,2,3},{1,2,3})", XLError.IncompatibleValue)]
+        [TestCase("SLOPE({1,#NUM!},{#REF!,2})", XLError.NumberInvalid)] // An error of the first array has a priority
+        [TestCase("SLOPE({1,2},{#REF!,#NUM!})", XLError.CellReference)]
+        [TestCase("SLOPE(#DIV/0!,{1,2,3})", XLError.DivisionByZero)] // An error has a priority over a different size
+        [TestCase("FORECAST(1,{1,2,3},#DIV/0!)", XLError.DivisionByZero)]
+        [TestCase("SLOPE(1,{1,2,3})", XLError.NoValueAvailable)]
+        public void Function_of_paired_numbers_error(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        public void Function_of_paired_numbers_reads_cells()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { "y", 1, 2, 3 });
+            ws.Cell("B1").InsertData(new object[] { "x", 10, 20, 30 });
+
+            Assert.AreEqual(0.1, (double)ws.Evaluate("SLOPE(A1:A10,B1:B10)"), 1e-12);
+            Assert.AreEqual(4, (double)ws.Evaluate("FORECAST(40,A1:A10,B1:B10)"), 1e-12);
+        }
+
+        // The expected values are from the error function of the Python math module.
+        [TestCase(-10, 7.619853024160593e-24)]
+        [TestCase(-5, 2.866515718791946e-07)]
+        [TestCase(-3, 0.0013498980316300957)]
+        [TestCase(-2.99, 0.0013948872354922503)]
+        [TestCase(0, 0.5)]
+        [TestCase(0.5, 0.6914624612740131)]
+        [TestCase(3.5, 0.9997673709209645)]
+        public void NormSDist_is_accurate(double z, double expected)
+        {
+            Assert.That((double)XLWorkbook.EvaluateExpr(FormattableString.Invariant($"NORMSDIST({z})")), Is.EqualTo(expected).Within(1e-11).Percent);
+        }
+
+        // The expected values are from the statistics module of Python.
+        [TestCase(1e-300, -37.0470962993612)]
+        [TestCase(1e-20, -9.262340089798405)]
+        [TestCase(1e-05, -4.2648907939228256)]
+        [TestCase(0.01, -2.3263478740408408)]
+        [TestCase(0.3, -0.5244005127080407)]
+        [TestCase(0.975, 1.9599639845400536)]
+        [TestCase(0.9999999, 5.199337582290662)]
+        public void NormSInv_is_accurate(double probability, double expected)
+        {
+            Assert.That((double)XLWorkbook.EvaluateExpr(FormattableString.Invariant($"NORMSINV({probability:R})")), Is.EqualTo(expected).Within(1e-11).Percent);
+        }
+
+        [TestCase("NORMSDIST(1.333333)", 0.908788726)]
+        [TestCase("NORMDIST(42,40,1.5,TRUE)", 0.90878878)]
+        [TestCase("NORMDIST(42,40,1.5,FALSE)", 0.109340049)]
+        [TestCase("NORMINV(0.908789,40,1.5)", 42.00000200)]
+        public void Normal_distribution_reference_examples_from_excel_documentation(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), 1e-8);
+        }
+
+        [TestCase("NORMDIST(1,1,0,TRUE)", XLError.NumberInvalid)]
+        [TestCase("NORMDIST(1,\"text\",1,TRUE)", XLError.IncompatibleValue)]
+        [TestCase("NORMINV(0,0,1)", XLError.NumberInvalid)]
+        [TestCase("NORMINV(1,0,1)", XLError.NumberInvalid)]
+        [TestCase("NORMINV(0.5,0,0)", XLError.NumberInvalid)]
+        [TestCase("NORMSINV(1)", XLError.NumberInvalid)]
+        [TestCase("NORMSDIST(\"text\")", XLError.IncompatibleValue)]
+        public void Normal_distribution_error(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("PERCENTILE({1,2,3,4},0.3)", 1.9)]
+        [TestCase("PERCENTILE({4,1,3,2},0)", 1)]
+        [TestCase("PERCENTILE({4,1,3,2},1)", 4)]
+        [TestCase("PERCENTILE({4,1,\"text\",TRUE,3,2},1)", 4)]
+        [TestCase("PERCENTILE(5,0.5)", 5)]
+        [TestCase("QUARTILE({1,2,4,7,8,9,10,12},1)", 3.5)]
+        [TestCase("QUARTILE({1,2,4,7,8,9,10,12},2.9)", 7.5)] // The quart is truncated
+        [TestCase("QUARTILE({1,2,4,7,8,9,10,12},4)", 12)]
+        public void Percentile_interpolates(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), XLHelper.Epsilon);
+        }
+
+        [TestCase("PERCENTILE({1,2},-0.1)", XLError.NumberInvalid)]
+        [TestCase("PERCENTILE({1,2},1.1)", XLError.NumberInvalid)]
+        [TestCase("PERCENTILE({1,2},\"text\")", XLError.IncompatibleValue)]
+        [TestCase("PERCENTILE({\"a\",\"b\"},0.5)", XLError.NumberInvalid)]
+        [TestCase("PERCENTILE({1,#N/A},0.5)", XLError.NoValueAvailable)]
+        [TestCase("QUARTILE({1,2},5)", XLError.NumberInvalid)]
+        [TestCase("QUARTILE({1,2},-1)", XLError.NumberInvalid)]
+        public void Percentile_error(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("RANK(A3,A1:A7,1)", 3)]
+        [TestCase("RANK(A2,A1:A7,1)", 5)]
+        [TestCase("RANK(7,A1:A7)", 1)]
+        [TestCase("RANK(3.5,A1:A7,0)", 2)]
+        [TestCase("RANK(2,A1:A7)", 4)] // Two equal numbers take two ranks
+        public void Rank_is_position_in_sorted_numbers(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { "Data", 7, 3.5, 3.5, 1, 2 });
+            Assert.AreEqual(expected, (double)ws.Evaluate(formula));
+        }
+
+        [TestCase("RANK(5,A1:A2)", XLError.NoValueAvailable)] // The number is not in the list
+        [TestCase("RANK(1,A1:A3)", XLError.DivisionByZero)]
+        [TestCase("RANK(\"text\",A1:A2)", XLError.IncompatibleValue)]
+        [TestCase("RANK(1,A1:A2,\"text\")", XLError.IncompatibleValue)]
+        [TestCase("RANK(1,{1,2})", XLError.IncompatibleValue)]
+        public void Rank_error(string formula, XLError expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[] { 1, 2 });
+            ws.Cell("A3").Value = XLError.DivisionByZero;
+            Assert.AreEqual(expected, ws.Evaluate(formula));
+        }
     }
 }
