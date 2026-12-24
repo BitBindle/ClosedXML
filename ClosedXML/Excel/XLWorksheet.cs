@@ -1330,11 +1330,11 @@ namespace ClosedXML.Excel
                 Workbook.DefinedNamesInternal,
                 DataValidations,
             };
-            foreach (var worksheet in Workbook.WorksheetsInternal)
-                sheetListeners.Add(worksheet.DefinedNames);
-
             foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
                 sheetListeners.Add(unsupportedSheet.DefinedNames);
+
+            foreach (var worksheet in Workbook.WorksheetsInternal)
+                sheetListeners.Add(worksheet.DefinedNames);
 
             sheetListeners.AddRange(SparklineGroupsInternal);
 
