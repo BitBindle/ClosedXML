@@ -23,7 +23,7 @@ namespace ClosedXML.Excel
             _cell = cell;
             _formula = formula;
             if (text.Length > 0)
-                AddText(new XLRichString(text, defaultFont, this, Styles, OnContentChanged));
+                AddText(new XLRichString(text, defaultFont, this, Styles, OnStringChanged));
         }
 
         protected override void OnContentChanged()

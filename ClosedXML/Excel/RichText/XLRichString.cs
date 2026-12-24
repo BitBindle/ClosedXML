@@ -12,17 +12,17 @@ namespace ClosedXML.Excel
     {
         private readonly XLWorkbookStyles _styles;
         private readonly IXLWithRichString _withRichString;
-        private readonly Action _onChange;
+        private readonly Action<XLRichString>? _onChange;
         private string _text;
         private XLFontFormatValue _font;
 
-        internal XLRichString(String text, XLFontFormatValue font, IXLWithRichString withRichString, XLWorkbookStyles styles, Action? onChange)
+        internal XLRichString(String text, XLFontFormatValue font, IXLWithRichString withRichString, XLWorkbookStyles styles, Action<XLRichString>? onChange)
         {
             _text = text;
             _font = font;
             _withRichString = withRichString;
             _styles = styles;
-            _onChange = onChange ?? (() => { });
+            _onChange = onChange;
         }
 
         public String Text
@@ -241,7 +241,7 @@ namespace ClosedXML.Excel
             field = value;
             try
             {
-                _onChange();
+                _onChange?.Invoke(this);
             }
             catch
             {

@@ -456,6 +456,84 @@ internal class RichTextOfFormulaTests
         Assert.AreEqual("e|x", string.Join("|", richText.Substring(1, 2).Select(s => s.Text)));
     }
 
+    [Test]
+    [Issue("246")]
+    public void Change_of_a_split_string_does_not_change_the_cell([Values] bool isFormula, [Values] bool isSubstring)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula);
+        var richText = cell.GetRichText();
+        var old = isSubstring ? richText.Substring(0, 3).First() : richText.First();
+        Assert.AreEqual("t", richText.Substring(0, 1).Text);
+
+        old.SetBold();
+        old.Text = "new";
+
+        // The string is no longer a part of the text, so the change must not replace the formula.
+        Assert.AreEqual(isFormula, cell.HasFormula);
+        Assert.AreEqual("text", cell.Value);
+        Assert.AreEqual("text", richText.Text);
+        Assert.IsFalse(richText.Any(s => s.Bold));
+
+        richText.SetBold();
+        Assert.IsFalse(cell.HasFormula);
+        Assert.IsTrue(cell.GetRichText().All(s => s.Bold));
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Substring_keeps_a_string_that_it_does_not_split([Values] bool isFormula)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula);
+        var richText = cell.GetRichText();
+        var first = richText.First();
+        Assert.AreEqual("text", richText.Substring(0).Text);
+        Assert.AreSame(first, richText.First());
+
+        var part = richText.Substring(1, 2);
+        _ = richText.Substring(0, 3);
+        _ = richText.Substring(1);
+        part.SetBold();
+
+        Assert.IsFalse(cell.HasFormula);
+        Assert.AreEqual("text", cell.Value);
+        Assert.AreEqual("t:False|ex:True|t:False", string.Join("|", cell.GetRichText().Select(s => $"{s.Text}:{s.Bold}")));
+    }
+
+    [TestCase("ClearText")]
+    [TestCase("ClearFont")]
+    [TestCase("CopyFrom")]
+    [Issue("246")]
+    public void Change_of_a_removed_string_does_not_change_the_cell(string change)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula: true);
+        var richText = cell.GetRichText();
+        var old = richText.First();
+        Changes[change](richText);
+        var content = ((XLCell)cell).RichText;
+
+        old.SetBold();
+        old.Text = "new";
+
+        Assert.AreSame(content, ((XLCell)cell).RichText);
+    }
+
+    [Test]
+    public void Refused_substring_does_not_split_the_strings()
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula: false);
+        var richText = cell.CreateRichText();
+        cell.Value = "new";
+
+        Assert.Throws<InvalidOperationException>(() => richText.Substring(0, 1));
+
+        Assert.AreEqual(1, richText.Count);
+        Assert.AreEqual("text", richText.Text);
+    }
+
     [TestCase("rich text")]
     [TestCase("value")]
     [TestCase("formula")]
@@ -660,6 +738,17 @@ internal class RichTextOfFormulaTests
 
         ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
         return ws;
+    }
+
+    private static IXLCell CreateTextCell(XLWorkbook wb, bool isFormula)
+    {
+        var cell = wb.AddWorksheet().Cell("A1");
+        if (isFormula)
+            cell.FormulaA1 = "\"te\"&\"xt\"";
+        else
+            cell.Value = "text";
+
+        return cell;
     }
 
     private static void ChangeText(IXLCell cell, bool create)

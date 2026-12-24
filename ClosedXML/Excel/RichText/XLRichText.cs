@@ -22,7 +22,7 @@ namespace ClosedXML.Excel
             foreach (var originalRun in original.Runs)
             {
                 var runText = original.GetRunText(originalRun);
-                AddText(new XLRichString(runText, originalRun.Font, this, Styles, OnContentChanged));
+                AddText(new XLRichString(runText, originalRun.Font, this, Styles, OnStringChanged));
             }
 
             var hasPhonetics = original.PhoneticRuns.Count > 0 || original.PhoneticsProperties.HasValue;
@@ -56,7 +56,7 @@ namespace ClosedXML.Excel
         internal XLRichText(XLCell cell, XLFontFormatValue defaultFont, String text)
             : this(cell, defaultFont)
         {
-            AddText(new XLRichString(text, defaultFont, this, Styles, OnContentChanged));
+            AddText(new XLRichString(text, defaultFont, this, Styles, OnStringChanged));
         }
 
         internal XLRichText(XLCell cell, XLFontFormatValue defaultFont)
