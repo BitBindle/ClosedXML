@@ -263,7 +263,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         ///   Gets or sets the default column width for the workbook.
-        ///   <para>All new worksheets will use this column width.</para>
+        ///   <para>All new worksheets will use this column width. The save writes it to the file only if you set it.</para>
         /// </summary>
         public Double ColumnWidth
         {
