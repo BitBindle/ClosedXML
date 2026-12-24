@@ -1,0 +1,751 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
+using ClosedXML.Excel;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
+using NUnit.Framework;
+using Drawing = DocumentFormat.OpenXml.Drawing.Spreadsheet;
+
+namespace ClosedXML.Tests.Excel.Loading;
+
+/// <summary>
+/// Tests of valid content that Excel or another program writes, but ClosedXML does not write.
+/// </summary>
+[Issue("181")]
+internal class OtherProducerTests
+{
+    private const string WorkbookPart = "xl/workbook.xml";
+    private const string SheetPart = "xl/worksheets/sheet1.xml";
+    private const string StylesPart = "xl/styles.xml";
+    private const string CustomPropertiesPart = "docProps/custom.xml";
+    private const string PrintArea = "_xlnm.Print_Area";
+
+    #region Chart sheet
+
+    [Test]
+    public void Sheet_added_after_load_does_not_get_id_of_chart_sheet()
+    {
+        using var file = CreateFileWithChartSheet(position: 1);
+        using var wb = new XLWorkbook(file);
+        wb.AddWorksheet("New").Cell("A1").Value = "new";
+        wb.AddWorksheet("First", 1);
+
+        using var saved = PackageEditor.Save(wb);
+        using (var document = SpreadsheetDocument.Open(saved, false))
+        {
+            var sheets = document.WorkbookPart.Workbook.Sheets.Elements<Sheet>().ToList();
+            Assert.AreEqual(new[] { "First", "S1", "Chart1", "New" }, sheets.Select(s => s.Name.Value).ToArray());
+            Assert.AreEqual(4, sheets.Select(s => s.SheetId.Value).Distinct().Count());
+            Assert.IsInstanceOf<ChartsheetPart>(document.WorkbookPart.GetPartById(sheets[2].Id));
+        }
+
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual("new", reloaded.Worksheet("New").Cell("A1").Value);
+    }
+
+    [Test]
+    public void Worksheet_cannot_have_name_of_chart_sheet()
+    {
+        using var file = CreateFileWithChartSheet(position: 1, chartSheetName: "Sheet2");
+        using var wb = new XLWorkbook(file);
+
+        Assert.Throws<ArgumentException>(() => wb.AddWorksheet("sheet2"));
+        Assert.Throws<ArgumentException>(() => wb.AddWorksheet("Sheet2", 1));
+        Assert.Throws<ArgumentException>(() => wb.Worksheet("S1").Name = "Sheet2");
+        Assert.AreEqual("S1", wb.Worksheets.Single().Name);
+        Assert.AreEqual("Sheet3", wb.AddWorksheet().Name);
+    }
+
+    [Test]
+    public void File_with_same_name_of_worksheet_and_chart_sheet_loads()
+    {
+        using var file = CreateFileWithChartSheet(position: 1, chartSheetName: "S1");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("S1").Name = "s1";
+        Assert.AreEqual("s1", wb.Worksheets.Single().Name);
+    }
+
+    [Test]
+    public void Defined_name_with_scope_of_chart_sheet_is_kept()
+    {
+        using var file = CreateFileWithChartSheet(position: 0);
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml,
+            """<definedName name="Other" comment="Text" hidden="1" localSheetId="0">'S1'!$B$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Area" localSheetId="0">'S1'!$A$1:$B$2</definedName>""" +
+            """<definedName name="Name" localSheetId="1">'S1'!$C$3</definedName>"""));
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual(new[] { "Name" }, ws.DefinedNames.Select(n => n.Name).ToArray());
+        Assert.IsEmpty(wb.DefinedNames);
+        Assert.IsEmpty(ws.PageSetup.PrintAreas);
+
+        // The formula follows the changes of the sheet.
+        ws.Name = "Data";
+        ws.Row(1).InsertRowsAbove(1);
+        wb.AddWorksheet("First", 1);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[]
+        {
+            """<definedName name="Name" localSheetId="2">Data!$C$4</definedName>""",
+            """<definedName name="Other" comment="Text" localSheetId="1" hidden="1">Data!$B$3</definedName>""",
+            """<definedName name="_xlnm.Print_Area" localSheetId="1">Data!$A$2:$B$3</definedName>""",
+        }, PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+
+        ws.Delete();
+        using var savedWithoutSheet = PackageEditor.Save(wb);
+        StringAssert.Contains("#REF!", PackageEditor.ReadElements(savedWithoutSheet, WorkbookPart, "definedName")[0]);
+    }
+
+    #endregion Chart sheet
+
+    #region Print area
+
+    [TestCase("OFFSET('S1'!$A$1,0,0,5,2)")]
+    [TestCase("MyArea")]
+    [TestCase("'S1'!MyArea")]
+    [TestCase("'S1'!$A$1:$B$2,MyArea")]
+    [TestCase("[1]Sheet1!$A$1:$B$2")]
+    // The column YTD is after the last column XFD, so this text is a name.
+    [TestCase("YTD2024")]
+    [TestCase("S1!YTD2024")]
+    [TestCase("'S1'!YTD2024")]
+    public void Print_area_with_formula_is_kept(string formula)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""" +
+            """<definedName name="MyArea">'S1'!$A$1:$B$5</definedName><definedName name="YTD2024">'S1'!$A$1:$B$5</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.IsEmpty(ws.PageSetup.PrintAreas);
+        Assert.AreEqual(formula, ws.DefinedNames.DefinedName(PrintArea).RefersTo);
+
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""",
+            PackageEditor.ReadElements(saved, WorkbookPart, "definedName").First());
+        Assert.False(PackageEditor.Read(saved, "docProps/app.xml").Value.Contains(PrintArea));
+    }
+
+    [TestCase("YTD2024")]
+    [TestCase("A1048577")]
+    public void Name_that_looks_like_an_address_outside_of_the_sheet_gives_its_range(string name)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add(name, ws.Range("A1:B5"));
+        Assert.AreEqual("A1:B5", ws.Range(name).RangeAddress.ToStringRelative());
+    }
+
+    [Test]
+    public void Print_area_with_formula_can_be_replaced()
+    {
+        using var file = CreateFileWithDefinedNames("""<definedName name="_xlnm.Print_Area" localSheetId="0">OFFSET('S1'!$A$1,0,0,5,2)</definedName>""");
+        var addMethods = new Action<IXLWorksheet>[]
+        {
+            ws => ws.PageSetup.PrintAreas.Add("A1:B2"),
+            ws => ws.PageSetup.PrintAreas.Add("A1", "B2"),
+            ws => ws.PageSetup.PrintAreas.Add(1, 1, 2, 2),
+            ws => ws.PageSetup.PrintAreas.Add(ws.Cell("A1").Address, ws.Cell("B2").Address),
+        };
+        foreach (var add in addMethods)
+        {
+            file.Position = 0;
+            using var wb = new XLWorkbook(file);
+            add(wb.Worksheet("S1"));
+            using var saved = PackageEditor.Save(wb);
+            Assert.AreEqual(
+                new[] { """<definedName name="_xlnm.Print_Area" localSheetId="0">'S1'!$A$1:$B$2</definedName>""" },
+                PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+        }
+
+        file.Position = 0;
+        using (var wb = new XLWorkbook(file))
+        {
+            wb.Worksheet("S1").PageSetup.PrintAreas.Clear();
+            using var saved = PackageEditor.Save(wb);
+            Assert.IsEmpty(PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+        }
+    }
+
+    [TestCase("'S1'!$A$1:$B$2,'S1'!$D:$E", "A1:B2,D:E")]
+    [TestCase("'S1'!$1:$3", "1:3")]
+    [TestCase("'S1'!$C$3", "C3:C3")]
+    [TestCase("'S1'!#REF!,'S1'!$A$1:$B$2", "A1:B2")]
+    [TestCase("#REF!", "")]
+    [TestCase("$A$1:$B$2", "")]
+    public void Print_area_with_references_gives_ranges(string formula, string expected)
+    {
+        using var file = CreateFileWithDefinedNames($"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual(expected, string.Join(',', ws.PageSetup.PrintAreas.Select(a => a.RangeAddress.ToStringRelative())));
+        Assert.IsEmpty(ws.DefinedNames);
+    }
+
+    [Test]
+    public void Print_area_with_structured_reference_is_kept()
+    {
+        using var file = CreateFile(ws => ws.Cell("A1").InsertTable(new[] { new { Name = "a", Age = 1 } }, "Data"));
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml, """<definedName name="_xlnm.Print_Area" localSheetId="0">Data[Name]</definedName>"""));
+
+        using var wb = new XLWorkbook(file);
+        Assert.IsEmpty(wb.Worksheet("S1").PageSetup.PrintAreas);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            new[] { """<definedName name="_xlnm.Print_Area" localSheetId="0">Data[Name]</definedName>""" },
+            PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+    }
+
+    [TestCase("$A$1:$B$2,$D$1:$E$2", "")]
+    [TestCase("OFFSET($A$1,0,0,5,2)", "")]
+    [TestCase("OFFSET('S1'!$A$1", "")]
+    [TestCase("'S1'!$A$1:$B$2,$D$1,$E$2", "A1:B2")]
+    // An older version of ClosedXML writes this text after a delete of a part of a print area.
+    [TestCase("S1!#REF!:$C$1", "")]
+    [TestCase("S1!#REF!:$C$1,S1!$A$1:$B$2", "A1:B2")]
+    public void Print_area_that_is_not_a_valid_name_does_not_stop_load(string formula, string expected)
+    {
+        using var file = CreateFileWithDefinedNames($"""<definedName name="_xlnm.Print_Area" localSheetId="0">{formula}</definedName>""");
+        using var wb = new XLWorkbook(file);
+        AssertAreas(wb);
+        using var saved = PackageEditor.Save(wb);
+        using var reloaded = new XLWorkbook(saved);
+        AssertAreas(reloaded);
+
+        void AssertAreas(XLWorkbook workbook)
+        {
+            var ws = workbook.Worksheet("S1");
+            Assert.AreEqual(expected, string.Join(',', ws.PageSetup.PrintAreas.Select(a => a.RangeAddress.ToStringRelative())));
+            Assert.IsEmpty(ws.DefinedNames);
+        }
+    }
+
+    [TestCase("S1!$A$1:$ZZZ$5")]
+    [TestCase("S1!$A$1:$B$1048577")]
+    [TestCase("S1!$A:$ZZZ")]
+    [TestCase("S1!$1:$1048577")]
+    [TestCase("S1!$A$0")]
+    public void Area_outside_of_sheet_does_not_stop_load(string area)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="0">{area},S1!$A$1:$B$2</definedName>""" +
+            $"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{area},S1!$1:$2</definedName>""");
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(0, wb.Worksheet("S1").PageSetup.PrintAreas.Count(a => a.RangeAddress.ToStringRelative() != "A1:B2"));
+        using var saved = PackageEditor.Save(wb);
+        Assert.DoesNotThrow(() => new XLWorkbook(saved).Dispose());
+    }
+
+    [Test]
+    public void Name_with_scope_of_sheet_has_priority_for_print_settings([Values] bool isOwnNameFirst, [Values] bool isFormula)
+    {
+        var ownArea = isFormula ? "OFFSET('S2'!$A$1,0,0,5,2)" : "'S2'!$C$3:$D$4";
+        var ownTitles = isFormula ? "OFFSET('S2'!$1:$1,0,0,2)" : "'S2'!$5:$6";
+
+        // The names of S1 refer to S2, and no sheet has the index 7.
+        var otherNames =
+            """<definedName name="_xlnm.Print_Area" localSheetId="0">'S2'!$A$1:$B$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="0">'S2'!$1:$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Area" localSheetId="7">'S2'!$A$1:$B$3</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="7">'S2'!$1:$3</definedName>""";
+        var ownNames =
+            $"""<definedName name="_xlnm.Print_Area" localSheetId="1">{ownArea}</definedName>""" +
+            $"""<definedName name="_xlnm.Print_Titles" localSheetId="1">{ownTitles}</definedName>""";
+
+        using var file = CreateFile(ws => ws.Workbook.AddWorksheet("S2"));
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml, isOwnNameFirst ? ownNames + otherNames : otherNames + ownNames));
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            new[]
+            {
+                $"""<definedName name="_xlnm.Print_Area" localSheetId="1">{ownArea}</definedName>""",
+                $"""<definedName name="_xlnm.Print_Titles" localSheetId="1">{ownTitles.Replace("'S2'!$5:$6", "'S2'!5:6")}</definedName>""",
+            },
+            PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+    }
+
+    [Test]
+    public void Save_writes_one_print_area_for_two_names_with_same_scope([Values] bool isFormulaFirst)
+    {
+        const string formula = """<definedName name="_xlnm.Print_Area" localSheetId="0">OFFSET('S1'!$A$1,0,0,5,2)</definedName>""";
+        const string area = """<definedName name="_xlnm.Print_Area" localSheetId="0">'S1'!$A$1:$B$2</definedName>""";
+        using var file = CreateFileWithDefinedNames(isFormulaFirst ? formula + area : area + formula);
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { area }, PackageEditor.ReadElements(saved, WorkbookPart, "definedName"));
+    }
+
+    [TestCase("3")]
+    [TestCase("4294967295")]
+    public void Name_with_wrong_sheet_index_does_not_stop_load(string index)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="Lost" localSheetId="{index}">'S1'!$A$1</definedName><definedName name="Kept" localSheetId="0">'S1'!$A$1</definedName>""");
+        using var wb = new XLWorkbook(file);
+        Assert.IsEmpty(wb.DefinedNames);
+        Assert.AreEqual(new[] { "Kept" }, wb.Worksheet("S1").DefinedNames.Select(n => n.Name).ToArray());
+    }
+
+    [Test]
+    public void Print_settings_with_wrong_sheet_index_do_not_stop_load()
+    {
+        using var file = CreateFileWithDefinedNames(
+            """<definedName name="_xlnm.Print_Area" localSheetId="3">'S1'!$A$1:$B$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Area" localSheetId="4">MyArea</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="3">'S1'!$1:$2</definedName>""" +
+            """<definedName name="_xlnm.Print_Titles" localSheetId="4">MyTitles</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual("A1:B2", ws.PageSetup.PrintAreas.Single().RangeAddress.ToStringRelative());
+        Assert.AreEqual((1, 2), (ws.PageSetup.FirstRowToRepeatAtTop, ws.PageSetup.LastRowToRepeatAtTop));
+        Assert.IsEmpty(ws.DefinedNames);
+    }
+
+    [Test]
+    public void Print_area_of_chart_sheet_that_is_not_a_valid_name_does_not_stop_load()
+    {
+        using var file = CreateFileWithChartSheet(position: 0);
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml, """<definedName name="_xlnm.Print_Area" localSheetId="0">$A$1:$B$2</definedName>"""));
+        Assert.DoesNotThrow(() => new XLWorkbook(file).Dispose());
+    }
+
+    [TestCase("OFFSET('S1'!$1:$1,0,0,2)")]
+    [TestCase("MyTitles")]
+    [TestCase("'S1'!MyTitles")]
+    [TestCase("'S1'!$1:$2,MyTitles")]
+    public void Print_titles_with_formula_are_kept(string formula)
+    {
+        using var file = CreateFileWithDefinedNames(
+            $"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{formula}</definedName><definedName name="MyTitles">'S1'!$A:$B</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual((0, 0), (ws.PageSetup.FirstRowToRepeatAtTop, ws.PageSetup.FirstColumnToRepeatAtLeft));
+
+        using (var saved = PackageEditor.Save(wb))
+        {
+            Assert.AreEqual(
+                $"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{formula}</definedName>""",
+                PackageEditor.ReadElements(saved, WorkbookPart, "definedName").First());
+            Assert.False(PackageEditor.Read(saved, "docProps/app.xml").Value.Contains("_xlnm"));
+        }
+
+        ws.PageSetup.SetRowsToRepeatAtTop(1, 3);
+        using var changed = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            """<definedName name="_xlnm.Print_Titles" localSheetId="0">'S1'!1:3</definedName>""",
+            PackageEditor.ReadElements(changed, WorkbookPart, "definedName").First());
+    }
+
+    [TestCase("'S1'!$A:$B,'S1'!$2:$3", 1, 2)]
+    [TestCase("'S1'!$2:$3", 0, 2)]
+    [TestCase("S1!$3:$2,S1!$B:$A", 1, 2)]
+    [TestCase("'S1'!#REF!,'S1'!$A:$B", 1, 0)]
+    [TestCase("'S1'!$A:$B,$2:$3", 1, 0)]
+    [TestCase("#REF!", 0, 0)]
+    public void Print_titles_with_references_set_rows_and_columns(string formula, int firstColumn, int firstRow)
+    {
+        using var file = CreateFileWithDefinedNames($"""<definedName name="_xlnm.Print_Titles" localSheetId="0">{formula}</definedName>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual((firstColumn, firstRow), (ws.PageSetup.FirstColumnToRepeatAtLeft, ws.PageSetup.FirstRowToRepeatAtTop));
+        Assert.IsEmpty(ws.DefinedNames);
+    }
+
+    #endregion Print area
+
+    #region Styles
+
+    [Test]
+    public void Pivot_table_style_with_format_is_kept()
+    {
+        using var file = CreateFile();
+        PackageEditor.Edit(file, StylesPart, _ => CreateStyles("",
+            """
+            <dxfs count="1"><dxf><font><b/></font></dxf></dxfs>
+            <tableStyles count="1"><tableStyle name="MyPivot" table="0" count="1"><tableStyleElement type="headerRow" dxfId="0"/></tableStyle></tableStyles>
+            """));
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            new[] { """<tableStyle name="MyPivot" table="0" count="1"><tableStyleElement type="headerRow" dxfId="0" /></tableStyle>""" },
+            PackageEditor.ReadElements(saved, StylesPart, "tableStyle"));
+        Assert.AreEqual(1, PackageEditor.ReadElements(saved, StylesPart, "dxf").Length);
+    }
+
+    [TestCase(1, "RowLevel_1", 0)]
+    [TestCase(1, "RowLevel_3", 2)]
+    [TestCase(1, "RowLevel_7", 6)]
+    [TestCase(2, "ColLevel_1", 0)]
+    [TestCase(2, "ColLevel_3", 2)]
+    [TestCase(2, "ColLevel_7", 6)]
+    public void Level_of_outline_style_does_not_change(int builtinId, string name, int level)
+    {
+        using var file = CreateFile();
+        PackageEditor.Edit(file, StylesPart, _ => CreateStyles($"""<cellStyle name="{name}" xfId="1" builtinId="{builtinId}" iLevel="{level}"/>""", ""));
+        AssertLevel(file, level);
+    }
+
+    [Test]
+    public void Outline_style_without_level_is_first_level()
+    {
+        using var file = CreateFile();
+        PackageEditor.Edit(file, StylesPart, _ => CreateStyles("""<cellStyle name="RowLevel_1" xfId="1" builtinId="1"/>""", ""));
+        AssertLevel(file, 0);
+    }
+
+    private static void AssertLevel(MemoryStream file, int level)
+    {
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        using (var document = SpreadsheetDocument.Open(saved, false))
+        {
+            var style = document.WorkbookPart.WorkbookStylesPart.Stylesheet.CellStyles.Elements<CellStyle>().Single(s => s.Name != "Normal");
+            Assert.AreEqual(level, style.OutlineLevel.Value);
+        }
+
+        Assert.DoesNotThrow(() => new XLWorkbook(saved).Dispose());
+    }
+
+    private static string CreateStyles(string cellStyles, string end)
+    {
+        return $"""
+            <styleSheet xmlns="{PackageEditor.Main}">
+            <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+            <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+            <borders count="1"><border/></borders>
+            <cellStyleXfs count="2"><xf/><xf/></cellStyleXfs>
+            <cellXfs count="1"><xf xfId="0"/></cellXfs>
+            <cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/>{cellStyles}</cellStyles>
+            {end}
+            </styleSheet>
+            """;
+    }
+
+    #endregion Styles
+
+    #region Custom properties
+
+    [TestCase("<vt:i1>-5</vt:i1>", -5d)]
+    [TestCase("<vt:i2>5</vt:i2>", 5d)]
+    [TestCase("<vt:i4>5</vt:i4>", 5d)]
+    [TestCase("<vt:i8>5</vt:i8>", 5d)]
+    [TestCase("<vt:int>5</vt:int>", 5d)]
+    [TestCase("<vt:ui1>5</vt:ui1>", 5d)]
+    [TestCase("<vt:ui2>5</vt:ui2>", 5d)]
+    [TestCase("<vt:ui4>5</vt:ui4>", 5d)]
+    [TestCase("<vt:ui8>5</vt:ui8>", 5d)]
+    [TestCase("<vt:uint>5</vt:uint>", 5d)]
+    [TestCase("<vt:r4>1.5</vt:r4>", 1.5)]
+    [TestCase("<vt:r8>1.5</vt:r8>", 1.5)]
+    [TestCase("<vt:decimal>1.5</vt:decimal>", 1.5)]
+    [TestCase("<vt:lpstr>text</vt:lpstr>", "text")]
+    [TestCase("<vt:lpwstr>12</vt:lpwstr>", "12")]
+    [TestCase("<vt:bstr>text</vt:bstr>", "text")]
+    [TestCase("<vt:bool>1</vt:bool>", true)]
+    [TestCase("<vt:bool>false</vt:bool>", false)]
+    public void Custom_property_keeps_type_and_value(string xml, object expected)
+    {
+        using var file = CreateFileWithCustomProperty(xml);
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(expected, wb.CustomProperty("Prop").Value);
+        wb.CustomProperty("Prop").Name = "Renamed";
+
+        using var saved = PackageEditor.Save(wb);
+        var property = PackageEditor.Read(saved, CustomPropertiesPart).Elements().Single();
+        Assert.AreEqual("Renamed", property.Attribute("name")!.Value);
+        Assert.AreEqual(xml, $"<vt:{property.Elements().Single().Name.LocalName}>{property.Value}</vt:{property.Elements().Single().Name.LocalName}>");
+    }
+
+    [TestCase("2020-01-02T03:04:05Z", 0)]
+    [TestCase("2020-01-02T03:04:05.123Z", 123)]
+    [TestCase("2020-01-02T05:04:05.5+02:00", 500)]
+    public void Custom_property_with_time_keeps_text(string text, int milliseconds)
+    {
+        using var file = CreateFileWithCustomProperty($"<vt:filetime>{text}</vt:filetime>");
+        using var wb = new XLWorkbook(file);
+        var expected = new DateTime(2020, 1, 2, 3, 4, 5, milliseconds, DateTimeKind.Utc);
+        Assert.AreEqual(expected, wb.CustomProperty("Prop").GetValue<DateTime>().ToUniversalTime());
+
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(text, PackageEditor.Read(saved, CustomPropertiesPart).Value);
+    }
+
+    [TestCase("True", true)]
+    [TestCase("FALSE", false)]
+    public void Boolean_custom_property_ignores_case(string text, bool expected)
+    {
+        using var file = CreateFileWithCustomProperty($"<vt:bool>{text}</vt:bool>");
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(expected, wb.CustomProperty("Prop").Value);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(expected ? "true" : "false", PackageEditor.Read(saved, CustomPropertiesPart).Value);
+    }
+
+    [Test]
+    public void Changed_custom_property_gets_new_value()
+    {
+        using var file = CreateFileWithCustomProperty("<vt:i4>5</vt:i4>");
+        using var wb = new XLWorkbook(file);
+        wb.CustomProperty("Prop").Value = "text";
+        using var saved = PackageEditor.Save(wb);
+        var value = PackageEditor.Read(saved, CustomPropertiesPart).Elements().Elements().Single();
+        Assert.AreEqual(("lpwstr", "text"), (value.Name.LocalName, value.Value));
+    }
+
+    [TestCase("""<vt:vector size="1" baseType="i4"><vt:i4>5</vt:i4></vt:vector>""")]
+    [TestCase("<vt:i4>text</vt:i4>")]
+    public void Custom_property_without_a_supported_value_is_kept(string xml)
+    {
+        using var file = CreateFileWithCustomProperty(xml);
+        using var wb = new XLWorkbook(file);
+        Assert.IsEmpty(wb.CustomProperties);
+
+        // The file has an invalid integer, so the validation can't be used.
+        using var saved = PackageEditor.Save(wb, validate: false);
+        Assert.AreEqual(1, PackageEditor.Read(saved, CustomPropertiesPart).Elements().Count());
+        Assert.False(PackageEditor.Read(saved, CustomPropertiesPart).Elements().Elements().Single().IsEmpty);
+
+        wb.CustomProperties.Add("Prop", 7);
+        using var replaced = PackageEditor.Save(wb);
+        Assert.AreEqual("7", PackageEditor.Read(replaced, CustomPropertiesPart).Value);
+
+        wb.CustomProperties.Delete("Prop");
+        using var deleted = PackageEditor.Save(wb);
+        using var reloaded = SpreadsheetDocument.Open(deleted, false);
+        Assert.Null(reloaded.CustomFilePropertiesPart);
+    }
+
+    [Test]
+    public void Custom_property_without_name_is_ignored()
+    {
+        using var file = CreateFileWithCustomProperty("<vt:i4>5</vt:i4>", name: "");
+        using var wb = new XLWorkbook(file);
+        Assert.IsEmpty(wb.CustomProperties);
+    }
+
+    private static MemoryStream CreateFileWithCustomProperty(string value, string name = "Prop")
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("S1");
+        wb.CustomProperties.Add("Prop", "text");
+        return PackageEditor.Edit(PackageEditor.Save(wb), CustomPropertiesPart, _ => $$"""
+            <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
+            <property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="{{name}}">{{value}}</property></Properties>
+            """);
+    }
+
+    #endregion Custom properties
+
+    #region Table
+
+    [Test]
+    public void Load_of_table_without_header_row_does_not_change_cells()
+    {
+        using var source = new XLWorkbook();
+        var sheet = source.AddWorksheet("S1");
+        sheet.Cell("A1").Value = "A";
+        sheet.Cell("B1").Value = "B";
+        sheet.Cell("B2").Value = 21;
+        sheet.Range("A1:B2").CreateTable("T").ShowHeaderRow = false;
+        sheet.Cell("A3").Value = "below";
+
+        using var file = PackageEditor.Save(source);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        Assert.AreEqual("A2:B2", table.RangeAddress.ToString());
+        Assert.AreEqual("A2:B2", table.DataRange.RangeAddress.ToString());
+        Assert.AreEqual(new[] { "A", "B" }, table.Fields.Select(f => f.Name).ToArray());
+        Assert.False(table.ShowHeaderRow);
+        Assert.True(ws.Cell("A2").IsEmpty());
+        Assert.AreEqual(21, ws.Cell("B2").Value);
+        Assert.AreEqual("below", ws.Cell("A3").Value);
+
+        using var saved = PackageEditor.Save(wb);
+        var tableXml = PackageEditor.Read(saved, "xl/tables/table1.xml");
+        Assert.AreEqual(("A2:B2", "0"), (tableXml.Attribute("ref")!.Value, tableXml.Attribute("headerRowCount")!.Value));
+
+        table.ShowHeaderRow = true;
+        Assert.AreEqual("A1:B2", table.RangeAddress.ToString());
+        Assert.AreEqual("A", ws.Cell("A1").Value);
+        Assert.AreEqual("below", ws.Cell("A3").Value);
+    }
+
+    [Test]
+    public void New_table_with_one_row_gets_data_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "A";
+        ws.Cell("A2").Value = "below";
+        var table = ws.Range("A1:A1").CreateTable();
+        Assert.AreEqual("A1:A2", table.RangeAddress.ToString());
+        Assert.AreEqual("below", ws.Cell("A3").Value);
+    }
+
+    #endregion Table
+
+    #region Conditional format
+
+    [TestCase("")]
+    [TestCase(""" aboveAverage="0" """)]
+    [TestCase(""" aboveAverage="0" equalAverage="1" """)]
+    [TestCase(""" stdDev="2" """)]
+    public void Average_rule_is_kept(string attributes)
+    {
+        using var file = CreateFile(ws => ws.Range("A1:A10").AddConditionalFormat().WhenIsBlank().Font.Bold = true);
+        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "conditionalFormatting",
+            $"""<x:conditionalFormatting sqref="A1:A10"><x:cfRule type="aboveAverage" dxfId="0" priority="1"{attributes}/></x:conditionalFormatting>"""));
+
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(XLConditionalFormatType.AboveAverage, wb.Worksheet(1).ConditionalFormats.Single().ConditionalFormatType);
+        wb.Worksheet(1).CopyTo("Copy");
+        using var saved = PackageEditor.Save(wb);
+        foreach (var part in new[] { SheetPart, "xl/worksheets/sheet2.xml" })
+        {
+            var rule = PackageEditor.Read(saved, part).Descendants().Single(e => e.Name.LocalName == "cfRule");
+            var expected = attributes.Split(' ', StringSplitOptions.RemoveEmptyEntries).Append("dxfId=\"0\"").Append("type=\"aboveAverage\"").Order();
+            Assert.AreEqual(expected, rule.Attributes().Where(a => a.Name != "priority").Select(a => a.ToString()).Order());
+        }
+    }
+
+    [Test]
+    public void Data_bar_can_have_theme_and_indexed_colors()
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Range("A1:A10").AddConditionalFormat().DataBar(XLColor.FromTheme(XLThemeColor.Accent1)).LowestValue().HighestValue();
+            ws.Range("B1:B10").AddConditionalFormat().DataBar(XLColor.Red, XLColor.FromTheme(XLThemeColor.Accent2, 0.5)).LowestValue().HighestValue();
+            ws.Range("C1:C10").AddConditionalFormat().DataBar(XLColor.FromIndex(10)).LowestValue().HighestValue();
+        });
+        Assert.AreEqual(new[] { """theme="4" """, """theme="5" tint="0.5" """, """indexed="10" """ }, ReadNegativeColors(file));
+
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(XLColor.FromTheme(XLThemeColor.Accent1), wb.Worksheet(1).ConditionalFormats.First().Colors[1]);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(ReadNegativeColors(file), ReadNegativeColors(saved));
+
+        static string[] ReadNegativeColors(MemoryStream file) => PackageEditor.Read(file, SheetPart).Descendants()
+            .Where(e => e.Name.LocalName == "negativeFillColor").Select(e => string.Concat(e.Attributes().Select(a => a + " "))).ToArray();
+    }
+
+    [TestCase(XLCFContentType.Number, "num 10")]
+    [TestCase(XLCFContentType.Percent, "percent 10")]
+    [TestCase(XLCFContentType.Percentile, "percentile 10")]
+    [TestCase(XLCFContentType.Formula, "formula 10")]
+    public void Both_rules_of_data_bar_have_same_threshold(XLCFContentType type, string expected)
+    {
+        using var file = CreateFile(ws => ws.Range("A1:A10").AddConditionalFormat().DataBar(XLColor.Red).Minimum(type, 10).Maximum(type, 10));
+        Assert.AreEqual(new[] { expected, expected, expected, expected }, ReadThresholds(file));
+    }
+
+    [Test]
+    public void Lowest_and_highest_value_of_data_bar_are_not_numbers()
+    {
+        using var file = CreateFile(ws => ws.Range("A1:A10").AddConditionalFormat().DataBar(XLColor.Red).LowestValue().HighestValue());
+        Assert.AreEqual(new[] { "min 0", "max 0", "min", "max" }, ReadThresholds(file));
+    }
+
+    [TestCase("min", "max")]
+    [TestCase("autoMin", "autoMax")]
+    public void Load_and_save_keep_automatic_threshold_of_data_bar(string min, string max)
+    {
+        using var file = CreateFile(ws => ws.Range("A1:A10").AddConditionalFormat().DataBar(XLColor.Red).LowestValue().HighestValue());
+        PackageEditor.Edit(file, SheetPart, xml => xml
+            .Replace("<x14:cfvo type=\"min\"", $"<x14:cfvo type=\"{min}\"")
+            .Replace("<x14:cfvo type=\"max\"", $"<x14:cfvo type=\"{max}\""));
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { "min 0", "max 0", min, max }, ReadThresholds(saved));
+
+        // A new data bar replaces the thresholds of the file.
+        wb.Worksheets.First().ConditionalFormats.Single().DataBar(XLColor.Red).LowestValue().HighestValue();
+        using var savedWithNewDataBar = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { "min 0", "max 0", "min", "max" }, ReadThresholds(savedWithNewDataBar));
+    }
+
+    private static string[] ReadThresholds(MemoryStream file) => PackageEditor.Read(file, SheetPart).Descendants()
+        .Where(e => e.Name.LocalName == "cfvo")
+        .Select(e => (e.Attribute("type")!.Value + " " + (e.Attribute("val")?.Value ?? e.Value)).TrimEnd()).ToArray();
+
+    #endregion Conditional format
+
+    #region Filter
+
+    [TestCase("""<x:dynamicFilter type="thisMonth" val="45413" maxVal="45444" />""")]
+    [TestCase("""<x:dynamicFilter type="today" val="45000" maxVal="45001" />""")]
+    [TestCase("""<x:dynamicFilter type="Q1" />""")]
+    [TestCase("""<x:dynamicFilter type="null" />""")]
+    public void Other_dynamic_filter_is_kept(string filter)
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Cell("A1").Value = "Header";
+            ws.Cell("A2").Value = 1;
+            ws.Cell("A3").Value = 3;
+            ws.Range("A1:A3").SetAutoFilter().Column(1).AboveAverage();
+        });
+        PackageEditor.Edit(file, SheetPart, xml => ReplaceElement(xml, "dynamicFilter", filter));
+
+        using var wb = new XLWorkbook(file);
+        var autoFilter = wb.Worksheet(1).AutoFilter;
+        var column = autoFilter.Column(1);
+        Assert.AreEqual((XLFilterType.Dynamic, XLFilterDynamicType.Other), (column.FilterType, column.DynamicType));
+
+        // ClosedXML does not apply the filter, so it shows all rows.
+        autoFilter.Reapply();
+        Assert.False(wb.Worksheet(1).Row(2).IsHidden);
+
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { filter.Replace("x:", "") }, PackageEditor.ReadElements(saved, SheetPart, "dynamicFilter"));
+
+        column.BelowAverage();
+        using var changed = PackageEditor.Save(wb);
+        StringAssert.Contains("belowAverage", PackageEditor.ReadElements(changed, SheetPart, "dynamicFilter").Single());
+    }
+
+    #endregion Filter
+
+    private static MemoryStream CreateFile(Action<IXLWorksheet> change = null)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S1");
+        change?.Invoke(ws);
+        return PackageEditor.Save(wb);
+    }
+
+    private static MemoryStream CreateFileWithDefinedNames(string definedNames)
+    {
+        return PackageEditor.Edit(CreateFile(), WorkbookPart, xml => AddDefinedNames(xml, definedNames));
+    }
+
+    private static string AddDefinedNames(string xml, string definedNames)
+    {
+        const string end = "</x:sheets>";
+        return xml.Replace("<x:definedNames />", "").Replace(end, $"""{end}<definedNames xmlns="{PackageEditor.Main}">{definedNames}</definedNames>""");
+    }
+
+    private static string ReplaceElement(string xml, string name, string replacement)
+    {
+        return System.Text.RegularExpressions.Regex.Replace(xml, $"<x:{name}[ >].*?(</x:{name}>|/>(?!.*</x:{name}>))", replacement);
+    }
+
+    private static MemoryStream CreateFileWithChartSheet(int position, string chartSheetName = "Chart1")
+    {
+        var file = CreateFile();
+        using var document = SpreadsheetDocument.Open(file, true);
+        var workbookPart = document.WorkbookPart;
+        var chartSheetPart = workbookPart.AddNewPart<ChartsheetPart>();
+        var drawingsPart = chartSheetPart.AddNewPart<DrawingsPart>();
+        drawingsPart.WorksheetDrawing = new Drawing.WorksheetDrawing();
+        chartSheetPart.Chartsheet = new Chartsheet(
+            new ChartSheetViews(new ChartSheetView { WorkbookViewId = 0 }),
+            new DocumentFormat.OpenXml.Spreadsheet.Drawing { Id = chartSheetPart.GetIdOfPart(drawingsPart) });
+        workbookPart.Workbook.Sheets.InsertAt(new Sheet { Name = chartSheetName, SheetId = 2, Id = workbookPart.GetIdOfPart(chartSheetPart) }, position);
+        return file;
+    }
+}

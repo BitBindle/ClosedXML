@@ -6,6 +6,12 @@ namespace ClosedXML.Excel
 {
     internal class XLPageSetup : IXLPageSetup
     {
+        /// <summary>
+        /// The name that the file uses for the rows and columns that repeat on each page. If they are a formula,
+        /// the sheet has a defined name with this name.
+        /// </summary>
+        internal const string PrintTitlesName = "_xlnm.Print_Titles";
+
         public XLPageSetup(XLPageSetup? defaultPageOptions, XLWorksheet? worksheet)
         {
 
@@ -103,6 +109,57 @@ namespace ClosedXML.Excel
 
             FirstColumnToRepeatAtLeft = firstColumnToRepeatAtLeft;
             LastColumnToRepeatAtLeft = lastColumnToRepeatAtLeft;
+        }
+
+        /// <summary>
+        /// Move the rows that repeat at the top, after an insert of full rows.
+        /// </summary>
+        internal void InsertRows(Int32 firstRow, Int32 count)
+        {
+            (FirstRowToRepeatAtTop, LastRowToRepeatAtTop) = Insert(FirstRowToRepeatAtTop, LastRowToRepeatAtTop, firstRow, count, XLHelper.MaxRowNumber);
+        }
+
+        /// <summary>
+        /// Move the rows that repeat at the top, after a delete of full rows.
+        /// </summary>
+        internal void DeleteRows(Int32 firstRow, Int32 count)
+        {
+            (FirstRowToRepeatAtTop, LastRowToRepeatAtTop) = Delete(FirstRowToRepeatAtTop, LastRowToRepeatAtTop, firstRow, count);
+        }
+
+        /// <summary>
+        /// Move the columns that repeat at the left, after an insert of full columns.
+        /// </summary>
+        internal void InsertColumns(Int32 firstColumn, Int32 count)
+        {
+            (FirstColumnToRepeatAtLeft, LastColumnToRepeatAtLeft) = Insert(FirstColumnToRepeatAtLeft, LastColumnToRepeatAtLeft, firstColumn, count, XLHelper.MaxColumnNumber);
+        }
+
+        /// <summary>
+        /// Move the columns that repeat at the left, after a delete of full columns.
+        /// </summary>
+        internal void DeleteColumns(Int32 firstColumn, Int32 count)
+        {
+            (FirstColumnToRepeatAtLeft, LastColumnToRepeatAtLeft) = Delete(FirstColumnToRepeatAtLeft, LastColumnToRepeatAtLeft, firstColumn, count);
+        }
+
+        // A value of 0 means that no lines repeat.
+        private static (Int32 First, Int32 Last) Insert(Int32 first, Int32 last, Int32 insertedLine, Int32 count, Int32 maxLine)
+        {
+            if (insertedLine > last)
+                return (first, last);
+
+            if (insertedLine <= first)
+                first += count;
+
+            return first <= maxLine ? (first, Math.Min(last + count, maxLine)) : (0, 0);
+        }
+
+        private static (Int32 First, Int32 Last) Delete(Int32 first, Int32 last, Int32 deletedLine, Int32 count)
+        {
+            var newFirst = first - Math.Clamp(first - deletedLine, 0, count);
+            var newLast = last - Math.Clamp(last - deletedLine + 1, 0, count);
+            return newFirst <= newLast ? (newFirst, newLast) : (0, 0);
         }
 
         public XLPageOrientation PageOrientation { get; set; }

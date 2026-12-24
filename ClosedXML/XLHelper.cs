@@ -29,6 +29,11 @@ namespace ClosedXML.Excel
         internal const int CellTextLimit = 32767;
 
         /// <summary>
+        /// The maximum outline level of a row or a column.
+        /// </summary>
+        internal const int MaxOutlineLevel = 7;
+
+        /// <summary>
         /// 1900 calendar serial date upper limit (exclusive).
         /// </summary>
         internal const int Calendar1900UpperLimit = 2958466;
@@ -37,6 +42,11 @@ namespace ClosedXML.Excel
         /// 1904 calendar serial date upper limit (exclusive).
         /// </summary>
         internal const int Calendar1904UpperLimit = 2957004;
+
+        /// <summary>
+        /// The serial date of 1904-01-01 in the 1900 calendar. It is the serial date 0 of the 1904 calendar.
+        /// </summary>
+        internal const int Calendar1904Offset = 1462;
 
         public static Encoding NoBomUTF8 = new UTF8Encoding(false);
 
@@ -296,7 +306,26 @@ namespace ClosedXML.Excel
             if (String.IsNullOrWhiteSpace(rangeAddress))
                 return false;
 
-            return A1SimpleRegex.IsMatch(rangeAddress);
+            if (!A1SimpleRegex.IsMatch(rangeAddress))
+                return false;
+
+            // The pattern does not check the limits of a sheet. A text after the last column, for example YTD2024, is a name.
+            var area = rangeAddress.AsSpan()[(rangeAddress.LastIndexOf('!') + 1)..];
+            foreach (var part in area.Split(':'))
+            {
+                if (!IsInSheet(area[part].TrimStart('$')))
+                    return false;
+            }
+
+            return true;
+
+            static bool IsInSheet(ReadOnlySpan<char> address)
+            {
+                if (!address.ContainsAnyInRange('0', '9'))
+                    return IsValidColumn(address);
+
+                return char.IsAsciiDigit(address[0]) ? IsValidRow(address) : IsValidA1Address(address);
+            }
         }
 
         public static Boolean IsValidRangeAddress(IXLRangeAddress rangeAddress)
@@ -421,11 +450,20 @@ namespace ClosedXML.Excel
         /// </summary>
         internal static TimeSpan GetTimeSpan(double totalDays)
         {
-            var ticks = Math.Round(totalDays * TimeSpan.TicksPerDay, MidpointRounding.AwayFromZero);
-            if (ticks is > long.MaxValue or < long.MinValue)
+            if (!TryGetTimeSpan(totalDays, out var timeSpan))
                 throw new OverflowException("The serial date time value is too large to be represented in a TimeSpan.");
 
-            return TimeSpan.FromTicks(checked((long)ticks));
+            return timeSpan;
+        }
+
+        internal static bool TryGetTimeSpan(double totalDays, out TimeSpan timeSpan)
+        {
+            var ticks = Math.Round(totalDays * TimeSpan.TicksPerDay, MidpointRounding.AwayFromZero);
+
+            // The double value of long.MaxValue is 2^63, and 2^63 is too large for long.
+            var isInRange = ticks is >= long.MinValue and < long.MaxValue;
+            timeSpan = isInRange ? TimeSpan.FromTicks((long)ticks) : default;
+            return isInRange;
         }
 
         internal static Boolean ValidateName(String objectType, String newName, String oldName, IEnumerable<String> existingNames, out String message)

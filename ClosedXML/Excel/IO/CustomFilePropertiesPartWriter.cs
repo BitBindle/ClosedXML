@@ -2,6 +2,7 @@
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.VariantTypes;
 using System;
+using System.Linq;
 
 namespace ClosedXML.Excel.IO
 {
@@ -16,6 +17,12 @@ namespace ClosedXML.Excel.IO
             foreach (var p in workbook.CustomProperties)
             {
                 propertyId++;
+                if (p is XLCustomProperty { Source: { } source })
+                {
+                    AppendCopy(source, p.Name);
+                    continue;
+                }
+
                 var customDocumentProperty = new CustomDocumentProperty
                 {
                     FormatId = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}",
@@ -53,7 +60,25 @@ namespace ClosedXML.Excel.IO
                 properties.AppendChild(customDocumentProperty);
             }
 
+            foreach (var unsupported in ((XLCustomProperties)workbook.CustomProperties).Unsupported)
+            {
+                var name = unsupported.Name?.Value;
+                if (workbook.CustomProperties.Any(p => p.Name == name))
+                    continue;
+
+                propertyId++;
+                AppendCopy(unsupported, name);
+            }
+
             customFilePropertiesPart.Properties = properties;
+
+            void AppendCopy(CustomDocumentProperty source, String? name)
+            {
+                var copy = (CustomDocumentProperty)source.CloneNode(true);
+                copy.PropertyId = propertyId;
+                copy.Name = name;
+                properties.AppendChild(copy);
+            }
         }
     }
 }

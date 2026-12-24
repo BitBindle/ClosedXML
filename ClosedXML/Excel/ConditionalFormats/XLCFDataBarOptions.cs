@@ -57,6 +57,18 @@ namespace ClosedXML.Excel
         /// <summary>The border color of the negative bars. A null value writes no color.</summary>
         public XLColor? NegativeBorderColor { get; init; }
 
+        /// <summary>
+        /// The lowest value of the data bar is automatic, so it is not greater than zero. The older rule of the
+        /// file has the same type for an automatic value and for the lowest value. The value is null if the
+        /// file has no Excel 2010 rule.
+        /// </summary>
+        public Boolean? AutomaticMinimum { get; init; }
+
+        /// <summary>
+        /// The highest value of the data bar is automatic, so it is not less than zero. See <see cref="AutomaticMinimum"/>.
+        /// </summary>
+        public Boolean? AutomaticMaximum { get; init; }
+
         public XLCFDataBarDirection Direction { get; init; }
 
         public XLCFDataBarAxisPosition AxisPosition { get; init; }

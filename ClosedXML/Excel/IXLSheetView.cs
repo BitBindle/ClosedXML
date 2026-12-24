@@ -25,6 +25,9 @@ namespace ClosedXML.Excel
         /// </value>
         IXLAddress TopLeftCellAddress { get; set; }
 
+        /// <summary>
+        /// The view mode of the sheet. A load reads it from the file.
+        /// </summary>
         XLSheetViewOptions View { get; set; }
 
         IXLWorksheet Worksheet { get; }
@@ -32,7 +35,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Window zoom magnification for current view representing percent values. Horizontal and vertical scale together.
         /// </summary>
-        /// <remarks>Representing percent values ranging from 10 to 400.</remarks>
+        /// <remarks>
+        /// Representing percent values ranging from 10 to 400. The setter also sets the zoom magnification of the current
+        /// <see cref="View"/>, for example <see cref="ZoomScaleSheetLayoutView"/> for the page break preview.
+        /// </remarks>
         Int32 ZoomScale { get; set; }
 
         /// <summary>

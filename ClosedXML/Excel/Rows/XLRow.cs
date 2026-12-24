@@ -130,8 +130,11 @@ namespace ClosedXML.Excel
         public void Delete()
         {
             int rowNumber = RowNumber();
-            AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
+            AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp, areRowsMoved: true);
             Worksheet.DeleteRow(rowNumber);
+
+            // The other comments keep the row above them.
+            Worksheet.Internals.CellsCollection.LimitRowOffsetsOfComments(rowNumber);
         }
 
         public new IXLRows InsertRowsBelow(Int32 numberOfRows)
@@ -151,6 +154,7 @@ namespace ClosedXML.Excel
             {
                 var internalRow = Worksheet.Internals.RowsCollection[newRow.RowNumber()];
                 internalRow._height = Height;
+                internalRow.HeightChanged = HeightChanged;
                 internalRow.FormatValue = FormatValue; // Is within a worbook
                 internalRow.Collapsed = Collapsed;
                 internalRow.IsHidden = IsHidden;
@@ -349,6 +353,8 @@ namespace ClosedXML.Excel
                     height = Math.Max(glyph.LineHeight, height);
                 }
 
+                // A negative angle turns the text down. It needs the same space as a positive angle.
+                textRotationDeg = Math.Abs(textRotationDeg);
                 var projectedWidth = Math.Sin(XLHelper.DegToRad(textRotationDeg)) * width;
                 var projectedHeight = Math.Cos(XLHelper.DegToRad(textRotationDeg)) * height;
                 return projectedWidth + projectedHeight;
@@ -384,11 +390,9 @@ namespace ClosedXML.Excel
             get { return _outlineLevel; }
             set
             {
-                if (value < 0 || value > 8)
-                    throw new ArgumentOutOfRangeException("value", "Outline level must be between 0 and 8.");
+                if (value is < 0 or > XLHelper.MaxOutlineLevel)
+                    throw new ArgumentOutOfRangeException(nameof(value), $"Outline level must be between 0 and {XLHelper.MaxOutlineLevel}.");
 
-                Worksheet.IncrementColumnOutline(value);
-                Worksheet.DecrementColumnOutline(_outlineLevel);
                 _outlineLevel = value;
             }
         }
@@ -410,7 +414,7 @@ namespace ClosedXML.Excel
 
         public IXLRow Group(Boolean collapse)
         {
-            if (OutlineLevel < 8)
+            if (OutlineLevel < XLHelper.MaxOutlineLevel)
                 OutlineLevel += 1;
 
             Collapsed = collapse;

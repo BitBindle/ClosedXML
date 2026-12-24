@@ -98,7 +98,9 @@ Items of `IEnumerable<>` implement interface `System.Data.IDataRecord`.
 Simple type
 ###########
 
-Items of `IEnumerable<>` are a primitive type, `string`, `DateTime`, `TimeSpan`, or a number. Type of the items can also be nullable (e.g. `int?`).
+Items of `IEnumerable<>` are a primitive type, `string`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeSpan`, `TimeOnly`, `Guid`, `XLCellValue`, an enum, or a number. Type of the items can also be nullable (e.g. `int?`).
+
+A `DateOnly` value becomes a date and a `TimeOnly` value becomes a time. A `Guid` value and an enum value become text. This also applies to the members of an object, the items of a nested `IEnumerable` and the values of a `DataTable`.
 
 Simple type items always inserts only one column.
 
