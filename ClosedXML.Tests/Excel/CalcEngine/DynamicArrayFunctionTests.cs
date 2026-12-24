@@ -23,6 +23,10 @@ public class DynamicArrayFunctionTests
     [TestCase("SEQUENCE(0)", "#CALC!")]
     [TestCase("SEQUENCE(1,0)", "#CALC!")]
     [TestCase("SEQUENCE(Z1)", "#CALC!")] // A blank cell is 0
+    [TestCase("SEQUENCE(Z1:Z2)", "#CALC!;#CALC!")]
+    [TestCase("SEQUENCE({2;3},1,Z1)", "0;0")]
+    [TestCase("SEQUENCE({2;3},1,IF({TRUE;TRUE},Z1:Z2))", "0;0")]
+    [TestCase("SEQUENCE({2;3},,5)", "5;5")]
     [TestCase("SEQUENCE(-1)", "#VALUE!")]
     [TestCase("SEQUENCE(1,-1)", "#VALUE!")]
     [TestCase("SEQUENCE(1048577)", "#VALUE!")]
@@ -126,6 +130,10 @@ public class DynamicArrayFunctionTests
     [TestCase("XMATCH(1,{\"1\";TRUE;1})", "3")]
     [TestCase("XMATCH(1,{1;2;1},0,-1)", "3")]
     [TestCase("XMATCH(Z1,B1:B4)", "4")] // A blank value finds a blank cell
+    [TestCase("XMATCH(Z1:Z2,B1:B4)", "4;4")]
+    [TestCase("XMATCH(1,{1,2},0,Z1)", "#VALUE!")] // The search mode is 0
+    [TestCase("XMATCH({1;2},{1,2},0,Z1)", "#VALUE!;#VALUE!")]
+    [TestCase("XMATCH({1;2},{1,2},,-1)", "1;2")]
     [TestCase("XMATCH(3,{1;2;3;4},0,2)", "3")]
     [TestCase("XMATCH(3,{4;3;2;1},0,-2)", "2")]
     [TestCase("XMATCH(2.5,{1;2;3;4},0,2)", "#N/A")]
@@ -204,6 +212,12 @@ public class DynamicArrayFunctionTests
         Assert.AreEqual(5, ws.Cell("E1").Value);
         Assert.AreEqual(12, ws.Cell("F1").Value);
         Assert.IsTrue(ws.Cell("E2").IsEmpty());
+
+        // The result is a reference, so the formula uses the implicit intersection.
+        ws.Cell("E4").FormulaA1 = "XLOOKUP(\"fig\",A1:A4,A1:B4)";
+        ws.Cell("B12").FormulaA1 = "XLOOKUP(\"fig\",A1:A4,A1:B4)";
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("E4").Value);
+        Assert.AreEqual(7, ws.Cell("B12").Value);
     }
 
     [Test]

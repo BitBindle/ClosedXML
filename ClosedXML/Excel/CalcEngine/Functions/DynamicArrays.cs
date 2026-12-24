@@ -14,7 +14,7 @@ internal static class DynamicArrays
     public static void Register(FunctionRegistry ce)
     {
         ce.RegisterFunction("FILTER", 2, 3, Filter, ArrayFlags, AllowRange.All); // Filters an array with an array of logical values
-        ce.RegisterFunction("SEQUENCE", 1, 4, Sequence, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.Future); // Returns an array of sequential numbers
+        ce.RegisterFunction("SEQUENCE", 1, 4, Sequence, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.KeepsSingleValue | FunctionFlags.Future); // Returns an array of sequential numbers
         ce.RegisterFunction("SORT", 1, 4, Sort, ArrayFlags, AllowRange.Except, 3); // Sorts the rows or columns of an array by its own rows or columns
         ce.RegisterFunction("SORTBY", 2, 255, SortBy, ArrayFlags, AllowRange.All); // Sorts the rows or columns of an array by other arrays
         ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
@@ -223,7 +223,7 @@ internal static class DynamicArrays
         if (error is not null)
             return error.Value;
 
-        // The result of the reference is a reference, so a formula can use it as one, e.g. in ROW.
+        // If the return array is a reference, the result is also a reference. So a formula can use it as one, e.g. in ROW.
         var hasArea = args[2].TryPickArea(out var area, out _);
         Array? returnArray = null;
         if (!hasArea && !TryGetArray(args[2], ctx, out returnArray, out var returnError))

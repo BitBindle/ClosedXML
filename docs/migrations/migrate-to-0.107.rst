@@ -576,7 +576,8 @@ These changes can affect existing code:
   ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
 * The functions ``FILTER``, ``SEQUENCE``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``XLOOKUP`` and ``XMATCH``
   gave ``#NAME?``. The calculation now has them. A legacy formula, e.g. from ``FormulaA1``, uses only
-  the first value of an array result.
+  the first value of an array result. If ``XLOOKUP`` returns a range, a legacy formula uses the
+  implicit intersection of the range.
 * A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
   formula that is not calculated.
 * A sort and a transpose of a range did not mark the formulas that read the range as dirty. They now do.

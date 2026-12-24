@@ -72,6 +72,11 @@ namespace ClosedXML.Excel.CalcEngine
             // parameters from argument arrays
             var (totalRows, totalColumns) = GetScalarArgsMaxSize(args);
 
+            var keepsSingleValue = _flags.HasFlag(FunctionFlags.KeepsSingleValue);
+            var isOmitted = new bool[args.Length];
+            for (var i = 0; i < args.Length; ++i)
+                isOmitted[i] = args[i].IsBlank;
+
             // Step 2: Normalize arguments. Single params are converted to array of same size, multi params are converted from scalars
             for (var i = 0; i < args.Length; ++i)
             {
@@ -93,7 +98,7 @@ namespace ClosedXML.Excel.CalcEngine
                 {
                     arg = multi;
                 }
-                else if (!_flags.HasFlag(FunctionFlags.KeepsSingleValue))
+                else if (!keepsSingleValue)
                 {
                     // 18.17.2.4 When a function expects a multi-valued argument but a single-valued
                     // expression is passed, that single-valued argument is treated as a 1x1 array.
@@ -114,9 +119,16 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
                         ref var arg = ref args[i];
-                        itemArg[i] = IsParameterSingleValue(i)
-                            ? arg.GetArray()[row, column].ToAnyValue()
-                            : arg;
+                        if (!IsParameterSingleValue(i))
+                        {
+                            itemArg[i] = arg;
+                            continue;
+                        }
+
+                        var item = arg.GetArray()[row, column];
+                        itemArg[i] = keepsSingleValue && item.IsBlank && !isOmitted[i]
+                            ? new ScalarArray(item, 1, 1)
+                            : item.ToAnyValue();
                     }
 
                     var itemResult = _function(ctx, itemArg);

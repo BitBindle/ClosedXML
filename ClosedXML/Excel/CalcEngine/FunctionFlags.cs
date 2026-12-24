@@ -56,10 +56,19 @@ namespace ClosedXML.Excel.CalcEngine
         ArrayParameters = 32,
 
         /// <summary>
-        /// A parameter that accepts a range gets an argument with a single value as it is, not as a 1x1 array, when the
-        /// function is calculated for each item of another argument. So the function finds an error and an omitted
-        /// argument, e.g. <c>XMATCH({1;2},#REF!)</c> is <c>#REF!</c>. Without the flag, the error is an item of the
-        /// array, as SUMIF needs it.
+        /// The function can tell a single value from an array with one item, also when the function is calculated for each
+        /// item of an argument.
+        /// <list type="bullet">
+        ///   <item>
+        ///     A parameter that accepts a range gets a single value as it is, not as a 1x1 array. So the function finds an
+        ///     error and an omitted argument, e.g. <c>XMATCH({1;2},#REF!)</c> is <c>#REF!</c>. Without the flag, the error is
+        ///     an item of the array, as SUMIF needs it.
+        ///   </item>
+        ///   <item>
+        ///     A parameter of a single value gets a blank item as a 1x1 array. Only an omitted argument is a blank value.
+        ///     So the function doesn't use the default value for a blank cell, e.g. in <c>SEQUENCE(A1:A2)</c>.
+        ///   </item>
+        /// </list>
         /// </summary>
         KeepsSingleValue = 64
     }
