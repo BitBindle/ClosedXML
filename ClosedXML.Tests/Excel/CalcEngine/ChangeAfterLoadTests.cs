@@ -342,20 +342,38 @@ public class ChangeAfterLoadTests
     }
 
     [Test]
-    public void Delete_of_all_rows_or_columns_calculates_dependents([Values] bool rows)
+    public void Delete_of_all_rows_or_columns_calculates_dependents([Values] bool rows, [Values] bool readBeforeDelete)
     {
         using var wb = Load(ws =>
         {
             ws.Cell("B1").FormulaA1 = "SUM(Second!A1:A3)";
-            ws.Workbook.AddWorksheet("Second").Cell("A1").Value = 7;
+            ws.Cell("B2").FormulaA1 = "5+5";
+            var second = ws.Workbook.AddWorksheet("Second");
+            second.Cell("A1").Value = 7;
+            second.Cell("C1").FormulaA1 = "A1*2";
+            second.Range("D1:D3").FormulaArrayA1 = "A1:A3*2";
         });
+        var ws = wb.Worksheet(1);
         var second = wb.Worksheet("Second");
+        ws.Cell("B2").SetSavedValue(99);
+        if (readBeforeDelete)
+        {
+            second.Cell("A1").Value = 8;
+            Assert.AreEqual(8, ws.Cell("B1").Value);
+        }
+
         if (rows)
             second.Rows().Delete();
         else
             second.Columns().Delete();
 
-        Assert.AreEqual(0, wb.Worksheet(1).Cell("B1").Value);
+        Assert.AreEqual(0, ws.Cell("B1").Value);
+        Assert.AreEqual(99, ws.Cell("B2").Value);
+
+        second.Cell("A1").Value = 3;
+        second.Cell("C1").FormulaA1 = "A1*3";
+        Assert.AreEqual(9, second.Cell("C1").Value);
+        Assert.AreEqual(3, ws.Cell("B1").Value);
     }
 
     [Test]

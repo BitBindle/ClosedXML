@@ -612,8 +612,9 @@ Change of a cell after the load
 A change of a cell in a loaded workbook now marks the formulas that use the cell as dirty. Before, these
 formulas kept the values of the file until the first calculation of the workbook.
 
-A read of such a formula now calculates the dirty formulas of the workbook. So it can throw an exception,
-if a dirty formula has a function that ClosedXML does not support.
+A read of such a formula now calculates the dirty formulas of the workbook. A formula with a function that
+ClosedXML does not support then has the value ``#NAME?``. The read throws an exception if a dirty formula is
+part of a cycle, or if the parser can't read it.
 
 ``IXLWorksheets.Delete`` now does the same as ``IXLWorksheet.Delete``. A defined name that refers to the
 deleted sheet gets ``#REF!``, and the formulas of the workbook become dirty. Before, they did not change.

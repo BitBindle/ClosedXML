@@ -123,6 +123,11 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
+        /// <summary>
+        /// Does the engine know the formulas of the workbook? If not, a removed formula does not matter.
+        /// </summary>
+        internal bool HasChain => _chain is not null;
+
         internal void OnAddedSheet(XLWorksheet sheet)
         {
             Purge(sheet.Workbook.WorksheetsInternal);

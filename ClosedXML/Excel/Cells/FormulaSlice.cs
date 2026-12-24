@@ -45,6 +45,13 @@ namespace ClosedXML.Excel
         public void Clear(Area area)
         {
             Spills.RemoveFormulas(this, area);
+            if (_engine.HasChain)
+            {
+                using var enumerator = GetForwardEnumerator(area);
+                while (enumerator.MoveNext())
+                    _engine.RemoveFormula(new SheetPoint(_sheet.Name, enumerator.Point), enumerator.Current!);
+            }
+
             _formulas.Clear(area);
         }
 
