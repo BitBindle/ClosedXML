@@ -474,7 +474,11 @@ namespace ClosedXML.Excel.IO
                         Width = worksheetColumnWidth,
                         CustomWidth = true
                     };
-                    CopyUnsupportedAttributes(lastSpan, column);
+
+                    // If the sheet has a tail, the attributes of the last span belong to the tail.
+                    if (columnTail is null)
+                        CopyUnsupportedAttributes(lastSpan, column);
+
                     columns.AppendChild(column);
                     sheetColumnsByMin.Add(firstUnusedColumn, column);
                 }
@@ -2230,7 +2234,9 @@ namespace ClosedXML.Excel.IO
             var rows = xlWorksheet.Internals.RowsCollection.Keys.ToList();
             rows.Sort();
             var rowPropIndex = 0;
-            uint rowStyleId = 0;
+
+            // The value is null if the row has no format.
+            uint? rowStyleId = null;
             foreach (var xlCell in xlWorksheet.Internals.CellsCollection.GetCells())
             {
                 var currentRowNumber = xlCell.Point.Row;
@@ -2277,11 +2283,11 @@ namespace ClosedXML.Excel.IO
                     if (xlWorksheet.Internals.RowsCollection.TryGetValue(currentRowNumber, out var row))
                     {
                         rowPropIndex++;
-                        rowStyleId = context.GetStyleId(row.FormatValue);
+                        rowStyleId = row.FormatValue is null ? null : context.GetStyleId(row.FormatValue);
                     }
                     else
                     {
-                        rowStyleId = 0;
+                        rowStyleId = null;
                     }
 
                     WriteStartRow(xml, row, currentRowNumber, maxColumn, context);
@@ -2418,7 +2424,7 @@ namespace ClosedXML.Excel.IO
                     w.WriteAttribute("vm", xlCell.ValueMetaIndex.Value);
             }
 
-            static void WriteCell(XmlWriter xml, XLCell xlCell, char[] cellRef, SaveContext context, SaveOptions options, HashSet<Point> tableTotalCells, uint rowStyleId)
+            static void WriteCell(XmlWriter xml, XLCell xlCell, char[] cellRef, SaveContext context, SaveOptions options, HashSet<Point> tableTotalCells, uint? rowStyleId)
             {
                 var styleId = context.GetStyleId(xlCell.GetFormat());
 
@@ -2540,13 +2546,20 @@ namespace ClosedXML.Excel.IO
                     WriteCellValue(xml, xlCell, context);
                     xml.WriteEndElement(); // cell
                 }
-                else if (rowStyleId != styleId)
+                else if ((rowStyleId ?? 0) != styleId || (rowStyleId is null && GetColumnStyleId(xlCell, context) != styleId))
                 {
                     // Cell is blank and should be written only if it has different style from parent.
-                    // Non-written cells use inherited style of a row.
+                    // Non-written cells use inherited style of a row. If the row has no style, they use the style of the column.
                     WriteStartCell(xml, xlCell, cellRef, cellRefLen, null, styleId, context);
                     xml.WriteEndElement(); // cell
                 }
+            }
+
+            static uint GetColumnStyleId(XLCell xlCell, SaveContext context)
+            {
+                // The save writes the format of the sheet to each column without a format.
+                var worksheet = xlCell.Worksheet;
+                return context.GetStyleId(worksheet.Internals.ColumnsCollection.GetFormat(xlCell.Point.Column) ?? worksheet.FormatValue);
             }
 
             // Get the label of a cell in the totals row (xor with function). If the label is white space,

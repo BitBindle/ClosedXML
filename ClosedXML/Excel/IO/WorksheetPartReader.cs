@@ -216,7 +216,7 @@ internal class WorksheetPartReader
                     IsHidden = isHidden,
                     Collapsed = collapsed,
                     OutlineLevel = outlineLevel,
-                    FormatValue = ws.Workbook.Styles.CellFormats[checked((int)(lastSpan.Style?.Value ?? 0))],
+                    FormatValue = lastSpan.Style?.Value is { } styleIndex ? ws.Workbook.Styles.CellFormats[checked((int)styleIndex)] : null,
                 };
             }
         }

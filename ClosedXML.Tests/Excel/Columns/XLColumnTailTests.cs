@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.Columns;
@@ -248,10 +249,136 @@ internal class XLColumnTailTests
         Assert.AreEqual("1-1 w=9.140625 s=1|2-2 w=20 s=1|3-4 w=9.140625 s=1|5-16384 w=0 s=1 hidden", ReadColumns(saved));
     }
 
+    [TestCase("""<col min="5" max="16384" width="12" style="1"/>""")]
+    [TestCase("""<col min="7" max="7" width="12" style="1"/>""")]
+    [TestCase("""<col min="1" max="16384" width="12" style="1"/>""")]
+    public void Load_and_save_keep_blank_cell_with_other_format_than_column(string cols)
+    {
+        const string row = """<row r="1"><c r="G1" s="0"/></row><row r="2"><c r="G2" s="1"/></row>""";
+        using var file = CreateFile(cols, rows: row);
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+
+        // The cell G2 has the format of its column, so the file does not need it.
+        Assert.AreEqual(new[] { "G1 0" }, ReadCells(saved));
+
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreNotEqual(XLColor.Red, reloaded.Worksheet(1).Cell("G1").Style.Fill.BackgroundColor);
+        Assert.AreEqual(XLColor.Red, reloaded.Worksheet(1).Cell("G3").Style.Fill.BackgroundColor);
+    }
+
+    [Test]
+    public void Save_does_not_write_blank_cell_with_format_of_column_or_row()
+    {
+        const string rows = """<row r="1"><c r="B1" s="0"/></row><row r="2" s="1" customFormat="1"><c r="B2" s="1"/><c r="G2" s="1"/></row>""";
+        using var file = CreateFile("""<col min="5" max="16384" width="12" style="1"/>""", rows: rows);
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(ReadCells(saved));
+    }
+
+    [Test]
+    public void Blank_cell_of_formatted_sheet_keeps_other_format()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Cell("B2").Style = wb.Style;
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { "B2 0" }, ReadCells(saved));
+    }
+
+    [TestCase(HiddenTail, "3, 15, 0, 4, 16383, 0")]
+    [TestCase("""<col min="5" max="16384" width="0" customWidth="1"/>""", "3, 15, 0, 4, 16383, 0")]
+    [TestCase("""<col min="5" max="16384" width="20" hidden="1" customWidth="1"/>""", "3, 15, 0, 4, 16383, 0")]
+    [TestCase("""<col min="5" max="5" width="20" hidden="1" customWidth="1"/>""", "3, 15, 0, 4, 6, 28")]
+    [TestCase("""<col min="5" max="16384" width="20.710625" customWidth="1"/>""", "3, 15, 0, 4, 4, 95")]
+    public void Comment_shape_ignores_hidden_columns_and_stops_at_last_column(string cols, string expected)
+    {
+        using var file = CreateFile(cols, change: ws =>
+        {
+            ws.ColumnWidth = 9;
+            var comment = ws.Cell("D1").CreateComment();
+            comment.AddText("Text");
+            comment.Position.SetColumn(4).SetColumnOffset(2).SetRow(1).SetRowOffset(4);
+            comment.Style.Size.SetWidth(19.7);
+        });
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).ColumnWidth = 9;
+        using var saved = PackageEditor.Save(wb);
+        using var document = SpreadsheetDocument.Open(saved, false);
+        using var reader = new StreamReader(document.WorkbookPart!.WorksheetParts.Single().VmlDrawingParts.Single().GetStream());
+        var anchor = XDocument.Parse(reader.ReadToEnd()).Descendants().Single(e => e.Name.LocalName == "Anchor").Value;
+        Assert.AreEqual(expected, string.Join(", ", anchor.Split(", ").Take(6)));
+
+        // The save does not create a column object for each column of the tail.
+        Assert.Less(((XLWorksheet)wb.Worksheet(1)).Internals.ColumnsCollection.Count, 20);
+    }
+
+    [Test]
+    public void Read_of_column_in_tail_without_format_does_not_make_column_used()
+    {
+        using var file = CreateFile(HiddenTail);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        Assert.True(ws.Column(5).IsHidden);
+        Assert.True(ws.Column(5).IsEmpty(XLCellsUsedOptions.All));
+    }
+
+    [Test]
+    public void Columns_before_tail_do_not_get_best_fit_of_tail()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" bestFit="1" phonetic="1"/>""");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).Style.Fill.BackgroundColor = XLColor.Red;
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(
+            new[] { "1 ", "5 bestFit phonetic" },
+            PackageEditor.Read(saved, Sheet).Descendants().Where(e => e.Name.LocalName == "col")
+                .Select(e => (string)e.Attribute("min") + " " + string.Join(' ', e.Attributes().Select(a => a.Name.LocalName).Where(n => n is "bestFit" or "phonetic"))));
+    }
+
+    [Test]
+    public void Insert_in_tail_keeps_count_of_outline_levels()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" outlineLevel="2"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        ws.Column(6).Ungroup(true);
+        ws.Column(6).InsertColumnsAfter(1);
+        Assert.AreEqual(0, ws.Column(7).OutlineLevel);
+        ws.Columns().Ungroup(true);
+        using var saved = PackageEditor.Save(wb);
+        Assert.Null(ReadOutlineLevel(saved));
+    }
+
+    [Test]
+    public void Inserted_columns_count_their_outline_level()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Column(2).OutlineLevel = 1;
+        ws.Column(2).InsertColumnsAfter(1);
+        ws.Column(2).OutlineLevel = 0;
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual("1", ReadOutlineLevel(saved));
+    }
+
+    private static string ReadOutlineLevel(MemoryStream file)
+    {
+        return PackageEditor.Read(file, Sheet).Descendants().Single(e => e.Name.LocalName == "sheetFormatPr").Attribute("outlineLevelCol")?.Value;
+    }
+
+    private static string[] ReadCells(MemoryStream file)
+    {
+        return PackageEditor.Read(file, Sheet).Descendants().Where(e => e.Name.LocalName == "c")
+            .Select(e => (string)e.Attribute("r") + " " + ((string)e.Attribute("s") ?? "0")).ToArray();
+    }
+
     /// <summary>
     /// Create a file with the column records. The style 1 has a red fill.
     /// </summary>
-    private static MemoryStream CreateFile(string cols, bool withValue = true)
+    private static MemoryStream CreateFile(string cols, bool withValue = true, string rows = null, Action<IXLWorksheet> change = null)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -259,11 +386,15 @@ internal class XLColumnTailTests
         if (withValue)
             ws.Cell("A1").Value = 1;
 
+        change?.Invoke(ws);
         var file = PackageEditor.Save(wb);
+        rows ??= withValue ? """<row r="1"><c r="A1"><v>1</v></c></row>""" : "";
+        XNamespace main = PackageEditor.Main;
+        var legacyDrawing = PackageEditor.Read(file, Sheet).Element(main + "legacyDrawing");
         return PackageEditor.Edit(file, Sheet, _ => $"""
             <worksheet xmlns="{PackageEditor.Main}"><cols>{cols}</cols><sheetData>
-            {(withValue ? """<row r="1"><c r="A1"><v>1</v></c></row>""" : "")}
-            </sheetData></worksheet>
+            {rows}
+            </sheetData>{legacyDrawing}</worksheet>
             """);
     }
 

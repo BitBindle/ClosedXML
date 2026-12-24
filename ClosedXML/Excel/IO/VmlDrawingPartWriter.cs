@@ -192,32 +192,36 @@ namespace ClosedXML.Excel.IO
         {
             var c = cell.GetComment();
             var cWidth = c.Style.Size.Width;
-            var fcNumber = c.Position.Column - 1;
+            var column = Math.Min(c.Position.Column, XLHelper.MaxColumnNumber);
+            var fcNumber = column - 1;
             var fcOffset = Convert.ToInt32(c.Position.ColumnOffset * 7.5);
-            var widthFromColumns = cell.Worksheet.Column(c.Position.Column).Width - c.Position.ColumnOffset;
-            var lastCell = cell.CellRight(c.Position.Column - cell.Address.ColumnNumber);
-            while (widthFromColumns <= cWidth)
+            var columnWidth = GetVisibleWidth(cell.Worksheet, column);
+            var widthFromColumns = columnWidth - c.Position.ColumnOffset;
+            while (widthFromColumns <= cWidth && column < XLHelper.MaxColumnNumber)
             {
-                lastCell = lastCell.CellRight();
-                widthFromColumns += lastCell.WorksheetColumn().Width;
+                columnWidth = GetVisibleWidth(cell.Worksheet, ++column);
+                widthFromColumns += columnWidth;
             }
 
-            var lcNumber = lastCell.WorksheetColumn().ColumnNumber() - 1;
-            var lcOffset = Convert.ToInt32((lastCell.WorksheetColumn().Width - (widthFromColumns - cWidth)) * 7.5);
+            // The shape stops at the end of the last column of the sheet.
+            var lcNumber = column - 1;
+            var lcOffset = Convert.ToInt32((columnWidth - Math.Max(0, widthFromColumns - cWidth)) * 7.5);
 
             var cHeight = c.Style.Size.Height; //c.Style.Size.Height * 72.0;
-            var frNumber = c.Position.Row - 1;
+            var row = Math.Min(c.Position.Row, XLHelper.MaxRowNumber);
+            var frNumber = row - 1;
             var frOffset = Convert.ToInt32(c.Position.RowOffset);
-            var heightFromRows = cell.Worksheet.Row(c.Position.Row).Height - c.Position.RowOffset;
-            lastCell = cell.CellBelow(c.Position.Row - cell.Address.RowNumber);
-            while (heightFromRows <= cHeight)
+            var rowHeight = cell.Worksheet.Row(row).Height;
+            var heightFromRows = rowHeight - c.Position.RowOffset;
+            while (heightFromRows <= cHeight && row < XLHelper.MaxRowNumber)
             {
-                lastCell = lastCell.CellBelow();
-                heightFromRows += lastCell.WorksheetRow().Height;
+                rowHeight = cell.Worksheet.Row(++row).Height;
+                heightFromRows += rowHeight;
             }
 
-            var lrNumber = lastCell.WorksheetRow().RowNumber() - 1;
-            var lrOffset = Convert.ToInt32(lastCell.WorksheetRow().Height - (heightFromRows - cHeight));
+            // The shape stops at the end of the last row of the sheet.
+            var lrNumber = row - 1;
+            var lrOffset = Convert.ToInt32(rowHeight - Math.Max(0, heightFromRows - cHeight));
             return new Anchor
             {
                 Text = string.Concat(
@@ -227,6 +231,20 @@ namespace ClosedXML.Excel.IO
                     lrNumber, ", ", lrOffset
                     )
             };
+        }
+
+        /// <summary>
+        /// Get the width that a column has on the screen. A hidden column has no width.
+        /// </summary>
+        private static Double GetVisibleWidth(XLWorksheet worksheet, Int32 columnNumber)
+        {
+            // Do not create a column for each column of the tail, because the tail can have most columns of the sheet.
+            var columns = worksheet.Internals.ColumnsCollection;
+            if (columns.Tail is { } tail && tail.Contains(columnNumber) && !columns.ContainsKey(columnNumber))
+                return tail.IsHidden ? 0 : Math.Max(0, tail.Width);
+
+            var column = worksheet.Column(columnNumber);
+            return column.IsHidden ? 0 : Math.Max(0, column.Width);
         }
 
         private static StringValue GetCommentStyle(XLCell cell)

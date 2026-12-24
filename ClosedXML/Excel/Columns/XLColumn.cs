@@ -114,7 +114,9 @@ namespace ClosedXML.Excel
                 internalColumn.FormatValue = FormatValue; // Is within a worbook
                 internalColumn.Collapsed = Collapsed;
                 internalColumn.IsHidden = IsHidden;
-                internalColumn._outlineLevel = OutlineLevel;
+
+                // The sheet counts the outline levels of its columns, so use the property.
+                internalColumn.OutlineLevel = OutlineLevel;
             }
 
             return newColumns;
