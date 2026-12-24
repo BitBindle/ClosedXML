@@ -1356,7 +1356,7 @@ namespace ClosedXML.Excel
         public XLCellValue Evaluate(String expression)
         {
             ThrowIfDisposed();
-            return CalcEngine.EvaluateFormula(expression, this).ToCellValue();
+            return CalcEngine.EvaluateFormula(expression, this, recursive: true).ToCellValue();
         }
 
         /// <summary>
