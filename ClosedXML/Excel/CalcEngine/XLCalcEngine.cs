@@ -319,26 +319,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             ApplyPendingChanges(wb);
             if (HasDirtyDynamicFormula(wb))
-            {
-                var failed = new List<IXLCell>();
-                Recalculate(wb, null, failed);
-                foreach (var cell in failed)
-                {
-                    var xlCell = (XLCell)cell;
-                    var formula = xlCell.Formula;
-                    if (formula is null)
-                        continue;
-
-                    // A dependent can use each cell of the formula, not only the first one.
-                    formula.IsDirty = true;
-                    MarkDirty(xlCell.Worksheet, formula switch
-                    {
-                        { IsDynamic: true } => formula.GetSpillRange(xlCell.Point),
-                        { Type: FormulaType.Array } => formula.Range,
-                        _ => new Area(xlCell.Point)
-                    });
-                }
-            }
+                CalculateFormulas(wb);
 
             SpillsAreCurrent = true;
 
@@ -351,6 +332,32 @@ namespace ClosedXML.Excel.CalcEngine
                 }
 
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Calculate all formulas that need it. A formula that can't be calculated keeps its value and stays dirty, with
+        /// its dependents. It does not stop the calculation of the other formulas.
+        /// </summary>
+        internal void CalculateFormulas(XLWorkbook wb)
+        {
+            var failed = new List<IXLCell>();
+            Recalculate(wb, null, failed);
+            foreach (var cell in failed)
+            {
+                var xlCell = (XLCell)cell;
+                var formula = xlCell.Formula;
+                if (formula is null)
+                    continue;
+
+                // A dependent can use each cell of the formula, not only the first one.
+                formula.IsDirty = true;
+                MarkDirty(xlCell.Worksheet, formula switch
+                {
+                    { IsDynamic: true } => formula.GetSpillRange(xlCell.Point),
+                    { Type: FormulaType.Array } => formula.Range,
+                    _ => new Area(xlCell.Point)
+                });
             }
         }
 

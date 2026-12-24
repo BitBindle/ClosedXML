@@ -919,6 +919,13 @@ namespace ClosedXML.Excel
             }
 
             var oldAddress = RangeAddress;
+            if (!oldAddress.IsValid)
+            {
+                // The insert moved the end of the range out of the sheet, so there is no old area to keep.
+                RangeAddress = expandedAddress;
+                return;
+            }
+
             var collections = new[] { Worksheet.Internals.MergedRanges, (XLRanges)Worksheet.SelectedRanges }
                 .Where(ranges => ranges.GetIntersectedRanges(oldAddress).Any(other => other.RangeAddress.Equals(oldAddress)))
                 .ToList();
@@ -1711,21 +1718,13 @@ namespace ClosedXML.Excel
         /// </summary>
         private void CalculateSortKeys(IEnumerable<Area> keyAreas)
         {
-            var dirtyCell = keyAreas
+            var needsCalculation = keyAreas
                 .SelectMany(area => Worksheet.Internals.CellsCollection.GetCells(area, cell => cell.Formula is not null))
-                .FirstOrDefault(cell => cell.NeedsRecalculation);
-            if (dirtyCell is null)
-                return;
+                .Any(cell => cell.NeedsRecalculation);
 
-            try
-            {
-                // It calculates all formulas that need it, so one call is sufficient.
-                dirtyCell.Evaluate(false);
-            }
-            catch
-            {
-                // A formula can fail, for example because of a circular reference. Then the sort uses the stored values.
-            }
+            // A formula can fail, for example because of a circular reference. The sort then uses its stored value.
+            if (needsCalculation)
+                Worksheet.Workbook.CalcEngine.CalculateFormulas(Worksheet.Workbook);
         }
 
         private IEnumerable<XLSortElement> ParseSortOrder(string columnsToSortBy, XLSortOrder defaultSortOrder, bool matchCase, bool ignoreBlanks)

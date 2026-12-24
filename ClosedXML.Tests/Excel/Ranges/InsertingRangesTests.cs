@@ -1,8 +1,10 @@
-using System.Reflection;
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 
 namespace ClosedXML.Tests
 {
@@ -317,6 +319,51 @@ namespace ClosedXML.Tests
             Assert.AreEqual("A1:A3", ws.AutoFilter.Range.RangeAddress.ToString());
             Assert.AreEqual("A1:A3", ws.SelectedRanges.Single().RangeAddress.ToString());
             Assert.AreEqual("A1:A3", group.DateRange.RangeAddress.ToString());
+        }
+
+        [TestCaseSource(nameof(GetInsertsAtTheEndOfTheSheet))]
+        [Issue("188")]
+        public void Insert_with_expanded_range_at_the_end_of_the_sheet_moves_the_cells(string address, Action<IXLRange> insert, string merged, string picture)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("C4:D5").Merge();
+            ws.Cell("C4").Value = "Merged";
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.ImageHandling.png");
+            var movedPicture = ws.AddPicture(stream).MoveTo(ws.Cell("A3"));
+
+            insert(ws.Range(address));
+
+            Assert.AreEqual(merged, ws.MergedRanges.Single().RangeAddress.ToString());
+            Assert.AreEqual("Merged", ws.Range(merged).FirstCell().Value);
+            Assert.AreEqual(picture, movedPicture.TopLeftCell.Address.ToString());
+
+            using var ms = new MemoryStream();
+            Assert.DoesNotThrow(() => wb.SaveAs(ms, validate: true));
+        }
+
+        private static IEnumerable<TestCaseData<string, Action<IXLRange>, string, string>> GetInsertsAtTheEndOfTheSheet()
+        {
+            yield return new("A2:D1048576", range => range.InsertRowsAbove(1, true), "C5:D6", "A4");
+            yield return new("A:B", range => range.InsertRowsAbove(1, true), "C4:D5", "A4");
+            yield return new("2:3", range => range.InsertColumnsBefore(1, true), "C4:D5", "B3");
+            yield return new("A2:B1048576", range => range.InsertRowsBelow(1), "C4:D5", "A3");
+            yield return new("C1:XFD5", range => range.InsertColumnsAfter(1), "C4:D5", "A3");
+        }
+
+        [Test]
+        [Issue("188")]
+        public void Insert_can_move_the_end_of_the_merged_range_of_the_caller_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A2").Value = "Merged";
+            var range = ws.Range("A2:B1048576");
+            range.Merge();
+
+            Assert.DoesNotThrow(() => range.InsertRowsAbove(1, true));
+
+            Assert.AreEqual("Merged", ws.Cell("A3").Value);
         }
 
         [TestCase(true, "B3", "D4")]

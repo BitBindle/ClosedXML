@@ -1,6 +1,8 @@
 ﻿using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
+using System;
+using System.Threading;
 
 namespace ClosedXML.Tests.Excel.Ranges
 {
@@ -182,6 +184,41 @@ namespace ClosedXML.Tests.Excel.Ranges
 
             Assert.AreEqual(1, ws.Cell("A1").CachedValue);
             Assert.AreEqual(3, ws.Cell("A2").CachedValue);
+        }
+
+        [Test, Issue("188")]
+        public void Sort_calculates_the_formulas_when_a_formula_of_another_cell_fails()
+        {
+            using var wb = new XLWorkbook();
+            var other = wb.AddWorksheet();
+            other.Cell("A1").FormulaA1 = "A1+1";
+            other.Cell("A2").FormulaA1 = "A1+1";
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "3+0";
+            ws.Cell("A2").FormulaA1 = "1+0";
+            ws.Cell("A3").FormulaA1 = "2+0";
+
+            ws.Range("A1:A3").Sort(1);
+
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, ws.Range("A1:A3").Cells().Select(cell => (int)cell.CachedValue.GetNumber()));
+
+            // The formula of a failed cell must not look calculated.
+            Assert.IsTrue(other.Cell("A1").NeedsRecalculation);
+            Assert.IsTrue(other.Cell("A2").NeedsRecalculation);
+            Assert.Throws<InvalidOperationException>(() => _ = other.Cell("A1").Value);
+        }
+
+        [Test, Issue("188")]
+        public void Cancellation_of_the_calculation_stops_the_sort()
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "TRIM(\"B\")";
+            ws.Cell("A2").FormulaA1 = "TRIM(\"A\")";
+            cts.Cancel();
+
+            Assert.Throws<OperationCanceledException>(() => ws.Range("A1:A2").Sort(1));
         }
 
         [Test, Issue("188")]

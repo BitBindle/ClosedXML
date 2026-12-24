@@ -24,8 +24,8 @@ The values are sorted same way as Excel, first by type, then by value.
 
 Sorting is stable.
 
-The sort calculates the formulas in the rows or columns that it compares, if they need it. If the
-calculation fails, the sort uses the stored values.
+The sort calculates the formulas in the rows or columns that it compares, if they need it. If a formula
+fails, the sort uses the stored value of its cell.
 
 .. note::
    Sorting can only be done on cell values, not cell or font colors.
