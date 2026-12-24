@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -380,50 +379,6 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.Throws<ArgumentOutOfRangeException>(() => ws.Range(address).Transpose(option));
 
             CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3, 4, 5, 6 }, ws.Range(address).Cells().Select(cell => cell.Value));
-        }
-
-        private static readonly TestCaseData[] ChangesWithoutSpace = new (string Name, Action<IXLTable> Change, bool HasTotalsRow, string Address, Type Exception)[]
-        {
-            ("show totals row", table => table.ShowTotalsRow = true, false, "A1048574", typeof(InvalidOperationException)),
-            ("show header row", table => { table.ShowHeaderRow = false; table.Worksheet.Cell("A1048573").Value = "x"; table.ShowHeaderRow = true; }, true, "A1048573", typeof(InvalidOperationException)),
-            ("append", table => table.AppendData(new[] { (5, 6) }), false, "A1048574", typeof(ArgumentException)),
-            ("append, totals row", table => table.AppendData(new[] { (5, 6) }), true, "A1048573", typeof(ArgumentException)),
-            ("append objects", table => table.AppendData((IEnumerable)new object[] { new[] { 5, 6 } }), true, "A1048573", typeof(ArgumentException)),
-            ("append columns", table => table.AppendData(new[] { (5, 6, 7) }), false, "XFC1", typeof(ArgumentException)),
-            ("append columns of objects", table => table.AppendData((IEnumerable)new object[] { new[] { 5, 6, 7 } }), true, "XFC1", typeof(ArgumentException)),
-            ("replace", table => table.ReplaceData(new[] { (5, 6), (7, 8), (9, 10) }), false, "A1048574", typeof(ArgumentException)),
-            ("replace, totals row", table => table.ReplaceData(new[] { (5, 6), (7, 8), (9, 10) }), true, "A1048573", typeof(ArgumentException)),
-            ("replace objects", table => table.ReplaceData((IEnumerable)new object[] { new[] { 5, 6 }, new[] { 5, 6 }, new[] { 5, 6 } }), true, "A1048573", typeof(ArgumentException)),
-            ("replace columns", table => table.ReplaceData(new[] { (5, 6, 7) }), true, "XFC1", typeof(ArgumentException)),
-            ("replace columns of objects", table => table.ReplaceData((IEnumerable)new object[] { new[] { 5, 6, 7 } }), false, "XFC1", typeof(ArgumentException))
-        }.Select(x => new TestCaseData(x.Change, x.HasTotalsRow, x.Address, x.Exception).SetArgDisplayNames(x.Name)).ToArray();
-
-        [TestCaseSource(nameof(ChangesWithoutSpace))]
-        [Issue("205")]
-        public void Table_without_space_for_new_cells_keeps_its_rows(Action<IXLTable> change, bool hasTotalsRow, string address, Type exception)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.AddWorksheet();
-            ws.Cell(address).InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) });
-            var firstCell = ws.Cell(address);
-            var table = ws.Range(firstCell, firstCell.CellBelow(2).CellRight(1)).CreateTable("T");
-            table.ShowTotalsRow = hasTotalsRow;
-            if (hasTotalsRow)
-                table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
-
-            Assert.Throws(Is.InstanceOf(exception), () => change(table));
-
-            AssertTable(table);
-            using var loaded = SaveAndLoad(wb);
-            AssertTable(loaded.Worksheet(1).Table("T"));
-
-            void AssertTable(IXLTable table)
-            {
-                Assert.AreEqual(hasTotalsRow, table.ShowTotalsRow);
-                CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3, 4 }, table.DataRange.Cells().Select(cell => cell.Value));
-                if (hasTotalsRow)
-                    Assert.IsTrue(table.Field("b").TotalsCell.HasFormula);
-            }
         }
 
         [Test]

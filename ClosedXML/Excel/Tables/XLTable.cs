@@ -507,10 +507,7 @@ namespace ClosedXML.Excel
             {
                 var isChanged = _showTotalsRow != value;
                 if (value && isChanged)
-                {
-                    ThrowIfNoSpaceForRow();
                     InsertRowsBelow(1);
-                }
                 else if (isChanged)
                 {
                     this.Fields.ForEach(f => f.KeepTotalsRowFormula(f.Index));
@@ -538,16 +535,6 @@ namespace ClosedXML.Excel
                 else
                     AutoFilter.Range = Worksheet.Range(RangeAddress);
             }
-        }
-
-        /// <summary>
-        /// Throw if the table ends at the last row of the sheet. The insert of a row then moves the last row of the table
-        /// out of the sheet.
-        /// </summary>
-        private void ThrowIfNoSpaceForRow()
-        {
-            if (Area.BottomRow == XLHelper.MaxRowNumber)
-                throw new InvalidOperationException("The table ends at the last row of the sheet, so it cannot get another row.");
         }
 
         public IXLRangeRow? HeadersRow()
@@ -717,14 +704,14 @@ namespace ClosedXML.Excel
             }
             else if (totalsRowChanged > 0)
             {
-                // The delete moves the range object up. Keep the address that the caller gave.
+                // The delete moves the range object up. Keep the address that the caller gave. The delete is before the insert,
+                // so the insert does not move a cell out of the sheet.
                 var newAddress = range.RangeAddress;
-
-                // The insert keeps the rows below the new totals row at their place. The last row of the sheet has no rows below.
-                if (oldTotalsRowNumber + totalsRowChanged < XLHelper.MaxRowNumber)
-                    ShownTotalsRow().RowBelow(totalsRowChanged + 1).InsertRowsAbove(1);
-
+                var oldTotalsRow = ShownTotalsRow().AsRange().RangeAddress;
+                var newTotalsRowNumber = oldTotalsRow.FirstAddress.RowNumber + totalsRowChanged;
                 ShownTotalsRow().AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
+                Worksheet.Range(newTotalsRowNumber, oldTotalsRow.FirstAddress.ColumnNumber, newTotalsRowNumber, oldTotalsRow.LastAddress.ColumnNumber)
+                    .InsertRowsAbove(1);
                 range = Worksheet.Range(
                     newAddress.FirstAddress.RowNumber,
                     newAddress.FirstAddress.ColumnNumber,
@@ -788,13 +775,11 @@ namespace ClosedXML.Excel
             }
             else
             {
-                // An insert of one row below the new totals row. Then a delete of the old totals row.
+                // A delete of the old totals row. Then an insert of the new totals row.
                 var left = RangeAddress.FirstAddress.ColumnNumber;
                 var right = RangeAddress.LastAddress.ColumnNumber;
-                if (totalsRowNumber + totalsRowChanged < XLHelper.MaxRowNumber)
-                    check.Insert(true, totalsRowNumber + totalsRowChanged + 1, 1, left, right);
-
                 check.Delete(true, new Area(totalsRowNumber, left, totalsRowNumber, right));
+                check.Insert(true, totalsRowNumber + totalsRowChanged, 1, left, right);
             }
 
             return check;
@@ -1043,7 +1028,6 @@ namespace ClosedXML.Excel
                     }
                     else
                     {
-                        ThrowIfNoSpaceForRow();
                         var fAddress = RangeAddress.FirstAddress;
                         //var lAddress = RangeAddress.LastAddress;
 
@@ -1325,7 +1309,6 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
-            ThrowIfDataDoesNotFit(numberOfNewRows, propCount);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
@@ -1354,13 +1337,11 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
-            var (rows, propCount) = GetInsertedRows(materializedData);
-            ThrowIfDataDoesNotFit(numberOfNewRows, propCount);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var insertedRange = Worksheet.InsertData(((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).Point, rows, propCount);
+            var insertedRange = ((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).InsertDataInternal(materializedData, transpose: false);
 
             PropagateExtraColumns(insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
 
@@ -1384,7 +1365,6 @@ namespace ClosedXML.Excel
 
             // Resize table
             var sizeDifference = numberOfNewRows - DataRangeOrThrow().RowCount();
-            ThrowIfDataDoesNotFit(sizeDifference, propCount);
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -1429,8 +1409,6 @@ namespace ClosedXML.Excel
 
             // Resize table
             var sizeDifference = materializedData.Length - DataRangeOrThrow().RowCount();
-            var (rows, propCount) = GetInsertedRows(materializedData);
-            ThrowIfDataDoesNotFit(sizeDifference, propCount);
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -1450,7 +1428,7 @@ namespace ClosedXML.Excel
                 // Invalidate table fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var replacedRange = Worksheet.InsertData(((XLCell)DataRangeOrThrow().FirstCell()).Point, rows, propCount);
+            var replacedRange = ((XLCell)DataRangeOrThrow().FirstCell()).InsertDataInternal(materializedData, transpose: false);
 
             if (propagateExtraColumns)
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
@@ -1467,22 +1445,6 @@ namespace ClosedXML.Excel
             var reader = InsertDataReaderFactory.Instance.CreateReader(data);
             var (rows, propCount) = XLWorksheet.GetInsertedRows(reader, addHeadings: false, transpose);
             return (rows, propCount, transpose ? rows.Count() : data.Length);
-        }
-
-        private static (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount) GetInsertedRows(IEnumerable data)
-        {
-            return XLWorksheet.GetInsertedRows(InsertDataReaderFactory.Instance.CreateReader(data), addHeadings: false, transpose: false);
-        }
-
-        /// <summary>
-        /// Throw if the new data does not fit in the sheet. Call it before the first change.
-        /// </summary>
-        /// <param name="newRows">The number of new rows in the table. It is negative if the table loses rows.</param>
-        /// <param name="columns">The number of columns of the data.</param>
-        private void ThrowIfDataDoesNotFit(int newRows, int columns)
-        {
-            if (Area.BottomRow + newRows > XLHelper.MaxRowNumber || Area.LeftColumn + columns - 1 > XLHelper.MaxColumnNumber)
-                throw new ArgumentException("The data does not fit in the sheet.");
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)
