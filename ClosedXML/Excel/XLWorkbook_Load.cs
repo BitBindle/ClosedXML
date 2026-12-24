@@ -650,23 +650,25 @@ namespace ClosedXML.Excel
                 return [];
 
             // Cannot get this to return Vml.Shape elements
-            using var stream = vmlPart.GetStream(FileMode.Open);
-            if (XDocumentExtensions.Load(stream)?.Root is not { } root)
+            XElement? root;
+            using (var stream = vmlPart.GetStream(FileMode.Open))
+                root = XDocumentExtensions.Load(stream)?.Root;
+
+            if (root is null)
             {
-                // The stream of a part cannot go back to its start.
-                using var secondStream = vmlPart.GetStream(FileMode.Open);
-                var text = VmlDrawingText.Read(secondStream);
+                // The stream of a part cannot go back to its start, and a template permits only one open stream.
+                using var stream = vmlPart.GetStream(FileMode.Open);
+                var text = VmlDrawingText.Read(stream);
                 ShapeIdManager.Add(VmlDrawingText.GetShapeIds(text).Select(GetShapeId).OfType<int>());
                 return VmlDrawingText.GetCommentShapes(text).ToList();
             }
 
-            var shapes = (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape").ToList();
             XNamespace office = "urn:schemas-microsoft-com:office:office";
-            ShapeIdManager.Add(shapes
+            ShapeIdManager.Add(root.Descendants()
                 .SelectMany(shape => new[] { shape.Attribute("id"), shape.Attribute(office + "spid") })
                 .Select(id => GetShapeId(id?.Value))
                 .OfType<int>());
-            return shapes.Where(IsCommentShape).ToList();
+            return (root.Element("xml") ?? root).Elements().Where(e => e.Name.LocalName == "shape" && IsCommentShape(e)).ToList();
         }
 
         /// <summary>

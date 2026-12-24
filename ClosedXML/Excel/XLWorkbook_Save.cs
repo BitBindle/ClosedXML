@@ -393,26 +393,27 @@ namespace ClosedXML.Excel
                 return false;
 
             // Nuke the VmlDrawingPart elements for comments.
-            using (var oldContent = new MemoryStream())
             using (var vmlStream = vmlDrawingPart.GetStream(FileMode.Open))
             {
-                vmlStream.CopyTo(oldContent);
-                oldContent.Position = 0;
-                var xdoc = XDocumentExtensions.Load(oldContent);
+                var xdoc = XDocumentExtensions.Load(vmlStream);
+                if (xdoc?.Root is { } root)
+                    return DeleteCommentsShapes(vmlStream, xdoc, root);
+            }
 
-                if (xdoc?.Root is not { } root)
-                {
-                    // The text is not valid XML. Keep it without the comment shapes.
-                    oldContent.Position = 0;
-                    var text = VmlDrawingText.Read(oldContent);
-                    var otherText = VmlDrawingText.RemoveCommentShapes(text);
-                    if (otherText.Length == text.Length)
-                        return true;
+            // The text is not valid XML. Keep it without the comment shapes.
+            using (var vmlStream = vmlDrawingPart.GetStream(FileMode.Open))
+            {
+                var text = VmlDrawingText.Read(vmlStream);
+                var otherText = VmlDrawingText.RemoveCommentShapes(text);
+                if (otherText.Length == text.Length)
+                    return true;
 
-                    VmlDrawingText.Write(vmlStream, otherText);
-                    return VmlDrawingText.HasShapes(otherText);
-                }
+                VmlDrawingText.Write(vmlStream, otherText);
+                return VmlDrawingText.HasShapes(otherText);
+            }
 
+            static bool DeleteCommentsShapes(Stream vmlStream, XDocument xdoc, XElement root)
+            {
                 // Remove existing shapes for comments
                 root
                     .Elements()

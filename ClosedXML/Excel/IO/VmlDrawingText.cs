@@ -87,11 +87,12 @@ namespace ClosedXML.Excel.IO
             }
         }
 
+        /// <summary>
+        /// Gets the ids of all elements, because a shape can also be a <c>rect</c> or be in a <c>group</c>.
+        /// </summary>
         internal static IEnumerable<string> GetShapeIds(string text)
         {
-            return GetElements(text)
-                .SelectMany(element => new[] { GetAttribute(element, "id"), GetAttribute(element, "o:spid") })
-                .OfType<string>();
+            return IdRegex().Matches(text).Select(id => id.Groups["value"].Value[1..^1]);
         }
 
         /// <summary>
@@ -185,6 +186,9 @@ namespace ClosedXML.Excel.IO
 
         [GeneratedRegex("""<(?:[\w.-]+:)?(?<name>[\w.-]+)""", RegexOptions.CultureInvariant)]
         private static partial Regex AnyStartTagRegex();
+
+        [GeneratedRegex("""\s(?:id|o:spid)\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
+        private static partial Regex IdRegex();
 
         /// <param name="StartTag">The start tag with the attributes.</param>
         /// <param name="Start">The index of the first character.</param>

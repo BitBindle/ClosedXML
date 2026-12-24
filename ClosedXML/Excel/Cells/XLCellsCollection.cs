@@ -102,13 +102,15 @@ namespace ClosedXML.Excel
             UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, rangeToDelete.BottomRow, XLHelper.MaxColumnNumber));
         }
 
-        internal void DeleteAreaAndShiftUp(Area rangeToDelete)
+        /// <param name="rangeToDelete">The deleted area.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
+        internal void DeleteAreaAndShiftUp(Area rangeToDelete, bool areRowsMoved)
         {
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.DeleteAreaAndShiftUp(rangeToDelete);
 
-            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, XLHelper.MaxRowNumber, rangeToDelete.RightColumn), areRowsMoved: rangeToDelete.Width == XLHelper.MaxColumnNumber);
+            UpdateCellsOfComments(new Area(rangeToDelete.TopRow, rangeToDelete.LeftColumn, XLHelper.MaxRowNumber, rangeToDelete.RightColumn), areRowsMoved);
         }
 
         internal XLCell GetCell(Point address)
@@ -189,13 +191,15 @@ namespace ClosedXML.Excel
             return FindUsedRow(searchRange, options, predicate, false);
         }
 
-        internal void InsertAreaAndShiftDown(Area insertedRange)
+        /// <param name="insertedRange">The inserted area.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
+        internal void InsertAreaAndShiftDown(Area insertedRange, bool areRowsMoved)
         {
             FormulaSlice.Spills.RetractAll(Area.Full);
             foreach (var slice in _slices)
                 slice.InsertAreaAndShiftDown(insertedRange);
 
-            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, XLHelper.MaxRowNumber, insertedRange.RightColumn), areRowsMoved: insertedRange.Width == XLHelper.MaxColumnNumber);
+            UpdateCellsOfComments(new Area(insertedRange.TopRow, insertedRange.LeftColumn, XLHelper.MaxRowNumber, insertedRange.RightColumn), areRowsMoved);
         }
 
         internal void InsertAreaAndShiftRight(Area insertedRange)

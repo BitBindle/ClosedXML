@@ -6,6 +6,7 @@ using System.Text;
 using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.IO;
+using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -262,10 +263,12 @@ internal class VmlDrawingTests
     [Issue("179")]
     public void Shapes_without_an_end_tag_do_not_make_the_search_slow()
     {
-        var text = "<xml>" + string.Concat(Enumerable.Repeat("<v:shape>", 200_000)) + "<a:shape id=\"A\"><br></a:shape ><v:shapetype id='T'/></xml>";
+        var text = "<xml>" + string.Concat(Enumerable.Repeat("<v:shape>", 200_000)) + "<a:shape id=\"A\"><br></a:shape >";
+        const string commentShapeType = "<v:shapetype id='_x0000_t202'/>";
         var stopwatch = Stopwatch.StartNew();
 
-        CollectionAssert.AreEqual(new[] { "A", "T" }, VmlDrawingText.GetShapeIds(text));
+        CollectionAssert.AreEqual(new[] { "A", "_x0000_t202" }, VmlDrawingText.GetShapeIds(text + commentShapeType));
+        Assert.AreEqual(text, VmlDrawingText.RemoveCommentShapes(text + commentShapeType));
 
         Assert.Less(stopwatch.Elapsed, TimeSpan.FromSeconds(5));
     }
@@ -350,6 +353,44 @@ internal class VmlDrawingTests
         CollectionAssert.AreEquivalent(Enumerable.Range(1, 7).Select(id => $"_x0000_s{id}"), ids);
         Assert.AreEqual(1, wb.Worksheet(2).Cell("B5").GetComment().ShapeId);
         Assert.AreEqual(3, wb.Worksheet(2).Cell("C9").GetComment().ShapeId);
+    }
+
+    [Test]
+    [Issue("179")]
+    public void Template_with_vml_part_that_is_not_valid_xml_loads()
+    {
+        var button = Button(1, "First<br>Second");
+        using var file = new TemporaryFile();
+        using (var ms = CreateWorkbook(ws =>
+               {
+                   AddVmlPart(ws, button + Note(2, 1, 1, true, 300), LegacyDrawingId);
+                   AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+               }))
+            File.WriteAllBytes(file.Path, ms.ToArray());
+
+        using var wb = XLWorkbook.OpenFromTemplate(file.Path);
+
+        var comment = wb.Worksheets.Single().Cell("B2").GetComment();
+        Assert.AreEqual((true, 40, "b2"), (comment.Visible, comment.Style.Size.Width, comment.Text));
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+        Assert.True(IsNote(GetLegacyShapes(saved).Single()));
+    }
+
+    [TestCase("")]
+    [TestCase("<br>")]
+    [Issue("179")]
+    public void Comment_does_not_get_the_id_of_an_element_other_than_a_shape(string caption)
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "<v:rect id=\"_x0000_s1\"/><v:group id=\"_x0000_s2\"><v:oval id=\"_x0000_s3\"/>" + Button(4, caption) + "</v:group>", LegacyDrawingId);
+            AddComments(ws, ("A1", "<r><t>a1</t></r>"));
+        });
+
+        using var wb = new XLWorkbook(ms);
+
+        Assert.AreEqual(5, wb.Worksheets.Single().Cell("A1").GetComment().ShapeId);
     }
 
     [TestCase("")]

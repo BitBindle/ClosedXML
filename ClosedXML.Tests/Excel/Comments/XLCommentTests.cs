@@ -322,6 +322,28 @@ internal class XLCommentTests
 
     [Test]
     [Issue("179")]
+    public void Default_row_offset_is_in_the_row_after_a_move_of_the_cells_of_a_full_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.RowHeight = 15;
+        ws.Row(4).Height = 50;
+
+        // The rows keep their heights, because only the cells move.
+        var comment = ws.Cell("B5").CreateComment();
+        ws.Range("A3:XFD3").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreSame(comment, ws.Cell("B4").GetComment());
+        Assert.AreEqual((3, 8), (comment.Position.Row, comment.Position.RowOffset));
+
+        var second = ws.Cell("C5").CreateComment();
+        ws.Range("A5:XFD5").InsertRowsAbove(1);
+        Assert.AreSame(second, ws.Cell("C6").GetComment());
+        Assert.AreEqual(15, ws.Row(5).Height);
+        Assert.AreEqual((5, 8), (second.Position.Row, second.Position.RowOffset));
+    }
+
+    [Test]
+    [Issue("179")]
     public void Copy_of_sheet_copies_position_and_order_of_comment()
     {
         using var wb = new XLWorkbook();

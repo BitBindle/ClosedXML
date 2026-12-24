@@ -130,7 +130,7 @@ namespace ClosedXML.Excel
         public void Delete()
         {
             int rowNumber = RowNumber();
-            AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
+            AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp, areRowsMoved: true);
             Worksheet.DeleteRow(rowNumber);
 
             // The other comments keep the row above them.
