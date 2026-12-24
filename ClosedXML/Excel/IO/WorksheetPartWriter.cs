@@ -1985,6 +1985,10 @@ namespace ClosedXML.Excel.IO
                 worksheetDrawing.AddNamespaceDeclaration("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships");
             /////////
 
+            // The part copies the data from the current position of the stream, and doesn't close the
+            // stream. A copy of the stream is not necessary. A closed stream throws here, before the save adds a part.
+            pic.ImageStream.Position = 0;
+
             // Overwrite actual image binary data
             String relId;
             ImagePart imagePart;
@@ -1999,9 +2003,6 @@ namespace ClosedXML.Excel.IO
                 imagePart = drawingsPart.AddImagePart(pic.Format.ToOpenXml(), relId);
             }
 
-            // The part copies the data from the current position of the stream, and doesn't close the
-            // stream. A copy of the stream is not necessary.
-            pic.ImageStream.Position = 0;
             imagePart.FeedData(pic.ImageStream);
             /////////
 

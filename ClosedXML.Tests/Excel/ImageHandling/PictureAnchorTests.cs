@@ -464,8 +464,12 @@ internal class PictureAnchorTests
             expected.Add(("Last", "H4"));
 
         CollectionAssert.AreEquivalent(expected, GetPictures(saved));
-        AssertDrawing(saved, (_, drawing) =>
+        AssertDrawing(saved, (drawingsPart, drawing) =>
         {
+            // Each image part has a picture. A failed save does not leave a part.
+            var usedImages = drawing.Descendants<Xdr.Picture>().Select(p => p.BlipFill!.Blip!.Embed!.Value).Distinct();
+            CollectionAssert.AreEquivalent(usedImages, drawingsPart.ImageParts.Select(drawingsPart.GetIdOfPart));
+
             var picture = drawing.Descendants<Xdr.Picture>().Single(p => p.NonVisualPictureProperties!.NonVisualDrawingProperties!.Name == "P2");
             Assert.AreEqual("ALT", picture.NonVisualPictureProperties!.NonVisualDrawingProperties!.Description!.Value);
             Assert.NotNull(picture.NonVisualPictureProperties.NonVisualDrawingProperties.HyperlinkOnClick);
