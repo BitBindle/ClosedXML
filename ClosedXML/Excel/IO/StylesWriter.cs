@@ -176,6 +176,10 @@ internal class StylesWriter
             }
         }
 
+        // Pivot table styles should be retained in a workbook, even if not used in a pivot table.
+        foreach (var pivotStyle in styles.PivotStyles.Values)
+            usedDxf.UnionWith(pivotStyle.RegionFormats.Values);
+
         var settings = new XmlWriterSettings
         {
             Encoding = XLHelper.NoBomUTF8
@@ -801,12 +805,12 @@ internal class StylesWriter
                 if (builtInStyle is >= BuiltInStyleValues.RowLevel1 and <= BuiltInStyleValues.RowLevel7)
                 {
                     xml.WriteAttributeOptional("builtinId", 1);
-                    xml.WriteAttribute("iLevel", BuiltInStyleValues.RowLevel1 - builtInStyle + 1);
+                    xml.WriteAttribute("iLevel", builtInStyle - BuiltInStyleValues.RowLevel1);
                 }
                 else if (builtInStyle is >= BuiltInStyleValues.ColumnLevel1 and <= BuiltInStyleValues.ColumnLevel7)
                 {
                     xml.WriteAttributeOptional("builtinId", 2);
-                    xml.WriteAttribute("iLevel", BuiltInStyleValues.ColumnLevel1 - builtInStyle + 1);
+                    xml.WriteAttribute("iLevel", builtInStyle - BuiltInStyleValues.ColumnLevel1);
                 }
                 else
                 {

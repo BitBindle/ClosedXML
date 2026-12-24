@@ -394,7 +394,7 @@ namespace ClosedXML.Excel
             context.SourceActions.Add(() => SavedTheme = savedTheme);
 
             // Custom properties
-            if (CustomProperties.Any())
+            if (CustomProperties.Any() || ((XLCustomProperties)CustomProperties).Unsupported.Count > 0)
             {
                 var customFilePropertiesPart =
                     document.CustomFilePropertiesPart ?? document.AddNewPart<CustomFilePropertiesPart>(context.RelIdGenerator.GetNext(RelType.Workbook));

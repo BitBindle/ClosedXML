@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
 {
@@ -23,6 +24,7 @@ namespace ClosedXML.Excel
         {
             _filters.Clear();
             FilterType = XLFilterType.None;
+            OtherDynamicFilter = null;
             if (reapply)
                 _autoFilter.Reapply();
         }
@@ -147,6 +149,18 @@ namespace ClosedXML.Excel
         #endregion IXLFilterColumn Members
 
         /// <summary>
+        /// The filter from the file, if the <see cref="DynamicType"/> is <see cref="XLFilterDynamicType.Other"/>.
+        /// </summary>
+        internal DynamicFilter? OtherDynamicFilter { get; private set; }
+
+        internal void LoadOtherDynamicFilter(DynamicFilter dynamicFilter)
+        {
+            FilterType = XLFilterType.Dynamic;
+            DynamicType = XLFilterDynamicType.Other;
+            OtherDynamicFilter = (DynamicFilter)dynamicFilter.CloneNode(true);
+        }
+
+        /// <summary>
         /// A filter value used by top/bottom filter to compare with cell value.
         /// </summary>
         internal double TopBottomFilterValue { get; private set; } = double.NaN;
@@ -268,7 +282,7 @@ namespace ClosedXML.Excel
 
         internal void Refresh()
         {
-            if (FilterType == XLFilterType.Dynamic)
+            if (FilterType == XLFilterType.Dynamic && OtherDynamicFilter is null)
             {
                 // Update average value of a filter, so it is saved correctly and filter uses
                 // correct value, even is cell values changed and avg was stale.

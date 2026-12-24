@@ -1360,6 +1360,9 @@ namespace ClosedXML.Excel
                 Workbook.DefinedNamesInternal,
                 DataValidations,
             };
+            foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
+                sheetListeners.Add(unsupportedSheet.DefinedNames);
+
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.DefinedNames);
 
@@ -1563,11 +1566,13 @@ namespace ClosedXML.Excel
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
 
-        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules)
+        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true)
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
-            if (range.Rows().Count() == 1)
+
+            // A table with a header row needs a data row. The only row of a table without a header row is a data row.
+            if (range.Rows().Count() == 1 && hasHeaderRow)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
@@ -1577,6 +1582,10 @@ namespace ClosedXML.Excel
 
             var rangeKey = new XLRangeKey(XLRangeType.Table, rangeAddress);
             var table = (XLTable)_rangeRepository.GetOrCreate(ref rangeKey);
+
+            // Set the field before the table goes to the collection, because the collection writes the names of blank header cells.
+            if (!hasHeaderRow)
+                table._showHeaderRow = false;
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);

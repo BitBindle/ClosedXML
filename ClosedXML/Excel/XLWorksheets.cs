@@ -103,6 +103,7 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet Add(String sheetName)
         {
+            ThrowIfUnsupportedSheetHasName(sheetName);
             var sheet = new XLWorksheet(sheetName, _workbook, GetNextSheetId());
             Add(sheetName, sheet);
             sheet._position = _worksheets.Count + _workbook.UnsupportedSheets.Count;
@@ -111,7 +112,18 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet Add(String sheetName, Int32 position)
         {
+            ThrowIfUnsupportedSheetHasName(sheetName);
             return Add(sheetName, position, GetNextSheetId());
+        }
+
+        /// <summary>
+        /// Add a sheet that ClosedXML can't load, for example a chart sheet. The save keeps the sheet.
+        /// </summary>
+        internal void AddUnsupported(XLWorkbook.UnsupportedSheet sheet)
+        {
+            // A sheet id must be unique in the workbook.
+            _nextSheetId = Math.Max(_nextSheetId, sheet.SheetId + 1);
+            _workbook.UnsupportedSheets.Add(sheet);
         }
 
         internal XLWorksheet Add(String sheetName, Int32 position, UInt32 sheetId)
@@ -155,6 +167,7 @@ namespace ClosedXML.Excel
             var ws = _worksheets.Values.Single(w => w.Position == position);
             ws.IsDeleted = true;
             _workbook.DefinedNamesInternal.OnWorksheetDeleted(ws.Name);
+            _workbook.UnsupportedSheets.ForEach(sheet => sheet.DefinedNames.OnWorksheetDeleted(ws.Name));
             _workbook.NotifyWorksheetDeleting(ws);
 
             if (!String.IsNullOrWhiteSpace(ws.RelId) && !Deleted.Contains(ws.RelId))
@@ -210,6 +223,10 @@ namespace ClosedXML.Excel
                 && _worksheets.ContainsKey(newSheetName))
                 throw new ArgumentException(String.Format("A worksheet with the same name ({0}) has already been added.", newSheetName), nameof(newSheetName));
 
+            // A file from an earlier version can have two sheets with the same name. A change of case is not a new name.
+            if (!XLHelper.SheetComparer.Equals(oldSheetName, newSheetName))
+                ThrowIfUnsupportedSheetHasName(newSheetName);
+
             _worksheets.Remove(oldSheetName);
             Add(newSheetName, ws);
 
@@ -233,6 +250,12 @@ namespace ClosedXML.Excel
             foreach (var definedName in _workbook.DefinedNamesInternal)
                 yield return definedName;
 
+            foreach (var sheet in _workbook.UnsupportedSheets)
+            {
+                foreach (var definedName in sheet.DefinedNames)
+                    yield return definedName;
+            }
+
             foreach (var sheet in _worksheets.Values)
             {
                 foreach (var definedName in sheet.DefinedNames)
@@ -246,7 +269,7 @@ namespace ClosedXML.Excel
         {
             var worksheetNumber = this.Count + 1;
             var sheetName = $"Sheet{worksheetNumber}";
-            while (_worksheets.Values.Any(p => p.Name.Equals(sheetName, StringComparison.OrdinalIgnoreCase)))
+            while (_worksheets.ContainsKey(sheetName) || HasUnsupportedSheet(sheetName))
             {
                 worksheetNumber++;
                 sheetName = $"Sheet{worksheetNumber}";
@@ -255,6 +278,17 @@ namespace ClosedXML.Excel
         }
 
         private UInt32 GetNextSheetId() => _nextSheetId++;
+
+        private Boolean HasUnsupportedSheet(String sheetName)
+        {
+            return _workbook.UnsupportedSheets.Any(s => XLHelper.SheetComparer.Equals(s.Name, sheetName));
+        }
+
+        private void ThrowIfUnsupportedSheetHasName(String sheetName)
+        {
+            if (HasUnsupportedSheet(sheetName))
+                throw new ArgumentException($"The workbook already has a sheet with the same name ({sheetName}). The sheet is not a worksheet, for example it is a chart sheet.", nameof(sheetName));
+        }
 
         #endregion Private members
     }

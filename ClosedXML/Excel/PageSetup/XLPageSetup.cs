@@ -6,6 +6,12 @@ namespace ClosedXML.Excel
 {
     internal class XLPageSetup : IXLPageSetup
     {
+        /// <summary>
+        /// The name that the file uses for the rows and columns that repeat on each page. If they are a formula,
+        /// the sheet has a defined name with this name.
+        /// </summary>
+        internal const string PrintTitlesName = "_xlnm.Print_Titles";
+
         public XLPageSetup(XLPageSetup? defaultPageOptions, XLWorksheet? worksheet)
         {
 

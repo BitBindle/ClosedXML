@@ -160,6 +160,11 @@ internal class AutoFilterReader
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
             }
+            else if (filterColumn.DynamicFilter is { } otherFilter && otherFilter.Type?.Value is { } otherType &&
+                     otherType != DynamicFilterValues.AboveAverage && otherType != DynamicFilterValues.BelowAverage)
+            {
+                xlFilterColumn.LoadOtherDynamicFilter(otherFilter);
+            }
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {
                 xlFilterColumn.FilterType = XLFilterType.Dynamic;

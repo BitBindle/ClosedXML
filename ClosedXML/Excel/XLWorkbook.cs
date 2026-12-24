@@ -1234,6 +1234,19 @@ namespace ClosedXML.Excel
 
             public UInt32 SheetId;
             public Int32 Position;
+
+            public UnsupportedSheet(XLWorkbook workbook, String name)
+            {
+                Name = name;
+                DefinedNames = new XLDefinedNames(workbook);
+            }
+
+            public String Name { get; }
+
+            /// <summary>
+            /// The defined names with the scope of the sheet. The save writes them back.
+            /// </summary>
+            public XLDefinedNames DefinedNames { get; }
         }
 
         #endregion Nested type: UnsupportedSheet
