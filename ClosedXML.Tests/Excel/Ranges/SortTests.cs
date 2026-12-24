@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System.Collections.Generic;
+using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
@@ -219,6 +220,106 @@ namespace ClosedXML.Tests.Excel.Ranges
             cts.Cancel();
 
             Assert.Throws<OperationCanceledException>(() => ws.Range("A1:A2").Sort(1));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("188")]
+        public void Cancellation_of_the_calculation_keeps_a_failed_formula_dirty(bool hasDynamicFormula)
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "A1+1";
+            ws.Cell("A2").FormulaA1 = "A1+1";
+            if (hasDynamicFormula)
+                ws.Cell("D1").SetDynamicFormulaA1("SEQUENCE(2)");
+
+            // The formula in a cycle fails before a function reads the token.
+            ws.Cell("A3").FormulaA1 = "TRIM(\"A\")";
+            cts.Cancel();
+
+            Assert.Throws<OperationCanceledException>(() => ws.Range("A1:A3").Sort(1));
+
+            Assert.IsTrue(ws.Cell("A1").NeedsRecalculation);
+            Assert.IsTrue(ws.Cell("A2").NeedsRecalculation);
+        }
+
+        // One formula has too many arguments and the other one has a wrong syntax.
+        [TestCase("SIN(1,2)", "1,2")]
+        [TestCase("SIN(1,2)", "1,3")]
+        [TestCase("SIN(", "1,2")]
+        [TestCase("SIN(", "1,3")]
+        [Issue("188")]
+        public void Sort_of_rows_moves_a_formula_that_the_parser_cannot_read(string formula, string columns)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 2;
+            ws.Cell("A2").Value = 1;
+            ws.Range("B1:B2").FormulaA1 = "1+0";
+            ws.Cell("C1").FormulaA1 = "3+0";
+            ws.Cell("C2").FormulaA1 = formula;
+
+            ws.Range("A1:C2").Sort(columns);
+
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+            Assert.AreEqual(formula, ws.Cell("C1").FormulaA1);
+            Assert.AreEqual("3+0", ws.Cell("C2").FormulaA1);
+            AssertCellCanChange(ws, "C1");
+        }
+
+        [TestCase("SIN(1,2)", 2)]
+        [TestCase("SIN(1,2)", 3)]
+        [TestCase("SIN(", 2)]
+        [TestCase("SIN(", 3)]
+        [Issue("188")]
+        public void Sort_of_columns_moves_a_formula_that_the_parser_cannot_read(string formula, int rows)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 2;
+            ws.Cell("B1").Value = 1;
+            ws.Range("A2:B2").FormulaA1 = "1+0";
+            ws.Cell("A3").FormulaA1 = "3+0";
+            ws.Cell("B3").FormulaA1 = formula;
+            var range = ws.Range("A1:B3");
+            for (var row = 1; row <= rows; ++row)
+                range.SortRows.Add(row);
+
+            range.SortLeftToRight();
+
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+            Assert.AreEqual(formula, ws.Cell("A3").FormulaA1);
+            Assert.AreEqual("3+0", ws.Cell("B3").FormulaA1);
+            AssertCellCanChange(ws, "A3");
+        }
+
+        [TestCase("SIN(1,2)")]
+        [TestCase("SIN(")]
+        [Issue("188")]
+        public void Transpose_moves_a_formula_that_the_parser_cannot_read(string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "1+0";
+            ws.Cell("B1").FormulaA1 = formula;
+            wb.RecalculateAllFormulas(new List<IXLCell>());
+
+            ws.Range("A1:B2").Transpose(XLTransposeOptions.MoveCells);
+
+            Assert.AreEqual(formula, ws.Cell("A2").FormulaA1);
+            Assert.IsFalse(ws.Cell("B1").HasFormula);
+            AssertCellCanChange(ws, "A2");
+        }
+
+        private static void AssertCellCanChange(IXLWorksheet ws, string address)
+        {
+            ws.Cell(address).FormulaA1 = null;
+            Assert.IsFalse(ws.Cell(address).HasFormula);
+
+            ws.Cell(address).FormulaA1 = "4+1";
+            Assert.AreEqual(5, ws.Cell(address).Value);
         }
 
         [Test, Issue("188")]

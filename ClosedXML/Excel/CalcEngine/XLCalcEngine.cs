@@ -101,13 +101,26 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Add a formula to the calc engine to manage dirty tracking and evaluation.
         /// </summary>
-        internal void AddNormalFormula(SheetPoint point, string sheetName, XLCellFormula formula, XLWorkbook workbook)
+        /// <param name="point">The cell of the formula.</param>
+        /// <param name="sheetName">The name of the sheet of the formula.</param>
+        /// <param name="formula">The formula.</param>
+        /// <param name="workbook">The workbook of the formula.</param>
+        /// <param name="skipUnparsable">Do not throw for a formula that the parser can't read?</param>
+        internal void AddNormalFormula(SheetPoint point, string sheetName, XLCellFormula formula, XLWorkbook workbook, bool skipUnparsable)
         {
             OnContentChanged();
             if (_chain is not null && _dependencyTree is not null)
             {
                 var pointArea = new SheetArea(sheetName, new Area(point.Point, point.Point));
-                _dependencyTree.AddFormula(pointArea, formula, workbook);
+                try
+                {
+                    _dependencyTree.AddFormula(pointArea, formula, workbook);
+                }
+                catch (ExpressionParseException) when (skipUnparsable)
+                {
+                    // The calculation of the cell throws the same exception and reports the cell.
+                }
+
                 _chain.AddLast(point);
             }
         }
@@ -342,21 +355,29 @@ namespace ClosedXML.Excel.CalcEngine
         internal void CalculateFormulas(XLWorkbook wb)
         {
             var failed = new List<IXLCell>();
-            Recalculate(wb, null, failed);
-            foreach (var cell in failed)
+            try
             {
-                var xlCell = (XLCell)cell;
-                var formula = xlCell.Formula;
-                if (formula is null)
-                    continue;
+                Recalculate(wb, null, failed);
+            }
+            finally
+            {
+                // A cancellation can stop the calculation after a formula failed.
+                foreach (var cell in failed)
+                    MarkFailedDirty((XLCell)cell);
+            }
+
+            void MarkFailedDirty(XLCell cell)
+            {
+                if (cell.Formula is not { } formula)
+                    return;
 
                 // A dependent can use each cell of the formula, not only the first one.
                 formula.IsDirty = true;
-                MarkDirty(xlCell.Worksheet, formula switch
+                MarkDirty(cell.Worksheet, formula switch
                 {
-                    { IsDynamic: true } => formula.GetSpillRange(xlCell.Point),
+                    { IsDynamic: true } => formula.GetSpillRange(cell.Point),
                     { Type: FormulaType.Array } => formula.Range,
-                    _ => new Area(xlCell.Point)
+                    _ => new Area(cell.Point)
                 });
             }
         }
@@ -549,15 +570,20 @@ namespace ClosedXML.Excel.CalcEngine
                 // Chain contains shared data and not cleaning it would cause hard
                 // to diagnose issues.
                 _chain.Reset();
+
+                // The recalculation can calculate a formula more than once, so only the last result counts. The caller
+                // needs the failed cells also after a cancellation, because they are no longer dirty.
+                if (passes is not null && failed is not null)
+                {
+                    foreach (var cell in passes.Failed.Values)
+                        failed.Add(cell);
+                }
             }
 
             if (passes is null)
                 return;
 
-            // The recalculation can calculate a formula more than once, so only the last result counts.
-            foreach (var cell in passes.Failed.Values)
-                failed?.Add(cell);
-
+            // Only the last result counts, as for the failed cells.
             foreach (var kinds in passes.Records.Values)
                 recorder?.Write(kinds);
 
