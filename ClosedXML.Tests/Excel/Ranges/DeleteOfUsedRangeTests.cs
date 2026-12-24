@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using ClosedXML.Tests.Utils;
@@ -376,6 +377,27 @@ public class DeleteOfUsedRangeTests
     }
 
     [Test]
+    public void Table_can_move_to_the_address_of_a_table_that_no_code_uses()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("A1").InsertData(new[] { ("A", "B"), ("1", "2"), ("3", "4"), ("5", "6") });
+        var unused = CreateUnusedTable();
+        var table = ws.Range("A1:B3").AsTable();
+        GC.Collect();
+        Assert.IsFalse(unused.IsAlive);
+
+        table.Resize("A1:B4");
+
+        Assert.AreEqual("A1:B4", table.RangeAddress.ToString());
+        Assert.AreSame(table, ws.Range("A1:B4").AsTable());
+
+        // The method is separate, so no local variable keeps the table.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        WeakReference CreateUnusedTable() => new(ws.Range("A1:B4").AsTable());
+    }
+
+    [Test]
     public void Deleted_table_and_its_range_have_no_valid_address()
     {
         using var wb = new XLWorkbook();
@@ -389,6 +411,50 @@ public class DeleteOfUsedRangeTests
         Assert.IsFalse(table.RangeAddress.IsValid);
         Assert.IsFalse(range.RangeAddress.IsValid);
         Assert.AreEqual("B2:C4", next.RangeAddress.ToString());
+    }
+
+    [TestCase(XLShiftDeletedCells.ShiftCellsUp)]
+    [TestCase(XLShiftDeletedCells.ShiftCellsLeft)]
+    public void Range_in_the_deleted_area_has_no_valid_address(XLShiftDeletedCells shift)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var inside = ws.Range("F6:G7");
+        ws.SelectedRanges.RemoveAll();
+        ws.SelectedRanges.Add(ws.Range("F6:F7"));
+        ws.Range("G6:G7").Merge();
+        ws.Range("F6:G6").AddConditionalFormat().WhenIsTrue("TRUE").Fill.SetBackgroundColor(XLColor.Red);
+
+        ws.Range("E5:H8").Delete(shift);
+
+        Assert.IsFalse(inside.RangeAddress.IsValid);
+        Assert.IsEmpty(ws.MergedRanges);
+        Assert.IsEmpty(ws.SelectedRanges);
+        Assert.IsEmpty(ws.ConditionalFormats);
+    }
+
+    [Test]
+    public void Filter_of_loaded_table_can_be_applied_again_and_sorted()
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var table = wb.AddWorksheet("Sheet1").Cell("A1").InsertTable(new[] { new { A = "b" }, new { A = "a" }, new { A = "c" } }, "Data");
+            table.AutoFilter.Column(1).AddFilter("a").AddFilter("b");
+            wb.SaveAs(ms);
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        var ws = loaded.Worksheet("Sheet1");
+        var filter = ws.Table("Data").AutoFilter;
+        Assert.IsTrue(ws.Row(4).IsHidden);
+
+        ws.Cell("A4").Value = "a";
+        filter.Reapply();
+        Assert.IsFalse(ws.Row(4).IsHidden);
+
+        filter.Sort();
+        Assert.AreEqual(new[] { "a", "a", "b" }, ws.Range("A2:A4").Cells().Select(cell => cell.GetText()));
     }
 
     [Test]

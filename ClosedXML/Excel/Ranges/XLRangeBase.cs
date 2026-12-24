@@ -1395,14 +1395,11 @@ namespace ClosedXML.Excel
 
             bool destroyedByShift = newRightBoundary < newLeftBoundary;
 
+            if (destroyedByShift)
+                return new XLRangeAddress(Worksheet.InvalidAddress, Worksheet.InvalidAddress);
+
             var firstAddress = (XLAddress)thisRangeAddress.FirstAddress;
             var lastAddress = (XLAddress)thisRangeAddress.LastAddress;
-
-            if (destroyedByShift)
-            {
-                firstAddress = Worksheet.InvalidAddress;
-                lastAddress = Worksheet.InvalidAddress;
-            }
 
             if (shiftLeftBoundary)
                 firstAddress = new XLAddress(Worksheet,
@@ -1451,14 +1448,11 @@ namespace ClosedXML.Excel
 
             bool destroyedByShift = newBottomBoundary < newTopBoundary;
 
+            if (destroyedByShift)
+                return new XLRangeAddress(Worksheet.InvalidAddress, Worksheet.InvalidAddress);
+
             var firstAddress = (XLAddress)thisRangeAddress.FirstAddress;
             var lastAddress = (XLAddress)thisRangeAddress.LastAddress;
-
-            if (destroyedByShift)
-            {
-                firstAddress = Worksheet.InvalidAddress;
-                lastAddress = Worksheet.InvalidAddress;
-            }
 
             if (shiftTopBoundary)
                 firstAddress = new XLAddress(Worksheet,

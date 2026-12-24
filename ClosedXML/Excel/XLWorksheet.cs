@@ -1481,16 +1481,14 @@ namespace ClosedXML.Excel
         /// <param name="last">The last row or column of a range.</param>
         private List<XLRangeBase> GetRangesToShift(Boolean isDelete, Func<XLRangeAddress, Int32> first, Func<XLRangeAddress, Int32> last)
         {
-            var ranges = new HashSet<XLRangeBase>(_rangeRepository, ReferenceEqualityComparer.Instance);
             _rangesWithoutEntry.RemoveAll(reference => !reference.TryGetTarget(out var range) || !range.RangeAddress.IsValid);
-            foreach (var reference in _rangesWithoutEntry)
-            {
-                if (reference.TryGetTarget(out var range))
-                    ranges.Add(range);
-            }
+            var rangesWithoutEntry = _rangesWithoutEntry
+                .Select(reference => reference.TryGetTarget(out var range) ? range : null)
+                .OfType<XLRangeBase>();
 
             var sign = isDelete ? 1 : -1;
-            return ranges
+            return _rangeRepository
+                .Concat(rangesWithoutEntry)
                 .Where(range => range.RangeAddress.IsValid)
                 .OrderBy(range => first(range.RangeAddress) * sign)
                 .ThenBy(range => last(range.RangeAddress) * sign)
