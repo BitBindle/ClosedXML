@@ -1391,6 +1391,7 @@ namespace ClosedXML.Excel
         {
             if (IsDeleted(AutoFilter.Range))
             {
+                ShowFilteredRows(AutoFilter);
                 AutoFilter.Remove();
                 AutoFilter.Range = null;
             }
@@ -1398,7 +1399,10 @@ namespace ClosedXML.Excel
             foreach (var table in Enumerable.Where<XLTable>(Tables, IsDeleted).ToList())
             {
                 if (table.ShowAutoFilter)
+                {
+                    ShowFilteredRows(table.AutoFilter);
                     table.AutoFilter.Remove();
+                }
 
                 Tables.Remove(table.Name);
             }
@@ -1429,6 +1433,20 @@ namespace ClosedXML.Excel
 
             return markers;
 
+            void ShowFilteredRows(XLAutoFilter filter)
+            {
+                if (!filter.HasCondition)
+                    return;
+
+                // Don't create a row. Its cells would get the format of the columns before the columns move.
+                var filterArea = Excel.Area.FromRangeAddress(filter.RequiredRange.RangeAddress);
+                foreach (var (rowNumber, row) in Internals.RowsCollection)
+                {
+                    if (rowNumber > filterArea.TopRow && rowNumber <= filterArea.BottomRow)
+                        row.Unhide();
+                }
+            }
+
             bool IsDeleted(IXLRangeBase? range)
             {
                 if (range is not { RangeAddress.IsValid: true })
@@ -1450,13 +1468,14 @@ namespace ClosedXML.Excel
 
         public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
         {
+            // This can add a range to the repository, so do it before the read of the repository.
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            var markers = rowsShifted < 0 ? BeforeDeleteOfRange(area, rows: true) : [];
+
             var rangesToShift = _rangeRepository
                 .Where(r => r.RangeAddress.IsValid)
                 .OrderBy(r => r.RangeAddress.FirstAddress.RowNumber * -Math.Sign(rowsShifted))
                 .ToList();
-
-            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
-            var markers = rowsShifted < 0 ? BeforeDeleteOfRange(area, rows: true) : [];
 
             WorksheetRangeShiftedRows(range, rowsShifted);
 
@@ -1486,13 +1505,14 @@ namespace ClosedXML.Excel
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)
         {
+            // This can add a range to the repository, so do it before the read of the repository.
+            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+            var markers = columnsShifted < 0 ? BeforeDeleteOfRange(area, rows: false) : [];
+
             var rangesToShift = _rangeRepository
                 .Where(r => r.RangeAddress.IsValid)
                 .OrderBy(r => r.RangeAddress.FirstAddress.ColumnNumber * -Math.Sign(columnsShifted))
                 .ToList();
-
-            var area = Excel.Area.FromRangeAddress(range.RangeAddress);
-            var markers = columnsShifted < 0 ? BeforeDeleteOfRange(area, rows: false) : [];
 
             WorksheetRangeShiftedColumns(range, columnsShifted);
 

@@ -125,15 +125,19 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Disable the filter before a delete of its cells. The rows become visible only if a condition can hide them.
+        /// Can the filter hide a row? It hides no row without a condition.
+        /// </summary>
+        internal Boolean HasCondition => _columns.Values.Any(column => column.FilterType != XLFilterType.None);
+
+        /// <summary>
+        /// Disable the filter and remove its conditions and its sort. The rows stay as they are.
         /// </summary>
         internal void Remove()
         {
-            if (_columns.Values.Any(column => column.FilterType != XLFilterType.None))
-                Clear();
-
             IsEnabled = false;
             Sorted = false;
+            foreach (var filterColumn in _columns.Values)
+                filterColumn.Clear(false);
         }
 
         internal XLAutoFilter Set(IXLRangeBase range)

@@ -131,6 +131,50 @@ public class DeleteOfUsedRangeTests
     }
 
     [Test]
+    public void Print_area_after_deleted_table_still_moves()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("B2").InsertTable(new[] { new { A = 1 } });
+        table.AppendData(new[] { new { A = 2 } });
+        ws.PageSetup.PrintAreas.Add("B5:B7");
+
+        ws.Range("2:4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Row(1).InsertRowsAbove(1);
+
+        Assert.AreEqual("B3:B5", ws.PageSetup.PrintAreas.Single().RangeAddress.ToString());
+    }
+
+    [Test]
+    public void Delete_of_filter_columns_does_not_format_cells_of_other_columns([Values] bool isTable)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("B2").InsertData(new[] { ("Name", "Value"), ("a", "1"), ("b", "2") });
+        ws.Column(6).Style.Fill.BackgroundColor = XLColor.Red;
+        var range = ws.Range("B2:C4");
+        (isTable ? range.CreateTable("Data").AutoFilter : range.SetAutoFilter()).Column(1).EqualTo("a");
+
+        ws.Columns(2, 3).Delete();
+
+        Assert.AreEqual(XLColor.Red, ws.Cell("D2").Style.Fill.BackgroundColor);
+        Assert.AreNotEqual(XLColor.Red, ws.Cell("E2").Style.Fill.BackgroundColor);
+    }
+
+    [Test]
+    public void Delete_removes_conditions_of_disabled_filter()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb);
+        ws.AutoFilter.IsEnabled = false;
+
+        ws.Range("B2:C4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Range("F1:G3").SetAutoFilter().Reapply();
+
+        Assert.IsFalse(ws.Row(2).IsHidden || ws.Row(3).IsHidden);
+    }
+
+    [Test]
     public void New_table_at_address_of_deleted_table_is_valid()
     {
         using var wb = new XLWorkbook();
