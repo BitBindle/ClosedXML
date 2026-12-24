@@ -32,7 +32,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The value of a property from a file with an integer or a decimal number is a <see cref="Double"/>. A save keeps
         /// the type of a property from the file if its value does not change. A property with a type that ClosedXML does not
-        /// read, for example a vector, is not in the object, but a save keeps it.
+        /// read, for example a vector, is not in the object, but a save keeps it. A new property with the same name
+        /// replaces it.
         /// </remarks>
         IXLCustomProperties CustomProperties { get; }
 

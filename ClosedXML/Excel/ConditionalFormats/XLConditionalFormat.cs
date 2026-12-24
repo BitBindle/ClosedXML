@@ -545,19 +545,24 @@ namespace ClosedXML.Excel
         public IXLCFDataBarMin DataBar(XLColor color, Boolean showBarOnly = false)
         {
             Colors.Initialize(color);
-            ShowBarOnly = showBarOnly;
-            Gradient = true;
-            ConditionalFormatType = XLConditionalFormatType.DataBar;
-            return new XLCFDataBarMin(this);
+            return DataBar(showBarOnly);
         }
 
         public IXLCFDataBarMin DataBar(XLColor positiveColor, XLColor negativeColor, Boolean showBarOnly = false)
         {
             Colors.Initialize(positiveColor);
             Colors.Add(negativeColor);
+            return DataBar(showBarOnly);
+        }
+
+        private IXLCFDataBarMin DataBar(Boolean showBarOnly)
+        {
             ShowBarOnly = showBarOnly;
             Gradient = true;
             ConditionalFormatType = XLConditionalFormatType.DataBar;
+
+            // The caller sets new thresholds, so the thresholds from the file are not valid any more.
+            DataBarOptions = DataBarOptions with { AutomaticMinimum = null, AutomaticMaximum = null };
             return new XLCFDataBarMin(this);
         }
 

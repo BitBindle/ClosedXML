@@ -129,6 +129,16 @@ internal class OtherProducerTests
         Assert.False(PackageEditor.Read(saved, "docProps/app.xml").Value.Contains(PrintArea));
     }
 
+    [TestCase("YTD2024")]
+    [TestCase("A1048577")]
+    public void Name_that_looks_like_an_address_outside_of_the_sheet_gives_its_range(string name)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add(name, ws.Range("A1:B5"));
+        Assert.AreEqual("A1:B5", ws.Range(name).RangeAddress.ToStringRelative());
+    }
+
     [Test]
     public void Print_area_with_formula_can_be_replaced()
     {
@@ -651,6 +661,11 @@ internal class OtherProducerTests
         using var wb = new XLWorkbook(file);
         using var saved = PackageEditor.Save(wb);
         Assert.AreEqual(new[] { "min 0", "max 0", min, max }, ReadThresholds(saved));
+
+        // A new data bar replaces the thresholds of the file.
+        wb.Worksheets.First().ConditionalFormats.Single().DataBar(XLColor.Red).LowestValue().HighestValue();
+        using var savedWithNewDataBar = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { "min 0", "max 0", "min", "max" }, ReadThresholds(savedWithNewDataBar));
     }
 
     private static string[] ReadThresholds(MemoryStream file) => PackageEditor.Read(file, SheetPart).Descendants()
