@@ -1627,14 +1627,13 @@ namespace ClosedXML.Excel
             var newArea = Area.FromRangeAddress(newRange.RangeAddress);
             var insertedColumns = totalsRowChanged < 0 ? newArea : tableArea;
             var insert = new XLCellShift(Worksheet, new Area(newArea.BottomRow, insertedColumns.LeftColumn, newArea.BottomRow, insertedColumns.RightColumn), true, true);
-            var delete = new XLCellShift(Worksheet, tableArea.SliceFromBottom(1), false, true);
-            XLCellShift[] shifts = totalsRowChanged < 0 ? [insert] : [delete, insert];
+            XLCellShift? delete = totalsRowChanged < 0 ? null : new XLCellShift(Worksheet, tableArea.SliceFromBottom(1), false, true);
             foreach (var field in Fields.Cast<XLTableField>())
             {
                 if (field.GetCustomTotalsRowFormula() is not { } formula)
                     continue;
 
-                formula.MoveTotalsRow(tableArea, newArea.BottomRow, shifts);
+                formula.MoveTotalsRow(tableArea, newArea.BottomRow, delete, insert);
                 formulas.Add(field, formula);
             }
 
