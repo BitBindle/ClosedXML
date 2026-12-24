@@ -306,6 +306,7 @@ The formula of a `TotalsRowFunction` follows a new name of its field. If you hid
 again, ClosedXML writes the labels and the formulas again. A reference to the hidden totals row then refers to
 the new totals row. This applies only to labels and formulas from `IXLTableField`, not to a formula that you
 set in a cell. A save with a hidden totals row does not write its labels and formulas.
+A delete of the full totals row, for example of its sheet row, also hides the totals row.
 
 Auto Filter
 ===========

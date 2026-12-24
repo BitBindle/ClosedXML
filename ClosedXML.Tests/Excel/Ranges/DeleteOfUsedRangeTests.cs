@@ -1149,6 +1149,25 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(expected, ws.Cell(totalsCell).FormulaA1);
     }
 
+    [Test]
+    [Issue("209")]
+    public void Formula_of_a_hidden_totals_row_without_space_in_the_sheet_does_not_stop_a_change_of_the_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Range("B1048573:C1048575").CreateTable("T");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFormulaA1 = "SUM(A1048576:C1048576)";
+        table.ShowTotalsRow = false;
+
+        ws.Row(5).InsertRowsAbove(1);
+        ws.Column(5).InsertColumnsBefore(1);
+        ws.Row(5).Delete();
+
+        table.ShowTotalsRow = true;
+        Assert.AreEqual("SUM(#REF!)", table.Field(1).TotalsRowFormulaA1);
+    }
+
     [TestCase("Main!A5:E5", 2, "Main!A5:E5")]
     [TestCase("Main!A5:E5", 1, "Main!A4:E4")]
     [TestCase("Main!A4:E5", 2, "Main!A4:E5")]

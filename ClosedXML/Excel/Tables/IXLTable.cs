@@ -61,6 +61,7 @@ namespace ClosedXML.Excel
         /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
         /// This applies to the labels and formulas from <see cref="IXLTableField"/>, not to a formula that you set in a cell.
         /// A save with a hidden totals row does not write its labels and formulas to the file.
+        /// A delete of all cells of the totals row, for example of its sheet row, has the same effect as the value <c>false</c>.
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>

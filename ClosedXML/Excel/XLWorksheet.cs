@@ -1519,7 +1519,7 @@ namespace ClosedXML.Excel
         /// Keep the formulas of the totals rows that lose their cells, so a table can show its totals row again.
         /// Call it before the cells change.
         /// </summary>
-        /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
+        /// <param name="lostArea">The deleted cells.</param>
         internal void KeepFormulasOfLostTotalsRows(Area lostArea)
         {
             // A table that loses all its cells goes away.
