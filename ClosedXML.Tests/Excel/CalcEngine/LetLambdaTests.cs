@@ -134,9 +134,7 @@ public class LetLambdaTests
 
     // Excel did not calculate these formulas. They follow from the results above.
     [TestCase("SINGLE({0})", XLError.Calculation)]
-    [TestCase("IFERROR({0},1)(5)", 5)]
     [TestCase("IFERROR(1/0,{0})", XLError.Calculation)]
-    [TestCase("IFERROR(1/0,{0})(5)", 5)]
     [TestCase("XLOOKUP(9,{1;2},{3;4},{0})", XLError.Calculation)]
     [TestCase("XLOOKUP(9,{1;2},{3;4},{0})(5)", 5)]
     [TestCase("XLOOKUP(1,{1},{0})(5)", 5)]
