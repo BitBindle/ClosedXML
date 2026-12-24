@@ -84,8 +84,7 @@ namespace ClosedXML.Excel
                     return false;
 
                 var wildcard = new Wildcard(pattern);
-                var position = wildcard.Search(cachedValue.GetText().AsSpan());
-                return position >= 0;
+                return wildcard.Matches(cachedValue.GetText().AsSpan());
             }
         }
 
@@ -134,10 +133,21 @@ namespace ClosedXML.Excel
 
         private static bool ContentMatches(IXLCell cell, string filterValue)
         {
+            return ContentMatches(GetContent(cell), filterValue);
+        }
+
+        /// <summary>
+        /// Gets the text of the cell that a filter compares with a filter value.
+        /// </summary>
+        internal static string GetContent(IXLCell cell)
+        {
             // IXLCell.GetFormattedString() could trigger formula evaluation.
-            var cachedValue = cell.CachedValue;
-            var formattedString = ((XLCell)cell).GetFormattedString(cachedValue);
-            return formattedString.Equals(filterValue, StringComparison.OrdinalIgnoreCase);
+            return ((XLCell)cell).GetFormattedString(cell.CachedValue);
+        }
+
+        internal static bool ContentMatches(string content, string filterValue)
+        {
+            return content.Equals(filterValue, StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool CustomFilterSatisfied(XLCellValue cellValue, XLFilterOperator op, XLCellValue filterValue, StringComparer textComparer)
