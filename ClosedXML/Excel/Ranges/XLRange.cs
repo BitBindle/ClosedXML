@@ -209,7 +209,7 @@ namespace ClosedXML.Excel
             // Check all steps before the first step changes the sheet.
             using var resumer = CheckTranspose(transposeOption, rowCount, columnCount, squareSide).Begin();
             MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
-            TransposeMerged(squareSide);
+            TransposeMerged();
             TransposeRange(squareSide);
             RangeAddress = new XLRangeAddress(
                 RangeAddress.FirstAddress,
@@ -615,9 +615,12 @@ namespace ClosedXML.Excel
         internal XLRangeRows RowsUsed(XLCellsUsedOptions options, Func<IXLRangeRow, Boolean>? predicate = null)
         {
             XLRangeRows rows = new XLRangeRows(Worksheet);
-            Int32 rowCount = RowCount(options);
+            if (FirstCellUsed(options) is not { } firstCell || LastCellUsed(options) is not { } lastCell)
+                return rows;
 
-            for (Int32 ro = 1; ro <= rowCount; ro++)
+            var firstRow = firstCell.Address.RowNumber - RangeAddress.FirstAddress.RowNumber + 1;
+            var lastRow = lastCell.Address.RowNumber - RangeAddress.FirstAddress.RowNumber + 1;
+            for (Int32 ro = firstRow; ro <= lastRow; ro++)
             {
                 var row = Row(ro);
 
@@ -645,9 +648,12 @@ namespace ClosedXML.Excel
         internal virtual XLRangeColumns ColumnsUsed(XLCellsUsedOptions options, Func<IXLRangeColumn, Boolean>? predicate = null)
         {
             XLRangeColumns columns = new XLRangeColumns(Worksheet);
-            Int32 columnCount = ColumnCount(options);
+            if (FirstCellUsed(options) is not { } firstCell || LastCellUsed(options) is not { } lastCell)
+                return columns;
 
-            for (Int32 co = 1; co <= columnCount; co++)
+            var firstColumn = firstCell.Address.ColumnNumber - RangeAddress.FirstAddress.ColumnNumber + 1;
+            var lastColumn = lastCell.Address.ColumnNumber - RangeAddress.FirstAddress.ColumnNumber + 1;
+            for (Int32 co = firstColumn; co <= lastColumn; co++)
             {
                 var column = Column(co);
 
@@ -823,19 +829,27 @@ namespace ClosedXML.Excel
             Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, square);
         }
 
-        private void TransposeMerged(Int32 squareSide)
+        private void TransposeMerged()
         {
-            var rngToTranspose = Worksheet.Range(
-                RangeAddress.FirstAddress.RowNumber,
-                RangeAddress.FirstAddress.ColumnNumber,
-                RangeAddress.FirstAddress.RowNumber + squareSide - 1,
-                RangeAddress.FirstAddress.ColumnNumber + squareSide - 1);
+            var mergedRanges = Worksheet.Internals.MergedRanges;
+            var mergesToTranspose = mergedRanges.Where<XLRange>(Contains).ToList();
+            var transposedAreas = mergesToTranspose
+                .Select(merge => merge.SheetRange)
+                .Select(area => new Area(Transpose(area.FirstPoint), Transpose(area.LastPoint)))
+                .ToList();
 
-            foreach (var merge in Worksheet.Internals.MergedRanges.Where<XLRange>(Contains))
+            // Other objects can use the same range object, so do not change its address.
+            foreach (var merge in mergesToTranspose)
+                mergedRanges.Remove(merge);
+
+            foreach (var area in transposedAreas)
+                mergedRanges.Add(Worksheet.Range(area));
+
+            Point Transpose(Point point)
             {
-                merge.RangeAddress = new XLRangeAddress(
-                    merge.RangeAddress.FirstAddress,
-                    rngToTranspose.Cell(merge.ColumnCount(), merge.RowCount()).Address);
+                var top = RangeAddress.FirstAddress.RowNumber;
+                var left = RangeAddress.FirstAddress.ColumnNumber;
+                return new Point(top + point.Column - left, left + point.Row - top);
             }
         }
 

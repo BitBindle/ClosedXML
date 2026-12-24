@@ -601,5 +601,58 @@ namespace ClosedXML.Tests.Excel.Cells
             var ex = Assert.Throws<OverflowException>(() => value.GetTimeSpan())!;
             Assert.AreEqual("The serial date time value is too large to be represented in a TimeSpan.", ex.Message);
         }
+
+        [TestCase("0:59:59.999994", "1:00:00")]
+        [TestCase("-0:59:59.999994", "-1:00:00")]
+        [TestCase("23:59:59.9996", "24:00:00")]
+        [TestCase("0:59:59.9994", "0:59:59.999")]
+        [Issue("188")]
+        public void Text_of_time_span_rounds_to_the_next_second(string timeSpan, string expected)
+        {
+            XLCellValue value = TimeSpan.Parse(timeSpan, CultureInfo.InvariantCulture);
+
+            Assert.AreEqual(expected, value.ToString(CultureInfo.InvariantCulture));
+        }
+
+        [TestCase("1900-02-28T00:00:00", 59)]
+        [TestCase("1900-02-28T12:00:00", 59.5)]
+        [TestCase("1900-03-01T00:00:00", 61)]
+        [Issue("188")]
+        public void Dates_before_march_1900_use_the_calendar_of_excel(string dateText, double serialDate)
+        {
+            var date = DateTime.Parse(dateText, CultureInfo.InvariantCulture);
+            XLCellValue value = date;
+
+            Assert.AreEqual(serialDate, value.GetUnifiedNumber());
+            Assert.AreEqual(date, value.GetDateTime());
+        }
+
+        [Test, Issue("188")]
+        public void Convert_of_a_time_on_the_nonexistent_day_to_date_fails()
+        {
+            XLCellValue value = 60.5;
+
+            Assert.IsFalse(value.TryConvert(out DateTime _));
+        }
+
+        [TestCase(1E+20)]
+        [TestCase(-1E+20)]
+        [TestCase(10675199.116730064)]
+        [Issue("188")]
+        public void Convert_of_a_too_large_number_to_time_span_fails(double number)
+        {
+            XLCellValue value = number;
+
+            Assert.IsFalse(value.TryConvert(out TimeSpan _, CultureInfo.InvariantCulture));
+        }
+
+        [Test, Issue("188")]
+        public void Convert_of_a_number_to_time_span_uses_days()
+        {
+            XLCellValue value = -1.5;
+
+            Assert.IsTrue(value.TryConvert(out TimeSpan timeSpan, CultureInfo.InvariantCulture));
+            Assert.AreEqual(TimeSpan.FromHours(-36), timeSpan);
+        }
     }
 }

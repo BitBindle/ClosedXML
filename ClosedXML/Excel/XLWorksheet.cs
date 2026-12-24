@@ -16,8 +16,6 @@ namespace ClosedXML.Excel
     {
         #region Fields
 
-        private readonly Dictionary<Int32, Int32> _columnOutlineCount = new Dictionary<Int32, Int32>();
-        private readonly Dictionary<Int32, Int32> _rowOutlineCount = new Dictionary<Int32, Int32>();
         private readonly XLRangeFactory _rangeFactory;
         private readonly XLRangeRepository _rangeRepository;
         private readonly List<IXLRangeIndex> _rangeIndices;
@@ -1094,57 +1092,14 @@ namespace ClosedXML.Excel
 
         #region Outlines
 
-        public void IncrementColumnOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_columnOutlineCount.TryGetValue(level, out Int32 value))
-                _columnOutlineCount[level] = value + 1;
-            else
-                _columnOutlineCount.Add(level, 1);
-        }
-
-        public void DecrementColumnOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_columnOutlineCount.TryGetValue(level, out Int32 value))
-            {
-                if (value > 0)
-                    _columnOutlineCount[level] = value - 1;
-            }
-            else
-                _columnOutlineCount.Add(level, 0);
-        }
-
         public Int32 GetMaxColumnOutline()
         {
-            var list = _columnOutlineCount.Where(kp => kp.Value > 0).ToList();
-            return list.Count == 0 ? 0 : list.Max(kp => kp.Key);
-        }
-
-        public void IncrementRowOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_rowOutlineCount.TryGetValue(level, out Int32 value))
-                _rowOutlineCount[level] = value + 1;
-            else
-                _rowOutlineCount.Add(level, 0);
-        }
-
-        public void DecrementRowOutline(Int32 level)
-        {
-            if (level <= 0) return;
-            if (_rowOutlineCount.TryGetValue(level, out Int32 value))
-            {
-                if (value > 0)
-                    _rowOutlineCount[level] = level - 1;
-            }
-            else
-                _rowOutlineCount.Add(level, 0);
+            return Internals.ColumnsCollection.Values.Select(column => column.OutlineLevel).DefaultIfEmpty(0).Max();
         }
 
         public Int32 GetMaxRowOutline()
         {
-            return _rowOutlineCount.Count == 0 ? 0 : _rowOutlineCount.Where(kp => kp.Value > 0).Max(kp => kp.Key);
+            return Internals.RowsCollection.Values.Select(row => row.OutlineLevel).DefaultIfEmpty(0).Max();
         }
 
         #endregion Outlines
@@ -1941,6 +1896,37 @@ namespace ClosedXML.Excel
                     range != null)
                 {
                     rangeIndex.Add(range);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Keep the old area for the parts of the sheet that use a range, after a change of the address of the range.
+        /// </summary>
+        /// <param name="range">The changed range. It already has the new address.</param>
+        /// <param name="oldAddress">The old address of the range.</param>
+        /// <param name="collections">The collections of this sheet that had the range before the change.</param>
+        internal void KeepArea(XLRange range, XLRangeAddress oldAddress, IReadOnlyList<XLRanges> collections)
+        {
+            var oldRange = Range(oldAddress);
+            foreach (var ranges in collections)
+            {
+                ranges.Remove(range);
+                ranges.Add(oldRange);
+            }
+
+            ((XLPrintAreas)PageSetup.PrintAreas).Replace(range, oldRange);
+
+            if (ReferenceEquals(AutoFilter.Range, range))
+                AutoFilter.Range = oldRange;
+
+            // The date range can be on another sheet than the sparklines.
+            foreach (var sheet in Workbook.WorksheetsInternal)
+            {
+                foreach (var sparklineGroup in sheet.SparklineGroupsInternal)
+                {
+                    if (ReferenceEquals(sparklineGroup.DateRange, range))
+                        sparklineGroup.DateRange = oldRange;
                 }
             }
         }

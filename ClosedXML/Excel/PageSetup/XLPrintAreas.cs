@@ -49,6 +49,15 @@ namespace ClosedXML.Excel
             ranges.Add(RequiredWorksheet.Range(firstCellAddress, lastCellAddress));
         }
 
+        internal void Replace(XLRange oldRange, XLRange newRange)
+        {
+            for (var i = 0; i < ranges.Count; ++i)
+            {
+                if (ReferenceEquals(ranges[i], oldRange))
+                    ranges[i] = newRange;
+            }
+        }
+
         public IEnumerator<IXLRange> GetEnumerator()
         {
             return ranges.GetEnumerator();

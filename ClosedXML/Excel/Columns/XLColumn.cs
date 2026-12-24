@@ -290,6 +290,9 @@ namespace ClosedXML.Excel
                 if (textRotationDeg > 90)
                     textRotationDeg = 90 - textRotationDeg;
 
+                // A negative angle turns the text down. It needs the same space as a positive angle.
+                textRotationDeg = Math.Abs(textRotationDeg);
+
                 var totalWidth = 0d;
                 var maxHeight = 0d;
                 foreach (var glyph in glyphs)
@@ -323,11 +326,9 @@ namespace ClosedXML.Excel
             get { return _outlineLevel; }
             set
             {
-                if (value < 0 || value > 8)
-                    throw new ArgumentOutOfRangeException("value", "Outline level must be between 0 and 8.");
+                if (value is < 0 or > XLHelper.MaxOutlineLevel)
+                    throw new ArgumentOutOfRangeException(nameof(value), $"Outline level must be between 0 and {XLHelper.MaxOutlineLevel}.");
 
-                Worksheet.IncrementColumnOutline(value);
-                Worksheet.DecrementColumnOutline(_outlineLevel);
                 _outlineLevel = value;
             }
         }
@@ -339,7 +340,7 @@ namespace ClosedXML.Excel
 
         public IXLColumn Group(Boolean collapse)
         {
-            if (OutlineLevel < 8)
+            if (OutlineLevel < XLHelper.MaxOutlineLevel)
                 OutlineLevel += 1;
 
             Collapsed = collapse;

@@ -1,3 +1,4 @@
+using ClosedXML.Excel;
 using ClosedXML.Excel.InsertData;
 using NUnit.Framework;
 using System;
@@ -163,5 +164,32 @@ namespace ClosedXML.Tests.Excel.InsertData
         private class TestEntity { }
 
         private struct TestStruct { }
+
+        [Test, Issue("188")]
+        public void Items_of_a_simple_type_use_one_column()
+        {
+            var guid = Guid.NewGuid();
+            var date = new DateTime(2024, 5, 6, 7, 8, 9);
+
+            AssertValue(new[] { DateOnly.FromDateTime(date) }, date.Date);
+            AssertValue(new DateOnly?[] { DateOnly.FromDateTime(date) }, date.Date);
+            AssertValue(new object[] { DateOnly.FromDateTime(date) }, date.Date);
+            AssertValue(new[] { TimeOnly.FromDateTime(date) }, date.TimeOfDay);
+            AssertValue(new[] { new DateTimeOffset(date, TimeSpan.FromHours(2)) }, date);
+            AssertValue(new[] { guid }, guid.ToString());
+            AssertValue(new[] { DayOfWeek.Friday }, "Friday");
+            AssertValue(new XLCellValue[] { 5 }, 5);
+            AssertValue(new XLCellValue?[] { null }, Blank.Value);
+            AssertValue(new[] { Blank.Value }, Blank.Value);
+            AssertValue(new[] { XLError.DivisionByZero }, XLError.DivisionByZero);
+
+            static void AssertValue(IEnumerable data, XLCellValue expected)
+            {
+                var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+
+                Assert.AreEqual(1, reader.GetPropertiesCount());
+                Assert.AreEqual(expected, reader.GetRecords().Single().Single());
+            }
+        }
     }
 }

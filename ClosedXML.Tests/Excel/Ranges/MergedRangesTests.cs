@@ -504,5 +504,82 @@ namespace ClosedXML.Tests
             Assert.IsFalse(inner.IsMerged());
             Assert.AreEqual("kept", inner.GetText());
         }
+
+        [Test, Issue("188")]
+        public void Insert_rows_below_merged_range_keeps_the_merged_area()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:D1").Merge();
+            var range = ws.Range("A1:D1");
+
+            range.InsertRowsBelow(1);
+            ws.Cell("A2").Value = "x";
+
+            Assert.AreEqual("A1:D1", ws.MergedRanges.Single().RangeAddress.ToString());
+            Assert.AreEqual("x", ws.Cell("A2").Value);
+            Assert.AreEqual("A1:D2", range.RangeAddress.ToString());
+        }
+
+        [TestCase("B2:C3", "B2:C3", 0)]
+        [TestCase("B2:C3", "B2:C3", 1)]
+        [TestCase("B2:C3", "B3:C4", 2)]
+        [TestCase("B2:C3", "C2:D3", 3)]
+        [Issue("188")]
+        public void Insert_with_the_range_of_the_collection_keeps_the_merged_area(string address, string expected, int method)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("F1:G1").Merge();
+            ws.Range(address).Merge();
+            var range = ws.MergedRanges.Single(merged => merged.Contains("B2"));
+
+            switch (method)
+            {
+                case 0:
+                    range.InsertRowsBelow(1);
+                    break;
+                case 1:
+                    range.InsertColumnsAfter(1);
+                    break;
+                case 2:
+                    range.InsertRowsAbove(1, true);
+                    break;
+                default:
+                    range.InsertColumnsBefore(1, true);
+                    break;
+            }
+
+            Assert.AreEqual(2, ws.MergedRanges.Count);
+            Assert.IsTrue(ws.MergedRanges.Any(merged => merged.RangeAddress.ToString() == expected));
+            Assert.IsTrue(ws.Range(expected).IsMerged());
+            Assert.AreEqual(6, range.RowCount() * range.ColumnCount());
+
+            // The next change of the sheet must find the merged range.
+            ws.Row(1).Delete();
+            foreach (var merged in ws.MergedRanges.ToList())
+                merged.Unmerge();
+
+            Assert.AreEqual(0, ws.MergedRanges.Count);
+        }
+
+        [Test, Issue("188")]
+        public void Transpose_moves_a_merged_range_that_is_not_at_the_first_cell()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("C3").Value = 1;
+            ws.Cell("D3").Value = 2;
+            ws.Cell("C4").Value = 3;
+            ws.Range("D3:D4").Merge();
+            ws.Range("H8:H9").Merge();
+
+            ws.Range("C3:D4").Transpose(XLTransposeOptions.MoveCells);
+
+            CollectionAssert.AreEquivalent(new[] { "C4:D4", "H8:H9" }, ws.MergedRanges.Select(merged => merged.RangeAddress.ToString()));
+            Assert.AreEqual(1, ws.Cell("C3").Value);
+            Assert.AreEqual(2, ws.Cell("C4").Value);
+            Assert.AreEqual(3, ws.Cell("D3").Value);
+        }
     }
 }

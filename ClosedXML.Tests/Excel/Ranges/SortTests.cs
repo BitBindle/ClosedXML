@@ -1,4 +1,5 @@
-﻿using ClosedXML.Excel;
+﻿using System.Linq;
+using ClosedXML.Excel;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.Ranges
@@ -138,6 +139,89 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.AreEqual(1, ws.Cell("B2").Value);
             Assert.AreEqual(2, ws.Cell("C1").Value);
             Assert.AreEqual(2, ws.Cell("C2").Value);
+        }
+
+        [Test, Issue("188")]
+        public void Sort_of_rows_calculates_the_formulas()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "3+0";
+            ws.Cell("A2").FormulaA1 = "1+0";
+            ws.Cell("A3").FormulaA1 = "2+0";
+
+            ws.Range("A1:A3").Sort(1);
+
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, ws.Range("A1:A3").Cells().Select(cell => (int)cell.Value.GetNumber()));
+        }
+
+        [Test, Issue("188")]
+        public void Sort_of_columns_calculates_the_formulas()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").FormulaA1 = "3+0";
+            ws.Cell("B1").FormulaA1 = "1+0";
+            ws.Cell("C1").FormulaA1 = "2+0";
+
+            ws.Range("A1:C1").SortLeftToRight();
+
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, ws.Range("A1:C1").Cells().Select(cell => (int)cell.Value.GetNumber()));
+        }
+
+        [Test, Issue("188")]
+        public void Sort_uses_the_stored_values_if_the_calculation_fails()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 3;
+            ws.Cell("A2").Value = 1;
+            ws.Cell("A3").FormulaA1 = "A3+1";
+
+            Assert.DoesNotThrow(() => ws.Range("A1:A3").Sort(1));
+
+            Assert.AreEqual(1, ws.Cell("A1").CachedValue);
+            Assert.AreEqual(3, ws.Cell("A2").CachedValue);
+        }
+
+        [Test, Issue("188")]
+        public void Sort_of_columns_uses_all_rows_of_the_range()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { new[] { 1, 1 }, new[] { 1, 1 }, new[] { 2, 1 } });
+
+            ws.Range("A1:B3").SortLeftToRight();
+
+            Assert.AreEqual(1, ws.Cell("A3").Value);
+            Assert.AreEqual(2, ws.Cell("B3").Value);
+        }
+
+        [Test, Issue("188")]
+        public void Sort_of_columns_uses_no_rows_below_the_range()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { new[] { 1, 1, 1 }, new[] { 3, 2, 1 } });
+            ws.Cell("A1").Style.Font.Bold = true;
+
+            ws.Range("A1:C1").SortLeftToRight();
+
+            Assert.IsTrue(ws.Cell("A1").Style.Font.Bold);
+            Assert.IsFalse(ws.Cell("C1").Style.Font.Bold);
+        }
+
+        [Test, Issue("188")]
+        public void Sort_of_columns_uses_all_used_rows_of_full_columns()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { new[] { 1, 1 }, new[] { 1, 1 }, new[] { 2, 1 } });
+
+            ws.Range("A:B").SortLeftToRight();
+
+            Assert.AreEqual(1, ws.Cell("A3").Value);
+            Assert.AreEqual(2, ws.Cell("B3").Value);
         }
     }
 }

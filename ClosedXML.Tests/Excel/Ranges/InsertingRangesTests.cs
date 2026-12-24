@@ -294,5 +294,28 @@ namespace ClosedXML.Tests
                 }
             }
         }
+
+        [Test, Issue("188")]
+        public void Insert_with_expanded_range_keeps_the_areas_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var other = wb.AddWorksheet();
+            ws.PageSetup.PrintAreas.Add("F1:G2");
+            ws.PageSetup.PrintAreas.Add("A1:A3");
+            ws.Range("A1:A3").SetAutoFilter();
+            ws.Range("A1:A3").Select();
+            var group = other.SparklineGroups.Add("A1", "Sheet1!A1:B1");
+            group.SetDateRange(ws.Range("A1:A3"));
+            var range = ws.Range("A1:A3");
+
+            range.InsertRowsBelow(1);
+
+            Assert.AreEqual("A1:A4", range.RangeAddress.ToString());
+            CollectionAssert.AreEqual(new[] { "F1:G2", "A1:A3" }, ws.PageSetup.PrintAreas.Select(area => area.RangeAddress.ToString()));
+            Assert.AreEqual("A1:A3", ws.AutoFilter.Range.RangeAddress.ToString());
+            Assert.AreEqual("A1:A3", ws.SelectedRanges.Single().RangeAddress.ToString());
+            Assert.AreEqual("A1:A3", group.DateRange.RangeAddress.ToString());
+        }
     }
 }

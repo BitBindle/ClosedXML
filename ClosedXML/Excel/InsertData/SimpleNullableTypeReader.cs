@@ -19,7 +19,7 @@ namespace ClosedXML.Excel.InsertData
 
         public IEnumerable<IEnumerable<XLCellValue>> GetRecords()
         {
-            return _data.Select(item => new[] { item }.Select(XLCellValue.FromInsertedObject));
+            return _data.Select(item => new[] { item }.Select(SimpleTypeReader.GetCellValue));
         }
 
         public int GetPropertiesCount()

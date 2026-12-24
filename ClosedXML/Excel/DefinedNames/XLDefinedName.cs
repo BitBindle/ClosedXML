@@ -149,15 +149,13 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         return _formula;
     }
 
+    /// <summary>
+    /// Add a range to the formula of the name.
+    /// </summary>
+    /// <param name="rangeAddress">The absolute address of the range with its sheet.</param>
     internal void Add(String rangeAddress)
     {
-        var byExclamation = rangeAddress.Split('!');
-        var wsName = byExclamation[0].Replace("'", "");
-        var rng = byExclamation[1];
-        var rangeToAdd = _container.Workbook.WorksheetsInternal.Worksheet(wsName).Range(rng);
-
-        var ranges = new XLRanges(_container.Workbook) { rangeToAdd };
-        RefersTo = _formula + "," + string.Join(",", ranges.Select<XLRange, string>(RangeToFixed));
+        RefersTo = _formula + "," + rangeAddress;
     }
 
     void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
