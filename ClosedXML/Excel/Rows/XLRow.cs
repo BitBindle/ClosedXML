@@ -159,6 +159,10 @@ namespace ClosedXML.Excel
                 internalRow.Collapsed = Collapsed;
                 internalRow.IsHidden = IsHidden;
                 internalRow._outlineLevel = OutlineLevel;
+
+                // A new row gives a format to its cells in the columns that the sheet has. At that time, the row has no format.
+                foreach (var column in Worksheet.Internals.ColumnsCollection.Keys)
+                    Worksheet.Cell(internalRow.RowNumber(), column).FormatValue = Worksheet.GetStyleValue(new Point(rowNum, column));
             }
 
             return newRows;
@@ -175,8 +179,9 @@ namespace ClosedXML.Excel
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: true, rowNum, numberOfRows))
             {
                 Worksheet.Internals.RowsCollection.ShiftRowsDown(rowNum, numberOfRows);
-                var asRange = Worksheet.Row(rowNum).AsRange();
-                asRange.InsertRowsAboveVoid(true, numberOfRows);
+
+                // Do not make the new row here. It gives a format to its cells, and these cells still have to move.
+                Worksheet.Range(rowNum, 1, rowNum, XLHelper.MaxColumnNumber).InsertRowsAboveVoid(true, numberOfRows);
             }
 
             return Worksheet.Rows(rowNum, rowNum + numberOfRows - 1);
