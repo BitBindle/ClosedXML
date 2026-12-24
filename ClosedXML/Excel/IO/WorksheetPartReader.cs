@@ -511,7 +511,7 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.SequenceOfReferences?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
-            var dvt = CreateDataValidation(ws, txt, out var origin);
+            var dvt = CreateDataValidation(ws, txt, out var firstArea);
             if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
             if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
             if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
@@ -523,12 +523,11 @@ internal class WorksheetPartReader
             if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
             if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
             if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-            dvt.SetLoadedFormulas(
+            SetFormulas(
+                dvt,
+                firstArea,
                 dvs.Formula1 is { } formula1 ? DecodeFormula(formula1.Text) : null,
                 dvs.Formula2 is { } formula2 ? DecodeFormula(formula2.Text) : null);
-
-            // An area can replace the first one, but the formulas in the file belong to the first one.
-            dvt.MoveFormulas(origin, dvt.Areas[0].FirstPoint);
         }
     }
 
@@ -537,17 +536,32 @@ internal class WorksheetPartReader
     /// </summary>
     /// <param name="ws">The sheet of the data validation.</param>
     /// <param name="sequenceOfReferences">The areas in the file.</param>
-    /// <param name="origin">The first cell of the first area in the file.</param>
-    private static XLDataValidation CreateDataValidation(XLWorksheet ws, string sequenceOfReferences, out Point origin)
+    /// <param name="firstArea">The first area in the file.</param>
+    private static XLDataValidation CreateDataValidation(XLWorksheet ws, string sequenceOfReferences, out Area firstArea)
     {
         var areas = sequenceOfReferences.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var firstArea = Area.Parse(areas[0]);
-        origin = firstArea.FirstPoint;
+        firstArea = Area.Parse(areas[0]);
         var dataValidation = ws.DataValidations.Create(firstArea);
         foreach (var area in areas.Skip(1))
             ws.DataValidations.AddArea(dataValidation, Area.Parse(area));
 
         return dataValidation;
+    }
+
+    /// <summary>
+    /// Set the formulas from the file. They are relative to the first cell of the first area in the file.
+    /// </summary>
+    private static void SetFormulas(XLDataValidation dataValidation, Area firstArea, string? formula1, string? formula2)
+    {
+        dataValidation.SetLoadedFormulas(formula1, formula2);
+        var areas = dataValidation.Areas;
+        if (areas[0].FirstPoint == firstArea.FirstPoint)
+            return;
+
+        // Another area contains the first cell. Move the formulas only if they keep all references.
+        dataValidation.Areas = new XLAreaList([firstArea, .. areas.DeleteWithoutShift(firstArea)]);
+        if (dataValidation.CanMoveFormulas(areas[0].FirstPoint))
+            dataValidation.SetAreas(areas);
     }
 
     private static void LoadHyperlinks(Hyperlinks hyperlinks, WorksheetPart worksheetPart, XLWorksheet ws)
@@ -724,7 +738,7 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.ReferenceSequence?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
-            var dvt = CreateDataValidation(ws, txt, out var origin);
+            var dvt = CreateDataValidation(ws, txt, out var firstArea);
             if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
             if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
             if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
@@ -736,12 +750,11 @@ internal class WorksheetPartReader
             if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
             if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
             if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-            dvt.SetLoadedFormulas(
+            SetFormulas(
+                dvt,
+                firstArea,
                 dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.RestoreSpillOperator(formula1.InnerText) : null,
                 dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
-
-            // An area can replace the first one, but the formulas in the file belong to the first one.
-            dvt.MoveFormulas(origin, dvt.Areas[0].FirstPoint);
         }
 
         foreach (var conditionalFormattingRule in extensions

@@ -237,20 +237,20 @@ namespace ClosedXML.Excel
             {
                 var consRule = rules.First();
                 _dataValidations.Add(consRule);
-                var similarRules = rules.Where(r => areEqual(consRule, r)).ToList();
+
+                // The user can remove all areas of a rule. Such a rule can not take the areas of other rules, because
+                // its formulas have no first cell.
+                if (consRule.Areas.Count == 0)
+                {
+                    rules.RemoveAt(0);
+                    continue;
+                }
+
+                var similarRules = rules.Where(r => r.Areas.Count > 0 && areEqual(consRule, r)).ToList();
                 similarRules.ForEach(r => rules.Remove(r));
 
-                if (consRule.Areas.Count == 0)
-                    continue;
-
-                // Keep the first cell of the rule if an area starts there. A move of the formulas can lose a reference
-                // that is outside of the sheet for the new first cell. Then keep the areas.
                 var areas = new XLAreaList(similarRules.SelectMany(dv => dv.Areas).ToList());
-                var consolidatedAreas = areas.GetConsolidated().WithFirstPoint(areas[0].FirstPoint);
-                if (consRule.CanMoveFormulas(consolidatedAreas[0].FirstPoint))
-                    consRule.SetAreas(consolidatedAreas);
-                else
-                    consRule.Areas = areas;
+                consRule.SetAreas(consRule.GetConsolidatedAreas(areas));
             }
         }
 

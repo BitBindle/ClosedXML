@@ -71,6 +71,16 @@ public class AreaFormulaTests
         yield return new("A1:B2 D1:E2", "$G1>5", ws => ws.Range("A1:D2").Delete(XLShiftDeletedCells.ShiftCellsUp), "E1:E2 $G1>5");
         yield return new("A1:B2 D1:E4", "$G1>5", ws => ws.Range("A1:D2").Delete(XLShiftDeletedCells.ShiftCellsUp), "D1:D2 $G3>5 | E1:E4 $G1>5");
 
+        // The shift does not change the reference, but the cells that move need a different relative reference.
+        foreach (var sheet in new[] { "Other!", "Other:Last!", "[1]Other!", "[1]Other:Last!", "!" })
+            yield return new("A5:F20", $"{sheet}H5>5", ws => ws.Range("A5:C5").InsertRowsAbove(2), $"A7:C22 {sheet}H5>5 | D5:F20 {sheet}K5>5");
+
+        // The formula has no relative reference, so all cells keep one rule.
+        yield return new("A1:C3 E1:E3", "$H$1>5", ws => ws.Range("A1:A1").InsertRowsAbove(1), "A2:A4 B1:C3 E1:E3 $H$1>5");
+
+        // The shift moves the referenced cells of only one area.
+        yield return new("A1:A3 A10:A12", "$H1>5", ws => ws.Range("H5:H5").InsertRowsAbove(2), "A1:A3 $H1>5 | A10:A12 $H12>5");
+
         // Full rows move the cells and the references. Only the first row of the second area uses a row that stays.
         yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A26 C1>5");
         yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A6 A1>5 | A21:A26 A20>5");
@@ -372,6 +382,7 @@ public class AreaFormulaTests
     [TestCase("B1:B10 A1:A10", "A1>5", "B1:B10 A1:A10 A1>5")]
     // An area contains the first cell of the rule.
     [TestCase("B2:B3 A1:C4", "D2>5", "A1:C4 C1>5")]
+    [TestCase("B2:B3 A1:C4", "A1>5", "B2:B3 A1:C1 A4:C4 A2:A3 C2:C3 A1>5")]
     public void Load_and_save_keep_the_formula_of_each_area(string areas, string formula, string expected)
     {
         // A data validation with a range of a different sheet goes to the extension list.
@@ -409,6 +420,50 @@ public class AreaFormulaTests
                 CollectionAssert.AreEqual(new[] { expected }, validations);
             }
         }
+    }
+
+    [TestCase("C1:C10 A1:A10", "A1>5", "C1:C10 A1:A10 A1>5")]
+    [TestCase("C1:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
+    [TestCase("A3:A4 A1:A2", "B3>5", "A1:A4 B1>5")]
+    public void Consolidation_of_a_conditional_format_keeps_the_references(string areas, string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        AddConditionalFormat(ws, areas, formula);
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, new SaveOptions { ConsolidateConditionalFormatRanges = true, ValidatePackage = true });
+
+        using var loaded = new XLWorkbook(ms);
+
+        Assert.AreEqual(expected, GetConditionalFormats(loaded.Worksheets.Single()));
+    }
+
+    [Test]
+    public void Save_keeps_the_cells_of_a_data_validation_that_is_equal_to_one_without_areas(
+        [Values] bool isEmptyFirst, [Values] bool clearRanges, [Values] bool consolidate)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        foreach (var areas in new[] { "A1:A3", "C1:C3" })
+            ws.Range(areas).CreateDataValidation().WholeNumber.Between(1, 5);
+
+        var emptied = isEmptyFirst ? ws.DataValidations.First() : ws.DataValidations.Last();
+        if (clearRanges)
+            emptied.ClearRanges();
+        else
+            emptied.RemoveRange(emptied.Ranges.Single());
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, new SaveOptions { ConsolidateDataValidationRanges = consolidate, ValidatePackage = true });
+
+        using (var loaded = new XLWorkbook(ms))
+            Assert.AreEqual(isEmptyFirst ? "C1:C3" : "A1:A3", loaded.Worksheets.Single().DataValidations.Single().Ranges.ToSpaceList());
+
+        // The user can use the data validation again.
+        emptied.AddRange(ws.Range("F1:F2"));
+        wb.SaveAs(ms, validate: true);
+        using (var loaded = new XLWorkbook(ms))
+            CollectionAssert.AreEquivalent(new[] { isEmptyFirst ? "C1:C3" : "A1:A3", "F1:F2" }, loaded.Worksheets.Single().DataValidations.SelectMany(dv => dv.Ranges).Select(range => range.RangeAddress.ToString()));
     }
 
     [Test]

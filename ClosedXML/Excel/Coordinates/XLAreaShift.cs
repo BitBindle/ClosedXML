@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Extensions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel;
@@ -14,6 +15,11 @@ internal sealed class XLAreaShift
     private readonly XLWorksheet _changedSheet;
     private readonly CopyVisitor _refMod;
     private readonly Func<XLAreaList, XLAreaList> _shiftAreas;
+
+    /// <summary>
+    /// Get the new A1 reference to cells of the changed sheet. The result is null when the shift removes the cells.
+    /// </summary>
+    private readonly Func<ReferenceArea, ReferenceArea?> _shiftReference;
 
     /// <summary>
     /// Get the new position of a cell. The result is null when the shift removes the cell.
@@ -35,13 +41,14 @@ internal sealed class XLAreaShift
     /// </summary>
     private readonly Area _movedArea;
 
-    private XLAreaShift(XLWorksheet changedSheet, CopyVisitor refMod, Area band, Area movedArea, Func<XLAreaList, XLAreaList> shiftAreas, Func<Point, Point?> shiftPoint, Func<Point, Point?> unshiftPoint)
+    private XLAreaShift(XLWorksheet changedSheet, CopyVisitor refMod, Area band, Area movedArea, Func<XLAreaList, XLAreaList> shiftAreas, Func<ReferenceArea, ReferenceArea?> shiftReference, Func<Point, Point?> shiftPoint, Func<Point, Point?> unshiftPoint)
     {
         _changedSheet = changedSheet;
         _refMod = refMod;
         _band = band;
         _movedArea = movedArea;
         _shiftAreas = shiftAreas;
+        _shiftReference = shiftReference;
         _shiftPoint = shiftPoint;
         _unshiftPoint = unshiftPoint;
     }
@@ -54,6 +61,7 @@ internal sealed class XLAreaShift
             GetColumns(area),
             area.ExtendBelow(XLHelper.MaxRowNumber),
             areas => areas.InsertAndShiftDown(area),
+            reference => reference.TryInsertAndShiftDown(area, out var shifted) ? shifted : reference,
             point => point.InRangeOrBelow(area) ? Move(point, area.Height, 0) : point,
             point => area.Contains(point) ? null : point.InRangeOrBelow(area) ? Move(point, -area.Height, 0) : point);
     }
@@ -66,6 +74,7 @@ internal sealed class XLAreaShift
             GetRows(area),
             area.ExtendRight(XLHelper.MaxColumnNumber),
             areas => areas.InsertAndShiftRight(area),
+            reference => reference.TryInsertAndShiftRight(area, out var shifted) ? shifted : reference,
             point => point.InRangeOrToRight(area) ? Move(point, 0, area.Width) : point,
             point => area.Contains(point) ? null : point.InRangeOrToRight(area) ? Move(point, 0, -area.Width) : point);
     }
@@ -78,6 +87,7 @@ internal sealed class XLAreaShift
             GetColumns(area),
             area.ExtendBelow(XLHelper.MaxRowNumber),
             areas => areas.DeleteAndShiftUp(area),
+            reference => reference.TryDeleteAndShiftUp(area, out var shifted) ? shifted : reference,
             point => area.Contains(point) ? null : point.InRangeOrBelow(area) ? Move(point, -area.Height, 0) : point,
             point => point.InRangeOrBelow(area) ? Move(point, area.Height, 0) : point);
     }
@@ -90,6 +100,7 @@ internal sealed class XLAreaShift
             GetRows(area),
             area.ExtendRight(XLHelper.MaxColumnNumber),
             areas => areas.DeleteAndShiftLeft(area),
+            reference => reference.TryDeleteAndShiftLeft(area, out var shifted) ? shifted : reference,
             point => area.Contains(point) ? null : point.InRangeOrToRight(area) ? Move(point, 0, -area.Width) : point,
             point => point.InRangeOrToRight(area) ? Move(point, 0, area.Width) : point);
     }
@@ -106,7 +117,7 @@ internal sealed class XLAreaShift
         var shiftedRules = new List<TRule>(rules.Count);
         foreach (var rule in rules)
         {
-            var newRules = ruleSheet == _changedSheet ? Split(ruleSheet, rule) : [];
+            var newRules = ruleSheet == _changedSheet ? Split(rule) : [];
             if (TryShift(ruleSheet, rule))
                 shiftedRules.Add(rule);
 
@@ -125,32 +136,38 @@ internal sealed class XLAreaShift
     /// Split the rule before the shift, so each rule needs only one formula after the shift.
     /// </summary>
     /// <returns>The new rules. The original rule keeps the cells that have the same formula as its first cell.</returns>
-    private List<IXLAreaFormulas> Split(XLWorksheet ruleSheet, IXLAreaFormulas rule)
+    private List<IXLAreaFormulas> Split(IXLAreaFormulas rule)
     {
         var parts = GetParts(rule.Areas);
         if (parts.Count < 2)
             return [];
 
-        // A move loses a reference that is outside of the sheet for some cells. Then keep one rule.
-        if (rule.GetRelativeFormulas().All(formula => formula.Length == 0) || !parts.All(part => rule.CanMoveFormulas(part.Part.FirstPoint)))
+        // The shift changes a formula without relative references in the same way for all cells.
+        var references = RelativeReferenceCollector.GetReferences(rule, _changedSheet.Name);
+        if (references.Count == 0)
             return [];
 
+        // A move loses a reference that is outside of the sheet for some cells. Then keep one rule.
+        if (parts.Any(part => references.Any(x => x.Reference.ToA1(part.Part.FirstPoint) is null)))
+            return [];
+
+        // A rule can have many parts. Compare the references, because a change of the formula for each part is slow.
         // The delete can remove all cells of a part.
-        var groups = new List<(IReadOnlyList<string> Formulas, List<(int AreaIndex, Area Part)> Parts)>();
+        var groups = new List<(ReferenceArea?[] References, List<(int AreaIndex, Area Part)> Parts)>();
         foreach (var part in parts)
         {
-            if (GetShiftedFormulas(ruleSheet, rule, part.Part) is not { } formulas)
+            if (GetShiftedReferences(references, part.Part) is not { } shiftedReferences)
                 continue;
 
-            var group = groups.FindIndex(x => x.Formulas.SequenceEqual(formulas));
+            var group = groups.FindIndex(x => x.References.SequenceEqual(shiftedReferences));
 
             // The formula of the first row can use the row above it. If the shift moves only one of the two rows, only
             // the formula of that row is different. This is no reason for a split.
-            if (group == -1 && GetShiftedFormulas(ruleSheet, rule, new Area(part.Part.LastPoint)) is { } lastFormulas)
-                group = groups.FindIndex(x => x.Formulas.SequenceEqual(lastFormulas));
+            if (group == -1 && GetShiftedReferences(references, new Area(part.Part.LastPoint)) is { } lastReferences)
+                group = groups.FindIndex(x => x.References.SequenceEqual(lastReferences));
 
             if (group == -1)
-                groups.Add((formulas, [part]));
+                groups.Add((shiftedReferences, [part]));
             else
                 groups[group].Parts.Add(part);
         }
@@ -178,6 +195,13 @@ internal sealed class XLAreaShift
             else if (areas[i].Exclude(_band, areaParts) is { } movedPart)
                 areaParts.Add(movedPart);
 
+            // Most areas have one part.
+            if (areaParts.Count == 1)
+            {
+                parts.Add((i, areaParts[0]));
+                continue;
+            }
+
             var firstPoint = areas[i].FirstPoint;
             foreach (var part in areaParts.OrderBy(part => part.FirstPoint != firstPoint))
                 parts.Add((i, part));
@@ -192,9 +216,10 @@ internal sealed class XLAreaShift
     private static XLAreaList JoinParts(XLAreaList areas, List<(int AreaIndex, Area Part)> allParts, List<(int AreaIndex, Area Part)> parts)
     {
         var result = new List<Area>();
+        var partCounts = allParts.CountBy(part => part.AreaIndex).ToDictionary();
         foreach (var areaParts in parts.GroupBy(part => part.AreaIndex))
         {
-            if (areaParts.Count() == allParts.Count(part => part.AreaIndex == areaParts.Key))
+            if (areaParts.Count() == partCounts[areaParts.Key])
                 result.Add(areas[areaParts.Key]);
             else
                 result.AddRange(areaParts.Select(part => part.Part));
@@ -204,12 +229,39 @@ internal sealed class XLAreaShift
     }
 
     /// <summary>
-    /// Get the formulas that a part of a rule needs after the shift. The result is null when the shift removes the part.
+    /// Get the R1C1 references that the formulas of a part of a rule need after the shift. The result is null when the
+    /// shift removes the part. An item is null when the shift removes the cells of the reference.
     /// </summary>
-    private IReadOnlyList<string>? GetShiftedFormulas(XLWorksheet ruleSheet, IXLAreaFormulas rule, Area part)
+    /// <remarks>The cells of the formula are the same ones as in <see cref="TryShift"/>.</remarks>
+    private ReferenceArea?[]? GetShiftedReferences(List<RelativeReference> references, Area part)
     {
-        var copy = rule.CreateCopy(new XLAreaList(part));
-        return TryShift(ruleSheet, copy) ? copy.GetRelativeFormulas() : null;
+        var shiftedAreas = _shiftAreas(new XLAreaList(part));
+        if (shiftedAreas.Count == 0)
+            return null;
+
+        var origin = part.FirstPoint;
+        if (_shiftPoint(origin) is not { } shiftedOrigin)
+        {
+            shiftedOrigin = shiftedAreas[0].FirstPoint;
+            origin = _unshiftPoint(shiftedOrigin) ?? origin;
+        }
+
+        var shiftedReferences = new ReferenceArea?[references.Count];
+        for (var i = 0; i < shiftedReferences.Length; ++i)
+        {
+            var reference = references[i].Reference.ToA1(origin);
+            if (reference is not null && references[i].IsOnChangedSheet)
+                reference = _shiftReference(reference.Value);
+
+            if (reference is { } shifted)
+            {
+                shiftedReferences[i] = new ReferenceArea(
+                    shifted.First.ToR1C1(shiftedOrigin.Row, shiftedOrigin.Column),
+                    shifted.Second.ToR1C1(shiftedOrigin.Row, shiftedOrigin.Column));
+            }
+        }
+
+        return shiftedReferences;
     }
 
     /// <summary>
@@ -288,5 +340,92 @@ internal sealed class XLAreaShift
         return row is >= XLHelper.MinRowNumber and <= XLHelper.MaxRowNumber && column is >= XLHelper.MinColumnNumber and <= XLHelper.MaxColumnNumber
             ? new Point(row, column)
             : null;
+    }
+
+    /// <summary>
+    /// An R1C1 reference of a formula that depends on the cell of the formula.
+    /// </summary>
+    private readonly record struct RelativeReference(ReferenceArea Reference, bool IsOnChangedSheet);
+
+    /// <summary>
+    /// Collect the R1C1 references of the formulas of a rule that depend on the cell of the formula.
+    /// </summary>
+    private sealed class RelativeReferenceCollector : CollectVisitor<List<RelativeReference>>
+    {
+        private readonly string _changedSheetName;
+
+        private RelativeReferenceCollector(string changedSheetName)
+        {
+            _changedSheetName = changedSheetName;
+        }
+
+        /// <param name="rule">A rule of the changed sheet.</param>
+        /// <param name="changedSheetName">The name of the changed sheet.</param>
+        internal static List<RelativeReference> GetReferences(IXLAreaFormulas rule, string changedSheetName)
+        {
+            var references = new List<RelativeReference>();
+            var collector = new RelativeReferenceCollector(changedSheetName);
+            foreach (var formula in rule.GetRelativeFormulas())
+            {
+                var formulaR1C1 = formula.AsSpan().Trim().TrimStart('=').ToString();
+                if (formulaR1C1.Length == 0)
+                    continue;
+
+                try
+                {
+                    FormulaParser<object?, object?, List<RelativeReference>>.CellFormulaR1C1(formulaR1C1, references, collector);
+                }
+                catch (ParsingException)
+                {
+                    // The value can be a text that is not a formula. A shift does not change it.
+                }
+            }
+
+            return references;
+        }
+
+        public override object? Reference(List<RelativeReference> context, SymbolRange range, ReferenceArea reference)
+        {
+            return Add(context, reference, true);
+        }
+
+        public override object? SheetReference(List<RelativeReference> context, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
+        {
+            return Add(context, reference, XLHelper.SheetNameEquals(sheet, _changedSheetName));
+        }
+
+        // The shift does not change the references below, but they are relative to the cell of the formula.
+        public override object? BangReference(List<RelativeReference> context, SymbolRange range, ReferenceArea reference)
+        {
+            return Add(context, reference, false);
+        }
+
+        public override object? Reference3D(List<RelativeReference> context, SymbolRange range, ReadOnlySpan<char> firstSheet, ReadOnlySpan<char> lastSheet, ReferenceArea reference)
+        {
+            return Add(context, reference, false);
+        }
+
+        public override object? ExternalSheetReference(List<RelativeReference> context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> sheet, ReferenceArea reference)
+        {
+            return Add(context, reference, false);
+        }
+
+        public override object? ExternalReference3D(List<RelativeReference> context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> firstSheet, ReadOnlySpan<char> lastSheet, ReferenceArea reference)
+        {
+            return Add(context, reference, false);
+        }
+
+        private static object? Add(List<RelativeReference> references, ReferenceArea reference, bool isOnChangedSheet)
+        {
+            if (IsRelative(reference.First) || IsRelative(reference.Second))
+                references.Add(new RelativeReference(reference, isOnChangedSheet));
+
+            return null;
+        }
+
+        private static bool IsRelative(RowCol cell)
+        {
+            return cell.RowType == ReferenceAxisType.Relative || cell.ColumnType == ReferenceAxisType.Relative;
+        }
     }
 }

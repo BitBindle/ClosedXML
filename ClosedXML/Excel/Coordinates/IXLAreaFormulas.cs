@@ -60,6 +60,18 @@ internal static class XLAreaFormulasExtensions
     }
 
     /// <summary>
+    /// Join adjacent areas. The first cell of the rule stays the first one if an area starts there. A move of the
+    /// formulas can lose a reference that is outside of the sheet for the new first cell. Then the areas do not change.
+    /// </summary>
+    /// <param name="rule">The rule with the formulas. It must have an area.</param>
+    /// <param name="areas">The areas to join. The first area of the rule is the first one.</param>
+    internal static XLAreaList GetConsolidatedAreas(this IXLAreaFormulas rule, XLAreaList areas)
+    {
+        var consolidatedAreas = areas.GetConsolidated().WithFirstPoint(rule.Areas[0].FirstPoint);
+        return rule.CanMoveFormulas(consolidatedAreas[0].FirstPoint) ? consolidatedAreas : areas;
+    }
+
+    /// <summary>
     /// Can the formulas move from the first cell of the rule to the destination and keep all references? A reference
     /// can be outside of the sheet for the destination.
     /// </summary>

@@ -172,7 +172,7 @@ namespace ClosedXML.Excel
                 {
                     var sameFormatCount = --remainingCounts[formatId];
                     var (rulesToConsolidate, areasWithSameFormat) = GetConsolidatableRules(formats, ids, sameFormatCount);
-                    var consolidatedAreas = areasWithSameFormat.GetConsolidated();
+                    var consolidatedAreas = format.GetConsolidatedAreas(areasWithSameFormat);
                     var consolidatedCf = new XLConditionalFormat(_worksheet, format, consolidatedAreas)
                     {
                         Priority = format.Priority
