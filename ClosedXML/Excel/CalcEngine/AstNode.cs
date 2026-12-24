@@ -126,6 +126,48 @@ namespace ClosedXML.Excel.CalcEngine
     }
 
     /// <summary>
+    /// The function <c>LET</c>. It gives names to values, and the names and the result can use the names before them.
+    /// </summary>
+    internal class LetNode : ValueNode
+    {
+        public LetNode(IReadOnlyList<(string Name, ValueNode Value)> names, ValueNode result)
+        {
+            Names = names;
+            Result = result;
+        }
+
+        /// <summary>
+        /// The names without the prefix and their values.
+        /// </summary>
+        public IReadOnlyList<(string Name, ValueNode Value)> Names { get; }
+
+        public ValueNode Result { get; }
+
+        public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
+    }
+
+    /// <summary>
+    /// The function <c>LAMBDA</c>. Its value is a function that a different part of the formula can call.
+    /// </summary>
+    internal class LambdaNode : ValueNode
+    {
+        public LambdaNode(IReadOnlyList<string> parameters, ValueNode result)
+        {
+            Parameters = parameters;
+            Result = result;
+        }
+
+        /// <summary>
+        /// The names of the parameters without the prefix.
+        /// </summary>
+        public IReadOnlyList<string> Parameters { get; }
+
+        public ValueNode Result { get; }
+
+        public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
+    }
+
+    /// <summary>
     /// A function call, e.g. <c>SIN(0.5)</c>.
     /// </summary>
     internal class FunctionNode : ValueNode
@@ -353,10 +395,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
 
-        public AnyValue GetValue(CalcContext context)
+        /// <param name="context">The context of the formula that uses the name.</param>
+        /// <param name="isCall">
+        /// Is the name in a call? Without a value for the name, the call is a call of an unknown function, not a use of
+        /// a blocked name.
+        /// </param>
+        public AnyValue GetValue(CalcContext context, bool isCall = false)
         {
+            if (Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, Name, out var localValue))
+                return localValue;
+
             var ctxWs = context.Worksheet;
-            var worksheet = ctxWs;
+            var worksheet = context.NameScope ?? ctxWs;
             if (Prefix is not null)
             {
                 if (!Prefix.GetWorksheet(ctxWs.Workbook).TryPickT0(out var ws, out var err))
@@ -367,7 +417,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (!TryGetNameRange(worksheet, out var definedName))
             {
-                worksheet.Workbook.ThrowIfBlockedName(null, Name);
+                if (!isCall)
+                    worksheet.Workbook.ThrowIfBlockedName(null, Name);
+
                 return XLError.NameNotRecognized;
             }
 
@@ -377,7 +429,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Parser needs an equal sign for a union of ranges (or braces around formula)
             var nameFormula = definedName.RefersTo;
             nameFormula = nameFormula.StartsWith("=") ? nameFormula : "=" + nameFormula;
-            return context.CalcEngine.EvaluateName(nameFormula, context);
+            return context.CalcEngine.EvaluateName(nameFormula, scope, context);
         }
 
         internal bool TryGetNameRange(IXLWorksheet ws, [NotNullWhen(true)] out IXLDefinedName? definedName)
