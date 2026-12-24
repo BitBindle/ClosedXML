@@ -70,8 +70,7 @@ namespace ClosedXML.Excel
             if (AllRowsOfSheet)
             {
                 _worksheet.Internals.RowsCollection.Clear();
-                _worksheet.Internals.CellsCollection.Clear();
-                _worksheet.Workbook.CalcEngine.OnClearedSheet(_worksheet);
+                _worksheet.DeleteAllCells(rows: true);
             }
             else
             {

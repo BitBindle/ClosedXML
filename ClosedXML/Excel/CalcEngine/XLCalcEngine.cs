@@ -457,6 +457,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal void Recalculate(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed = null, ICollection<XLCalculationRecord>? records = null)
         {
+            if (!_isRecalculating)
+            {
+                foreach (var sheet in wb.WorksheetsInternal)
+                {
+                    foreach (var table in sheet.Tables)
+                        table.ReadFieldNamesBeforeCalculation();
+                }
+            }
+
             // An exception can stop the recalculation when some spills are not calculated.
             OnContentChanged();
             var isOuterRecalculating = _isRecalculating;
