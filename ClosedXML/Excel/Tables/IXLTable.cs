@@ -70,6 +70,8 @@ namespace ClosedXML.Excel
         /// <para>
         /// If you delete the full totals row, for example with its sheet row, the value becomes <c>false</c>. The table then
         /// does not keep the labels and the formulas.
+        /// </para>
+        /// <para>
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
         /// </para>
         /// </remarks>
