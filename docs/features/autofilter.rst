@@ -291,7 +291,8 @@ semantic. If the filter value is a text, the filter use wildcard matching.
 
 Wildcards are strings that can use special characters instead of actual ones. Character *****
 means zero or more characters and **?**  one character. Character **~** is an escape character
-if */? need to be matched in their literal sense (**~***).
+if */? need to be matched in their literal sense (**~***). The pattern must match the full text of
+the cell.
 
 Although it's possible to use operator ``EqualTo`` (e.g. ``range.EqualTo("String*")`` for filtering
 text starting with *String*), there are several methods that match filters provided by Excel:
