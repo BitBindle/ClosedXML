@@ -69,6 +69,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The name.
         /// </value>
+        /// <exception cref="ArgumentException">Another field of the table has the name. The comparison ignores the case.</exception>
         String Name { get; set; }
 
         /// <summary>
@@ -82,6 +83,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row formula a1.
         /// </value>
+        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>.</remarks>
         String TotalsRowFormulaA1 { get; set; }
 
         /// <summary>
@@ -90,6 +92,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row formula r1 c1.
         /// </value>
+        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>.</remarks>
         String TotalsRowFormulaR1C1 { get; set; }
 
         /// <summary>
@@ -98,6 +101,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row function.
         /// </value>
+        /// <remarks>The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>.</remarks>
         XLTotalsRowFunction TotalsRowFunction { get; set; }
 
         /// <summary>

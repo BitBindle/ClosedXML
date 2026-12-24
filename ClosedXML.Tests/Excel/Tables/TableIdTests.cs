@@ -169,7 +169,34 @@ internal class TableIdTests
             // Two equal names are not valid. The second write corrects the header row.
             ws.Cell("A1").CopyFrom("B1");
             ws.Cell("B1").Value = "c";
-        }, [("b", 9), ("c", 10)])
+        }, [("b", 5), ("c", 9)]),
+        ("empty cell beside a cell with the name of an empty cell", ws =>
+        {
+            ws.Cell("B1").Value = "Column1";
+            ws.Cell("A1").Value = Blank.Value;
+        }, [("Column2", 5), ("Column1", 9)]),
+        ("empty value beside a value with the name of an empty cell", ws => ws.Cell("A1").InsertData(new object[] { new object[] { Blank.Value, "Column1" } }), [("Column2", 5), ("Column1", 9)]),
+        ("copy of a range with the old name of the next column", ws =>
+        {
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+            ws.Cell("F1").Value = "b";
+            ws.Cell("G1").Value = "x";
+            ws.Range("F1:G1").CopyTo(ws.Cell("A1"));
+        }, [("b", 5), ("x", 9)]),
+        ("exchange of all names with a copy of a range", ws =>
+        {
+            ws.Cell("F1").Value = "b";
+            ws.Cell("G1").Value = "a";
+            ws.Range("F1:G1").CopyTo(ws.Cell("A1"));
+        }, [("b", 5), ("a", 9)]),
+        ("change between a removal of the table and its return", ws =>
+        {
+            var table = ws.Table("T");
+            Assert.AreEqual("a", table.Fields.First().Name);
+            ws.Tables.Remove("T");
+            ws.Cell("A1").Value = "renamed";
+            ws.Tables.Add(table);
+        }, [("renamed", 5), ("b", 9)])
     ];
 
     private static readonly TestCaseData[] HeaderChangeCases = HeaderChanges
@@ -222,17 +249,34 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
+    public void Change_of_a_cell_after_an_insert_moved_a_table_out_of_the_sheet_does_not_throw()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E1").Value = "copied";
+        ws.Range("A1048575:B1048576").CreateTable("T");
+        ws.Row(2).InsertRowsAbove(5);
+
+        ws.Cell("D1").CopyFrom("E1");
+        ws.Cell("D2").Value = "value";
+        ws.Cell("D3").InsertData(new[] { "inserted" });
+
+        Assert.AreEqual(new XLCellValue[] { "copied", "value", "inserted" }, ws.Cells("D1:D3").Select(c => c.Value));
+    }
+
+    [Test]
+    [Issue("192")]
     public void Write_to_a_data_cell_does_not_allocate_memory_for_the_table()
     {
         using var file = CreateWorkbook();
         using var wb = new XLWorkbook(file);
         var table = (XLTable)wb.Worksheet("S1").Table("T");
         var dataCell = new Area(2, 1, 2, 1);
-        table.ReadFieldNamesBeforeWrite(dataCell);
+        table.IsHeaderRowIn(dataCell);
 
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 100; i++)
-            table.ReadFieldNamesBeforeWrite(dataCell);
+            table.IsHeaderRowIn(dataCell);
 
         var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.AreEqual(0, allocatedBytes);
@@ -255,6 +299,7 @@ internal class TableIdTests
             var ws = wb.Worksheet("S1");
             ws.Cell("D1").Value = "copied";
             ws.Cell("A1").CopyFrom("D1");
+            Assert.AreEqual("SUBTOTAL(109,[copied])", ws.Cell("A4").FormulaA1);
         });
 
         using var document = SpreadsheetDocument.Open(saved, false);

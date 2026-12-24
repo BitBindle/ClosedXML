@@ -228,6 +228,7 @@ namespace ClosedXML.Excel
             foreach (var sheet in _worksheets.Values)
             {
                 yield return sheet.Internals.CellsCollection;
+                yield return sheet.Tables;
             }
 
             foreach (var definedName in _workbook.DefinedNamesInternal)

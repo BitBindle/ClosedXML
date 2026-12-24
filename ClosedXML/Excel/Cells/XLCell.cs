@@ -223,6 +223,16 @@ namespace ClosedXML.Excel
             if (checkMergedRanges && IsInferiorMergedCell())
                 return this;
 
+            var cellRange = new Area(Point, Point);
+            if (setTableHeader)
+            {
+                foreach (var table in Worksheet.Tables)
+                {
+                    if (table.IsHeaderRowIn(cellRange))
+                        table.ThrowIfHeaderValuesRepeatName(Point, [value]);
+                }
+            }
+
             // Mimic Excel behavior: When a value is set to a a certain types (e.g. timespan or
             // a date), the format of a cell is changed.
             var valueRequiredFormat = Worksheet.GetStyleForValue(value, Point);
@@ -237,13 +247,6 @@ namespace ClosedXML.Excel
                 {
                     value = text.Substring(1);
                 }
-            }
-
-            var cellRange = new Area(Point, Point);
-            if (setTableHeader)
-            {
-                foreach (var table in Worksheet.Tables)
-                    table.ReadFieldNamesBeforeWrite(cellRange);
             }
 
             SetOnlyValue(value);

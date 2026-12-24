@@ -284,7 +284,9 @@ namespace ClosedXML.Excel
                     var dTable = tableDefinitionPart.Table ?? throw PartStructureException.RequiredElementIsMissing("table");
 
                     String reference = dTable.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
-                    String tableName = dTable.Name?.Value ?? dTable.DisplayName?.Value ?? string.Empty;
+                    // A formula refers to the display name. Another producer can write a different name.
+                    String? displayName = dTable.DisplayName?.Value;
+                    String tableName = (String.IsNullOrWhiteSpace(displayName) ? dTable.Name?.Value : displayName) ?? string.Empty;
                     if (String.IsNullOrWhiteSpace(tableName))
                         throw new InvalidDataException("The table name is missing.");
 
@@ -380,8 +382,9 @@ namespace ClosedXML.Excel
                             if (tableColumn.TotalsRowFormula != null)
                                 xlField.LoadTotalsRowFormula(FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));
 
-                            if (tableColumn.TotalsRowLabel != null)
-                                xlField.TotalsRowLabel = tableColumn.TotalsRowLabel.Value;
+                            // An earlier version could write a label together with a function. The cell has the function.
+                            if (tableColumn.TotalsRowLabel?.Value is { } totalsRowLabel && xlField.TotalsRowFunction == XLTotalsRowFunction.None)
+                                xlField.TotalsRowLabel = XStringConvert.Decode(totalsRowLabel);
                         }
                         if (xlTable.AutoFilter != null)
                             xlTable.AutoFilter.Range = xlTable.Worksheet.Range(

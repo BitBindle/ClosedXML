@@ -1380,6 +1380,10 @@ namespace ClosedXML.Excel
 
             sheetListeners.AddRange(SparklineGroupsInternal);
 
+            // A hidden totals row can contain formulas for any worksheet.
+            foreach (var worksheet in Workbook.WorksheetsInternal)
+                sheetListeners.Add(worksheet.Tables);
+
             // CF can contain formulas for any worksheet, notify about all changes
             foreach (var worksheet in Workbook.WorksheetsInternal)
                 sheetListeners.Add(worksheet.ConditionalFormats);
@@ -1876,11 +1880,13 @@ namespace ClosedXML.Excel
             return rowList;
         }
 
-        private static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)
+        internal static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)
         {
             // Prepare data. Heading is basically just another row of data, so unify it.
             var rows = reader.GetRecords();
-            var propCount = reader.GetPropertiesCount();
+
+            // The count of the properties can read the first record. A transpose without headings does not use the count.
+            var propCount = transpose && !addHeadings ? 0 : reader.GetPropertiesCount();
             if (addHeadings)
             {
                 var headings = new XLCellValue[propCount];
@@ -1892,7 +1898,9 @@ namespace ClosedXML.Excel
 
             if (transpose)
             {
-                rows = TransposeJaggedArray(rows);
+                // Each record is a column of the transposed data.
+                var records = rows.ToList();
+                return (TransposeJaggedArray(records), records.Count);
             }
 
             return (rows, propCount);
@@ -1930,8 +1938,39 @@ namespace ClosedXML.Excel
             }
         }
 
-        private XLRange InsertData(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
+        /// <summary>
+        /// Throw when the inserted values give two fields of a table the same name. The method reads the rows into a
+        /// list only when the header row of a table is below and to the right of the origin.
+        /// </summary>
+        /// <returns>The rows to insert.</returns>
+        private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedHeadersRepeatName(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
         {
+            var tables = Tables.Where<XLTable>(t => t.ShowHeaderRow && t.RangeAddress.IsValid && t.Area.TopRow >= origin.Row && t.Area.RightColumn >= origin.Column).ToList();
+            if (tables.Count == 0)
+                return rows;
+
+            var rowList = rows.Select(static row => row.ToList()).ToList();
+            foreach (var table in tables)
+            {
+                var headerRow = table.Area.TopRow;
+                if (headerRow - origin.Row >= rowList.Count)
+                    continue;
+
+                // The insert clears the cells after the last value of a short row.
+                var values = rowList[headerRow - origin.Row];
+                while (values.Count < propCount)
+                    values.Add(Blank.Value);
+
+                table.ThrowIfHeaderValuesRepeatName(new Point(headerRow, origin.Column), values);
+            }
+
+            return rowList;
+        }
+
+        internal XLRange InsertData(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
+        {
+            rows = ThrowIfInsertedHeadersRepeatName(origin, rows, propCount);
+
             var valueSlice = Internals.CellsCollection.ValueSlice;
             var formatSlice = Internals.CellsCollection.FormatSlice;
             var formulaSlice = Internals.CellsCollection.FormulaSlice;
@@ -1955,13 +1994,6 @@ namespace ClosedXML.Excel
                 maximumColumn = Math.Max(origin.Column + rowBuffer.Count - 1, maximumColumn);
                 if (maximumColumn > XLHelper.MaxColumnNumber || rowNumber > XLHelper.MaxRowNumber)
                     throw new ArgumentException("Data would write out of the sheet.");
-
-                if (rowBuffer.Count > 0)
-                {
-                    var writtenArea = new Area(rowNumber, origin.Column, rowNumber, origin.Column + rowBuffer.Count - 1);
-                    foreach (var table in Tables)
-                        table.ReadFieldNamesBeforeWrite(writtenArea);
-                }
 
                 var column = origin.Column;
                 for (var i = 0; i < rowBuffer.Count; ++i)
