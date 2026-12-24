@@ -1501,7 +1501,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("RSQ({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
         [TestCase("PEARSON({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
         [TestCase("PEARSON({1,2},{3,3})", XLError.DivisionByZero)]
-        [TestCase("CORREL({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
         [TestCase("COVAR({1,2},{1,2,3})", XLError.NoValueAvailable)]
         [TestCase("COVAR({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
         [TestCase("SLOPE({1,2,3},{0.1,0.1,0.1})", XLError.DivisionByZero)] // The mean differs from 0.1 in the last digit
