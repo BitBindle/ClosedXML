@@ -1207,7 +1207,7 @@ namespace ClosedXML.Excel
                 Point.FromAddress(RangeAddress.FirstAddress),
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
 
-            Worksheet.KeepFormulasOfDeletedTotalsRows(XLWorksheet.GetLostArea(Area.FromRangeAddress(RangeAddress), numberOfRows, rows: true));
+            Worksheet.KeepFormulasOfLostTotalsRows(XLWorksheet.GetLostArea(Area.FromRangeAddress(RangeAddress), numberOfRows, rows: true));
 
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));

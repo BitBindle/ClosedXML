@@ -247,28 +247,21 @@ namespace ClosedXML.Excel
                         var refersToTotalsRow = FirstRow <= TotalsRow && LastRow >= TotalsRow;
                         var includesTotalsRow = refersToTotalsRow && shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
                         var isPartial = shift.Area.LeftColumn > LeftColumn || shift.Area.RightColumn < RightColumn;
-                        if (includesTotalsRow && isPartial)
+                        if (isPartial && (includesTotalsRow || LastRow > XLHelper.MaxRowNumber))
                             return this;
 
                         // The delete of all rows of the reference in only some columns removes these columns.
-                        var (firstShownRow, lastShownRow) = GetShownRows();
-                        var wideArea = ShiftArea(shift, firstShownRow, lastShownRow);
+                        var wideArea = ShiftArea(shift, FirstRow ?? TotalsRow, LastRow ?? TotalsRow);
 
-                        // The hidden totals row is after the last row of the sheet. It follows the table if all columns move.
-                        if (lastShownRow > XLHelper.MaxRowNumber)
-                        {
-                            var newLastRow = isPartial ? lastShownRow : GetNewTotalsRow(shift);
-                            return newLastRow is null
-                                ? this with { IsDeleted = true }
-                                : this with { FirstRow = wideArea?.TopRow ?? newLastRow, LastRow = newLastRow };
-                        }
+                        // The totals row goes with the table, also out of the sheet. The reference still includes it.
+                        var movesTable = shift.Area.LeftColumn <= Table.Area.LeftColumn && shift.Area.RightColumn >= Table.Area.RightColumn;
+                        if (refersToTotalsRow && !isPartial && movesTable && GetNewTotalsRow(shift) is { } newTotalsRow)
+                            return this with { FirstRow = wideArea?.TopRow ?? newTotalsRow, LastRow = Math.Max(wideArea?.BottomRow ?? newTotalsRow, newTotalsRow) };
 
                         if (wideArea is { } newWideArea)
                             return WithRows(newWideArea) with { LeftColumn = newWideArea.LeftColumn, RightColumn = newWideArea.RightColumn };
 
-                        return refersToTotalsRow && GetNewTotalsRow(shift) is { } newTotalsRow
-                            ? this with { FirstRow = newTotalsRow, LastRow = newTotalsRow }
-                            : this with { IsDeleted = true };
+                        return includesTotalsRow ? this : this with { IsDeleted = true };
 
                     default:
                         var (firstOtherRow, lastOtherRow) = (FirstRow ?? TotalsRow, LastRow ?? TotalsRow);
@@ -282,12 +275,11 @@ namespace ClosedXML.Excel
             /// </summary>
             private int? GetNewTotalsRow(XLCellShift shift)
             {
-                var lastRow = Table.Area.BottomRow;
-                if (!shift.IsInsert)
-                    return shift.Apply(Table.Area)?.BottomRow + HiddenRows;
+                if (shift.Apply(Table.Area) is not { } newTableArea)
+                    return null;
 
-                var newLastRow = shift.Area.TopRow <= lastRow ? lastRow + shift.Area.Height : lastRow;
-                return Math.Min(newLastRow + HiddenRows, XLHelper.MaxRowNumber + 1);
+                var isInSheet = Table.ShowTotalsRow && shift.Apply(Table.Area.SliceFromBottom(1)) is not null;
+                return isInSheet ? newTableArea.BottomRow : newTableArea.BottomRow + 1;
             }
 
             private TotalsRowReference ShiftColumns(XLCellShift shift)
@@ -300,15 +292,27 @@ namespace ClosedXML.Excel
                 var includesTotalsRow = area.BottomRow > tableArea.BottomRow || (area.BottomRow == tableArea.BottomRow && area.TopRow <= tableArea.TopRow);
                 var bottomRow = includesTotalsRow ? area.BottomRow + HiddenRows : area.BottomRow;
 
-                // A change of only some rows of the reference does not move the reference.
                 var (firstRow, lastRow) = GetShownRows();
-                var hasAllRows = topRow <= firstRow && bottomRow >= lastRow;
-                Area? columns = new Area(1, LeftColumn, 1, RightColumn);
-                if (hasAllRows)
-                    columns = (shift with { Area = new Area(1, area.LeftColumn, 1, area.RightColumn) }).Apply(columns.Value);
+                var (leftColumn, rightColumn) = (LeftColumn, RightColumn);
+                if (topRow <= lastRow && bottomRow >= firstRow)
+                {
+                    // The result does not depend on the position of the rows. If the reference has a row after the last row of
+                    // the sheet, move all rows up.
+                    var rowsUp = Math.Max(lastRow - XLHelper.MaxRowNumber, 0);
+                    var movedShift = shift with { Area = new Area(MoveUp(Math.Max(topRow, firstRow)), area.LeftColumn, MoveUp(Math.Min(bottomRow, lastRow)), area.RightColumn) };
+                    if (movedShift.Apply(new Area(MoveUp(firstRow), leftColumn, MoveUp(lastRow), rightColumn)) is not { } movedArea)
+                        return this with { IsDeleted = true };
 
-                return columns is { } newColumns && shift.Apply(tableArea) is { } newTableArea
-                    ? WithShownRows(firstRow, lastRow, newColumns.LeftColumn, newColumns.RightColumn, newTableArea)
+                    // The first row of the sheet can not move up.
+                    firstRow = movedArea.TopRow == MoveUp(firstRow) ? firstRow : movedArea.TopRow + rowsUp;
+                    lastRow = movedArea.BottomRow + rowsUp;
+                    (leftColumn, rightColumn) = (movedArea.LeftColumn, movedArea.RightColumn);
+
+                    int MoveUp(int row) => Math.Max(row - rowsUp, XLHelper.MinRowNumber);
+                }
+
+                return shift.Apply(tableArea) is { } newTableArea
+                    ? WithShownRows(firstRow, lastRow, leftColumn, rightColumn, newTableArea)
                     : this with { IsDeleted = true };
             }
 

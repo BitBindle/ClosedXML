@@ -1520,7 +1520,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
         /// <param name="showFilteredRows">Show the rows that a removed filter hides?</param>
-        private void RemovePartsWithoutCells(Area lostArea, Boolean showFilteredRows)
+        /// <param name="isFixed">Does the change keep a range with this area?</param>
+        private void RemovePartsWithoutCells(Area lostArea, Boolean showFilteredRows, Func<Area, Boolean>? isFixed = null)
         {
             if (AutoFilter.Range is { } filterRange && IsLost(filterRange))
             {
@@ -1566,7 +1567,7 @@ namespace ClosedXML.Excel
                     return false;
 
                 var area = Excel.Area.FromRangeAddress(range.RangeAddress);
-                return lostArea.Contains(area.FirstPoint) && lostArea.Contains(area.LastPoint);
+                return lostArea.Contains(area.FirstPoint) && lostArea.Contains(area.LastPoint) && isFixed?.Invoke(area) != true;
             }
         }
 
@@ -1574,10 +1575,11 @@ namespace ClosedXML.Excel
         /// Keep the formulas of the totals rows that lose their cells, so a table can show its totals row again.
         /// Call it before the cells change.
         /// </summary>
-        internal void KeepFormulasOfDeletedTotalsRows(Area deletedArea)
+        /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
+        internal void KeepFormulasOfLostTotalsRows(Area lostArea)
         {
             // A table that loses all its cells goes away.
-            foreach (var table in GetTablesWithTotalsRowIn(deletedArea).Where(table => !deletedArea.Contains(table.Area.FirstPoint)))
+            foreach (var table in GetTablesWithTotalsRowIn(lostArea).Where(table => !lostArea.Contains(table.Area.FirstPoint)))
                 table.KeepTotalsRowFormulas();
         }
 
@@ -1634,7 +1636,7 @@ namespace ClosedXML.Excel
         private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeInsertOfRange(Area area, Area lostArea, Boolean rows, Boolean areRowsMoved)
         {
             // If the rows move, the rows of a removed filter are also out of the sheet, and other rows have their numbers.
-            RemovePartsWithoutCells(lostArea, showFilteredRows: !areRowsMoved);
+            RemovePartsWithoutCells(lostArea, showFilteredRows: !areRowsMoved, IsFixed);
 
             // A merged range has more than one cell.
             var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
@@ -1643,10 +1645,16 @@ namespace ClosedXML.Excel
 
             return GetLostMarkers(lostArea, rows);
 
+            // An insert of rows does not move a range of full columns. An insert of columns does not move a range of full rows.
+            bool IsFixed(Area rangeArea) => rows ? rangeArea.HasFullColumnHeight : rangeArea.HasFullRowWidth;
+
             bool KeepsOneCell(IXLRange mergedRange)
             {
                 // An insert after the first cell makes the merged range larger.
                 var mergedArea = Excel.Area.FromRangeAddress(mergedRange.RangeAddress);
+                if (IsFixed(mergedArea))
+                    return false;
+
                 return rows
                     ? mergedArea.Width == 1 && area.TopRow <= mergedArea.TopRow && mergedArea.TopRow == lostArea.TopRow - 1
                     : mergedArea.Height == 1 && area.LeftColumn <= mergedArea.LeftColumn && mergedArea.LeftColumn == lostArea.LeftColumn - 1;

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using NUnit.Framework;
@@ -646,6 +647,88 @@ namespace ClosedXML.Tests.Excel.Ranges
             copy.ShowTotalsRow = true;
 
             StringAssert.StartsWith(expected == "#REF!" ? "SUM(#REF!)" : $"SUM(Main!{expected})", copy.Field(1).TotalsRowFormulaA1);
+        }
+
+        [TestCase("B2:B5", "B2:B3", "B4:B5", true)]
+        [TestCase("B2:B5", "B2:B3", "B4:B5", false)]
+        [TestCase("B2:B5", "A2:B2", "B3:B5", true)]
+        [TestCase("B2:B5", "A2:B2", "B3:B5", false)]
+        [TestCase("B2:B5", "B3", "B2:B5", true)]
+        [TestCase("B2:B5", "B3", "B2:B5", false)]
+        [TestCase("B4:B5", "B3", "B4:B5", true)]
+        [TestCase("B4:B5", "B3", "B4:B5", false)]
+        [TestCase("B4:B8", "B4:B8", "#REF!", false)]
+        [TestCase("B4:B8", "B5:B9", "B4:B5", false)]
+        [TestCase("B4:B8", "B4", "B5:B8", false)]
+        [TestCase("A4:C5", "A1:A4", "A4:B5", true)]
+        [TestCase("A4:C5", "A1:A4", "A4:B5", false)]
+        [Issue("205")]
+        public void Hidden_totals_formula_loses_the_deleted_cells_like_the_formula_of_a_cell(string reference, string deletedCells, string expected, bool isAtEnd)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var rows = isAtEnd ? XLHelper.MaxRowNumber - 5 : 0;
+            var table = ws.Cell(rows + 1, 1).InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
+            table.ShowTotalsRow = true;
+            table.Field(2).TotalsRowFormulaA1 = $"SUM({MoveRows(reference, rows)})";
+            table.ShowTotalsRow = false;
+
+            // At the end of the sheet, the hidden totals row is now after the last row.
+            if (isAtEnd)
+                ws.Row(1).InsertRowsAbove(1);
+
+            ws.Range(MoveRows(deletedCells, isAtEnd ? rows + 1 : 0)).Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+            if (isAtEnd)
+                ws.Row(1).Delete();
+
+            table.ShowTotalsRow = true;
+            Assert.AreEqual($"SUM({MoveRows(expected, rows)})", table.TotalsRow().CellsUsed().Single().FormulaA1);
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Reference_wider_than_the_table_still_includes_a_totals_row_that_was_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("B1048574").InsertTable(new[] { (1, 2, 3) }, "T");
+            table.ShowTotalsRow = true;
+            table.Field(2).TotalsRowFormulaA1 = "SUM(A1048575:E1048576)";
+
+            ws.Row(1).InsertRowsAbove(1);
+            Assert.IsFalse(table.ShowTotalsRow);
+            ws.Row(1).Delete();
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual("SUM(A1048575:E1048576)", ws.Cell("D1048576").FormulaA1);
+        }
+
+        [TestCase("A1:A1048576", true, 1048575)]
+        [TestCase("A1:A1048576", true, 1048576)]
+        [TestCase("A1:B1048576", true, 1048575)]
+        [TestCase("A1:XFD1", false, 16383)]
+        [TestCase("A1:XFD1", false, 16384)]
+        [Issue("205")]
+        public void Insert_keeps_ranges_of_full_columns_and_full_rows(string address, bool insertRows, int count)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range(address).Merge();
+            ws.PageSetup.PrintAreas.Add(address);
+
+            if (insertRows)
+                ws.Row(1).InsertRowsAbove(count);
+            else
+                ws.Column(1).InsertColumnsBefore(count);
+
+            Assert.AreEqual(ws.Range(address), ws.MergedRanges.Single());
+            Assert.AreEqual(ws.Range(address), ws.PageSetup.PrintAreas.Single());
+        }
+
+        private static string MoveRows(string address, int rows)
+        {
+            return Regex.Replace(address, "[0-9]+", match => (int.Parse(match.Value) + rows).ToString());
         }
 
         [Test]
