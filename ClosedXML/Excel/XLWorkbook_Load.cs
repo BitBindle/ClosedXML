@@ -728,7 +728,7 @@ namespace ClosedXML.Excel
             return shape.Elements().FirstOrDefault(e => e.Name.LocalName == "ClientData");
         }
 
-        private static bool IsCommentShape(XElement element)
+        internal static bool IsCommentShape(XElement element)
         {
             return IsCommentShapeType(element.Attribute("type")?.Value) &&
                    GetClientData(element) is { } clientData &&

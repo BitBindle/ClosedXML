@@ -320,7 +320,7 @@ internal class VmlDrawingTests
         await RunWithTimeLimit(() => VmlDrawingText.GetShapeIds(text).Count());
         await RunWithTimeLimit(() => VmlDrawingText.GetCommentShapes(text).Count());
         await RunWithTimeLimit(() => VmlDrawingText.RemoveCommentShapes(text));
-        await RunWithTimeLimit(() => VmlDrawingText.AddElements(text, writer => writer.WriteElementString("a", "")));
+        await RunWithTimeLimit(() => VmlDrawingText.AddElements(text, (writer, _) => writer.WriteElementString("a", "")));
     }
 
     [TestCase("", false)]
@@ -797,6 +797,7 @@ internal class VmlDrawingTests
     [TestCase("<v:shape id=\"_x0000_s9\" type=\"#_x0000_t202\"><v:textbox><div>Text</div>")]
     [TestCase("<v:shapetype id=\"_x0000_t202\"><v:path/>")]
     [TestCase("<v:group id=\"_x0000_s9\"><v:shape id=\"_x0000_s8\"></v:shape>")]
+    [TestCase("<v:group id=\"_x0000_s9\"><v:shapetype id=\"_x0000_t202\"><v:path/></v:shapetype><v:shape id=\"_x0000_s8\" type=\"#_x0000_t202\"></v:shape>")]
     [TestCase("<v:rect id=\"_x0000_s9\"><v:fill/>")]
     [TestCase("<v:shape id=\"_x0000_s9\" title=\"a>b")]
     [TestCase("</v:group><v:shape id=\"_x0000_s9\"></v:rect>")]
@@ -832,6 +833,28 @@ internal class VmlDrawingTests
             CollectionAssert.AreEquivalent(new[] { "rect", "shape", "shapetype", "shape" }, elements.Select(e => e.Name.LocalName));
             Assert.AreEqual(1, elements.Where(e => e.Name.LocalName == "shape").Count(IsNote));
         }
+    }
+
+    [TestCase("<v:textbox><x:ClientData ObjectType=\"Note\"/></v:textbox>", "")]
+    [TestCase("<!--<x:ClientData ObjectType=\"Note\"/>-->", "")]
+    [TestCase("<v:textbox><x:ClientData ObjectType=\"Note\"/></v:textbox>", "First<br>Second")]
+    [TestCase("<!--<x:ClientData ObjectType=\"Note\"/>-->", "First<br>Second")]
+    [Issue("214")]
+    public void Shape_is_a_comment_only_if_the_client_data_is_its_child(string content, string caption)
+    {
+        // The part with the line break is not valid XML.
+        var textBox = $"<v:shape id=\"_x0000_s2\" type=\"{NoteShapeType}\" style=\"width:300pt;height:60pt\">{content}</v:shape>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Button(1, caption) + textBox, LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => Assert.AreEqual(19.2, ws.Cell("B2").GetComment().Style.Size.Width));
+
+        var text = ReadLegacyDrawing(saved);
+        StringAssert.Contains("_x0000_s2\"", text);
+        Assert.AreEqual(2, text.Split("ObjectType=\"Note\"").Length - 1);
     }
 
     [Test]

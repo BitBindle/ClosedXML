@@ -29,9 +29,9 @@ namespace ClosedXML.Excel.IO
                     // The old content is not valid XML, for example the text of a button with <br>. Keep its text.
                     ms.Position = 0;
                     var oldText = VmlDrawingText.Read(ms);
-                    var newText = VmlDrawingText.AddElements(oldText, writer =>
+                    var newText = VmlDrawingText.AddElements(oldText, (writer, keptText) =>
                     {
-                        if (!VmlDrawingText.HasShapeType(oldText, XLConstants.Comment.ShapeTypeId))
+                        if (!VmlDrawingText.HasShapeType(keptText, XLConstants.Comment.ShapeTypeId))
                             WriteShapeType(writer);
 
                         WriteComments(writer, xlWorksheet);
@@ -52,7 +52,7 @@ namespace ClosedXML.Excel.IO
                 var hasAnyVmlElements = WriteComments(writer, xlWorksheet);
                 if (oldRoot is not null)
                 {
-                    // A text box can use the shape type of the comments. The part must have the shape type only one time.
+                    // A text box can use the shape type of the comments. The root element must have the shape type only one time.
                     oldRoot.Elements()
                         .Where(e => e.Name.LocalName != "shapetype" || e.Attribute("id")?.Value != XLConstants.Comment.ShapeTypeId)
                         .ForEach(e => writer.WriteRaw(e.ToStringCrLf()));

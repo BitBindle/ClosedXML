@@ -113,20 +113,24 @@ namespace ClosedXML.Excel.IO
         /// </summary>
         internal static IEnumerable<XElement> GetCommentShapes(string text)
         {
-            foreach (var element in GetElements(text).Where(element => IsCommentShape(text, element)))
+            foreach (var element in GetElements(text).Where(element => CanBeCommentShape(text, element)))
             {
-                var shape = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(text[element.Start..element.End]));
-                XElement root;
-                try
-                {
-                    root = XElement.Parse($"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">{shape}</xml>");
-                }
-                catch (XmlException)
-                {
-                    continue;
-                }
+                if (ParseShape(text, element) is { } shape && XLWorkbook.IsCommentShape(shape))
+                    yield return shape;
+            }
+        }
 
-                yield return root.Elements().Single();
+        /// <returns>The shape, or <c>null</c> if it is not valid XML.</returns>
+        private static XElement? ParseShape(string text, Element element)
+        {
+            var shape = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(text[element.Start..element.End]));
+            try
+            {
+                return XElement.Parse($"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">{shape}</xml>").Elements().Single();
+            }
+            catch (XmlException)
+            {
+                return null;
             }
         }
 
@@ -142,11 +146,13 @@ namespace ClosedXML.Excel.IO
         /// Adds elements at the end of the root element.
         /// </summary>
         /// <remarks>
-        /// If the root element has no end tag, the method adds one after the last complete shape. An incomplete shape is
-        /// not kept, because the new elements must not be in it.
+        /// If the root element has no end tag, the method removes the text from the first shape without an end, because
+        /// the new elements must not be in that shape. Then it adds the end tag of the root element.
         /// </remarks>
+        /// <param name="text">The text of the part.</param>
+        /// <param name="writeElements">Writes the new elements. The second parameter is the old text that stays.</param>
         /// <returns>The new text, or <c>null</c> if the text has no root element.</returns>
-        internal static string? AddElements(string text, Action<XmlWriter> writeElements)
+        internal static string? AddElements(string text, Action<XmlWriter, string> writeElements)
         {
             var root = AnyStartTagRegex().Match(text);
             var endOfRootTag = root.Success ? text.IndexOf('>', root.Index) + 1 : 0;
@@ -165,7 +171,7 @@ namespace ClosedXML.Excel.IO
             using var stream = new MemoryStream();
             var settings = new XmlWriterSettings { Encoding = Encoding.ASCII, ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true };
             using (var writer = XmlWriter.Create(stream, settings))
-                writeElements(writer);
+                writeElements(writer, text);
 
             return text.Insert(endOfRoot.Value, Encoding.ASCII.GetString(stream.GetBuffer(), 0, (int)stream.Length));
         }
@@ -276,6 +282,12 @@ namespace ClosedXML.Excel.IO
         }
 
         private static bool IsCommentShape(string text, Element element)
+        {
+            // The search can also find client data that is not a child of the shape. Only valid XML shows the difference.
+            return CanBeCommentShape(text, element) && (ParseShape(text, element) is not { } shape || XLWorkbook.IsCommentShape(shape));
+        }
+
+        private static bool CanBeCommentShape(string text, Element element)
         {
             return !IsShapeType(element) &&
                    XLWorkbook.IsCommentShapeType(GetAttribute(element.StartTag, "type")) &&
