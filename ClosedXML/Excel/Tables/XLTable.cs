@@ -316,10 +316,15 @@ namespace ClosedXML.Excel
 
             var area = Area;
             var isPartial = shift.Area.TopRow > area.TopRow || shift.Area.BottomRow < area.BottomRow;
-            if (isPartial || shift.Apply(area) is not { } newArea || !HasFieldPositions)
+            if (isPartial)
                 return;
 
-            // A table over all columns of the sheet does not move.
+            // An insert does not move a table over all columns of the sheet, also if it moves all its cells out of the sheet.
+            var movedArea = area.HasFullRowWidth && shift.IsInsert ? area : shift.Apply(area);
+            if (movedArea is not { } newArea || !HasFieldPositions)
+                return;
+
+            // A delete also does not move this table.
             if (area.HasFullRowWidth)
                 newArea = area;
 
@@ -1350,6 +1355,14 @@ namespace ClosedXML.Excel
                                          RangeAddress.LastAddress.ColumnNumber,
                                          RangeAddress.LastAddress.FixedRow,
                                          RangeAddress.LastAddress.FixedColumn));
+        }
+
+        /// <summary>
+        /// Add the rows above the table to the table.
+        /// </summary>
+        internal void ExpandToFirstCell(XLAddress firstAddress)
+        {
+            RangeAddress = new XLRangeAddress(firstAddress, RangeAddress.LastAddress);
         }
 
         public override XLRangeColumn Column(int columnNumber)

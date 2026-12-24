@@ -111,8 +111,6 @@ namespace ClosedXML.Tests.Excel.Ranges
 
         private static readonly TestCaseData[] TableRowInserts = new (string Name, Action<IXLTable> Insert, string Expected)[]
         {
-            ("rows below the last row", table => table.DataRange.LastRow().InsertRowsBelow(1), "A1048574:B1048576"),
-            ("rows below the data", table => table.DataRange.InsertRowsBelow(1), "A1048574:B1048576"),
             ("rows above the last row", table => table.DataRange.LastRow().InsertRowsAbove(1), "A1048574:B1048576"),
             ("a larger number of rows", table => ((XLTable)table).ExpandTableRows(5), "A1048574:B1048576")
         }.Select(x => new TestCaseData(x.Insert, x.Expected).SetArgDisplayNames(x.Name)).ToArray();
@@ -281,8 +279,7 @@ namespace ClosedXML.Tests.Excel.Ranges
             ("sheet column", table => table.Worksheet.Column("XFC").InsertColumnsBefore(1), ["a", "", "b"], 2),
             ("cells", table => table.Worksheet.Range("XFC1:XFC9").InsertColumnsBefore(1), ["a", "", "b"], 2),
             ("first column", table => table.InsertColumnsBefore(1, expandRange: true), ["", "a", "b"], 2),
-            ("after the first column", table => table.Column(1).InsertColumnsAfter(1), ["a", "", "b"], 2),
-            ("after the table", table => table.InsertColumnsAfter(1), ["a", "b", ""], 1)
+            ("after the first column", table => table.Column(1).InsertColumnsAfter(1), ["a", "", "b"], 2)
         }.SelectMany(x => new[] { true, false }.Select(hasHeaderRow =>
             new TestCaseData(hasHeaderRow, x.Insert, x.Columns, x.IndexOfB).SetArgDisplayNames(hasHeaderRow ? "header row" : "no header row", x.Name))).ToArray();
 
@@ -499,6 +496,41 @@ namespace ClosedXML.Tests.Excel.Ranges
             var internals = ((XLWorksheet)ws).Internals;
             CollectionAssert.AreEqual(new[] { 2, 1048576 }, internals.RowsCollection.Where(row => row.Value.HeightChanged).Select(row => row.Key).Order());
             CollectionAssert.AreEqual(new[] { 2, 16384 }, internals.ColumnsCollection.Where(column => column.Value.Width == 40).Select(column => column.Key).Order());
+        }
+
+        private static readonly TestCaseData[] InsertsAfterTheEnd = new (string Name, Action<IXLWorksheet> Insert)[]
+        {
+            ("rows below a range", ws => ws.Range("XFC1048574:XFD1048576").InsertRowsBelow(1)),
+            ("rows below full columns", ws => ws.Range("XFC1:XFD1048576").InsertRowsBelow(1, false)),
+            ("more rows than the sheet has below", ws => ws.Range("XFC1048574:XFD1048575").InsertRowsBelow(2)),
+            ("cells below a cell", ws => ws.Cell("XFD1048576").InsertCellsBelow(1)),
+            ("rows below the last row of a table", ws => ws.Table("T").DataRange.LastRow().InsertRowsBelow(1)),
+            ("rows below the data of a table", ws => ws.Table("T").DataRange.InsertRowsBelow(1)),
+            ("columns after a range", ws => ws.Range("XFC1048574:XFD1048576").InsertColumnsAfter(1)),
+            ("columns after full rows", ws => ws.Range("A1048576:XFD1048576").InsertColumnsAfter(1, false)),
+            ("more columns than the sheet has after", ws => ws.Range("XFB1048574:XFC1048576").InsertColumnsAfter(2)),
+            ("cells after a cell", ws => ws.Cell("XFD1048576").InsertCellsAfter(1)),
+            ("columns after a table", ws => ws.Table("T").InsertColumnsAfter(1)),
+            ("a transpose with more columns than rows", ws => ws.Range("A1048576:C1048576").Transpose(XLTransposeOptions.MoveCells)),
+            ("a transpose with more rows than columns", ws => ws.Range("XFD1:XFD3").Transpose(XLTransposeOptions.MoveCells))
+        }.Select(x => new TestCaseData(x.Insert).SetArgDisplayNames(x.Name)).ToArray();
+
+        [TestCaseSource(nameof(InsertsAfterTheEnd))]
+        [Issue("205")]
+        public void Insert_after_the_last_row_or_column_throws_and_changes_nothing(Action<IXLWorksheet> insert)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("XFC1048574").InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) });
+            var table = ws.Range("XFC1048574:XFD1048576").CreateTable("T");
+            ws.Cell("A1").FormulaA1 = "SUM(XFC1048575:XFD1048576)";
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => insert(ws));
+
+            Assert.AreEqual("XFC1048574:XFD1048576", GetAddress(table));
+            CollectionAssert.AreEqual(new XLCellValue[] { "a", "b", 1, 2, 3, 4 }, table.Cells().Select(cell => cell.Value));
+            Assert.AreEqual("SUM(XFC1048575:XFD1048576)", ws.Cell("A1").FormulaA1);
+            Assert.AreEqual(7, ws.CellsUsed().Count());
         }
 
         [Test]
@@ -828,6 +860,25 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.AreEqual(isDelete ? "Column16384" : "n16383", names[16383]);
         }
 
+        [Test]
+        [Issue("205")]
+        public void Table_of_all_columns_has_new_fields_after_the_insert_of_all_columns([Values] bool hasHeaderRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { Enumerable.Range(1, 16384).Select(number => $"n{number}").ToArray() });
+            var table = (XLTable)ws.Range("A1:XFD5").CreateTable("T");
+            table.ShowHeaderRow = hasHeaderRow;
+            Assert.AreEqual(16384, table.FieldNames.Count);
+
+            ws.Column(1).InsertColumnsBefore(16384);
+
+            var names = table.FieldNames.ToDictionary(pair => pair.Value.Index, pair => pair.Key);
+            Assert.AreEqual(16384, names.Count);
+            Assert.AreEqual("Column1", names[0]);
+            Assert.AreEqual("Column16384", names[16383]);
+        }
+
         [TestCase("A1048576", true, 2, "A1048576")]
         [TestCase("XFD5", false, 2, "XFD5")]
         [TestCase("A1048575", true, 1, "A1048576")]
@@ -872,7 +923,6 @@ namespace ClosedXML.Tests.Excel.Ranges
             ("rows above, no old row stays", range => range.InsertRowsAbove(2, true), "A1048575:B1048576", "A1048575:B1048576", null, "A1048574:A1048575"),
             ("rows above full columns", range => range.InsertRowsAbove(1, true), "A1:B1048576", "A:B", "A:B", "A:A"),
             ("rows below", range => range.InsertRowsBelow(1, true), "A2:B1048575", "A2:B1048576", "A2:B1048575", "A1:A1048575"),
-            ("rows below the last row", range => range.InsertRowsBelow(1, true), "A2:B1048576", "A2:B1048576", "A2:B1048576", "A1:A1048575"),
             ("columns before", range => range.InsertColumnsBefore(1, true), "B1:XFD2", "B1:XFD2", "C1:XFD2", "A1:XFC1"),
             ("columns before, no old column stays", range => range.InsertColumnsBefore(2, true), "XFC1:XFD2", "XFC1:XFD2", null, "XFB1:XFC1"),
             ("columns after", range => range.InsertColumnsAfter(1, true), "B1:XFC2", "B1:XFD2", "B1:XFC2", "A1:XFC1")

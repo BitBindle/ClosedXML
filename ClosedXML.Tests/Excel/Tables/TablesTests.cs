@@ -633,6 +633,43 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
         }
 
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [Issue("205")]
+        public void New_rows_above_the_first_row_are_in_a_table_without_a_header_row(bool insertAboveRow, bool showTotalsRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowTotalsRow = showTotalsRow;
+            table.ShowHeaderRow = false;
+            var lastRow = showTotalsRow ? 4 : 3;
+            ws.Cell(lastRow + 1, 1).Value = "Below";
+
+            var newRows = insertAboveRow ? table.DataRange.FirstRow().InsertRowsAbove(2) : table.DataRange.InsertRowsAbove(2);
+            newRows.First().Field(0).Value = "New";
+
+            Assert.AreEqual($"A2:B{lastRow + 2}", table.RangeAddress.ToString());
+            CollectionAssert.AreEqual(new XLCellValue[] { "New", Blank.Value, 1, 3 }, table.DataRange.Column(1).Cells().Select(cell => cell.Value));
+            Assert.AreEqual("Below", ws.Cell(lastRow + 3, 1).Value);
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Table_without_a_header_row_goes_away_if_an_insert_moves_all_its_rows_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A1048574").InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowHeaderRow = false;
+
+            table.DataRange.InsertRowsAbove(2);
+
+            Assert.IsFalse(ws.Tables.Any());
+        }
+
         [Test]
         public void TableInsertBelowFromData()
         {

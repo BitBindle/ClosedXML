@@ -357,10 +357,19 @@ namespace ClosedXML.Excel
         {
             var ws = tableRange.Worksheet;
             var table = tableRange.Table;
+            var firstAddress = table.RangeAddress.FirstAddress;
             var rowCount = table.RowCount();
             var rows = new XLTableRows(ws);
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
+
+            // The insert can move all rows of the table out of the sheet.
+            if (!table.RangeAddress.IsValid)
+                return rows;
+
+            // An insert above the first row moves a table without a header row. The new rows are also rows of the table.
+            if (table.RangeAddress.FirstAddress.RowNumber > firstAddress.RowNumber)
+                table.ExpandToFirstCell(firstAddress);
 
             // An insert between the rows of the table already expands the table.
             var missingRows = rowCount + numberOfRows - table.RowCount();

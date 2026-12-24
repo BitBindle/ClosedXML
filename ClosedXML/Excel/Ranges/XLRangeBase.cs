@@ -1035,8 +1035,7 @@ namespace ClosedXML.Excel
         {
             int columnCount = ColumnCount();
             int firstColumn = RangeAddress.FirstAddress.ColumnNumber + columnCount;
-            if (firstColumn > XLHelper.MaxColumnNumber)
-                firstColumn = XLHelper.MaxColumnNumber;
+            XLWorksheet.ThrowIfInsertDoesNotFit(firstColumn, numberOfColumns, rows: false);
             int lastColumn = firstColumn + ColumnCount() - 1;
             if (lastColumn > XLHelper.MaxColumnNumber)
                 lastColumn = XLHelper.MaxColumnNumber;
@@ -1199,8 +1198,7 @@ namespace ClosedXML.Excel
         {
             int rowCount = RowCount();
             int firstRow = RangeAddress.FirstAddress.RowNumber + rowCount;
-            if (firstRow > XLHelper.MaxRowNumber)
-                firstRow = XLHelper.MaxRowNumber;
+            XLWorksheet.ThrowIfInsertDoesNotFit(firstRow, numberOfRows, rows: true);
             int lastRow = firstRow + RowCount() - 1;
             if (lastRow > XLHelper.MaxRowNumber)
                 lastRow = XLHelper.MaxRowNumber;
