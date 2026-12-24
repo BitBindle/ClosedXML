@@ -50,6 +50,7 @@ namespace ClosedXML.Excel
                 xlTable.Worksheet.Internals.CellsCollection.FormulaSlice.Spills.RetractAll(xlTable.Area);
 
             xlTable.OnAddedToTables();
+            xlTable.OnFilteredRowsChanged();
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.InvalidateSpills(xlTable.Area);
         }
@@ -89,6 +90,7 @@ namespace ClosedXML.Excel
 
             _tables.Remove(name);
             table.Worksheet.ForgetTable(table);
+            table.OnFilteredRowsChanged();
 
             // An insert can move the table out of the sheet. Then the table blocks no spill.
             if (table.RangeAddress.IsValid)

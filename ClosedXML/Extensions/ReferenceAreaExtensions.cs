@@ -214,6 +214,16 @@ namespace ClosedXML.Extensions
             return new ReferenceArea(Set(reference.First, area.TopRow, area.LeftColumn), Set(reference.Second, area.BottomRow, area.RightColumn));
         }
 
+        /// <summary>
+        /// Shift an A1 reference by a number of rows and columns.
+        /// </summary>
+        public static ReferenceArea Shift(this ReferenceArea reference, int rows, int columns)
+        {
+            var first = Set(reference.First, reference.First.RowValue + rows, reference.First.ColumnValue + columns);
+            var second = Set(reference.Second, reference.Second.RowValue + rows, reference.Second.ColumnValue + columns);
+            return new ReferenceArea(first, second);
+        }
+
         public static string GetDisplayStringA1(this ReferenceArea area, string? sheet)
         {
             var refA1 = area.GetDisplayStringA1();

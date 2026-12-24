@@ -291,6 +291,12 @@ internal class VmlDrawingTests
     [TestCase("", "</v:shape ")]
     [TestCase("", "<v:shape type=\"#_x0000_t202\"><br></v:shape>")]
     [TestCase("", "<v:shape type=\"#_x0000_t202\"/>")]
+    [TestCase("", "<v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape>")]
+    [TestCase("", "<v:shape type=\"#_x0000_t202\"><x:ClientData</v:shape>")]
+    [TestCase("<v:shape type=\"#_x0000_t202\">", "<x:ClientData a=\"")]
+    [TestCase("", "<v:shapetype id=\"_x0000_t202\"/>")]
+    [TestCase("", "</xml")]
+    [TestCase("", "</xml ")]
     [TestCase("", "<v:group>")]
     [TestCase("", "<v:group><v:shape type=\"#_x0000_t202\"/></v:group>")]
     [TestCase("", "</v:group ")]
@@ -314,7 +320,7 @@ internal class VmlDrawingTests
         await RunWithTimeLimit(() => VmlDrawingText.GetShapeIds(text).Count());
         await RunWithTimeLimit(() => VmlDrawingText.GetCommentShapes(text).Count());
         await RunWithTimeLimit(() => VmlDrawingText.RemoveCommentShapes(text));
-        await RunWithTimeLimit(() => VmlDrawingText.AddElements(text, writer => writer.WriteElementString("a", "")));
+        await RunWithTimeLimit(() => VmlDrawingText.AddElements(text, (writer, _) => writer.WriteElementString("a", "")));
     }
 
     [TestCase("", false)]
@@ -361,11 +367,11 @@ internal class VmlDrawingTests
     }
 
     // A tag without a partner does not change the other elements.
-    [TestCase("</v:shape><v:shape type=\"#_x0000_t202\"></v:shape>", "</v:shape>")]
-    [TestCase("<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"/></v:group>", "<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"/></v:group>")]
-    [TestCase("<v:group/><v:shape type=\"#_x0000_t202\"/></v:group>", "<v:group/></v:group>")]
-    [TestCase("<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"/>", "<v:group><v:group></v:group>")]
-    [TestCase("<v:group><v:shape type=\"#_x0000_t202\"></v:shape></v:group><v:shape type=\"#_x0000_t202\"></v:shape>", "<v:group><v:shape type=\"#_x0000_t202\"></v:shape></v:group>")]
+    [TestCase("</v:shape><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape>", "</v:shape>")]
+    [TestCase("<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape></v:group>", "<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape></v:group>")]
+    [TestCase("<v:group/><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape></v:group>", "<v:group/></v:group>")]
+    [TestCase("<v:group><v:group></v:group><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape>", "<v:group><v:group></v:group>")]
+    [TestCase("<v:group><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape></v:group><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape>", "<v:group><v:shape type=\"#_x0000_t202\"><x:ClientData ObjectType=\"Note\"/></v:shape></v:group>")]
     [Issue("179")]
     public void Only_comment_shapes_outside_a_group_are_removed(string text, string expectedText)
     {
@@ -374,7 +380,7 @@ internal class VmlDrawingTests
 
     [Test]
     [Issue("179")]
-    public void Save_replaces_vml_part_without_an_end_of_the_root_element()
+    public void Save_adds_comments_to_vml_part_without_an_end_of_the_root_element()
     {
         using var ms = CreateWorkbook(ws =>
         {
@@ -705,6 +711,258 @@ internal class VmlDrawingTests
         Assert.AreEqual("16383, 8, 1048574, 5, 16383, 8, 1048575, 20", anchor);
     }
 
+    [TestCase("", false)]
+    [TestCase("", true)]
+    [TestCase("<br>", false)]
+    [TestCase("<br>", true)]
+    [Issue("214")]
+    public void Comment_does_not_get_the_id_of_a_form_control_on_a_sheet_without_comments(string caption, bool isLoadedComment)
+    {
+        using var ms = CreateWorkbook(
+            ws =>
+            {
+                if (isLoadedComment)
+                    AddComments(ws, ("A1", "<r><t>a1</t></r>"));
+            },
+            ws =>
+            {
+                AddVmlPart(ws, Button(1, caption), LegacyDrawingId);
+                AddVmlPart(ws, HeaderShape.Replace("/>", " xmlns:o=\"urn:schemas-microsoft-com:office:office\" o:spid=\"_x0000_s2\"/>"), HeaderFooterId);
+            });
+
+        using var wb = new XLWorkbook(ms);
+
+        var cell = wb.Worksheets.First().Cell("A1");
+        var comment = isLoadedComment ? cell.GetComment() : cell.CreateComment();
+        Assert.AreEqual(3, comment.ShapeId);
+        Assert.AreEqual(4, wb.Worksheets.Last().Cell("A1").CreateComment().ShapeId);
+    }
+
+    [Test]
+    [Issue("214")]
+    public async Task Time_for_a_new_id_does_not_increase_with_the_number_of_ids()
+    {
+        var ids = new XLIdManager();
+        ids.Add(new[] { 2, 4, 5 });
+        ids.Add(7);
+
+        CollectionAssert.AreEqual(new[] { 1, 3, 6, 8, 9 }, Enumerable.Range(0, 5).Select(_ => ids.GetNext()));
+        var last = await RunWithTimeLimit(() => Enumerable.Range(0, 400_000).Max(_ => ids.GetNext()));
+
+        Assert.AreEqual(400_009, last);
+    }
+
+    // The placeholder {0} is for the shapes.
+    [TestCase("<xml{1}>{0}</xml>", "utf-8")]
+    [TestCase("<xml{1}>{0}", "utf-8")]
+    [TestCase("<xml{1}>{0}<v:sha", "utf-8")]
+    [TestCase("<XML{1}>{0}</XML >", "utf-8")]
+    [TestCase("<root{1}>{0}</root>", "utf-8")]
+    [TestCase("<root{1}>{0}</rootOther></root>", "utf-8")]
+    [TestCase("<v:xml{1}>{0}</v:xml>", "utf-8")]
+    [TestCase("<v:xml{1}>{0}", "utf-8")]
+    [TestCase("<xml{1}>{0}</xml>", "utf-16")]
+    [TestCase("<?xml version=\"1.0\" encoding=\"utf-16\"?><xml{1}>{0}</xml>", "utf-16")]
+    [TestCase("<?xml version=\"1.0\" encoding=\"utf-16\"?><xml{1}>{0}</xml>", "utf-16BE")]
+    [Issue("214")]
+    public void Save_with_comments_keeps_the_shapes_of_each_vml_part_that_is_not_valid_xml(string format, string encodingName)
+    {
+        const string namespaces = " xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"";
+        var button = Button(1, "Имя<br>Second");
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            var encoding = Encoding.GetEncoding(encodingName);
+            var text = format.Replace("{1}", namespaces).Replace("{0}", button + Note(2, 1, 1, true, 300));
+            using var stream = new MemoryStream(encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray());
+            ws.GetPartById(LegacyDrawingId).FeedData(stream);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            Assert.AreEqual((2, true, 40), (ws.Cell("B2").GetComment().ShapeId, ws.Cell("B2").GetComment().Visible, ws.Cell("B2").GetComment().Style.Size.Width));
+            ws.Cell("C3").CreateComment().AddText("c3");
+        });
+
+        var text = ReadLegacyDrawing(saved);
+        StringAssert.Contains(button, text);
+        var root = XDocument.Parse(text.Replace("<br>", "").Replace("</rootOther>", "")).Root!;
+        CollectionAssert.AreEqual(
+            new[] { "_x0000_s1", "_x0000_s2", "_x0000_s3" },
+            root.Elements().Where(e => e.Name.LocalName == "shape").Select(e => e.Attribute("id")!.Value));
+    }
+
+    [TestCase("<v:shape id=\"_x0000_s9\" type=\"#_x0000_t201\"><v:textbox><div>Text</div>")]
+    [TestCase("<v:shape id=\"_x0000_s9\" type=\"#_x0000_t202\"><v:textbox><div>Text</div>")]
+    [TestCase("<v:shapetype id=\"_x0000_t202\"><v:path/>")]
+    [TestCase("<v:group id=\"_x0000_s9\"><v:shape id=\"_x0000_s8\"></v:shape>")]
+    [TestCase("<v:group id=\"_x0000_s9\"><v:shapetype id=\"_x0000_t202\"><v:path/></v:shapetype><v:shape id=\"_x0000_s8\" type=\"#_x0000_t202\"></v:shape>")]
+    [TestCase("<v:rect id=\"_x0000_s9\"><v:fill/>")]
+    [TestCase("<v:shape id=\"_x0000_s9\" title=\"a>b")]
+    [TestCase("</v:group><v:shape id=\"_x0000_s9\"></v:rect>")]
+    [Issue("214")]
+    public void Save_does_not_put_comments_in_a_shape_that_has_no_end(string incompleteShape)
+    {
+        const string rootTag = "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">";
+        var otherShapes = "<v:rect id=\"_x0000_s7\"/>" + Button(1, "First<br>Second");
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(rootTag + otherShapes + incompleteShape));
+            ws.GetPartById(LegacyDrawingId).FeedData(stream);
+        });
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            var comment = ws.Cell("B2").CreateComment().SetVisible();
+            comment.AddText("b2");
+            comment.Style.Size.SetWidth(50);
+        });
+        using var savedAgain = LoadAndSave(saved, ws =>
+        {
+            var comment = ws.Cell("B2").GetComment();
+            Assert.AreEqual((true, 50), (comment.Visible, comment.Style.Size.Width));
+        });
+
+        foreach (var workbook in new[] { saved, savedAgain })
+        {
+            var text = ReadLegacyDrawing(workbook);
+            StringAssert.StartsWith(rootTag + otherShapes, text);
+            var elements = XDocument.Parse(text.Replace("<br>", "")).Root!.Elements().ToList();
+            CollectionAssert.AreEquivalent(new[] { "rect", "shape", "shapetype", "shape" }, elements.Select(e => e.Name.LocalName));
+            Assert.AreEqual(1, elements.Where(e => e.Name.LocalName == "shape").Count(IsNote));
+        }
+    }
+
+    [TestCase("<v:textbox><x:ClientData ObjectType=\"Note\"/></v:textbox>", "")]
+    [TestCase("<!--<x:ClientData ObjectType=\"Note\"/>-->", "")]
+    [TestCase("<v:textbox><x:ClientData ObjectType=\"Note\"/></v:textbox>", "First<br>Second")]
+    [TestCase("<!--<x:ClientData ObjectType=\"Note\"/>-->", "First<br>Second")]
+    [Issue("214")]
+    public void Shape_is_a_comment_only_if_the_client_data_is_its_child(string content, string caption)
+    {
+        // The part with the line break is not valid XML.
+        var textBox = $"<v:shape id=\"_x0000_s2\" type=\"{NoteShapeType}\" style=\"width:300pt;height:60pt\">{content}</v:shape>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Button(1, caption) + textBox, LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => Assert.AreEqual(19.2, ws.Cell("B2").GetComment().Style.Size.Width));
+
+        var text = ReadLegacyDrawing(saved);
+        StringAssert.Contains("_x0000_s2\"", text);
+        Assert.AreEqual(2, text.Split("ObjectType=\"Note\"").Length - 1);
+    }
+
+    [TestCase("")]
+    [TestCase("First<br>Second")]
+    [Issue("214")]
+    public void Client_data_in_an_xml_comment_does_not_hide_the_client_data_of_a_comment(string caption)
+    {
+        // The part with the line break is not valid XML.
+        var note = $"<v:shape id=\"_x0000_s2\" type=\"{NoteShapeType}\" style=\"width:300pt;height:60pt\"><!--<x:ClientData ObjectType=\"Rect\"/>-->" +
+                   "<x:ClientData ObjectType=\"Note\"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Button(1, caption) + note, LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => Assert.AreEqual(40, ws.Cell("B2").GetComment().Style.Size.Width));
+
+        Assert.AreEqual(1, ReadLegacyDrawing(saved).Split("ObjectType=\"Note\"").Length - 1);
+    }
+
+    [Test]
+    [Issue("214")]
+    public void Second_root_element_keeps_the_size_of_a_comment()
+    {
+        var note = $"<v:shape id=\"_x0000_s2\" type=\"{NoteShapeType}\" style=\"width:300pt;height:60pt\">" +
+                   "<x:ClientData ObjectType=\"Note\"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>";
+        var rectangle = $"<v:rect id=\"_x0000_s3\" type=\"{NoteShapeType}\"><x:ClientData ObjectType=\"Note\"/></v:rect>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, Button(1, "") + "<xml>" + note + rectangle + "</xml>", LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws => ws.Cell("B2").GetComment().Style.Size.Width = 70);
+        using var savedAgain = LoadAndSave(saved, ws => Assert.AreEqual(70, ws.Cell("B2").GetComment().Style.Size.Width, 0.1));
+
+        // The rectangle is not a comment, so it stays with its client data.
+        var text = ReadLegacyDrawing(savedAgain);
+        Assert.AreEqual(2, text.Split("ObjectType=\"Note\"").Length - 1);
+        StringAssert.Contains("_x0000_s1\"", text);
+        StringAssert.Contains("_x0000_s3\"", text);
+    }
+
+    [Test]
+    [Issue("214")]
+    public void Save_with_comments_replaces_vml_part_that_has_only_an_empty_root_element()
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<v:xml/>"));
+            ws.GetPartById(LegacyDrawingId).FeedData(stream);
+        });
+
+        using var saved = LoadAndSave(ms, ws => ws.Cell("B2").CreateComment().AddText("b2"));
+
+        Assert.AreEqual(1, GetLegacyShapes(saved).Count(IsNote));
+    }
+
+    [Test]
+    [Issue("214")]
+    public void Save_with_comments_replaces_vml_part_without_a_tag()
+    {
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, "", LegacyDrawingId);
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("text")))
+                ws.GetPartById(LegacyDrawingId).FeedData(stream);
+
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms);
+
+        Assert.True(IsNote(GetLegacyShapes(saved).Single()));
+    }
+
+    [TestCase("", "", false)]
+    [TestCase("", "", true)]
+    [TestCase("", "<x:ClientData ObjectType=\"Rect\"/>", true)]
+    [TestCase("<br>", "", false)]
+    [TestCase("<br>", "", true)]
+    [TestCase("<br>", "<x:ClientData ObjectType=\"Rect\"/>", true)]
+    [Issue("214")]
+    public void Save_keeps_text_box_that_is_not_a_comment(string caption, string clientData, bool hasComment)
+    {
+        const string shapeType = "<v:shapetype id=\"_x0000_t202\" path=\"m,l,21600r21600,l21600,xe\"/>";
+        var textBox = $"<v:shape id=\"T\" type=\"{NoteShapeType}\"><v:textbox/>{clientData}</v:shape>";
+        using var ms = CreateWorkbook(ws =>
+        {
+            AddVmlPart(ws, shapeType + Button(1, caption) + textBox + Note(2, 1, 1, true, 300), LegacyDrawingId);
+            AddComments(ws, ("B2", "<r><t>b2</t></r>"));
+        });
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            Assert.AreEqual((2, 40), (ws.Cell("B2").GetComment().ShapeId, ws.Cell("B2").GetComment().Style.Size.Width));
+            if (!hasComment)
+                ws.Cell("B2").GetComment().Delete();
+        });
+
+        var root = XDocument.Parse(ReadLegacyDrawing(saved).Replace("<br>", "")).Root!;
+        CollectionAssert.AreEquivalent(
+            hasComment ? new[] { "_x0000_t202", "_x0000_s1", "T", "_x0000_s2" } : new[] { "_x0000_t202", "_x0000_s1", "T" },
+            root.Elements().Select(e => e.Attribute("id")!.Value));
+    }
+
     /// <summary>
     /// Fail after some seconds. A search with a time that increases with the square of the length needs minutes.
     /// </summary>
@@ -776,6 +1034,13 @@ internal class VmlDrawingTests
         var output = new MemoryStream();
         wb.SaveAs(output);
         return output;
+    }
+
+    private static string ReadLegacyDrawing(MemoryStream workbook)
+    {
+        using var document = SpreadsheetDocument.Open(workbook, false);
+        using var reader = new StreamReader(document.WorkbookPart!.WorksheetParts.Single().GetPartById(LegacyDrawingId).GetStream());
+        return reader.ReadToEnd();
     }
 
     private static XElement[] GetLegacyShapes(MemoryStream workbook)
