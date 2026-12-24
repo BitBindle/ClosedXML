@@ -91,6 +91,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// The natural logarithm of <c>1+x</c>. It is also exact for a value that is so small that <c>1+x</c> loses digits.
+        /// </summary>
+        internal static double LogOnePlus(double x)
+        {
+            // The quotient removes the rounding error of the sum.
+            var sum = 1 + x;
+            return sum == 1 ? x : Math.Log(sum) * x / (sum - 1);
+        }
+
+        /// <summary>
         /// The difference between the logarithm of a factorial and Stirling's approximation <c>ln(sqrt(2*pi*n)*(n/e)^n)</c>
         /// for a whole number greater than 0.
         /// </summary>
@@ -238,11 +248,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             digits = Math.Truncate(digits);
 
+            // The decimal below has 28 digits after the decimal point.
+            if (digits > 27 || Math.Abs(value) < 1e-13)
+                return RoundMantissa(value, digits);
+
             // Excel rounds the number with 15 significant digits, so ROUND(1.005,2) is 1.01, although
             // the double is 1.00499999999999989. The decimal gets the 15 significant digits from text,
             // because a cast from double is exact since .NET 11. Larger values use the double path to
             // keep their integer digits.
-            if (Math.Abs(value) < 1e15 && digits >= -27 && digits <= 27)
+            if (Math.Abs(value) < 1e15 && digits >= -27)
             {
                 var number = ToDecimalAt15Digits(value);
                 decimal rounded;
@@ -275,6 +289,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Double can store at most 15 digits and anything below that is float artefact
             return Math.Round(value, (int)Math.Min(digits, 15), MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>
+        /// Round the 15 significant digits of a number that is too small or has too many decimal digits for a decimal.
+        /// </summary>
+        private static double RoundMantissa(double value, double digits)
+        {
+            // The text is e.g. 1.23450000000000E-020.
+            var text = value.ToString("E14", CultureInfo.InvariantCulture);
+            var separator = text.IndexOf('E');
+            var exponent = int.Parse(text.AsSpan(separator + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            var mantissaDigits = digits + exponent;
+            if (mantissaDigits >= 14)
+                return value;
+
+            if (mantissaDigits < -1)
+                return 0;
+
+            // Divide by 10, so the rounding can also remove all digits, e.g. 6E-30 to 29 digits is 1E-29.
+            var mantissa = decimal.Parse(text.AsSpan(0, separator), NumberStyles.Float, CultureInfo.InvariantCulture) / 10;
+            var rounded = Math.Round(mantissa, (int)mantissaDigits + 1, MidpointRounding.AwayFromZero);
+            if (rounded == 0)
+                return 0;
+
+            return double.Parse(string.Create(CultureInfo.InvariantCulture, $"{rounded}E{exponent + 1}"), CultureInfo.InvariantCulture);
         }
     }
 }

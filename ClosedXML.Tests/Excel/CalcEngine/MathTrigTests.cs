@@ -3090,6 +3090,26 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
         }
 
+        [TestCase("ROUND(1E-20,20)", 1E-20)]
+        [TestCase("ROUND(1E-20,30)", 1E-20)]
+        [TestCase("ROUND(1.23456E-20,23)", 1.235E-20)]
+        [TestCase("ROUND(-1.2345E-20,23)", -1.235E-20)]
+        [TestCase("ROUND(1.499999E-27,27)", 1E-27)]
+        [TestCase("ROUND(9.6E-28,27)", 1E-27)]
+        [TestCase("ROUND(6E-28,27)", 1E-27)]
+        [TestCase("ROUND(5E-29,27)", 0)]
+        [TestCase("ROUND(1.25E-99,99)", 1E-99)]
+        [TestCase("ROUND(1.2345678901234567,28)", 1.2345678901234567)]
+        [TestCase("ROUND(0.1,1E300)", 0.1)]
+        [TestCase("ROUND(5E15,99)", 5E15)]
+        [TestCase("ROUND(0,99)", 0)]
+        [TestCase("ROUND(1E-300,-2)", 0)]
+        [Issue("189")]
+        public void Round_accepts_more_decimal_digits_than_a_decimal_has(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
         [TestCase("ROUNDDOWN(5,-309)")]
         [TestCase("ROUNDDOWN(-5,-309)")]
         [TestCase("ROUNDDOWN(5,-1E10)")]

@@ -497,6 +497,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
         }
 
+        // The growth of the amount is too small or too large for a double, so the sum looks like zero.
+        [Test]
+        [Issue("189")]
+        public void Rate_needs_a_positive_and_a_negative_amount([Values(40, 41, 360, 10000)] int periods, [Values(0, 1)] int type, [Values(1000, -1000)] int amount)
+        {
+            using var wb = new XLWorkbook();
+            foreach (var amounts in new[] { $"0,{amount},0", $"0,0,{amount}", $"{amount},0,0", $"{amount},{amount},{amount}", "0,0,0" })
+            {
+                foreach (var guess in new[] { "0.1", "10", "-0.99", "-0.9999999999" })
+                {
+                    var formula = $"RATE({periods},{amounts},{type},{guess})";
+                    Assert.AreEqual(XLError.NumberInvalid, wb.Evaluate(formula), formula);
+                }
+            }
+        }
+
         [TestCase("-1E-300")]
         [TestCase("1E-300")]
         [TestCase("1E-13")]

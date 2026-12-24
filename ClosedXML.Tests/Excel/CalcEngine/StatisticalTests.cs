@@ -1657,6 +1657,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("BINOMDIST(1200,1200,0.5,TRUE)", 1)]
         [TestCase("BINOMDIST(0,1200,0.001,FALSE)", 0.301013429093399)]
         [TestCase("BINOMDIST(1200,1200,0.999,FALSE)", 0.301013429093399)]
+        [TestCase("BINOMDIST(0,2E9,1E-17,FALSE)", 0.9999999800000002)] // 1-1E-17 is 1 in a double
+        [TestCase("BINOMDIST(0,2E9,1E-10,FALSE)", 0.818730753069795)]
+        [TestCase("BINOMDIST(1,2E9,1E-10,TRUE)", 0.982476903700128)]
         [TestCase("BINOMDIST(3,1200,0,TRUE)", 1)]
         [TestCase("BINOMDIST(1200,1200,1,TRUE)", 1)]
         [TestCase("BINOMDIST(1199,1200,1,TRUE)", 0)]

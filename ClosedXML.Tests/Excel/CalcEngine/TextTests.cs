@@ -291,6 +291,21 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual("$123.54", actual);
         }
 
+        [TestCase("DOLLAR(1E-20,28)", "$0.0000000000000000000100000000")]
+        [TestCase("DOLLAR(1E-20,30)", "$0.000000000000000000010000000000")]
+        [TestCase("FIXED(1E-20,30)", "0.000000000000000000010000000000")]
+        [TestCase("FIXED(1.25E-27,28)", "0.0000000000000000000000000013")]
+        [TestCase("FIXED(6E-29,28)", "0.0000000000000000000000000001")]
+        [TestCase("FIXED(4E-29,28)", "0.0000000000000000000000000000")]
+        [TestCase("VALUE(DOLLAR(1E-20,99))", 1E-20)]
+        [TestCase("VALUE(FIXED(-1.5E-98,99))", -1.5E-98)]
+        [Issue("189")]
+        public void Text_with_many_decimal_places_keeps_a_small_number(string formula, object expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, wb.Evaluate(formula));
+        }
+
         [Test]
         public void Dollar_can_have_at_most_127_decimal_places()
         {

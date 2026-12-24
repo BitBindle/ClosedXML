@@ -381,6 +381,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (numberOfPayments <= 0)
                 return XLError.NumberInvalid;
 
+            // Amounts with the same sign can't have the sum zero for a rate greater than -1.
+            var hasPositiveAmount = pmt > 0 || presentValue > 0 || futureValue > 0;
+            var hasNegativeAmount = pmt < 0 || presentValue < 0 || futureValue < 0;
+            if (!hasPositiveAmount || !hasNegativeAmount)
+                return XLError.NumberInvalid;
+
             var timing = type != 0.0 ? 1 : 0;
             var result = FindRate(ctx, guess, rate =>
             {
@@ -402,17 +408,28 @@ namespace ClosedXML.Excel.CalcEngine
                 return (value, derivative);
             });
 
-            if (!result.TryPickError(out _))
+            // Newton's method also ends where the function is flat, e.g. near the rate -1.
+            if (IsRoot(result))
                 return result;
 
             // For a long loan, the growth is so large that each step of Newton's method is too short. The equation of the
             // present value has the same roots and the same signs, but its values are not large for a positive rate.
-            return FindRateNearGuess(ctx, guess, rate =>
+            result = FindRateNearGuess(ctx, guess, rate =>
+            {
+                var (first, second, third) = GetTerms(rate);
+
+                // The terms are zero only when they are too small for a double. So their sum has no sign.
+                return first == 0 && second == 0 && third == 0 ? double.NaN : first + second + third;
+            });
+            return IsRoot(result) ? result : XLError.NumberInvalid;
+
+            // The terms of the present value, the payments and the future value.
+            (double, double, double) GetTerms(double rate)
             {
                 if (rate < -MinSeriesRate)
                 {
                     var growth = Math.Pow(1 + rate, numberOfPayments);
-                    return presentValue * growth + pmt * (1 + rate * timing) * (growth - 1) / rate + futureValue;
+                    return (presentValue * growth, pmt * (1 + rate * timing) * (growth - 1) / rate, futureValue);
                 }
 
                 // The quotient loses all its digits for a rate near zero, so use the first terms of its series.
@@ -420,8 +437,21 @@ namespace ClosedXML.Excel.CalcEngine
                 var annuity = rate < MinSeriesRate
                     ? numberOfPayments - numberOfPayments * (numberOfPayments + 1) / 2 * rate
                     : (1 - discount) / rate;
-                return presentValue + pmt * (1 + rate * timing) * annuity + futureValue * discount;
-            });
+                return (presentValue, pmt * (1 + rate * timing) * annuity, futureValue * discount);
+            }
+
+            // The terms of a root cancel out. If a term is too small for a double, the sign changes, but the other terms
+            // stay.
+            bool IsRoot(AnyValue value)
+            {
+                if (!value.TryPickScalar(out var scalar, out _) || !scalar.TryPickNumber(out var rate))
+                    return false;
+
+                const double maxError = 0.001;
+                var (first, second, third) = GetTerms(rate);
+                var size = Math.Abs(first) + Math.Abs(second) + Math.Abs(third);
+                return size > 0 && Math.Abs(first + second + third) <= maxError * size;
+            }
         }
 
         private static ScalarValue Sln(CalcContext ctx, double cost, double salvage, double life)

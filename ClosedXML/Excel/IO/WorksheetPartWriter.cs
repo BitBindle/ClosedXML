@@ -1492,11 +1492,10 @@ namespace ClosedXML.Excel.IO
             {
                 var number = xlCell.Value.GetNumber();
 
-                // The calculation uses the 1900 date system, so the result of a formula is a date of that system. The
-                // reader changes each number with a date format, so the writer must do the opposite. A smaller number is
-                // not a date of the 1904 date system, but e.g. a time or the zero of a blank cell.
+                // A number and the result of a formula are dates of the 1900 date system. The reader changes each number
+                // with a date format, so the writer must do the opposite. A smaller number is not a date of the 1904 date
+                // system, but e.g. a time or the zero of a blank cell.
                 if (xlCell.Worksheet.Workbook.Use1904DateSystem && number >= XLHelper.Calendar1904Offset &&
-                    (xlCell.HasFormula || xlCell.SpillOwner is not null) &&
                     xlCell.GetFormat().NumberFormat.GetNumberDataType() == XLDataType.DateTime)
                     number -= XLHelper.Calendar1904Offset;
 

@@ -223,7 +223,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return x == n ? 1 : 0;
 
             if (x == 0)
-                return Math.Exp(n * Math.Log(1 - p));
+                return Math.Exp(n * XLMath.LogOnePlus(-p));
 
             if (x == n)
                 return Math.Exp(n * Math.Log(p));
