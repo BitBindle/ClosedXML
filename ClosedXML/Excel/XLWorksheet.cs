@@ -1516,13 +1516,14 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Keep the formulas of the totals rows that a delete removes, so a table can show its totals row again.
-        /// Call it before the delete changes the cells.
+        /// Keep the formulas of the totals rows that lose their cells, so a table can show its totals row again.
+        /// Call it before the cells change.
         /// </summary>
-        internal void KeepFormulasOfDeletedTotalsRows(Area deletedArea)
+        /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
+        internal void KeepFormulasOfLostTotalsRows(Area lostArea)
         {
             // A table that loses all its cells goes away.
-            foreach (var table in GetTablesWithTotalsRowIn(deletedArea).Where(table => !deletedArea.Contains(table.Area.FirstPoint)))
+            foreach (var table in GetTablesWithTotalsRowIn(lostArea).Where(table => !lostArea.Contains(table.Area.FirstPoint)))
                 table.KeepTotalsRowFormulas();
         }
 
