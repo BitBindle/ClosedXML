@@ -1507,6 +1507,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("FORECAST(\"text\",{1,2,3},{1,2,3})", XLError.IncompatibleValue)]
         [TestCase("SLOPE({1,#NUM!},{#REF!,2})", XLError.NumberInvalid)] // An error of the first array has a priority
         [TestCase("SLOPE({1,2},{#REF!,#NUM!})", XLError.CellReference)]
+        [TestCase("SLOPE(#DIV/0!,{1,2,3})", XLError.DivisionByZero)] // An error has a priority over a different size
+        [TestCase("FORECAST(1,{1,2,3},#DIV/0!)", XLError.DivisionByZero)]
+        [TestCase("SLOPE(1,{1,2,3})", XLError.NoValueAvailable)]
         public void Function_of_paired_numbers_error(string formula, XLError expected)
         {
             Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));

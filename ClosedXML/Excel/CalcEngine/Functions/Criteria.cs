@@ -117,9 +117,20 @@ internal class Criteria
     internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider)
     {
         var result = Create(criteria, culture, timeProvider);
-        return result._comparison == Comparison.None && result._value.IsText
-            ? new Criteria(Comparison.Equal, result._value.GetText() + "*", culture, timeProvider)
-            : result;
+        if (result._comparison != Comparison.None || !result._value.IsText)
+            return result;
+
+        // A pattern ignores a ~ at the end that has no character to escape. Remove it, because it would escape the
+        // added wildcard.
+        var text = result._value.GetText();
+        var escapeCount = text.Length - text.AsSpan().TrimEnd('~').Length;
+        if (escapeCount % 2 == 1)
+        {
+            CalculationRecorder.Current?.EngineDifference();
+            text = text[..^1];
+        }
+
+        return new Criteria(Comparison.Equal, text + "*", culture, timeProvider);
     }
 
     internal bool Match(ScalarValue value)

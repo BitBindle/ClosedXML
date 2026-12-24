@@ -870,7 +870,16 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var size = (long)array1.Width * array1.Height;
                 if (size != (long)array2.Width * array2.Height)
+                {
+                    // An argument that is an error has a priority over a different size.
+                    if (size == 1 && array1[0, 0].TryPickError(out var argumentError1))
+                        return argumentError1;
+
+                    if ((long)array2.Width * array2.Height == 1 && array2[0, 0].TryPickError(out var argumentError2))
+                        return argumentError2;
+
                     return XLError.NoValueAvailable;
+                }
 
                 var pairs = new List<(double Number1, double Number2)>();
                 XLError? error2 = null;

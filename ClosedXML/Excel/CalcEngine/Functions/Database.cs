@@ -216,8 +216,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             for (var column = 0; column < database.Width; ++column)
             {
-                if (database[0, column].ToText(ctx.Culture).TryPickT0(out var text, out _) &&
-                    ctx.Culture.CompareInfo.Compare(text, labelText, System.Globalization.CompareOptions.IgnoreCase) == 0)
+                if (!database[0, column].ToText(ctx.Culture).TryPickT0(out var text, out _))
+                    continue;
+
+                CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, labelText);
+                if (ctx.Culture.CompareInfo.Compare(text, labelText, System.Globalization.CompareOptions.IgnoreCase) == 0)
                     return column;
             }
 

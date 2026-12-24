@@ -500,14 +500,6 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Convert a number to a result. A number that is too large or not defined is an error.
-        /// </summary>
-        private static AnyValue ToResult(double number)
-        {
-            return double.IsNaN(number) || double.IsInfinity(number) ? XLError.NumberInvalid : number;
-        }
-
-        /// <summary>
         /// Find a root of a function by Newton's method, as IRR, RATE and XIRR do in Excel.
         /// </summary>
         /// <param name="ctx">Calculation context.</param>

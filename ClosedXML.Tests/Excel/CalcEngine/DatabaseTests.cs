@@ -77,6 +77,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("<>Davis", 2)]
         [TestCase("*vol", 1)] // A wildcard also matches the start of the text
         [TestCase("=?u*", 1)]
+        [TestCase("Dav~", 2)] // The ~ escapes nothing
+        [TestCase("Dav~~", 0)] // The text of the pattern is Dav~
         public void Text_criterion_without_comparison_matches_start_of_text(string criterion, int expectedCount)
         {
             using var wb = new XLWorkbook();
