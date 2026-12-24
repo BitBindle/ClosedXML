@@ -410,7 +410,7 @@ namespace ClosedXML.Tests
 
         [Test]
         [Issue("ClosedXML/ClosedXML#1252")]
-        public void Deleted_picture_removes_each_anchor_of_shared_image()
+        public void Delete_of_picture_keeps_other_picture_with_the_same_image()
         {
             // Excel can give one image part to two pictures, for example after a copy of a picture.
             using var ms = new MemoryStream();

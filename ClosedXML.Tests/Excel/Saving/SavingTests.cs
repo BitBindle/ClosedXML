@@ -1651,5 +1651,51 @@ namespace ClosedXML.Tests.Excel.Saving
             using var loaded = new XLWorkbook(ms);
             Assert.AreEqual(date, loaded.Worksheets.First().Cell("A1").GetDateTime());
         }
+
+        [Test]
+        [Issue("191")]
+        public void Column_width_of_a_workbook_is_the_saved_width_of_a_new_sheet()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook { ColumnWidth = 20 })
+            {
+                wb.AddWorksheet();
+                wb.SaveAs(ms);
+            }
+
+            using (var wb = new XLWorkbook(ms))
+            {
+                Assert.AreEqual(20, wb.Worksheets.First().ColumnWidth, 0.01);
+                Assert.AreEqual(20, wb.Worksheets.First().Column(3).Width, 0.01);
+            }
+        }
+
+        [Test]
+        [Issue("191")]
+        public void Sheet_without_a_set_column_width_has_no_default_width_in_the_file()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                wb.Style.Font.FontName = "Arial";
+                wb.Style.Font.FontSize = 20;
+                wb.AddWorksheet();
+                wb.SaveAs(ms);
+            }
+
+            // The load calculates the width of the workbook from the font. The user did not set it.
+            using var secondSave = new MemoryStream();
+            using (var wb = new XLWorkbook(ms))
+            {
+                wb.AddWorksheet();
+                wb.SaveAs(secondSave);
+            }
+
+            using var package = SpreadsheetDocument.Open(secondSave, false);
+            var sheetParts = package.WorkbookPart!.WorksheetParts.ToList();
+            Assert.AreEqual(2, sheetParts.Count);
+            foreach (var part in sheetParts)
+                Assert.IsNull(part.Worksheet!.Descendants<DocumentFormat.OpenXml.Spreadsheet.SheetFormatProperties>().Single().DefaultColumnWidth);
+        }
     }
 }

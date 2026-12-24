@@ -1372,6 +1372,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("0;0;0;\"\"T\"\"", "T")]
         [TestCase("0.00", "abc")]
         [TestCase("yyyy-mm-dd", "abc")]
+        [TestCase("General", "abc")]
         [TestCase("", "abc")]
         [Issue("189")]
         public void Text_uses_the_text_section_of_the_format(string format, string expected)

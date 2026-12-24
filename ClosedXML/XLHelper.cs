@@ -551,12 +551,11 @@ namespace ClosedXML.Excel
         /// Convert width (as a multiple of MDWs) into a NoCs (number displayed in Excel).
         /// </summary>
         /// <param name="width">Width in MDWs to convert.</param>
-        /// <param name="font">Font used to determine MDW.</param>
-        /// <param name="workbook">Workbook</param>
+        /// <param name="workbook">Workbook that determines MDW.</param>
         /// <returns>Width as a number of NoC.</returns>
-        internal static double ConvertWidthToNoC(double width, IXLFont font, XLWorkbook workbook)
+        internal static double ConvertWidthToNoC(double width, XLWorkbook workbook)
         {
-            var mdw = workbook.GraphicEngine.GetMaxDigitWidth(font, workbook.DpiX).RoundToInt();
+            var mdw = workbook.MaxDigitWidth;
             var pixelsWidth = WidthToPixels(width, mdw);
             var columnWidth = PixelToNoC(pixelsWidth, mdw);
             return columnWidth;
@@ -569,12 +568,12 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Calculate expected column width as a number displayed in the column in Excel from
-        /// number of characters that should fit into the width and a font.
+        /// number of characters that should fit into the width and the MDW of the workbook.
         /// </summary>
-        internal static double CalculateColumnWidth(double charWidth, IXLFontBase font, XLWorkbook workbook)
+        internal static double CalculateColumnWidth(double charWidth, XLWorkbook workbook)
         {
             // Convert width as a number of characters and translate it into a given number of pixels.
-            int mdw = workbook.GraphicEngine.GetMaxDigitWidth(font, workbook.DpiX).RoundToInt();
+            int mdw = workbook.MaxDigitWidth;
             int defaultColWidthPx = NoCToPixels(charWidth, mdw).RoundToInt();
 
             // Excel then rounds this number up to the nearest multiple of 8 pixels, so that

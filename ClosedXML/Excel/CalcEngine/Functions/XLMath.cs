@@ -156,14 +156,23 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return RoundToDigits(left, "G15").CompareTo(RoundToDigits(right, "G15"));
         }
 
+        /// <summary>
+        /// The text of a number with 17 significant digits has at most 24 characters, e.g. <c>-1.2345678901234567E-308</c>.
+        /// </summary>
+        private const int MaxDoubleTextLength = 32;
+
         private static double RoundToDigits(double value, string format)
         {
-            return double.Parse(value.ToString(format, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            Span<char> text = stackalloc char[MaxDoubleTextLength];
+            value.TryFormat(text, out var length, format, CultureInfo.InvariantCulture);
+            return double.Parse(text[..length], CultureInfo.InvariantCulture);
         }
 
         internal static decimal ToDecimalAt15Digits(double value)
         {
-            return decimal.Parse(value.ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+            Span<char> text = stackalloc char[MaxDoubleTextLength];
+            value.TryFormat(text, out var length, "G15", CultureInfo.InvariantCulture);
+            return decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
         }
 
         /// <summary>

@@ -1,3 +1,4 @@
+using ClosedXML.Utils;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
 
@@ -24,23 +25,7 @@ namespace ClosedXML.Excel
 
             for (Int32 i = 1; i <= cf.Colors.Count; i++)
             {
-                var xlColor = cf.Colors[i];
-                var color = new Color();
-                switch (xlColor.ColorType)
-                {
-                    case XLColorType.Color:
-                        color.Rgb = xlColor.Color.ToHex();
-                        break;
-                    case XLColorType.Theme:
-                        color.Theme = System.Convert.ToUInt32(xlColor.ThemeColor);
-                        break;
-
-                    case XLColorType.Indexed:
-                        color.Indexed = System.Convert.ToUInt32(xlColor.Indexed);
-                        break;
-                }
-
-                colorScale.Append(color);
+                colorScale.Append(new Color().FromClosedXMLColor<Color>(cf.Colors[i]));
             }
 
             conditionalFormattingRule.Append(colorScale);

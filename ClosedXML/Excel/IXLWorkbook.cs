@@ -118,6 +118,10 @@ namespace ClosedXML.Excel
         /// Gets or sets the default format of the workbook. All cells that don't have specified format, either
         /// at sheet, column, row or cell level, will use this format.
         /// </summary>
+        /// <remarks>
+        /// A change of a property also changes it in all existing sheets. A sheet that you add later uses the changed
+        /// format.
+        /// </remarks>
         IXLStyle Style { get; set; }
 
         /// <summary>
@@ -131,8 +135,9 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// The calculation always uses the 1900 date system. The save converts a number and the result of a formula
-        /// only if the cell has a date format. The 1904 date system has no date before 1904-01-01. If a cell has
-        /// such a date, a load after the save gives a date that is 1462 days later.
+        /// only if the cell has a date format. It does not convert such a number or result below 1462, which is
+        /// a date before 1904-01-01. A load after the save gives a date that is 1462 days later. A cell with a
+        /// <see cref="DateTime"/> value keeps its date.
         /// </remarks>
         Boolean Use1904DateSystem { get; set; }
 
