@@ -1149,6 +1149,162 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(expected, ws.Cell(totalsCell).FormulaA1);
     }
 
+    [TestCase("Main!A5:E5", 2, "Main!A5:E5")]
+    [TestCase("Main!A5:E5", 1, "Main!A4:E4")]
+    [TestCase("Main!A4:E5", 2, "Main!A4:E5")]
+    [TestCase("Main!A5:E8", 1, "Main!A4:E7")]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_changes_like_a_cell_if_it_does_not_include_the_deleted_totals_row(string reference, int newRows, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6), (7, 8, 9) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(2).TotalsRowFormulaA1 = $"SUM({reference})";
+        table.ShowTotalsRow = false;
+        var copy = ws.CopyTo("Copy").Tables.Single();
+
+        // The totals row of the first table gets a different row than the reference.
+        table.ShowTotalsRow = true;
+        if (newRows == 2)
+            table.AppendData(new[] { (1, 1, 1), (2, 2, 2) });
+        else
+            table.ReplaceData(new[] { (1, 1, 1) });
+
+        var usualCell = wb.AddWorksheet("Other").Cell("A1");
+        usualCell.FormulaA1 = $"SUM({reference})";
+        ws.Row(table.TotalsRow().RowNumber()).Delete();
+        copy.ShowTotalsRow = true;
+
+        Assert.AreEqual($"SUM({expected})", copy.Field(2).TotalsRowFormulaA1);
+        Assert.AreEqual(usualCell.FormulaA1, copy.Field(2).TotalsRowFormulaA1);
+    }
+
+    [TestCase("A4:C6", true, 2, "SUM(Main!D4:E4)")]
+    [TestCase("A4:C6", false, 2, "SUM(Main!D4:E4)")]
+    [TestCase("A3:E6", true, 2, "SUM(#REF!)")]
+    [TestCase("A3:E6", false, 2, "SUM(#REF!)")]
+    [TestCase("A5:E6", true, 2, "SUM(Main!A4:E4)")]
+    [TestCase("A3:E5", true, 0, "SUM(Main!A3:E3)")]
+    [TestCase("A3:E5", false, 0, "SUM(Main!A3:E3)")]
+    [TestCase("A4:E4", false, 0, "SUM(Main!A4:E4)")]
+    [Issue("209")]
+    public void Formula_of_a_table_copy_loses_deleted_cells_that_are_not_in_the_totals_row(string deletedCells, bool showTotalsRow, int newRows, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Main");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2, 3), (4, 5, 6) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(2).TotalsRowFormulaA1 = "SUM(Main!A4:E4)";
+        table.ShowTotalsRow = false;
+        var copy = ws.CopyTo("Copy").Tables.Single();
+        table.ShowTotalsRow = true;
+        if (newRows > 0)
+            table.AppendData(Enumerable.Repeat((7, 8, 9), newRows));
+
+        table.ShowTotalsRow = showTotalsRow;
+        ws.Range(deletedCells).Delete(XLShiftDeletedCells.ShiftCellsUp);
+        copy.ShowTotalsRow = true;
+
+        Assert.AreEqual(expected, copy.Field(2).TotalsRowFormulaA1);
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Delete_of_the_totals_row_of_a_table_without_a_header_row_keeps_the_data_rows_and_the_totals([Values] bool areFieldsRead)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowLabel = "Total";
+        table.Field(1).TotalsRowFormulaA1 = "SUM(B2:B3)";
+        table.ShowHeaderRow = false;
+        ws.Row(1).Delete();
+        if (areFieldsRead)
+            Assert.AreEqual(2, table.Fields.Count());
+
+        ws.Row(3).Delete();
+
+        Assert.IsFalse(table.ShowTotalsRow);
+        Assert.AreEqual("A1:B2", table.DataRange.RangeAddress.ToString());
+        table.ShowTotalsRow = true;
+        Assert.AreEqual("Total", ws.Cell("A3").Value);
+        Assert.AreEqual("SUM(B1:B2)", ws.Cell("B3").FormulaA1);
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Delete_of_one_row_can_remove_the_totals_rows_of_two_tables()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var tables = new[] { "A1", "D1" }.Select(cell => ws.Cell(cell).InsertTable(new[] { (1, 2), (3, 4) })).ToList();
+        foreach (var table in tables)
+        {
+            table.ShowTotalsRow = true;
+            table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        }
+
+        ws.Row(4).Delete();
+
+        CollectionAssert.AreEqual(new[] { false, false }, tables.Select(table => table.ShowTotalsRow));
+        SaveAndLoad(wb, loaded =>
+        {
+            CollectionAssert.AreEqual(new[] { "A2:B3", "D2:E3" }, loaded.Tables.Select(table => table.DataRange.RangeAddress.ToString()));
+            CollectionAssert.AreEqual(new[] { false, false }, loaded.Tables.Select(table => table.ShowTotalsRow));
+        });
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Structured_references_use_the_rows_of_the_table_after_the_delete_of_its_totals_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("H1").FormulaA1 = "SUM(T[Item2])";
+        ws.Cell("H2").FormulaA1 = "SUM(T[[#Totals],[Item2]])";
+        Assert.AreEqual(6, ws.Cell("H1").Value);
+        Assert.AreEqual(6, ws.Cell("H2").Value);
+
+        ws.Row(4).Delete();
+
+        Assert.AreEqual(6, ws.Cell("H1").Value);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("H2").Value);
+        table.ShowTotalsRow = true;
+        Assert.AreEqual(6, ws.Cell("H2").Value);
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Table_can_get_new_rows_after_the_delete_of_its_totals_row([Values] bool isResize)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) }, "T");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Row(4).Delete();
+
+        if (isResize)
+        {
+            ws.Cell("A4").InsertData(new[] { (5, 6) });
+            table.Resize("A1:B4");
+        }
+        else
+        {
+            table.AppendData(new[] { (5, 6) });
+        }
+
+        Assert.IsFalse(table.ShowTotalsRow);
+        Assert.AreEqual("A2:B4", table.DataRange.RangeAddress.ToString());
+        table.ShowTotalsRow = true;
+        Assert.AreEqual(12, ws.Cell("B5").Value);
+    }
+
     private static void SaveAndLoad(XLWorkbook wb, Action<IXLWorksheet> assert)
     {
         using var stream = new MemoryStream();
