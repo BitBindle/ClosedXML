@@ -515,6 +515,27 @@ namespace ClosedXML.Tests.Excel.Ranges
 
         [Test]
         [Issue("205")]
+        public void Insert_after_an_empty_last_row_or_column_changes_nothing([Values] bool rows)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("XFC1048573").InsertData(new object[] { ("a", "b"), (1, Blank.Value), (3, Blank.Value) });
+            var table = ws.Range("XFC1048573:XFD1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            ws.Cell("A1").FormulaA1 = "SUM(XFC1048574:XFD1048576)";
+            var range = ws.Range(rows ? "XFC1048576:XFD1048576" : "XFD1048574:XFD1048576");
+
+            IXLRangeBase inserted = rows ? range.InsertRowsBelow(1).Single() : range.InsertColumnsAfter(1).Single();
+
+            Assert.AreEqual(range.RangeAddress.ToString(), inserted.RangeAddress.ToString());
+            Assert.AreEqual("XFC1048573:XFD1048576", GetAddress(table));
+            Assert.IsTrue(table.ShowTotalsRow);
+            Assert.AreEqual("SUM(XFC1048574:XFD1048576)", ws.Cell("A1").FormulaA1);
+            Assert.AreEqual(4, ws.Cell("A1").Value);
+        }
+
+        [Test]
+        [Issue("205")]
         public void Condition_outside_the_filter_stays_with_its_column([Values] bool isInsertInFilter)
         {
             using var wb = new XLWorkbook();

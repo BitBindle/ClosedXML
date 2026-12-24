@@ -1012,6 +1012,10 @@ namespace ClosedXML.Excel
 
         public IXLRangeColumns InsertColumnsAfter(Int32 numberOfColumns, Boolean expandRange)
         {
+            // The new column is outside of the sheet. The last column is empty, so the insert changes nothing.
+            if (numberOfColumns == 1 && RangeAddress.LastAddress.ColumnNumber == XLHelper.MaxColumnNumber && AsRange().LastColumn().IsEmpty(XLCellsUsedOptions.Contents))
+                return AsRange().Columns(ColumnCount(), ColumnCount());
+
             var expandedAddress = GetExpandedAddress(0, numberOfColumns);
             var retVal = InsertColumnsAfter(false, numberOfColumns);
             if (expandRange)
@@ -1035,10 +1039,6 @@ namespace ClosedXML.Excel
         {
             int columnCount = ColumnCount();
             int firstColumn = RangeAddress.FirstAddress.ColumnNumber + columnCount;
-            // An empty last column can move out of the sheet. The insert must not remove values, so it throws for other columns.
-            if (firstColumn > XLHelper.MaxColumnNumber && AsRange().LastColumn().IsEmpty(XLCellsUsedOptions.Contents))
-                firstColumn = XLHelper.MaxColumnNumber;
-
             XLWorksheet.ThrowIfInsertDoesNotFit(firstColumn, numberOfColumns, rows: false);
             int lastColumn = firstColumn + ColumnCount() - 1;
             if (lastColumn > XLHelper.MaxColumnNumber)
@@ -1179,6 +1179,10 @@ namespace ClosedXML.Excel
 
         public IXLRangeRows InsertRowsBelow(Int32 numberOfRows, Boolean expandRange)
         {
+            // The new row is outside of the sheet. The last row is empty, so the insert changes nothing.
+            if (numberOfRows == 1 && RangeAddress.LastAddress.RowNumber == XLHelper.MaxRowNumber && AsRange().LastRow().IsEmpty(XLCellsUsedOptions.Contents))
+                return AsRange().Rows(RowCount(), RowCount());
+
             var expandedAddress = GetExpandedAddress(numberOfRows, 0);
             var retVal = InsertRowsBelow(false, numberOfRows);
             if (expandRange)
@@ -1202,10 +1206,6 @@ namespace ClosedXML.Excel
         {
             int rowCount = RowCount();
             int firstRow = RangeAddress.FirstAddress.RowNumber + rowCount;
-            // An empty last row can move out of the sheet. The insert must not remove values, so it throws for other rows.
-            if (firstRow > XLHelper.MaxRowNumber && AsRange().LastRow().IsEmpty(XLCellsUsedOptions.Contents))
-                firstRow = XLHelper.MaxRowNumber;
-
             XLWorksheet.ThrowIfInsertDoesNotFit(firstRow, numberOfRows, rows: true);
             int lastRow = firstRow + RowCount() - 1;
             if (lastRow > XLHelper.MaxRowNumber)
