@@ -593,7 +593,7 @@ namespace ClosedXML.Excel
                             }
                         }
 
-                        picture.SavedAnchor = (anchorIndex, picture.GetLayout());
+                        picture.SavedAnchor = new XLSavedAnchor(anchorIndex, picture.GetLayout(), XLAnchorCellSizes.Create(ws, anchor));
                     }
                 }
 

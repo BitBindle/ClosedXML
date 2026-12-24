@@ -1871,7 +1871,9 @@ namespace ClosedXML.Excel.IO
             if (worksheetPart.DrawingsPart is { } drawingsPart)
                 DeletePictures(drawingsPart, pictures.Deleted, anchors);
 
-            pictures.Deleted.Clear();
+            // If the save fails, the next save starts again from the old drawing part.
+            var deletedPictures = pictures.Deleted.ToList();
+            context.CompletedActions.Add(() => deletedPictures.ForEach(picture => pictures.Deleted.Remove(picture)));
             if (pictures.Count == 0)
                 return;
 
@@ -1885,7 +1887,16 @@ namespace ClosedXML.Excel.IO
                 .Select((anchor, index) => (anchor, index))
                 .ToDictionary(x => x.anchor, x => x.index);
             foreach (var picture in pictures)
-                picture.SavedAnchor = (anchorIndexes[anchors[picture]], picture.GetLayout());
+            {
+                var anchor = anchors[picture];
+                var relId = GetImageRelIdFromAnchor(anchor);
+                var savedAnchor = new Drawings.XLSavedAnchor(anchorIndexes[anchor], picture.GetLayout(), Drawings.XLAnchorCellSizes.Create((XLWorksheet)picture.Worksheet, anchor));
+                context.CompletedActions.Add(() =>
+                {
+                    picture.RelId = relId;
+                    picture.SavedAnchor = savedAnchor;
+                });
+            }
         }
 
         /// <summary>
@@ -1901,7 +1912,7 @@ namespace ClosedXML.Excel.IO
             var elements = worksheetDrawing.ChildElements.ToArray();
             foreach (var picture in pictures.Concat(pictures.Deleted))
             {
-                if (picture.SavedAnchor is var (index, _) &&
+                if (picture.SavedAnchor is { Index: var index } &&
                     index < elements.Length &&
                     GetImageRelIdFromAnchor(elements[index]) == picture.RelId)
                     anchors.Add(picture, elements[index]);
@@ -1963,7 +1974,6 @@ namespace ClosedXML.Excel.IO
             else
             {
                 relId = context.RelIdGenerator.GetNext(RelType.Workbook);
-                pic.RelId = relId;
                 imagePart = drawingsPart.AddImagePart(pic.Format.ToOpenXml(), relId);
             }
 
@@ -1979,7 +1989,9 @@ namespace ClosedXML.Excel.IO
 
             var layout = pic.GetLayout();
             var savedLayout = pic.SavedAnchor?.Layout;
-            if (existingAnchor is not null && savedLayout == layout)
+            if (existingAnchor is not null &&
+                savedLayout == layout &&
+                Equals(pic.SavedAnchor?.CellSizes, Drawings.XLAnchorCellSizes.Create((XLWorksheet)pic.Worksheet, existingAnchor)))
                 return existingAnchor;
 
             var wb = pic.Worksheet.Workbook;
@@ -2001,9 +2013,11 @@ namespace ClosedXML.Excel.IO
             }
 
             var clientData = (Xdr.ClientData?)existingAnchor?.GetFirstChild<Xdr.ClientData>()?.CloneNode(true) ?? new Xdr.ClientData();
-            var extent = hasSavedSize && existingAnchor?.GetFirstChild<Xdr.Extent>() is { } existingExtent
-                ? (Xdr.Extent)existingExtent.CloneNode(true)
-                : new Xdr.Extent { Cx = extentsCx, Cy = extentsCy };
+            var extent = new Xdr.Extent { Cx = extentsCx, Cy = extentsCy };
+            if (hasSavedSize && existingAnchor?.GetFirstChild<Xdr.Extent>() is { } existingExtent)
+                extent = (Xdr.Extent)existingExtent.CloneNode(true);
+            else if (hasSavedSize && xdrPicture.ShapeProperties?.Transform2D?.Extents is { Cx.HasValue: true, Cy.HasValue: true } pictureExtents)
+                extent = new Xdr.Extent { Cx = pictureExtents.Cx.Value, Cy = pictureExtents.Cy.Value };
 
             OpenXmlElement newAnchor;
             Xdr.FromMarker fMark;

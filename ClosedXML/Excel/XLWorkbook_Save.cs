@@ -66,6 +66,7 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
 
+            var context = new SaveContext();
             using (package)
             {
                 if (package.DocumentType != spreadsheetDocumentType)
@@ -73,9 +74,11 @@ namespace ClosedXML.Excel
                     package.ChangeDocumentType(spreadsheetDocumentType);
                 }
 
-                CreateParts(package, options);
+                CreateParts(package, options, context);
                 if (options.ValidatePackage) Validate(package);
             }
+
+            context.CompletedActions.ForEach(action => action());
         }
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
@@ -84,11 +87,14 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
 
+            var context = new SaveContext();
             using (package)
             {
-                CreateParts(package, options);
+                CreateParts(package, options, context);
                 if (options.ValidatePackage) Validate(package);
             }
+
+            context.CompletedActions.ForEach(action => action());
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
@@ -176,10 +182,8 @@ namespace ClosedXML.Excel
         }
 
         // Adds child parts and generates content of the specified part.
-        private void CreateParts(SpreadsheetDocument document, SaveOptions options)
+        private void CreateParts(SpreadsheetDocument document, SaveOptions options, SaveContext context)
         {
-            var context = new SaveContext();
-
             var workbookPart = document.WorkbookPart ?? document.AddWorkbookPart();
 
             var worksheets = WorksheetsInternal;

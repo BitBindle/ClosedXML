@@ -291,6 +291,140 @@ internal class PictureAnchorTests
         Assert.DoesNotThrow(() => wb.SaveAs(ms, true));
     }
 
+    private static readonly TestCaseData[] CellSizeCases =
+    [
+        CellSizeCase("width of a column of the picture", "oneCell", true, ws => ws.Column(3).Width = 60),
+        CellSizeCase("height of a row of the picture", "oneCell", true, ws => ws.Row(3).Height = 60),
+        CellSizeCase("hidden column", "oneCell", true, ws => ws.Column(2).Hide()),
+        CellSizeCase("hidden row", "oneCell", true, ws => ws.Row(3).Hide()),
+        CellSizeCase("default height of the rows", "oneCell", true, ws => ws.RowHeight = 40),
+        CellSizeCase("insert of a column in the picture", "oneCell", true, ws => ws.Column(3).InsertColumnsBefore(1)),
+        CellSizeCase("width of a column before the picture", "oneCell", false, ws => ws.Column(1).Width = 60),
+        CellSizeCase("width of a column after the picture", "oneCell", false, ws => ws.Column(5).Width = 60),
+        CellSizeCase("height of a row after the picture", "oneCell", false, ws => ws.Row(8).Height = 60),
+        CellSizeCase("same width again", "oneCell", false, ws => ws.Column(3).Width = 20),
+        CellSizeCase("width of a column before the picture", "absolute", true, ws => ws.Column(1).Width = 60),
+        CellSizeCase("height of a row before the picture", "absolute", true, ws => ws.Row(1).Height = 60),
+        CellSizeCase("width of a column after the picture", "absolute", false, ws => ws.Column(5).Width = 60),
+        CellSizeCase("width of a column of the picture", "twoCell", false, ws => ws.Column(3).Width = 60)
+    ];
+
+    private static TestCaseData CellSizeCase(string name, string editAs, bool isNewAnchor, Action<IXLWorksheet> change)
+    {
+        return new TestCaseData(editAs, isNewAnchor, change).SetArgDisplayNames(editAs, name);
+    }
+
+    [TestCaseSource(nameof(CellSizeCases))]
+    [Issue("180")]
+    public void Picture_that_does_not_size_with_cells_keeps_its_size_after_a_change_of_cell_sizes(string editAs, bool isNewAnchor, Action<IXLWorksheet> change)
+    {
+        // The picture is in B2:D7.
+        var picture = Picture(1, "P1", "rId1", descr: "ALT", crop: true).Replace("<a:off x=\"0\" y=\"0\"/>", "<a:off x=\"609600\" y=\"190500\"/>");
+        using var ms = CreateWorkbook(TwoCellAnchor(1, 1, picture, $" editAs=\"{editAs}\""), ws => ws.Column(3).Width = 20);
+
+        using var saved = LoadAndSave(ms, change);
+        using var savedAgain = LoadAndSave(saved, ws => ws.Column(4).Width = 33);
+
+        AssertDrawing(saved, (_, drawing) =>
+        {
+            var anchor = drawing.ChildElements.Single();
+            Assert.AreEqual(isNewAnchor, anchor is not Xdr.TwoCellAnchor);
+            var savedPicture = anchor.GetFirstChild<Xdr.Picture>()!;
+            Assert.AreEqual("ALT", savedPicture.NonVisualPictureProperties!.NonVisualDrawingProperties!.Description!.Value);
+            Assert.NotNull(savedPicture.BlipFill!.SourceRectangle);
+            if (!isNewAnchor)
+                return;
+
+            var extent = anchor.GetFirstChild<Xdr.Extent>()!;
+            Assert.AreEqual((952503, 952504), (extent.Cx!.Value, extent.Cy!.Value));
+            if (editAs == "absolute")
+            {
+                var position = ((Xdr.AbsoluteAnchor)anchor).Position!;
+                Assert.AreEqual((609600, 190500), (position.X!.Value, position.Y!.Value));
+            }
+            else
+            {
+                var from = ((Xdr.OneCellAnchor)anchor).FromMarker!;
+                Assert.AreEqual(("1", "1"), (from.ColumnId!.Text, from.RowId!.Text));
+            }
+        });
+
+        // The new anchor has a size, so it stays after a later change of the cells.
+        if (isNewAnchor)
+            CollectionAssert.AreEqual(GetAnchorsXml(saved), GetAnchorsXml(savedAgain));
+    }
+
+    [Test]
+    [Issue("180")]
+    public void Save_after_a_change_of_cell_sizes_is_the_same_in_a_second_save_of_the_workbook()
+    {
+        using var ms = CreateWorkbook(TwoCellAnchor(1, 1, Picture(1, "P1", "rId1"), " editAs=\"oneCell\""));
+        using var wb = new XLWorkbook(ms);
+        using var first = new MemoryStream();
+        using var second = new MemoryStream();
+
+        wb.SaveAs(first);
+        wb.Worksheets.Single().Column(3).Width = 60;
+        wb.SaveAs(second);
+
+        AssertDrawing(first, (_, drawing) => Assert.IsInstanceOf<Xdr.TwoCellAnchor>(drawing.ChildElements.Single()));
+        AssertDrawing(second, (_, drawing) => Assert.IsInstanceOf<Xdr.OneCellAnchor>(drawing.ChildElements.Single()));
+    }
+
+    [Test]
+    [Issue("180")]
+    public void Save_after_a_failed_save_writes_the_pictures_to_their_anchors()
+    {
+        // The validation throws because of the group shape. The save creates all parts before the validation.
+        var group = Group(Picture(5, "InGroup", "rId2")).Replace("<xdr:grpSpPr/>", "<xdr:grpSpPr bwMode=\"invalid\"/>");
+        using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "P1", "rId1")) + TwoCellAnchor(5, 10, Picture(3, "P2", "rId1")) + TwoCellAnchor(7, 3, Picture(4, "P3", "rId2")) + TwoCellAnchor(9, 9, group));
+        using var wb = new XLWorkbook(ms);
+        var ws = wb.Worksheets.Single();
+        ws.Pictures.Delete("P1");
+        using var image = GetImage();
+        ws.AddPicture(image, "New").MoveTo(ws.Cell("H8"));
+
+        Assert.Throws<ApplicationException>(() => wb.SaveAs(new MemoryStream(), validate: true));
+
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+
+        CollectionAssert.AreEqual(new[] { ("P2", "F11"), ("P3", "H4"), ("New", "H8") }, GetPictures(saved));
+        AssertDrawing(saved, (drawingsPart, _) => Assert.AreEqual(3, drawingsPart.ImageParts.Count()));
+    }
+
+    [Test]
+    [Issue("180")]
+    public void New_picture_does_not_get_the_id_of_another_relationship_of_the_drawing()
+    {
+        using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "P1", "rId1")));
+        var linkIds = Enumerable.Range(3, 10).Select(i => $"rId{i}").ToList();
+        using (var document = SpreadsheetDocument.Open(ms, true))
+        {
+            var drawingsPart = document.WorkbookPart!.WorksheetParts.Single().DrawingsPart!;
+            foreach (var linkId in linkIds.SkipLast(1))
+                drawingsPart.AddHyperlinkRelationship(new Uri(Hyperlink), true, linkId);
+
+            drawingsPart.AddExternalRelationship("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", new Uri(Hyperlink), linkIds.Last());
+        }
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            using var image = GetImage();
+            for (var i = 0; i < 12; i++)
+                ws.AddPicture(image, $"New{i}").MoveTo(ws.Cell(i + 1, 5));
+        });
+
+        AssertDrawing(saved, (drawingsPart, drawing) =>
+        {
+            var newIds = drawing.Descendants<A.Blip>().Skip(1).Select(blip => blip.Embed!.Value!).ToList();
+            Assert.AreEqual(12, newIds.Distinct().Count());
+            CollectionAssert.IsEmpty(newIds.Intersect(linkIds));
+            CollectionAssert.IsSubsetOf(linkIds.SkipLast(1), drawingsPart.HyperlinkRelationships.Select(r => r.Id));
+            Assert.AreEqual(linkIds.Last(), drawingsPart.ExternalRelationships.Single().Id);
+        });
+    }
+
     private static string TwoCellAnchor(int column, int row, string content, string attributes = "")
     {
         return $"<xdr:twoCellAnchor{attributes}><xdr:from><xdr:col>{column}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>" +
@@ -323,12 +457,14 @@ internal class PictureAnchorTests
         return TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Images\SampleImagePng.png"));
     }
 
-    private static MemoryStream CreateWorkbook(string anchors)
+    private static MemoryStream CreateWorkbook(string anchors, Action<IXLWorksheet> prepare = null)
     {
         var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
         {
-            wb.AddWorksheet().Cell("A1").Value = 1;
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 1;
+            prepare?.Invoke(ws);
             wb.SaveAs(ms);
         }
 

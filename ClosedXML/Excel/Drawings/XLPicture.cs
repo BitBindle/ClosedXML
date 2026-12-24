@@ -199,10 +199,9 @@ namespace ClosedXML.Excel.Drawings
         internal String? RelId { get; set; }
 
         /// <summary>
-        /// The index of the anchor in the drawing part and the layout of the picture at the last load or save.
-        /// The value is null, if the picture is not in the drawing part.
+        /// The anchor of the picture at the last load or save. The value is null, if the picture is not in the drawing part.
         /// </summary>
-        internal (Int32 Index, XLPictureLayout Layout)? SavedAnchor { get; set; }
+        internal XLSavedAnchor? SavedAnchor { get; set; }
 
         /// <summary>
         /// Create a copy of the picture on a different worksheet.
