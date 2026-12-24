@@ -720,6 +720,28 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                     }
                 };
 
+                // A function can give each cell of its area as the first cell of the sum range
+                yield return new object[]
+                {
+                    "SUMIF(A1:B3,1,INDEX(D1:D3,3))",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1:B3")),
+                        new SheetArea("Sheet", Area.Parse("D1:E5")),
+                    }
+                };
+
+                yield return new object[]
+                {
+                    "SUMIF(A1:A3,1,XLOOKUP(1,E1:E3,F1:F3))",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("E1:E3")),
+                        new SheetArea("Sheet", Area.Parse("A1:A3")),
+                        new SheetArea("Sheet", Area.Parse("F1:F5")),
+                    }
+                };
+
                 // SUMIF never makes the sum range smaller
                 yield return new object[]
                 {

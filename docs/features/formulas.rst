@@ -127,10 +127,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
 * The parser can't read a range operator or an intersection next to ``XLOOKUP``, e.g.
   ``XLOOKUP(1,A1:A3,B1:B3):B3``.
-* ``SORT``, ``SORTBY``, and the match modes -1 and 1 and the binary search modes 2 and
-  -2 of ``XLOOKUP`` and ``XMATCH`` compare the characters of two texts, but not their
-  case. Excel uses the order of the language, so a text with an accent or a symbol can
-  have a different position. A binary search in a list that Excel sorted can miss a text.
+* ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of the language for texts,
+  as ``IXLRange.Sort`` does.
 
 Spill range
 -----------

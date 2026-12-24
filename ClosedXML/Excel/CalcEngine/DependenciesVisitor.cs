@@ -292,9 +292,11 @@ namespace ClosedXML.Excel.CalcEngine
                     if (context.HasSpillReference)
                         (height, width) = (XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
 
+                    // The first cell of the sum range can be each cell of the area, e.g. SUMIF(A1:A3,">0",INDEX(B1:B3,3)).
+                    var isAnyCellFirst = node.Parameters[2] is not ReferenceNode;
                     context.AddAreas(sumAreas.Select(x => new SheetArea(x.Name, x.Area
-                        .ExtendBelow(Math.Max(0, height - x.Area.Height))
-                        .ExtendRight(Math.Max(0, width - x.Area.Width)))).ToList());
+                        .ExtendBelow(isAnyCellFirst ? height - 1 : Math.Max(0, height - x.Area.Height))
+                        .ExtendRight(isAnyCellFirst ? width - 1 : Math.Max(0, width - x.Area.Width)))).ToList());
                 }
 
                 return null;

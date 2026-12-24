@@ -97,6 +97,7 @@ internal static class DynamicArrays
         var keys = new List<SortKey>();
         for (var i = 0; i < keyCount; ++i)
         {
+            ctx.ThrowIfCancelled();
             if (!GetItem(indexes, i).ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var index, out error))
                 return error;
 
@@ -154,7 +155,13 @@ internal static class DynamicArrays
             var orderIndex = 2 * i + 2;
             if (orderIndex < args.Length && !args[orderIndex].IsBlank)
             {
-                if (!ToScalarValue(args[orderIndex], ctx).TryPickT0(out var order, out error) || !TryGetOrder(order, ctx, out descending, out error))
+                if (!TryGetArray(args[orderIndex], ctx, out var order, out error))
+                    return error;
+
+                if (order.Width > 1 || order.Height > 1)
+                    return XLError.IncompatibleValue;
+
+                if (!TryGetOrder(order[0, 0], ctx, out descending, out error))
                     return error;
             }
 
@@ -292,7 +299,13 @@ internal static class DynamicArrays
         if (isBinarySearch)
             index = FindSortedItem(ctx, target, items, (int)matchMode, searchMode < 0);
         else if (isWildcardMode && target.TryPickText(out var pattern, out _))
+        {
+            // A longer pattern never matches, but the result of Excel can be different.
+            if (pattern.Length > 255)
+                CalculationRecorder.Current?.EngineDifference();
+
             index = FindPattern(ctx, new Wildcard(pattern), items, searchMode < 0);
+        }
         else
             index = FindFirstItem(ctx, target, items, isWildcardMode ? 0 : (int)matchMode, searchMode < 0);
 
@@ -317,7 +330,7 @@ internal static class DynamicArrays
     /// </summary>
     private static int FindFirstItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool fromLast)
     {
-        var comparer = ScalarValueComparer.SortIgnoreCase;
+        var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
         var nearestIndex = -1;
         var nearest = target;
         for (var i = 0; i < items.Height; ++i)
@@ -361,6 +374,8 @@ internal static class DynamicArrays
     /// </summary>
     private static int FindSortedItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool descending)
     {
+        var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
+
         // Find the first item that is not before the target.
         var low = 0;
         var high = items.Height;
@@ -368,13 +383,13 @@ internal static class DynamicArrays
         {
             ctx.ThrowIfCancelled();
             var middle = low + (high - low) / 2;
-            if (CompareItems(items[middle, 0], target, descending) < 0)
+            if (CompareItems(comparer, items[middle, 0], target, descending) < 0)
                 low = middle + 1;
             else
                 high = middle;
         }
 
-        if (low < items.Height && items[low, 0].HaveSameType(target) && CompareItems(items[low, 0], target, descending) == 0)
+        if (low < items.Height && items[low, 0].HaveSameType(target) && CompareItems(comparer, items[low, 0], target, descending) == 0)
             return low;
 
         if (matchMode == 0)
@@ -388,9 +403,9 @@ internal static class DynamicArrays
     /// <summary>
     /// Compare two values in the order of a sort. A blank value is always the last one.
     /// </summary>
-    private static int CompareItems(ScalarValue x, ScalarValue y, bool descending)
+    private static int CompareItems(ScalarValueComparer comparer, ScalarValue x, ScalarValue y, bool descending)
     {
-        var comparison = ScalarValueComparer.SortIgnoreCase.Compare(x, y);
+        var comparison = comparer.Compare(x, y);
         return descending && !x.IsBlank && !y.IsBlank ? -comparison : comparison;
     }
 
@@ -407,11 +422,12 @@ internal static class DynamicArrays
                 values[line, i] = keys[i].Lines[line, keys[i].Column];
         }
 
+        var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
         lines.AsSpan().Sort((x, y) =>
         {
             for (var i = 0; i < keys.Length; ++i)
             {
-                var comparison = CompareItems(values[x, i], values[y, i], keys[i].Descending);
+                var comparison = CompareItems(comparer, values[x, i], values[y, i], keys[i].Descending);
                 if (comparison != 0)
                     return comparison;
             }

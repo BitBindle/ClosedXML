@@ -226,8 +226,9 @@ have ``i``, ``I``, ``ı`` or ``İ``, ``TEXT``, ``FIXED`` and ``DOLLAR`` of a
 number, and ``UPPER``, ``LOWER`` and ``PROPER`` of a text with one of these
 letters.
 
-``XLCalculationRecordKind.EngineDifference`` marks a ``MATCH`` lookup text or a
-criterion longer than 255 characters, and a wildcard pattern with a ``~`` that
+``XLCalculationRecordKind.EngineDifference`` marks a ``MATCH`` lookup text, a
+criterion or a wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255
+characters, and a wildcard pattern with a ``~`` that
 is not followed by ``*``, ``?`` or ``~``.
 
 A cell gets at most one record of each kind. The records don't change the

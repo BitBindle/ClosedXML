@@ -51,6 +51,8 @@ public class DynamicArrayFunctionTests
     [TestCase("SORT({#N/A;TRUE;\"a\";1;FALSE},1,-1)", "#N/A;TRUE;FALSE;a;1")]
     [TestCase("SORT(B1:B4)", "2;5;7;0")] // A blank cell is the last one
     [TestCase("SORT(B1:B4,1,-1)", "7;5;2;0")]
+    [TestCase("SORT({\"zebra\";\"\u00e9clair\";\"apple\"})", "apple;\u00e9clair;zebra")] // The order of the language
+    [TestCase("SORT({\"b\";\"_a\";\"a\"})", "_a;a;b")]
     [TestCase("SORT(5)", "5")]
     [TestCase("SORT({3;1;2},,-1,{FALSE})", "3")]
     [TestCase("SORT(NA(),1,1,{FALSE,FALSE})", "#N/A,#N/A")]
@@ -76,6 +78,10 @@ public class DynamicArrayFunctionTests
     [TestCase("SORTBY({1;2},{1;2;3})", "#VALUE!")]
     [TestCase("SORTBY({1;2},{1;2},0)", "#VALUE!")]
     [TestCase("SORTBY({1;2},{1;2},B1:B2)", "#VALUE!")]
+    [TestCase("SORTBY({1;2},{1;2},{-1;1})", "#VALUE!")]
+    [TestCase("SORTBY({1;2},{1;2},{-1})", "2;1")]
+    [TestCase("SORTBY({1;2},{1;2},NA())", "#N/A")]
+    [TestCase("SORTBY({\"b\";\"\u00e9\";\"z\"},{\"b\";\"\u00e9\";\"z\"},-1)", "z;\u00e9;b")]
     [TestCase("SORTBY({1,2;3,4},{1;2},1,{1,2})", "#VALUE!")] // The arrays have different directions
     [TestCase("SORTBY(NA(),{1;2})", "#N/A")]
     [TestCase("SORTBY({1;2},NA())", "#N/A")]
@@ -127,6 +133,9 @@ public class DynamicArrayFunctionTests
     [TestCase("XMATCH(5,B1:B4,2)", "2")]
     [TestCase("XMATCH(\"z*\",A1:A4,2)", "#N/A")]
     [TestCase("XMATCH(\"b\",{\"a\",\"c\",1},1)", "2")]
+    [TestCase("XMATCH(\"f\",{\"\u00e9clair\";\"zebra\"},-1)", "1")]
+    [TestCase("XMATCH(\"zebra\",{\"apple\";\"\u00e9clair\";\"zebra\"},0,2)", "3")]
+    [TestCase("XMATCH(\"\u00e9clair\",{\"zebra\";\"\u00e9clair\";\"apple\"},0,-2)", "2")]
     [TestCase("XMATCH(1,{\"1\";TRUE;1})", "3")]
     [TestCase("XMATCH(1,{1;2;1},0,-1)", "3")]
     [TestCase("XMATCH(Z1,B1:B4)", "4")] // A blank value finds a blank cell
@@ -288,6 +297,18 @@ public class DynamicArrayFunctionTests
                 Assert.AreEqual(linear, binary, $"{target} in {array}, mode {mode}");
             }
         }
+    }
+
+    [TestCase("XMATCH(REPT(\"a\",256),{\"a\"},2)", true)]
+    [TestCase("XMATCH(REPT(\"a\",255),{\"a\"},2)", false)]
+    [TestCase("XLOOKUP(\"a~b\",{\"a\"},{\"a\"},,2)", true)]
+    public void Wildcard_that_is_different_in_excel_is_recorded(string formula, bool isRecorded)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet().Cell("A1").SetDynamicFormulaA1(formula);
+        var records = new List<XLCalculationRecord>();
+        wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+        Assert.AreEqual(isRecorded, records.Any(x => x.Kind == XLCalculationRecordKind.EngineDifference));
     }
 
     [TestCase("UNIQUE({\"i\";\"a\"})", true)]
