@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Extensions;
 using ClosedXML.Parser;
@@ -46,39 +47,59 @@ namespace ClosedXML.Excel
                 return null;
 
             var references = new Dictionary<string, TotalsRowReference>(XLHelper.NameComparer);
-            var text = Modify(formula.A1, table, new HideVisitor(table.Area, references));
+            var text = Modify(formula.A1, table, new HideVisitor(table, references));
             return new XLHiddenTotalsRowFormula(table, formula, references, text);
         }
 
         /// <summary>
-        /// Get the same formula for a table with the same area in a different sheet.
+        /// Get the formula for the copy of the table, like the copy of a cell. A reference without a sheet name refers to
+        /// the sheet of the copy. A reference with a sheet name keeps the name.
         /// </summary>
-        internal XLHiddenTotalsRowFormula CopyTo(XLTable table)
+        internal XLHiddenTotalsRowFormula CopyTo(XLTable copy)
         {
+            var text = _text;
             var references = new Dictionary<string, TotalsRowReference>(XLHelper.NameComparer);
+            var otherWorkbookReferences = new Dictionary<string, TotalsRowReference>(XLHelper.NameComparer);
+            var sheetName = _table.Worksheet.Name;
+            var isInOtherWorkbook = copy.Worksheet.Workbook != _table.Worksheet.Workbook;
             foreach (var (name, reference) in _references)
-                references.Add(name, reference.Copy());
+            {
+                if (!reference.HasSheet || (isInOtherWorkbook && reference.Table == _table && XLHelper.SheetNameEquals(sheetName, copy.Worksheet.Name)))
+                    references.Add(name, reference with { Table = copy });
+                else if (!isInOtherWorkbook)
+                    references.Add(name, reference);
+                else
+                    otherWorkbookReferences.Add(name, reference);
+            }
 
-            return new XLHiddenTotalsRowFormula(table, _formula, references, _text);
+            if (isInOtherWorkbook && !XLHelper.SheetNameEquals(sheetName, copy.Worksheet.Name))
+            {
+                // The sheet with this name in the other workbook has no hidden totals row. Thus the references get the rows
+                // that they have when the table shows the totals row. The visitor changes only references with a sheet name.
+                var totalsRow = _table.Area.SliceFromBottom(1).ShiftRows(1);
+                text = XLCellFormula.ShiftText(text, string.Empty, new Point(1, 1), new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheetName, totalsRow), true));
+                text = Modify(text, _table, new ShowVisitor(otherWorkbookReferences, true));
+            }
+
+            return new XLHiddenTotalsRowFormula(copy, _formula, references, text);
         }
 
         /// <summary>
-        /// Change the references after a change of a sheet.
+        /// Change the references after an insert or a delete of cells. Call the method before the table gets its new area.
         /// </summary>
-        internal void ModifyReferences(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
+        internal void Shift(XLAreaShift shift)
+        {
+            _text = Modify(_text, _table, shift.CreateVisitor());
+            foreach (var (name, reference) in _references.ToList())
+                _references[name] = reference.Shift(shift);
+        }
+
+        /// <summary>
+        /// Change the name of a sheet. The references to a totals row get the name from the sheet of their table.
+        /// </summary>
+        internal void RenameSheet(RenameRefModVisitor visitor)
         {
             _text = Modify(_text, _table, visitor);
-            foreach (var reference in _references.Values)
-                reference.ModifyParts(text => Modify(text, _table, visitor));
-        }
-
-        /// <summary>
-        /// Use the rows of the new table area. An insert or a delete of columns must include all these rows.
-        /// </summary>
-        internal void SetTableRows(Area tableArea)
-        {
-            foreach (var reference in _references.Values)
-                reference.SetTableRows(tableArea);
         }
 
         /// <summary>
@@ -86,7 +107,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void WriteTo(XLCell totalsCell)
         {
-            var text = Modify(_text, _table, new ShowVisitor(totalsCell.Point.Row, _references));
+            var text = Modify(_text, _table, new ShowVisitor(_references, false));
             if (_formula.Type == FormulaType.Array)
                 totalsCell.Worksheet.SetArrayFormula(XLCellFormula.Array(text, new Area(totalsCell.Point), _formula.AlwaysCalculateArray));
             else if (_formula.IsDynamic)
@@ -102,58 +123,180 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// A reference that includes the totals row. The sheet does not have that row now. Thus the reference has one
-        /// part for its columns, one for its rows above the totals row and one for its rows below.
+        /// How the rows of a reference relate to the totals row.
         /// </summary>
-        private sealed class TotalsRowReference
+        private enum RowKind
         {
-            private readonly ReferenceArea _reference;
-            private readonly bool _hasSheet;
-            private string _columns;
-            private string? _above;
-            private string? _below;
+            /// <summary>
+            /// The reference includes the totals row. It follows that row, also when the table gets rows without a move of cells.
+            /// </summary>
+            Totals,
 
-            internal TotalsRowReference(ReferenceArea reference, bool hasSheet, Area tableArea)
+            /// <summary>
+            /// The reference has columns outside the table. The hide of the totals row does not move the cells of these
+            /// columns. Thus the reference has the same rows with and without the totals row.
+            /// </summary>
+            Wide,
+
+            /// <summary>
+            /// The reference has only rows above or below the totals row, because a change removed the other rows.
+            /// </summary>
+            Other,
+        }
+
+        /// <summary>
+        /// A reference that included the totals row before the delete of that row.
+        /// </summary>
+        /// <param name="Reference">The original reference. It has the absolute and relative axes.</param>
+        /// <param name="HasSheet">Does the reference have a sheet name?</param>
+        /// <param name="Table">
+        /// The table with the totals row. It is a different table after a copy of a reference with a sheet name.
+        /// </param>
+        private sealed record TotalsRowReference(ReferenceArea Reference, bool HasSheet, XLTable Table)
+        {
+            private RowKind Kind { get; init; }
+
+            private int LeftColumn { get; init; }
+
+            private int RightColumn { get; init; }
+
+            /// <summary>
+            /// The first row in the sheet. For <see cref="RowKind.Totals"/>, it is <c>null</c> if no row is above the totals row.
+            /// </summary>
+            private int? FirstRow { get; init; }
+
+            /// <summary>
+            /// The last row in the sheet. For <see cref="RowKind.Totals"/>, it is <c>null</c> if no row is below the totals row.
+            /// </summary>
+            private int? LastRow { get; init; }
+
+            private bool IsDeleted { get; init; }
+
+            private int HiddenRows => Table.ShowTotalsRow ? 0 : 1;
+
+            private int TotalsRow => Table.Area.BottomRow + HiddenRows;
+
+            internal static TotalsRowReference Create(ReferenceArea reference, bool hasSheet, XLTable table)
             {
-                _reference = reference;
-                _hasSheet = hasSheet;
-                var area = reference.ToAreaFromA1();
-                var totalsRow = tableArea.BottomRow;
-                _columns = new Area(tableArea.TopRow, area.LeftColumn, totalsRow - 1, area.RightColumn).ToString();
-                if (area.TopRow < totalsRow)
-                    _above = new Area(area.TopRow, area.LeftColumn, totalsRow - 1, area.RightColumn).ToString();
-                if (area.BottomRow > totalsRow)
-                    _below = new Area(totalsRow + 1, area.LeftColumn, area.BottomRow, area.RightColumn).ToString();
+                return new TotalsRowReference(reference, hasSheet, table).WithShownArea(reference.ToAreaFromA1(), table.Area);
             }
 
-            internal TotalsRowReference Copy() => (TotalsRowReference)MemberwiseClone();
-
-            internal void ModifyParts(Func<string, string> modify)
+            internal TotalsRowReference Shift(XLAreaShift shift)
             {
-                _columns = modify(_columns);
-                _above = _above is null ? null : modify(_above);
-                _below = _below is null ? null : modify(_below);
-            }
+                if (IsDeleted || shift.Sheet != Table.Worksheet || !Table.RangeAddress.IsValid)
+                    return this;
 
-            internal void SetTableRows(Area tableArea)
-            {
-                if (Area.TryParse(_columns, out var columns))
-                    _columns = new Area(tableArea.TopRow, columns.LeftColumn, tableArea.BottomRow, columns.RightColumn).ToString();
+                // The table can have more columns after a resize.
+                var reference = Kind == RowKind.Wide ? WithShownArea(GetShownArea(), Table.Area) : this;
+                return shift.IsRowShift ? reference.ShiftRows(shift) : reference.ShiftColumns(shift);
             }
 
             /// <summary>
-            /// Get the text of the reference for the new totals row. A deleted part has the text of the error.
+            /// Get the text of the reference.
             /// </summary>
-            internal string GetText(int totalsRow, string sheetName)
+            /// <param name="showHiddenRow">
+            /// If true, a hidden totals row gets the row that it has when it appears again. If false, a reference to a
+            /// hidden totals row is an error, like the reference of a cell.
+            /// </param>
+            internal string GetText(bool showHiddenRow)
             {
-                if (!Area.TryParse(_columns, out var columns))
+                var isHidden = Kind == RowKind.Totals && !Table.ShowTotalsRow && !showHiddenRow;
+                if (IsDeleted || isHidden || !Table.RangeAddress.IsValid)
                     return XLHelper.RefError;
 
-                var topRow = Area.TryParse(_above, out var above) ? Math.Min(above.TopRow, totalsRow) : totalsRow;
-                var bottomRow = Area.TryParse(_below, out var below) ? Math.Max(below.BottomRow, totalsRow) : totalsRow;
-                return _reference
-                    .WithArea(new Area(topRow, columns.LeftColumn, bottomRow, columns.RightColumn))
-                    .GetDisplayStringA1(_hasSheet ? sheetName : null);
+                return Reference.WithArea(GetShownArea()).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);
+            }
+
+            private TotalsRowReference ShiftRows(XLAreaShift shift)
+            {
+                switch (Kind)
+                {
+                    case RowKind.Totals:
+                        // The totals row itself needs no change, because it is always the last row of the table.
+                        var rowAbove = TotalsRow - 1;
+                        var rowBelow = Table.Area.BottomRow + 1;
+                        var above = FirstRow is { } firstRow ? shift.Apply(new Area(firstRow, LeftColumn, Math.Max(firstRow, rowAbove), RightColumn)) : null;
+                        var below = LastRow is { } lastRow ? shift.Apply(new Area(Math.Min(lastRow, rowBelow), LeftColumn, lastRow, RightColumn)) : null;
+                        return this with { FirstRow = above?.TopRow, LastRow = below?.BottomRow };
+
+                    case RowKind.Wide:
+                        // The hide of the totals row deletes only the cells of the table. A delete of the row that has the
+                        // number of the hidden totals row does not remove the cells of the totals row.
+                        var includesTotalsRow = shift.Area.TopRow <= TotalsRow && shift.Area.BottomRow >= TotalsRow;
+                        var isPartial = shift.Area.LeftColumn > LeftColumn || shift.Area.RightColumn < RightColumn;
+                        if (includesTotalsRow && isPartial)
+                            return this;
+
+                        // The delete of all rows of the reference in only some columns removes these columns.
+                        if (shift.Apply(GetSheetArea()) is { } wideArea)
+                            return WithRows(wideArea) with { LeftColumn = wideArea.LeftColumn, RightColumn = wideArea.RightColumn };
+
+                        return includesTotalsRow ? this : this with { IsDeleted = true };
+
+                    default:
+                        return shift.Apply(GetSheetArea()) is { } area ? WithRows(area) : this with { IsDeleted = true };
+                }
+            }
+
+            private TotalsRowReference ShiftColumns(XLAreaShift shift)
+            {
+                // Use the area that the change has in a sheet with the totals row. A change of all rows of the table also
+                // moves the cells of the totals row.
+                var tableArea = Table.Area;
+                var area = shift.Area;
+                var topRow = area.TopRow > tableArea.BottomRow ? area.TopRow + HiddenRows : area.TopRow;
+                var includesTotalsRow = area.BottomRow > tableArea.BottomRow || (area.BottomRow == tableArea.BottomRow && area.TopRow <= tableArea.TopRow);
+                var bottomRow = includesTotalsRow ? Math.Min(area.BottomRow + HiddenRows, XLHelper.MaxRowNumber) : area.BottomRow;
+                var shownShift = shift with { Area = new Area(Math.Min(topRow, bottomRow), area.LeftColumn, bottomRow, area.RightColumn) };
+
+                return shownShift.Apply(GetShownArea()) is { } shownArea && shift.Apply(tableArea) is { } newTableArea
+                    ? WithShownArea(shownArea, newTableArea)
+                    : this with { IsDeleted = true };
+            }
+
+            private Area GetSheetArea() => new(FirstRow ?? TotalsRow, LeftColumn, LastRow ?? TotalsRow, RightColumn);
+
+            /// <summary>
+            /// Get the area of the reference in a sheet with the totals row.
+            /// </summary>
+            private Area GetShownArea()
+            {
+                var totalsRow = TotalsRow;
+                if (Kind == RowKind.Wide)
+                    return GetSheetArea();
+
+                if (Kind == RowKind.Other)
+                    return FirstRow >= totalsRow ? GetSheetArea().ShiftRows(HiddenRows) : GetSheetArea();
+
+                var topRow = Math.Min(FirstRow ?? totalsRow, totalsRow);
+                var bottomRow = Math.Max(LastRow + HiddenRows ?? totalsRow, totalsRow);
+                return new Area(topRow, LeftColumn, bottomRow, RightColumn);
+            }
+
+            private TotalsRowReference WithRows(Area area) => this with { FirstRow = area.TopRow, LastRow = area.BottomRow };
+
+            /// <summary>
+            /// Get the reference with an area of a sheet with the totals row.
+            /// </summary>
+            private TotalsRowReference WithShownArea(Area area, Area tableArea)
+            {
+                var reference = this with { LeftColumn = area.LeftColumn, RightColumn = area.RightColumn };
+                if (area.LeftColumn < tableArea.LeftColumn || area.RightColumn > tableArea.RightColumn)
+                    return reference.WithRows(area) with { Kind = RowKind.Wide };
+
+                var totalsRow = TotalsRow;
+                if (area.BottomRow < totalsRow)
+                    return reference.WithRows(area) with { Kind = RowKind.Other };
+
+                if (area.TopRow > totalsRow)
+                    return reference.WithRows(area.ShiftRows(-HiddenRows)) with { Kind = RowKind.Other };
+
+                return reference with
+                {
+                    Kind = RowKind.Totals,
+                    FirstRow = area.TopRow < totalsRow ? area.TopRow : null,
+                    LastRow = area.BottomRow > totalsRow ? area.BottomRow - HiddenRows : null,
+                };
             }
         }
 
@@ -162,12 +305,13 @@ namespace ClosedXML.Excel
         /// </summary>
         private sealed class HideVisitor : CopyVisitor
         {
-            private readonly Area _tableArea;
+            private readonly XLTable _table;
             private readonly Dictionary<string, TotalsRowReference> _references;
+            private int _lastNameNumber;
 
-            internal HideVisitor(Area tableArea, Dictionary<string, TotalsRowReference> references)
+            internal HideVisitor(XLTable table, Dictionary<string, TotalsRowReference> references)
             {
-                _tableArea = tableArea;
+                _table = table;
                 _references = references;
             }
 
@@ -185,48 +329,49 @@ namespace ClosedXML.Excel
 
             private TransformedSymbol Replace(ModContext ctx, SymbolRange range, ReferenceArea reference, bool hasSheet)
             {
-                if (reference.IsColumnSpan() || reference.IsRowSpan() || !IsChangedByDelete(reference.ToAreaFromA1()))
+                if (reference.IsColumnSpan() || reference.IsRowSpan() || reference.ToAreaFromA1().Intersect(_table.Area.SliceFromBottom(1)) is null)
                     return TransformedSymbol.CopyOriginal(ctx.Formula, range);
 
-                var name = $"_ClosedXML.TotalsRow.{_references.Count}";
-                _references.Add(name, new TotalsRowReference(reference, hasSheet, _tableArea));
+                // The formula can have a defined name with the same text.
+                string name;
+                do
+                {
+                    name = $"_ClosedXML.TotalsRow.{++_lastNameNumber}";
+                } while (ctx.Formula.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+                _references.Add(name, TotalsRowReference.Create(reference, hasSheet, _table));
                 return TransformedSymbol.ToText(ctx.Formula, range, name);
-            }
-
-            /// <summary>
-            /// Does the delete of the totals row remove cells of the area and change the area? An area with more rows and
-            /// with columns that the table does not have stays the same, because only a part of it moves up.
-            /// </summary>
-            private bool IsChangedByDelete(Area area)
-            {
-                var totalsRow = _tableArea.SliceFromBottom(1);
-                if (area.Intersect(totalsRow) is null)
-                    return false;
-
-                var isInColumns = area.LeftColumn >= totalsRow.LeftColumn && area.RightColumn <= totalsRow.RightColumn;
-                return isInColumns || area.Height == 1;
             }
         }
 
         /// <summary>
-        /// Replaces the names with the references to the new totals row.
+        /// Replaces the names with the references to the totals row.
         /// </summary>
         private sealed class ShowVisitor : CopyVisitor
         {
-            private readonly int _totalsRow;
             private readonly Dictionary<string, TotalsRowReference> _references;
+            private readonly bool _showHiddenRow;
 
-            internal ShowVisitor(int totalsRow, Dictionary<string, TotalsRowReference> references)
+            internal ShowVisitor(Dictionary<string, TotalsRowReference> references, bool showHiddenRow)
             {
-                _totalsRow = totalsRow;
                 _references = references;
+                _showHiddenRow = showHiddenRow;
             }
 
             public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
             {
                 return _references.TryGetValue(name.ToString(), out var reference)
-                    ? TransformedSymbol.ToText(ctx.Formula, range, reference.GetText(_totalsRow, ctx.Sheet))
+                    ? TransformedSymbol.ToText(ctx.Formula, range, reference.GetText(_showHiddenRow))
                     : base.Name(ctx, range, name);
+            }
+
+            public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
+            {
+                // The spill of a removed reference is the error, not the error and a spill operator.
+                if (operation == UnaryOperation.SpillRange && arg.AsSpan().SequenceEqual(XLHelper.RefError))
+                    return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+
+                return base.Unary(ctx, range, operation, arg);
             }
         }
     }

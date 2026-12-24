@@ -302,7 +302,7 @@ references to ensure correctness even after table resizing.
 A field has a label or a formula in the totals row. If you set one, ClosedXML removes the other one.
 The formula of a `TotalsRowFunction` follows a new name of its field. If you hide the totals row and show it
 again, ClosedXML writes the labels and the formulas again. A reference to the hidden totals row then refers to
-the new totals row.
+the new totals row. A save with a hidden totals row does not write its labels and formulas.
 
 Auto Filter
 ===========
