@@ -77,14 +77,17 @@ formulas that read the range as dirty:
    wb.MarkDependentsDirty(ws.Row(2));
    wb.RecalculateDirtyFormulas();
 
-A change of an autofilter marks each formula with ``SUBTOTAL`` as dirty.
+A change of an autofilter marks each formula with ``SUBTOTAL`` as dirty. It also
+marks a formula if only a calculation can find its cells, e.g. a formula with
+``INDIRECT`` or ``OFFSET``.
 
 The mark doesn't go past a formula that is already dirty. After
 ``IXLCell.InvalidateFormula()``, call ``MarkDependentsDirty(cell.AsRange())``
 so that the formulas that read the cell become dirty too.
 
 A loaded formula keeps the value of the file until a change of a cell that the
-formula reads. The first read of a formula value after the first change parses
+formula reads. A formula that a change of an autofilter marks keeps the value
+only until this change. The first read of a formula value after the first change parses
 all formulas of the workbook one time to find the dependencies. A load, a change
 and a save without evaluation don't need this step.
 

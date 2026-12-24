@@ -35,7 +35,7 @@ namespace ClosedXML.Excel
                     return;
 
                 _isEnabled = value;
-                OnHiddenRowsChanged();
+                OnFilterChanged();
             }
         }
 
@@ -104,6 +104,15 @@ namespace ClosedXML.Excel
         #endregion IXLAutoFilter Members
 
         /// <summary>
+        /// Tell the calculation engine about a change of the range or of the state. A filter without a condition hides no row.
+        /// </summary>
+        private void OnFilterChanged()
+        {
+            if (HasCondition)
+                OnHiddenRowsChanged();
+        }
+
+        /// <summary>
         /// Tell the calculation engine about a change of the rows that the filter hides. A filter without a range hides no row.
         /// </summary>
         internal void OnHiddenRowsChanged()
@@ -148,6 +157,9 @@ namespace ClosedXML.Excel
             {
                 foreach (IXLRangeRow row in Enumerable.Where(Range.Rows(), r => r.RowNumber() > 1))
                     row.WorksheetRow().Unhide();
+
+                // The user can have hidden the rows, so this also applies to a filter without a condition.
+                OnHiddenRowsChanged();
             }
             return this;
         }
@@ -242,7 +254,7 @@ namespace ClosedXML.Excel
             IsEnabled = true;
 
             // An enabled filter with conditions can get another range.
-            OnHiddenRowsChanged();
+            OnFilterChanged();
             return this;
         }
 

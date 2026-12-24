@@ -167,6 +167,67 @@ namespace ClosedXML.Tests.Excel.AutoFilters
             Assert.AreEqual(30, sheet.Cell("C2").Value);
         }
 
+        [Test]
+        [Issue("212")]
+        public void Filter_of_a_loaded_table_marks_subtotals()
+        {
+            using var stream = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = AddData(wb);
+                ws.Cell("C1").FormulaA1 = "SUBTOTAL(9,A2:A4)";
+                ws.Range("A1:A4").CreateTable("T").AutoFilter.Column(1).GreaterThan(1);
+                wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+            }
+
+            using var loaded = new XLWorkbook(stream);
+            var sheet = loaded.Worksheet("Data");
+            Assert.IsFalse(sheet.Cell("C1").NeedsRecalculation);
+            Assert.AreEqual(5, sheet.Cell("C1").Value);
+
+            sheet.Table("T").AutoFilter.Column(1).EqualTo(3);
+
+            Assert.AreEqual(3, sheet.Cell("C1").Value);
+        }
+
+        [Test]
+        [Issue("212")]
+        public void Each_filter_of_a_sheet_marks_subtotals()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddData(wb);
+            ws.Cell("A11").InsertData(new object[] { "Name", 10, 20, 30 });
+            ws.Cell("C1").FormulaA1 = "SUBTOTAL(9,A2:A4,A12:A14)";
+            Assert.AreEqual(66, ws.Cell("C1").Value);
+
+            ws.Range("A1:A4").SetAutoFilter().Column(1).GreaterThan(1);
+            Assert.AreEqual(65, ws.Cell("C1").Value);
+
+            ws.Range("A11:A14").CreateTable("T").AutoFilter.Column(1).GreaterThan(10);
+            Assert.AreEqual(55, ws.Cell("C1").Value);
+
+            ws.AutoFilter.Clear();
+            Assert.AreEqual(56, ws.Cell("C1").Value);
+        }
+
+        [Test]
+        [Issue("212")]
+        public void Filter_without_a_condition_marks_subtotals_only_if_it_shows_rows()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddData(wb);
+            ws.Cell("C1").FormulaA1 = "SUBTOTAL(109,A2:A4)";
+            ws.Row(4).Hide();
+            Assert.AreEqual(3, ws.Cell("C1").Value);
+
+            ws.Range("A1:A4").SetAutoFilter();
+            Assert.IsFalse(ws.Cell("C1").NeedsRecalculation);
+
+            // The method shows all rows of the range.
+            ws.AutoFilter.Clear();
+            Assert.AreEqual(6, ws.Cell("C1").Value);
+        }
+
         private static readonly TestCaseData[] TableChanges =
         [
             Change("new condition", ws => ws.Table("T").AutoFilter.Column(1).EqualTo(3), 3),
