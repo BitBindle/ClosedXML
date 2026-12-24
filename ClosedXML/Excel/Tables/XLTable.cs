@@ -256,6 +256,11 @@ namespace ClosedXML.Excel
                              Worksheet.Tables.TryGetTable(oldname, out var listedTable) &&
                              ReferenceEquals(listedTable, this);
 
+            // Two sheets can have tables with the same name. A pivot table uses only the table that the lookup finds.
+            var isPivotSource = isInTables &&
+                                Worksheet.Workbook.TryGetTable(oldname, out var sourceTable) &&
+                                ReferenceEquals(sourceTable, this);
+
             _name = value;
 
             // Some totals row formula depend on the table name. Update them.
@@ -263,10 +268,10 @@ namespace ClosedXML.Excel
                 this.Fields.ForEach(f => (f as XLTableField).UpdateTableFieldTotalsRowFormula());
 
             if (isInTables)
-            {
                 Worksheet.Tables.Rename(oldname, this);
+
+            if (isPivotSource)
                 Worksheet.Workbook.PivotCachesInternal.OnTableRenamed(oldname, value);
-            }
         }
 
         /// <summary>

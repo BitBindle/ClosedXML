@@ -253,6 +253,9 @@ If an insert or a delete of rows or columns moves all cells of a pivot table, th
 moves. Its conditional formats move with it. If the change moves only a part of the pivot table, the
 pivot table and its conditional formats stay at their place.
 
+A delete of rows that starts above the pivot table can also include its first rows. The pivot table then
+moves up by the number of deleted rows above it and keeps its size. A delete of columns does the same.
+
 The formulas of these conditional formats follow the move only for references to cells of the pivot
 table. References to other cells stay the same.
 

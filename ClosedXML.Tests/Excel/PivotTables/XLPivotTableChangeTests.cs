@@ -166,6 +166,18 @@ internal class XLPivotTableChangeTests
     }
 
     [Test]
+    public void Position_of_values_field_is_set_when_a_loaded_axis_gets_a_field()
+    {
+        using var created = CreateWorkbook(out var createdTable);
+        createdTable.Values.Add("Price");
+        using var wb = SaveAndLoad(created);
+
+        wb.Worksheet("P").PivotTables.Single().ColumnLabels.Add("Kind");
+
+        Assert.AreEqual("0", GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
+    }
+
+    [Test]
     public void Removed_filter_has_no_hidden_items()
     {
         using var wb = CreateWorkbook(out var pt);
@@ -404,6 +416,91 @@ internal class XLPivotTableChangeTests
         Assert.AreEqual("A6", ((XLPivotTable)pt).Area.ToString());
     }
 
+    [TestCase("order,wrap,filters")]
+    [TestCase("order,filters,wrap")]
+    [TestCase("wrap,order,filters")]
+    [TestCase("wrap,filters,order")]
+    [TestCase("filters,order,wrap")]
+    [TestCase("filters,wrap,order")]
+    public void Filter_layout_keeps_first_cell_of_filters(string calls)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        foreach (var call in calls.Split(','))
+        {
+            if (call == "order")
+                pt.FilterAreaOrder = XLFilterAreaOrder.OverThenDown;
+            else if (call == "wrap")
+                pt.FilterFieldsPageWrap = 2;
+            else
+            {
+                foreach (var name in new[] { "Color", "Kind", "Price" })
+                    pt.ReportFilters.Add(name);
+            }
+
+            Assert.AreEqual("A5", pt.TargetCell.Address.ToString());
+        }
+
+        // Two rows with filters and one blank row are above the pivot table.
+        Assert.AreEqual("A8", ((XLPivotTable)pt).Area.ToString());
+
+        using var loaded = SaveAndLoad(wb);
+        var loadedTable = loaded.Worksheet("P").PivotTables.Single();
+        Assert.AreEqual("A8", ((XLPivotTable)loadedTable).Area.ToString());
+        Assert.AreEqual("A5", loadedTable.TargetCell.Address.ToString());
+    }
+
+    [Test]
+    public void Filter_layout_moves_pivot_table_without_enough_rows_for_filters()
+    {
+        // A file can have an area without enough rows for the filters above it.
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        pt.ReportFilters.Add("Kind");
+        ((XLPivotTable)pt).Area = Area.Parse("A2");
+
+        pt.FilterFieldsPageWrap = 2;
+        Assert.AreEqual("A2", ((XLPivotTable)pt).Area.ToString());
+
+        pt.FilterAreaOrder = XLFilterAreaOrder.OverThenDown;
+        Assert.AreEqual("A3", ((XLPivotTable)pt).Area.ToString());
+    }
+
+    [Test]
+    public void Copy_has_place_for_filters_with_page_wrap()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.SetFilterAreaOrder(XLFilterAreaOrder.OverThenDown).SetFilterFieldsPageWrap(2);
+        foreach (var name in new[] { "Color", "Kind", "Price" })
+            pt.ReportFilters.Add(name);
+
+        var copy = pt.CopyTo(wb.AddWorksheet().Cell("B3"));
+
+        Assert.AreEqual("B3", copy.TargetCell.Address.ToString());
+        Assert.AreEqual("B6", ((XLPivotTable)copy).Area.ToString());
+    }
+
+    [Test]
+    public void Pivot_table_stays_when_not_all_filters_move()
+    {
+        // The filters are in A5:B5 and D5:E5. The pivot table is in A7:B9.
+        using var wb = CreateWorkbook(out var pt);
+        pt.SetFilterAreaOrder(XLFilterAreaOrder.OverThenDown);
+        pt.ReportFilters.Add("Color");
+        pt.ReportFilters.Add("Kind");
+        var table = (XLPivotTable)pt;
+        table.Area = Area.Parse("A7:B9");
+        var ws = pt.Worksheet;
+
+        ws.Range("A1:D1").InsertRowsAbove(1);
+        ws.Range("A1:D1").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreEqual("A7:B9", table.Area.ToString());
+
+        ws.Range("A1:E1").InsertRowsAbove(1);
+        Assert.AreEqual("A8:B10", table.Area.ToString());
+        ws.Range("A1:E1").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreEqual("A7:B9", table.Area.ToString());
+    }
+
     [TestCase("A3")]
     [TestCase("A2")]
     public void Pivot_table_with_filters_in_first_row_moves(string area)
@@ -584,6 +681,22 @@ internal class XLPivotTableChangeTests
         Assert.AreEqual("Orders", GetSource(pt));
         Assert.DoesNotThrow(() => pt.PivotCache.Refresh());
         Assert.AreSame(pt.PivotCache, ws.PivotTables.Add("pt2", ws.Cell("H5"), table).PivotCache);
+    }
+
+    [TestCase("Data", "Orders")]
+    [TestCase("Data2", "Sales")]
+    public void Table_source_ignores_new_name_of_another_table_with_same_name(string renamedSheet, string expectedSource)
+    {
+        using var wb = new XLWorkbook();
+        var table = AddData(wb).CreateTable("Sales");
+        var ws = wb.AddWorksheet("P");
+        var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), table);
+        wb.Worksheet("Data").CopyTo("Data2");
+        Assert.AreEqual("Sales", wb.Worksheet("Data2").Tables.Single().Name);
+
+        wb.Worksheet(renamedSheet).Tables.Single().Name = "Orders";
+
+        Assert.AreEqual(expectedSource, GetSource(pt));
     }
 
     [Test]

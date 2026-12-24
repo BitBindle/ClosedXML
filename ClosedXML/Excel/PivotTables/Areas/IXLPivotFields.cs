@@ -31,7 +31,8 @@ public interface IXLPivotFields : IEnumerable<IXLPivotField>
     IXLPivotField Add(String sourceName, String? customName);
 
     /// <summary>
-    /// Remove all fields from the axis. It also removes data of removed fields, like custom names and items.
+    /// Remove all fields from the axis. The removed fields lose their custom names and their subtotal functions.
+    /// Their items stay, but lose their hidden and collapsed state.
     /// </summary>
     /// <remarks><inheritdoc cref="Remove" path="/remarks/node()"/></remarks>
     void Clear();

@@ -149,6 +149,7 @@ internal class XLPivotTableAxis : IXLPivotFields
     {
         var index = _pivotTable.AddFieldToAxis(sourceName, customName, _axis);
         _fields.Add(index);
+        UpdateDataPosition();
 
         // The axis items of a file don't have a value for the new field.
         _axisItems.Clear();
@@ -201,13 +202,21 @@ internal class XLPivotTableAxis : IXLPivotFields
         _fields.RemoveAt(index);
 
         // The position of the 'data' field changes, when the removed field was before it.
-        var dataFieldIndex = _fields.IndexOf(FieldIndex.DataField);
-        if (dataFieldIndex != -1)
-            _pivotTable.DataPosition = dataFieldIndex;
+        UpdateDataPosition();
 
         // The axis items have a value for each field of the axis, thus they are no longer valid.
         // Excel makes them again, when it refreshes the pivot table.
         _axisItems.Clear();
+    }
+
+    /// <summary>
+    /// Set the position of the 'data' field. The load doesn't set the position.
+    /// </summary>
+    private void UpdateDataPosition()
+    {
+        var dataFieldIndex = _fields.IndexOf(FieldIndex.DataField);
+        if (dataFieldIndex != -1)
+            _pivotTable.DataPosition = dataFieldIndex;
     }
 
     private Int32 IndexOf(String sourceName)

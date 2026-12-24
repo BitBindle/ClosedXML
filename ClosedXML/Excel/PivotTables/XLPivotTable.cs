@@ -25,6 +25,7 @@ namespace ClosedXML.Excel
         private readonly List<XLPivotConditionalFormat> _conditionalFormats = new();
         private XLPivotCache _cache;
         private int _filterFieldsPageWrap;
+        private XLFilterAreaOrder _filterAreaOrder = XLFilterAreaOrder.DownThenOver;
         private String? _errorValueReplacement;
         private bool _outline = true;
         private bool _outlineData = false;
@@ -198,6 +199,8 @@ namespace ClosedXML.Excel
                 newPivotField.AddSelectedValues(originalPivotField.SelectedValues);
             }
 
+            newPivotTable.FilterAreaOrder = FilterAreaOrder;
+            newPivotTable.FilterFieldsPageWrap = FilterFieldsPageWrap;
             foreach (var rf in ReportFilters)
                 CopyPivotField(rf, newPivotTable.ReportFilters.Add(rf.SourceName, rf.CustomName));
 
@@ -229,8 +232,6 @@ namespace ClosedXML.Excel
             newPivotTable.RowHeaderCaption = RowHeaderCaption;
             newPivotTable.MergeAndCenterWithLabels = MergeAndCenterWithLabels;
             newPivotTable.RowLabelIndent = RowLabelIndent;
-            newPivotTable.FilterAreaOrder = FilterAreaOrder;
-            newPivotTable.FilterFieldsPageWrap = FilterFieldsPageWrap;
             newPivotTable.ErrorValueReplacement = ErrorValueReplacement;
             newPivotTable.ShowError = ShowError;
             newPivotTable.ShowMissing = ShowMissing;
@@ -1065,13 +1066,17 @@ namespace ClosedXML.Excel
                 if (value < 0)
                     throw new ArgumentOutOfRangeException();
 
-                _filterFieldsPageWrap = value;
+                ChangeFilterLayout(() => _filterFieldsPageWrap = value);
             }
         }
 
         /// <inheritdoc />
         /// <remarks>Also called <em>PageOverThenDown</em>.</remarks>
-        public XLFilterAreaOrder FilterAreaOrder { get; set; } = XLFilterAreaOrder.DownThenOver;
+        public XLFilterAreaOrder FilterAreaOrder
+        {
+            get => _filterAreaOrder;
+            set => ChangeFilterLayout(() => _filterAreaOrder = value);
+        }
 
         /// <summary>
         /// A flag that indicates whether hidden pivot items should be included in subtotal
@@ -1437,10 +1442,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void OnInsertAreaAndShiftDown(Area insertedArea)
         {
-            if (insertedArea.LeftColumn <= Area.LeftColumn &&
-                insertedArea.RightColumn >= Area.RightColumn &&
-                insertedArea.TopRow <= GetTopRowWithFilters() &&
-                Area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber)
+            var area = GetAreaWithFilters();
+            if (insertedArea.LeftColumn <= area.LeftColumn &&
+                insertedArea.RightColumn >= area.RightColumn &&
+                insertedArea.TopRow <= area.TopRow &&
+                area.BottomRow + insertedArea.Height <= XLHelper.MaxRowNumber)
             {
                 Shift(insertedArea.Height, 0);
             }
@@ -1449,10 +1455,11 @@ namespace ClosedXML.Excel
         /// <inheritdoc cref="OnInsertAreaAndShiftDown"/>
         internal void OnInsertAreaAndShiftRight(Area insertedArea)
         {
-            if (insertedArea.TopRow <= GetTopRowWithFilters() &&
-                insertedArea.BottomRow >= Area.BottomRow &&
-                insertedArea.LeftColumn <= Area.LeftColumn &&
-                Area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber)
+            var area = GetAreaWithFilters();
+            if (insertedArea.TopRow <= area.TopRow &&
+                insertedArea.BottomRow >= area.BottomRow &&
+                insertedArea.LeftColumn <= area.LeftColumn &&
+                area.RightColumn + insertedArea.Width <= XLHelper.MaxColumnNumber)
             {
                 Shift(0, insertedArea.Width);
             }
@@ -1464,11 +1471,12 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void OnDeleteAreaAndShiftLeft(Area deletedArea)
         {
-            if (deletedArea.TopRow <= GetTopRowWithFilters() &&
-                deletedArea.BottomRow >= Area.BottomRow &&
-                deletedArea.LeftColumn < Area.LeftColumn)
+            var area = GetAreaWithFilters();
+            if (deletedArea.TopRow <= area.TopRow &&
+                deletedArea.BottomRow >= area.BottomRow &&
+                deletedArea.LeftColumn < area.LeftColumn)
             {
-                var deletedBefore = Math.Min(deletedArea.RightColumn, Area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
+                var deletedBefore = Math.Min(deletedArea.RightColumn, area.LeftColumn - 1) - deletedArea.LeftColumn + 1;
                 Shift(0, -deletedBefore);
             }
         }
@@ -1479,12 +1487,12 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void OnDeleteAreaAndShiftUp(Area deletedArea)
         {
-            var topRow = GetTopRowWithFilters();
-            if (deletedArea.LeftColumn <= Area.LeftColumn &&
-                deletedArea.RightColumn >= Area.RightColumn &&
-                deletedArea.TopRow < topRow)
+            var area = GetAreaWithFilters();
+            if (deletedArea.LeftColumn <= area.LeftColumn &&
+                deletedArea.RightColumn >= area.RightColumn &&
+                deletedArea.TopRow < area.TopRow)
             {
-                var deletedAbove = Math.Min(deletedArea.BottomRow, topRow - 1) - deletedArea.TopRow + 1;
+                var deletedAbove = Math.Min(deletedArea.BottomRow, area.TopRow - 1) - deletedArea.TopRow + 1;
                 Shift(-deletedAbove, 0);
             }
         }
@@ -1492,7 +1500,7 @@ namespace ClosedXML.Excel
         private void Shift(int rows, int columns)
         {
             // The filters move with the pivot table.
-            var movedArea = new Area(GetTopRowWithFilters(), Area.LeftColumn, Area.BottomRow, Area.RightColumn);
+            var movedArea = GetAreaWithFilters();
             Area = Area.ShiftRows(rows).ShiftColumns(columns);
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
@@ -1513,6 +1521,31 @@ namespace ClosedXML.Excel
         private int GetTopRowWithFilters()
         {
             return Math.Max(Area.TopRow - Filters.GetSizeWithGap().Height, XLHelper.MinRowNumber);
+        }
+
+        /// <summary>
+        /// Get the area of the pivot table and its filters.
+        /// </summary>
+        private Area GetAreaWithFilters()
+        {
+            // A filter has a column for the name and a column for the value. One blank column is between two filters.
+            var filterColumns = Filters.GetSize().Width * 3 - 1;
+            var rightColumn = Math.Min(Area.LeftColumn + filterColumns - 1, XLHelper.MaxColumnNumber);
+            return new Area(GetTopRowWithFilters(), Area.LeftColumn, Area.BottomRow, Math.Max(rightColumn, Area.RightColumn));
+        }
+
+        /// <summary>
+        /// Change the order or the page wrap of the filters. The first cell of the filters stays the same, thus
+        /// the pivot table moves when the filters need a different number of rows.
+        /// </summary>
+        private void ChangeFilterLayout(Action change)
+        {
+            var topRow = GetTopRowWithFilters();
+            var oldHeight = Filters.GetSizeWithGap().Height;
+            change();
+            var newHeight = Filters.GetSizeWithGap().Height;
+            if (newHeight != oldHeight)
+                Area = Area.ShiftRows(topRow + newHeight - Area.TopRow);
         }
 
         /// <summary>
