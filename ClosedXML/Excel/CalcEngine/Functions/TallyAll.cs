@@ -36,7 +36,7 @@ internal class TallyAll : ITally
     /// <summary>
     /// <list type="bullet">
     ///   <item>Scalar values are converted to number, conversion might lead to errors.</item>
-    ///   <item>Array values includes numbers, text is considered a zero and logical values are ignored.</item>
+    ///   <item>Array values include each item. Each item is considered a zero.</item>
     ///   <item>Reference values include logical, number and text is considered a zero.</item>
     /// </list>
     /// Errors are considered zero and are <strong>not</strong> propagated.
@@ -99,6 +99,13 @@ internal class TallyAll : ITally
                 foreach (var value in valuesIterator)
                 {
                     ctx.ThrowIfCancelled();
+
+                    // COUNTA counts each item of an array, e.g. a text or a blank item.
+                    if (isArray && _includeErrors)
+                    {
+                        state = state.Tally(0);
+                        continue;
+                    }
 
                     // Blank lines are ignored. Logical are counted in reference, but not in array.
                     if (!isArray && value.TryPickLogical(out var logical))
