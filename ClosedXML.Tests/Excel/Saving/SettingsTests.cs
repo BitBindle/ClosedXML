@@ -97,6 +97,19 @@ internal class SettingsTests
         Assert.AreEqual(new[] { """<pageSetUpPr fitToPage="1" />""", null, null, null }, ReadPageSetup(saved));
     }
 
+    [Test]
+    public void Fit_to_page_with_automatic_width_and_height_is_kept()
+    {
+        using var file = CreateFile(ws => ws.PageSetup.FitToPages(1, 0));
+        PackageEditor.Edit(file, SheetPart, xml => xml.Replace("<x:pageSetup ", "<x:pageSetup fitToWidth=\"0\" "));
+        var expected = new[] { """<pageSetUpPr fitToPage="1" />""", null, "0", "0" };
+        Assert.AreEqual(expected, ReadPageSetup(file));
+
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(expected, ReadPageSetup(saved));
+    }
+
     /// <returns>The page setup properties, the scale, the width and the height in pages.</returns>
     private static string[] ReadPageSetup(MemoryStream file)
     {
@@ -160,6 +173,34 @@ internal class SettingsTests
         StringAssert.Contains("Arial", PackageEditor.Read(saved, ThemePart).ToString());
         using var reloaded = new XLWorkbook(saved);
         Assert.AreEqual(colors, ReadAllColors(reloaded));
+    }
+
+    [Test]
+    public void Change_of_theme_color_does_not_add_other_missing_color()
+    {
+        using var file = CreateFile();
+        PackageEditor.Edit(file, ThemePart, xml => System.Text.RegularExpressions.Regex.Replace(xml, "<a:folHlink>.*?</a:folHlink>", ""));
+        Assert.IsNull(ReadThemeColor(file, "folHlink"));
+
+        using var wb = new XLWorkbook(file);
+        wb.Theme.Accent1 = XLColor.FromHtml("#FF112233");
+        using (var saved = new MemoryStream())
+        {
+            // The schema requires the color, so the save can't validate the file.
+            wb.SaveAs(saved);
+            Assert.AreEqual("112233", ReadThemeColor(saved, "accent1"));
+            Assert.IsNull(ReadThemeColor(saved, "folHlink"));
+        }
+
+        wb.Theme.FollowedHyperlink = XLColor.FromHtml("#FF445566");
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual("445566", ReadThemeColor(saved, "folHlink"));
+
+        static string ReadThemeColor(MemoryStream file, string name)
+        {
+            var color = PackageEditor.Read(file, ThemePart).Descendants().SingleOrDefault(e => e.Name.LocalName == name);
+            return color?.Elements().Single().Attribute("val")?.Value;
+        }
     }
 
     [Test]
@@ -401,6 +442,21 @@ internal class SettingsTests
 
         using var reloaded = new XLWorkbook(saved);
         Assert.True(reloaded.Worksheet("B").TabActive);
+    }
+
+    [Test]
+    public void Save_removes_selection_of_hidden_sheet()
+    {
+        using var file = CreateFileWithSheets("A", "C");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("C").Hide();
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual((0u, 0u, "A"), ReadTabs(saved));
+
+        Assert.False(wb.Worksheet("C").TabSelected);
+        wb.Worksheet("C").Unhide();
+        using (var saved = PackageEditor.Save(wb))
+            Assert.AreEqual((0u, 0u, "A"), ReadTabs(saved));
     }
 
     [Test]

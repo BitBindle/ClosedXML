@@ -345,6 +345,18 @@ namespace ClosedXML.Excel.IO
         /// <returns>The index of the active tab.</returns>
         private static UInt32 SelectTabs(WorkbookPart workbookPart, Sheets sheets, XLWorkbook xlWorkbook, UInt32 firstVisibleTab, XLWorkbook.SaveContext context)
         {
+            var activeTab = FindTabs(workbookPart, sheets, xlWorkbook, firstVisibleTab, context);
+            var changedSheets = ((IEnumerable<XLWorksheet>)xlWorkbook.WorksheetsInternal)
+                .Where(ws => ws.TabSelected != context.SelectedTabs.Contains(ws.SheetId))
+                .ToList();
+            if (changedSheets.Count > 0)
+                context.SourceActions.Add(() => changedSheets.ForEach(ws => ws.TabSelected = !ws.TabSelected));
+
+            return activeTab;
+        }
+
+        private static UInt32 FindTabs(WorkbookPart workbookPart, Sheets sheets, XLWorkbook xlWorkbook, UInt32 firstVisibleTab, XLWorkbook.SaveContext context)
+        {
             var visibleSheets = xlWorkbook.WorksheetsInternal.Where<XLWorksheet>(ws => ws.Visibility == XLWorksheetVisibility.Visible).ToList();
             context.SelectedTabs.UnionWith(visibleSheets.Where(ws => ws.TabSelected).Select(ws => ws.SheetId));
 
@@ -365,14 +377,7 @@ namespace ClosedXML.Excel.IO
                 var hasOldSelection = ClearUnsupportedSelection(workbookPart, sheets, xlWorkbook) || context.SelectedTabs.Count > 0;
                 context.SelectedTabs.Clear();
                 if (hasOldSelection)
-                {
                     context.SelectedTabs.Add(activeSheet.SheetId);
-                    context.SourceActions.Add(() =>
-                    {
-                        foreach (var worksheet in (IEnumerable<XLWorksheet>)xlWorkbook.WorksheetsInternal)
-                            worksheet.TabSelected = context.SelectedTabs.Contains(worksheet.SheetId);
-                    });
-                }
             }
             else if (xlWorkbook.UnsupportedSheets.Any(us => us.IsReplaced))
             {

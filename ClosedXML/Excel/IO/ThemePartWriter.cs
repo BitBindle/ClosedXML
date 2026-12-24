@@ -19,24 +19,25 @@ namespace ClosedXML.Excel.IO
             if (theme == savedTheme || themePart.Theme?.ThemeElements?.ColorScheme is not { } colorScheme)
                 return;
 
-            Update(savedTheme.Text1, theme.Text1, colorScheme.Dark1Color ??= new Dark1Color());
-            Update(savedTheme.Background1, theme.Background1, colorScheme.Light1Color ??= new Light1Color());
-            Update(savedTheme.Text2, theme.Text2, colorScheme.Dark2Color ??= new Dark2Color());
-            Update(savedTheme.Background2, theme.Background2, colorScheme.Light2Color ??= new Light2Color());
-            Update(savedTheme.Accent1, theme.Accent1, colorScheme.Accent1Color ??= new Accent1Color());
-            Update(savedTheme.Accent2, theme.Accent2, colorScheme.Accent2Color ??= new Accent2Color());
-            Update(savedTheme.Accent3, theme.Accent3, colorScheme.Accent3Color ??= new Accent3Color());
-            Update(savedTheme.Accent4, theme.Accent4, colorScheme.Accent4Color ??= new Accent4Color());
-            Update(savedTheme.Accent5, theme.Accent5, colorScheme.Accent5Color ??= new Accent5Color());
-            Update(savedTheme.Accent6, theme.Accent6, colorScheme.Accent6Color ??= new Accent6Color());
-            Update(savedTheme.Hyperlink, theme.Hyperlink, colorScheme.Hyperlink ??= new Hyperlink());
-            Update(savedTheme.FollowedHyperlink, theme.FollowedHyperlink, colorScheme.FollowedHyperlinkColor ??= new FollowedHyperlinkColor());
+            Update(savedTheme.Text1, theme.Text1, () => colorScheme.Dark1Color ??= new Dark1Color());
+            Update(savedTheme.Background1, theme.Background1, () => colorScheme.Light1Color ??= new Light1Color());
+            Update(savedTheme.Text2, theme.Text2, () => colorScheme.Dark2Color ??= new Dark2Color());
+            Update(savedTheme.Background2, theme.Background2, () => colorScheme.Light2Color ??= new Light2Color());
+            Update(savedTheme.Accent1, theme.Accent1, () => colorScheme.Accent1Color ??= new Accent1Color());
+            Update(savedTheme.Accent2, theme.Accent2, () => colorScheme.Accent2Color ??= new Accent2Color());
+            Update(savedTheme.Accent3, theme.Accent3, () => colorScheme.Accent3Color ??= new Accent3Color());
+            Update(savedTheme.Accent4, theme.Accent4, () => colorScheme.Accent4Color ??= new Accent4Color());
+            Update(savedTheme.Accent5, theme.Accent5, () => colorScheme.Accent5Color ??= new Accent5Color());
+            Update(savedTheme.Accent6, theme.Accent6, () => colorScheme.Accent6Color ??= new Accent6Color());
+            Update(savedTheme.Hyperlink, theme.Hyperlink, () => colorScheme.Hyperlink ??= new Hyperlink());
+            Update(savedTheme.FollowedHyperlink, theme.FollowedHyperlink, () => colorScheme.FollowedHyperlinkColor ??= new FollowedHyperlinkColor());
 
-            static void Update(XLColor savedColor, XLColor color, Color2Type element)
+            static void Update(XLColor savedColor, XLColor color, Func<Color2Type> getOrAddElement)
             {
                 if (color.Equals(savedColor))
                     return;
 
+                var element = getOrAddElement();
                 element.RemoveAllChildren();
                 element.AppendChild(new RgbColorModelHex { Val = color.Color.ToHex().Substring(2) });
             }

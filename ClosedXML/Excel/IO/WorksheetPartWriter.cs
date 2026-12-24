@@ -106,7 +106,7 @@ namespace ClosedXML.Excel.IO
                 worksheet.SheetProperties.PageSetupProperties ??= new PageSetupProperties();
                 worksheet.SheetProperties.PageSetupProperties.FitToPage = true;
             }
-            else if (worksheet.SheetProperties.PageSetupProperties is { } pageSetupProperties)
+            else if (xlWorksheet.PageSetup.Scale > 0 && worksheet.SheetProperties.PageSetupProperties is { } pageSetupProperties)
             {
                 pageSetupProperties.FitToPage = null;
                 if (!pageSetupProperties.HasAttributes)
