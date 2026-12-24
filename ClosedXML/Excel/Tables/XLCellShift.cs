@@ -1,0 +1,43 @@
+using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
+
+namespace ClosedXML.Excel
+{
+    /// <summary>
+    /// An insert or a delete of cells that moves other cells of the sheet.
+    /// </summary>
+    /// <param name="Sheet">The sheet of the change.</param>
+    /// <param name="Area">The inserted or the deleted area.</param>
+    /// <param name="IsInsert"><c>true</c> for an insert, <c>false</c> for a delete.</param>
+    /// <param name="IsRowShift"><c>true</c> if cells move down or up, <c>false</c> if they move right or left.</param>
+    internal readonly record struct XLCellShift(XLWorksheet Sheet, Area Area, bool IsInsert, bool IsRowShift)
+    {
+        /// <summary>
+        /// Get the new place of an area in the same sheet. An area stays the same if only a part of it moves.
+        /// </summary>
+        /// <returns>The new area, or <c>null</c> if the sheet does not have the cells after the change.</returns>
+        internal Area? Apply(Area area)
+        {
+            Area? shifted;
+            var isShifted = (IsInsert, IsRowShift) switch
+            {
+                (true, true) => area.TryInsertAreaAndShiftDown(Area, out shifted),
+                (true, false) => area.TryInsertAreaAndShiftRight(Area, out shifted),
+                (false, true) => area.TryDeleteAreaAndShiftUp(Area, out shifted),
+                (false, false) => area.TryDeleteAreaAndShiftLeft(Area, out shifted),
+            };
+            return isShifted ? shifted : area;
+        }
+
+        /// <summary>
+        /// Create a visitor that changes the references of a formula.
+        /// </summary>
+        internal CopyVisitor CreateVisitor()
+        {
+            var sheetArea = new SheetArea(Sheet.Name, Area);
+            return IsInsert
+                ? new ReferenceShiftOnInsertRefModVisitor(sheetArea, IsRowShift)
+                : new ReferenceShiftOnDeleteRefModVisitor(sheetArea, IsRowShift ? XLShiftDeletedCells.ShiftCellsUp : XLShiftDeletedCells.ShiftCellsLeft);
+        }
+    }
+}

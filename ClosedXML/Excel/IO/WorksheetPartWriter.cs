@@ -2675,7 +2675,7 @@ namespace ClosedXML.Excel.IO
                 return context.GetStyleId(worksheet.Internals.ColumnsCollection.GetFormat(xlCell.Point.Column) ?? worksheet.FormatValue);
             }
 
-            // Get the label of a cell in the totals row (xor with function). If the label is white space,
+            // Get the label of a cell in the totals row (xor with function). If the cell does not have the label,
             // return null and the writer writes the cell value. The lambdas capture the cell, so they
             // are in a separate method. The compiler allocates the closure for a captured parameter at
             // the start of the method, and WriteCell runs for each cell.
@@ -2683,7 +2683,7 @@ namespace ClosedXML.Excel.IO
             {
                 var table = xlCell.Worksheet.Tables.First<XLTable>(t => t.AsRange().Contains(xlCell));
                 var field = (XLTableField)table.Fields.First(f => f.Column.ColumnNumber() == xlCell.Address.ColumnNumber);
-                return String.IsNullOrWhiteSpace(field.TotalsRowLabel) ? null : field.TotalsRowLabel;
+                return field.GetLabelOfTotalsCell();
             }
         }
 

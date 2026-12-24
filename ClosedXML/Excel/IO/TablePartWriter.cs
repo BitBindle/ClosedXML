@@ -150,8 +150,8 @@ namespace ClosedXML.Excel.IO
                         }
                     }
 
-                    if (!String.IsNullOrWhiteSpace(xlField.TotalsRowLabel))
-                        tableColumn.TotalsRowLabel = xlField.TotalsRowLabel;
+                    if (xlField.GetLabelOfTotalsCell() is { } totalsRowLabel)
+                        tableColumn.TotalsRowLabel = XmlEncoder.EncodeString(totalsRowLabel, escapeLineFeed: true);
                 }
                 tableColumns.AppendChild(tableColumn);
             }
