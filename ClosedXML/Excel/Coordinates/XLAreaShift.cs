@@ -132,8 +132,7 @@ internal sealed class XLAreaShift
             return [];
 
         // A move loses a reference that is outside of the sheet for some cells. Then keep one rule.
-        var originalFormulas = rule.GetRelativeFormulas();
-        if (originalFormulas.All(formula => formula.Length == 0) || !parts.All(part => CanMove(rule, originalFormulas, part.Part.FirstPoint)))
+        if (rule.GetRelativeFormulas().All(formula => formula.Length == 0) || !parts.All(part => rule.CanMoveFormulas(part.Part.FirstPoint)))
             return [];
 
         // The delete can remove all cells of a part.
@@ -205,15 +204,6 @@ internal sealed class XLAreaShift
     }
 
     /// <summary>
-    /// Can the formulas move from the first cell of the rule to the destination and keep all references?
-    /// </summary>
-    private static bool CanMove(IXLAreaFormulas rule, IReadOnlyList<string> relativeFormulas, Point destination)
-    {
-        var copy = rule.CreateCopy(new XLAreaList(new Area(destination)));
-        return copy.GetRelativeFormulas().SequenceEqual(relativeFormulas);
-    }
-
-    /// <summary>
     /// Get the formulas that a part of a rule needs after the shift. The result is null when the shift removes the part.
     /// </summary>
     private IReadOnlyList<string>? GetShiftedFormulas(XLWorksheet ruleSheet, IXLAreaFormulas rule, Area part)
@@ -256,7 +246,7 @@ internal sealed class XLAreaShift
             if (firstPoint != shiftedOrigin)
             {
                 rule.Areas = new XLAreaList(new Area(shiftedOrigin));
-                if (CanMove(rule, rule.GetRelativeFormulas(), firstPoint))
+                if (rule.CanMoveFormulas(firstPoint))
                 {
                     rule.MoveFormulas(shiftedOrigin, firstPoint);
                 }

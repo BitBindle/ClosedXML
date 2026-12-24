@@ -46,13 +46,12 @@ namespace ClosedXML.Excel
             Initialize();
         }
 
+        /// <summary>
+        /// Copy the settings and the texts of the formulas. The method does not change the areas.
+        /// </summary>
         internal void CopyFrom(IXLDataValidation dataValidation)
         {
             if (dataValidation == this) return;
-
-            var addRanges = Areas.Count == 0;
-            if (addRanges)
-                AddRanges(dataValidation.Ranges);
 
             IgnoreBlanks = dataValidation.IgnoreBlanks;
             InCellDropdown = dataValidation.InCellDropdown;
@@ -69,10 +68,6 @@ namespace ClosedXML.Excel
             // A moved formula can be longer than the limit of the setter, so set the fields.
             minValue = dataValidation.MinValue;
             maxValue = dataValidation.MaxValue;
-
-            // The ranges can have a different order than the areas.
-            if (addRanges && dataValidation is XLDataValidation { Areas.Count: > 0 } original && Areas.Count > 0)
-                MoveFormulas(original.Areas[0].FirstPoint, Areas[0].FirstPoint);
         }
 
         /// <inheritdoc/>

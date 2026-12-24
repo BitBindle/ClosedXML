@@ -20,8 +20,8 @@ namespace ClosedXML.Excel
     /// </para>
     /// <para>
     /// An insert or a delete of cells and a rename of a sheet change the references in the formulas, on all sheets.
-    /// The load makes one rule for each range of a rule in the file. The save joins rules that do the same check in
-    /// each cell.
+    /// The load makes one rule for each rule in the file, also when it has many ranges. The save joins rules that do
+    /// the same check in each cell.
     /// </para>
     /// </remarks>
     public interface IXLDataValidation

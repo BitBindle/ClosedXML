@@ -6,6 +6,7 @@ using ClosedXML.Excel;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Tests.Excel.Coordinates;
 
@@ -228,17 +229,19 @@ public class AreaFormulaTests
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
         wb.AddWorksheet("Other");
-        var formula = "LEN(\"" + new string('x', 200) + "\")>Other!A9+A9+A9+A9+A9+A9+A9+A9+A9";
-        AddDataValidation(ws, "A1", formula);
+        var formula = "LEN(\"" + new string('x', 200) + "\")+A9+A9+A9+A9+A9+A9+A9+A9+A9+A9+A9";
+        ws.Cell("A1").CreateDataValidation().WholeNumber.Between("Other!$A$1", formula);
         ws.Row(1).InsertRowsAbove(100000);
-        var expected = GetDataValidations(ws);
+        var expected = ws.DataValidations.Single().MaxValue;
+        Assert.That(expected.Length, Is.GreaterThan(255));
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms, validate: true);
-        using var loaded = new XLWorkbook(ms);
+        using (var document = SpreadsheetDocument.Open(ms, false))
+            Assert.AreEqual(1, document.WorkbookPart!.WorksheetParts.Sum(part => part.Worksheet!.Descendants<X14.DataValidation>().Count()));
 
-        Assert.That(expected.Length, Is.GreaterThan(255));
-        Assert.AreEqual(expected, GetDataValidations(loaded.Worksheet(1)));
+        using var loaded = new XLWorkbook(ms);
+        Assert.AreEqual(expected, loaded.Worksheet(1).DataValidations.Single().MaxValue);
     }
 
     [TestCase(true)]
@@ -330,7 +333,7 @@ public class AreaFormulaTests
         ws.Range("G5:G6").CreateDataValidation().Custom("$B$1>5");
         ws.Range("G1:G2").CreateDataValidation().Custom("$B$1>5");
 
-        CollectionAssert.AreEqual(new[] { "A1:A1 B1>5", "A2:A2 B1>5", "D1:D2 F1>5", "G1:G2 G5:G6 $B$1>5" }, SaveAndReadDataValidations(wb));
+        CollectionAssert.AreEqual(new[] { "A1:A1 B1>5", "A2:A2 B1>5", "D1:D2 F1>5", "G5:G6 G1:G2 $B$1>5" }, SaveAndReadDataValidations(wb));
     }
 
     [TestCase(true)]
@@ -353,12 +356,119 @@ public class AreaFormulaTests
 
         using (var wb = new XLWorkbook(ms))
         {
-            Assert.AreEqual("D5:D6 E5>5 | A1:A3 B1>5 | H5:H6 Other!B5:B7 | H1:H1 Other!B1:B3", GetDataValidations(wb.Worksheet(1)));
+            Assert.AreEqual("D5:D6 A1:A3 E5>5 | H5:H6 H1:H1 Other!B5:B7", GetDataValidations(wb.Worksheet(1)));
             wb.SaveAs(ms, new SaveOptions { ConsolidateDataValidationRanges = consolidate, ValidatePackage = true });
         }
 
-        var expected = consolidate ? new[] { "A1:A3 D5:D6 B1>5" } : new[] { "D5:D6 E5>5", "A1:A3 B1>5" };
-        CollectionAssert.AreEqual(expected, ReadDataValidations(ms));
+        CollectionAssert.AreEqual(new[] { "D5:D6 A1:A3 E5>5" }, ReadDataValidations(ms));
+    }
+
+    [TestCase("A1:A4 A6:A10", "B1>5", "A1:A4 A6:A10 B1>5")]
+    [TestCase("C1:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
+    [TestCase("C1:C5 C6:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
+    [TestCase("A3:A4 A1:A2", "B3>5", "A1:A4 B1>5")]
+    // For the cell A1, the reference is outside of the sheet. The file must keep the formula.
+    [TestCase("C1:C10 A1:A10", "A1>5", "C1:C10 A1:A10 A1>5")]
+    [TestCase("B1:B10 A1:A10", "A1>5", "B1:B10 A1:A10 A1>5")]
+    // An area contains the first cell of the rule.
+    [TestCase("B2:B3 A1:C4", "D2>5", "A1:C4 C1>5")]
+    public void Load_and_save_keep_the_formula_of_each_area(string areas, string formula, string expected)
+    {
+        // A data validation with a range of a different sheet goes to the extension list.
+        foreach (var isExtension in new[] { false, true })
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                wb.AddWorksheet("Other");
+                ws.Cell("A1").CreateDataValidation().WholeNumber.Between(isExtension ? "Other!$A$1" : "0", formula);
+                wb.SaveAs(ms, validate: true);
+            }
+
+            using (var document = SpreadsheetDocument.Open(ms, true))
+            {
+                foreach (var part in document.WorkbookPart!.WorksheetParts)
+                {
+                    foreach (var validation in part.Worksheet!.Descendants<DataValidation>())
+                        validation.SequenceOfReferences!.InnerText = areas;
+
+                    foreach (var validation in part.Worksheet!.Descendants<X14.DataValidation>())
+                        validation.ReferenceSequence!.Text = areas;
+                }
+            }
+
+            using (var wb = new XLWorkbook(ms))
+                wb.SaveAs(ms, validate: true);
+
+            using (var document = SpreadsheetDocument.Open(ms, false))
+            {
+                var validations = document.WorkbookPart!.WorksheetParts.SelectMany(part => isExtension
+                    ? part.Worksheet!.Descendants<X14.DataValidation>().Select(dv => $"{dv.ReferenceSequence!.Text} {dv.DataValidationForumla2!.InnerText}")
+                    : part.Worksheet!.Descendants<DataValidation>().Select(dv => $"{dv.SequenceOfReferences!.InnerText} {dv.Formula2!.Text}")).ToList();
+                CollectionAssert.AreEqual(new[] { expected }, validations);
+            }
+        }
+    }
+
+    [Test]
+    public void Copy_to_a_cell_keeps_the_data_validation_of_the_other_areas()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        AddDataValidation(ws, "A1:A4 C1:C4", "B1>5");
+        AddDataValidation(ws, "F9", "G9>7");
+
+        ws.Cell("H1").CopyTo("A1");
+        ws.Cell("F9").CopyTo("C1");
+
+        Assert.AreEqual("A2:A4 C2:C4 B2>5 | F9:F9 G9>7 | C1:C1 D1>7", GetDataValidations(ws));
+
+        ws.Cell("A2").CopyTo("C2");
+
+        Assert.AreEqual("A2:A4 C2:C4 B2>5 | F9:F9 G9>7 | C1:C1 D1>7", GetDataValidations(ws));
+    }
+
+    [TestCase("A1:A3", "A1:A3", "D5", "A1:A3 B1>5 | D5:D7 E5>5")]
+    [TestCase("A1:A3 C1:C3", "A2:C3", "D5", "A1:A3 C1:C3 B1>5 | D5:D6 F5:F6 E5>5")]
+    [TestCase("A1:A10", "A5:A6", "A1", "A3:A10 B3>5 | A1:A2 B1>5")]
+    [TestCase("A1:A4", "A2:A4", "A1", "A4:A4 B4>5 | A1:A3 B1>5")]
+    public void Copy_of_a_range_moves_the_formula_of_the_data_validation(string areas, string copied, string target, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        AddDataValidation(ws, areas, "B1>5");
+
+        ws.Range(copied).CopyTo(ws.Cell(target));
+
+        Assert.AreEqual(expected, GetDataValidations(ws));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void New_conditional_format_stays_after_the_parts_of_a_loaded_one(bool consolidate)
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            AddConditionalFormat(ws, "A1:C3", "$E1>1");
+            AddConditionalFormat(ws, "A1:C3", "$E1>2");
+            wb.SaveAs(ms, validate: true);
+        }
+
+        using (var wb = new XLWorkbook(ms))
+        {
+            var ws = wb.Worksheets.Single();
+            AddConditionalFormat(ws, "A1:C3", "$E1>3");
+            ws.Range("A1:A1").InsertRowsAbove(1);
+            wb.SaveAs(ms, new SaveOptions { ConsolidateConditionalFormatRanges = consolidate, ValidatePackage = true });
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        Assert.AreEqual(
+            "A2:A4 $E1>1 | B1:C3 $E1>1 | A2:A4 $E1>2 | B1:C3 $E1>2 | A2:A4 $E1>3 | B1:C3 $E1>3",
+            GetConditionalFormats(loaded.Worksheets.Single()));
     }
 
     [Test]
@@ -384,7 +494,7 @@ public class AreaFormulaTests
         var ws = wb.AddWorksheet();
         AddDataValidation(ws, "D5:D6 A1:A3", "E5>5");
 
-        Assert.AreEqual("A1:A3 D5:D6 B1>5", GetDataValidations(ws.CopyTo("Copy")));
+        Assert.AreEqual("D5:D6 A1:A3 E5>5", GetDataValidations(ws.CopyTo("Copy")));
     }
 
     private static void AddConditionalFormat(IXLWorksheet ws, string areas, string formula)

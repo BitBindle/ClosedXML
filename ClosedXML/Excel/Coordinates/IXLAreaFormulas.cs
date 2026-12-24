@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel;
@@ -56,5 +57,18 @@ internal static class XLAreaFormulasExtensions
         }
 
         rule.Areas = areas;
+    }
+
+    /// <summary>
+    /// Can the formulas move from the first cell of the rule to the destination and keep all references? A reference
+    /// can be outside of the sheet for the destination.
+    /// </summary>
+    internal static bool CanMoveFormulas(this IXLAreaFormulas rule, Point destination)
+    {
+        if (rule.Areas[0].FirstPoint == destination)
+            return true;
+
+        var copy = rule.CreateCopy(new XLAreaList(new Area(destination)));
+        return copy.GetRelativeFormulas().SequenceEqual(rule.GetRelativeFormulas());
     }
 }

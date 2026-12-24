@@ -511,31 +511,43 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.SequenceOfReferences?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
-            Point? origin = null;
-            foreach (var rangeAddress in txt.Split(' '))
-            {
-                var area = Area.Parse(rangeAddress);
-                origin ??= area.FirstPoint;
-                var dvt = ws.DataValidations.Create(area);
-                if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
-                if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
-                if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
-                if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
-                if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
-                if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
-                if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
-                if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
-                if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
-                if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
-                if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                dvt.SetLoadedFormulas(
-                    dvs.Formula1 is { } formula1 ? DecodeFormula(formula1.Text) : null,
-                    dvs.Formula2 is { } formula2 ? DecodeFormula(formula2.Text) : null);
+            var dvt = CreateDataValidation(ws, txt, out var origin);
+            if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
+            if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
+            if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
+            if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
+            if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
+            if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
+            if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
+            if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
+            if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
+            if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
+            if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
+            dvt.SetLoadedFormulas(
+                dvs.Formula1 is { } formula1 ? DecodeFormula(formula1.Text) : null,
+                dvs.Formula2 is { } formula2 ? DecodeFormula(formula2.Text) : null);
 
-                // The relative references of the formulas belong to the first cell of the first area.
-                dvt.MoveFormulas(origin.Value, area.FirstPoint);
-            }
+            // An area can replace the first one, but the formulas in the file belong to the first one.
+            dvt.MoveFormulas(origin, dvt.Areas[0].FirstPoint);
         }
+    }
+
+    /// <summary>
+    /// Create one data validation for all areas, because the formulas are relative to the first cell of the first area.
+    /// </summary>
+    /// <param name="ws">The sheet of the data validation.</param>
+    /// <param name="sequenceOfReferences">The areas in the file.</param>
+    /// <param name="origin">The first cell of the first area in the file.</param>
+    private static XLDataValidation CreateDataValidation(XLWorksheet ws, string sequenceOfReferences, out Point origin)
+    {
+        var areas = sequenceOfReferences.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var firstArea = Area.Parse(areas[0]);
+        origin = firstArea.FirstPoint;
+        var dataValidation = ws.DataValidations.Create(firstArea);
+        foreach (var area in areas.Skip(1))
+            ws.DataValidations.AddArea(dataValidation, Area.Parse(area));
+
+        return dataValidation;
     }
 
     private static void LoadHyperlinks(Hyperlinks hyperlinks, WorksheetPart worksheetPart, XLWorksheet ws)
@@ -712,30 +724,24 @@ internal class WorksheetPartReader
         {
             String? txt = dvs.ReferenceSequence?.InnerText;
             if (String.IsNullOrWhiteSpace(txt)) continue;
-            Point? origin = null;
-            foreach (var rangeAddress in txt.Split(' '))
-            {
-                var area = Area.Parse(rangeAddress);
-                origin ??= area.FirstPoint;
-                var dvt = ws.DataValidations.Create(area);
-                if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
-                if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
-                if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
-                if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
-                if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
-                if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
-                if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
-                if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
-                if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
-                if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
-                if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
-                dvt.SetLoadedFormulas(
-                    dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.RestoreSpillOperator(formula1.InnerText) : null,
-                    dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
+            var dvt = CreateDataValidation(ws, txt, out var origin);
+            if (dvs.AllowBlank != null) dvt.IgnoreBlanks = dvs.AllowBlank;
+            if (dvs.ShowDropDown != null) dvt.InCellDropdown = !dvs.ShowDropDown.Value;
+            if (dvs.ShowErrorMessage != null) dvt.ShowErrorMessage = dvs.ShowErrorMessage;
+            if (dvs.ShowInputMessage != null) dvt.ShowInputMessage = dvs.ShowInputMessage;
+            if (dvs.PromptTitle?.Value is { } promptTitle) dvt.InputTitle = XStringConvert.Decode(promptTitle);
+            if (dvs.Prompt?.Value is { } prompt) dvt.InputMessage = XStringConvert.Decode(prompt);
+            if (dvs.ErrorTitle?.Value is { } errorTitle) dvt.ErrorTitle = XStringConvert.Decode(errorTitle);
+            if (dvs.Error?.Value is { } error) dvt.ErrorMessage = XStringConvert.Decode(error);
+            if (dvs.ErrorStyle != null) dvt.ErrorStyle = dvs.ErrorStyle.Value.ToClosedXml();
+            if (dvs.Type != null) dvt.AllowedValues = dvs.Type.Value.ToClosedXml();
+            if (dvs.Operator != null) dvt.Operator = dvs.Operator.Value.ToClosedXml();
+            dvt.SetLoadedFormulas(
+                dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.RestoreSpillOperator(formula1.InnerText) : null,
+                dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
 
-                // The relative references of the formulas belong to the first cell of the first area.
-                dvt.MoveFormulas(origin.Value, area.FirstPoint);
-            }
+            // An area can replace the first one, but the formulas in the file belong to the first one.
+            dvt.MoveFormulas(origin, dvt.Areas[0].FirstPoint);
         }
 
         foreach (var conditionalFormattingRule in extensions

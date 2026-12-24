@@ -26,7 +26,11 @@ namespace ClosedXML.Excel
             if (dataValidation == null)
                 throw new ArgumentNullException(nameof(dataValidation));
 
-            var dv = (XLDataValidation)dataValidation;
+            return Add((XLDataValidation)dataValidation);
+        }
+
+        internal XLDataValidation Add(XLDataValidation dv)
+        {
             if (dv.Worksheet != _worksheet)
                 return CopyFrom(dv);
 
@@ -38,7 +42,7 @@ namespace ClosedXML.Excel
                 // Adding a range can split current one -> clear existing DVs so new one can be
                 // added and "one DV per cell" is kept.
                 foreach (var area in dv.Areas)
-                    RemoveCells(area);
+                    Delete(area);
 
                 _dataValidations.Add(dv);
             }
@@ -158,25 +162,45 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLDataValidation CopyFrom(XLDataValidation original)
         {
-            var dv = new XLDataValidation(_worksheet);
-            _dataValidations.Add(dv);
+            // The areas keep their order, because the formulas are relative to the first cell of the first area.
+            var dv = new XLDataValidation(_worksheet) { Areas = original.Areas };
             dv.CopyFrom(original);
-            return dv;
+            return Add(dv);
         }
 
+        /// <summary>
+        /// Create the data validations for a copy of an area. Each copy has only the cells of the copied area. The
+        /// copies do not belong to the sheet yet, so the caller can change the target first.
+        /// </summary>
+        /// <param name="sourceSheet">The sheet of the copied area.</param>
+        /// <param name="sourceArea">The copied area.</param>
+        /// <param name="targetPoint">The first cell of the copy.</param>
+        internal List<XLDataValidation> CreateCopies(XLWorksheet sourceSheet, Area sourceArea, Point targetPoint)
+        {
+            var copies = new List<XLDataValidation>();
+            foreach (var original in sourceSheet.DataValidations._dataValidations)
+            {
+                if (original.Areas.TryCopyAreaTo(targetPoint, sourceArea, out var targetAreas))
+                    copies.Add(new XLDataValidation(_worksheet, original, targetAreas));
+            }
+
+            return copies;
+        }
+
+        /// <summary>
+        /// Remove the data validation from the cells of an area. The other cells keep their data validation.
+        /// </summary>
         internal void Delete(Area areaToDelete)
         {
             for (var i = _dataValidations.Count - 1; i >= 0; --i)
             {
                 var dataValidation = _dataValidations[i];
-                foreach (var dataValidationArea in dataValidation.Areas)
-                {
-                    if (dataValidationArea.Intersects(areaToDelete))
-                    {
-                        _dataValidations.RemoveAt(i);
-                        break;
-                    }
-                }
+                if (!dataValidation.Areas.IntersectsWith(areaToDelete))
+                    continue;
+
+                dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(areaToDelete));
+                if (dataValidation.Areas.Count == 0)
+                    _dataValidations.RemoveAt(i);
             }
         }
 
@@ -216,17 +240,17 @@ namespace ClosedXML.Excel
                 var similarRules = rules.Where(r => areEqual(consRule, r)).ToList();
                 similarRules.ForEach(r => rules.Remove(r));
 
-                IXLRanges consolidatedRanges = new XLRanges(_worksheet);
-                foreach (var similarRuleArea in similarRules.SelectMany(dv => dv.Areas))
-                    consolidatedRanges.Add(_worksheet.Range(XLRangeAddress.FromSheetRange(_worksheet, similarRuleArea)));
+                if (consRule.Areas.Count == 0)
+                    continue;
 
-                consolidatedRanges = consolidatedRanges.Consolidate();
-
-                var origin = consRule.Areas.Count > 0 ? consRule.Areas[0].FirstPoint : (Point?)null;
-                consRule.ClearRanges();
-                consRule.AddRanges(consolidatedRanges);
-                if (origin is not null)
-                    consRule.MoveFormulas(origin.Value, consRule.Areas[0].FirstPoint);
+                // Keep the first cell of the rule if an area starts there. A move of the formulas can lose a reference
+                // that is outside of the sheet for the new first cell. Then keep the areas.
+                var areas = new XLAreaList(similarRules.SelectMany(dv => dv.Areas).ToList());
+                var consolidatedAreas = areas.GetConsolidated().WithFirstPoint(areas[0].FirstPoint);
+                if (consRule.CanMoveFormulas(consolidatedAreas[0].FirstPoint))
+                    consRule.SetAreas(consolidatedAreas);
+                else
+                    consRule.Areas = areas;
             }
         }
 
@@ -249,7 +273,7 @@ namespace ClosedXML.Excel
                 // Area could cover whole modifiedDataValidation and could remove the modifiedDV
                 // before the addedArea could be added to the modifiedDV. To avoid this, it is not
                 // cleared.
-                if (dataValidation == modifiedDataValidation)
+                if (dataValidation == modifiedDataValidation || !dataValidation.Areas.IntersectsWith(addedArea))
                     continue;
 
                 dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(addedArea));
@@ -296,20 +320,6 @@ namespace ClosedXML.Excel
             {
                 var origin = dataValidation.Areas.Count > 0 ? dataValidation.Areas[0].FirstPoint : new Point(1, 1);
                 dataValidation.ModifyFormulas(_worksheet.Name, origin, refMod);
-            }
-        }
-
-        /// <summary>
-        /// Remove the cells of the area from all data validations.
-        /// </summary>
-        private void RemoveCells(Area area)
-        {
-            for (var i = _dataValidations.Count - 1; i >= 0; --i)
-            {
-                var dataValidation = _dataValidations[i];
-                dataValidation.SetAreas(dataValidation.Areas.DeleteWithoutShift(area));
-                if (dataValidation.Areas.Count == 0)
-                    _dataValidations.RemoveAt(i);
             }
         }
     }
