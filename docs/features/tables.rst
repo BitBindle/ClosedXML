@@ -297,7 +297,7 @@ autofilter documentation.
 
    table.ShowAutoFilter = true;
 
-   // Must enable the filter
+   // Must enable the filter of a new table. The filter of a loaded table is enabled.
    table.AutoFilter.IsEnabled = true;
 
    // Sort by first column, desc

@@ -344,23 +344,6 @@ Before, the load changed each line end to ``Environment.NewLine``. On Windows, a
 ``\r\n``. On Linux, ``\r\n`` became a line feed. To get ``Environment.NewLine``, replace the line
 feeds in the text after the load.
 
-*************************************
-Settings of a workbook and of a sheet
-*************************************
-
-* The setter of ``XLWorkbook.LockStructure`` and ``LockWindows`` now locks the workbook for ``true``. The
-  methods ``SetLockStructure`` and ``SetLockWindows`` do the same. Before, ``true`` removed the lock and
-  ``false`` set it. If your code uses the opposite value, change it.
-* A save after a load, or a second save, now writes a change of ``IXLWorkbook.Theme``,
-  ``IXLPageSetup.FitToPages``, ``IXLPageSetup.AdjustTo`` and the calculation flags of the workbook.
-* If the active sheet is hidden, the save makes a visible sheet active. If the active sheet is not one of
-  the selected sheets, only the active sheet stays selected.
-* A load now reads ``IXLSheetView.View``. The setter of ``IXLSheetView.ZoomScale`` changed the wrong scale
-  for the page layout and the page break preview. It now changes the scale of the view.
-* A conditional format writes a font property that is off. For example, ``Font.SetBold(false)`` shows a bold
-  cell without bold.
-* ``IXLAutoFilter.IsEnabled`` is ``true`` for the filter of a loaded table, so ``Reapply`` and ``Sort`` work.
-
 ********************
 Nullable annotations
 ********************
