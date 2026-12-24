@@ -364,6 +364,177 @@ internal class XLColumnTailTests
         Assert.AreEqual("1", ReadOutlineLevel(saved));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Insert_beside_formatted_column_gives_format_to_cells_of_rows(bool afterLoad)
+    {
+        var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A3").Value = 1;
+        ws.Row(3).Height = 30;
+        ws.Row(5).Height = 30;
+        ws.Column(2).Style.Fill.BackgroundColor = XLColor.Red;
+        if (afterLoad)
+        {
+            var file = PackageEditor.Save(wb);
+            wb.Dispose();
+            wb = new XLWorkbook(file);
+            ws = wb.Worksheet(1);
+        }
+
+        // The columns B to E are red after the insert.
+        ws.Column(2).InsertColumnsAfter(1);
+        ws.Column(3).InsertColumnsBefore(2);
+        using var saved = PackageEditor.Save(wb);
+        wb.Dispose();
+        Assert.AreEqual(new[] { "A3 0" }, ReadCells(saved));
+        Assert.AreEqual((".RRRR.", ".RRRR.", ".RRRR."), (ReadFills(saved, 3), ReadFills(saved, 4), ReadFills(saved, 5)));
+    }
+
+    [Test]
+    public void Insert_before_first_column_keeps_format_of_moved_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Row(1).Height = 30;
+        ws.Column(1).Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Cell("E2").Style.Fill.BackgroundColor = XLColor.Blue;
+
+        // The copy clears the cell A3, so this cell has no format of its own.
+        ws.Row(2).CopyTo(ws.Row(3));
+        ws.Column(1).InsertColumnsBefore(2);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(("..R...", "..R...", "..R..."), (ReadFills(saved, 1), ReadFills(saved, 2), ReadFills(saved, 3)));
+    }
+
+    [Test]
+    public void Insert_after_formatted_column_keeps_format_of_rows()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Row(1).Style.Fill.BackgroundColor = XLColor.Blue;
+        ws.Column(2).Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Row(3).Style.Fill.BackgroundColor = XLColor.Blue;
+        ws.Column(2).InsertColumnsAfter(2);
+        using var saved = PackageEditor.Save(wb);
+
+        // The later format has priority in a cell that is in a formatted row and in a formatted column.
+        Assert.AreEqual(("BRRRBB", ".RRR..", "BBBBBB"), (ReadFills(saved, 1), ReadFills(saved, 2), ReadFills(saved, 3)));
+    }
+
+    [Test]
+    public void Insert_in_tail_gives_format_to_cells_of_rows()
+    {
+        using var file = CreateFile(
+            """<col min="5" max="16384" width="12" style="1"/>""",
+            rows: """<row r="1"><c r="A1"><v>1</v></c></row><row r="2" ht="30" customHeight="1"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        ws.Column(5).InsertColumnsAfter(1);
+        ws.Column(5).InsertColumnsBefore(1);
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { "A1 0" }, ReadCells(saved));
+        Assert.AreEqual((".....R", ".....R"), (ReadFills(saved, 1), ReadFills(saved, 2)));
+        Assert.AreEqual("1-5 w=9.140625 s=0|6-16384 w=12 s=1", ReadColumns(saved));
+    }
+
+    [Test]
+    public void Copy_of_column_gives_format_to_cells_of_rows()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Row(1).Height = 30;
+        ws.Column(2).Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Column(2).CopyTo(ws.Column(4));
+
+        using var target = new XLWorkbook();
+        var targetSheet = target.AddWorksheet();
+        targetSheet.Row(1).Height = 30;
+        ws.Column(2).CopyTo(targetSheet.Column(3));
+
+        using var saved = PackageEditor.Save(wb);
+        using var savedTarget = PackageEditor.Save(target);
+        Assert.AreEqual((".R.R..", ".R.R.."), (ReadFills(saved, 1), ReadFills(saved, 2)));
+        Assert.AreEqual(("..R...", "..R..."), (ReadFills(savedTarget, 1), ReadFills(savedTarget, 2)));
+    }
+
+    [Test]
+    public void Copy_of_column_without_format_keeps_format_of_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Row(1).Height = 30;
+        ws.Column(2).CopyTo(ws.Column(4));
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(("RRRRRR", "RRRRRR"), (ReadFills(saved, 1), ReadFills(saved, 2)));
+    }
+
+    [Test]
+    public void Removed_columns_do_not_count_their_outline_level()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Column(2).OutlineLevel = 1;
+        ws.Column(16384).OutlineLevel = 3;
+        ws.Column(4).InsertColumnsAfter(1);
+        Assert.AreEqual(1, ws.GetMaxColumnOutline());
+        ws.Column(2).Delete();
+        Assert.AreEqual(0, ws.GetMaxColumnOutline());
+
+        ws.Column(2).OutlineLevel = 1;
+        ws.Columns().Delete();
+        using var saved = PackageEditor.Save(wb);
+        Assert.Null(ReadOutlineLevel(saved));
+    }
+
+    [Test]
+    public void Copy_of_sheet_keeps_outline()
+    {
+        using var file = CreateFile("""<col min="5" max="16384" width="12" hidden="1" outlineLevel="2" collapsed="1"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        Assert.AreEqual(2, ws.Column(6).OutlineLevel);
+        ws.Row(3).OutlineLevel = 1;
+        ws.Row(3).Collapsed = true;
+
+        var copy = (XLWorksheet)ws.CopyTo("Copy");
+        Assert.AreEqual((2, true), (copy.Column(6).OutlineLevel, copy.Column(6).Collapsed));
+        Assert.AreEqual((1, true), (copy.Row(3).OutlineLevel, copy.Row(3).Collapsed));
+        using var target = new XLWorkbook();
+        ws.CopyTo(target, "Copy");
+        using var saved = PackageEditor.Save(target);
+        Assert.AreEqual("5-16384 w=12 s=0 hidden level=2 collapsed", ReadColumns(saved).Split('|').Last());
+    }
+
+    [TestCase(16380, 0)]
+    [TestCase(16379, 0)]
+    [TestCase(16381, 16380)]
+    public void Delete_of_all_columns_of_tail_removes_tail(int firstDeleted, int expectedFirstColumn)
+    {
+        using var file = CreateFile("""<col min="16380" max="16384" width="0" hidden="1" outlineLevel="1"/>""");
+        using var wb = new XLWorkbook(file);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Columns(firstDeleted, 16384).Delete();
+        Assert.AreEqual(expectedFirstColumn, ws.Internals.ColumnsCollection.Tail?.FirstColumn ?? 0);
+        Assert.AreEqual(expectedFirstColumn > 0, ws.Column(16384).IsHidden);
+        Assert.AreEqual(expectedFirstColumn > 0 ? 1 : 0, ws.GetMaxColumnOutline());
+    }
+
+    /// <summary>
+    /// Read the fills of the columns A to F. R is red, B is blue and a dot is another color.
+    /// </summary>
+    private static string ReadFills(MemoryStream file, int row)
+    {
+        file.Position = 0;
+        using var wb = new XLWorkbook(file);
+        return string.Concat(Enumerable.Range(1, 6).Select(column =>
+        {
+            var color = wb.Worksheet(1).Cell(row, column).Style.Fill.BackgroundColor;
+            return color == XLColor.Red ? 'R' : color == XLColor.Blue ? 'B' : '.';
+        }));
+    }
+
     private static string ReadOutlineLevel(MemoryStream file)
     {
         return PackageEditor.Read(file, Sheet).Descendants().Single(e => e.Name.LocalName == "sheetFormatPr").Attribute("outlineLevelCol")?.Value;

@@ -39,6 +39,11 @@ namespace ClosedXML.Excel
                     columnToMove.SetColumnNumber(newColumnNum);
                     _dictionary.Add(newColumnNum, columnToMove);
                 }
+                else
+                {
+                    // The sheet counts the outline levels of its columns.
+                    columnToMove.OutlineLevel = 0;
+                }
             }
 
             if (Tail is not null && Tail.FirstColumn >= startingColumn)
@@ -67,6 +72,15 @@ namespace ClosedXML.Excel
                 RemoveTail(Tail);
         }
 
+        /// <summary>
+        /// Remove the <see cref="Tail"/> if a delete covers all its columns. The delete of only a part does not change it.
+        /// </summary>
+        public void RemoveTailBeforeDelete(IEnumerable<Int32> deletedColumns)
+        {
+            if (Tail is { } tail && deletedColumns.Where(tail.Contains).Distinct().Count() == XLHelper.MaxColumnNumber - tail.FirstColumn + 1)
+                RemoveTail(tail);
+        }
+
         private void MoveTail(XLColumnTail tail, Int32 firstColumn)
         {
             if (firstColumn <= XLHelper.MaxColumnNumber)
@@ -93,7 +107,12 @@ namespace ClosedXML.Excel
 
         public bool Remove(int key)
         {
-            return _dictionary.Remove(key);
+            if (!_dictionary.Remove(key, out var column))
+                return false;
+
+            // The sheet counts the outline levels of its columns.
+            column.OutlineLevel = 0;
+            return true;
         }
         
         public bool TryGetValue(int key, [MaybeNullWhen(false)] out XLColumn value)
@@ -116,6 +135,10 @@ namespace ClosedXML.Excel
 
         public void Clear()
         {
+            // The sheet counts the outline levels of its columns.
+            foreach (var column in _dictionary.Values)
+                column.OutlineLevel = 0;
+
             _dictionary.Clear();
             if (Tail is not null)
                 RemoveTail(Tail);

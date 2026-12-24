@@ -634,9 +634,22 @@ namespace ClosedXML.Excel
 
             // The copy of the cells below copies the cells of the rows and columns. A copy of the cells
             // of one row can have only part of an array formula, so copy only the properties here.
-            Internals.ColumnsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Column(kp.Key)));
-            Internals.ColumnsCollection.Tail?.CopyTo(targetSheet);
-            Internals.RowsCollection.ForEach(kp => kp.Value.CopyPropertiesTo(targetSheet.Row(kp.Key)));
+            foreach (var (columnNumber, column) in Internals.ColumnsCollection)
+            {
+                var targetColumn = targetSheet.Column(columnNumber);
+                column.CopyPropertiesTo(targetColumn);
+                targetColumn.OutlineLevel = column.OutlineLevel;
+                targetColumn.Collapsed = column.Collapsed;
+            }
+
+            foreach (var (rowNumber, row) in Internals.RowsCollection)
+            {
+                var targetRow = targetSheet.Row(rowNumber);
+                row.CopyPropertiesTo(targetRow);
+                targetRow.OutlineLevel = row.OutlineLevel;
+                targetRow.Collapsed = row.Collapsed;
+            }
+
             Internals.CellsCollection.GetCells().ForEach(c =>
             {
                 var targetCell = targetSheet.Cell(c.Address.RowNumber, c.Address.ColumnNumber);
@@ -644,6 +657,7 @@ namespace ClosedXML.Excel
                 targetCell.RemoveCopiedSpillValue(c, Excel.Area.Full);
             });
             ArrayFormulaCopy.CopyAll(this, targetSheet);
+            Internals.ColumnsCollection.Tail?.CopyTo(targetSheet);
             foreach (var dataValidation in DataValidations)
             {
                 targetSheet.DataValidations.CopyFrom(dataValidation);

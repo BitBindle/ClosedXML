@@ -117,6 +117,10 @@ namespace ClosedXML.Excel
 
                 // The sheet counts the outline levels of its columns, so use the property.
                 internalColumn.OutlineLevel = OutlineLevel;
+
+                // A new column gives a format to its cells in the rows that the sheet has. At that time, the column has no format.
+                foreach (var row in Worksheet.Internals.RowsCollection.Keys)
+                    Worksheet.Cell(row, internalColumn.ColumnNumber()).FormatValue = Worksheet.GetStyleValue(new Point(row, columnNum));
             }
 
             return newColumns;
@@ -133,7 +137,9 @@ namespace ClosedXML.Excel
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: false, columnNum, numberOfColumns))
             {
                 Worksheet.Internals.ColumnsCollection.ShiftColumnsRight(columnNum, numberOfColumns);
-                Worksheet.Column(columnNum).InsertColumnsBeforeVoid(true, numberOfColumns);
+
+                // Do not make the new column here. It gives a format to its cells, and these cells still have to move.
+                Worksheet.Range(1, columnNum, XLHelper.MaxRowNumber, columnNum).InsertColumnsBeforeVoid(true, numberOfColumns);
             }
 
             return Worksheet.Columns(columnNum, columnNum + numberOfColumns - 1);
@@ -491,7 +497,7 @@ namespace ClosedXML.Excel
 
         private XLCellFormatValue GetFormat()
         {
-            return FormatValue ?? Worksheet.Workbook.Styles.DefaultCellFormat;
+            return FormatValue ?? Worksheet.GetFormat();
         }
 
         #endregion

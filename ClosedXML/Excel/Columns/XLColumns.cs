@@ -101,6 +101,7 @@ namespace ClosedXML.Excel
                 using var checkResumer = ArrayFormulaShiftCheck.BeginDeleteOfParts(parts, rows: false, byFirstLineNumber: true);
                 foreach (KeyValuePair<IXLWorksheet, List<int>> kp in toDelete)
                 {
+                    ((XLWorksheet)kp.Key).Internals.ColumnsCollection.RemoveTailBeforeDelete(kp.Value);
                     foreach (int c in kp.Value.OrderByDescending(c => c))
                         kp.Key.Column(c).Delete();
                 }
