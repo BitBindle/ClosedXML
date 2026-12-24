@@ -364,6 +364,7 @@ namespace ClosedXML.Excel
 
                 WorksheetPartWriter.GenerateWorksheetPartContent(partIsEmpty, worksheetPart, worksheet, options, context);
 
+                DeleteRemovedPivotTableParts(worksheetPart, worksheet);
                 if (worksheet.PivotTables.Any<XLPivotTable>())
                 {
                     GeneratePivotTables(workbookPart, worksheetPart, worksheet, context);
@@ -603,6 +604,23 @@ namespace ClosedXML.Excel
                     : pivotTableCacheDefinitionPart.AddNewPart<PivotTableCacheRecordsPart>("rId1");
 
                 PivotCacheRecordsWriter.WriteContent(pivotTableCacheRecordsPart, xlPivotCache);
+            }
+        }
+
+        /// <summary>
+        /// Delete the parts of pivot tables that the worksheet no longer has. The part of a deleted pivot
+        /// table refers to a pivot cache that the workbook can no longer have.
+        /// </summary>
+        private static void DeleteRemovedPivotTableParts(WorksheetPart worksheetPart, XLWorksheet xlWorksheet)
+        {
+            var usedRelIds = new HashSet<String?>();
+            foreach (var pivotTable in xlWorksheet.PivotTables)
+                usedRelIds.Add(pivotTable.RelId);
+
+            foreach (var pivotTablePart in worksheetPart.PivotTableParts.ToList())
+            {
+                if (!usedRelIds.Contains(worksheetPart.GetIdOfPart(pivotTablePart)))
+                    worksheetPart.DeletePart(pivotTablePart);
             }
         }
 
