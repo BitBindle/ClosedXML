@@ -429,6 +429,103 @@ internal class TableIdTests
         Assert.AreEqual((5, label, function), (column.Id!.Value, column.TotalsRowLabel?.Value, column.TotalsRowFunction?.InnerText));
     }
 
+    private static readonly TestCaseData[] HeaderChangesBeforeCalculation = new (string Name, Action<IXLWorksheet> Change)[]
+    {
+        ("copy of an empty cell", ws => ws.Cell("A1").CopyFrom("G1")),
+        ("copy of a formula", ws =>
+        {
+            ws.Cell("G1").FormulaA1 = "\"new\"&1";
+            Assert.AreEqual("new1", ws.Cell("G1").Value);
+            ws.Cell("A1").CopyFrom("G1");
+        }),
+        ("change of a removed table", ws =>
+        {
+            var table = ws.Table("T");
+            ws.Tables.Remove("T");
+            ws.Cell("A1").Value = "renamed";
+            ws.Tables.Add(table);
+        }),
+        ("clear and move of the header cell", ws =>
+        {
+            ws.Cell("A1").Clear();
+            ws.Range("A1:B1").InsertRowsAbove(1);
+            ws.Range("A1:B1").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        })
+    }.SelectMany(change => new[] { "A4", "E9" }.Select(cell => new TestCaseData(change.Change, cell).SetArgDisplayNames(change.Name, cell))).ToArray();
+
+    [TestCaseSource(nameof(HeaderChangesBeforeCalculation))]
+    [Issue("192")]
+    public void Calculation_after_a_change_of_the_header_row_calculates_all_formulas(Action<IXLWorksheet> change, string firstCell)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum).Worksheet;
+        ws.Cell("E9").FormulaA1 = "1+2";
+        change(ws);
+
+        // The first read starts the calculation of all formulas.
+        var firstValue = ws.Cell(firstCell).Value;
+
+        Assert.AreEqual(3, ws.Cell("E9").Value);
+        Assert.AreEqual(firstValue, ws.Cell(firstCell).Value);
+        _ = ws.Table("T").Field(0).Name;
+        Assert.AreEqual(4, ws.Cell("A4").Value);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Calculation_and_change_of_a_total_accept_equal_names()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum).Worksheet;
+        ws.Cell("E9").FormulaA1 = "SUM(T[b])";
+        ws.Cell("E10").FormulaA1 = "SUM(T[c])";
+        ws.Cell("A1").CopyFrom("B1");
+
+        ws.Cell("B4").Value = "total";
+
+        Assert.AreEqual((4, XLError.CellReference), ((double)ws.Cell("E9").Value, ws.Cell("E10").Value.GetError()));
+        ws.Cell("B1").Value = "c";
+        Assert.AreEqual("total", ws.Table("T").Field("c").TotalsRowLabel);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Sort_without_the_totals_row_keeps_the_totals_at_their_columns()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum);
+
+        table.Worksheet.Range("A1:B3").SortLeftToRight(XLSortOrder.Descending);
+
+        CollectionAssert.AreEqual(new[] { ("b", XLTotalsRowFunction.Custom), ("a", XLTotalsRowFunction.None) }, table.Fields.Select(f => (f.Name, f.TotalsRowFunction)));
+        Assert.AreEqual("SUBTOTAL(109,[a])", table.Field("b").TotalsRowFormulaA1);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Table_that_comes_back_keeps_the_function_of_its_total(
+        [Values(XLTotalsRowFunction.Sum, XLTotalsRowFunction.Minimum, XLTotalsRowFunction.Maximum, XLTotalsRowFunction.Average, XLTotalsRowFunction.Count, XLTotalsRowFunction.CountNumbers, XLTotalsRowFunction.StandardDeviation, XLTotalsRowFunction.Variance)] XLTotalsRowFunction function)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithTotal(wb, function);
+        var ws = table.Worksheet;
+
+        ws.Tables.Remove("T");
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(function, table.Field("a").TotalsRowFunction);
+    }
+
+    private static IXLTable CreateTableWithTotal(XLWorkbook wb, XLTotalsRowFunction function)
+    {
+        // The area is A1:B4 with the totals row.
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) }).CreateTable("T");
+        table.ShowTotalsRow = true;
+        table.Field("a").TotalsRowFunction = function;
+        return table;
+    }
+
     [Test]
     [Issue("192")]
     public void Column_that_left_the_table_does_not_come_back_with_its_id()

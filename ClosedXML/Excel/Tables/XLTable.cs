@@ -88,13 +88,48 @@ namespace ClosedXML.Excel
             // A new name changes the formula of the total. Do not change a copied total.
             ReadTotals(writtenArea);
 
-            // A read puts a name in an empty cell and in a cell with a formula. Do not change the copied cells.
             var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
-            if (headerCells.Any(cell => cell.HasFormula || cell.CachedValue.IsBlank) || !HasUniqueNames(headerCells))
-                return;
+            if (HasUniqueNames(headerCells))
+                ReadFieldNamesWithoutCellChange(headerCells);
+        }
 
-            ReadHeaderRow(headerCells);
-            _lastRangeAddress = RangeAddress;
+        /// <summary>
+        /// Give the fields the names of the header cells now, because a later read can start in a calculation. The next read
+        /// puts the names in the empty cells and in the cells with a formula.
+        /// </summary>
+        private void ReadFieldNamesWithoutCellChange(IReadOnlyList<XLCell> headerCells)
+        {
+            ReadHeaderRow(headerCells, changeCells: false);
+            if (headerCells.All(cell => !cell.HasFormula && cell.CachedValue.IsText))
+                _lastRangeAddress = RangeAddress;
+        }
+
+        /// <summary>
+        /// Gets the position of the field with the name. A calculation must not change a formula, because the calculation
+        /// then stops too early. A read of the header row can change a formula of the totals row or of the header row.
+        /// </summary>
+        internal Int32? GetFieldIndexForCalculation(string name)
+        {
+            if (!HasCurrentFieldNames && ShowHeaderRow)
+            {
+                var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+                var hasUniqueNames = HasUniqueNames(headerCells);
+                var names = hasUniqueNames ? GetFieldNames(headerCells) : GetHeaderTexts(headerCells);
+                if (!hasUniqueNames || headerCells.Any(cell => cell.HasFormula) || HasTotalWithNewName(names))
+                {
+                    var index = names.FindIndex(headerName => headerName.Equals(name, StringComparison.CurrentCultureIgnoreCase));
+                    return index >= 0 ? index : null;
+                }
+            }
+
+            return FieldNames.TryGetValue(name, out var field) ? field.Index : null;
+        }
+
+        private bool HasTotalWithNewName(IReadOnlyList<string> names)
+        {
+            return ShowTotalsRow && _fieldNames.Values.Any(field =>
+                field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom) &&
+                (_hasMovedFields ? !names.Contains(field.Name) : names.ElementAtOrDefault(field.Index) != field.Name));
         }
 
         /// <summary>
@@ -134,6 +169,10 @@ namespace ClosedXML.Excel
                             _fieldNames.Remove(name);
                     }
                 }
+
+                // The sort did not move the totals cells.
+                if (ShowTotalsRow && sortedArea.BottomRow < area.BottomRow)
+                    ReadTotals(new Area(area.BottomRow, sortedArea.LeftColumn, area.BottomRow, sortedArea.RightColumn));
             }
 
             _lastRangeAddress = null;
@@ -152,7 +191,7 @@ namespace ClosedXML.Excel
         {
             if (ShowHeaderRow)
             {
-                ReadHeaderRow(ShownHeadersRow(false).Cells().Cast<XLCell>().ToList());
+                ReadHeaderRow(ShownHeadersRow(false).Cells().Cast<XLCell>().ToList(), changeCells: true);
             }
             else
             {
@@ -180,7 +219,7 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void ReadHeaderRow(IReadOnlyList<XLCell> headerCells)
+        private void ReadHeaderRow(IReadOnlyList<XLCell> headerCells, bool changeCells)
         {
             var names = GetFieldNames(headerCells);
             var fieldsByIndex = _fieldNames.Values.ToLookup(field => field.Index);
@@ -207,17 +246,22 @@ namespace ClosedXML.Excel
                 // to the cells and field names can be only text. Fix the cell,
                 // so cell fulfills its job of being dependent on the field name.
                 var cell = headerCells[i];
-                if (!cell.CachedValue.Equals(name))
+                if (changeCells && !cell.CachedValue.Equals(name))
                     cell.SetValue(name, false, false);
             }
+        }
+
+        private static List<string> GetHeaderTexts(IEnumerable<IXLCell> headerCells)
+        {
+            return headerCells.Select(cell => cell.CachedValue.ToString(CultureInfo.CurrentCulture)).ToList();
         }
 
         /// <summary>
         /// Gets the unique names that the cells of the header row give. An empty cell gives a name that no other cell has.
         /// </summary>
-        private static List<string> GetFieldNames(IReadOnlyList<XLCell> headerCells)
+        private static List<string> GetFieldNames(IEnumerable<IXLCell> headerCells)
         {
-            var names = headerCells.Select(cell => cell.CachedValue.ToString(CultureInfo.CurrentCulture)).ToList();
+            var names = GetHeaderTexts(headerCells);
             var usedNames = CreateNameSet(Array.Empty<string>());
             foreach (var name in names)
             {
@@ -383,10 +427,7 @@ namespace ClosedXML.Excel
 
         private static bool HasUniqueNames(IEnumerable<IXLCell> headerCells)
         {
-            var names = headerCells
-                .Select(c => c.CachedValue.ToString(CultureInfo.CurrentCulture))
-                .Where(name => name.Length > 0)
-                .ToList();
+            var names = GetHeaderTexts(headerCells).Where(name => name.Length > 0).ToList();
             return CreateNameSet(names).Count == names.Count;
         }
 
@@ -1071,12 +1112,6 @@ namespace ClosedXML.Excel
 
             var headerCells = Row(1).Cells().OfType<XLCell>().ToList();
 
-            // A sort does not move the fields of a removed table. Then all names are the same, but in a different order.
-            var fields = headerCells.Select(c => _fieldNames.GetValueOrDefault(c.GetString())).OfType<XLTableField>().Distinct().ToList();
-            if (fields.Count == _fieldNames.Count && fields.Count == headerCells.Count && fields.Where((field, i) => field.Index != i).Any())
-                _hasMovedFields = true;
-
-            ReadTotals(Area);
             var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
             Int32 co = 1;
             foreach (var c in headerCells)
@@ -1091,6 +1126,22 @@ namespace ClosedXML.Excel
 
                 co++;
             }
+
+            // A sort does not move the fields of a removed table. Then all names are the same, but in a different order.
+            var fields = headerCells.Select(c => _fieldNames.GetValueOrDefault(c.GetString())).OfType<XLTableField>().Distinct().ToList();
+            if (fields.Count == _fieldNames.Count && fields.Count == headerCells.Count && fields.Where((field, i) => field.Index != i).Any())
+                _hasMovedFields = true;
+
+            var hasFieldPositions = HasFieldPositions;
+            if (hasFieldPositions)
+                ReadTotals(Area);
+
+            // A new table has no fields. Its first read makes them.
+            if (_fieldNames.Count > 0 && HasUniqueNames(headerCells))
+                ReadFieldNamesWithoutCellChange(headerCells);
+
+            if (!hasFieldPositions)
+                ReadTotals(Area);
         }
 
         private static Dictionary<string, XLTableField> CreateFieldNames()
@@ -1618,10 +1669,15 @@ namespace ClosedXML.Excel
                 {
                     var totalsRowNumber = totalsRow.BottomRow;
                     var valueSlice = Worksheet.Internals.CellsCollection.ValueSlice;
+                    var hasNames = HasCurrentFieldNames || !ShowHeaderRow || HasUniqueHeaderNames();
                     for (var column = intersection.Value.LeftColumn; column <= intersection.Value.RightColumn; ++column)
                     {
+                        // Two equal names are not valid, and the next write can correct them. Until then, the position gives the field.
                         var fieldIndex = column - totalsRow.LeftColumn;
-                        var field = Field(fieldIndex);
+                        var field = hasNames ? Field(fieldIndex) : _fieldNames.Values.FirstOrDefault(f => f.Index == fieldIndex);
+                        if (field is null)
+                            continue;
+
                         var value = valueSlice.GetCellValue(new Point(totalsRowNumber, column));
 
                         // Convert value to text, because Excel always converts values to text when replacing totals row.
