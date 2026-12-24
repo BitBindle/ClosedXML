@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -109,6 +110,42 @@ public class ConditionalFormatExtensionTests
         using var savedPackage = SpreadsheetDocument.Open(second, false);
         var extensions = savedPackage.WorkbookPart!.WorksheetParts.Single().Worksheet!.Descendants<X14.ConditionalFormatting>();
         Assert.AreEqual(new[] { 1, 1 }, extensions.Select(extension => extension.Elements<X14.ConditionalFormattingRule>().Count()));
+    }
+
+    // The rules 1 and 3 of the sheet are equal. The extension list has the rule 2.
+    [TestCase("A2", new[] { "A1:A1", "ext", "A2:A2" })]
+    [TestCase("C1:C5 A1:B9", new[] { "A1:A1", "ext", "A2:A2" })]
+    [TestCase("C1:C5 D1", new[] { "A1:A2", "ext" })]
+    [TestCase("not-valid", new[] { "A1:A1", "ext", "A2:A2" })]
+    [Issue("202")]
+    public void Consolidation_does_not_join_rules_over_a_rule_of_the_extension_list(string extensionAreas, string[] expected)
+    {
+        using var original = CreateFile([1, 3], 2);
+        using (var package = SpreadsheetDocument.Open(original, true))
+        {
+            var worksheet = package.WorkbookPart!.WorksheetParts.Single().Worksheet!;
+            var formatting = worksheet.Elements<ConditionalFormatting>().Single();
+            var secondFormatting = (ConditionalFormatting)formatting.CloneNode(true);
+            formatting.InsertAfterSelf(secondFormatting);
+            formatting.SequenceOfReferences = new ListValue<StringValue> { InnerText = "A1" };
+            formatting.Elements<ConditionalFormattingRule>().Last().Remove();
+            secondFormatting.SequenceOfReferences = new ListValue<StringValue> { InnerText = "A2" };
+            secondFormatting.Elements<ConditionalFormattingRule>().Last().Remove();
+            secondFormatting.Elements<ConditionalFormattingRule>().Single().Priority = 3;
+            worksheet.Descendants<OfficeExcel.ReferenceSequence>().Single().Text = extensionAreas;
+            worksheet.Save();
+        }
+
+        using var wb = new XLWorkbook(original);
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, new SaveOptions { ConsolidateConditionalFormatRanges = true });
+
+        using var savedPackage = SpreadsheetDocument.Open(saved, false);
+        var savedWorksheet = savedPackage.WorkbookPart!.WorksheetParts.Single().Worksheet!;
+        var rules = savedWorksheet.Descendants<ConditionalFormattingRule>()
+            .Select(rule => (Name: ((ConditionalFormatting)rule.Parent!).SequenceOfReferences!.InnerText!, Priority: rule.Priority!.Value))
+            .Append((Name: "ext", Priority: savedWorksheet.Descendants<X14.ConditionalFormattingRule>().Single().Priority!.Value));
+        Assert.AreEqual(expected, rules.OrderBy(rule => rule.Priority).Select(rule => rule.Name));
     }
 
     /// <summary>

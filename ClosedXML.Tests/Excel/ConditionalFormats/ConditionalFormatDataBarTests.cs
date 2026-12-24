@@ -310,6 +310,25 @@ internal class ConditionalFormatDataBarTests
         return ms;
     }
 
+    [Test]
+    [Issue("202")]
+    public void Theme_colors_keep_their_tint_after_a_save_and_a_load()
+    {
+        var positive = XLColor.FromTheme(XLThemeColor.Accent1, 0.4);
+        var negative = XLColor.FromTheme(XLThemeColor.Accent2, -0.25);
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet().Range("A1:A3").AddConditionalFormat().DataBar(positive, negative).LowestValue().HighestValue();
+            wb.SaveAs(ms, validate: true);
+        }
+
+        using var loaded = new XLWorkbook(ms);
+        var colors = loaded.Worksheet(1).ConditionalFormats.Single().Colors;
+        Assert.AreEqual(positive, colors[1]);
+        Assert.AreEqual(negative, colors[2]);
+    }
+
     /// <summary>
     /// Create a file with a data bar that has the id in uppercase and the <paramref name="gradient"/> attribute of the extension.
     /// </summary>

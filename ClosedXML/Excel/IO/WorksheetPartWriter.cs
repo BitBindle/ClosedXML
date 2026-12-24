@@ -44,21 +44,46 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Give the rules of a sheet the priorities 1, 2, 3 and so on. The rules keep their order.
+        /// Get the rules of the extension list that the load does not read, sorted by the priority. The save keeps them.
         /// </summary>
-        /// <param name="worksheet">The element with the extension list. The save keeps the rules of the list that the
-        /// load does not read. They share the priorities with the other rules, so the method also changes them.</param>
-        /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables, sorted by the priority.</param>
-        private static void SetUniquePriorities(Worksheet worksheet, List<XLConditionalFormat> conditionalFormats)
+        /// <param name="worksheet">The element with the extension list.</param>
+        /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables.</param>
+        private static List<X14.ConditionalFormattingRule> GetExtensionRules(Worksheet worksheet, IEnumerable<XLConditionalFormat> conditionalFormats)
         {
             // An extension of a rule, for example of a data bar, has the id of the rule. It is not a rule of its own.
             var ids = conditionalFormats.Select(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var extensionRules = worksheet.Elements<WorksheetExtensionList>()
+            return worksheet.Elements<WorksheetExtensionList>()
                 .SelectMany(list => list.Descendants<X14.ConditionalFormattingRule>())
                 .Where(rule => rule.Priority is { HasValue: true } && !(rule.Id?.Value is { } id && ids.Contains(id)))
                 .OrderBy(rule => rule.Priority!.Value)
                 .ToList();
+        }
 
+        /// <summary>
+        /// Get the areas of a rule of the extension list. If the text of the areas is not valid, the rule gets the full sheet.
+        /// </summary>
+        private static XLAreaList GetAreas(X14.ConditionalFormattingRule rule)
+        {
+            var areas = new List<Area>();
+            var references = rule.Parent?.GetFirstChild<OfficeExcel.ReferenceSequence>()?.Text ?? string.Empty;
+            foreach (var reference in references.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!Area.TryParse(reference, out var area))
+                    return new XLAreaList(Area.Full);
+
+                areas.Add(area);
+            }
+
+            return new XLAreaList(areas);
+        }
+
+        /// <summary>
+        /// Give the rules of a sheet the priorities 1, 2, 3 and so on. The rules keep their order.
+        /// </summary>
+        /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables, sorted by the priority.</param>
+        /// <param name="extensionRules">The rules from <see cref="GetExtensionRules"/>. They share the priorities with the other rules.</param>
+        private static void SetUniquePriorities(List<XLConditionalFormat> conditionalFormats, List<X14.ConditionalFormattingRule> extensionRules)
+        {
             var priority = 0;
             var extensionIndex = 0;
             foreach (var conditionalFormat in conditionalFormats)
@@ -80,11 +105,6 @@ namespace ClosedXML.Excel.IO
             SaveOptions options,
             SaveContext context)
         {
-            if (options.ConsolidateConditionalFormatRanges)
-            {
-                xlWorksheet.ConditionalFormats.Consolidate();
-            }
-
             #region Worksheet
 
             var worksheet = partIsEmpty ? new Worksheet() : LoadWorksheetWithoutCells(worksheetPart);
@@ -702,13 +722,23 @@ namespace ClosedXML.Excel.IO
                 lastPriority = sheetCf.Priority;
             }
 
+            var extensionRules = GetExtensionRules(worksheet, xlWorksheet.ConditionalFormats.Concat<XLConditionalFormat>(xlSheetPivotCfs));
+            if (options.ConsolidateConditionalFormatRanges)
+            {
+                var otherRules = xlSheetPivotCfs.Select(cf => (cf.Priority, cf.Areas))
+                    .Concat(extensionRules.Select(rule => (Priority: rule.Priority!.Value, Areas: GetAreas(rule))))
+                    .OrderBy(rule => rule.Priority)
+                    .ToList();
+                xlWorksheet.ConditionalFormats.Consolidate(otherRules);
+            }
+
             // Pivot CFs are also interleaved with sheet CF. To deal with this situation, set
             // correct unique priority (also required for pivot CF).
             var xlConditionalFormats = xlWorksheet.ConditionalFormats.Cast<XLConditionalFormat>()
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
                 .ToList();
-            SetUniquePriorities(worksheet, xlConditionalFormats);
+            SetUniquePriorities(xlConditionalFormats, extensionRules);
 
             if (!xlConditionalFormats.Any())
             {
