@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
@@ -48,7 +49,11 @@ internal static class DynamicArrays
         if (includedCount > 0)
             return Select(array, new ArraySegment<int>(included, 0, includedCount), filterRows);
 
-        return args.Length > 2 && !args[2].IsBlank ? args[2] : XLError.Calculation;
+        if (args.Length < 3 || args[2].IsBlank)
+            return XLError.Calculation;
+
+        // The result is always an array, also for a reference.
+        return TryGetArray(args[2], ctx, out var ifEmpty, out error) ? ifEmpty : error;
     }
 
     private static AnyValue Sequence(CalcContext ctx, Span<AnyValue> args)
@@ -423,8 +428,21 @@ internal static class DynamicArrays
         }
 
         var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
-        lines.AsSpan().Sort((x, y) =>
+        try
         {
+            lines.AsSpan().Sort(CompareLines);
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is OperationCanceledException cancellation)
+        {
+            // The sort wraps each exception of the comparison.
+            ExceptionDispatchInfo.Throw(cancellation);
+        }
+
+        return lines;
+
+        int CompareLines(int x, int y)
+        {
+            ctx.ThrowIfCancelled();
             for (var i = 0; i < keys.Length; ++i)
             {
                 var comparison = CompareItems(comparer, values[x, i], values[y, i], keys[i].Descending);
@@ -434,8 +452,7 @@ internal static class DynamicArrays
 
             // Lines with equal keys keep their order.
             return x.CompareTo(y);
-        });
-        return lines;
+        }
     }
 
     /// <summary>

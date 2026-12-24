@@ -111,6 +111,10 @@ public class DynamicArrayFunctionTests
     [TestCase("FILTER(A1:A4,B1:B4>9,)", "#CALC!")]
     [TestCase("FILTER(A1:A4,B1:B4>9,\"none\")", "none")]
     [TestCase("FILTER(A1:A4,B1:B4>9,{1,2})", "1,2")]
+    [TestCase("FILTER(A1:A4,B1:B4>9,B2:B3)", "5;7")]
+    [TestCase("FILTER(A1:A4,B1:B4>9,Z1)", "0")] // A blank cell is not an omitted argument
+    [TestCase("FILTER(A1:A4,B1:B4>9,NA())", "#N/A")]
+    [TestCase("ROW(FILTER(A1:A4,B1:B4>9,B2))", "#VALUE!")] // The result is not a reference
     [TestCase("FILTER({1;2},{1;2;3})", "#VALUE!")]
     [TestCase("FILTER({1;2},{1;\"a\"})", "#VALUE!")]
     [TestCase("FILTER({1;2},{1;#N/A})", "#N/A")]
@@ -226,7 +230,9 @@ public class DynamicArrayFunctionTests
         ws.Cell("E1").FormulaA1 = "SEQUENCE(3,1,5)";
         ws.Cell("F1").FormulaA1 = "SUM(FILTER(B1:B4,B1:B4>4))";
         Assert.AreEqual(5, ws.Cell("E1").Value);
+        ws.Cell("G5").FormulaA1 = "FILTER(A1:A4,B1:B4>9,B2:B3)";
         Assert.AreEqual(12, ws.Cell("F1").Value);
+        Assert.AreEqual(5, ws.Cell("G5").Value);
         Assert.IsTrue(ws.Cell("E2").IsEmpty());
 
         // The result is a reference, so the formula uses the implicit intersection.
