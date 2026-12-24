@@ -168,8 +168,8 @@ namespace ClosedXML.Excel
             var dpi = new Dpi(Worksheet.Workbook.DpiX, Worksheet.Workbook.DpiY);
             var columnWidthPx = CalculateMinColumnWidth(startRow, endRow, engine, dpi);
 
-            // Maximum digit width, rounded to pixels, so Calibri at 11 pts returns 7 pixels MDW (the correct value)
-            var mdw = (int)Math.Round(engine.GetMaxDigitWidth(Worksheet.Workbook.Format.Font, dpi.X));
+            // Maximum digit width of the Normal style, rounded to pixels, so Calibri at 11 pts returns 7 pixels MDW (the correct value)
+            var mdw = Worksheet.Workbook.MaxDigitWidth;
 
             var minWidthInPx = Math.Ceiling(XLHelper.NoCToPixels(minWidthNoC, mdw));
             if (columnWidthPx < minWidthInPx)
@@ -490,7 +490,7 @@ namespace ClosedXML.Excel
 
         private XLCellFormatValue GetFormat()
         {
-            return FormatValue ?? Worksheet.Workbook.Styles.DefaultCellFormat;
+            return FormatValue ?? Worksheet.GetFormat();
         }
 
         #endregion

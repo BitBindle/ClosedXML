@@ -80,6 +80,7 @@ namespace ClosedXML.Excel
             PageSetup = new XLPageSetup((XLPageSetup)workbook.PageOptions, this);
             Outline = new XLOutline(workbook.Outline);
             _columnWidth = workbook.ColumnWidth;
+            ColumnWidthChanged = workbook.ColumnWidthChanged;
             _rowHeight = workbook.RowHeight;
             RowHeightChanged = Math.Abs(workbook.RowHeight - XLWorkbook.DefaultRowHeight) > XLHelper.Epsilon;
 
@@ -645,8 +646,11 @@ namespace ClosedXML.Excel
             targetSheet.ColumnWidthChanged = ColumnWidthChanged;
             targetSheet.RowHeight = RowHeight;
             targetSheet.RowHeightChanged = RowHeightChanged;
-            if (FormatValue is not null)
-                targetSheet.FormatValue = workbook.Styles.GetRegisteredCellFormat(FormatValue);
+
+            // The default format of another workbook can be different, so the empty cells need the format of this one.
+            var sheetFormat = workbook == Workbook ? FormatValue : GetFormat();
+            if (sheetFormat is not null)
+                targetSheet.FormatValue = workbook.Styles.GetRegisteredCellFormat(sheetFormat);
 
             targetSheet.PageSetup = new XLPageSetup((XLPageSetup)PageSetup, targetSheet);
             ((XLHeaderFooter)targetSheet.PageSetup.Header).Changed = true;
