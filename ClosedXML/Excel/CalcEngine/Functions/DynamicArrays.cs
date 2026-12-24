@@ -327,10 +327,9 @@ internal static class DynamicArrays
 
     private static int FindPattern(CalcContext ctx, Wildcard pattern, Array items, bool fromLast)
     {
-        for (var i = 0; i < items.Height; ++i)
+        for (var index = fromLast ? items.UsedHeight - 1 : 0; fromLast ? index >= 0 : index < items.UsedHeight; index += fromLast ? -1 : 1)
         {
             ctx.ThrowIfCancelled();
-            var index = fromLast ? items.Height - 1 - i : i;
             if (items[index, 0].TryPickText(out var text, out _) && pattern.Matches(text.AsSpan()))
                 return index;
         }
@@ -346,10 +345,11 @@ internal static class DynamicArrays
         var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
         var nearestIndex = -1;
         var nearest = target;
-        for (var i = 0; i < items.Height; ++i)
+
+        // A blank target matches a blank item, so only another target can skip the blank items at the end.
+        for (var index = fromLast ? GetCount() - 1 : 0; fromLast ? index >= 0 : index < GetCount(); index += fromLast ? -1 : 1)
         {
             ctx.ThrowIfCancelled();
-            var index = fromLast ? items.Height - 1 - i : i;
             var item = items[index, 0];
             if (!item.HaveSameType(target))
                 continue;
@@ -380,6 +380,8 @@ internal static class DynamicArrays
         }
 
         return nearestIndex;
+
+        int GetCount() => target.IsBlank ? items.Height : items.UsedHeight;
     }
 
     /// <summary>

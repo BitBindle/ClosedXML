@@ -225,6 +225,24 @@ internal sealed class CalcContext
     }
 
     /// <summary>
+    /// Get the last row of the sheet with a cell that has a value or a formula, or 0.
+    /// </summary>
+    internal int GetLastUsedRow(XLWorksheet? sheet)
+    {
+        var cells = (sheet ?? Worksheet).Internals.CellsCollection;
+        return Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
+    }
+
+    /// <summary>
+    /// Get the last column of the sheet with a cell that has a value or a formula, or 0.
+    /// </summary>
+    internal int GetLastUsedColumn(XLWorksheet? sheet)
+    {
+        var cells = (sheet ?? Worksheet).Internals.CellsCollection;
+        return Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
+    }
+
+    /// <summary>
     /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>.
     /// </summary>
     /// <param name="value">A reference to the cell of the formula.</param>

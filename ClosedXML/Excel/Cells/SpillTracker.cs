@@ -47,6 +47,16 @@ internal sealed class SpillTracker
     internal int Count => _formulas.Count;
 
     /// <summary>
+    /// The last row with a spill cell, or 0. A spill cell of a formula that is not calculated can have no value.
+    /// </summary>
+    internal int MaxRow => _owners.MaxRow;
+
+    /// <summary>
+    /// The last column with a spill cell, or 0.
+    /// </summary>
+    internal int MaxColumn => _owners.MaxColumn;
+
+    /// <summary>
     /// Does the sheet have a dynamic array formula that is not calculated?
     /// </summary>
     internal bool HasDirtyFormula
