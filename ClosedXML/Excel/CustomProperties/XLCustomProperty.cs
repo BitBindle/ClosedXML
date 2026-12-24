@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using DocumentFormat.OpenXml.CustomProperties;
 
 namespace ClosedXML.Excel
 {
@@ -56,8 +57,18 @@ namespace ClosedXML.Excel
         public Object Value
         {
             get => _value;
-            set => _value = value ?? throw new ArgumentNullException(nameof(value));
+            set
+            {
+                _value = value ?? throw new ArgumentNullException(nameof(value));
+                Source = null;
+            }
         }
+
+        /// <summary>
+        /// The element from the file. The file format has more types than ClosedXML, for example an integer.
+        /// The save uses the element, so it keeps the type. A change of the value removes the element.
+        /// </summary>
+        internal CustomDocumentProperty? Source { get; set; }
 
         public T GetValue<T>()
         {

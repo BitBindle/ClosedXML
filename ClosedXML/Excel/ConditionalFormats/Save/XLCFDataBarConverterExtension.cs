@@ -12,8 +12,8 @@ namespace ClosedXML.Excel
         private static readonly IReadOnlyDictionary<DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues, ConditionalFormattingValueObjectTypeValues> CFValueToTypeMap =
             new Dictionary<DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues, ConditionalFormattingValueObjectTypeValues>
             {
-                { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Max, ConditionalFormattingValueObjectTypeValues.AutoMax },
-                { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Min, ConditionalFormattingValueObjectTypeValues.AutoMin },
+                { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Max, ConditionalFormattingValueObjectTypeValues.Max },
+                { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Min, ConditionalFormattingValueObjectTypeValues.Min },
                 { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Number, ConditionalFormattingValueObjectTypeValues.Numeric },
                 { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Percent, ConditionalFormattingValueObjectTypeValues.Percent },
                 { DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues.Percentile, ConditionalFormattingValueObjectTypeValues.Percentile },
@@ -44,31 +44,10 @@ namespace ClosedXML.Excel
             if (options.AxisPosition != XLCFDataBarAxisPosition.Automatic)
                 dataBar.AxisPosition = options.AxisPosition.ToOpenXml();
 
-            var cfMinType = cf.ContentTypes.TryGetValue(1, out var contentType1)
-                ? GetCFType(contentType1.ToOpenXml())
-                : ConditionalFormattingValueObjectTypeValues.AutoMin;
-            var cfMin = new ConditionalFormattingValueObject { Type = cfMinType };
-            if (XLCFBaseConverter.GetThreshold(cf, 1) is { } minValue)
-            {
-                cfMin.Type = ConditionalFormattingValueObjectTypeValues.Numeric;
-                cfMin.Append(new Formula() { Text = minValue });
-            }
+            var cfMin = CreateThreshold(cf, 1, options.AutomaticMinimum, ConditionalFormattingValueObjectTypeValues.AutoMin);
+            var cfMax = CreateThreshold(cf, 2, options.AutomaticMaximum, ConditionalFormattingValueObjectTypeValues.AutoMax);
 
-            var cfMaxType = cf.ContentTypes.TryGetValue(2, out var contentType2)
-                ? GetCFType(contentType2.ToOpenXml())
-                : ConditionalFormattingValueObjectTypeValues.AutoMax;
-            var cfMax = new ConditionalFormattingValueObject { Type = cfMaxType };
-            if (XLCFBaseConverter.GetThreshold(cf, 2) is { } maxValue)
-            {
-                cfMax.Type = ConditionalFormattingValueObjectTypeValues.Numeric;
-                cfMax.Append(new Formula() { Text = maxValue });
-            }
-
-            var negativeFillColor = new NegativeFillColor { Rgb = cf.Colors[1].Color.ToHex() };
-            if (cf.Colors.Count == 2)
-            {
-                negativeFillColor = new NegativeFillColor { Rgb = cf.Colors[2].Color.ToHex() };
-            }
+            var negativeFillColor = new NegativeFillColor().FromClosedXMLColor<NegativeFillColor>(cf.Colors.Count == 2 ? cf.Colors[2] : cf.Colors[1]);
 
             // The schema gives the order of the elements.
             dataBar.Append(cfMin);
@@ -86,6 +65,24 @@ namespace ClosedXML.Excel
             conditionalFormattingRule.Append(dataBar);
 
             return conditionalFormattingRule;
+        }
+
+        private static ConditionalFormattingValueObject CreateThreshold(IXLConditionalFormat cf, int index, bool? isAutomatic, ConditionalFormattingValueObjectTypeValues automaticType)
+        {
+            var value = XLCFBaseConverter.GetThreshold(cf, index);
+            if (!cf.ContentTypes.TryGetValue(index, out var contentType))
+                return new ConditionalFormattingValueObject { Type = automaticType };
+
+            // The lowest and the highest value need no formula. The methods for these values set a text, and
+            // Excel writes no text for an automatic value.
+            if (contentType is XLCFContentType.Minimum or XLCFContentType.Maximum)
+                return new ConditionalFormattingValueObject { Type = isAutomatic ?? value is null ? automaticType : GetCFType(contentType.ToOpenXml()) };
+
+            var threshold = new ConditionalFormattingValueObject { Type = GetCFType(contentType.ToOpenXml()) };
+            if (value is not null)
+                threshold.Append(new Formula { Text = value });
+
+            return threshold;
         }
 
         private static ConditionalFormattingValueObjectTypeValues GetCFType(DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues value)

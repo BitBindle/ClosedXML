@@ -223,7 +223,7 @@ namespace ClosedXML.Excel.IO
             var cWidth = c.Style.Size.Width;
             var column = Math.Min(c.Position.Column, XLHelper.MaxColumnNumber);
             var fcNumber = column - 1;
-            var columnWidth = cell.Worksheet.Column(column).Width;
+            var columnWidth = GetVisibleWidth(cell.Worksheet, column);
 
             // The shape starts in its first column and row, also if they are smaller than the offsets.
             var columnOffset = Math.Min(c.Position.ColumnOffset, columnWidth);
@@ -231,7 +231,7 @@ namespace ClosedXML.Excel.IO
             var widthFromColumns = columnWidth - columnOffset;
             while (widthFromColumns <= cWidth && column < XLHelper.MaxColumnNumber)
             {
-                columnWidth = cell.Worksheet.Column(++column).Width;
+                columnWidth = GetVisibleWidth(cell.Worksheet, ++column);
                 widthFromColumns += columnWidth;
             }
 
@@ -264,6 +264,20 @@ namespace ClosedXML.Excel.IO
                     lrNumber, ", ", lrOffset
                     )
             };
+        }
+
+        /// <summary>
+        /// Get the width that a column has on the screen. A hidden column has no width.
+        /// </summary>
+        private static Double GetVisibleWidth(XLWorksheet worksheet, Int32 columnNumber)
+        {
+            // Do not create a column for each column of the tail, because the tail can have most columns of the sheet.
+            var columns = worksheet.Internals.ColumnsCollection;
+            if (columns.Tail is { } tail && tail.Contains(columnNumber) && !columns.ContainsKey(columnNumber))
+                return tail.IsHidden ? 0 : Math.Max(0, tail.Width);
+
+            var column = worksheet.Column(columnNumber);
+            return column.IsHidden ? 0 : Math.Max(0, column.Width);
         }
 
         private static StringValue GetCommentStyle(XLCell cell)

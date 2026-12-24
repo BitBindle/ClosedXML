@@ -13,6 +13,7 @@ namespace ClosedXML.Excel
         {
             _externalAddress = hyperlink._externalAddress;
             _internalAddress = hyperlink._internalAddress;
+            ExternalLocation = hyperlink.ExternalLocation;
             Tooltip = hyperlink.Tooltip;
             IsExternal = hyperlink.IsExternal;
         }
@@ -60,6 +61,12 @@ namespace ClosedXML.Excel
             _internalAddress = range.RangeAddress.ToString(XLReferenceStyle.A1, true);
             IsExternal = false;
         }
+
+        /// <summary>
+        /// The place in the target of an external hyperlink, for example a bookmark of a page or a cell of
+        /// another workbook. The file has the place in a separate attribute.
+        /// </summary>
+        internal String? ExternalLocation { get; set; }
 
         internal XLHyperlinks? Container { get; set; }
     }

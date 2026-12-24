@@ -22,6 +22,11 @@ namespace ClosedXML.Excel
         public XLSheetView(XLWorksheet worksheet, XLSheetView sheetView)
             : this(worksheet)
         {
+            this.View = sheetView.View;
+            this._zoomScale = sheetView.ZoomScale;
+            this.ZoomScaleNormal = sheetView.ZoomScaleNormal;
+            this.ZoomScalePageLayoutView = sheetView.ZoomScalePageLayoutView;
+            this.ZoomScaleSheetLayoutView = sheetView.ZoomScaleSheetLayoutView;
             this.SplitRow = sheetView.SplitRow;
             this.SplitColumn = sheetView.SplitColumn;
             this.FreezePanes = sheetView.FreezePanes;
@@ -63,12 +68,13 @@ namespace ClosedXML.Excel
                         ZoomScaleNormal = value;
                         break;
 
+                    // ECMA-376 18.3.1.87: The scale of the sheet layout view is for the page break preview.
                     case XLSheetViewOptions.PageBreakPreview:
-                        ZoomScalePageLayoutView = value;
+                        ZoomScaleSheetLayoutView = value;
                         break;
 
                     case XLSheetViewOptions.PageLayout:
-                        ZoomScaleSheetLayoutView = value;
+                        ZoomScalePageLayoutView = value;
                         break;
                 }
             }
