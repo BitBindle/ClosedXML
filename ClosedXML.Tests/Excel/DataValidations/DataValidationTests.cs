@@ -507,6 +507,20 @@ namespace ClosedXML.Tests.Excel.DataValidations
 
         [Test]
         [Issue("184")]
+        public void Copy_of_a_range_in_one_data_validation_keeps_the_formula_of_each_cell()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").CreateDataValidation().Custom("B1>5");
+
+            ws.Range("A5:A6").CopyTo(ws.Cell("A1"));
+
+            var validations = ws.DataValidations.Select(dv => dv.Ranges.ToSpaceList() + " " + dv.Value);
+            CollectionAssert.AreEquivalent(new[] { "A1:A2 B1>5", "A3:A10 B3>5" }, validations);
+        }
+
+        [Test]
+        [Issue("184")]
         public void Clear_of_the_first_cell_moves_the_formula_of_a_data_validation([Values] bool clearCell)
         {
             using var wb = new XLWorkbook();

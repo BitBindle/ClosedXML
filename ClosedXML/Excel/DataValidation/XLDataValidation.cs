@@ -110,20 +110,23 @@ namespace ClosedXML.Excel
                 return (minValue, maxValue);
 
             var origin = Areas[0].FirstPoint;
-            return (GetFormulaR1C1(minValue, origin) ?? minValue, GetFormulaR1C1(maxValue, origin) ?? maxValue);
+            return (
+                ConvertFormula(minValue, FormulaConversionType.A1ToR1C1, origin) ?? minValue,
+                ConvertFormula(maxValue, FormulaConversionType.A1ToR1C1, origin) ?? maxValue);
         }
 
         private static string MoveFormula(string formula, Point origin, Point destination)
         {
-            return GetFormulaR1C1(formula, origin) is { } formulaR1C1
-                ? XLCellFormula.GetFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination)
+            return ConvertFormula(formula, FormulaConversionType.A1ToR1C1, origin) is { } formulaR1C1 &&
+                   ConvertFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination) is { } movedFormula
+                ? movedFormula
                 : formula;
         }
 
         /// <summary>
-        /// Get the formula in the R1C1 notation. The result is null when the value is not a formula.
+        /// Convert the notation of a formula. The result is null when the value is not a formula.
         /// </summary>
-        private static string? GetFormulaR1C1(string formula, Point origin)
+        private static string? ConvertFormula(string formula, FormulaConversionType conversionType, Point cell)
         {
             formula = formula.Trim();
             if (formula is "" or "=")
@@ -131,7 +134,7 @@ namespace ClosedXML.Excel
 
             try
             {
-                return XLCellFormula.GetFormula(formula, FormulaConversionType.A1ToR1C1, origin);
+                return XLCellFormula.GetFormula(formula, conversionType, cell);
             }
             catch (ParsingException)
             {
