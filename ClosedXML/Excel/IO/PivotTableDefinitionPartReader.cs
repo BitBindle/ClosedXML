@@ -119,7 +119,7 @@ internal class PivotTableDefinitionPartReader
         {
             foreach (var dataField in dataFields.Cast<DataField>())
             {
-                var name = dataField.Name?.Value;
+                var name = XStringConvert.Decode(dataField.Name?.Value);
                 var field = dataField.Field?.Value ?? throw PartStructureException.MissingAttribute();
                 var subtotal = dataField.Subtotal?.Value.ToClosedXml() ?? XLPivotSummary.Sum;
                 var showDataAsFormat = dataField.ShowDataAs?.Value.ToClosedXml() ?? XLPivotCalculation.Normal;
@@ -353,7 +353,7 @@ internal class PivotTableDefinitionPartReader
 
     private static XLPivotTableField LoadPivotField(PivotField pivotField, XLPivotTable xlPivotTable, XLWorkbookStyles styles)
     {
-        var customName = pivotField.Name?.Value;
+        var customName = XStringConvert.Decode(pivotField.Name?.Value);
         var axis = pivotField.Axis?.Value.ToClosedXml();
         var dataField = pivotField.DataField?.Value ?? false;
         var subtotalCaption = pivotField.SubtotalCaption?.Value;
