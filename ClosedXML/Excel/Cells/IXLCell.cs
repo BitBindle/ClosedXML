@@ -104,6 +104,10 @@ namespace ClosedXML.Excel
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
         /// </remarks>
         /// <value>The formula with A1 references.</value>
+        /// <exception cref="InvalidOperationException">
+        /// The set removes the formula of only part of an array formula or a data table. Change all cells of the formula
+        /// together, for example with <see cref="IXLRangeBase.Value"/>.
+        /// </exception>
         [AllowNull]
         String FormulaA1 { get; set; }
 
@@ -116,6 +120,10 @@ namespace ClosedXML.Excel
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
         /// </remarks>
         /// <value>The formula with R1C1 references.</value>
+        /// <exception cref="InvalidOperationException">
+        /// The set removes the formula of only part of an array formula or a data table. Change all cells of the formula
+        /// together, for example with <see cref="IXLRangeBase.Value"/>.
+        /// </exception>
         [AllowNull]
         String FormulaR1C1 { get; set; }
 
@@ -186,6 +194,10 @@ namespace ClosedXML.Excel
         /// <see cref="IXLStyle.IncludeQuotePrefix"/> in Excel too and the value of cell is set to to non-quoted text.
         /// </para>
         /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The set removes the formula of only part of an array formula or a data table. Change all cells of the formula
+        /// together, for example with <see cref="IXLRangeBase.Value"/>.
+        /// </exception>
         XLCellValue Value { get; set; }
 
         IXLWorksheet Worksheet { get; }
@@ -262,6 +274,10 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="rangeBase">Range whose content to copy.</param>
         /// <returns>This cell.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// The copied area has only part of an array formula, or the target area has only part of an array formula or a data
+        /// table. The target of a row or a column is the full row or column, also its cells that get no value.
+        /// </exception>
         IXLCell CopyFrom(IXLRangeBase rangeBase);
 
         /// <summary>
@@ -432,8 +448,9 @@ namespace ClosedXML.Excel
         /// <param name="data">The IEnumerable data.</param>
         /// <returns>The range occupied by the inserted data, or <c>null</c> if <paramref name="data"/> is <c>null</c> or a string.</returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// </remarks>
         IXLRange? InsertData(IEnumerable? data);
 
@@ -444,8 +461,9 @@ namespace ClosedXML.Excel
         /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting.</param>
         /// <returns>The range occupied by the inserted data, or <c>null</c> if <paramref name="data"/> is <c>null</c> or a string.</returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// </remarks>
         IXLRange? InsertData(IEnumerable? data, Boolean transpose);
 
@@ -455,8 +473,9 @@ namespace ClosedXML.Excel
         /// <param name="dataTable">The data table.</param>
         /// <returns>The range occupied by the inserted data, or <c>null</c> if <paramref name="dataTable"/> is <c>null</c>.</returns>
         /// <remarks>
-        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula, the
-        /// method removes that formula from all its cells. The other cells keep the values of the last calculation.
+        /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
+        /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
+        /// calculation.
         /// </remarks>
         IXLRange? InsertData(DataTable? dataTable);
 
@@ -480,8 +499,8 @@ namespace ClosedXML.Excel
         /// </param>
         /// <remarks>
         /// The method removes the formulas of the written cells. If <paramref name="createTable"/> is <c>false</c> and a
-        /// written cell is a part of an array formula, the method removes that formula from all its cells. The other
-        /// cells keep the values of the last calculation.
+        /// written cell is a part of an array formula or a data table, the method removes that formula from all its
+        /// cells. The other cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
@@ -509,8 +528,8 @@ namespace ClosedXML.Excel
         /// </param>
         /// <remarks>
         /// The method removes the formulas of the written cells. If <paramref name="createTable"/> is <c>false</c> and a
-        /// written cell is a part of an array formula, the method removes that formula from all its cells. The other
-        /// cells keep the values of the last calculation.
+        /// written cell is a part of an array formula or a data table, the method removes that formula from all its
+        /// cells. The other cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
@@ -540,8 +559,8 @@ namespace ClosedXML.Excel
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>
         /// The method removes the formulas of the written cells. If <paramref name="createTable"/> is <c>false</c> and a
-        /// written cell is a part of an array formula, the method removes that formula from all its cells. The other
-        /// cells keep the values of the last calculation.
+        /// written cell is a part of an array formula or a data table, the method removes that formula from all its
+        /// cells. The other cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
@@ -571,8 +590,8 @@ namespace ClosedXML.Excel
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>
         /// The method removes the formulas of the written cells. If <paramref name="createTable"/> is <c>false</c> and a
-        /// written cell is a part of an array formula, the method removes that formula from all its cells. The other
-        /// cells keep the values of the last calculation.
+        /// written cell is a part of an array formula or a data table, the method removes that formula from all its
+        /// cells. The other cells keep the values of the last calculation.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
@@ -602,6 +621,9 @@ namespace ClosedXML.Excel
 
         IXLCell SetActive(Boolean value = true);
 
+        /// <inheritdoc cref="FormulaA1"/>
+        /// <param name="formula">The formula in A1 form. An empty text removes the formula.</param>
+        /// <returns>This cell.</returns>
         IXLCell SetFormulaA1(String formula);
 
         /// <summary>
@@ -620,8 +642,15 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="formula">The formula in A1 form. An empty text removes the formula.</param>
         /// <returns>This cell.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// The set removes the formula of only part of an array formula or a data table. Change all cells of the formula
+        /// together, for example with <see cref="IXLRangeBase.Value"/>.
+        /// </exception>
         IXLCell SetDynamicFormulaA1(String? formula);
 
+        /// <inheritdoc cref="FormulaR1C1"/>
+        /// <param name="formula">The formula in R1C1 form. An empty text removes the formula.</param>
+        /// <returns>This cell.</returns>
         IXLCell SetFormulaR1C1(String formula);
 
         /// <summary>

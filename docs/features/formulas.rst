@@ -64,12 +64,22 @@ When a cell is a part of an array formula,
 * the ``IXLCell.FormulaReference`` getter return the area of the array formula.
 
 It's not possible to create an array formula that would intersect with a merged
-range, table or partially overlaps another array formula. Doing so will throw
+range or table, or partially overlaps another array formula or a data table. Doing so will throw
 ``InvalidOperationException``. If new array formula completely covers existing
 array formula, there isn't an exception.
 
 An insert or a delete of cells, rows or columns that changes only a part of an array formula throws
 ``InvalidOperationException``. A clear of the contents or a copy of only a part of an array formula also throws it.
+A copy to only a part of an array formula throws it too. The target of a copied row or column is the full row or column.
+
+A new value or a new formula for only some cells of an array formula throws it too, for example
+``IXLCell.Value``. Change all cells of the array formula with one call instead.
+
+Some writes do not throw. They remove an array formula or a data table from all its cells:
+
+* the data of ``InsertData``, and of ``InsertTable`` when it does not create a table,
+* the data that ``AppendData`` and ``ReplaceData`` write. Their insert or delete of table rows can still throw,
+* the field names, the labels and the formulas of the totals row of a table.
 
 ``Merge()`` and a transpose that moves cells of an array formula throw it too, also if the range has the
 full array formula. ``Merge(false)`` does not check the array formulas.
