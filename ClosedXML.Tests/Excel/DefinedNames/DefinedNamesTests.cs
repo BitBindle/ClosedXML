@@ -720,5 +720,20 @@ namespace ClosedXML.Tests.Excel
             Assert.That(() => name.SetRefersTo(formula), Throws.Exception.TypeOf<ArgumentException>().With.Message.EqualTo(message));
             Assert.That(() => wb.DefinedNames.Add("name", formula), Throws.Exception.TypeOf<ArgumentException>().With.Message.EqualTo(message));
         }
+
+        [TestCase("It's")]
+        [TestCase("A!B")]
+        [TestCase("Sheet1")]
+        [Issue("188")]
+        public void Second_range_of_a_name_can_be_on_a_sheet_with_a_special_name(string sheetName)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet(sheetName);
+
+            ws.Range("A1:B2").AddToNamed("Areas");
+            ws.Range("D4").AddToNamed("Areas");
+
+            CollectionAssert.AreEqual(new[] { "$A$1:$B$2", "$D$4:$D$4" }, wb.DefinedName("Areas").Ranges.Select(range => range.RangeAddress.ToString()));
+        }
     }
 }
