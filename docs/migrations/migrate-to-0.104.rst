@@ -48,7 +48,7 @@ the ``rangeAddress`` wasn't A1 address or named range.
 It now throws ``ArgumentException`` instead.
 
 ``IXLNamedRanges.NamedRange(string)``
-###################################
+#####################################
 
 ``IXLNamedRanges.NamedRange(string rangeName)`` used to return ``null`` when
 the ``nameRange`` wasn't found.
@@ -221,7 +221,7 @@ set through ``IXLDefinedName.SetRefersTo(string)``. List of removed methods:
 
 * ``IXLDefinedName.Add(IXLRange range)``
 * ``IXLDefinedName.Add(IXLRanges ranges)``
-* ``IXLDefinedName.Add(XLWorkbook workbook, String rangeAddress);
+* ``IXLDefinedName.Add(XLWorkbook workbook, String rangeAddress)``
 * ``IXLDefinedName.Remove(String rangeAddress)``
 * ``IXLDefinedName.Remove(IXLRange range)``
 * ``IXLDefinedName.Remove(IXLRanges ranges)``

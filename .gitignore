@@ -31,3 +31,5 @@ _ReSharper*/
 /packages
 .idea/
 /ClosedXML.IO.CodeGen/Properties/launchSettings.json
+/docs/_build/
+/docs/xml/

@@ -12,6 +12,24 @@ Here are some tips.
 
 
 
+## Documentation
+The `docs` directory contains the documentation. [Sphinx](https://www.sphinx-doc.org) builds it. The build runs [Doxygen](https://www.doxygen.nl) to make the API pages from the source code.
+
+1. Install Python 3.13 or later and Doxygen 1.9.8 or later.
+2. Install the packages:
+
+   ```bash
+   pip install -r docs/requirements.txt
+   ```
+
+3. Build the documentation:
+
+   ```bash
+   sphinx-build -W --keep-going -b html docs docs/_build
+   ```
+
+CI runs the same command. A warning makes the build fail.
+
 ## Working with Excel file internals
 Excel files (`.xlsx` and `.xlsm`) are zip packages. You can easily verify this by renaming the extension any Excel file to `.zip` and opening the file in your favourite `.zip` file editor.
 

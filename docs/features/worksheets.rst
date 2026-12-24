@@ -30,7 +30,7 @@ Worksheet can be removed using a position or a sheet name.
 
 .. code-block:: csharp
 
-   wb.Worksheets.Delete('Export');
+   wb.Worksheets.Delete("Export");
 
    wb.Worksheets.Delete(2);
 

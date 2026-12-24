@@ -1,4 +1,7 @@
-breathe==4.34.0
-sphinx==5.3.0
-sphinx-rtd-theme==1.1.0
-linuxdoc==20221127
+breathe==5.1.0
+docutils==0.23.2
+linuxdoc==20260504
+pygments==2.21.1
+sphinx==9.2.0
+sphinx-csharp==1.0.0
+sphinx-rtd-theme==3.1.1
