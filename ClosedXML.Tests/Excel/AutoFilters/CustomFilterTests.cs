@@ -12,6 +12,40 @@ namespace ClosedXML.Tests.Excel.AutoFilters
     public class CustomFilterTests
     {
         [Test]
+        [Issue("185")]
+        public void Pattern_filters_compare_the_full_text()
+        {
+            new AutoFilterTester(f => f.BeginsWith("a"))
+                .AddTrue("apple", "an", "A", "a\nb")
+                .AddFalse("banana", "grape", "", Blank.Value, 1)
+                .AssertVisibility();
+            new AutoFilterTester(f => f.NotBeginsWith("a"))
+                .AddTrue("banana", "grape", "", 1)
+                .AddFalse("apple", "an")
+                .AssertVisibility();
+            new AutoFilterTester(f => f.EndsWith("an"))
+                .AddTrue("an", "Pecan", "banana an")
+                .AddFalse("banana", "ant")
+                .AssertVisibility();
+            new AutoFilterTester(f => f.NotEndsWith("an"))
+                .AddTrue("banana", "ant")
+                .AddFalse("an", "pecan")
+                .AssertVisibility();
+            new AutoFilterTester(f => f.EqualTo("an"))
+                .AddTrue("an", "AN")
+                .AddFalse("banana", "ant", "pecan")
+                .AssertVisibility();
+            new AutoFilterTester(f => f.NotEqualTo("an"))
+                .AddTrue("banana", "ant", "pecan")
+                .AddFalse("an")
+                .AssertVisibility();
+            new AutoFilterTester(f => f.Contains("an"))
+                .AddTrue("an", "banana", "ant", "pecan")
+                .AddFalse("apple")
+                .AssertVisibility();
+        }
+
+        [Test]
         public void EqualOrLessThan_with_logical_compares_against_values_of_same_type()
         {
             new AutoFilterTester(f => f.EqualOrLessThan(true))
