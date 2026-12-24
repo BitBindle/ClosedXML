@@ -220,53 +220,6 @@ A copy of a sheet now merges the cells with ``IXLRangeBase.Merge(false)``. The c
 contents and the format of the merged cells. Before, the merge cleared the cells after the first
 cell and changed their borders.
 
-*****************************
-Changes of tables and filters
-*****************************
-
-``IXLTable.AppendData`` and ``IXLTable.ReplaceData`` with ``transpose`` true now add a row for each
-item of the longest record. Before, they added a row for each record and wrote over the cells below
-the table. If the records have no items, ``AppendData`` returns null and ``ReplaceData`` throws
-``InvalidOperationException``.
-
-``IXLCell.InsertData`` and ``IXLCell.InsertTable`` with ``transpose`` true now change only one column
-for each record. Before, they also cleared cells to the right of the data.
-
-The filters ``BeginsWith``, ``EndsWith``, ``EqualTo`` and their negative forms now compare the pattern
-with the full text of a cell. Before, a match at any position in the text was sufficient. For example,
-``BeginsWith("a")`` also showed the text *banana*. To find a text at any position, use ``Contains``.
-
-Names of table fields:
-
-* A new column in a table gets a name that no other field has. Before, two inserted columns could get
-  the same name, and the save threw an exception.
-* If a header cell or ``IXLTableField.Name`` gets the name of another field, ClosedXML throws
-  ``ArgumentException`` and changes nothing. Before, the cell changed and the save threw an exception.
-* ``IXLCell.InsertData`` can swap the names of fields. If the data gives two fields the same name, the
-  method throws ``ArgumentException`` before it changes the sheet.
-* If a header cell gets a blank value or an empty text, the field gets a name such as ``Column1``.
-  Before, the field got an empty name.
-* ``IXLTable.Sort`` accepts field names with spaces. The text after the last space is the order only if
-  it is *ASC* or *DESC*. Before, ``IXLTable.Sort`` split the text at the first space.
-
-Totals row of a table:
-
-* ``IXLTableField.TotalsRowFunction``, ``TotalsRowFormulaA1`` and ``TotalsRowFormulaR1C1`` now remove
-  the label of the field.
-* ``IXLTable.ShowTotalsRow`` writes the labels and the formulas again when the row appears again.
-* The formula of a total follows a new name of its field.
-* The formula of a total has the character ``'`` before ``[`` and ``]`` in the name of a field.
-* A save writes a label to the table only if the totals cell has the same text. Excel repairs a workbook
-  with different texts.
-* The load uses the function when a field has a function and a label.
-* The save and the load use the encoding of the file format for a label, for example ``_x000a_``.
-
-``IXLTable.ShowHeaderRow`` can now show the header row of a table that starts in row 1. The table moves
-down. Before, the property threw an exception.
-
-The load of a table now uses the attribute ``displayName`` as the name of the table. Before, it used the
-attribute ``name``. Formulas refer to the display name.
-
 *****************************************
 Table over an array formula
 *****************************************

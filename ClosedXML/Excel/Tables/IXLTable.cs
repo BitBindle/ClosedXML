@@ -36,9 +36,25 @@ namespace ClosedXML.Excel
         string Name { get; set; }
         Boolean ShowAutoFilter { get; set; }
         Boolean ShowColumnStripes { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the table shows the header row with the names of the fields.
+        /// </summary>
+        /// <remarks>
+        /// The table gets its header row above the data. If the table starts in row 1, the table moves down.
+        /// </remarks>
         Boolean ShowHeaderRow { get; set; }
+
         Boolean ShowRowStripes { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the table shows the totals row.
+        /// </summary>
+        /// <remarks>
+        /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
+        /// </remarks>
         Boolean ShowTotalsRow { get; set; }
+
         XLTableTheme Theme { get; set; }
 
         /// <summary>
@@ -78,7 +94,8 @@ namespace ClosedXML.Excel
         /// Appends the IEnumerable data elements and returns the range of the new rows.
         /// </summary>
         /// <param name="data">The IEnumerable data.</param>
-        /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting.</param>
+        /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting. The number of
+        /// data rows is then the number of items of the longest record.</param>
         /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
@@ -120,7 +137,8 @@ namespace ClosedXML.Excel
         /// Replaces the IEnumerable data elements and returns the table's data range.
         /// </summary>
         /// <param name="data">The IEnumerable data.</param>
-        /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting.</param>
+        /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting. The number of
+        /// data rows is then the number of items of the longest record.</param>
         /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
         /// <returns>
         /// The table's data range.
