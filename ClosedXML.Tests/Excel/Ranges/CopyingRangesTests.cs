@@ -167,6 +167,128 @@ public class CopyingRangesTests
         });
     }
 
+    [TestCase("A1:A4", "A2", "1 1 2 3 4")]
+    [TestCase("A2:A4", "A1", "2 3 4 4 ")]
+    [TestCase("A1:A4", "A1", "1 2 3 4 ")]
+    [TestCase("A1:B4", "A2", "1 1 2 3 4")]
+    [Issue("184")]
+    public void Copy_to_an_overlapping_range_keeps_the_values(string source, string target, string expectedColumn)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        for (var row = 1; row <= 4; ++row)
+            ws.Cell(row, 1).Value = row;
+
+        ws.Range(source).CopyTo(ws.Cell(target));
+
+        Assert.AreEqual(expectedColumn, string.Join(" ", ws.Range("A1:A5").Cells().Select(cell => cell.Value.ToString())));
+    }
+
+    [Test]
+    [Issue("184")]
+    public void Copy_to_an_overlapping_range_with_a_blank_cell_clears_the_target()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("C3").Value = 3;
+        ws.Cell("D4").Value = 4;
+
+        ws.Range("A1:C3").CopyTo(ws.Cell("B2"));
+
+        Assert.AreEqual(1, ws.Cell("A1").Value);
+        Assert.AreEqual(1, ws.Cell("B2").Value);
+        Assert.AreEqual(Blank.Value, ws.Cell("C3").Value);
+        Assert.AreEqual(3, ws.Cell("D4").Value);
+    }
+
+    [Test]
+    [Issue("184")]
+    public void Copy_to_an_overlapping_range_copies_all_parts_of_the_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("H1").Value = 1;
+        ws.Cell("A1").FormulaA1 = "H1+1";
+        ws.Cell("A1").Style.Font.Bold = true;
+        ws.Cell("A2").Value = "Text";
+        ws.Cell("A2").CreateComment().AddText("Note");
+        ws.Cell("A2").SetHyperlink(new XLHyperlink("https://example.com/"));
+        ws.Cell("A3").GetRichText().AddText("Rich").SetItalic();
+        ws.SparklineGroups.Add("A3", "H3:K3");
+        ws.Range("A4:B4").Merge();
+        ws.Range("A1:A2").CreateDataValidation().Custom("H1>5");
+        ws.Range("A1:A3").AddConditionalFormat().WhenIsTrue("H1>5").Fill.SetBackgroundColor(XLColor.Red);
+
+        ws.Range("A1:B4").CopyTo(ws.Cell("A2"));
+
+        Assert.AreEqual("H1+1", ws.Cell("A1").FormulaA1);
+        Assert.AreEqual("H2+1", ws.Cell("A2").FormulaA1);
+        Assert.IsFalse(ws.Cell("A2").HasComment);
+        Assert.IsFalse(ws.Cell("A2").HasHyperlink);
+        Assert.IsTrue(ws.Cell("A2").Style.Font.Bold);
+        Assert.AreEqual("Text", ws.Cell("A3").Value);
+        Assert.AreEqual("Note", ws.Cell("A3").GetComment().Text);
+        Assert.AreEqual("https://example.com/", ws.Cell("A3").GetHyperlink().ExternalAddress!.ToString());
+        Assert.IsFalse(ws.Cell("A3").HasSparkline);
+        Assert.IsTrue(ws.Cell("A4").GetRichText().Single().Italic);
+        Assert.AreEqual("H4:K4", ws.Cell("A4").Sparkline!.SourceData!.RangeAddress.ToString());
+        Assert.AreEqual("A5:B5", ws.MergedRanges.Single().RangeAddress.ToString());
+
+        var validations = ws.DataValidations.Select(dv => $"{dv.Ranges.Single().RangeAddress} {dv.Value}");
+        CollectionAssert.AreEquivalent(new[] { "A1:A1 H1>5", "A2:A3 H2>5" }, validations);
+        var formats = ws.ConditionalFormats.Select(cf => $"{cf.Ranges.Single().RangeAddress} {cf.Values[1]!.Value}");
+        CollectionAssert.AreEquivalent(new[] { "A1:A1 H1>5", "A2:A4 H2>5" }, formats);
+    }
+
+    [Test]
+    [Issue("184")]
+    public void Copy_of_a_row_or_a_column_to_itself_keeps_the_values()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B2").Value = 5;
+
+        ws.Row(2).CopyTo(ws.Row(2));
+        ws.Column(2).CopyTo(ws.Column(2));
+
+        Assert.AreEqual(5, ws.Cell("B2").Value);
+    }
+
+    [Test]
+    [Issue("184")]
+    public void Copy_to_an_overlapping_range_keeps_array_formulas()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A2:B2").FormulaArrayA1 = "H2:I2";
+        ws.Cell("A3").Value = 3;
+
+        ws.Range("A2:B3").CopyTo(ws.Cell("A3"));
+
+        Assert.AreEqual("A2:B2", ws.Cell("A2").FormulaReference!.ToString());
+        Assert.AreEqual("A3:B3", ws.Cell("A3").FormulaReference!.ToString());
+        Assert.AreEqual("H3:I3", ws.Cell("A3").FormulaA1.Trim('{', '}'));
+        Assert.AreEqual(3, ws.Cell("A4").Value);
+    }
+
+    [Test]
+    [Issue("184")]
+    public void Copy_to_an_overlapping_range_keeps_a_dynamic_array_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("SEQUENCE(1,2)");
+        wb.RecalculateAllFormulas();
+
+        ws.Range("A1:B2").CopyTo(ws.Cell("A2"));
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(2, ws.Cell("B1").Value);
+        Assert.AreEqual(1, ws.Cell("A2").Value);
+        Assert.AreEqual(2, ws.Cell("B2").Value);
+    }
+
     private static void FillRow(IXLRow row1)
     {
         row1.Cell(1).Style.Fill.SetBackgroundColor(XLColor.Red);

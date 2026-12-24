@@ -1,6 +1,5 @@
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
-using ClosedXML.Parser;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1490,7 +1489,10 @@ namespace ClosedXML.Excel
             return (isMoved ? -deletedAbove : 0, 0);
         }
 
-        internal void Move(int rows, int columns)
+        /// <param name="rows">The number of rows.</param>
+        /// <param name="columns">The number of columns.</param>
+        /// <param name="movedFormats">The conditional formats that already moved. The method adds the formats that it moves.</param>
+        internal void Move(int rows, int columns, HashSet<XLConditionalFormat> movedFormats)
         {
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
@@ -1498,17 +1500,11 @@ namespace ClosedXML.Excel
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
-            var formats = _conditionalFormats.Select(cf => cf.Format).ToList();
+            var formats = _conditionalFormats.Select(cf => cf.Format).Where(movedFormats.Add).ToList();
             var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns);
             foreach (var format in formats)
             {
-                var anchor = format.Areas[0].FirstPoint;
-                foreach (var index in format.Values.Where(x => x.Value?.IsFormula == true).Select(x => x.Key).ToList())
-                {
-                    var movedFormula = FormulaConverter.ModifyA1(format.GetRequiredValue(index).Value, _worksheet.Name, anchor.Row, anchor.Column, refMod);
-                    format.Values[index] = new XLFormula(movedFormula) { IsFormula = true };
-                }
-
+                format.ModifyFormulas(_worksheet.Name, format.Areas[0].FirstPoint, refMod);
                 var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
                 format.Areas = new XLAreaList(areas.ToList());
             }
