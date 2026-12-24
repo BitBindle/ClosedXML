@@ -2,11 +2,12 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine.Visitors;
 
-internal static class FormulaTransformation
+internal static partial class FormulaTransformation
 {
     private static readonly Lazy<PrefixTree> FutureFunctionSet = new(() => PrefixTree.Build(XLConstants.FutureFunctionMap.Value.Keys));
 
@@ -67,6 +68,48 @@ internal static class FormulaTransformation
         }
     }
 
+    /// <summary>
+    /// Replace the function of the spill range operator with the operator (e.g. <c>SUM(_xlfn.ANCHORARRAY(D1))</c>
+    /// with <c>SUM(D1#)</c>) in a formula from a file. The parser can read the operator before a range operator or an
+    /// intersection (e.g. <c>D1#:E1</c>), but not the function.
+    /// </summary>
+    internal static string RestoreSpillOperator(string formula)
+    {
+        if (!formula.Contains("_xlfn.ANCHORARRAY(", StringComparison.OrdinalIgnoreCase))
+            return formula;
+
+        var restored = AnchorArrayRegex().Replace(formula, static match =>
+        {
+            var reference = match.Groups["reference"];
+            return reference.Success ? $"{reference.ValueSpan}#" : match.Value;
+        });
+
+        // The operator doesn't accept each argument of the function, e.g. a number.
+        return IsParsable(restored) ? restored : formula;
+
+        static bool IsParsable(string text)
+        {
+            try
+            {
+                FormulaConverter.ModifyA1(text, string.Empty, 1, 1, ReplaceSpillOperator);
+                return true;
+            }
+            catch (ParsingException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Matches the function with a cell or a name as its argument. A text and a quoted sheet name match without the
+    /// <c>reference</c> group, so the function is not found in them.
+    /// </summary>
+    [GeneratedRegex("""
+        "[^"]*"|'(?:[^']|'')*'(?=!)|(?<![\w.])_xlfn\.ANCHORARRAY\((?<reference>(?:(?:'(?:[^']|'')+'|[\w.\[\]]+)!)?[\w.$?\\]+)\)
+        """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AnchorArrayRegex();
+
     private static bool MightContainFutureFunction(ReadOnlySpan<char> formula)
     {
         for (var i = 0; i < formula.Length; ++i)
@@ -113,9 +156,13 @@ internal static class FormulaTransformation
                 UnaryOperation.ImplicitIntersection when _replaceIntersection => "_xlfn.SINGLE",
                 _ => null
             };
-            return function is null
-                ? base.Unary(ctx, range, operation, arg)
-                : TransformedSymbol.ToText(ctx.Formula, range, $"{function}({arg.AsSpan()})");
+            if (function is null)
+                return base.Unary(ctx, range, operation, arg);
+
+            // The range can include the spaces after the operator. A space can be the intersection operator.
+            var text = ctx.Formula.AsSpan(range.Start, range.End - range.Start);
+            var spaces = text[text.TrimEnd().Length..];
+            return TransformedSymbol.ToText(ctx.Formula, range, $"{function}({arg.AsSpan().TrimEnd()}){spaces}");
         }
     }
 

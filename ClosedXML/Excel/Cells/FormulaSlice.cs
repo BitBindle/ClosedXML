@@ -44,8 +44,8 @@ namespace ClosedXML.Excel
 
         public void Clear(Area area)
         {
+            Spills.RemoveFormulas(this, area);
             _formulas.Clear(area);
-            Spills.Refresh(this);
         }
 
         public void DeleteAreaAndShiftLeft(Area areaToDelete)

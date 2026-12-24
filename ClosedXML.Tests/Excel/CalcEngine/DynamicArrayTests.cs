@@ -449,6 +449,35 @@ public class DynamicArrayTests
     }
 
     [Test]
+    public void Read_of_formula_calculates_spill_into_its_precedents()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("B1").Value = 1;
+        ws.Cell("E1").FormulaA1 = "C3+1";
+        Assert.AreEqual(1, ws.Cell("E1").Value);
+
+        ws.Cell("C1").SetDynamicFormulaA1("CHOOSE(B1,A1,A1:A3)");
+        Assert.AreEqual(1, ws.Cell("E1").Value);
+
+        ws.Cell("B1").Value = 2;
+        Assert.AreEqual(4, ws.Cell("E1").Value);
+    }
+
+    [Test]
+    public void New_dynamic_formula_calculates_formula_that_reads_spill_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("E1").FormulaA1 = "C3+1";
+        Assert.AreEqual(1, ws.Cell("E1").Value);
+
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ((XLCell)ws.Cell("E1")).Evaluate(false);
+        Assert.AreEqual(4, ws.Cell("E1").CachedValue);
+    }
+
+    [Test]
     public void Chain_of_dynamic_formulas_uses_final_sizes()
     {
         using var wb = new XLWorkbook();
@@ -657,6 +686,46 @@ public class DynamicArrayTests
         Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("F1").Value);
     }
 
+    [TestCase("SUM(C1#:D1)", "SUM(_xlfn.ANCHORARRAY(C1):D1)", 16)]
+    [TestCase("SUM(C1# C3:C9)", "SUM(_xlfn.ANCHORARRAY(C1) C3:C9)", 3)]
+    [TestCase("SUM('My sheet''s'!$C$1#)", "SUM(_xlfn.ANCHORARRAY('My sheet''s'!$C$1))", 6)]
+    [TestCase("SUM(anchor#)", "SUM(_xlfn.ANCHORARRAY(anchor))", 6)]
+    [TestCase("LEN(\"_xlfn.ANCHORARRAY(C1)\")+SUM(C1#)", "LEN(\"_xlfn.ANCHORARRAY(C1)\")+SUM(_xlfn.ANCHORARRAY(C1))", 27)]
+    [TestCase("SUM(C1# , 1)", "SUM(_xlfn.ANCHORARRAY(C1) , 1)", 7)]
+    [TestCase("SUM('_xlfn.ANCHORARRAY(C1)'!C1,C1#)", "SUM('_xlfn.ANCHORARRAY(C1)'!C1,_xlfn.ANCHORARRAY(C1))", 13)]
+    [TestCase("IFERROR(_xlfn.ANCHORARRAY(1),5)", "IFERROR(_xlfn.ANCHORARRAY(1),5)", 5)]
+    [TestCase("SUM(_xlfn.ANCHORARRAY(INDIRECT(\"C1\")))", "SUM(_xlfn.ANCHORARRAY(INDIRECT(\"C1\")))", 6)]
+    public void Loaded_formula_has_operator(string formula, string fileFormula, double expected)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, 1, 2, 3);
+            wb.AddWorksheet("_xlfn.ANCHORARRAY(C1)").Cell("C1").Value = 7;
+            ws.Name = "My sheet's";
+            wb.DefinedNames.Add("anchor", "'My sheet''s'!$C$1");
+            ws.Cell("D3").Value = 10;
+            ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+            ws.Cell("F1").FormulaA1 = formula;
+            wb.SaveAs(stream);
+        }
+
+        Assert.AreEqual(fileFormula, ReadCells(stream)["F1"].Element(MainNs + "f")?.Value);
+
+        using var loaded = new XLWorkbook(stream);
+        var cell = loaded.Worksheet(1).Cell("F1");
+        Assert.AreEqual(formula, cell.FormulaA1);
+        Assert.AreEqual(expected, cell.Value);
+    }
+
+    [Test]
+    public void Workbook_expression_reads_spill_range()
+    {
+        using var wb = new XLWorkbook();
+        CreateSheet(wb, 1, 2, 3).Cell("C1").SetDynamicFormulaA1("A1:A3");
+        Assert.AreEqual(5, wb.Evaluate("SUM(Sheet1!C2:C3)"));
+    }
+
     [Test]
     public void Operators_have_function_form_in_file()
     {
@@ -673,6 +742,8 @@ public class DynamicArrayTests
             ws.Cell("H4").FormulaA1 = "-C1#%";
             wb.DefinedNames.Add("spill", "Sheet1!$C$1#");
             ws.Cell("I1").CreateDataValidation().List("C1#");
+            wb.AddWorksheet("Sheet2");
+            ws.Cell("I5").CreateDataValidation().WholeNumber.Between("Sheet2!A1", "MAX(C1#)");
             ws.Cell("I2").AddConditionalFormat().WhenIsTrue("SUM(C1#)>1").Font.SetBold();
             ws.Cell("I3").AddConditionalFormat().ColorScale()
                 .LowestValue(XLColor.Red).HighestValue(XLColor.Green);
@@ -698,7 +769,18 @@ public class DynamicArrayTests
             sheet.Descendants(MainNs + "cfvo").Select(x => x.Attribute("val")?.Value).Where(x => x is not null));
         Assert.AreEqual("_xlfn.ANCHORARRAY(Sheet1!$C$1)", ReadPart(stream, "xl/workbook.xml").Descendants(MainNs + "definedName").Single().Value);
 
+        XNamespace excel = "http://schemas.microsoft.com/office/excel/2006/main";
+        CollectionAssert.AreEqual(new[] { "Sheet2!A1", "MAX(_xlfn.ANCHORARRAY(C1))" }, sheet.Descendants(excel + "f").Select(x => x.Value));
+
         using var loaded = new XLWorkbook(stream);
+        var loadedSheet = loaded.Worksheet(1);
+        Assert.AreEqual("SUM(C1#,_xlfn.CONCAT(C1#))", loadedSheet.Cell("F1").FormulaA1);
+        Assert.AreEqual("_xlfn.SINGLE(A1:A3)+C1#", loadedSheet.Cell("F2").FormulaA1);
+        Assert.AreEqual("C1#", loadedSheet.Cell("I1").GetDataValidation().MinValue);
+        Assert.AreEqual("MAX(C1#)", loadedSheet.Cell("I5").GetDataValidation().MaxValue);
+        Assert.IsTrue(loadedSheet.ConditionalFormats.Any(x => x.Values.Values.Any(v => v?.Value == "SUM(C1#)>1")));
+        Assert.IsTrue(loadedSheet.ConditionalFormats.Any(x => x.Values.Values.Any(v => v?.Value == "MIN(C1#)")));
+        Assert.AreEqual("Sheet1!$C$1#", loaded.DefinedName("spill")!.RefersTo);
         loaded.Worksheet(1).Cell("H1").FormulaA1 = "SUM(spill)";
         loaded.Worksheet(1).Range("H2:H3").Clear();
         AssertValues(loaded.Worksheet(1), "F2:F4", 3, 4, 5);
@@ -805,6 +887,62 @@ public class DynamicArrayTests
         ws.Cell("G2").Value = Blank.Value;
         Assert.AreEqual(24, ws.Cell("E1").Value);
         AssertValues(ws, "G1:G3", 1, 20, 3);
+    }
+
+    [Test]
+    public void Sort_and_transpose_calculate_dependents()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("F1").FormulaA1 = "A1*10";
+        ws.Cell("F2").FormulaA1 = "I2*10";
+        ws.Cell("H2").Value = 5;
+        ws.Cell("I1").Value = 7;
+        Assert.AreEqual(10, ws.Cell("F1").Value);
+        Assert.AreEqual(0, ws.Cell("F2").Value);
+
+        ws.Range("A1:A3").Sort(1, XLSortOrder.Descending);
+        Assert.AreEqual(30, ws.Cell("F1").Value);
+
+        ws.Range("A1:B1").Clear();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("B1").Value = 2;
+        ws.Range("A1:B1").SortLeftToRight(XLSortOrder.Descending);
+        Assert.AreEqual(20, ws.Cell("F1").Value);
+
+        ws.Cell("F2").FormulaA1 = "H2*10";
+        Assert.AreEqual(50, ws.Cell("F2").Value);
+        ws.Range("H1:I2").Transpose(XLTransposeOptions.ReplaceCells);
+        Assert.AreEqual(70, ws.Cell("F2").Value);
+    }
+
+    [Test]
+    public void Transpose_changes_only_cells_of_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("H1").InsertData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 } });
+        ws.Cell("A9").Value = "other";
+        ws.Range("H1:J2").Transpose(XLTransposeOptions.ReplaceCells);
+        AssertValues(ws, "H1:H3", 1, 2, 3);
+        AssertValues(ws, "I1:I3", 4, 5, 6);
+        Assert.AreEqual("other", ws.Cell("A9").Value);
+        AssertBlank(ws, "J1", "J2", "H4");
+    }
+
+    [Test]
+    public void Sort_that_moves_blocking_value_allows_spill()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, 1, 2, 3);
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        ws.Cell("C3").Value = "x";
+        ws.Cell("D3").InsertData(new[] { 3, 1, 2 });
+        Assert.AreEqual(XLError.Spill, ws.Cell("C1").Value);
+
+        ws.Range("C3:D5").Sort(2);
+        Assert.AreEqual("x", ws.Cell("C5").Value);
+        AssertValues(ws, "C1:C3", 1, 2, 3);
     }
 
     [Test]
@@ -1023,6 +1161,25 @@ public class DynamicArrayTests
 
         using var loaded = new XLWorkbook(stream);
         Assert.AreEqual(XLError.Spill, loaded.Worksheet(1).Cell("C1").Value);
+    }
+
+    [Test]
+    public void Load_keeps_error_value_of_dynamic_formula()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = XLError.NoValueAvailable;
+            ws.Cell("C1").SetDynamicFormulaA1("A1");
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        // The calculation doesn't have each function of Excel, so it can't replace a value of Excel.
+        ChangeSheet(stream, xml => xml.Replace(">A1</", ">UNKNOWN(A1)</"));
+        using var loaded = new XLWorkbook(stream);
+        Assert.AreEqual("UNKNOWN(A1)", loaded.Worksheet(1).Cell("C1").FormulaA1);
+        Assert.AreEqual(XLError.NoValueAvailable, loaded.Worksheet(1).Cell("C1").Value);
     }
 
     [Test]

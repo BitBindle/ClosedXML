@@ -110,6 +110,22 @@ internal sealed class SpillTracker
     }
 
     /// <summary>
+    /// Call before a clear of the formulas of an area.
+    /// </summary>
+    internal void RemoveFormulas(FormulaSlice formulas, Area area)
+    {
+        if (_formulas.Count == 0)
+            return;
+
+        using var enumerator = formulas.GetForwardEnumerator(area);
+        while (enumerator.MoveNext())
+        {
+            if (enumerator.Current is { IsDynamic: true } formula)
+                _formulas.Remove(formula);
+        }
+    }
+
+    /// <summary>
     /// Find the dynamic array formulas again after a change of the cells that doesn't go through
     /// <see cref="OnFormulaChanging"/>.
     /// </summary>

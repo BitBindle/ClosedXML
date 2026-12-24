@@ -813,10 +813,12 @@ namespace ClosedXML.Excel
                 for (var col = row + 1; col <= squareSide; ++col)
                 {
                     var oldAddress = new Point(row + rowOffset, col + colOffset);
-                    var newAddress = new Point(col + colOffset, row + rowOffset);
+                    var newAddress = new Point(col + rowOffset, row + colOffset);
                     Worksheet.Internals.CellsCollection.SwapCellsContent(oldAddress, newAddress);
                 }
             }
+
+            Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, new Area(rowOffset + 1, colOffset + 1, rowOffset + squareSide, colOffset + squareSide));
         }
 
         private void TransposeMerged(Int32 squareSide)

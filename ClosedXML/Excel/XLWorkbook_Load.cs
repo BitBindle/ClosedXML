@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.IO;
 using ClosedXML.IO;
 using ClosedXML.Utils;
@@ -1039,7 +1040,7 @@ namespace ClosedXML.Excel
                 if (definedName.LocalSheetId?.HasValue ?? false) localSheetId = Convert.ToInt32(definedName.LocalSheetId.Value);
 
                 // The text is an ST_Formula. It can contain escaped characters (_xHHHH_).
-                var text = XStringConvert.Decode(definedName.Text);
+                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(definedName.Text));
 
                 if (name == "_xlnm.Print_Area")
                 {

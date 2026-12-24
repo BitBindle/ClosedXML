@@ -574,5 +574,8 @@ These changes can affect existing code:
   or ``#REF!`` if the cell has no dynamic array formula.
 * A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
   formula that is not calculated.
+* A sort and a transpose of a range did not mark the formulas that read the range as dirty. They now do.
+* ``IXLRange.Transpose`` swapped cells outside the range if the numbers of its first row and its first
+  column were different. It now changes only the cells of the range.
 * After a recalculation with a cycle, the next recalculation could report a cycle for a formula that
   is not in one. This does not occur now.

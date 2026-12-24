@@ -217,6 +217,7 @@ namespace ClosedXML.Excel
         internal void RemapRows(IList<int> map, Area sheetRange)
         {
             RemapRanges(map, sheetRange.TopRow, SwapRows);
+            _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapRows(int prevRowNumber, int currentRowNumber)
             {
@@ -238,6 +239,7 @@ namespace ClosedXML.Excel
         internal void RemapColumns(IList<int> map, Area sheetRange)
         {
             RemapRanges(map, sheetRange.LeftColumn, SwapColumns);
+            _ws.Workbook.CalcEngine.MarkDirty(_ws, sheetRange);
 
             void SwapColumns(int prevColNumber, int currentColNumber)
             {

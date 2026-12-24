@@ -1005,8 +1005,8 @@ namespace ClosedXML.Excel.IO
                     var dataValidation = new X14.DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
-                        DataValidationForumla1 = !string.IsNullOrWhiteSpace(minValue) ? new X14.DataValidationForumla1(new OfficeExcel.Formula(minValue)) : null,
-                        DataValidationForumla2 = !string.IsNullOrWhiteSpace(maxValue) ? new X14.DataValidationForumla2(new OfficeExcel.Formula(maxValue)) : null,
+                        DataValidationForumla1 = !string.IsNullOrWhiteSpace(minValue) ? new X14.DataValidationForumla1(new OfficeExcel.Formula(FormulaTransformation.ReplaceDynamicArrayOperators(minValue))) : null,
+                        DataValidationForumla2 = !string.IsNullOrWhiteSpace(maxValue) ? new X14.DataValidationForumla2(new OfficeExcel.Formula(FormulaTransformation.ReplaceDynamicArrayOperators(maxValue))) : null,
                         Type = dv.AllowedValues.ToOpenXml(),
                         ShowErrorMessage = dv.ShowErrorMessage,
                         Prompt = XmlEncoder.EncodeString(dv.InputMessage),

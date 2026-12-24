@@ -123,9 +123,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   range, e.g. ``SUM(C1#)``. For each other cell, the result is ``#REF!``.
 * A file has functions for the operators ``#`` and ``@``. The save writes
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``
-  in a dynamic array formula. A loaded formula keeps the functions. The parser
-  can't read a range operator or an intersection after ``ANCHORARRAY``, e.g.
-  ``_xlfn.ANCHORARRAY(C1):D1``.
+  in a dynamic array formula. The load puts the operator ``#`` back if the
+  argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
 
 Spill range
 -----------
@@ -145,8 +144,8 @@ These rules apply to the spill range:
 * The cells of the spill range keep the values. A read of
   ``IXLCell.Value`` calculates the formula first, if it is necessary. This is also
   the case for a blank cell, because a dynamic array formula can put a value in it.
-* ``CellsUsed``, ``RangeUsed``, ``IXLCell.IsEmpty`` and ``IXLCell.CachedValue`` do not
-  calculate. Call ``IXLWorkbook.RecalculateAllFormulas`` first, if the spill cells
+* ``CellsUsed``, ``RangeUsed``, ``IXLCell.IsEmpty``, ``IXLCell.CachedValue`` and
+  ``IXLCell.NeedsRecalculation`` do not calculate. Call ``IXLWorkbook.RecalculateAllFormulas`` first, if the spill cells
   must be in their result.
 * A change of a cell in the spill range, except the cell of the formula, removes
   all values of the spill. The next calculation gives ``#SPILL!`` if the cell is

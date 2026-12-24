@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Extensions;
 using ClosedXML.IO;
@@ -250,7 +251,7 @@ internal partial class SheetDataReader
         }
 
         // The file has the text #VALUE! for #SPILL! and #CALC!, so only a calculation finds the correct error.
-        if (formula is { IsDynamic: true } && dataType == CellValues.Error)
+        if (formula is { IsDynamic: true } && xlCell.CachedValue is { IsError: true } value && value.GetError() == XLError.IncompatibleValue)
             formula.IsDirty = true;
 
         // Inline text is dealt separately, because it is in a separate element.
@@ -298,16 +299,17 @@ internal partial class SheetDataReader
         // Always set shareString flag to `false`, because the text result of
         // formula is stored directly in the sheet, not shared string table.
         XLCellFormula? formula = null;
+        var formulaText = FormulaTransformation.RestoreSpillOperator(_formulaText);
         if (formulaType == CellFormulaValues.Normal)
         {
-            formula = XLCellFormula.NormalA1(_formulaText);
+            formula = XLCellFormula.NormalA1(formulaText);
             formulaSlice.Set(cellAddress, formula);
             valueSlice.SetShareString(cellAddress, false);
         }
         else if (formulaType == CellFormulaValues.Array && isDynamic && _formulaArea is { } spillRange)
         {
             // The file has no formula in the other cells of the spill range, but they are read later.
-            formula = XLCellFormula.DynamicA1(_formulaText);
+            formula = XLCellFormula.DynamicA1(formulaText);
             formulaSlice.Set(cellAddress, formula);
             valueSlice.SetShareString(cellAddress, false);
             _dynamicFormulas.Add((cellAddress, formula, spillRange));
@@ -318,7 +320,7 @@ internal partial class SheetDataReader
 
             // Because cells are read from top-to-bottom, from left-to-right, none of child cells have
             // a formula yet. Also, Excel doesn't allow change of array data, only through parent formula.
-            formula = XLCellFormula.Array(_formulaText, arrayArea, aca);
+            formula = XLCellFormula.Array(formulaText, arrayArea, aca);
             formulaSlice.SetArray(arrayArea, formula);
 
             for (var col = arrayArea.FirstPoint.Column; col <= arrayArea.LastPoint.Column; ++col)
@@ -339,11 +341,11 @@ internal partial class SheetDataReader
             {
                 // Spec: The first formula in a group of shared formulas is saved
                 // in the f element. This is considered the 'master' formula cell.
-                formula = XLCellFormula.NormalA1(_formulaText);
+                formula = XLCellFormula.NormalA1(formulaText);
                 formulaSlice.Set(cellAddress, formula);
 
                 // The key reason why Excel hates shared formulas is likely relative addressing and the messy situation it creates
-                var formulaR1C1 = FormulaConverter.ToR1C1(_formulaText, cellAddress.Row, cellAddress.Column);
+                var formulaR1C1 = FormulaConverter.ToR1C1(formulaText, cellAddress.Row, cellAddress.Column);
                 _sharedFormulasR1C1.Add(sharedIndex, formulaR1C1);
             }
             else

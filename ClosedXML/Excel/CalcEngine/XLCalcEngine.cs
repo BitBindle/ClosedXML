@@ -560,7 +560,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal ScalarValue EvaluateFormula(string expression, XLWorkbook? wb = null, XLWorksheet? ws = null, IXLAddress? address = null, bool recursive = false, string? recalculateSheetName = null)
         {
-            if (recursive && wb is not null)
+            if (wb is not null)
                 CalculateSpills(wb);
 
             var ctx = new CalcContext(this, _culture, wb, ws, address, recursive)

@@ -498,6 +498,12 @@ namespace ClosedXML.Excel
                 return;
             }
 
+            var wb = Worksheet.Workbook;
+
+            // A dynamic array formula can put a value in a cell that this formula reads. It makes this formula dirty.
+            if (!force && !NeedsRecalculation)
+                wb.CalcEngine.CalculateSpills(wb);
+
             var shouldRecalculate = force || NeedsRecalculation;
             if (!shouldRecalculate)
             {
@@ -505,7 +511,6 @@ namespace ClosedXML.Excel
             }
 
             // TODO: Only one cell, somehow
-            var wb = Worksheet.Workbook;
             wb.CalcEngine.Recalculate(wb, null);
         }
 
