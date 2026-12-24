@@ -99,6 +99,25 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Create the conditional formats for a copy of an area. The copies do not belong to the sheet yet, so the
+        /// caller can change the target first.
+        /// </summary>
+        /// <param name="sourceSheet">The sheet of the copied area.</param>
+        /// <param name="sourceArea">The copied area.</param>
+        /// <param name="targetPoint">The first cell of the copy.</param>
+        internal List<XLConditionalFormat> CreateCopies(XLWorksheet sourceSheet, Area sourceArea, Point targetPoint)
+        {
+            var copies = new List<XLConditionalFormat>();
+            foreach (var original in sourceSheet.ConditionalFormats._conditionalFormats)
+            {
+                if (original.Areas.TryCopyAreaTo(targetPoint, sourceArea, out var targetAreas))
+                    copies.Add(new XLConditionalFormat(_worksheet, original, targetAreas));
+            }
+
+            return copies;
+        }
+
         internal void CopyFrom(XLWorksheet sourceSheet, Area sourceArea, Point targetPoint, bool mergeUncoveredInSameSheet = false)
         {
             // If source and target sheets are same, do not go over the end

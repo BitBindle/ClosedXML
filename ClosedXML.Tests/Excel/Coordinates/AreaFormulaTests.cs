@@ -85,6 +85,15 @@ public class AreaFormulaTests
         yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A26 C1>5");
         yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A6 A1>5 | A21:A26 A20>5");
 
+        // Only the last row of the second area uses a row that moves.
+        yield return new("C6:C10 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C6:C10 C1>5 | A21:A26 A15>5");
+        yield return new("F3:J3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "F3:J3 A3>5 | U1:Z1 O1>5");
+
+        // Only the first row or the first column of the second area needs another relative reference.
+        yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Rows(18, 20).Delete(), "C2:C5 A18:A22 C1>5");
+        yield return new("C2:C5 A20:A21", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A22 C1>5");
+        yield return new("B3:E3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "B3:E3 U1:Z1 A3>5");
+
         // For the second area, the reference is outside of the sheet. A split would lose it.
         yield return new("C2:C5 A2:A5", "A2>5", ws => ws.Range("C2:C2").InsertRowsAbove(1), "C3:C6 A2:A5 A2>5");
 
@@ -173,6 +182,22 @@ public class AreaFormulaTests
 
         Assert.AreEqual("A1:A1 #REF!", GetDataValidations(ws));
         Assert.AreEqual("A1:A1 #REF!>5", GetConditionalFormats(ws));
+    }
+
+    [Test]
+    public void Formulas_of_a_data_validation_without_areas_change_with_another_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet");
+        var data = wb.AddWorksheet("Data");
+        var validation = ws.Range("A1:A3").CreateDataValidation();
+        validation.List(data.Range("A2:A9"));
+        validation.ClearRanges();
+
+        data.Row(1).InsertRowsAbove(3);
+        validation.AddRange(ws.Range("C1:C3"));
+
+        Assert.AreEqual("C1:C3 Data!$A$5:$A$12", GetDataValidations(ws));
     }
 
     [TestCase("\"A1,B1\"")]
@@ -497,6 +522,20 @@ public class AreaFormulaTests
         ws.Range(copied).CopyTo(ws.Cell(target));
 
         Assert.AreEqual(expected, GetDataValidations(ws));
+    }
+
+    [TestCase("A2:A4", "A1", "A4:A4 B4>5 | A1:A3 B1>5")]
+    [TestCase("A1:A3", "A2", "A1:A1 B1>5 | A2:A4 B2>5")]
+    [TestCase("A1:A4", "A1", "A1:A4 B1>5")]
+    public void Copy_of_a_range_over_its_source_keeps_the_conditional_format(string copied, string target, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        AddConditionalFormat(ws, "A1:A4", "B1>5");
+
+        ws.Range(copied).CopyTo(ws.Cell(target));
+
+        Assert.AreEqual(expected, GetConditionalFormats(ws));
     }
 
     [TestCase(true)]

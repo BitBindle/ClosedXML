@@ -1226,8 +1226,9 @@ namespace ClosedXML.Excel
 
             var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
 
-            // The clear of the target can remove data validations of the source.
+            // The clear of the target can remove data validations and conditional formats of the source.
             var dataValidations = Worksheet.DataValidations.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
+            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
 
             if (!(asRange is XLRow || asRange is XLColumn))
             {
@@ -1276,7 +1277,9 @@ namespace ClosedXML.Excel
             foreach (var dataValidation in dataValidations)
                 Worksheet.DataValidations.Add(dataValidation);
 
-            Worksheet.ConditionalFormats.CopyFrom(asRange.Worksheet, asRange.SheetRange, Point);
+            foreach (var conditionalFormat in conditionalFormats)
+                Worksheet.ConditionalFormats.Add(conditionalFormat);
+
             return this;
         }
 

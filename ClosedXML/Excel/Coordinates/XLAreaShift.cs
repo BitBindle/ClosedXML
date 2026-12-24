@@ -41,10 +41,16 @@ internal sealed class XLAreaShift
     /// </summary>
     private readonly Area _movedArea;
 
-    private XLAreaShift(XLWorksheet changedSheet, CopyVisitor refMod, Area band, Area movedArea, Func<XLAreaList, XLAreaList> shiftAreas, Func<ReferenceArea, ReferenceArea?> shiftReference, Func<Point, Point?> shiftPoint, Func<Point, Point?> unshiftPoint)
+    /// <summary>
+    /// Does the shift move cells to another row? If not, it moves them to another column.
+    /// </summary>
+    private readonly bool _movesRows;
+
+    private XLAreaShift(XLWorksheet changedSheet, CopyVisitor refMod, bool movesRows, Area band, Area movedArea, Func<XLAreaList, XLAreaList> shiftAreas, Func<ReferenceArea, ReferenceArea?> shiftReference, Func<Point, Point?> shiftPoint, Func<Point, Point?> unshiftPoint)
     {
         _changedSheet = changedSheet;
         _refMod = refMod;
+        _movesRows = movesRows;
         _band = band;
         _movedArea = movedArea;
         _shiftAreas = shiftAreas;
@@ -58,6 +64,7 @@ internal sealed class XLAreaShift
         return new XLAreaShift(
             sheet,
             new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, area), true),
+            movesRows: true,
             GetColumns(area),
             area.ExtendBelow(XLHelper.MaxRowNumber),
             areas => areas.InsertAndShiftDown(area),
@@ -71,6 +78,7 @@ internal sealed class XLAreaShift
         return new XLAreaShift(
             sheet,
             new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, area), false),
+            movesRows: false,
             GetRows(area),
             area.ExtendRight(XLHelper.MaxColumnNumber),
             areas => areas.InsertAndShiftRight(area),
@@ -84,6 +92,7 @@ internal sealed class XLAreaShift
         return new XLAreaShift(
             sheet,
             new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, area), XLShiftDeletedCells.ShiftCellsUp),
+            movesRows: true,
             GetColumns(area),
             area.ExtendBelow(XLHelper.MaxRowNumber),
             areas => areas.DeleteAndShiftUp(area),
@@ -97,6 +106,7 @@ internal sealed class XLAreaShift
         return new XLAreaShift(
             sheet,
             new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, area), XLShiftDeletedCells.ShiftCellsLeft),
+            movesRows: false,
             GetRows(area),
             area.ExtendRight(XLHelper.MaxColumnNumber),
             areas => areas.DeleteAndShiftLeft(area),
@@ -162,9 +172,10 @@ internal sealed class XLAreaShift
             var group = groups.FindIndex(x => x.References.SequenceEqual(shiftedReferences));
 
             // The formula of the first row can use the row above it. If the shift moves only one of the two rows, only
-            // the formula of that row is different. This is no reason for a split.
-            if (group == -1 && GetShiftedReferences(references, new Area(part.Part.LastPoint)) is { } lastReferences)
-                group = groups.FindIndex(x => x.References.SequenceEqual(lastReferences));
+            // the formula of that row is different. This is no reason for a split when the row in the middle has the
+            // formula of a group, because then most rows have it.
+            if (group == -1 && GetShiftedReferences(references, GetSecondHalf(part.Part)) is { } middleReferences)
+                group = groups.FindIndex(x => x.References.SequenceEqual(middleReferences));
 
             if (group == -1)
                 groups.Add((shiftedReferences, [part]));
@@ -229,6 +240,21 @@ internal sealed class XLAreaShift
     }
 
     /// <summary>
+    /// Get the second half of the rows that stay after the shift, or of the columns for a shift to the side.
+    /// </summary>
+    private Area GetSecondHalf(Area part)
+    {
+        var firstPoint = part.FirstPoint;
+        if (_shiftPoint(firstPoint) is null)
+            firstPoint = _unshiftPoint(_shiftAreas(new XLAreaList(part))[0].FirstPoint) ?? firstPoint;
+
+        var middlePoint = _movesRows
+            ? new Point(firstPoint.Row + (part.BottomRow - firstPoint.Row + 1) / 2, firstPoint.Column)
+            : new Point(firstPoint.Row, firstPoint.Column + (part.RightColumn - firstPoint.Column + 1) / 2);
+        return new Area(middlePoint, part.LastPoint);
+    }
+
+    /// <summary>
     /// Get the R1C1 references that the formulas of a part of a rule need after the shift. The result is null when the
     /// shift removes the part. An item is null when the shift removes the cells of the reference.
     /// </summary>
@@ -272,15 +298,17 @@ internal sealed class XLAreaShift
     /// <returns><c>false</c> when the rule has no cells after the shift.</returns>
     private bool TryShift(XLWorksheet ruleSheet, IXLAreaFormulas rule)
     {
-        if (rule.Areas.Count == 0)
-            return ruleSheet != _changedSheet;
-
-        var origin = rule.Areas[0].FirstPoint;
         if (ruleSheet != _changedSheet)
         {
-            rule.ModifyFormulas(ruleSheet.Name, origin, _refMod);
+            // The user can remove all areas of a data validation and add other ones later.
+            rule.ModifyFormulas(ruleSheet.Name, rule.Areas.Count > 0 ? rule.Areas[0].FirstPoint : new Point(1, 1), _refMod);
             return true;
         }
+
+        if (rule.Areas.Count == 0)
+            return false;
+
+        var origin = rule.Areas[0].FirstPoint;
 
         var shiftedAreas = _shiftAreas(rule.Areas);
         if (shiftedAreas.Count == 0)
