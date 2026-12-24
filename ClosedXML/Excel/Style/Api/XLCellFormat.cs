@@ -546,18 +546,33 @@ internal partial class XLCellFormat
     private static List<KeyValuePair<int, XLCellFormatValue>> GetColumnCrossFormats(XLWorksheet worksheet, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
     {
         var rowFormat = modifyFormat(worksheet.GetFormat());
+        var modifiedFormats = new Dictionary<XLCellFormatValue, XLCellFormatValue>(ReferenceEqualityComparer<XLCellFormatValue>.Instance);
         var crossFormats = new List<KeyValuePair<int, XLCellFormatValue>>();
         foreach (var (columnNumber, column) in worksheet.Internals.ColumnsCollection)
         {
             if (column.FormatValue is not { } columnFormat)
                 continue;
 
-            var format = modifyFormat(columnFormat);
+            var format = GetModifiedFormat(columnFormat, modifyFormat, modifiedFormats);
             if (!XLCellFormatValue.AreSame(format, rowFormat))
                 crossFormats.Add(new(columnNumber, format));
         }
 
         return crossFormats;
+    }
+
+    /// <summary>
+    /// Get the modified format. Many rows or columns can have the same format, so modify it only one time.
+    /// </summary>
+    private static XLCellFormatValue GetModifiedFormat(XLCellFormatValue format, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat, Dictionary<XLCellFormatValue, XLCellFormatValue> modifiedFormats)
+    {
+        if (!modifiedFormats.TryGetValue(format, out var modifiedFormat))
+        {
+            modifiedFormat = modifyFormat(format);
+            modifiedFormats.Add(format, modifiedFormat);
+        }
+
+        return modifiedFormat;
     }
 
     private static void SetEmptyCellFormat(FormatSlice formatSlice, Point point, XLCellFormatValue format)
@@ -671,12 +686,7 @@ internal partial class XLCellFormat
             if (row.FormatValue is not { } rowFormat)
                 continue;
 
-            if (!modifiedFormats.TryGetValue(rowFormat, out var format))
-            {
-                format = modifyFormat(rowFormat);
-                modifiedFormats.Add(rowFormat, format);
-            }
-
+            var format = GetModifiedFormat(rowFormat, modifyFormat, modifiedFormats);
             if (!XLCellFormatValue.AreSame(format, rowFormat))
                 crossFormats.Add(new(rowNumber, format));
         }

@@ -246,8 +246,8 @@ internal sealed class EmptyCellFormatCopy
     }
 
     /// <summary>
-    /// Do the formats differ only in their cell style? Two workbooks have different cell styles, but an empty cell looks
-    /// the same. A loaded file can have equal components with different instances.
+    /// Does an empty cell look the same with the two formats? The method ignores the cell style, because two workbooks have
+    /// different cell styles. It also ignores the pivot button and the custom format. A loaded file can have equal components with different instances.
     /// </summary>
     private static bool HasSameLook(XLCellFormatValue? lhs, XLCellFormatValue rhs)
     {
