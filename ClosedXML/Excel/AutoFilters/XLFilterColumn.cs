@@ -280,6 +280,7 @@ namespace ClosedXML.Excel
             TopBottomFilterValue = other.TopBottomFilterValue;
             DynamicType = other.DynamicType;
             DynamicValue = other.DynamicValue;
+            OtherDynamicFilter = (DynamicFilter?)other.OtherDynamicFilter?.CloneNode(true);
         }
 
         internal void AddFilter(XLFilter filter, bool reapply = false)
