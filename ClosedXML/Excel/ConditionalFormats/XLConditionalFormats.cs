@@ -152,8 +152,15 @@ namespace ClosedXML.Excel
         /// <summary>
         /// The method consolidate the same conditional formats, which are located in adjacent ranges.
         /// </summary>
-        internal void Consolidate()
+        /// <param name="otherRules">
+        /// The rules that are not in this collection, for example the rules of the pivot tables, sorted by the priority.
+        /// They share the priorities with the formats of this collection. If a rule has the priority of a format, the
+        /// rule is after the format.
+        /// </param>
+        internal void Consolidate(IReadOnlyList<(int Priority, XLAreaList Areas)>? otherRules = null)
         {
+            otherRules ??= [];
+            var otherRuleIndex = 0;
             var formats = _conditionalFormats
                 .Where(cf => cf.Ranges.Any())
                 .ToList();
@@ -190,7 +197,10 @@ namespace ClosedXML.Excel
                 if (ids[0] is { } formatId)
                 {
                     var sameFormatCount = --remainingCounts[formatId];
-                    var (rulesToConsolidate, areasWithSameFormat) = GetConsolidatableRules(formats, ids, sameFormatCount);
+                    while (otherRuleIndex < otherRules.Count && otherRules[otherRuleIndex].Priority < format.Priority)
+                        otherRuleIndex++;
+
+                    var (rulesToConsolidate, areasWithSameFormat) = GetConsolidatableRules(formats, ids, sameFormatCount, otherRules, otherRuleIndex);
                     var consolidatedAreas = format.GetConsolidatedAreas(areasWithSameFormat);
                     var consolidatedCf = new XLConditionalFormat(_worksheet, format, consolidatedAreas)
                     {
@@ -215,7 +225,8 @@ namespace ClosedXML.Excel
             }
         }
 
-        private static (List<int> RulesToConsolidate, XLAreaList AreaList) GetConsolidatableRules(List<XLConditionalFormat> conditionalFormats, List<int?> ids, int sameFormatCount)
+        private static (List<int> RulesToConsolidate, XLAreaList AreaList) GetConsolidatableRules(List<XLConditionalFormat> conditionalFormats, List<int?> ids, int sameFormatCount,
+            IReadOnlyList<(int Priority, XLAreaList Areas)> otherRules, int otherRuleIndex)
         {
             var rule = conditionalFormats[0];
             var sameFormatAreas = new BoundedAreas();
@@ -227,6 +238,18 @@ namespace ClosedXML.Excel
             for (int i = 1; i < conditionalFormats.Count && rulesToConsolidate.Count < sameFormatCount; ++i)
             {
                 var candidateRule = conditionalFormats[i];
+
+                // The rules of other collections that are before the candidate rule also have a different format.
+                var isInterrupted = false;
+                for (; otherRuleIndex < otherRules.Count && otherRules[otherRuleIndex].Priority < candidateRule.Priority; ++otherRuleIndex)
+                {
+                    var otherAreas = otherRules[otherRuleIndex].Areas;
+                    isInterrupted |= sameFormatAreas.IntersectsWith(otherAreas);
+                    differentFormatAreas.AddRange(otherAreas);
+                }
+
+                if (isInterrupted)
+                    break;
 
                 if (differentFormatAreas.IntersectsWith(candidateRule.Areas))
                 {

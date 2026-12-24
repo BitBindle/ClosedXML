@@ -1,6 +1,6 @@
 using ClosedXML.Extensions;
+using ClosedXML.Utils;
 using DocumentFormat.OpenXml.Spreadsheet;
-using System;
 
 namespace ClosedXML.Excel
 {
@@ -15,25 +15,9 @@ namespace ClosedXML.Excel
             var conditionalFormatValueObject1 = GetConditionalFormatValueObjectByIndex(cf, 1, ConditionalFormatValueObjectValues.Min);
             var conditionalFormatValueObject2 = GetConditionalFormatValueObjectByIndex(cf, 2, ConditionalFormatValueObjectValues.Max);
 
-            var color = new Color();
-            switch (cf.Colors[1].ColorType)
-            {
-                case XLColorType.Color:
-                    color.Rgb = cf.Colors[1].Color.ToHex();
-                    break;
-
-                case XLColorType.Theme:
-                    color.Theme = System.Convert.ToUInt32(cf.Colors[1].ThemeColor);
-                    break;
-
-                case XLColorType.Indexed:
-                    color.Indexed = System.Convert.ToUInt32(cf.Colors[1].Indexed);
-                    break;
-            }
-
             dataBar.Append(conditionalFormatValueObject1);
             dataBar.Append(conditionalFormatValueObject2);
-            dataBar.Append(color);
+            dataBar.Append(new Color().FromClosedXMLColor<Color>(cf.Colors[1]));
 
             conditionalFormattingRule.Append(dataBar);
 
