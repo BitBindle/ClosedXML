@@ -255,6 +255,11 @@ namespace ClosedXML.Excel.CalcEngine
                 return GetFunctionNode(prefixNode, name.ToString(), args);
             }
 
+            public ValueNode LambdaCall(string context, SymbolRange range, ValueNode function, IReadOnlyList<ValueNode> arguments)
+            {
+                return new LambdaCallNode(function, arguments);
+            }
+
             public ValueNode CellFunction(string context, SymbolRange range, RowCol cell,
                 IReadOnlyList<ValueNode> args)
             {
