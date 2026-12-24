@@ -145,6 +145,7 @@ namespace ClosedXML.Excel
         /// one cell or whole workbook. This is not a precise memory limit. It is used to check
         /// during allocation of memory buffers and other similar objects. It doesn't ensure that
         /// GC will collect buffers that are no longer used before new ones are allocated.
+        /// A formula and the defined names that it uses share the limit.
         /// The default is 0, which means no limit.
         /// </summary>
         public long MaxCalculationMemoryBytes

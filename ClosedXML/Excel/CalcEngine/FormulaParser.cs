@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using ClosedXML.Extensions;
 using ClosedXML.Parser;
@@ -33,7 +34,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse a formula into an abstract syntax tree.
         /// </summary>
-        public Formula GetAst(string formula, bool isA1)
+        /// <param name="formula">The text of the formula.</param>
+        /// <param name="isA1">Has the formula references in A1 style? If not, they are in R1C1 style.</param>
+        /// <param name="isValid">
+        /// Did the parser already accept the formula? Then a new parse fails only if the stack of the thread has no space.
+        /// </param>
+        public Formula GetAst(string formula, bool isA1, bool isValid = false)
         {
             // Equality sign at the beginning of formula is only visualization in the GUI, real formulas don't have it.
             if (formula.Length > 0 && formula[0] == '=')
@@ -45,7 +51,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
             catch (ParsingException ex)
             {
-                throw new ExpressionParseException(ex.Message);
+                throw new ExpressionParseException(ex.Message) { IsTooDeep = isValid };
             }
             catch (WrongArgumentCountException)
             {
@@ -73,7 +79,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal static void EnsureSufficientStack()
         {
             if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
-                throw new ExpressionParseException("The formula has too many nesting levels.");
+                throw new ExpressionParseException("The formula has too many nesting levels.") { IsTooDeep = true };
         }
 
         private static ValueNode Parse(string formula, bool isA1, AstFactory factory)
@@ -356,7 +362,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return node;
             }
 
-            private FunctionNode GetFunctionNode(PrefixNode? prefixNode, string functionName,
+            private ValueNode GetFunctionNode(PrefixNode? prefixNode, string functionName,
                 IReadOnlyList<ValueNode> argumentNodes)
             {
                 var foundFunction = _functionRegistry.TryGetFunc(functionName, out var minParams, out var maxParams);
@@ -372,12 +378,16 @@ namespace ClosedXML.Excel.CalcEngine
                     foundFunction = _functionRegistry.TryGetFunc(functionName, out minParams, out maxParams);
                 }
 
-                // Even if we haven't found anything, don't crash. Missing function will be evaluated to `#NAME?`
+                // Even if we haven't found anything, don't crash. Missing function will be evaluated to `#NAME?`,
+                // or it can be a call of a lambda that has a name.
                 if (!foundFunction)
-                    return new FunctionNode(functionName, argumentNodes);
+                    return new FunctionNode(prefixNode, functionName, argumentNodes);
 
+                // LET has pairs of a name and a value, and then the result.
+                var isLet = XLHelper.FunctionComparer.Equals(functionName, "LET");
                 var isWrongCount = (minParams != -1 && argumentNodes.Count < minParams) ||
-                                   (maxParams != -1 && argumentNodes.Count > maxParams);
+                                   (maxParams != -1 && argumentNodes.Count > maxParams) ||
+                                   (isLet && argumentNodes.Count % 2 == 0);
                 if (isWrongCount && _argumentCount == ArgumentCount.Signal)
                     throw new WrongArgumentCountException();
 
@@ -392,7 +402,50 @@ namespace ClosedXML.Excel.CalcEngine
                     throw new ExpressionParseException(
                         $"Too many parameters for function '{functionName}'.Expected a minimum of {minParams} and a maximum of {maxParams}.");
 
+                if (isWrongCount)
+                    throw new ExpressionParseException($"Function '{functionName}' needs a value for each name and a result.");
+
+                if (isLet)
+                    return CreateLet(argumentNodes);
+
+                if (XLHelper.FunctionComparer.Equals(functionName, "LAMBDA"))
+                    return CreateLambda(argumentNodes);
+
                 return new FunctionNode(prefixNode, functionName, argumentNodes);
+            }
+
+            private static ValueNode CreateLet(IReadOnlyList<ValueNode> argumentNodes)
+            {
+                var names = new (string, ValueNode)[argumentNodes.Count / 2];
+                for (var i = 0; i < names.Length; ++i)
+                {
+                    if (!TryGetLocalName(argumentNodes[2 * i], out var name))
+                        return new ScalarNode(XLError.IncompatibleValue);
+
+                    names[i] = (name, argumentNodes[2 * i + 1]);
+                }
+
+                return new LetNode(names, argumentNodes[^1]);
+            }
+
+            private static ValueNode CreateLambda(IReadOnlyList<ValueNode> argumentNodes)
+            {
+                var parameters = new string[argumentNodes.Count - 1];
+                for (var i = 0; i < parameters.Length; ++i)
+                {
+                    if (!TryGetLocalName(argumentNodes[i], out var name))
+                        return new ScalarNode(XLError.IncompatibleValue);
+
+                    parameters[i] = name;
+                }
+
+                return new LambdaNode(parameters, argumentNodes[^1]);
+            }
+
+            private static bool TryGetLocalName(ValueNode node, [NotNullWhen(true)] out string? name)
+            {
+                name = node is NameNode { Prefix: null } nameNode ? LocalName.RemovePrefix(nameNode.Name) : null;
+                return name is not null;
             }
 
             /// <summary>
