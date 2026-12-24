@@ -717,6 +717,7 @@ namespace ClosedXML.Excel.CalcEngine
             Information.Register(fr);
             Logical.Register(fr);
             Lookup.Register(fr);
+            DynamicArrays.Register(fr);
             MathTrig.Register(fr);
             Text.Register(fr);
             Statistical.Register(fr);

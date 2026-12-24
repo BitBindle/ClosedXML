@@ -223,6 +223,27 @@ namespace ClosedXML.Excel.CalcEngine
                 return arrayReference;
             }
 
+            if (XLHelper.FunctionComparer.Equals(node.Name, "XLOOKUP"))
+            {
+                // The result is a reference to a part of the return array, or the value for no match.
+                List<SheetArea>? returnReference = null;
+                for (var i = 0; i < node.Parameters.Count; ++i)
+                {
+                    var argReference = node.Parameters[i].Accept(context, this);
+                    if (argReference is null)
+                        continue;
+
+                    if (i is not (2 or 3))
+                        context.AddAreas(argReference);
+                    else if (returnReference is not null)
+                        returnReference.AddRange(argReference);
+                    else
+                        returnReference = argReference;
+                }
+
+                return returnReference;
+            }
+
             if (XLHelper.FunctionComparer.Equals(node.Name, "CHOOSE"))
             {
                 // Index argument is used to select value, so don't propagate

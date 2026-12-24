@@ -685,6 +685,30 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                     }
                 };
 
+                // XLOOKUP depends on each argument
+                yield return new object[]
+                {
+                    "XLOOKUP(A1,B1:B3,C1:D3,E1,F1,G1)",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1")),
+                        new SheetArea("Sheet", Area.Parse("B1:B3")),
+                        new SheetArea("Sheet", Area.Parse("F1")),
+                        new SheetArea("Sheet", Area.Parse("G1")),
+                        new SheetArea("Sheet", Area.Parse("C1:D3")),
+                        new SheetArea("Sheet", Area.Parse("E1")),
+                    }
+                };
+
+                yield return new object[]
+                {
+                    "XLOOKUP(1,{1,2},{3,4},E1)",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("E1")),
+                    }
+                };
+
                 // SUMIF adds the sum range resized to the size of the range
                 yield return new object[]
                 {

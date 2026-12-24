@@ -125,6 +125,11 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
+* The parser can't read a range operator or an intersection next to ``XLOOKUP``, e.g.
+  ``XLOOKUP(1,A1:A3,B1:B3):B3``.
+* ``SORT``, ``SORTBY`` and the match modes -1 and 1 of ``XLOOKUP`` and ``XMATCH``
+  compare the characters of two texts, but not their case. Excel uses the order of
+  the language, so a text with an accent or a symbol can have a different position.
 
 Spill range
 -----------

@@ -1,0 +1,541 @@
+using System;
+using System.Collections.Generic;
+using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
+
+namespace ClosedXML.Excel.CalcEngine.Functions;
+
+/// <summary>
+/// The functions that Excel added with the dynamic arrays. The result of most of them is an array.
+/// </summary>
+internal static class DynamicArrays
+{
+    private const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.Future;
+
+    public static void Register(FunctionRegistry ce)
+    {
+        ce.RegisterFunction("FILTER", 2, 3, Filter, ArrayFlags, AllowRange.All); // Filters an array with an array of logical values
+        ce.RegisterFunction("SEQUENCE", 1, 4, Sequence, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.Future); // Returns an array of sequential numbers
+        ce.RegisterFunction("SORT", 1, 4, Sort, ArrayFlags, AllowRange.Except, 3); // Sorts the rows or columns of an array by its own rows or columns
+        ce.RegisterFunction("SORTBY", 2, 255, SortBy, ArrayFlags, AllowRange.All); // Sorts the rows or columns of an array by other arrays
+        ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
+        ce.RegisterFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
+        ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
+    }
+
+    private static AnyValue Filter(CalcContext ctx, Span<AnyValue> args)
+    {
+        if (!TryGetArray(args[0], ctx, out var array, out var error) || !TryGetArray(args[1], ctx, out var include, out error))
+            return error;
+
+        var filterRows = include.Width == 1 && include.Height == array.Height;
+        if (!filterRows && !(include.Height == 1 && include.Width == array.Width))
+            return XLError.IncompatibleValue;
+
+        var included = new List<int>();
+        var count = filterRows ? include.Height : include.Width;
+        for (var i = 0; i < count; ++i)
+        {
+            ctx.ThrowIfCancelled();
+            var item = filterRows ? include[i, 0] : include[0, i];
+            if (!item.TryCoerceLogicalOrBlankOrNumberOrText(out var isIncluded, out error))
+                return error;
+
+            if (isIncluded)
+                included.Add(i);
+        }
+
+        if (included.Count > 0)
+            return Select(array, included, filterRows);
+
+        return args.Length > 2 && !args[2].IsBlank ? args[2] : XLError.Calculation;
+    }
+
+    private static AnyValue Sequence(CalcContext ctx, Span<AnyValue> args)
+    {
+        if (!TryGetNumber(args, 0, 1, ctx, out var rows, out var error) ||
+            !TryGetNumber(args, 1, 1, ctx, out var columns, out error) ||
+            !TryGetNumber(args, 2, 1, ctx, out var start, out error) ||
+            !TryGetNumber(args, 3, 1, ctx, out var step, out error))
+            return error;
+
+        rows = Math.Truncate(rows);
+        columns = Math.Truncate(columns);
+        if (rows < 0 || columns < 0)
+            return XLError.IncompatibleValue;
+
+        // Excel has no empty array.
+        if (rows == 0 || columns == 0)
+            return XLError.Calculation;
+
+        // An operator on the array allocates memory for each element. So the array has the limit of a spill range.
+        if (rows > XLHelper.MaxRowNumber || columns > XLHelper.MaxColumnNumber || rows * columns > SpillTracker.MaxCells)
+            return XLError.IncompatibleValue;
+
+        return new SequenceArray((int)rows, (int)columns, start, step);
+    }
+
+    private static AnyValue Sort(CalcContext ctx, Span<AnyValue> args)
+    {
+        if (!TryGetArray(args[0], ctx, out var array, out var error) || !TryGetLogical(args, 3, ctx, out var byColumn, out error))
+            return error;
+
+        var indexes = GetOptionalArray(args, 1, ctx);
+        var orders = GetOptionalArray(args, 2, ctx);
+        var keyCount = indexes.Width * indexes.Height;
+        var orderCount = orders.Width * orders.Height;
+        if ((indexes.Width > 1 && indexes.Height > 1) || (orders.Width > 1 && orders.Height > 1))
+            return XLError.IncompatibleValue;
+
+        // One order applies to all rows or columns of the sort.
+        if (orderCount != 1 && orderCount != keyCount)
+            return XLError.IncompatibleValue;
+
+        // The array has the sorted lines in rows, so the code is the same for both directions.
+        var lines = byColumn ? new TransposedArray(array) : array;
+        if (keyCount > lines.Width)
+            return XLError.IncompatibleValue;
+
+        var keys = new SortKey[keyCount];
+        for (var i = 0; i < keyCount; ++i)
+        {
+            if (!GetItem(indexes, i).ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var index, out error))
+                return error;
+
+            index = Math.Truncate(index);
+            if (index < 1 || index > lines.Width)
+                return XLError.IncompatibleValue;
+
+            if (!TryGetOrder(GetItem(orders, orderCount == 1 ? 0 : i), ctx, out var descending, out error))
+                return error;
+
+            keys[i] = new SortKey(lines, (int)index - 1, descending);
+        }
+
+        return Select(array, GetSortedLines(ctx, lines.Height, keys), !byColumn);
+
+        static Array GetOptionalArray(Span<AnyValue> args, int index, CalcContext ctx)
+        {
+            if (index >= args.Length || args[index].IsBlank)
+                return new ScalarArray(1, 1, 1);
+
+            return args[index].TryPickSingleOrMultiValue(out var scalar, out var multi, ctx)
+                ? new ScalarArray(scalar, 1, 1)
+                : multi;
+        }
+
+        static ScalarValue GetItem(Array vector, int index) => vector.Width == 1 ? vector[index, 0] : vector[0, index];
+    }
+
+    private static AnyValue SortBy(CalcContext ctx, Span<AnyValue> args)
+    {
+        if (!TryGetArray(args[0], ctx, out var array, out var error))
+            return error;
+
+        var keys = new SortKey[args.Length / 2];
+        var sortRows = false;
+        for (var i = 0; i < keys.Length; ++i)
+        {
+            if (!TryGetArray(args[2 * i + 1], ctx, out var by, out error))
+                return error;
+
+            var isColumn = by.Width == 1 && by.Height == array.Height;
+            var isRow = by.Height == 1 && by.Width == array.Width;
+            if (i == 0)
+                sortRows = isColumn;
+
+            if (sortRows ? !isColumn : !isRow)
+                return XLError.IncompatibleValue;
+
+            var descending = false;
+            var orderIndex = 2 * i + 2;
+            if (orderIndex < args.Length && !args[orderIndex].IsBlank)
+            {
+                if (!ToScalarValue(args[orderIndex], ctx).TryPickT0(out var order, out error) || !TryGetOrder(order, ctx, out descending, out error))
+                    return error;
+            }
+
+            keys[i] = new SortKey(sortRows ? by : new TransposedArray(by), 0, descending);
+        }
+
+        return Select(array, GetSortedLines(ctx, sortRows ? array.Height : array.Width, keys), sortRows);
+    }
+
+    private static AnyValue Unique(CalcContext ctx, Span<AnyValue> args)
+    {
+        if (!TryGetArray(args[0], ctx, out var array, out var error) ||
+            !TryGetLogical(args, 1, ctx, out var byColumn, out error) ||
+            !TryGetLogical(args, 2, ctx, out var exactlyOnce, out error))
+            return error;
+
+        var lines = byColumn ? new TransposedArray(array) : array;
+        var firstLines = new Dictionary<int, int>(new LineComparer(lines));
+        for (var i = 0; i < lines.Height; ++i)
+        {
+            ctx.ThrowIfCancelled();
+            firstLines[i] = firstLines.GetValueOrDefault(i) + 1;
+        }
+
+        var selected = new List<int>(firstLines.Count);
+        foreach (var (line, count) in firstLines)
+        {
+            if (!exactlyOnce || count == 1)
+                selected.Add(line);
+        }
+
+        // A dictionary doesn't promise an order.
+        selected.Sort();
+        return selected.Count > 0 ? Select(array, selected, !byColumn) : XLError.Calculation;
+    }
+
+    private static AnyValue XMatch(CalcContext ctx, Span<AnyValue> args)
+    {
+        var error = FindItem(ctx, args, 2, out _, out var index);
+        if (error is not null)
+            return error.Value;
+
+        return index < 0 ? XLError.NoValueAvailable : index + 1;
+    }
+
+    private static AnyValue XLookup(CalcContext ctx, Span<AnyValue> args)
+    {
+        var error = FindItem(ctx, args, 4, out var lookupArray, out var index);
+        if (error is not null)
+            return error.Value;
+
+        // The result of the reference is a reference, so a formula can use it as one, e.g. in ROW.
+        var hasArea = args[2].TryPickArea(out var area, out _);
+        Array? returnArray = null;
+        if (!hasArea && !TryGetArray(args[2], ctx, out returnArray, out var returnError))
+            return returnError;
+
+        var width = hasArea ? area.ColumnSpan : returnArray!.Width;
+        var height = hasArea ? area.RowSpan : returnArray!.Height;
+        var returnsRow = lookupArray!.Width == 1 && lookupArray.Height == height;
+        if (!returnsRow && !(lookupArray.Height == 1 && lookupArray.Width == width))
+            return XLError.IncompatibleValue;
+
+        if (index < 0)
+            return args.Length > 3 && !IsOmitted(args[3]) ? args[3] : XLError.NoValueAvailable;
+
+        if (!hasArea)
+        {
+            return returnsRow
+                ? new SlicedArray(returnArray!, index, 1, 0, width)
+                : new SlicedArray(returnArray!, 0, height, index, 1);
+        }
+
+        var first = Area.FromRangeAddress(area).FirstPoint;
+        var item = returnsRow
+            ? new Area(first.Row + index, first.Column, first.Row + index, first.Column + width - 1)
+            : new Area(first.Row, first.Column + index, first.Row + height - 1, first.Column + index);
+        return new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, item));
+
+        // An array calculation changes an argument without a value to an array.
+        static bool IsOmitted(in AnyValue arg) => arg.IsBlank || (arg.TryPickArray(out var array) && array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank);
+    }
+
+    /// <summary>
+    /// Find the first argument in the second one, for XLOOKUP and XMATCH.
+    /// </summary>
+    /// <param name="ctx">The calculation context.</param>
+    /// <param name="args">The arguments of the function.</param>
+    /// <param name="modeIndex">The index of the match mode. The search mode is after it.</param>
+    /// <param name="lookupArray">The array of the search. It has one row or one column.</param>
+    /// <param name="index">The 0-based index of the found item, or -1.</param>
+    private static XLError? FindItem(CalcContext ctx, Span<AnyValue> args, int modeIndex, out Array? lookupArray, out int index)
+    {
+        index = -1;
+        lookupArray = null;
+        if (!ToScalarValue(args[0], ctx).TryPickT0(out var target, out var error) || target.TryPickError(out error))
+            return error;
+
+        if (!TryGetArray(args[1], ctx, out lookupArray, out error) ||
+            !TryGetNumber(args, modeIndex, 0, ctx, out var matchNumber, out error) ||
+            !TryGetNumber(args, modeIndex + 1, 1, ctx, out var searchNumber, out error))
+            return error;
+
+        if (lookupArray.Width > 1 && lookupArray.Height > 1)
+            return XLError.IncompatibleValue;
+
+        var matchMode = Math.Truncate(matchNumber);
+        var searchMode = Math.Truncate(searchNumber);
+        if (matchMode is not (-1 or 0 or 1 or 2) || searchMode is not (-2 or -1 or 1 or 2))
+            return XLError.IncompatibleValue;
+
+        var isWildcardMode = matchMode == 2;
+        var isBinarySearch = searchMode is -2 or 2;
+        if (isWildcardMode && isBinarySearch)
+            return XLError.IncompatibleValue;
+
+        var items = lookupArray.Width == 1 ? lookupArray : new TransposedArray(lookupArray);
+        if (isBinarySearch)
+            index = FindSortedItem(ctx, target, items, (int)matchMode, searchMode < 0);
+        else if (isWildcardMode && target.TryPickText(out var pattern, out _))
+            index = FindPattern(ctx, new Wildcard(pattern), items, searchMode < 0);
+        else
+            index = FindFirstItem(ctx, target, items, isWildcardMode ? 0 : (int)matchMode, searchMode < 0);
+
+        return null;
+    }
+
+    private static int FindPattern(CalcContext ctx, Wildcard pattern, Array items, bool fromLast)
+    {
+        for (var i = 0; i < items.Height; ++i)
+        {
+            ctx.ThrowIfCancelled();
+            var index = fromLast ? items.Height - 1 - i : i;
+            if (items[index, 0].TryPickText(out var text, out _) && pattern.Matches(text.AsSpan()))
+                return index;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Go through all items. An item of a different type than the target never matches.
+    /// </summary>
+    private static int FindFirstItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool fromLast)
+    {
+        var comparer = ScalarValueComparer.SortIgnoreCase;
+        var nearestIndex = -1;
+        var nearest = target;
+        for (var i = 0; i < items.Height; ++i)
+        {
+            ctx.ThrowIfCancelled();
+            var index = fromLast ? items.Height - 1 - i : i;
+            var item = items[index, 0];
+            if (!item.HaveSameType(target))
+                continue;
+
+            if (matchMode == 0 && item.TryPickText(out var text, out _) && target.TryPickText(out var targetText, out _))
+            {
+                // The equality of two texts depends on the language less often than their order.
+                CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, targetText);
+                if (StringComparer.OrdinalIgnoreCase.Equals(text, targetText))
+                    return index;
+
+                continue;
+            }
+
+            var comparison = comparer.Compare(item, target);
+            if (comparison == 0)
+                return index;
+
+            // The mode -1 needs a smaller item and the mode 1 a larger one.
+            if (Math.Sign(comparison) != matchMode)
+                continue;
+
+            if (nearestIndex < 0 || Math.Sign(comparer.Compare(item, nearest)) == -matchMode)
+            {
+                nearestIndex = index;
+                nearest = item;
+            }
+        }
+
+        return nearestIndex;
+    }
+
+    /// <summary>
+    /// Find an item with a binary search. The caller promises that the items are sorted.
+    /// </summary>
+    private static int FindSortedItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool descending)
+    {
+        // Find the first item that is not before the target.
+        var low = 0;
+        var high = items.Height;
+        while (low < high)
+        {
+            ctx.ThrowIfCancelled();
+            var middle = low + (high - low) / 2;
+            if (CompareItems(items[middle, 0], target, descending) < 0)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        if (low < items.Height && items[low, 0].HaveSameType(target) && CompareItems(items[low, 0], target, descending) == 0)
+            return low;
+
+        if (matchMode == 0)
+            return -1;
+
+        // The items before the target are smaller in the ascending order and larger in the descending order.
+        var nearest = (matchMode < 0) == descending ? low : low - 1;
+        return nearest >= 0 && nearest < items.Height && items[nearest, 0].HaveSameType(target) ? nearest : -1;
+    }
+
+    /// <summary>
+    /// Compare two values in the order of a sort. A blank value is always the last one.
+    /// </summary>
+    private static int CompareItems(ScalarValue x, ScalarValue y, bool descending)
+    {
+        var comparison = ScalarValueComparer.SortIgnoreCase.Compare(x, y);
+        return descending && !x.IsBlank && !y.IsBlank ? -comparison : comparison;
+    }
+
+    private static int[] GetSortedLines(CalcContext ctx, int count, SortKey[] keys)
+    {
+        // Read each value once. The sort compares a value many times.
+        var values = ctx.AllocateArray<ScalarValue>(count, keys.Length);
+        var lines = ctx.AllocateArray<int>(count);
+        for (var line = 0; line < count; ++line)
+        {
+            ctx.ThrowIfCancelled();
+            lines[line] = line;
+            for (var i = 0; i < keys.Length; ++i)
+                values[line, i] = keys[i].Lines[line, keys[i].Column];
+        }
+
+        lines.AsSpan().Sort((x, y) =>
+        {
+            for (var i = 0; i < keys.Length; ++i)
+            {
+                var comparison = CompareItems(values[x, i], values[y, i], keys[i].Descending);
+                if (comparison != 0)
+                    return comparison;
+            }
+
+            // Lines with equal keys keep their order.
+            return x.CompareTo(y);
+        });
+        return lines;
+    }
+
+    /// <summary>
+    /// Get an array with some rows or some columns of an array.
+    /// </summary>
+    private static AnyValue Select(Array array, IReadOnlyList<int> lines, bool selectRows)
+    {
+        return selectRows
+            ? new SelectedRowsArray(array, lines)
+            : new TransposedArray(new SelectedRowsArray(new TransposedArray(array), lines));
+    }
+
+    /// <summary>
+    /// Get an argument as an array. A single value is an array with one item. An argument that is an error is not an
+    /// array, but an array can contain errors.
+    /// </summary>
+    private static bool TryGetArray(in AnyValue value, CalcContext ctx, out Array array, out XLError error)
+    {
+        if (value.TryPickError(out error))
+        {
+            array = new ScalarArray(error, 1, 1);
+            return false;
+        }
+
+        // A reference with more than one area is not an array.
+        if (value.IsReference && !value.TryPickArea(out _, out _))
+        {
+            error = XLError.IncompatibleValue;
+            array = new ScalarArray(error, 1, 1);
+            return false;
+        }
+
+        if (value.TryPickSingleOrMultiValue(out var scalar, out var multi, ctx))
+            multi = new ScalarArray(scalar, 1, 1);
+
+        array = multi;
+        return true;
+    }
+
+    /// <summary>
+    /// Get a number from an optional argument. An argument without a value has the default value.
+    /// </summary>
+    private static bool TryGetNumber(Span<AnyValue> args, int index, double defaultValue, CalcContext ctx, out double number, out XLError error)
+    {
+        error = default;
+        number = defaultValue;
+        return index >= args.Length || args[index].IsBlank || ToNumber(args[index], ctx).TryPickT0(out number, out error);
+    }
+
+    private static bool TryGetLogical(Span<AnyValue> args, int index, CalcContext ctx, out bool logical, out XLError error)
+    {
+        error = default;
+        logical = false;
+        return index >= args.Length || CoerceToLogical(args[index], ctx).TryPickT0(out logical, out error);
+    }
+
+    /// <summary>
+    /// Get the direction of a sort: 1 is ascending and -1 is descending.
+    /// </summary>
+    private static bool TryGetOrder(ScalarValue value, CalcContext ctx, out bool descending, out XLError error)
+    {
+        descending = false;
+        if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var order, out error))
+            return false;
+
+        order = Math.Truncate(order);
+        descending = order == -1;
+        error = XLError.IncompatibleValue;
+        return order is 1 or -1;
+    }
+
+    /// <param name="Lines">The array with the values.</param>
+    /// <param name="Column">The column of the array with the values. The row is the sorted line.</param>
+    /// <param name="Descending">Is the largest value the first one?</param>
+    private readonly record struct SortKey(Array Lines, int Column, bool Descending);
+
+    /// <summary>
+    /// Compares two rows of an array. The case of a text does not matter.
+    /// </summary>
+    private sealed class LineComparer : IEqualityComparer<int>
+    {
+        private readonly Array _lines;
+
+        internal LineComparer(Array lines)
+        {
+            _lines = lines;
+        }
+
+        public bool Equals(int x, int y)
+        {
+            for (var column = 0; column < _lines.Width; ++column)
+            {
+                var left = _lines[x, column];
+                var right = _lines[y, column];
+                if (!left.HaveSameType(right))
+                    return false;
+
+                if (left.TryPickError(out var leftError) && right.TryPickError(out var rightError))
+                {
+                    if (leftError != rightError)
+                        return false;
+                }
+                else if (left.TryPickText(out var leftText, out _) && right.TryPickText(out var rightText, out _))
+                {
+                    if (!StringComparer.OrdinalIgnoreCase.Equals(leftText, rightText))
+                        return false;
+                }
+                else if (ScalarValueComparer.SortIgnoreCase.Compare(left, right) != 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public int GetHashCode(int line)
+        {
+            var hash = new HashCode();
+            for (var column = 0; column < _lines.Width; ++column)
+            {
+                var value = _lines[line, column];
+                if (value.TryPickText(out var text, out _))
+                {
+                    // The equality of texts with this letter depends on the language.
+                    CalculationRecorder.Current?.LocaleIfLetterI(text);
+                    hash.Add(text, StringComparer.OrdinalIgnoreCase);
+                }
+                else if (value.IsNumber)
+                    hash.Add(value.GetNumber());
+                else if (value.IsLogical)
+                    hash.Add(value.GetLogical());
+                else
+                    hash.Add(value.IsBlank);
+            }
+
+            return hash.ToHashCode();
+        }
+    }
+}

@@ -303,6 +303,58 @@ internal class ResizedArray : Array
 }
 
 /// <summary>
+/// An array of numbers with the same difference between two adjacent elements. The numbers go through a row first, then
+/// through the next row. The array calculates the elements, so a large array needs no memory.
+/// </summary>
+internal class SequenceArray : Array
+{
+    private readonly double _start;
+    private readonly double _step;
+
+    public SequenceArray(int rows, int columns, double start, double step)
+    {
+        Height = rows;
+        Width = columns;
+        _start = start;
+        _step = step;
+    }
+
+    public override int Width { get; }
+
+    public override int Height { get; }
+
+    public override ScalarValue this[int y, int x]
+    {
+        get
+        {
+            var number = _start + ((double)y * Width + x) * _step;
+            return double.IsFinite(number) ? number : XLError.NumberInvalid;
+        }
+    }
+}
+
+/// <summary>
+/// An array with some rows of another array.
+/// </summary>
+internal class SelectedRowsArray : Array
+{
+    private readonly Array _original;
+    private readonly IReadOnlyList<int> _rows;
+
+    public SelectedRowsArray(Array original, IReadOnlyList<int> rows)
+    {
+        _original = original;
+        _rows = rows;
+    }
+
+    public override int Width => _original.Width;
+
+    public override int Height => _rows.Count;
+
+    public override ScalarValue this[int y, int x] => _original[_rows[y], x];
+}
+
+/// <summary>
 /// An array where all elements have same value.
 /// </summary>
 internal class ScalarArray : Array

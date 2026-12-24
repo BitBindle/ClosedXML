@@ -122,6 +122,11 @@ namespace ClosedXML.Excel.CalcEngine
             /// </example>
             private const string DefaultFunctionNameSpace = "_xlfn";
 
+            /// <summary>
+            /// A second prefix of a future function that only a cell formula can use, e.g. <c>_xlfn._xlws.SORT(A1:A3)</c>.
+            /// </summary>
+            private const string WorksheetFunctionNameSpace = "_xlws";
+
             private readonly FunctionRegistry _functionRegistry;
             private readonly bool _isA1;
             private readonly ArgumentCount _argumentCount;
@@ -361,6 +366,9 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!foundFunction && functionName.StartsWith($"{DefaultFunctionNameSpace}."))
                 {
                     functionName = functionName.Substring(DefaultFunctionNameSpace.Length + 1);
+                    if (functionName.StartsWith($"{WorksheetFunctionNameSpace}."))
+                        functionName = functionName.Substring(WorksheetFunctionNameSpace.Length + 1);
+
                     foundFunction = _functionRegistry.TryGetFunc(functionName, out minParams, out maxParams);
                 }
 

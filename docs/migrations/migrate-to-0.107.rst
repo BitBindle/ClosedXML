@@ -574,6 +574,9 @@ These changes can affect existing code:
   or ``#REF!`` if the cell has no dynamic array formula.
 * A save wrote the operator ``@`` as it is, but a file can't have it. It now writes the function, e.g.
   ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
+* The functions ``FILTER``, ``SEQUENCE``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``XLOOKUP`` and ``XMATCH``
+  gave ``#NAME?``. The calculation now has them. A legacy formula, e.g. from ``FormulaA1``, uses only
+  the first value of an array result.
 * A read of the value of a blank cell can calculate the workbook, if the workbook has a dynamic array
   formula that is not calculated.
 * A sort and a transpose of a range did not mark the formulas that read the range as dirty. They now do.
