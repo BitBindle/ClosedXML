@@ -508,6 +508,11 @@ namespace ClosedXML.Excel
             if (FormatValue is null && !isInSheet)
                 CopyColumnFormatsTo(newRow);
 
+            // The clear removed the cells that a new row gets in the columns of the sheet. A later change of the format of
+            // the row or a column needs them.
+            foreach (var columnNumber in newRow.Worksheet.Internals.ColumnsCollection.Keys)
+                newRow.Worksheet.Cell(newRow.RowNumber(), columnNumber).PingStyle();
+
             return newRow;
         }
 
@@ -517,7 +522,7 @@ namespace ClosedXML.Excel
         /// <returns>The format of this sheet or <c>null</c>, if the empty cells of the other sheet already have it.</returns>
         private XLCellFormatValue? GetFormatForRowOf(XLWorksheet targetSheet)
         {
-            var sheetFormat = targetSheet.Workbook.Styles.GetRegisteredCellFormat(Worksheet.GetFormat());
+            var sheetFormat = GetFormatFor(targetSheet, Worksheet.GetFormat());
             var targetColumns = targetSheet.Internals.ColumnsCollection;
             var hasSheetFormat = XLCellFormatValue.AreSame(sheetFormat, targetSheet.GetFormat()) &&
                                  HasSheetFormat(targetColumns.Tail) &&
@@ -543,8 +548,16 @@ namespace ClosedXML.Excel
                     continue;
 
                 var format = Worksheet.GetStyleValue(new Point(RowNumber(), columnNumber));
-                newRow.Worksheet.Cell(newRow.RowNumber(), columnNumber).FormatValue = newRow.Worksheet.Workbook.Styles.GetRegisteredCellFormat(format);
+                newRow.Worksheet.Cell(newRow.RowNumber(), columnNumber).FormatValue = GetFormatFor(newRow.Worksheet, format);
             }
+        }
+
+        /// <summary>
+        /// Get a format of this sheet for a different sheet. Only a different workbook needs a search of the format.
+        /// </summary>
+        private XLCellFormatValue GetFormatFor(XLWorksheet targetSheet, XLCellFormatValue format)
+        {
+            return targetSheet.Workbook == Worksheet.Workbook ? format : targetSheet.Workbook.Styles.GetRegisteredCellFormat(format);
         }
 
         /// <summary>
