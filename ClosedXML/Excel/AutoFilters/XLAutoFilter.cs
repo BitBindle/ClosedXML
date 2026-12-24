@@ -15,6 +15,11 @@ namespace ClosedXML.Excel
 
         internal IReadOnlyDictionary<Int32, XLFilterColumn> Columns => _columns;
 
+        /// <summary>
+        /// Does a column have a condition that can hide a row?
+        /// </summary>
+        internal bool HasCondition => _columns.Values.Any(static column => column.FilterType != XLFilterType.None);
+
         #region IXLAutoFilter Members
 
         public IEnumerable<IXLRangeRow> HiddenRows => RequiredRange.Rows(r => r.WorksheetRow().IsHidden);
@@ -112,6 +117,7 @@ namespace ClosedXML.Excel
             if (!IsEnabled) return this;
 
             IsEnabled = false;
+            Sorted = false;
             foreach (var filterColumn in _columns.Values)
                 filterColumn.Clear(false);
 
@@ -121,6 +127,22 @@ namespace ClosedXML.Excel
                     row.WorksheetRow().Unhide();
             }
             return this;
+        }
+
+        /// <summary>
+        /// Can the filter hide a row? It hides no row without a condition.
+        /// </summary>
+        internal Boolean HasCondition => _columns.Values.Any(column => column.FilterType != XLFilterType.None);
+
+        /// <summary>
+        /// Disable the filter and remove its conditions and its sort. The rows stay as they are.
+        /// </summary>
+        internal void Remove()
+        {
+            IsEnabled = false;
+            Sorted = false;
+            foreach (var filterColumn in _columns.Values)
+                filterColumn.Clear(false);
         }
 
         internal XLAutoFilter Set(IXLRangeBase range)

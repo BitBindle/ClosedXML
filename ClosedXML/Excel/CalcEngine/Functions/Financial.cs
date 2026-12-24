@@ -13,6 +13,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>The accuracy of IRR and RATE: 0.00001 percent.</summary>
         private const double Accuracy = 1e-7;
 
+        /// <summary>
+        /// RATE uses a series for a rate that is nearer to zero than this value.
+        /// </summary>
+        private const double MinSeriesRate = 1e-9;
+
         public static void Register(FunctionRegistry ce)
         {
             // ACCRINT Returns the accrued interest for a security that pays periodic interest
@@ -376,12 +381,23 @@ namespace ClosedXML.Excel.CalcEngine
             if (numberOfPayments <= 0)
                 return XLError.NumberInvalid;
 
+            // Amounts with the same sign can't have the sum zero for a rate greater than -1.
+            var hasPositiveAmount = pmt > 0 || presentValue > 0 || futureValue > 0;
+            var hasNegativeAmount = pmt < 0 || presentValue < 0 || futureValue < 0;
+            if (!hasPositiveAmount || !hasNegativeAmount)
+                return XLError.NumberInvalid;
+
             var timing = type != 0.0 ? 1 : 0;
-            return FindRate(ctx, guess, rate =>
+            var result = FindRate(ctx, guess, rate =>
             {
                 // pv * (1 + rate)^nper + pmt * (1 + rate * type) * ((1 + rate)^nper - 1) / rate + fv
-                if (rate == 0.0)
-                    return (presentValue + pmt * numberOfPayments + futureValue, presentValue * numberOfPayments + pmt * (numberOfPayments * (numberOfPayments - 1) / 2 + timing * numberOfPayments));
+                if (Math.Abs(rate) < MinSeriesRate)
+                {
+                    // The quotients lose all their digits here. Their error can look like a step to the root.
+                    var valueAtZero = presentValue + pmt * numberOfPayments + futureValue;
+                    var derivativeAtZero = presentValue * numberOfPayments + pmt * (numberOfPayments * (numberOfPayments - 1) / 2 + timing * numberOfPayments);
+                    return (valueAtZero + derivativeAtZero * rate, derivativeAtZero);
+                }
 
                 var growth = Math.Pow(1 + rate, numberOfPayments);
                 var growthDerivative = numberOfPayments * Math.Pow(1 + rate, numberOfPayments - 1);
@@ -391,6 +407,51 @@ namespace ClosedXML.Excel.CalcEngine
                 var derivative = presentValue * growthDerivative + pmt * (timing * annuity + (1 + rate * timing) * annuityDerivative);
                 return (value, derivative);
             });
+
+            // Newton's method also ends where the function is flat, e.g. near the rate -1.
+            if (IsRoot(result))
+                return result;
+
+            // For a long loan, the growth is so large that each step of Newton's method is too short. The equation of the
+            // present value has the same roots and the same signs, but its values are not large for a positive rate.
+            result = FindRateNearGuess(ctx, guess, rate =>
+            {
+                var (first, second, third) = GetTerms(rate);
+
+                // The terms are zero only when they are too small for a double. So their sum has no sign.
+                return first == 0 && second == 0 && third == 0 ? double.NaN : first + second + third;
+            });
+            return IsRoot(result) ? result : XLError.NumberInvalid;
+
+            // The terms of the present value, the payments and the future value.
+            (double, double, double) GetTerms(double rate)
+            {
+                if (rate < -MinSeriesRate)
+                {
+                    var growth = Math.Pow(1 + rate, numberOfPayments);
+                    return (presentValue * growth, pmt * (1 + rate * timing) * (growth - 1) / rate, futureValue);
+                }
+
+                // The quotient loses all its digits for a rate near zero, so use the first terms of its series.
+                var discount = Math.Pow(1 + rate, -numberOfPayments);
+                var annuity = rate < MinSeriesRate
+                    ? numberOfPayments - numberOfPayments * (numberOfPayments + 1) / 2 * rate
+                    : (1 - discount) / rate;
+                return (presentValue, pmt * (1 + rate * timing) * annuity, futureValue * discount);
+            }
+
+            // The terms of a root cancel out. If a term is too small for a double, the sign changes, but the other terms
+            // stay.
+            bool IsRoot(AnyValue value)
+            {
+                if (!value.TryPickScalar(out var scalar, out _) || !scalar.TryPickNumber(out var rate))
+                    return false;
+
+                const double maxError = 0.001;
+                var (first, second, third) = GetTerms(rate);
+                var size = Math.Abs(first) + Math.Abs(second) + Math.Abs(third);
+                return size > 0 && Math.Abs(first + second + third) <= maxError * size;
+            }
         }
 
         private static ScalarValue Sln(CalcContext ctx, double cost, double salvage, double life)
@@ -535,6 +596,89 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return XLError.NumberInvalid;
+        }
+
+        /// <summary>
+        /// Find the root of a function that is nearest to the guess. The method looks for a change of the sign on both
+        /// sides of the guess. Then it divides the interval in half until the rate is exact.
+        /// </summary>
+        /// <remarks>
+        /// The value of the function can be infinite, because its sign is enough. A value that is not a number has no
+        /// sign, so the search on that side stops there.
+        /// </remarks>
+        /// <param name="ctx">Calculation context.</param>
+        /// <param name="guess">The estimate of the rate.</param>
+        /// <param name="function">A continuous function for each rate greater than -1.</param>
+        private static AnyValue FindRateNearGuess(CalcContext ctx, double guess, Func<double, double> function)
+        {
+            if (guess <= -1)
+                return XLError.NumberInvalid;
+
+            var guessValue = function(guess);
+            if (double.IsNaN(guessValue))
+                return XLError.NumberInvalid;
+
+            if (guessValue == 0)
+                return guess;
+
+            // Go through the logarithm of 1+rate, so the steps are short near -1 and long for a large rate.
+            const double firstStep = 0.001;
+            const double stepGrowth = 1.1;
+            const double maxLogarithm = 20;
+            var center = Math.Log(1 + guess);
+            var isPositive = guessValue > 0;
+            var low = guess;
+            var high = guess;
+            var searchesLow = true;
+            var searchesHigh = true;
+            for (var distance = firstStep; distance < maxLogarithm && (searchesLow || searchesHigh); distance = distance * stepGrowth + firstStep)
+            {
+                ctx.ThrowIfCancelled();
+                if (searchesHigh)
+                {
+                    var nextHigh = Math.Exp(center + distance) - 1;
+                    var nextValue = double.IsFinite(nextHigh) ? function(nextHigh) : double.NaN;
+                    if (double.IsNaN(nextValue))
+                        searchesHigh = false;
+                    else if (nextValue > 0 != isPositive)
+                        return Bisect(high, nextHigh);
+
+                    high = nextHigh;
+                }
+
+                if (searchesLow)
+                {
+                    var nextLow = Math.Exp(center - distance) - 1;
+                    var nextValue = nextLow > -1 ? function(nextLow) : double.NaN;
+                    if (double.IsNaN(nextValue))
+                        searchesLow = false;
+                    else if (nextValue > 0 != isPositive)
+                        return Bisect(low, nextLow);
+
+                    low = nextLow;
+                }
+            }
+
+            return XLError.NumberInvalid;
+
+            AnyValue Bisect(double sameSide, double otherSide)
+            {
+                // Stop when the interval is as short as the distance of two doubles. The largest double needs fewer than
+                // 1100 steps.
+                const int maxSteps = 1100;
+                for (var step = 0; step < maxSteps && Math.Abs(otherSide - sameSide) > 1e-15 * Math.Max(1, Math.Abs(sameSide)); step++)
+                {
+                    ctx.ThrowIfCancelled();
+                    var middle = sameSide + (otherSide - sameSide) / 2;
+                    if (function(middle) > 0 == isPositive)
+                        sameSide = middle;
+                    else
+                        otherSide = middle;
+                }
+
+                // The value is not a number when the amounts are too large for a double.
+                return double.IsFinite(function(otherSide)) ? otherSide : XLError.NumberInvalid;
+            }
         }
 
         private readonly record struct NpvState(double Rate, double Sum, int Period) : ITallyState<NpvState>

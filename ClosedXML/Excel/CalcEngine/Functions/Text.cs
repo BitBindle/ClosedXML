@@ -326,10 +326,11 @@ namespace ClosedXML.Excel.CalcEngine
 
             var start = checked((int)Math.Truncate(startPos)) - 1;
             var length = checked((int)Math.Truncate(numChars));
-            if (start >= text.Length - 1)
+            if (start >= text.Length)
                 return string.Empty;
 
-            if (start + length >= text.Length)
+            // The sum of the start and the length can be too large for an integer.
+            if (length >= text.Length - start)
                 return text[start..];
 
             return text.Substring(start, length);
@@ -560,6 +561,10 @@ namespace ClosedXML.Excel.CalcEngine
             // Non-convertible values are turned to string
             if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out _) || value.IsLogical)
             {
+                // The format of a text is the last section of the format, e.g. ">@<".
+                if (value.IsText && !string.IsNullOrWhiteSpace(format))
+                    return FormatValue(new NumberFormat(format), value.GetText());
+
                 return value
                     .ToText(ctx.Culture)
                     .Match<ScalarValue>(static x => x, static x => x);
@@ -579,13 +584,18 @@ namespace ClosedXML.Excel.CalcEngine
             if (isDateFormat && (number < 0 || number >= ctx.DateSystemUpperLimit))
                 return XLError.IncompatibleValue;
 
-            try
+            return FormatValue(nf, number);
+
+            ScalarValue FormatValue(NumberFormat numberFormat, object formattedValue)
             {
-                return nf.Format(number, ctx.Culture);
-            }
-            catch
-            {
-                return XLError.IncompatibleValue;
+                try
+                {
+                    return numberFormat.Format(formattedValue, ctx.Culture);
+                }
+                catch
+                {
+                    return XLError.IncompatibleValue;
+                }
             }
         }
 
@@ -676,38 +686,64 @@ namespace ClosedXML.Excel.CalcEngine
             if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider).TryPickT0(out var coercedNumber, out _))
                 return coercedNumber;
 
-            const string percentSign = "%";
-            var isPercent = text.IndexOf(percentSign, StringComparison.Ordinal) >= 0;
-            var textWithoutPercent = isPercent ? text.Replace(percentSign, string.Empty) : text;
-            if (double.TryParse(textWithoutPercent, NumberStyles.Any, ctx.Culture, out var parsedNumber))
+            // The percents that a formula does not read as a number, for example "(100%)" or "$5%". The text can have
+            // only one percent sign, and the sign can't be between digits.
+            var percentIndex = text.IndexOf('%');
+            if (percentIndex >= 0)
             {
-                // Excel has no NaN or infinity, for example "1E999", "NaN" or "Infinity".
-                if (!double.IsFinite(parsedNumber))
-                    return XLError.IncompatibleValue;
+                var isSignBetweenDigits = text.AsSpan(0, percentIndex).IndexOfAnyInRange('0', '9') >= 0 &&
+                                          text.AsSpan(percentIndex).IndexOfAnyInRange('0', '9') >= 0;
 
-                return isPercent ? parsedNumber / 100d : parsedNumber;
+                // Excel has no NaN or infinity, for example "1E999%", "NaN%" or "Infinity%". The parse refuses a second
+                // percent sign.
+                return !isSignBetweenDigits &&
+                       double.TryParse(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
+                       double.IsFinite(percents)
+                    ? percents / 100d
+                    : XLError.IncompatibleValue;
             }
 
-            // The texts that a formula does not read as a number, for example "January 2022".
+            return TryParseLongDate(text, ctx.Culture, out var serialDate)
+                ? serialDate
+                : XLError.IncompatibleValue;
+        }
+
+        /// <summary>
+        /// Parse the texts of a date or a time that a formula does not read as a number, for example "January 2022".
+        /// </summary>
+        internal static bool TryParseLongDate(string text, CultureInfo culture, out double serialDate)
+        {
             // No idea how Date/Time parsing works, good enough for initial approach
-            var dateTimeFormats = new[]
+            var cultureFormat = culture.DateTimeFormat;
+            var dateFormats = new[]
             {
-                ctx.Culture.DateTimeFormat.ShortDatePattern,
-                ctx.Culture.DateTimeFormat.YearMonthPattern,
-                ctx.Culture.DateTimeFormat.ShortTimePattern,
-                ctx.Culture.DateTimeFormat.LongTimePattern,
-                @"mm-dd-yy", // format 14
+                cultureFormat.ShortDatePattern,
+                cultureFormat.YearMonthPattern,
+                // Format 14. The month is first only in a culture that writes it first.
+                cultureFormat.ShortDatePattern.StartsWith('M') ? "MM-dd-yy" : cultureFormat.ShortDatePattern,
                 @"d-MMMM-yy", // format 15
                 // Format 16 'd-mmmm' has no year. TextToNumber above reads it with the year of the clock.
-                @"d-MMM-yyyy",
+                @"d-MMM-yyyy"
+            };
+            const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
+            if (DateTime.TryParseExact(text, dateFormats, culture, dateTimeStyle, out var date))
+            {
+                // Check the year before the conversion, because a date in the years 1 to 99 has no serial date.
+                var hasSerialDate = date.Year >= 1900;
+                serialDate = hasSerialDate ? date.ToSerialDateTime() : default;
+                return hasSerialDate;
+            }
+
+            var timeFormats = new[]
+            {
+                cultureFormat.ShortTimePattern,
+                cultureFormat.LongTimePattern,
                 @"H:mm", // format 20
                 @"H:mm:ss" // format 21
             };
-            const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
-            if (DateTime.TryParseExact(text, dateTimeFormats, ctx.Culture, dateTimeStyle, out var parsedDate))
-                return parsedDate.ToOADate();
-
-            return XLError.IncompatibleValue;
+            var hasTime = DateTime.TryParseExact(text, timeFormats, culture, dateTimeStyle, out var time);
+            serialDate = time.TimeOfDay.ToSerialDateTime();
+            return hasTime;
         }
 
         private static ScalarValue NumberValue(CalcContext ctx, string text, string decimalSeparator, string groupSeparator)
@@ -802,15 +838,9 @@ namespace ClosedXML.Excel.CalcEngine
             // The currency symbol and the separators depend on the locale.
             CalculationRecorder.Current?.Locale();
 
-            if (decimals >= 0)
-                return number.ToString("C" + decimals, ctx.Culture);
-
-            var factor = Math.Pow(10, -decimals);
-            var rounded = Math.Round(number / factor, 0, MidpointRounding.AwayFromZero);
-            if (rounded != 0)
-                rounded *= factor;
-
-            return rounded.ToString("C0", ctx.Culture);
+            // Round as ROUND and FIXED do. The format of .NET uses the binary fraction, e.g. 2.67 for 2.675.
+            var rounded = XLMath.Round(number, decimals);
+            return rounded.ToString("C" + Math.Max(decimals, 0), ctx.Culture);
         }
 
         private static ScalarValue Exact(string lhs, string rhs)

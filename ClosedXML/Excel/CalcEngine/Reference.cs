@@ -49,13 +49,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get total number of cells coverted by all areas (double counts overlapping areas).
         /// </summary>
-        internal int NumberOfCells
+        internal long NumberOfCells
         {
             get
             {
-                var size = 0;
+                // The number of cells of a sheet doesn't fit into an int.
+                var size = 0L;
                 for (var i = 0; i < Areas.Count; ++i)
-                    size += Areas[i].NumberOfCells;
+                    size += (long)Areas[i].ColumnSpan * Areas[i].RowSpan;
 
                 return size;
             }

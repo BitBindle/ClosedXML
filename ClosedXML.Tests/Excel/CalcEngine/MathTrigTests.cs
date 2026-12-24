@@ -3,6 +3,7 @@ using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 
@@ -2928,6 +2929,314 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             var actual = (double)XLWorkbook.EvaluateExpr($"TRUNC({input.ToString(CultureInfo.InvariantCulture)}, {digits})");
             Assert.AreEqual(expectedResult, actual);
+        }
+
+        [TestCase("ROUNDUP(1.1,2)", 1.1)]
+        [TestCase("ROUNDUP(-1.1,2)", -1.1)]
+        [TestCase("ROUNDUP(0.1+0.2,1)", 0.3)]
+        [TestCase("ROUNDUP(1E-20,2)", 0.01)]
+        [TestCase("ROUNDUP(1200,-2)", 1200)]
+        [TestCase("ROUNDUP(5,400)", 5)]
+        [TestCase("ROUNDUP(0,400)", 0)]
+        [TestCase("ROUNDDOWN(4.35,2)", 4.35)]
+        [TestCase("ROUNDDOWN(4.1,15)", 4.1)]
+        [TestCase("ROUNDDOWN(1234567890123.45,2)", 1234567890123.45)]
+        [TestCase("ROUNDDOWN(1234567890123456.5,0)", 1234567890123456)]
+        [TestCase("TRUNC(4.35,2)", 4.35)]
+        [TestCase("TRUNC(1234.567,1.9)", 1234.5)]
+        [TestCase("FLOOR(0.7,0.1)", 0.7)]
+        [TestCase("FLOOR(-0.3,-0.1)", -0.3)]
+        [TestCase("FLOOR(1,1/3)", 1)]
+        [TestCase("FLOOR.MATH(0.3,0.1)", 0.3)]
+        [TestCase("FLOOR.MATH(-0.35,0.1,1)", -0.3)]
+        [TestCase("CEILING(2.1,0.7)", 2.1)]
+        [TestCase("CEILING(-2.1,-0.7)", -2.1)]
+        [TestCase("CEILING.MATH(2.1,0.7)", 2.1)]
+        [TestCase("CEILING.MATH(-2.1,0.7,1)", -2.1)]
+        [TestCase("QUOTIENT(0.6,0.2)", 3)]
+        [TestCase("QUOTIENT(0.59,0.2)", 2)]
+        [TestCase("INT(LOG(1000))", 3)]
+        [TestCase("INT(LOG(1000,10))", 3)]
+        [TestCase("INT(LOG(536870912,2))", 29)]
+        [TestCase("INT(LOG(243,3))", 5)]
+        [TestCase("INT(LOG(125,5))", 3)]
+        [TestCase("ROUNDDOWN(100000000000000+0.25,1)", 100000000000000.2)]
+        [TestCase("ROUNDUP(100000000000000+0.25,1)", 100000000000000.3)]
+        [TestCase("ROUNDDOWN(100000000000000+0.5,1)", 100000000000000.5)]
+        [Issue("189")]
+        public void Error_of_a_binary_fraction_does_not_change_the_step_of_a_rounding(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Rounding_keeps_a_difference_in_the_last_of_15_significant_digits()
+        {
+            using var wb = new XLWorkbook();
+            for (var exponent = -5; exponent <= 14; exponent++)
+            {
+                var power = (decimal)Math.Pow(10, exponent);
+                var lastDigit = (decimal)Math.Pow(10, exponent - 14);
+                AssertRounding(power - lastDigit / 10, exponent, 0);
+                AssertRounding(power, exponent, (double)power);
+                AssertRounding(power + lastDigit, exponent, (double)power);
+            }
+
+            void AssertRounding(decimal value, int exponent, double expectedAtExponent)
+            {
+                var number = value.ToString(CultureInfo.InvariantCulture);
+                var integer = (double)decimal.Floor(value);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"INT({number})"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"TRUNC({number})"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"ROUNDDOWN({number},0)"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"FLOOR({number},1)"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"FLOOR.MATH({number},1)"), number);
+                Assert.AreEqual(integer, (double)wb.Evaluate($"QUOTIENT({number},1)"), number);
+
+                var ceiling = (double)decimal.Ceiling(value);
+                Assert.AreEqual(ceiling, (double)wb.Evaluate($"ROUNDUP({number},0)"), number);
+                Assert.AreEqual(ceiling, (double)wb.Evaluate($"CEILING({number},1)"), number);
+
+                Assert.AreEqual(expectedAtExponent, (double)wb.Evaluate($"TRUNC({number},{-exponent})"), number);
+                Assert.AreEqual(expectedAtExponent, (double)wb.Evaluate($"ROUNDDOWN({number},{-exponent})"), number);
+            }
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Floor_and_ceiling_keep_each_multiple_of_the_significance()
+        {
+            using var wb = new XLWorkbook();
+            for (var tenths = 1; tenths <= 1000; tenths++)
+            {
+                var number = (tenths / 10d).ToString(CultureInfo.InvariantCulture);
+                Assert.AreEqual(tenths / 10d, (double)wb.Evaluate($"FLOOR({number},0.1)"));
+                Assert.AreEqual(tenths / 10d, (double)wb.Evaluate($"CEILING({number},0.1)"));
+            }
+        }
+
+        // The documentation of EVEN and ODD: a value is rounded up when adjusted away from zero, regardless of the sign.
+        [TestCase("EVEN(-2.5)", -4)]
+        [TestCase("EVEN(-4.2)", -6)]
+        [TestCase("EVEN(-0.1)", -2)]
+        [TestCase("ODD(-1.5)", -3)]
+        [TestCase("ODD(-3.2)", -5)]
+        [TestCase("ODD(-0.5)", -1)]
+        [Issue("189")]
+        public void Even_and_odd_round_a_negative_fraction_away_from_zero(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("MDETERM({0,1;0,2})", 0)]
+        [TestCase("MDETERM({1,2,3;0,0,4;0,0,5})", 0)]
+        [TestCase("MDETERM({0,1;2,0})", -2)]
+        [Issue("189")]
+        public void MDeterm_accepts_a_matrix_with_a_zero_pivot_column(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("MINVERSE({0,1;0,2})")]
+        [TestCase("MINVERSE({1,2,3;0,0,4;0,0,5})")]
+        [TestCase("MINVERSE({0,0;0,0})")]
+        [Issue("189")]
+        public void MInverse_returns_error_for_a_matrix_with_a_zero_pivot_column(string formula)
+        {
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("SUMIF(D1:D2,1,E1048576)", 7)]
+        [TestCase("SUMIF(D1:E1,1,XFD1)", 3)]
+        [TestCase("COUNTIF(D1:D2,1)", 2)]
+        [Issue("189")]
+        public void SumIf_ignores_cells_past_the_edge_of_the_sheet(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("D1").Value = 1;
+            ws.Cell("D2").Value = 1;
+            ws.Cell("E1").Value = 1;
+            ws.Cell("E1048576").Value = 7;
+            ws.Cell("XFD1").Value = 3;
+            ws.Cell("A1").FormulaA1 = formula;
+
+            Assert.AreEqual(expected, (double)ws.Cell("A1").Value);
+        }
+
+        // The expected values are exact quotients of factorials, rounded to 15 digits.
+        [TestCase("MULTINOMIAL(100,100)", 9.05485146561033E+58)]
+        [TestCase("MULTINOMIAL(80,80,40)", 1.88707050606087E+89)]
+        [TestCase("MULTINOMIAL(1000,2)", 501501)]
+        [TestCase("MULTINOMIAL(200)", 1)]
+        [TestCase("COMBIN(1000000,999999)", 1000000)]
+        [TestCase("COMBIN(1021,510)", 5.60704381885306E+305)]
+        [TestCase("COMBIN(1029,514)", 1.4298206864989E+308)]
+        [TestCase("COMBIN(1029,515)", 1.4298206864989E+308)]
+        [TestCase("COMBINA(511,511)", 5.60704381885306E+305)]
+        [TestCase("MULTINOMIAL(510,511)", 5.60704381885306E+305)]
+        [Issue("189")]
+        public void Combinations_do_not_overflow_when_the_result_is_a_normal_number(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), expected * 1e-13);
+        }
+
+        [TestCase("MULTINOMIAL(600,600,600)")]
+        [TestCase("COMBIN(1030,515)")]
+        [Issue("189")]
+        public void Combinations_return_error_when_the_result_is_too_large(string formula)
+        {
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("ROUND(1E-20,20)", 1E-20)]
+        [TestCase("ROUND(1E-20,30)", 1E-20)]
+        [TestCase("ROUND(1.23456E-20,23)", 1.235E-20)]
+        [TestCase("ROUND(-1.2345E-20,23)", -1.235E-20)]
+        [TestCase("ROUND(1.499999E-27,27)", 1E-27)]
+        [TestCase("ROUND(9.6E-28,27)", 1E-27)]
+        [TestCase("ROUND(6E-28,27)", 1E-27)]
+        [TestCase("ROUND(5E-29,27)", 0)]
+        [TestCase("ROUND(1.25E-99,99)", 1E-99)]
+        [TestCase("ROUND(1.2345678901234567,28)", 1.2345678901234567)]
+        [TestCase("ROUND(0.1,1E300)", 0.1)]
+        [TestCase("ROUND(5E15,99)", 5E15)]
+        [TestCase("ROUND(0,99)", 0)]
+        [TestCase("ROUND(1E-300,-2)", 0)]
+        [Issue("189")]
+        public void Round_accepts_more_decimal_digits_than_a_decimal_has(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("ROUNDDOWN(5,-309)")]
+        [TestCase("ROUNDDOWN(-5,-309)")]
+        [TestCase("ROUNDDOWN(5,-1E10)")]
+        [TestCase("TRUNC(5,-309)")]
+        [TestCase("TRUNC(1E-300,-100)")]
+        [TestCase("ROUNDUP(0,-309)")]
+        [Issue("189")]
+        public void Rounding_down_to_more_digits_than_a_double_has_is_zero(string formula)
+        {
+            Assert.AreEqual(0, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void RoundUp_goes_away_from_zero_also_for_a_quotient_that_is_too_small()
+        {
+            Assert.AreEqual(1E+100, (double)XLWorkbook.EvaluateExpr("ROUNDUP(1E-300,-100)"), 1E+86);
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("ROUNDUP(5,-309)"));
+        }
+
+        // The documentation of ROMAN: TRUE is the classic form and FALSE is the simplified form.
+        [TestCase("ROMAN(499,TRUE)", "CDXCIX")]
+        [TestCase("ROMAN(499,FALSE)", "ID")]
+        [TestCase("ROMAN(499,1)", "LDVLIV")]
+        [TestCase("ROMAN(499,\"4\")", "ID")]
+        [TestCase("ROMAN(\"499\",)", "CDXCIX")]
+        [Issue("189")]
+        public void Roman_form_can_be_logical(string formula, string expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [TestCase("ROMAN(\"text\",1)", XLError.IncompatibleValue)]
+        [TestCase("ROMAN(1,\"text\")", XLError.IncompatibleValue)]
+        [TestCase("ROMAN(1,#N/A)", XLError.NoValueAvailable)]
+        [Issue("189")]
+        public void Roman_returns_the_error_of_an_argument(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void RandBetween_gives_each_number_the_same_probability()
+        {
+            const int count = 30000;
+            using var wb = new XLWorkbook();
+            var counts = new int[4];
+            for (var i = 0; i < count; i++)
+                counts[(int)(double)wb.Evaluate("RANDBETWEEN(1,3)")]++;
+
+            // The standard deviation is about 82. A correct function fails this test one time in 10^20 runs.
+            for (var number = 1; number <= 3; number++)
+                Assert.AreEqual(count / 3, counts[number], 800);
+        }
+
+        [TestCase("SUBTOTAL(2,E1:E3)", 1)]
+        [TestCase("SUBTOTAL(102,E1:E3)", 1)]
+        [TestCase("SUBTOTAL(3,E1:E3)", 2)]
+        [TestCase("SUBTOTAL(103,E1:E3)", 2)]
+        [Issue("189")]
+        public void Subtotal_counts_as_count_and_counta_when_a_cell_has_an_error(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("E1").Value = 1;
+            ws.Cell("E2").Value = XLError.DivisionByZero;
+
+            Assert.AreEqual(expected, (double)ws.Evaluate(formula));
+        }
+
+        // The documentation of SUBTOTAL: it ignores the rows that are not in the result of a filter, for each function number.
+        [TestCase("SUBTOTAL(1,A2:A6)", 4.5)]
+        [TestCase("SUBTOTAL(2,A2:A6)", 2)]
+        [TestCase("SUBTOTAL(3,A2:A6)", 2)]
+        [TestCase("SUBTOTAL(9,A2:A6)", 9)]
+        [TestCase("SUBTOTAL(109,A2:A6)", 9)]
+        [TestCase("SUBTOTAL(9,A2:A9)", 29)] // The hidden row 8 is not in the range of the filter
+        [TestCase("SUBTOTAL(109,A2:A9)", 9)]
+        [Issue("189")]
+        public void Subtotal_ignores_the_rows_that_a_filter_of_the_sheet_hides(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Header";
+            ws.Cell("A2").InsertData(new[] { 1, 2, 3, 4, 5 });
+            ws.Cell("A8").Value = 20;
+            ws.Row(8).Hide();
+            ws.Range("A1:A6").SetAutoFilter().Column(1).GreaterThan(3);
+            Assert.AreEqual(expected, (double)ws.Evaluate(formula));
+
+            // A file has the hidden rows and the conditions of the filter.
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            using var loaded = new XLWorkbook(ms);
+            Assert.AreEqual(expected, (double)loaded.Worksheets.First().Evaluate(formula));
+        }
+
+        [TestCase(true, 1)]
+        [TestCase(false, 6)]
+        [Issue("189")]
+        public void Subtotal_ignores_the_rows_that_a_filter_of_a_table_hides(bool showAutoFilter, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Header";
+            ws.Cell("A2").InsertData(new[] { 1, 2, 3 });
+            var table = ws.Range("A1:A4").CreateTable();
+            table.ShowAutoFilter = showAutoFilter;
+            table.AutoFilter.Column(1).AddFilter(1);
+            ws.Rows(3, 4).Hide();
+
+            Assert.AreEqual(expected, (double)ws.Evaluate("SUBTOTAL(9,A2:A4)"));
+        }
+
+        [Test]
+        [Issue("189")]
+        public void Subtotal_includes_hidden_rows_when_a_filter_has_no_condition()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Header";
+            ws.Cell("A2").InsertData(new[] { 1, 2, 3 });
+            ws.Range("A1:A4").SetAutoFilter();
+            ws.Row(3).Hide();
+
+            Assert.AreEqual(6, (double)ws.Evaluate("SUBTOTAL(9,A2:A4)"));
         }
     }
 }
