@@ -649,6 +649,32 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expected, ws.Evaluate(formula));
         }
 
+        [Issue("166")]
+        [TestCase("MATCH(\"zebra\",{\"apple\";\"éclair\";\"zebra\"},1)", 3)]
+        [TestCase("MATCH(\"éclair\",{\"apple\";\"éclair\";\"zebra\"},1)", 2)]
+        [TestCase("MATCH(\"f\",{\"apple\";\"ÉCLAIR\";\"zebra\"},1)", 2)]
+        [TestCase("MATCH(\"apple\",{\"zebra\";\"éclair\";\"apple\"},-1)", 3)]
+        [TestCase("MATCH(\"f\",{\"zebra\";\"éclair\";\"apple\"},-1)", 1)]
+        [TestCase("VLOOKUP(\"zebra\",{\"apple\",1;\"éclair\",2;\"zebra\",3},2,TRUE)", 3)]
+        [TestCase("HLOOKUP(\"zebra\",{\"apple\",\"éclair\",\"zebra\";1,2,3},2,TRUE)", 3)]
+        [TestCase("LOOKUP(\"zebra\",{\"apple\";\"éclair\";\"zebra\"},{1;2;3})", 3)]
+        [TestCase("LOOKUP(\"zebra\",{\"apple\",1;\"éclair\",2;\"zebra\",3})", 3)]
+        public void Approximate_search_uses_text_order_of_language(string formula, int expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("166")]
+        [SetCulture("sv-SE")]
+        public void Approximate_search_uses_culture_of_calculation()
+        {
+            // The letter ö is after z in Swedish.
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(2, wb.Evaluate("MATCH(\"z\",{\"a\";\"z\";\"ö\"},1)"));
+            Assert.AreEqual(3, wb.Evaluate("MATCH(\"ö\",{\"a\";\"z\";\"ö\"},1)"));
+        }
+
         [TestCase("MATCH(#DIV/0!,{1,2,3},1)", XLError.DivisionByZero)] // Scalar argument is error -> propagate
         [TestCase("MATCH(IF(TRUE,),{1,2,3},1)", XLError.NoValueAvailable)] // Blank value is 0, which is less than each value
         [TestCase("MATCH(1,{1,2;3,4},1)", XLError.NoValueAvailable)] // Must be either row or column, the array is 2x2

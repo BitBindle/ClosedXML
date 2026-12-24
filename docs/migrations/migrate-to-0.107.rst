@@ -604,3 +604,11 @@ These changes can affect existing code:
   column were different. It now changes only the cells of the range.
 * After a recalculation with a cycle, the next recalculation could report a cycle for a formula that
   is not in one. This does not occur now.
+
+*****************************************
+Text order of the lookup functions
+*****************************************
+
+An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and ``LOOKUP`` compares texts in the order
+of the language. Before, it used the numbers of the characters. The result can change if a text has an
+accent or a symbol. An exact search does not change.
