@@ -5,48 +5,114 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 /// <summary>
-/// A visitor for an insert or a delete that moves an area by its own offset, e.g. a pivot table. The references to cells
-/// of the area move by this offset. The other references change as in the formula of a cell.
+/// A visitor for an insert or a delete that moves an area by its own offset, e.g. a pivot table. It changes the formulas of
+/// rules in this area.
 /// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>A reference to cells of the area moves by the offset.</item>
+/// <item>A different reference changes as in the formula of a cell.</item>
+/// <item>
+/// The insert or the delete can move the first cell of the rule by a different offset, or remove it. This occurs because a
+/// pivot table keeps its size. A relative reference to other cells then keeps its distance to the cell of the formula.
+/// </item>
+/// </list>
+/// </remarks>
 internal class MovedAreaRefModVisitor : CopyVisitor
 {
     private readonly SheetArea _movedArea;
     private readonly int _rows;
     private readonly int _columns;
+    private readonly XLAreaShift _shift;
+    private readonly bool _keepsDistance;
 
-    /// <summary>
-    /// The insert or the delete.
-    /// </summary>
-    private readonly CopyVisitor _shift;
-
-    internal MovedAreaRefModVisitor(SheetArea movedArea, int rows, int columns, CopyVisitor shift)
+    /// <param name="movedArea">The area before the move.</param>
+    /// <param name="rows">The number of rows of the move.</param>
+    /// <param name="columns">The number of columns of the move.</param>
+    /// <param name="shift">The insert or the delete.</param>
+    /// <param name="origin">The first cell of the rule before the move.</param>
+    internal MovedAreaRefModVisitor(SheetArea movedArea, int rows, int columns, XLAreaShift shift, Point origin)
     {
         _movedArea = movedArea;
         _rows = rows;
         _columns = columns;
         _shift = shift;
+        _keepsDistance = shift.ShiftPoint(origin) != new Point(origin.Row + rows, origin.Column + columns);
     }
 
     public override TransformedSymbol SheetReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
     {
-        if (!XLHelper.SheetNameEquals(sheet, _movedArea.Name) || !IsInMovedArea(reference))
-            return _shift.SheetReference(ctx, range, sheet, reference);
-
-        return TransformedSymbol.ToText(ctx.Formula, range, reference.Shift(_rows, _columns).GetDisplayStringA1(sheet.ToString()));
+        return Shift(ctx, range, sheet, reference);
     }
 
     public override TransformedSymbol Reference(ModContext ctx, SymbolRange range, ReferenceArea reference)
     {
-        // A reference without a sheet refers to the sheet of the formula.
-        if (!XLHelper.SheetNameEquals(ctx.Sheet, _movedArea.Name) || !IsInMovedArea(reference))
-            return _shift.Reference(ctx, range, reference);
-
-        return TransformedSymbol.ToText(ctx.Formula, range, reference.Shift(_rows, _columns).GetDisplayStringA1());
+        return Shift(ctx, range, ReadOnlySpan<char>.Empty, reference);
     }
 
     public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
     {
-        return _shift.Unary(ctx, range, operation, arg);
+        // The spill of a removed reference is the error, not the error and a spill operator.
+        if (operation == UnaryOperation.SpillRange && arg.AsSpan().SequenceEqual(XLHelper.RefError))
+            return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+
+        return base.Unary(ctx, range, operation, arg);
+    }
+
+    // The sheet name of the reference is empty, if the reference has no sheet.
+    private TransformedSymbol Shift(ModContext ctx, SymbolRange range, ReadOnlySpan<char> referenceSheet, ReferenceArea reference)
+    {
+        if (!XLHelper.SheetNameEquals(referenceSheet.IsEmpty ? ctx.Sheet : referenceSheet, _movedArea.Name))
+            return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+
+        if (GetNewReference(reference) is not { } newReference)
+            return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+
+        // Do not allocate a new string unless necessary
+        if (newReference == reference)
+            return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+
+        return TransformedSymbol.ToText(ctx.Formula, range, newReference.GetDisplayStringA1(referenceSheet.IsEmpty ? null : referenceSheet.ToString()));
+    }
+
+    private ReferenceArea? GetNewReference(ReferenceArea reference)
+    {
+        if (IsInMovedArea(reference))
+            return reference.Shift(_rows, _columns);
+
+        var shifted = _shift.ShiftReference(reference);
+        if (!_keepsDistance)
+            return shifted;
+
+        var hasRelativePart = IsRelative(reference.First) || IsRelative(reference.Second);
+        if (shifted is null && !hasRelativePart)
+            return null;
+
+        var other = shifted ?? reference;
+        return new ReferenceArea(MoveRelative(reference.First, other.First), MoveRelative(reference.Second, other.Second));
+    }
+
+    /// <summary>
+    /// Move the relative row and the relative column by the offset of the area. The absolute ones come from the shift.
+    /// </summary>
+    private RowCol MoveRelative(RowCol cell, RowCol shifted)
+    {
+        var row = cell.RowType == ReferenceAxisType.Relative ? cell.RowValue + _rows : shifted.RowValue;
+        var column = cell.ColumnType == ReferenceAxisType.Relative ? cell.ColumnValue + _columns : shifted.ColumnValue;
+
+        // The distance can be to a cell outside of the sheet.
+        if (cell.RowType == ReferenceAxisType.Relative && row is < XLHelper.MinRowNumber or > XLHelper.MaxRowNumber)
+            row = cell.RowValue;
+
+        if (cell.ColumnType == ReferenceAxisType.Relative && column is < XLHelper.MinColumnNumber or > XLHelper.MaxColumnNumber)
+            column = cell.ColumnValue;
+
+        return new RowCol(cell.RowType, row, cell.ColumnType, column, cell.Style);
+    }
+
+    private static bool IsRelative(RowCol cell)
+    {
+        return cell.RowType == ReferenceAxisType.Relative || cell.ColumnType == ReferenceAxisType.Relative;
     }
 
     private bool IsInMovedArea(ReferenceArea reference)

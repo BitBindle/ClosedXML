@@ -116,6 +116,16 @@ internal sealed class XLAreaShift
     }
 
     /// <summary>
+    /// Get the new position of a cell of the changed sheet. The result is null when the shift removes the cell.
+    /// </summary>
+    internal Point? ShiftPoint(Point point) => _shiftPoint(point);
+
+    /// <summary>
+    /// Get the new A1 reference to cells of the changed sheet. The result is null when the shift removes the cells.
+    /// </summary>
+    internal ReferenceArea? ShiftReference(ReferenceArea reference) => _shiftReference(reference);
+
+    /// <summary>
     /// Change the areas and the formulas of all rules of a sheet. A rule is split when its cells need different
     /// formulas after the shift. The new rules are directly after the split rule.
     /// </summary>

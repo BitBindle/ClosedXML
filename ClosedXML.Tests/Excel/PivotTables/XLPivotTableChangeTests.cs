@@ -74,18 +74,21 @@ internal class XLPivotTableChangeTests
         Assert.AreEqual(text, loaded.RowLabels.Single().SubtotalCaption);
     }
 
-    [TestCase(true, "Values Kind", "0")]
-    [TestCase(true, "Kind Values", null)]
-    [TestCase(false, "Values Kind", "0")]
-    [TestCase(false, "Kind Values", null)]
+    [TestCase(false, true, "Values Kind", "0")]
+    [TestCase(false, true, "Kind Values", null)]
+    [TestCase(false, false, "Values Kind", "0")]
+    [TestCase(false, false, "Kind Values", null)]
+    [TestCase(true, true, "Values Kind", "0")]
+    [TestCase(true, false, "Kind Values", null)]
     [Issue("226")]
-    public void Load_keeps_the_position_of_the_values_field(bool hasPosition, string fields, string expected)
+    public void Load_keeps_the_position_of_the_values_field(bool isRowAxis, bool hasPosition, string fields, string expected)
     {
         using var created = CreateWorkbook(out var pt);
         pt.Values.Add("Price");
+        pt.RowLabels.Clear();
         pt.ColumnLabels.Clear();
         foreach (var field in fields.Split(' '))
-            pt.ColumnLabels.Add(field == "Values" ? ValuesField : field);
+            GetLabels(pt).Add(field == "Values" ? ValuesField : field);
 
         using var file = Save(created);
         if (!hasPosition)
@@ -100,8 +103,15 @@ internal class XLPivotTableChangeTests
         Assert.AreEqual(expected, GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
 
         // The next field goes after the values.
-        wb.Worksheet("P").PivotTables.Single().ColumnLabels.Add("Color");
+        var labels = GetLabels(wb.Worksheet("P").PivotTables.Single());
+        labels.Add("Color");
         Assert.AreEqual(fields.StartsWith("Values") ? "0" : "1", GetPivotTableDefinition(wb).Attribute("dataPosition")?.Value);
+
+        using var loaded = SaveAndLoad(wb);
+        GetLabels(loaded.Worksheet("P").PivotTables.Single()).Remove("Kind");
+        Assert.AreEqual("0", GetPivotTableDefinition(loaded).Attribute("dataPosition")?.Value);
+
+        IXLPivotFields GetLabels(IXLPivotTable pivotTable) => isRowAxis ? pivotTable.RowLabels : pivotTable.ColumnLabels;
     }
 
     #endregion
@@ -1212,6 +1222,55 @@ internal class XLPivotTableChangeTests
         AssertFormat(format, "B11:F20", expected);
     }
 
+    // The insert or the delete does not move the first cell of the format as the pivot table. So H11 keeps its distance to
+    // the cell of the formula. The other parts follow the cells.
+    [TestCase("11:11", false, "A10:F20", "B11:F20", "B11>H11+B$5+$H$29")]
+    [TestCase("9:11", false, "A9:F19", "B10:F19", "B10>H10+B$5+$H$27")]
+    [TestCase("30:30", false, "A10:F20", "B11:F20", "B11>H11+B$5+#REF!")]
+    [TestCase("11:30", false, "A10:F20", "B11:F20", "B11>H11+B$5+#REF!")]
+    [TestCase("11:11", true, "A10:F20", "B11:F20", "B11>H11+B$5+$H$31")]
+    [TestCase("4:4", true, "A11:F21", "B12:F21", "B12>H12+B$6+$H$31")]
+    [TestCase("B:B", false, "A10:F20", "B11:F20", "B11>H11+B$5+$G$30")]
+    [TestCase("B:B", true, "A10:F20", "B11:F20", "B11>H11+B$5+$I$30")]
+    [TestCase("C:C", false, "A10:F20", "B11:F20", "B11>G11+B$5+$G$30")]
+    [Issue("226")]
+    public void Conditional_format_stays_correct_after_a_change_of_its_first_cell(string rowsOrColumns, bool isInsert, string tableArea, string formatArea, string expected)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "A10:F20", "B11:F20", "B11>H11+B$5+$H$30");
+        var ws = pt.Worksheet;
+        if (char.IsDigit(rowsOrColumns[0]))
+        {
+            if (isInsert)
+                ws.Rows(rowsOrColumns).First().InsertRowsAbove(1);
+            else
+                ws.Rows(rowsOrColumns).Delete();
+        }
+        else
+        {
+            if (isInsert)
+                ws.Columns(rowsOrColumns).First().InsertColumnsBefore(1);
+            else
+                ws.Columns(rowsOrColumns).Delete();
+        }
+
+        Assert.AreEqual(tableArea, ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, formatArea, expected);
+    }
+
+    [Test]
+    [Issue("226")]
+    public void Reference_outside_of_the_sheet_keeps_its_cell()
+    {
+        // The new distance would give the row 0.
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "A10:F20", "B11:F20", "B11>H1+Data!H1");
+
+        pt.Worksheet.Rows(9, 11).Delete();
+
+        AssertFormat(format, "B10:F19", "B10>H1+Data!H1");
+    }
+
     [Test]
     [Issue("226")]
     public void Insert_changes_a_shared_conditional_format_one_time()
@@ -1261,7 +1320,7 @@ internal class XLPivotTableChangeTests
         pt.Worksheet.Rows(5, 7).Delete();
 
         Assert.AreEqual("C5:E8", ((XLPivotTable)pt).Area.ToString());
-        AssertFormat(format, "D7:E8", "D7>A5");
+        AssertFormat(format, "D7:E8", "D7>A7");
     }
 
     [Test]

@@ -1,6 +1,5 @@
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
-using ClosedXML.Parser;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1501,7 +1500,7 @@ namespace ClosedXML.Excel
         /// cells outside the pivot table.
         /// </param>
         /// <param name="movedFormats">The formats that already have their new formula. The method adds its formats.</param>
-        internal void Move(int rows, int columns, CopyVisitor shift, HashSet<XLConditionalFormat> movedFormats)
+        internal void Move(int rows, int columns, XLAreaShift shift, HashSet<XLConditionalFormat> movedFormats)
         {
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
@@ -1510,10 +1509,11 @@ namespace ClosedXML.Excel
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
             var formats = _conditionalFormats.Select(cf => cf.Format).Where(movedFormats.Add).ToList();
-            var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns, shift);
             foreach (var format in formats)
             {
-                format.ModifyFormulas(_worksheet.Name, format.Areas[0].FirstPoint, refMod);
+                var origin = format.Areas[0].FirstPoint;
+                var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns, shift, origin);
+                format.ModifyFormulas(_worksheet.Name, origin, refMod);
                 var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
                 format.Areas = new XLAreaList(areas.ToList());
             }

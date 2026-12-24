@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ClosedXML.Excel.CalcEngine.Visitors;
-using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -103,16 +101,12 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            Move(
-                pivotTable => pivotTable.GetOffsetOfInsertAbove(insertedArea),
-                new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), true));
+            Move(pivotTable => pivotTable.GetOffsetOfInsertAbove(insertedArea), XLAreaShift.InsertDown(sheet, insertedArea));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            Move(
-                pivotTable => pivotTable.GetOffsetOfInsertBefore(insertedArea),
-                new ReferenceShiftOnInsertRefModVisitor(new SheetArea(sheet.Name, insertedArea), false));
+            Move(pivotTable => pivotTable.GetOffsetOfInsertBefore(insertedArea), XLAreaShift.InsertRight(sheet, insertedArea));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
@@ -131,12 +125,10 @@ namespace ClosedXML.Excel
         {
             foreach (var delete in deletes)
             {
-                var shift = delete.MovesCellsUp ? XLShiftDeletedCells.ShiftCellsUp : XLShiftDeletedCells.ShiftCellsLeft;
-                Move(
-                    pivotTable => delete.MovesCellsUp
-                        ? pivotTable.GetOffsetOfDeleteAbove(delete.Area)
-                        : pivotTable.GetOffsetOfDeleteBefore(delete.Area),
-                    new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(delete.Sheet.Name, delete.Area), shift));
+                if (delete.MovesCellsUp)
+                    Move(pivotTable => pivotTable.GetOffsetOfDeleteAbove(delete.Area), XLAreaShift.DeleteUp(delete.Sheet, delete.Area));
+                else
+                    Move(pivotTable => pivotTable.GetOffsetOfDeleteBefore(delete.Area), XLAreaShift.DeleteLeft(delete.Sheet, delete.Area));
             }
         }
 
@@ -146,7 +138,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="getOffset">Get the move of a pivot table.</param>
         /// <param name="shift">The insert or the delete, for the formulas of the conditional formats.</param>
-        private void Move(Func<XLPivotTable, (int Rows, int Columns)> getOffset, CopyVisitor shift)
+        private void Move(Func<XLPivotTable, (int Rows, int Columns)> getOffset, XLAreaShift shift)
         {
             var moves = new Dictionary<XLPivotTable, (int Rows, int Columns)>();
             foreach (var pivotTable in _pivotTables.Values)
