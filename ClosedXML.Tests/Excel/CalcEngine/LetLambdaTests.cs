@@ -36,7 +36,6 @@ public class LetLambdaTests
     [TestCase("LET(add,LAMBDA(a,LAMBDA(b,a+b)),addTwo,add(2),addTwo(5))", 7)]
     [TestCase("LET(twice,LAMBDA(f,x,f(f(x))),g,LAMBDA(n,n*3),twice(g,2))", 18)]
     [TestCase("LET(f,IF(TRUE,LAMBDA(x,x+1),LAMBDA(x,x-1)),f(1))", 2)]
-    [TestCase("LET(sum,LAMBDA(x,x*100),sum(2))", 200)]
     [TestCase("LAMBDA(x,x+1)(5)", 6)]
     [TestCase("LAMBDA(x,x+1)(5)*2", 12)]
     [TestCase("_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(5)", 6)]
@@ -44,7 +43,6 @@ public class LetLambdaTests
     [TestCase("IF(TRUE,LAMBDA(x,x+1),LAMBDA(x,x-1))(1)", 2)]
     [TestCase("LET(a,10,LAMBDA(x,x+a)(a))", 20)]
     [TestCase("LET(sum,LAMBDA(x,x*100)(2),sum(sum,3))", 203)]
-    [TestCase("LET(f,LAMBDA(x,x*100),sum,f,sum(2))", 200)]
     [TestCase("LET(f,2,sum,f,sum(sum,3))", 5)]
     [TestCase("LET(x,5,f,LAMBDA(x,x+1),f(1)+x)", 7)]
     [TestCase("LET(f,LAMBDA(x,IF(x>1,\"a\",1/0)),IF(f(2)=\"a\",1,2))", 1)]
@@ -218,9 +216,11 @@ public class LetLambdaTests
 
     [TestCase("LET(max,MAX(A1:A3),MAX(max,1))", 3.375)]
     [TestCase("_xlfn.LET(_xlpm.max,MAX(A1:A3),MAX(_xlpm.max,5))", 5)]
-    [TestCase("LET(sum,LAMBDA(a,b,a-b),SUM(5,2))", 3)]
+    [TestCase("LET(sum,LAMBDA(a,b,a-b),SUM(5,2))", 7)]
+    [TestCase("LET(sum,LAMBDA(x,x*100),sum(2))", 2)]
+    [TestCase("LET(f,LAMBDA(x,x*100),sum,f,sum(2))", 2)]
     [TestCase("_xlfn.LET(_xlpm.sum,_xlfn.LAMBDA(_xlpm.a,_xlpm.b,_xlpm.a-_xlpm.b),SUM(5,2)+_xlpm.sum(5,2))", 10)]
-    public void Local_name_hides_a_function_only_if_it_is_a_lambda(string formula, double expected)
+    public void Local_name_does_not_hide_a_function(string formula, double expected)
     {
         using var wb = new XLWorkbook();
         var ws = AddNumbers(wb);
@@ -451,7 +451,7 @@ public class LetLambdaTests
     [TestCase("LET(max,MAX(A1:A3),MAX(max,1))", "_xlfn.LET(_xlpm.max,MAX(A1:A3),MAX(_xlpm.max,1))")]
     [TestCase("LET(trend,1,TREND(trend))", "_xlfn.LET(_xlpm.trend,1,TREND(_xlpm.trend))")]
     [TestCase("LET(acot,1,ACOT(acot))", "_xlfn.LET(_xlpm.acot,1,_xlfn.ACOT(_xlpm.acot))")]
-    [TestCase("LET(max,LAMBDA(x,x),MAX(1))", "_xlfn.LET(_xlpm.max,_xlfn.LAMBDA(_xlpm.x,_xlpm.x),_xlpm.MAX(1))")]
+    [TestCase("LET(max,LAMBDA(x,x),MAX(1))", "_xlfn.LET(_xlpm.max,_xlfn.LAMBDA(_xlpm.x,_xlpm.x),MAX(1))")]
     [TestCase("LET(cell,A1,CELL(\"address\",cell))", "_xlfn.LET(_xlpm.cell,A1,CELL(\"address\",_xlpm.cell))")]
     [TestCase("LET(info,1,INFO(info))", "_xlfn.LET(_xlpm.info,1,INFO(_xlpm.info))")]
     [TestCase("LET(areas,A1,AREAS(areas))", "_xlfn.LET(_xlpm.areas,A1,AREAS(_xlpm.areas))")]

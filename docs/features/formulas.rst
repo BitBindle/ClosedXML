@@ -234,9 +234,8 @@ Local names and lambdas
   ``_xlfn.LET(_xlpm.x,1,_xlpm.x+1)``. A set of a cell formula or of a defined name adds the
   prefixes. A formula with ``x:y`` keeps the columns ``X`` to ``Y``.
 * A local name can be the name of a function, e.g. ``LET(max,MAX(A1:A3),MAX(max,1))``. ``MAX(max,1)`` then
-  calls the function. It calls the local name only if the value of the name is a ``LAMBDA``, or another
-  local name with a ``LAMBDA``. A call never uses a parameter of ``LAMBDA`` with the name of a function. In a
-  file, the prefix gives the difference.
+  calls the function, as in Excel. This is also true if the value of the name is a ``LAMBDA``. To call this
+  lambda, write the prefix, e.g. ``_xlpm.max(1)``.
 * A defined name with the scope of a sheet can use other names in its formula. The calculation looks for them
   first in the sheet of the name, not in the sheet of the cell.
 * ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't, and it gives
