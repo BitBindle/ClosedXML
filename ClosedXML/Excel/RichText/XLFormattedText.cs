@@ -102,7 +102,7 @@ namespace ClosedXML.Excel
             var lastPosition = 0;
             foreach (var rt in _richTexts)
             {
-                if (lastPosition >= index + 1 + length) // We already have what we need
+                if (lastPosition >= index + length) // We already have what we need
                 {
                     newRichTexts.Add(rt);
                 }
@@ -135,7 +135,7 @@ namespace ClosedXML.Excel
 
             _richTexts.Clear();
             _richTexts.AddRange(newRichTexts);
-            OnContentChanged();
+            OnRunsSplit();
             return retVal;
         }
 
@@ -215,6 +215,14 @@ namespace ClosedXML.Excel
         protected virtual void OnContentChanged()
         {
             // Do nothing, intended to be overriden.
+        }
+
+        /// <summary>
+        /// This method is called when the formatted text has other runs, but the same text and the same formats.
+        /// </summary>
+        protected virtual void OnRunsSplit()
+        {
+            OnContentChanged();
         }
 
         private void ClearContent()

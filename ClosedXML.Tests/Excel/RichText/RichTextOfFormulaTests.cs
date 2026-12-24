@@ -1,0 +1,460 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.RichText;
+
+/// <summary>
+/// Tests of the rich text of cells that get their value from a formula.
+/// </summary>
+[TestFixture]
+internal class RichTextOfFormulaTests
+{
+    private static readonly Dictionary<string, Action<IXLRichText>> Changes = new()
+    {
+        { "AddText", r => r.AddText("bold").SetBold() },
+        { "AddText with font", r => r.AddText("bold", new XLWorkbook().Style.Font) },
+        { "AddNewLine", r => r.AddNewLine() },
+        { "ClearText", r => r.ClearText() },
+        { "ClearText and AddText", r => r.ClearText().AddText("bold").SetBold() },
+        { "ClearFont", r => r.ClearFont() },
+        { "Substring with format", r => r.Substring(1, 1).SetBold() },
+        { "Substring with size", r => r.Substring(1).FontSize = 20 },
+        { "SetItalic", r => r.SetItalic() },
+        { "FontName", r => r.FontName = "Arial" },
+        { "Text of a string", r => ((XLRichText)r).First<IXLRichString>().Text = "new" },
+        { "Format of a string", r => r.First().FontColor = XLColor.Red },
+        { "AddText of a string", r => r.First().AddText("more") },
+        { "CopyFrom", r =>
+            {
+                using var wb = new XLWorkbook();
+                var source = wb.AddWorksheet().Cell("A1").SetValue("source").CreateRichText();
+                source.AddText("bold").SetBold();
+                r.CopyFrom(source);
+            }
+        },
+        { "Phonetics add", r => r.Phonetics.Add("ph", 0, 1) },
+        { "Phonetics format", r => r.Phonetics.SetFontSize(8) },
+        { "Phonetics type", r => r.Phonetics.Type = XLPhoneticType.Hiragana },
+        { "Phonetics alignment", r => r.Phonetics.Alignment = XLPhoneticAlignment.Center },
+    };
+
+    private static IEnumerable<string> ChangeNames => Changes.Keys;
+
+    [Test]
+    [Issue("246")]
+    public void Change_of_rich_text_replaces_the_formula([ValueSource(nameof(ChangeNames))] string change, [Values] bool create)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "6*7*10";
+        ws.Cell("A2").Value = "420";
+        ws.Cell("B1").FormulaA1 = "A1&\"\"";
+        Assert.AreEqual("420", ws.Cell("B1").Value);
+
+        Changes[change](create ? ws.Cell("A1").CreateRichText() : ws.Cell("A1").GetRichText());
+        Changes[change](ws.Cell("A2").CreateRichText());
+
+        // The text cell shows the content that the change must give.
+        Assert.IsTrue(ws.Cell("A1").HasRichText);
+        AssertContent();
+        wb.RecalculateAllFormulas();
+        AssertContent();
+        Assert.AreEqual(ws.Cell("A2").GetText(), ws.Cell("B1").Value);
+
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        using var loaded = new XLWorkbook(stream);
+        ws = loaded.Worksheet(1);
+        loaded.RecalculateAllFormulas();
+        AssertContent();
+
+        void AssertContent()
+        {
+            var cell = (XLCell)ws.Cell("A1");
+            Assert.IsFalse(cell.HasFormula);
+            Assert.IsTrue(cell.ShareString);
+            Assert.AreEqual(ws.Cell("A2").HasRichText, cell.HasRichText);
+            Assert.AreEqual(((XLCell)ws.Cell("A2")).RichText, cell.RichText);
+            Assert.AreEqual(ws.Cell("A2").Value, cell.Value);
+        }
+    }
+
+    [TestCase("1+1", "2")]
+    [TestCase("\"text\"", "text")]
+    [TestCase("\"\"", "")]
+    [TestCase("1/0", "#DIV/0!")]
+    [Issue("246")]
+    public void Read_of_rich_text_does_not_change_the_cell(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var cell = (XLCell)ws.Cell("A2");
+        cell.FormulaA1 = formula;
+
+        // The first read calculates the formula.
+        var richText = cell.GetRichText();
+
+        Assert.AreEqual(expected, richText.Text);
+        Assert.AreEqual(expected.Length > 0 ? 1 : 0, richText.Count);
+        var value = cell.Value;
+        for (var i = 0; i < 2; ++i)
+        {
+            _ = cell.GetRichText().ToString();
+            _ = cell.GetRichText().Phonetics.Count;
+            _ = cell.GetRichText().HasPhonetics;
+            if (expected.Length > 0)
+                Assert.AreEqual(expected[..1], cell.GetRichText().Substring(0, 1).Text);
+
+            Assert.IsFalse(cell.HasRichText);
+            Assert.AreEqual(formula, cell.FormulaA1);
+            Assert.AreEqual(value, cell.Value);
+            wb.RecalculateAllFormulas();
+        }
+
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        using var loaded = new XLWorkbook(stream);
+        Assert.AreEqual(formula, loaded.Worksheet(1).Cell("A2").FormulaA1);
+        Assert.AreEqual(value, loaded.Worksheet(1).Cell("A2").Value);
+        Assert.IsFalse(loaded.Worksheet(1).Cell("A2").HasRichText);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Read_of_rich_text_uses_the_last_value_if_the_calculation_fails()
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.Value = "last";
+        cell.FormulaA1 = "A1&\"!\"";
+        Assert.Throws<InvalidOperationException>(() => _ = cell.Value);
+
+        var richText = cell.GetRichText();
+
+        Assert.AreEqual("last", richText.Text);
+        Assert.IsTrue(cell.HasFormula);
+        richText.SetBold();
+        Assert.IsFalse(cell.HasFormula);
+        Assert.AreEqual("last", cell.Value);
+    }
+
+    [TestCase("30")]
+    [TestCase("'30")]
+    [Issue("246")]
+    public void Rich_text_of_a_totals_cell_replaces_the_function(string text)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 10 }, new { a = 2, b = 20 } }, "Data");
+        table.ShowTotalsRow = true;
+        table.Field("a").TotalsRowLabel = "Total";
+        table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        var cell = ws.Cell("B4");
+
+        Assert.AreEqual("30", cell.GetRichText().Text);
+        Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("b").TotalsRowFunction);
+
+        var richText = cell.GetRichText();
+        richText.ClearText().AddText(text).SetBold();
+        richText.AddText(" sum");
+
+        AssertTotals(ws);
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        using var loaded = new XLWorkbook(stream);
+        loaded.RecalculateAllFormulas();
+        AssertTotals(loaded.Worksheet(1));
+
+        void AssertTotals(IXLWorksheet sheet)
+        {
+            var fields = sheet.Table("Data");
+            Assert.AreEqual(XLTotalsRowFunction.None, fields.Field("b").TotalsRowFunction);
+            Assert.AreEqual("Total", fields.Field("a").TotalsRowLabel);
+            Assert.IsFalse(sheet.Cell("B4").HasFormula);
+            Assert.AreEqual(text + " sum", sheet.Cell("B4").Value);
+            Assert.IsTrue(sheet.Cell("B4").GetRichText().First().Bold);
+        }
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Totals_cell_is_a_label_also_with_equal_header_texts()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 10 } }, "Data");
+        table.ShowTotalsRow = true;
+        table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Internals.CellsCollection.ValueSlice.SetCellValue(new Point(1, 2), "a");
+
+        ws.Cell("B3").CreateRichText().AddText("bold").SetBold();
+
+        ws.Cell("B1").Value = "b";
+        Assert.AreEqual(XLTotalsRowFunction.None, table.Field("b").TotalsRowFunction);
+        Assert.AreEqual("10bold", table.Field("b").TotalsRowLabel);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Rich_text_of_a_header_cell_replaces_the_formula([Values] bool create)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 10 } }, "Data");
+        ws.Cell("A1").FormulaA1 = "\"a\"&\"\"";
+
+        ChangeText(ws.Cell("A1"), create);
+
+        Assert.IsFalse(ws.Cell("A1").HasFormula);
+        Assert.AreEqual("abold", ws.Cell("A1").Value);
+        Assert.IsTrue(ws.Cell("A1").HasRichText);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Changes_after_the_first_change_go_to_the_cell()
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = "1+1";
+        var richText = cell.GetRichText();
+
+        var part = richText.Substring(0, 1);
+        richText.AddText("a");
+        richText.AddText("b").SetItalic();
+        richText.Substring(1, 1).SetBold();
+        part.SetUnderline();
+
+        Assert.AreEqual("2ab", cell.GetText());
+        Assert.AreEqual(((XLRichText)richText).Select<IXLRichString, bool>(s => s.Bold), cell.GetRichText().Select(s => s.Bold));
+        Assert.AreEqual(XLFontUnderlineValues.Single, cell.GetRichText().First().Underline);
+    }
+
+    [Test]
+    public void Substring_does_not_add_empty_strings()
+    {
+        using var wb = new XLWorkbook();
+        var richText = wb.AddWorksheet().Cell("A1").SetValue("text").CreateRichText();
+
+        for (var i = 0; i < 3; ++i)
+            Assert.AreEqual("te", richText.Substring(0, 2).Text);
+
+        Assert.AreEqual("te|xt", string.Join("|", richText.Select(s => s.Text)));
+        Assert.AreEqual("e|x", string.Join("|", richText.Substring(1, 2).Select(s => s.Text)));
+    }
+
+    [TestCase("rich text")]
+    [TestCase("value")]
+    [TestCase("formula")]
+    [TestCase("new rich text")]
+    [Issue("246")]
+    public void Old_object_does_not_write_over_new_content(string content)
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = "1+1";
+        var first = cell.GetRichText();
+        var second = cell.GetRichText();
+        switch (content)
+        {
+            case "rich text":
+                first.AddText("first").SetBold();
+                break;
+            case "value":
+                cell.Value = "2first";
+                break;
+            case "formula":
+                cell.FormulaA1 = "\"2first\"";
+                break;
+            case "new rich text":
+                cell.CreateRichText().AddText("first");
+                break;
+        }
+
+        Assert.Throws<InvalidOperationException>(() => second.AddText("second"));
+        Assert.Throws<InvalidOperationException>(() => second.SetBold());
+
+        Assert.AreEqual("2first", cell.Value);
+        Assert.AreEqual(content == "formula", cell.HasFormula);
+        if (content == "rich text")
+        {
+            Assert.IsTrue(cell.GetRichText().Last().Bold);
+            first.AddText("!");
+            Assert.AreEqual("2first!", cell.Value);
+        }
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Object_of_a_rich_text_does_not_write_to_a_cell_with_a_new_formula([Values] bool calculate)
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        var richText = cell.CreateRichText();
+        richText.AddText("text");
+        cell.FormulaA1 = "\"a\"&\"b\"";
+        if (calculate)
+            wb.RecalculateAllFormulas();
+
+        Assert.IsFalse(cell.HasRichText);
+        Assert.AreEqual("ab", cell.GetRichText().Text);
+        Assert.Throws<InvalidOperationException>(() => richText.AddText("more"));
+        Assert.AreEqual("ab", cell.Value);
+        Assert.IsTrue(cell.HasFormula);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Array_formula_of_one_cell_becomes_rich_text([Values] bool create)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:A1").FormulaArrayA1 = "1+1";
+
+        ChangeText(ws.Cell("A1"), create);
+
+        Assert.IsFalse(ws.Cell("A1").HasArrayFormula);
+        Assert.AreEqual("2bold", ws.Cell("A1").Value);
+    }
+
+    [TestCase("array", "A2")]
+    [TestCase("array", "A1")]
+    [TestCase("data table", "B2")]
+    [Issue("246")]
+    public void Part_of_an_array_formula_keeps_its_content(string kind, string address)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        if (kind == "array")
+        {
+            ws.Range("A1:B3").FormulaArrayA1 = "1+1";
+        }
+        else
+        {
+            var area = Area.Parse("A1:B3");
+            foreach (var point in area)
+                ws.Cell(point.Row, point.Column).Value = 2;
+
+            ws.Cell("A1").Formula = XLCellFormula.DataTable1D(area, new Point(9, 9), false, true);
+        }
+
+        var cell = ws.Cell(address);
+        var richText = cell.GetRichText();
+        Assert.AreEqual("2", richText.Text);
+        Assert.Throws<InvalidOperationException>(() => cell.CreateRichText());
+        Assert.Throws<InvalidOperationException>(() => richText.AddText("bold"));
+
+        Assert.AreEqual(2, cell.CachedValue);
+        Assert.IsFalse(cell.HasRichText);
+        Assert.IsNotNull(ws.Cell("A1").Formula);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Read_of_a_spill_cell_keeps_the_spill([Values("C1", "C2")] string address, [Values] bool isCalculated)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSpill(wb);
+        if (isCalculated)
+            wb.RecalculateAllFormulas();
+
+        var expected = address == "C1" ? "1" : "2";
+        var richText = ws.Cell(address).GetRichText();
+
+        Assert.AreEqual(expected, richText.Text);
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual("1,2,3", string.Join(",", ws.Cells("C1:C3").Select(cell => cell.Value)));
+
+        richText.AddText("bold").SetBold();
+
+        Assert.AreEqual(expected + "bold", ws.Cell(address).Value);
+        Assert.IsTrue(ws.Cell(address).HasRichText);
+        Assert.AreEqual(address == "C1" ? "1bold" : "#SPILL!", ws.Cell("C1").Value.ToString());
+        Assert.AreEqual(address == "C2", ws.Cell("C1").HasFormula);
+        Assert.IsTrue(ws.Cell("C3").Value.IsBlank);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Object_of_a_removed_spill_does_not_write()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSpill(wb);
+        var richText = ws.Cell("C3").GetRichText();
+        ws.Range("A1:A3").Clear();
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A2");
+        ws.Cell("C3").Value = "new";
+
+        Assert.Throws<InvalidOperationException>(() => richText.AddText("bold"));
+
+        Assert.AreEqual("new", ws.Cell("C3").Value);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Copy_of_a_cell_keeps_its_content()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "1+1";
+        var richText = ws.Cell("A1").GetRichText();
+
+        ws.Cell("A1").CopyTo("B1");
+        richText.AddText("bold").SetBold();
+        ws.Cell("A1").CopyTo("C1");
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual("1+1", ws.Cell("B1").FormulaA1);
+        Assert.AreEqual(2, ws.Cell("B1").Value);
+        Assert.IsFalse(ws.Cell("C1").HasFormula);
+        Assert.AreEqual("2bold", ws.Cell("C1").Value);
+        Assert.IsTrue(ws.Cell("C1").GetRichText().Last().Bold);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Rich_text_of_a_loaded_formula_replaces_it([Values] bool create)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            wb.AddWorksheet().Cell("A1").FormulaA1 = "\"te\"&\"xt\"";
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        var cell = loaded.Worksheet(1).Cell("A1");
+        Assert.IsFalse(cell.HasRichText);
+        Assert.AreEqual("text", cell.GetRichText().Text);
+        Assert.IsTrue(cell.HasFormula);
+
+        ChangeText(cell, create);
+
+        using var saved = new MemoryStream();
+        loaded.SaveAs(saved);
+        using var result = new XLWorkbook(saved);
+        cell = result.Worksheet(1).Cell("A1");
+        Assert.IsFalse(cell.HasFormula);
+        Assert.AreEqual("textbold", cell.Value);
+        Assert.IsTrue(cell.GetRichText().Last().Bold);
+    }
+
+    private static IXLWorksheet CreateSpill(XLWorkbook wb)
+    {
+        var ws = wb.AddWorksheet();
+        for (var row = 1; row <= 3; ++row)
+            ws.Cell(row, 1).Value = row;
+
+        ws.Cell("C1").SetDynamicFormulaA1("A1:A3");
+        return ws;
+    }
+
+    private static void ChangeText(IXLCell cell, bool create)
+    {
+        (create ? cell.CreateRichText() : cell.GetRichText()).AddText("bold").SetBold();
+    }
+}

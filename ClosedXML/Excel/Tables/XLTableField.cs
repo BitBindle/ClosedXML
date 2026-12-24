@@ -208,6 +208,28 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Set the label of the table part. The cell keeps its content if the text is the same, because it can have a rich text.
+        /// </summary>
+        internal void LoadTotalsRowLabel(string label)
+        {
+            if (TotalsCell is { HasFormula: false } cell && cell.CachedValue.Equals(label))
+                SetTotalsRowLabelFromCell(label);
+            else
+                TotalsRowLabel = label;
+        }
+
+        /// <summary>
+        /// Set the label to the text that the totals cell already has.
+        /// </summary>
+        internal void SetTotalsRowLabelFromCell(string text)
+        {
+            totalsRowFunction = XLTotalsRowFunction.None;
+
+            // A label has a quote prefix, if its text starts with a quote.
+            totalsRowLabel = text.StartsWith('\'') ? "'" + text : text;
+        }
+
+        /// <summary>
         /// The text of the label in the cell, or <c>null</c> without a label. The value of a cell does not have the quote
         /// prefix of the label.
         /// </summary>
