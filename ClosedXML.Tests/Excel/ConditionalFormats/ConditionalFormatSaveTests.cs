@@ -144,13 +144,15 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
             }
         }
 
-        // The formats 1 and 3 are equal. The pivot table has the format 2.
-        [TestCase("A2:A2", new[] { "A1:A1", "A2:A2 pivot", "A2:A2" })]
-        [TestCase("A1:A1", new[] { "A1:A1", "A1:A1 pivot", "A2:A2" })]
-        [TestCase("A2:F9", new[] { "A1:A1", "A2:F9 pivot", "A2:A2" })]
-        [TestCase("F2:F9", new[] { "A1:A2", "F2:F9 pivot" })]
+        // The formats 1 and 3 are equal. At an equal priority, the format of the pivot table is after the format of the sheet.
+        [TestCase("A2:A2", 2, new[] { "A1:A1", "A2:A2 pivot", "A2:A2" })]
+        [TestCase("A1:A1", 2, new[] { "A1:A1", "A1:A1 pivot", "A2:A2" })]
+        [TestCase("A2:F9", 2, new[] { "A1:A1", "A2:F9 pivot", "A2:A2" })]
+        [TestCase("F2:F9", 2, new[] { "A1:A2", "F2:F9 pivot" })]
+        [TestCase("A2:A2", 1, new[] { "A1:A1", "A2:A2 pivot", "A2:A2" })]
+        [TestCase("A2:A2", 3, new[] { "A1:A2", "A2:A2 pivot" })]
         [Issue("202")]
-        public void Consolidation_does_not_join_formats_over_a_pivot_table_format(string pivotArea, string[] expected)
+        public void Consolidation_does_not_join_formats_over_a_pivot_table_format(string pivotArea, int pivotPriority, string[] expected)
         {
             using var original = new MemoryStream();
             using (var wb = new XLWorkbook())
@@ -164,7 +166,7 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
                 ws.Range("A1").AddConditionalFormat().WhenGreaterThan(5).Fill.SetBackgroundColor(XLColor.Green);
                 ws.Range("A2").AddConditionalFormat().WhenGreaterThan(5).Fill.SetBackgroundColor(XLColor.Green);
                 ws.ConditionalFormats.Last<XLConditionalFormat>().Priority = 3;
-                var pivotFormat = new XLConditionalFormat(ws, new XLAreaList(Area.Parse(pivotArea))) { Priority = 2 };
+                var pivotFormat = new XLConditionalFormat(ws, new XLAreaList(Area.Parse(pivotArea))) { Priority = pivotPriority };
                 pivotFormat.WhenGreaterThan(1).Fill.SetBackgroundColor(XLColor.Yellow);
                 pivotTable.AddConditionalFormat(new XLPivotConditionalFormat(pivotFormat));
                 wb.SaveAs(original, new SaveOptions { ConsolidateConditionalFormatRanges = true, ValidatePackage = true });

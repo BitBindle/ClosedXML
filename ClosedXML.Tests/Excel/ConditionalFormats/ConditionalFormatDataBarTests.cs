@@ -310,12 +310,17 @@ internal class ConditionalFormatDataBarTests
         return ms;
     }
 
-    [Test]
+    private static readonly XLColor[][] ColorsWithoutRgb =
+    [
+        [XLColor.FromTheme(XLThemeColor.Accent1, 0.4), XLColor.FromTheme(XLThemeColor.Accent2, -0.25)],
+        [XLColor.FromIndex(10), XLColor.FromIndex(12)],
+        [XLColor.Automatic, XLColor.FromIndex(12)],
+    ];
+
+    [TestCaseSource(nameof(ColorsWithoutRgb))]
     [Issue("202")]
-    public void Theme_colors_keep_their_tint_after_a_save_and_a_load()
+    public void Colors_stay_the_same_after_a_save_and_a_load(XLColor positive, XLColor negative)
     {
-        var positive = XLColor.FromTheme(XLThemeColor.Accent1, 0.4);
-        var negative = XLColor.FromTheme(XLThemeColor.Accent2, -0.25);
         using var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
         {
