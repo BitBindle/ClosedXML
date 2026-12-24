@@ -227,10 +227,11 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
-        internal void KeepTotalsRowFormula()
+        /// <param name="index">The position of the field in the table. <see cref="Index"/> can be the old position.</param>
+        internal void KeepTotalsRowFormula(Int32 index)
         {
             HiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
-                ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
+                ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(index + 1))
                 : null;
         }
 

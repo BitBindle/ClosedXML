@@ -34,7 +34,10 @@ public class FilterRowShiftTests
         ("delete of a hidden row", ws => ws.Row(3).Delete(), "B2:B4", [4]),
         ("delete of many rows", ws => ws.Rows(1, 3).Delete(), "B1:B2", [2]),
         ("insert of rows above", ws => ws.Row(1).InsertRowsAbove(4), "B6:B9", [7, 9]),
-        ("insert of rows in the filter", ws => ws.Row(4).InsertRowsBelow(2), "B2:B7", [3, 7])
+        ("insert of rows in the filter", ws => ws.Row(4).InsertRowsBelow(2), "B2:B7", [3, 7]),
+        ("insert of a row below a hidden row", ws => ws.Row(3).InsertRowsBelow(1), "B2:B6", [3, 4, 6]),
+        ("insert of rows below the filter", ws => ws.Row(5).InsertRowsBelow(2), "B2:B5", [3, 5]),
+        ("insert of rows above the row below the filter", ws => ws.Row(6).InsertRowsAbove(1), "B2:B5", [3, 5])
     }.SelectMany(x => new[] { false, true }.Select(isTable =>
         new TestCaseData(isTable, x.Shift, x.Filter, x.HiddenRows).SetArgDisplayNames(isTable ? "table" : "sheet", x.Name))).ToArray();
 
@@ -97,6 +100,75 @@ public class FilterRowShiftTests
         CollectionAssert.AreEqual(new[] { 3, 5 }, GetHiddenRows(ws));
     }
 
+    private static readonly TestCaseData[] DeletesOfOneFilter = new (string Name, Action<IXLWorksheet> Delete, int[] HiddenRows)[]
+    {
+        ("sheet, cells", ws => ws.Range("B2:B5").Delete(XLShiftDeletedCells.ShiftCellsUp), [3, 5]),
+        ("sheet, cells one by one", ws => ws.Range("B2:B5").Rows().Delete(), [3, 5]),
+        ("sheet, column", ws => ws.Column("B").Delete(), [3, 5]),
+        ("table, cells", ws => ws.Range("D2:D5").Delete(XLShiftDeletedCells.ShiftCellsUp), [3, 5]),
+        ("table, column", ws => ws.Column("D").Delete(), [3, 5]),
+        ("the two filters", ws => ws.Range("B2:D5").Delete(XLShiftDeletedCells.ShiftCellsUp), []),
+        ("the two filters, columns", ws => ws.Range("B2:D5").Delete(XLShiftDeletedCells.ShiftCellsLeft), [])
+    }.Select(x => new TestCaseData(x.Delete, x.HiddenRows).SetArgDisplayNames(x.Name)).ToArray();
+
+    [TestCaseSource(nameof(DeletesOfOneFilter))]
+    public void Row_in_another_filter_stays_hidden_after_the_delete_of_a_filter(Action<IXLWorksheet> delete, int[] expectedHiddenRows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, false);
+        ws.Cell("D2").InsertData(new[] { "Name", "b", "a", "b" });
+        ws.Range("D2:D5").CreateTable("T").AutoFilter.Column(1).EqualTo("a");
+
+        delete(ws);
+
+        CollectionAssert.AreEqual(expectedHiddenRows, GetHiddenRows(ws));
+    }
+
+    private static readonly TestCaseData[] ChangesWithTwoSteps = new (string Name, Action<IXLTable> Change, string Table, int[] HiddenRows)[]
+    {
+        ("resize to more rows", table => table.Resize(table.Worksheet.Range("B2:B8")), "B2:B8", [3, 5, 11, 13]),
+        ("hide and show the header row", table => { table.ShowHeaderRow = false; table.ShowHeaderRow = true; }, "B2:B6", [3, 5, 11, 13]),
+        ("resize to fewer rows", table => table.Resize(table.Worksheet.Range("B2:B5")), "B2:B5", [3, 13]),
+        ("resize to other rows", table => table.Resize(table.Worksheet.Range("B2:B4")), "B2:B4", [3, 13])
+    }.SelectMany(x => new[] { false, true }.Select(isTable =>
+        new TestCaseData(isTable, x.Change, x.Table, x.HiddenRows).SetArgDisplayNames(isTable ? "table" : "sheet", x.Name))).ToArray();
+
+    [TestCaseSource(nameof(ChangesWithTwoSteps))]
+    public void Filter_below_a_table_keeps_the_rows_that_it_has_after_the_last_step(bool isTable, Action<IXLTable> change, string expectedTable, int[] expectedHiddenRows)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, true);
+        ws.Cell("B6").Clear();
+        var table = ws.Table("T");
+        table.ShowTotalsRow = true;
+        ws.Cell("B10").InsertData(new[] { "Name", "b", "a", "b" });
+        var range = ws.Range("B10:B13");
+        var filter = isTable ? range.CreateTable("Below").AutoFilter : range.SetAutoFilter();
+        filter.Column(1).EqualTo("a");
+        CollectionAssert.AreEqual(new[] { 3, 5, 11, 13 }, GetHiddenRows(ws));
+
+        change(table);
+
+        Assert.AreEqual(expectedTable, table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(expectedHiddenRows, GetHiddenRows(ws));
+    }
+
+    [Test]
+    public void New_header_row_is_visible()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, true);
+        var table = ws.Table("T");
+        table.ShowHeaderRow = false;
+        CollectionAssert.AreEqual(new[] { 3, 5 }, GetHiddenRows(ws));
+        ws.Cell("B2").Value = "above";
+
+        table.ShowHeaderRow = true;
+
+        Assert.AreEqual("B3:B6", table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(new[] { 5 }, GetHiddenRows(ws));
+    }
+
     [Test]
     public void Row_below_the_data_of_a_table_with_a_totals_row_is_visible()
     {
@@ -118,7 +190,12 @@ public class FilterRowShiftTests
         ("resize to more rows", table => table.Resize(table.Worksheet.Range("B2:B8")), "B2:B8", [3, 5]),
         ("delete of the row", table => table.Worksheet.Row(6).Delete(), "B2:B5", [3, 5]),
         ("delete of the cell", table => table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B5", [3, 5]),
-        ("delete of the last two cells", table => table.Worksheet.Range("B5:B6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [3])
+        ("delete of the last two cells", table => table.Worksheet.Range("B5:B6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [3]),
+        ("delete of the last two cells one by one", table => table.Worksheet.Range("B5:B6").Rows().Delete(), "B2:B4", [3]),
+        ("delete of the row and then of a cell", table => { table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp); table.Worksheet.Range("B3").Delete(XLShiftDeletedCells.ShiftCellsUp); }, "B2:B4", [3]),
+        ("delete of the row, Reapply", table => { table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp); table.AutoFilter.Reapply(); }, "B2:B5", [3, 5]),
+        ("delete of the row, Clear", table => { table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp); table.AutoFilter.Clear(); }, "B2:B5", []),
+        ("resize to fewer rows", table => table.Resize(table.Worksheet.Range("B2:B4")), "B2:B4", [3])
     }.Select(x => new TestCaseData(x.Change, x.Table, x.HiddenRows).SetArgDisplayNames(x.Name)).ToArray();
 
     [TestCaseSource(nameof(ChangesOfTotalsRow))]
@@ -134,6 +211,19 @@ public class FilterRowShiftTests
 
         Assert.AreEqual(expectedTable, table.RangeAddress.ToString());
         CollectionAssert.AreEqual(expectedHiddenRows, GetHiddenRows(ws));
+    }
+
+    [Test]
+    public void Delete_of_the_cells_of_a_table_one_by_one_shows_the_rows()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, true);
+        ws.Table("T").ShowTotalsRow = true;
+
+        ws.Range("B2:B6").Rows().Delete();
+
+        Assert.IsEmpty(ws.Tables);
+        Assert.IsEmpty(GetHiddenRows(ws));
     }
 
     private static IXLWorksheet AddFilter(XLWorkbook wb, bool isTable)
