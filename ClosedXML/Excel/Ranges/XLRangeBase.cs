@@ -1216,7 +1216,9 @@ namespace ClosedXML.Excel
             var insertedRange = new Area(
                 Point.FromAddress(RangeAddress.FirstAddress),
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
-            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange);
+
+            // Only an insert of sheet rows sets this parameter. The new rows get their heights after this move.
+            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange, areRowsMoved: onlyUsedCells);
 
             Int32 firstRowReturn = RangeAddress.FirstAddress.RowNumber;
             Int32 lastRowReturn = RangeAddress.FirstAddress.RowNumber + numberOfRows - 1;
@@ -1316,6 +1318,13 @@ namespace ClosedXML.Excel
 
         public void Delete(XLShiftDeletedCells shiftDeleteCells)
         {
+            Delete(shiftDeleteCells, areRowsMoved: false);
+        }
+
+        /// <param name="shiftDeleteCells">The direction of the move.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
+        internal void Delete(XLShiftDeletedCells shiftDeleteCells, Boolean areRowsMoved)
+        {
             int numberOfRows = RowCount();
             int numberOfColumns = ColumnCount();
 
@@ -1340,7 +1349,7 @@ namespace ClosedXML.Excel
                     break;
 
                 case XLShiftDeletedCells.ShiftCellsUp:
-                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range);
+                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range, areRowsMoved);
                     rowModifier = RowCount();
                     break;
             }
