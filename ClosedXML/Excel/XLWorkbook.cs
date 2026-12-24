@@ -1344,7 +1344,7 @@ namespace ClosedXML.Excel
         public XLCellValue Evaluate(String expression)
         {
             ThrowIfDisposed();
-            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), this).ToCellValue();
+            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), this, recursive: true).ToCellValue();
         }
 
         /// <summary>

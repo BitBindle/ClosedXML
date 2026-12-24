@@ -493,6 +493,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, NameNode node)
         {
+            // A name can refer to itself.
+            FormulaParser.EnsureSufficientStack();
+
             // External references are not supported for names
             if (node.Prefix?.File is not null)
                 return null;

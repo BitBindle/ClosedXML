@@ -180,7 +180,7 @@ namespace ClosedXML.Excel
 
         public XLAutoFilter AutoFilter { get; private set; }
 
-        public bool IsDeleted { get; private set; }
+        public bool IsDeleted { get; internal set; }
 
         #region IXLFormatContainer
 
@@ -567,9 +567,6 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            IsDeleted = true;
-            Workbook.DefinedNamesInternal.OnWorksheetDeleted(Name);
-            Workbook.NotifyWorksheetDeleting(this);
             Workbook.WorksheetsInternal.Delete(Name);
         }
 
@@ -700,6 +697,7 @@ namespace ClosedXML.Excel
 
             // All cells of the range share the formula, so this marks all cells.
             arrayFormula.IsDirty = true;
+            Workbook.CalcEngine.MarkDirty(this, range);
         }
 
         /// <summary>

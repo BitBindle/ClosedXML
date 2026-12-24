@@ -30,10 +30,9 @@ dotnet add package BitBindle.ClosedXML
 
 ## Documentation
 
-The public API is not stable. Read the release notes and the migration guide before you update.
+The public API is not stable. Read the release notes before you update.
 
 * [Releases and release notes](https://github.com/BitBindle/ClosedXML/releases)
-* [Migration guide for 0.107](docs/migrations/migrate-to-0.107.rst)
 * [Documentation source](docs/index.rst)
 
 ## Frequent answers
