@@ -64,8 +64,8 @@ namespace ClosedXML.Excel
                 var targetRange = new Area(range.TopRow + rowShift, range.LeftColumn + columnShift, range.BottomRow + rowShift, range.RightColumn + columnShift);
                 Debug.Assert(targetRange.BottomRow <= XLHelper.MaxRowNumber && targetRange.RightColumn <= XLHelper.MaxColumnNumber);
 
-                // Excel allows an array formula in one cell of a table.
-                if ((targetRange.Width > 1 || targetRange.Height > 1) && target.Tables.Any<XLTable>(table => Area.FromRangeAddress(table.RangeAddress).Intersects(targetRange)))
+                // Excel allows an array formula in one cell of a table. An insert can move a table out of the sheet.
+                if ((targetRange.Width > 1 || targetRange.Height > 1) && target.Tables.Any<XLTable>(table => table.RangeAddress.IsValid && table.Area.Intersects(targetRange)))
                     throw new InvalidOperationException($"The copy puts the array formula in {targetRange} over a table. A table cannot contain an array formula with more than one cell.");
 
                 copies.Add(arrayFormula.GetArrayCopy(targetRange));

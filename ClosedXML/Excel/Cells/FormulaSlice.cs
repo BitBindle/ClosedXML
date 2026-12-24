@@ -129,6 +129,23 @@ namespace ClosedXML.Excel
             return _dataTables;
         }
 
+        /// <summary>
+        /// Get the data table that has the cell in its range. Each write to a cell calls the method, so it does not allocate.
+        /// </summary>
+        internal XLCellFormula? GetDataTable(Point point)
+        {
+            if (GetDataTables().Count == 0)
+                return null;
+
+            foreach (var dataTable in _dataTables)
+            {
+                if (dataTable.Range.Contains(point))
+                    return dataTable;
+            }
+
+            return null;
+        }
+
         private bool IsRemovedDataTable(XLCellFormula dataTable)
         {
             return !ReferenceEquals(_formulas[dataTable.Range.FirstPoint], dataTable);

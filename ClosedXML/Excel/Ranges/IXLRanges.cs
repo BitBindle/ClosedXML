@@ -93,8 +93,10 @@ namespace ClosedXML.Excel
         /// <see cref="IXLStyle.IncludeQuotePrefix"/> in Excel too and the value of cell is set to to non-quoted text.
         /// </para>
         /// </summary>
+        /// <exception cref="InvalidOperationException">The change removes the formula of only part of an array formula or a data table.</exception>
         XLCellValue Value { set; }
 
+        /// <inheritdoc cref="Value"/>
         IXLRanges SetValue(XLCellValue value);
 
         /// <summary>

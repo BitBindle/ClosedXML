@@ -218,6 +218,11 @@ namespace ClosedXML.Excel
             return AsRange();
         }
 
+        /// <summary>
+        /// Set the value for an operation of the library. The method does not check array formulas, because the operation
+        /// must not stop in the middle. If the cell is a part of an array formula or a data table, the method removes the
+        /// formula from all cells.
+        /// </summary>
         internal IXLCell SetValue(XLCellValue value, bool setTableHeader, bool checkMergedRanges)
         {
             if (checkMergedRanges && IsInferiorMergedCell())
@@ -250,8 +255,7 @@ namespace ClosedXML.Excel
             }
 
             SetOnlyValue(value);
-
-            FormulaA1 = null;
+            WriteFormulaA1(null);
 
             if (setTableHeader)
             {
@@ -535,7 +539,11 @@ namespace ClosedXML.Excel
 
         public IXLCell SetValue(XLCellValue value)
         {
-            return SetValue(value, true, true);
+            if (SkipWriteToMergedCell())
+                return this;
+
+            ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+            return SetValue(value, setTableHeader: true, checkMergedRanges: false);
         }
 
         public override string ToString() => ToString("A");
@@ -705,7 +713,7 @@ namespace ClosedXML.Excel
                 {
                     SetHyperlink(null);
                     SliceCellValue = Blank.Value;
-                    FormulaA1 = String.Empty;
+                    WriteFormulaA1(null);
                 }
 
                 if (clearOptions.HasFlag(XLClearOptions.NormalFormats))
@@ -751,22 +759,75 @@ namespace ClosedXML.Excel
 
             set
             {
-                if (IsInferiorMergedCell())
+                if (SkipWriteToMergedCell())
                     return;
 
-                var formula = value?.TrimFormulaEqual();
-                if (!String.IsNullOrWhiteSpace(formula))
-                {
-                    var fixedFunctionsFormula = FormulaTransformation.FixFutureFunctions(formula, Worksheet.Name, Point);
-                    Formula = XLCellFormula.NormalA1(fixedFunctionsFormula);
-                }
-                else
-                {
-                    Formula = null;
-                }
-
-                InvalidateFormula();
+                ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+                ReplaceWithFormulaA1(value);
             }
+        }
+
+        /// <summary>
+        /// Set the formula for an operation of the library. The method does not check array formulas, because the operation
+        /// must not stop in the middle. If the cell is a part of an array formula or a data table, the method removes the
+        /// formula from all cells.
+        /// </summary>
+        internal void WriteFormulaA1(string? value)
+        {
+            if (!SkipWriteToMergedCell())
+                ReplaceWithFormulaA1(value);
+        }
+
+        private void ReplaceWithFormulaA1(string? value)
+        {
+            var formula = value?.TrimFormulaEqual();
+            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(formula));
+        }
+
+        /// <inheritdoc cref="WriteFormulaA1"/>
+        internal void WriteFormulaR1C1(string? value)
+        {
+            if (!SkipWriteToMergedCell())
+                ReplaceWithFormulaR1C1(value);
+        }
+
+        private void ReplaceWithFormulaR1C1(string? value)
+        {
+            var formula = value?.TrimFormulaEqual();
+            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaConverter.ToA1(formula, _rowNumber, _columnNumber)));
+        }
+
+        /// <summary>
+        /// A write skips a merged cell that is not the first cell of the merged range. If the write or the clear changes
+        /// all cells of an array formula, all its cells can be such cells. Then remove the formula here.
+        /// </summary>
+        /// <returns><c>true</c> when the write must not change the cell.</returns>
+        private bool SkipWriteToMergedCell()
+        {
+            if (!IsInferiorMergedCell())
+                return false;
+
+            // The operation already checked that it changes all cells of each array formula.
+            if (Worksheet.ArrayFormulaChecksSuspended > 0)
+                Worksheet.RemoveFormulaOfRange(Point);
+
+            return true;
+        }
+
+        private XLCellFormula CreateNormalFormula(string formulaA1)
+        {
+            return XLCellFormula.NormalA1(FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point));
+        }
+
+        /// <summary>
+        /// Replace the formula of the cell. If the cell is a part of an array formula or a data table, first remove the
+        /// formula from all cells. Its calculation would write to this cell again.
+        /// </summary>
+        private void ReplaceFormula(XLCellFormula? formula)
+        {
+            Worksheet.RemoveFormulaOfRange(Point, formula);
+            Formula = formula;
+            InvalidateFormula();
         }
 
         public IXLCell SetDynamicFormulaA1(string? formula)
@@ -778,13 +839,24 @@ namespace ClosedXML.Excel
                 return this;
             }
 
-            if (IsInferiorMergedCell())
+            if (SkipWriteToMergedCell())
                 return this;
 
-            var fixedFormula = FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point);
-            Formula = XLCellFormula.DynamicA1(fixedFormula);
-            InvalidateFormula();
+            ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+            ReplaceWithDynamicFormulaA1(formulaA1);
             return this;
+        }
+
+        /// <inheritdoc cref="WriteFormulaA1"/>
+        internal void WriteDynamicFormulaA1(string formulaA1)
+        {
+            if (!SkipWriteToMergedCell())
+                ReplaceWithDynamicFormulaA1(formulaA1);
+        }
+
+        private void ReplaceWithDynamicFormulaA1(string formulaA1)
+        {
+            ReplaceFormula(XLCellFormula.DynamicA1(FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point)));
         }
 
         /// <summary>
@@ -794,7 +866,7 @@ namespace ClosedXML.Excel
         internal void CopyFormulaFrom(XLCell source)
         {
             if (source.Formula is not { Type: FormulaType.Normal } formula)
-                FormulaR1C1 = null;
+                WriteFormulaA1(null);
             else
                 SetCopiedFormula(source.FormulaR1C1, formula.IsDynamic);
         }
@@ -802,9 +874,9 @@ namespace ClosedXML.Excel
         private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
         {
             if (isDynamic && formulaR1C1 is not null)
-                SetDynamicFormulaA1(FormulaConverter.ToA1(formulaR1C1, _rowNumber, _columnNumber));
+                WriteDynamicFormulaA1(FormulaConverter.ToA1(formulaR1C1, _rowNumber, _columnNumber));
             else
-                FormulaR1C1 = formulaR1C1;
+                WriteFormulaR1C1(formulaR1C1);
         }
 
         /// <summary>
@@ -829,22 +901,11 @@ namespace ClosedXML.Excel
 
             set
             {
-                if (IsInferiorMergedCell())
+                if (SkipWriteToMergedCell())
                     return;
 
-                var formula = value?.TrimFormulaEqual();
-                if (!String.IsNullOrWhiteSpace(formula))
-                {
-                    var formulaA1 = FormulaConverter.ToA1(formula, _rowNumber, _columnNumber);
-                    var fixedFunctionsFormulaA1 = FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point);
-                    Formula = XLCellFormula.NormalA1(fixedFunctionsFormulaA1);
-                }
-                else
-                {
-                    Formula = null;
-                }
-
-                InvalidateFormula();
+                ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+                ReplaceWithFormulaR1C1(value);
             }
         }
 
@@ -1363,10 +1424,8 @@ namespace ClosedXML.Excel
 
             var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
 
-            // The clear of the target can remove data validations and conditional formats of the source.
-            var dataValidations = Worksheet.DataValidations.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
-            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(asRange.Worksheet, asRange.SheetRange, Point);
-
+            // A copy of a row or a column does not clear the target, so the clear does not check the array formulas.
+            using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
             if (!(asRange is XLRow || asRange is XLColumn))
             {
                 targetRange.Clear();
@@ -1660,14 +1719,13 @@ namespace ClosedXML.Excel
                 return;
             }
 
-            if (formula.IsDynamic)
-            {
-                Formula = formula.WithA1(shiftedFormulaA1);
-                InvalidateFormula();
+            if (!formula.IsDynamic && IsInferiorMergedCell())
                 return;
-            }
 
-            FormulaA1 = shiftedFormulaA1;
+            // Do not use the setter of the formula, because it reads the data tables of the sheet. At this point, a data
+            // table can already have its new range, but its formula is still in the old cell.
+            Formula = formula.IsDynamic ? formula.WithA1(shiftedFormulaA1) : CreateNormalFormula(shiftedFormulaA1);
+            InvalidateFormula();
         }
 
         private XLCell CellShift(Int32 rowsToShift, Int32 columnsToShift)
