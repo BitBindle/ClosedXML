@@ -68,8 +68,9 @@ Use ``IXLCell.InvalidateFormula()`` to mark the formula as dirty.
 
 Some changes don't set a value of a cell, so they don't mark a formula as
 dirty. Examples are a hide of a row for ``SUBTOTAL(109, ...)``, a filter for
-each ``SUBTOTAL`` and a new time for ``NOW()``. Use ``IXLWorkbook.MarkDependentsDirty(range)`` to mark the
-formulas that read the range as dirty:
+each ``SUBTOTAL`` and a new time for ``NOW()``. Use
+``IXLWorkbook.MarkDependentsDirty(range)`` to mark the formulas that read the
+range as dirty:
 
 .. code-block:: csharp
 
@@ -235,6 +236,31 @@ letters.
 A cell gets at most one record of each kind. The records don't change the
 values. ``RecalculateDirtyFormulas(failed, records)`` gives the records of the
 dirty formulas that it calculates. The other overloads don't collect records.
+
+Texts of numbers
+================
+
+The conversion of a number to a text keeps at most 15 significant digits, e.g.
+``=0.1+0.2&""`` gives ``0.3``. The text has no exponent if it has 20 characters
+or less. This applies to ``&`` and to each text argument of a function, e.g.
+``CONCAT`` or ``LEN``.
+
+Hidden rows in SUBTOTAL
+=======================
+
+``SUBTOTAL`` ignores the rows that a filter hides, for each function number. The
+function numbers 101 to 111 also ignore the other hidden rows. The sheet doesn't
+know who hid a row. So each hidden row in the data range of an autofilter with a
+condition is a row that the filter hides.
+
+1904 date system
+================
+
+The calculation always uses the serial dates of the 1900 date system, also when
+``IXLWorkbook.Use1904DateSystem`` is ``true``. If a cell has a date format, the
+save writes the result of the formula as a date of the 1904 date system. A
+number without a date format doesn't change, e.g. ``=DATE(2020,1,1)*1`` gives
+``43831``.
 
 Wrong number of arguments
 =========================

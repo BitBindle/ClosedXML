@@ -573,55 +573,6 @@ These functions give a different result, which agrees with Excel:
   ``PMT(12,360,1000)``. Before, the calculation threw ``ArgumentException``.
 
 *****************************************
-Corrected results of formula functions
-*****************************************
-
-These functions gave a wrong result for some arguments. The new results agree with the documentation
-of Excel:
-
-* The text of a number has at most 15 significant digits, e.g. ``0.1+0.2&""`` is ``0.3``. It has no
-  exponent if the text has 20 characters or less. This applies to ``&`` and to each text argument,
-  e.g. of ``CONCAT``, ``LEN`` or ``LEFT``.
-* ``ROUNDUP``, ``ROUNDDOWN``, ``TRUNC``, ``FLOOR``, ``FLOOR.MATH``, ``CEILING``, ``CEILING.MATH``,
-  ``QUOTIENT``, ``LOG`` and ``DOLLAR`` ignore the error of a binary fraction, e.g.
-  ``ROUNDUP(1.1,2)`` is ``1.1``. ``TRUNC`` ignores the fraction of the number of digits.
-* ``EVEN`` and ``ODD`` round a negative number with a fraction away from zero.
-* ``MID`` gives the last character of a text.
-* ``SEARCH`` finds a pattern with ``*`` also if the match ends before the end of the text.
-* A criterion with ``<``, ``<=``, ``>`` or ``>=`` and a text ignores the case, e.g. in ``COUNTIF``.
-* ``SUBTOTAL`` ignores each hidden row in the data range of an autofilter with a condition, for each
-  function number. The functions 2 and 3 no longer give the error of a cell.
-* ``INDEX`` of an array or a range with rows and columns gives the row when it has only one index.
-* ``RATE`` finds the rate of a long loan. Before, the result was ``#NUM!``.
-* ``YEARFRAC`` gives the same result for both orders of the dates. With basis 1, a period of one year
-  or less has the length of one year, not the average length of two years.
-* ``BINOMDIST``, ``COMBIN`` and ``MULTINOMIAL`` gave ``#NUM!`` for some large arguments with a normal
-  result. The cumulative ``BINOMDIST`` gives ``#NUM!`` for a negative number of successes.
-* ``MDETERM`` and ``MINVERSE`` threw an exception for some singular matrices. The results are now ``0``
-  and ``#NUM!``. ``LARGE`` and ``SMALL`` threw an exception for a full sheet.
-* ``SUMIF`` and ``AVERAGEIF`` ignore the cells past the edge of the sheet. Before, they threw an
-  exception.
-* ``TEXT`` uses the text section of the format for a text, e.g. ``TEXT("abc",">@<")`` is ``>abc<``.
-* ``VALUE`` gives ``#VALUE!`` for a text with two percent signs or with a percent sign between digits.
-  It reads ``10-15-20`` as October 15 only if the language writes the month first.
-* ``DATEVALUE`` reads a month and a year, e.g. ``January 2020``.
-* ``ROMAN`` gives the classic form for ``TRUE`` and the simplified form for ``FALSE``.
-* ``RANDBETWEEN`` gives each number with the same probability.
-
-*****************************
-Dates of the 1904 date system
-*****************************
-
-This change applies to a workbook with the 1904 date system and to a formula in a cell with a date
-format. A save writes the result of the formula as a date of that system. Before, the file had the
-date of the 1900 system, which is 1462 days later.
-
-The load and the save no longer move the dates before March 1904 by one day.
-
-The calculation still uses the 1900 date system. For example, ``DATE(2020,1,1)*1`` gives ``43831`` in a
-cell without a date format.
-
-*****************************************
 Dynamic array formulas
 *****************************************
 

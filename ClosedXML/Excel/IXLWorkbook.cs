@@ -125,6 +125,14 @@ namespace ClosedXML.Excel
         /// </summary>
         IXLTheme Theme { get; }
 
+        /// <summary>
+        /// Does the file store dates in the 1904 date system? Its first day is 1904-01-01, and its serial dates are
+        /// 1462 less than those of the 1900 date system. The save and the load convert the dates of the cells.
+        /// </summary>
+        /// <remarks>
+        /// The calculation always uses the 1900 date system. The save converts the result of a formula only if the
+        /// cell has a date format.
+        /// </remarks>
         Boolean Use1904DateSystem { get; set; }
 
         /// <summary>
