@@ -30,14 +30,14 @@ namespace ClosedXML.Excel
             get { return XLRangeType.Table; }
         }
 
-        private IXLRangeAddress? _lastRangeAddress;
+        private XLRangeAddress? _lastRangeAddress;
         private Dictionary<String, XLTableField> _fieldNames = CreateFieldNames();
 
         internal Dictionary<String, XLTableField> FieldNames
         {
             get
             {
-                if (_lastRangeAddress != null && _lastRangeAddress.Equals(RangeAddress))
+                if (HasCurrentFieldNames)
                     return _fieldNames;
 
                 _lastRangeAddress = RangeAddress;
@@ -47,6 +47,8 @@ namespace ClosedXML.Excel
                 return _fieldNames;
             }
         }
+
+        private Boolean HasCurrentFieldNames => _lastRangeAddress is { } lastRangeAddress && lastRangeAddress.Equals(RangeAddress);
 
         /// <summary>
         /// Area of the range, including headings and totals, if table has them.
@@ -64,25 +66,51 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ReadFieldNamesBeforeWrite(Area writtenArea)
         {
-            if (!ShowHeaderRow || (_lastRangeAddress != null && _lastRangeAddress.Equals(RangeAddress)))
-                return;
-
-            if (Area.SliceFromTop(1).Intersect(writtenArea) is null)
+            // Each write to a cell calls this method, so check the area first.
+            if (!IsHeaderRowIn(writtenArea) || HasCurrentFieldNames)
                 return;
 
             // The write can correct a header row with equal names. A read of such a header row throws.
+            if (HasUniqueHeaderNames())
+                _ = FieldNames;
+        }
+
+        /// <summary>
+        /// Read the header row after a copy to its cells. After a change of the columns, a read cannot find the field of
+        /// a new name.
+        /// </summary>
+        internal void ReadFieldNamesAfterCopy(Area writtenArea)
+        {
+            if (!IsHeaderRowIn(writtenArea))
+                return;
+
+            // A read puts a name in an empty cell and in a cell with a formula. Do not change the copied cells.
+            if (ShownHeadersRow(false).Cells().Cast<XLCell>().Any(cell => cell.HasFormula || cell.CachedValue.IsBlank) || !HasUniqueHeaderNames())
+                return;
+
+            _lastRangeAddress = null;
+            _ = FieldNames;
+        }
+
+        private Boolean IsHeaderRowIn(Area area)
+        {
+            return ShowHeaderRow && Area.SliceFromTop(1).Intersect(area) is not null;
+        }
+
+        private Boolean HasUniqueHeaderNames()
+        {
             var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
             var position = 1;
             foreach (XLCell cell in ShownHeadersRow(false).Cells())
             {
                 var name = cell.CachedValue.ToString(CultureInfo.CurrentCulture);
                 if (!names.Add(name.Length > 0 ? name : GetUniqueName("Column", position, true)))
-                    return;
+                    return false;
 
                 position++;
             }
 
-            _ = FieldNames;
+            return true;
         }
 
         /// <summary>
@@ -122,6 +150,8 @@ namespace ClosedXML.Excel
 
                     if (oldFieldNames.TryGetValue(name, out var tableField))// && tableField.Column.ColumnNumber() == cell.Address.ColumnNumber)
                     {
+                        // The name can have a different case.
+                        tableField.SetNameOfHeaderCell(name);
                         tableField.Index = cellPos;
                         _fieldNames.Add(name, tableField);
                         cellPos++;
@@ -271,14 +301,15 @@ namespace ClosedXML.Excel
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            Worksheet.RelocateTable(this, oldAddress, newAddress);
-
             // The table can block a spill in the new area and allow one in the old area.
             foreach (var address in new[] { oldAddress, newAddress })
             {
                 if (address.IsValid)
                     Worksheet.InvalidateSpills(Excel.Area.FromRangeAddress(address));
             }
+
+            // A delete and an insert can give the table its old address again, but not its old fields.
+            _lastRangeAddress = null;
 
             // An insert or a delete of a column changes the positions of the fields.
             if (!oldAddress.IsValid || !newAddress.IsValid || oldAddress.ColumnSpan != newAddress.ColumnSpan)
@@ -1346,6 +1377,7 @@ namespace ClosedXML.Excel
                 {
                     var headersRowNumber = headersRow.TopRow;
                     var valueSlice = Worksheet.Internals.CellsCollection.ValueSlice;
+                    var newNames = new Dictionary<XLTableField, String>();
                     for (var column = intersection.Value.LeftColumn; column <= intersection.Value.RightColumn; ++column)
                     {
                         var fieldIndex = column - headersRow.LeftColumn;
@@ -1354,9 +1386,39 @@ namespace ClosedXML.Excel
 
                         // Convert to text, because headers row of a table can be only
                         // string in OOXML and Excel converts it to string as well.
-                        field.Name = value.ToString(CultureInfo.CurrentCulture);
+                        var name = value.ToString(CultureInfo.CurrentCulture);
+                        if (name.Length == 0)
+                            name = GetUniqueName("Column", fieldIndex + 1, true);
+
+                        if (field.Name != name)
+                            newNames.Add(field, name);
                     }
+
+                    if (newNames.Count > 0)
+                        RenameFields(newNames);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Rename the fields in one step, because a new name of a field can be the old name of a different field.
+        /// </summary>
+        private void RenameFields(Dictionary<XLTableField, String> newNames)
+        {
+            var fieldNames = CreateFieldNames();
+            foreach (var (oldName, field) in _fieldNames)
+            {
+                var name = newNames.GetValueOrDefault(field, oldName);
+                if (!fieldNames.TryAdd(name, field))
+                    throw new ArgumentException("The header row contains more than one field name '" + name + "'.");
+            }
+
+            _fieldNames = fieldNames;
+            var headersRow = ShownHeadersRow(false);
+            foreach (var (field, name) in newNames)
+            {
+                ((XLCell)headersRow.Cell(field.Index + 1)).SetValue(name, setTableHeader: false, checkMergedRanges: true);
+                field.SetNameOfHeaderCell(name);
             }
         }
 

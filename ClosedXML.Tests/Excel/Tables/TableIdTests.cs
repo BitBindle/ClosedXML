@@ -100,6 +100,9 @@ internal class TableIdTests
         ("change of the case", ws => ws.Cell("A1").Value = "A", [("A", 5), ("b", 9)]),
         ("number", ws => ws.Cell("B1").Value = 5, [("a", 5), ("5", 9)]),
         ("all header cells", ws => ws.Cell("A1").InsertData(new object[] { new object[] { "x", "y" }, new object[] { 1, 2 } }), [("x", 5), ("y", 9)]),
+        ("exchange of all names in one step", ws => ws.Cell("A1").InsertData(new object[] { new object[] { "b", "a" } }), [("b", 5), ("a", 9)]),
+        ("old name of the next column in one step", ws => ws.Cell("A1").InsertData(new object[] { new object[] { "b", "c" } }), [("b", 5), ("c", 9)]),
+        ("empty header cells", ws => ws.Cell("A1").InsertData(new object[] { new object[] { Blank.Value, Blank.Value } }), [("Column1", 5), ("Column2", 9)]),
         ("inserted table data", ws => ws.Cell("B1").InsertData(new[] { "y", "1" }), [("a", 5), ("y", 9)]),
         ("copy of a cell", ws =>
         {
@@ -113,6 +116,21 @@ internal class TableIdTests
             ws.Cell("A1").CopyFrom("D1");
             ws.Row(1).InsertRowsAbove(1);
         }, [("copied", 5), ("b", 9)]),
+        ("copy of a cell before an insert of a column", ws =>
+        {
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+            ws.Cell("D1").Value = "copied";
+            ws.Cell("A1").CopyFrom("D1");
+            ws.Column(2).InsertColumnsBefore(1);
+        }, [("copied", 5), ("Column2", 10), ("b", 9)]),
+        ("copy of a range before a new size", ws =>
+        {
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+            ws.Cell("F1").Value = "copied";
+            ws.Cell("G1").Value = "B";
+            ws.Range("F1:G1").CopyTo(ws.Cell("A1"));
+            ws.Table("T").Resize("A1:C3");
+        }, [("copied", 5), ("B", 9), ("Column3", 10)]),
         ("insert of a row", ws =>
         {
             ws.Row(1).InsertRowsAbove(1);
@@ -133,6 +151,12 @@ internal class TableIdTests
             ws.Column(1).Delete();
             ws.Cell("A1").Value = "renamed";
         }, [("renamed", 9)]),
+        ("delete and insert of a column after a read of the fields", ws =>
+        {
+            Assert.AreEqual("b", ws.Table("T").Field(1).Name);
+            ws.Column(2).Delete();
+            ws.Table("T").InsertColumnsAfter(1);
+        }, [("a", 5), ("Column2", 10)]),
         ("delete and insert of a column", ws =>
         {
             ws.Column(2).Delete();
@@ -161,6 +185,57 @@ internal class TableIdTests
         using var saved = LoadAndSave(file, wb => change(wb.Worksheet("S1")));
 
         AssertTable(saved, "T", 7, columns);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("192")]
+    public void Name_of_a_different_column_does_not_change_the_fields(bool readFields)
+    {
+        using var file = CreateWorkbook();
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        if (readFields)
+            Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+
+        Assert.Throws<ArgumentException>(() => ws.Cell("A1").InsertData(new[] { "b" }));
+
+        CollectionAssert.AreEqual(new[] { "a", "b" }, ws.Table("T").Fields.Select(f => f.Name));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Copy_of_a_header_cell_with_a_formula_or_an_equal_name_does_not_change_the_cells()
+    {
+        using var file = CreateWorkbook();
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual("a", ws.Table("T").Field(0).Name);
+
+        ws.Cell("D1").FormulaA1 = "1+1";
+        ws.Cell("A1").CopyFrom("D1");
+        Assert.AreEqual("1+1", ws.Cell("A1").FormulaA1);
+
+        ws.Cell("A1").CopyFrom("B1");
+        Assert.AreEqual("b", ws.Cell("A1").Value);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Write_to_a_data_cell_does_not_allocate_memory_for_the_table()
+    {
+        using var file = CreateWorkbook();
+        using var wb = new XLWorkbook(file);
+        var table = (XLTable)wb.Worksheet("S1").Table("T");
+        var dataCell = new Area(2, 1, 2, 1);
+        table.ReadFieldNamesBeforeWrite(dataCell);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+            table.ReadFieldNamesBeforeWrite(dataCell);
+
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(0, allocatedBytes);
     }
 
     [Test]
@@ -220,6 +295,49 @@ internal class TableIdTests
 
         // The first save deletes the part with the comment.
         Assert.AreEqual(saveBetween ? null : "note", savedTable.Comment?.Value);
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Removed_table_moves_with_its_cells()
+    {
+        using var file = CreateWorkbook();
+
+        using var saved = LoadAndSave(file, wb =>
+        {
+            var ws = wb.Worksheet("S1");
+            var table = ws.Table("T");
+            ws.Tables.Remove("T");
+            ws.Row(1).InsertRowsAbove(2);
+            ws.Tables.Add(table);
+            Assert.AreEqual("A3:B5", table.RangeAddress.ToString());
+            ws.Row(1).InsertRowsAbove(1);
+            Assert.AreEqual("A4:B6", table.RangeAddress.ToString());
+        });
+
+        AssertTable(saved, "T", 7, ("a", 5), ("b", 9));
+    }
+
+    [Test]
+    [Issue("192")]
+    public void Two_tables_that_come_back_at_the_same_address_move_with_their_cells()
+    {
+        using var file = CreateWorkbook();
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        var first = ws.Table("T");
+        ws.Tables.Remove("T");
+        var second = ws.Range("A1:B3").CreateTable("Second");
+        ws.Tables.Remove("Second");
+
+        // The second table takes the entry of the first table.
+        ws.Tables.Add(first);
+        ws.Tables.Add(second);
+        ws.Row(1).InsertRowsAbove(2);
+
+        Assert.AreNotSame(first, second);
+        Assert.AreEqual("A3:B5", first.RangeAddress.ToString());
+        Assert.AreEqual("A3:B5", second.RangeAddress.ToString());
     }
 
     [Test]

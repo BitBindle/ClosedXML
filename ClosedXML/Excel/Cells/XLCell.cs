@@ -1303,6 +1303,7 @@ namespace ClosedXML.Excel
             }
 
             Worksheet.ConditionalFormats.CopyFrom(asRange.Worksheet, asRange.SheetRange, Point);
+            ReadTableFieldsAfterCopy(targetRange.SheetRange);
             return this;
         }
 
@@ -1492,7 +1493,14 @@ namespace ClosedXML.Excel
             if (arrayFormulaCopy is not null)
                 Worksheet.SetArrayFormula(arrayFormulaCopy);
 
+            ReadTableFieldsAfterCopy(new Area(Point));
             return this;
+        }
+
+        private void ReadTableFieldsAfterCopy(Area copiedArea)
+        {
+            foreach (var table in Worksheet.Tables)
+                table.ReadFieldNamesAfterCopy(copiedArea);
         }
 
         private void CopyDataValidationFrom(XLCell otherCell)

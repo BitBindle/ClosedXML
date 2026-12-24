@@ -87,7 +87,6 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(name), $"Unable to delete table because the table name {name} could not be found.");
 
             _tables.Remove(name);
-            table.Worksheet.ForgetTable(table);
 
             // A delete of all cells of the table makes the range invalid. Then the table blocks no spill.
             if (table.RangeAddress.IsValid)

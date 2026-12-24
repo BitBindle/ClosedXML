@@ -1986,37 +1986,6 @@ namespace ClosedXML.Excel
             }
         }
 
-        /// <summary>
-        /// Keep the table in the repository with its new address. Else a new table at the old address gets this table.
-        /// </summary>
-        internal void RelocateTable(XLTable table, XLRangeAddress oldAddress, XLRangeAddress newAddress)
-        {
-            var oldKey = new XLRangeKey(XLRangeType.Table, oldAddress);
-            if (!_rangeRepository.ContainsKey(ref oldKey, out var storedTable) || !ReferenceEquals(storedTable, table))
-                return;
-
-            _rangeRepository.Remove(ref oldKey);
-            if (!newAddress.IsValid)
-                return;
-
-            // A table of the sheet has priority over a table that the sheet doesn't have.
-            var newKey = new XLRangeKey(XLRangeType.Table, newAddress);
-            if (Enumerable.Contains(Tables, table))
-                _rangeRepository.Remove(ref newKey);
-
-            _rangeRepository.Store(ref newKey, table);
-        }
-
-        /// <summary>
-        /// Remove the table from the repository. Else a new table at the same address gets this table.
-        /// </summary>
-        internal void ForgetTable(XLTable table)
-        {
-            var key = new XLRangeKey(XLRangeType.Table, table.RangeAddress);
-            if (_rangeRepository.ContainsKey(ref key, out var storedTable) && ReferenceEquals(storedTable, table))
-                _rangeRepository.Remove(ref key);
-        }
-
         internal void DeleteColumn(int columnNumber)
         {
             Internals.ColumnsCollection.Remove(columnNumber);
