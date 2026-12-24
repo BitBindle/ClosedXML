@@ -24,6 +24,8 @@ namespace ClosedXML.Excel.CalcEngine
     {
         private readonly Dictionary<string, FunctionDefinition> _func = new(StringComparer.InvariantCultureIgnoreCase);
 
+        internal IEnumerable<string> Names => _func.Keys;
+
         public bool TryGetFunc(string name, [NotNullWhen(true)] out FunctionDefinition? func)
         {
             return _func.TryGetValue(name, out func);

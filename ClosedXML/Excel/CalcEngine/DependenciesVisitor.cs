@@ -384,8 +384,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static bool IsLambdaCall(DependenciesContext context, FunctionNode node)
         {
-            return (node.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, node.Name, out _)) ||
-                   !context.Workbook.CalcEngine.HasFunction(node.Name);
+            return !context.Workbook.CalcEngine.HasFunction(node.Name);
         }
 
         private List<SheetArea>? VisitLambdaCall(DependenciesContext context, FunctionNode node)
@@ -511,6 +510,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryGetName(context, node, out var definedName, out var scope) || context.Workbook.IsBlockedName(scope, definedName.Name))
                 return null;
 
+            // The formula of the name uses the name itself, e.g. the name `N` with the formula `N(1)+1`.
+            if (!context.VisitedNames.Add(definedName.RefersTo))
+            {
+                context.AddAllCells();
+                return null;
+            }
+
             // The formula of the name does not see the names of LET and the parameters of LAMBDA.
             var outerNames = context.LocalNames;
             context.LocalNames = null;
@@ -519,6 +525,7 @@ namespace ClosedXML.Excel.CalcEngine
             // than add to the context (required for `A1:name` ).
             var nameReferences = context.GetNameNode(definedName.RefersTo).Accept(context, this);
             context.LocalNames = outerNames;
+            context.VisitedNames.Remove(definedName.RefersTo);
             return nameReferences;
         }
 

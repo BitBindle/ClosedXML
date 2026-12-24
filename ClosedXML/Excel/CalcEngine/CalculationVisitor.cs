@@ -79,15 +79,15 @@ namespace ClosedXML.Excel.CalcEngine
         {
             FormulaParser.EnsureSufficientStack();
             var parameters = functionNode.Parameters;
-            if (functionNode.Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, functionNode.Name, out var local))
-                return CallLambda(context, local, parameters);
-
             if (!_functions.TryGetFunc(functionNode.Name, out var fn))
             {
+                if (functionNode.Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, functionNode.Name, out var local))
+                    return CallLambda(context, local, parameters);
+
                 if (!context.HasWorksheet || functionNode.Prefix?.File is not null)
                     return XLError.NameNotRecognized;
 
-                return CallLambda(context, new NameNode(functionNode.Prefix, functionNode.Name).GetValue(context), parameters);
+                return CallLambda(context, new NameNode(functionNode.Prefix, functionNode.Name).GetValue(context, isCall: true), parameters);
             }
 
             // A lambda that calls itself needs a condition that stops the calls. So a lambda evaluates only the used
@@ -344,7 +344,9 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 context.LocalNames = localNames;
                 context.LambdaDepth = caller.LambdaDepth + 1;
-                context.IsArrayCalculation = caller.IsArrayCalculation;
+
+                // The lambda of a defined name has no cell, so an implicit intersection of a range is not possible.
+                context.IsArrayCalculation = caller.IsArrayCalculation || !context.HasFormulaAddress;
                 return lambda.Node.Result.Accept(context, this);
             }
             finally

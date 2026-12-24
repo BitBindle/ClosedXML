@@ -9,6 +9,10 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// Adds the prefix of a file to the names of <c>LET</c> and the parameters of <c>LAMBDA</c>, e.g. <c>LET(x,1,x+y)</c> to
 /// <c>LET(_xlpm.x,1,_xlpm.x+y)</c>. The name <c>y</c> can be a defined name, so it stays as it is.
 /// </summary>
+/// <remarks>
+/// A local name can be the name of a function, e.g. <c>LET(max,MAX(A1:A3),MAX(max,1))</c>. The call is a call of the
+/// function, unless the value of the local name is a <c>LAMBDA</c>.
+/// </remarks>
 internal sealed class LocalNameVisitor : CollectVisitor<string>
 {
     private static readonly LocalNameVisitor Instance = new();
@@ -90,8 +94,11 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
         var isLet = isFunction && IsFunction(name, "LET");
         if (!isLet && !(isFunction && IsFunction(name, "LAMBDA")))
         {
-            if (name is not null && !LocalName.HasPrefix(name) && LocalNames<bool>.TryGetValue(names, name, out _))
+            if (name is not null && !LocalName.HasPrefix(name) && LocalNames<bool>.TryGetValue(names, name, out var isLambda) &&
+                (!isFunction || isLambda || !FunctionNames.IsFunction(name)))
+            {
                 positions.Add(start);
+            }
 
             foreach (var child in children)
                 FindPositions(child as Node, names, positions);
@@ -116,11 +123,17 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
             if (!LocalName.HasPrefix(localName))
                 positions.Add(nameNode.Start);
 
-            var newNames = new LocalNames<bool>(names, LocalName.RemovePrefix(localName), true);
+            var isLambdaName = false;
             if (isLet)
-                FindPositions(children[++i] as Node, names, positions);
+            {
+                var value = children[++i] as Node;
+                FindPositions(value, names, positions);
 
-            names = newNames;
+                // If the name has the prefix, the text is from a file. A call of the lambda then has the prefix too.
+                isLambdaName = !LocalName.HasPrefix(localName) && value is { IsFunction: true } && IsFunction(value.Name, "LAMBDA");
+            }
+
+            names = new LocalNames<bool>(names, LocalName.RemovePrefix(localName), isLambdaName);
         }
     }
 

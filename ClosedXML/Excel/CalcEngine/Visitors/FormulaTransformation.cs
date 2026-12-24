@@ -14,8 +14,6 @@ internal static partial class FormulaTransformation
 
     private static readonly Lazy<PrefixTree> FutureFunctionSet = new(() => PrefixTree.Build(XLConstants.FutureFunctionMap.Value.Keys));
 
-    private static readonly RenameFunctionsVisitor RemapFutureFunctions = new(XLConstants.FutureFunctionMap);
-
     private static readonly OperatorVisitor ReplaceOperators = new();
 
     /// <summary>
@@ -27,20 +25,39 @@ internal static partial class FormulaTransformation
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
         // * Risk management, parser might fail for some formulas and limit fallout in such case.
-        // * The parse can change the text of a reference without a function, e.g. 'Sheet1'!A1 has the text of the
-        //   future function SHEET, and the result has no quotes.
         if (!formula.Contains('(') || !MightContainFutureFunction(formula.AsSpan()))
             return formula;
 
         try
         {
             var prefixedFormula = LocalNameVisitor.AddPrefixes(formula);
-            return FormulaConverter.ModifyA1(prefixedFormula, sheetName, origin.Row, origin.Column, RemapFutureFunctions);
+            var renameVisitor = new RenameFunctionsVisitor(XLConstants.FutureFunctionMap);
+            var renamedFormula = FormulaConverter.ModifyA1(prefixedFormula, sheetName, origin.Row, origin.Column, renameVisitor);
+
+            // The converter also changes the text of a reference, e.g. 'Sheet1'!A1 to Sheet1!A1. The name of a sheet can
+            // look like a future function. So a formula without a future function keeps its text.
+            return renameVisitor.HasRenamed ? renamedFormula : prefixedFormula;
         }
         catch (Exception ex) when (ex is ParsingException or ExpressionParseException)
         {
             // The method does not parse a formula without a future function. Thus it also keeps
             // an unparsable formula with a future function.
+            return formula;
+        }
+    }
+
+    /// <summary>
+    /// Add the prefix to the names of <c>LET</c> and <c>LAMBDA</c> in a formula that the user evaluates without a cell.
+    /// </summary>
+    internal static string FixLocalNames(string formula)
+    {
+        try
+        {
+            return LocalNameVisitor.AddPrefixes(formula);
+        }
+        catch (Exception ex) when (ex is ParsingException or ExpressionParseException)
+        {
+            // The evaluation throws the exception for the text of the user.
             return formula;
         }
     }

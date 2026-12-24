@@ -395,7 +395,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
 
-        public AnyValue GetValue(CalcContext context)
+        /// <param name="context">The context of the formula that uses the name.</param>
+        /// <param name="isCall">
+        /// Is the name in a call? Without a value for the name, the call is a call of an unknown function, not a use of
+        /// a blocked name.
+        /// </param>
+        public AnyValue GetValue(CalcContext context, bool isCall = false)
         {
             if (Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, Name, out var localValue))
                 return localValue;
@@ -412,7 +417,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (!TryGetNameRange(worksheet, out var definedName))
             {
-                worksheet.Workbook.ThrowIfBlockedName(null, Name);
+                if (!isCall)
+                    worksheet.Workbook.ThrowIfBlockedName(null, Name);
+
                 return XLError.NameNotRecognized;
             }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -200,6 +201,59 @@ public class LetLambdaTests
         Assert.AreEqual(expected, ws.Cell("A1").Value);
     }
 
+    [TestCase("LET(max,MAX(A1:A3),MAX(max,1))", 3.375)]
+    [TestCase("_xlfn.LET(_xlpm.max,MAX(A1:A3),MAX(_xlpm.max,5))", 5)]
+    [TestCase("LET(sum,LAMBDA(a,b,a-b),SUM(5,2))", 3)]
+    [TestCase("_xlfn.LET(_xlpm.sum,_xlfn.LAMBDA(_xlpm.a,_xlpm.b,_xlpm.a-_xlpm.b),SUM(5,2)+_xlpm.sum(5,2))", 10)]
+    public void Local_name_hides_a_function_only_if_it_is_a_lambda(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddNumbers(wb);
+        ws.Cell("C1").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("C1").Value);
+        Assert.AreEqual(expected, ws.Evaluate(formula));
+        Assert.AreEqual(expected, ws.EvaluateFormula(formula).Value);
+    }
+
+    [TestCase("SUM(Round2(A1:A3))", 6.76)]
+    [TestCase("Round2(A1:A3)", 1.13)]
+    [TestCase("SUM(Condition(A1:A3))", 3)]
+    [TestCase("SUM(Absolute)", 6.75)]
+    [TestCase("Absolute", 1.125)]
+    public void Defined_name_calculates_each_item_of_a_range(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddNumbers(wb);
+        wb.DefinedNames.Add("Round2", "LAMBDA(x,ROUND(x,2))");
+        wb.DefinedNames.Add("Condition", "LAMBDA(r,IF(r,1,0))");
+        wb.DefinedNames.Add("Absolute", "ABS(Sheet1!$A$1:$A$3)");
+        ws.Cell("C1").FormulaA1 = formula;
+        Assert.AreEqual(expected, (double)ws.Cell("C1").Value, 1e-12);
+    }
+
+    [TestCase("N_(1)+1")]
+    [TestCase("N_+1")]
+    public void Name_that_uses_itself_does_not_stop_other_formulas(string nameFormula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddNumbers(wb);
+        wb.DefinedNames.Add("N_", nameFormula);
+        ws.Cell("C1").FormulaA1 = "N_";
+        ws.Cell("C2").FormulaA1 = "A1*2";
+
+        var failed = new List<IXLCell>();
+        wb.RecalculateAllFormulas(failed);
+        CollectionAssert.AreEqual(new[] { ws.Cell("C1") }, failed);
+        Assert.AreEqual(2.25, ws.Cell("C2").Value);
+    }
+
+    private static IXLWorksheet AddNumbers(XLWorkbook wb)
+    {
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("A1").InsertData(new[] { 1.125, 2.25, 3.375 });
+        return ws;
+    }
+
     [Test]
     public void Condition_with_more_values_evaluates_both_arguments()
     {
@@ -266,6 +320,12 @@ public class LetLambdaTests
     [TestCase("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)")]
     [TestCase("_xlfn.LET(_xlpm.x,1,x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)")]
     [TestCase("LET(A1,1,A1)", "_xlfn.LET(A1,1,A1)")]
+    [TestCase("LET(max,MAX(A1:A3),MAX(max,1))", "_xlfn.LET(_xlpm.max,MAX(A1:A3),MAX(_xlpm.max,1))")]
+    [TestCase("LET(trend,1,TREND(trend))", "_xlfn.LET(_xlpm.trend,1,TREND(_xlpm.trend))")]
+    [TestCase("LET(acot,1,ACOT(acot))", "_xlfn.LET(_xlpm.acot,1,_xlfn.ACOT(_xlpm.acot))")]
+    [TestCase("LET(max,LAMBDA(x,x),MAX(1))", "_xlfn.LET(_xlpm.max,_xlfn.LAMBDA(_xlpm.x,_xlpm.x),_xlpm.MAX(1))")]
+    [TestCase("LET(g,f(1),g(2))", "_xlfn.LET(_xlpm.g,f(1),_xlpm.g(2))")]
+    [TestCase("LET(x,'Sheet1'!A1,x)", "_xlfn.LET(_xlpm.x,Sheet1!A1,_xlpm.x)")]
     [TestCase("LET(x,", "LET(x,")]
     public void Set_of_formula_adds_prefixes(string formula, string expected)
     {
@@ -278,6 +338,7 @@ public class LetLambdaTests
     [TestCase("LAMBDA(x,x+1)", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)")]
     [TestCase("ACOT(5)", "_xlfn.ACOT(5)")]
     [TestCase("'Sheet1'!$A$1:$T$63", "'Sheet1'!$A$1:$T$63")]
+    [TestCase("OFFSET('Sheet1'!$A$1,0,0,COUNTA('Sheet1'!$A:$A),1)", "OFFSET('Sheet1'!$A$1,0,0,COUNTA('Sheet1'!$A:$A),1)")]
     public void Set_of_defined_name_adds_prefixes(string formula, string expected)
     {
         using var wb = new XLWorkbook();

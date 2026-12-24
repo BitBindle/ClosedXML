@@ -643,7 +643,8 @@ namespace ClosedXML.Excel.CalcEngine
                 var ws = formulaContext.Worksheet;
                 var ctx = new CalcContext(this, _culture, ws.Workbook, ws, null, formulaContext.IsRecursive)
                 {
-                    IsArrayCalculation = formulaContext.IsArrayCalculation,
+                    // The name has no cell, so an implicit intersection of a range is not possible.
+                    IsArrayCalculation = true,
                     RecalculateSheetName = formulaContext.RecalculateSheetName,
                     LambdaDepth = formulaContext.LambdaDepth
                 };
@@ -726,7 +727,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal bool HasFunction(string name) => _functions.TryGetFunc(name, out _);
 
         // build/get static keyword table
-        private FunctionRegistry GetFunctionTable()
+        internal static FunctionRegistry GetFunctionTable()
         {
             var fr = new FunctionRegistry();
 

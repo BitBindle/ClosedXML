@@ -46,6 +46,11 @@ namespace ClosedXML.Excel.CalcEngine
         internal LocalNames<LocalDependency>? LocalNames { get; set; }
 
         /// <summary>
+        /// The formulas of the defined names that contain the visited part of the formula.
+        /// </summary>
+        internal HashSet<string> VisitedNames { get; } = new();
+
+        /// <summary>
         /// The lambda calls that contain the visited part of the formula.
         /// </summary>
         internal Stack<LambdaCall> LambdaCalls { get; } = new();
