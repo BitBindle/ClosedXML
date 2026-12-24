@@ -422,16 +422,43 @@ namespace ClosedXML.Excel.CalcEngine
 
         #region Arithmetic binary operators
 
-        public static AnyValue BinaryPlus(in AnyValue left, in AnyValue right, CalcContext context)
+        /// <summary>
+        /// Add two values.
+        /// </summary>
+        /// <param name="left">The left operand.</param>
+        /// <param name="right">The right operand.</param>
+        /// <param name="context">The context of the calculation.</param>
+        /// <param name="isLastOperation">Does the operation give the result of the formula? Then a result that is almost zero is zero.</param>
+        public static AnyValue BinaryPlus(in AnyValue left, in AnyValue right, CalcContext context, bool isLastOperation = false)
         {
+            if (isLastOperation)
+            {
+                return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
+                {
+                    return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfAlmostZero(lhs + rhs, lhs, rhs), ctx);
+                }, context);
+            }
+
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
                 return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => lhs + rhs, ctx);
             }, context);
         }
 
-        public static AnyValue BinaryMinus(in AnyValue left, in AnyValue right, CalcContext context)
+        /// <summary>
+        /// Subtract the right value from the left value.
+        /// </summary>
+        /// <inheritdoc cref="BinaryPlus"/>
+        public static AnyValue BinaryMinus(in AnyValue left, in AnyValue right, CalcContext context, bool isLastOperation = false)
         {
+            if (isLastOperation)
+            {
+                return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
+                {
+                    return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfAlmostZero(lhs - rhs, lhs, rhs), ctx);
+                }, context);
+            }
+
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
                 return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => lhs - rhs, ctx);

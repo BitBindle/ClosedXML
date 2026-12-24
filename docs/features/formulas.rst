@@ -212,6 +212,16 @@ If ``#VALUE!`` is the correct result, the calculation also replaces it. If the
 calculation doesn't have a function of the formula, the new value is an error of
 the calculation, e.g. ``#NAME?``.
 
+Last addition or subtraction
+============================
+
+If the last operation of a formula is an addition or a subtraction and the result is almost zero, the result is
+``0``, as in Excel. For example, ``0.1+0.2-0.3`` gives ``0`` and not ``5.55E-17``. The limit is a difference of less
+than 8 units in the last place of the operands.
+
+An operation in braces or in a function gives the exact result, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
+lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.2,0.3)`` gives ``0``.
+
 Local names and lambdas
 =======================
 
