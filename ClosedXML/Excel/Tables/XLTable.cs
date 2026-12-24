@@ -221,12 +221,13 @@ namespace ClosedXML.Excel
             {
                 // The table gives a unique name to a header without a text.
                 var name = values[i].ToString(CultureInfo.CurrentCulture);
-                if (name.Length == 0)
-                    continue;
 
                 // The cell does not keep the quote prefix.
-                if (values[i].IsText && name[0] == '\'')
+                if (values[i].IsText && name.StartsWith('\''))
                     name = name.Substring(1);
+
+                if (name.Length == 0)
+                    continue;
 
                 var isNameOfOtherField = fieldNames.TryGetValue(name, out var field) &&
                                          (field.Index < firstIndex || field.Index >= firstIndex + values.Count);
@@ -1426,12 +1427,13 @@ namespace ClosedXML.Excel
                 }
             }
 
-            // Without unique names, the table has no fields to update. The next write can correct the header row.
-            if (ShowHeaderRow && HasUniqueHeaderNames())
+            if (ShowHeaderRow)
             {
                 var headersRow = Area.SliceFromTop(1);
                 var intersection = headersRow.Intersect(refreshArea);
-                if (intersection is not null)
+
+                // Without unique names, the table has no fields to update. The next write can correct the header row.
+                if (intersection is not null && HasUniqueHeaderNames())
                 {
                     var headersRowNumber = headersRow.TopRow;
                     var valueSlice = Worksheet.Internals.CellsCollection.ValueSlice;

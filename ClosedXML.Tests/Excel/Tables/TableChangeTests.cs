@@ -796,6 +796,60 @@ namespace ClosedXML.Tests.Excel
         }
 
         [Test]
+        public void Write_outside_the_header_row_does_not_read_the_header_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Range("A1:BZZ3");
+            table.FirstRow().Value = "A";
+            table.CreateTable();
+            ws.Cell("A2").Value = 1;
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 100; ++i)
+                ws.Cell("A2").Value = i;
+
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            Assert.Less(allocated, 1_000_000);
+        }
+
+        [Test]
+        public void Insert_of_data_above_a_table_reads_one_row_at_a_time_after_the_header_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("H2").Value = "Name";
+            ws.Range("H2:H5").CreateTable();
+
+            ws.Cell("A1").InsertData(GetRows());
+
+            Assert.AreEqual(9, ws.Cell("B10").Value);
+
+            IEnumerable<int[]> GetRows()
+            {
+                for (var i = 0; i < 10; ++i)
+                {
+                    if (i > 2)
+                        Assert.AreEqual(i - 1, ws.Cell(i, 1).Value);
+
+                    yield return [i, i];
+                }
+            }
+        }
+
+        [Test]
+        public void Insert_of_two_empty_header_names_with_a_quote_prefix_gives_unique_names()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+
+            table.Worksheet.Cell("A1").InsertData(new[] { new[] { "'", "'" } });
+
+            Assert.AreEqual(3, Names(table).Distinct().Count());
+            CollectionAssert.DoesNotContain(Names(table), "");
+        }
+
+        [Test]
         public void Append_of_fewer_values_keeps_the_totals_of_the_other_columns()
         {
             using var wb = new XLWorkbook();
