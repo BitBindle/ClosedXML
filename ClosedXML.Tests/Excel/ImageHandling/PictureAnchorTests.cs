@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
+using ClosedXML.Excel.Exceptions;
 using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -391,6 +393,108 @@ internal class PictureAnchorTests
 
         CollectionAssert.AreEqual(new[] { ("P2", "F11"), ("P3", "H4"), ("New", "H8") }, GetPictures(saved));
         AssertDrawing(saved, (drawingsPart, _) => Assert.AreEqual(3, drawingsPart.ImageParts.Count()));
+    }
+
+    /// <summary>
+    /// A failed save in place changes the source of the workbook, so the next save starts from the changed source.
+    /// </summary>
+    [Test]
+    [Issue("180")]
+    public void Save_after_a_failed_save_in_place_writes_each_picture_one_time(
+        [Values("file", "stream")] string source,
+        [Values("validation", "later sheet", "loaded picture", "new picture")] string failure,
+        [Values("add", "delete", "delete of shared image")] string change)
+    {
+        var p2 = Picture(4, "P2", change == "delete of shared image" ? "rId1" : "rId2", descr: "ALT", crop: true);
+        var group = Group(Picture(5, "InGroup", "rId1")).Replace("<xdr:grpSpPr/>", "<xdr:grpSpPr bwMode=\"invalid\"/>");
+        using var ms = CreateWorkbook(
+            TwoCellAnchor(0, 0, Picture(2, "P1", "rId1")) + TwoCellAnchor(5, 10, p2) + (failure == "validation" ? TwoCellAnchor(9, 9, group) : "") + TwoCellAnchor(7, 3, Picture(6, "Last", "rId2")));
+        using var file = new TemporaryFile();
+        if (source == "file")
+            File.WriteAllBytes(file.Path, ms.ToArray());
+
+        using var image = GetImage();
+        using (var wb = source == "file" ? new XLWorkbook(file.Path) : new XLWorkbook(ms))
+        {
+            var ws = wb.Worksheets.Single();
+            if (change == "add")
+                ws.AddPicture(image, "New").MoveTo(ws.Cell("H8"));
+            else
+                ws.Pictures.Delete("P1");
+
+            switch (failure)
+            {
+                case "validation":
+                    Assert.Throws<ApplicationException>(() => wb.Save(validate: true));
+                    break;
+
+                case "later sheet":
+                    var failingSheet = wb.AddWorksheet();
+                    failingSheet.Cell("A1").InsertData(new[] { "a", "1" });
+                    var table = failingSheet.Range("A1:A2").CreateTable();
+                    failingSheet.Row(2).Delete();
+                    Assert.IsNull(table.DataRange);
+                    Assert.Throws<EmptyTableException>(() => wb.Save(validate: false));
+                    failingSheet.Delete();
+                    break;
+
+                case "new picture":
+                    ws.AddPicture(image, "Broken").ImageStream.Dispose();
+                    Assert.Throws<ObjectDisposedException>(() => wb.Save(validate: false));
+                    ws.Pictures.Delete("Broken");
+                    break;
+
+                case "loaded picture":
+                    ws.Picture("Last").ImageStream.Dispose();
+                    Assert.Throws<ObjectDisposedException>(() => wb.Save(validate: false));
+                    ws.Pictures.Delete("Last");
+                    break;
+            }
+
+            wb.Save(validate: false);
+            wb.Save(validate: false);
+        }
+
+        using var saved = source == "file" ? new MemoryStream(File.ReadAllBytes(file.Path)) : ms;
+        var expected = new List<(string, string)> { ("P2", "F11") };
+        if (change == "add")
+            expected.AddRange([("P1", "A1"), ("New", "H8")]);
+
+        if (failure != "loaded picture")
+            expected.Add(("Last", "H4"));
+
+        CollectionAssert.AreEquivalent(expected, GetPictures(saved));
+        AssertDrawing(saved, (_, drawing) =>
+        {
+            var picture = drawing.Descendants<Xdr.Picture>().Single(p => p.NonVisualPictureProperties!.NonVisualDrawingProperties!.Name == "P2");
+            Assert.AreEqual("ALT", picture.NonVisualPictureProperties!.NonVisualDrawingProperties!.Description!.Value);
+            Assert.NotNull(picture.NonVisualPictureProperties.NonVisualDrawingProperties.HyperlinkOnClick);
+            Assert.NotNull(picture.BlipFill!.SourceRectangle);
+        });
+    }
+
+    [Test]
+    [Issue("180")]
+    public void Failed_save_to_a_different_file_does_not_change_the_next_save()
+    {
+        var group = Group(Picture(5, "InGroup", "rId2")).Replace("<xdr:grpSpPr/>", "<xdr:grpSpPr bwMode=\"invalid\"/>");
+        using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "P1", "rId1")) + TwoCellAnchor(5, 10, Picture(3, "P2", "rId1")) + TwoCellAnchor(9, 9, group));
+        using var file = new TemporaryFile();
+        using var otherFile = new TemporaryFile();
+        File.WriteAllBytes(file.Path, ms.ToArray());
+        using (var wb = new XLWorkbook(file.Path))
+        {
+            var ws = wb.Worksheets.Single();
+            ws.Pictures.Delete("P1");
+            using var image = GetImage();
+            ws.AddPicture(image, "New").MoveTo(ws.Cell("H8"));
+
+            Assert.Throws<ApplicationException>(() => wb.SaveAs(otherFile.Path, validate: true));
+            wb.Save(validate: false);
+        }
+
+        using var saved = new MemoryStream(File.ReadAllBytes(file.Path));
+        CollectionAssert.AreEqual(new[] { ("P2", "F11"), ("New", "H8") }, GetPictures(saved));
     }
 
     [Test]

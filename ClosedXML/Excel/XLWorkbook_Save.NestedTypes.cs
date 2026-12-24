@@ -24,10 +24,10 @@ namespace ClosedXML.Excel
             public RelIdGenerator RelIdGenerator { get; }
 
             /// <summary>
-            /// The actions to do after the package is complete. They change the workbook, so a save that fails must not
-            /// do them.
+            /// The actions that make the workbook agree with the saved package. Do them only if the package is the source
+            /// of the workbook. A package in place is the source also after a save that fails.
             /// </summary>
-            public List<Action> CompletedActions { get; } = [];
+            public List<Action> SourceActions { get; } = [];
 
             /// <summary>
             /// A map of number format to a number format id for saved file. It contains all number

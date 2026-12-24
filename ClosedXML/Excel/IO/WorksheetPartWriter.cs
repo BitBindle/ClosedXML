@@ -1868,30 +1868,52 @@ namespace ClosedXML.Excel.IO
 
             // Find the anchors before the first change, because a change of the part can change the index of an anchor.
             var anchors = GetSavedAnchors(worksheetPart.DrawingsPart, pictures);
-            if (worksheetPart.DrawingsPart is { } drawingsPart)
-                DeletePictures(drawingsPart, pictures.Deleted, anchors);
-
-            // If the save fails, the next save starts again from the old drawing part.
-            var deletedPictures = pictures.Deleted.ToList();
-            context.CompletedActions.Add(() => deletedPictures.ForEach(picture => pictures.Deleted.Remove(picture)));
-            if (pictures.Count == 0)
-                return;
-
-            foreach (var picture in pictures)
-                anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), context);
-
-            RebaseNonVisualDrawingPropertiesIds(worksheetPart);
-
-            // The next save starts from this drawing part.
-            var anchorIndexes = worksheetPart.DrawingsPart!.WorksheetDrawing!.ChildElements
-                .Select((anchor, index) => (anchor, index))
-                .ToDictionary(x => x.anchor, x => x.index);
-            foreach (var picture in pictures)
+            var writtenPictures = new HashSet<Drawings.XLPicture>();
+            try
             {
-                var anchor = anchors[picture];
+                if (worksheetPart.DrawingsPart is { } drawingsPart)
+                    DeletePictures(drawingsPart, pictures.Deleted, anchors);
+
+                foreach (var picture in pictures)
+                {
+                    anchors[picture] = WritePictureAnchor(worksheetPart, picture, anchors.GetValueOrDefault(picture), context);
+                    writtenPictures.Add(picture);
+                }
+
+                if (pictures.Count > 0)
+                    RebaseNonVisualDrawingPropertiesIds(worksheetPart);
+            }
+            finally
+            {
+                // After an exception, the package still gets the changes that the drawing part has now.
+                AddSavedAnchors(pictures, anchors, writtenPictures, context);
+            }
+        }
+
+        /// <summary>
+        /// Set the state of the pictures in the drawing part, when this part is in the source of the workbook. The next
+        /// save starts from that source.
+        /// </summary>
+        private static void AddSavedAnchors(Drawings.XLPictures pictures, Dictionary<Drawings.XLPicture, OpenXmlElement> anchors, HashSet<Drawings.XLPicture> writtenPictures, SaveContext context)
+        {
+            // An anchor without a parent is not in the drawing part.
+            var deletedPictures = pictures.Deleted.Where(picture => !anchors.TryGetValue(picture, out var anchor) || anchor.Parent is null).ToList();
+            context.SourceActions.Add(() => deletedPictures.ForEach(picture => pictures.Deleted.Remove(picture)));
+
+            var anchorIndexes = anchors.Values.FirstOrDefault(anchor => anchor.Parent is not null)?.Parent!.ChildElements
+                .Select((anchor, index) => (anchor, index))
+                .ToDictionary(x => x.anchor, x => x.index) ?? [];
+            foreach (var (picture, anchor) in anchors)
+            {
+                if (!anchorIndexes.TryGetValue(anchor, out var index))
+                    continue;
+
+                // A picture that the save did not write has its old layout, but its anchor can have a new index.
+                var savedAnchor = writtenPictures.Contains(picture)
+                    ? new Drawings.XLSavedAnchor(index, picture.GetLayout(), Drawings.XLAnchorCellSizes.Create((XLWorksheet)picture.Worksheet, anchor))
+                    : picture.SavedAnchor! with { Index = index };
                 var relId = GetImageRelIdFromAnchor(anchor);
-                var savedAnchor = new Drawings.XLSavedAnchor(anchorIndexes[anchor], picture.GetLayout(), Drawings.XLAnchorCellSizes.Create((XLWorksheet)picture.Worksheet, anchor));
-                context.CompletedActions.Add(() =>
+                context.SourceActions.Add(() =>
                 {
                     picture.RelId = relId;
                     picture.SavedAnchor = savedAnchor;

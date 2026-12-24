@@ -15,24 +15,34 @@ namespace ClosedXML.Excel.Drawings
     internal sealed class XLAnchorCellSizes : IEquatable<XLAnchorCellSizes>
     {
         private readonly (Double Column, Double Row) _defaultSizes;
-        private readonly List<(Int32 Column, Double Width)> _columns;
-        private readonly List<(Int32 Row, Double Height)> _rows;
+        private readonly List<(Int32 Number, Double Size)> _columns;
+        private readonly List<(Int32 Number, Double Size)> _rows;
 
         private XLAnchorCellSizes(XLWorksheet sheet, Area area)
         {
             _defaultSizes = (sheet.ColumnWidth, sheet.RowHeight);
-            _columns = sheet.Internals.ColumnsCollection
-                .Where(c => c.Key >= area.LeftColumn && c.Key <= area.RightColumn)
-                .Select(c => (Column: c.Key, Width: c.Value.IsHidden ? 0 : c.Value.Width))
-                .Where(c => c.Width != sheet.ColumnWidth)
-                .OrderBy(c => c.Column)
-                .ToList();
-            _rows = sheet.Internals.RowsCollection
-                .Where(r => r.Key >= area.TopRow && r.Key <= area.BottomRow)
-                .Select(r => (Row: r.Key, Height: r.Value.IsHidden ? 0 : r.Value.Height))
-                .Where(r => r.Height != sheet.RowHeight)
-                .OrderBy(r => r.Row)
-                .ToList();
+            _columns = GetSizes(sheet.Internals.ColumnsCollection, area.LeftColumn, area.RightColumn, column => column.IsHidden ? 0 : column.Width, sheet.ColumnWidth);
+            _rows = GetSizes(sheet.Internals.RowsCollection, area.TopRow, area.BottomRow, row => row.IsHidden ? 0 : row.Height, sheet.RowHeight);
+        }
+
+        /// <summary>
+        /// Gets the sizes that are different from the default size, in the order of the numbers.
+        /// </summary>
+        private static List<(Int32 Number, Double Size)> GetSizes<T>(IDictionary<Int32, T> items, Int32 first, Int32 last, Func<T, Double> getSize, Double defaultSize)
+        {
+            // An area can have many more numbers than the sheet has items, and the sheet can have many more items than the area.
+            var numbers = last - first < items.Count
+                ? Enumerable.Range(first, last - first + 1)
+                : items.Keys.Where(number => number >= first && number <= last).Order();
+
+            var sizes = new List<(Int32 Number, Double Size)>();
+            foreach (var number in numbers)
+            {
+                if (items.TryGetValue(number, out var item) && getSize(item) is var size && size != defaultSize)
+                    sizes.Add((number, size));
+            }
+
+            return sizes;
         }
 
         /// <summary>

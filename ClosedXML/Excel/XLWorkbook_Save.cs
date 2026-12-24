@@ -66,19 +66,12 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
 
-            var context = new SaveContext();
-            using (package)
+            var isSource = _loadSource == XLLoadSource.File && String.Compare(OriginalFile.Trim(), filePath.Trim(), true) == 0;
+            WritePackage(package, isSource, options, () =>
             {
                 if (package.DocumentType != spreadsheetDocumentType)
-                {
                     package.ChangeDocumentType(spreadsheetDocumentType);
-                }
-
-                CreateParts(package, options, context);
-                if (options.ValidatePackage) Validate(package);
-            }
-
-            context.CompletedActions.ForEach(action => action());
+            });
         }
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
@@ -87,14 +80,35 @@ namespace ClosedXML.Excel
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
 
-            var context = new SaveContext();
-            using (package)
-            {
-                CreateParts(package, options, context);
-                if (options.ValidatePackage) Validate(package);
-            }
+            var isSource = _loadSource == XLLoadSource.Stream && stream == _originalStream;
+            WritePackage(package, isSource, options);
+        }
 
-            context.CompletedActions.ForEach(action => action());
+        /// <param name="package">The package. The method disposes it.</param>
+        /// <param name="isSource">Is the package the source of the workbook?</param>
+        /// <param name="options">The options of the save.</param>
+        /// <param name="prepare">The changes to the package before the save.</param>
+        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action? prepare = null)
+        {
+            var context = new SaveContext();
+            var isSaved = false;
+            try
+            {
+                using (package)
+                {
+                    prepare?.Invoke();
+                    CreateParts(package, options, context);
+                    if (options.ValidatePackage) Validate(package);
+                }
+
+                isSaved = true;
+            }
+            finally
+            {
+                // The dispose writes the changed parts to the package, also after an exception.
+                if (isSaved || isSource)
+                    context.SourceActions.ForEach(action => action());
+            }
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
