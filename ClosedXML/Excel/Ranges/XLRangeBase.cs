@@ -1207,6 +1207,8 @@ namespace ClosedXML.Excel
                 Point.FromAddress(RangeAddress.FirstAddress),
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
 
+            Worksheet.KeepFormulasOfDeletedTotalsRows(XLWorksheet.GetLostArea(Area.FromRangeAddress(RangeAddress), numberOfRows, rows: true));
+
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
@@ -1236,7 +1238,7 @@ namespace ClosedXML.Excel
             Int32 firstColumnReturn = RangeAddress.FirstAddress.ColumnNumber;
             Int32 lastColumnReturn = RangeAddress.LastAddress.ColumnNumber;
 
-            Worksheet.NotifyRangeShiftedRows(AsRange(), numberOfRows);
+            Worksheet.NotifyRangeShiftedRows(AsRange(), numberOfRows, areRowsMoved: onlyUsedCells && this.IsEntireRow());
 
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
@@ -1367,7 +1369,7 @@ namespace ClosedXML.Excel
 
             var shiftedRange = AsRange();
             if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
-                Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1);
+                Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1, areRowsMoved);
             else
                 Worksheet.NotifyRangeShiftedColumns(shiftedRange, columnModifier * -1);
         }

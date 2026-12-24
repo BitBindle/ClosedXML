@@ -178,11 +178,11 @@ namespace ClosedXML.Excel
             // The number of a column is relative to the first column. An insert before the first column moves all columns.
             var isMoved = insertedArea.LeftColumn <= filterArea.LeftColumn;
             var firstColumn = isMoved ? filterArea.LeftColumn + insertedArea.Width : filterArea.LeftColumn;
-            var firstMovedColumn = isMoved ? filterArea.Width + 1 : insertedArea.LeftColumn - filterArea.LeftColumn + 1;
+            var firstMovedColumn = insertedArea.LeftColumn - filterArea.LeftColumn + 1;
             var lastColumnInSheet = XLHelper.MaxColumnNumber - firstColumn + 1;
             MoveColumns(column =>
             {
-                var newColumn = column >= firstMovedColumn ? column + insertedArea.Width : column;
+                var newColumn = !isMoved && column >= firstMovedColumn ? column + insertedArea.Width : column;
                 return newColumn <= lastColumnInSheet ? newColumn : null;
             });
         }

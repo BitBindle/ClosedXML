@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -242,8 +243,208 @@ namespace ClosedXML.Tests.Excel.Ranges
             }
         }
 
+        [Test]
+        [Issue("205")]
+        public void Resize_of_a_table_at_the_end_of_the_sheet_moves_the_totals_row([Values(1048574, 1048575, 1048576)] int oldLastRow, [Values(1048574, 1048576)] int newLastRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("F1").Value = 100;
+            ws.Cell(1048570, 1).InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range(1048570, 1, oldLastRow - 1, 3).CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("a").TotalsRowLabel = "Total";
+            table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field("c").TotalsRowFormulaA1 = "SUM(C1048571:C1048572)+F1";
+
+            table.Resize(ws.Range(1048570, 1, newLastRow, 3));
+
+            AssertTable(table);
+            using var loaded = SaveAndLoad(wb);
+            AssertTable(loaded.Worksheet(1).Table("T"));
+
+            void AssertTable(IXLTable table)
+            {
+                Assert.AreEqual($"A1048570:C{newLastRow}", GetAddress(table));
+                Assert.IsTrue(table.ShowTotalsRow);
+                CollectionAssert.AreEqual(new XLCellValue[] { "Total", 7, 109 }, table.TotalsRow().Cells().Select(cell => cell.Value));
+                CollectionAssert.AreEqual(
+                    new[] { XLTotalsRowFunction.None, XLTotalsRowFunction.Sum, XLTotalsRowFunction.Custom },
+                    table.Fields.Select(field => field.TotalsRowFunction));
+                CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3 }, table.DataRange.FirstRow().Cells().Select(cell => cell.Value));
+            }
+        }
+
+        private static readonly TestCaseData[] ColumnInserts = new (string Name, Action<IXLTable> Insert, string[] Columns, int IndexOfB)[]
+        {
+            ("sheet column", table => table.Worksheet.Column("XFC").InsertColumnsBefore(1), ["a", "", "b"], 2),
+            ("cells", table => table.Worksheet.Range("XFC1:XFC9").InsertColumnsBefore(1), ["a", "", "b"], 2),
+            ("first column", table => table.InsertColumnsBefore(1, expandRange: true), ["", "a", "b"], 2),
+            ("after the first column", table => table.Column(1).InsertColumnsAfter(1), ["a", "", "b"], 2),
+            ("after the table", table => table.InsertColumnsAfter(1), ["a", "b", ""], 1)
+        }.SelectMany(x => new[] { true, false }.Select(hasHeaderRow =>
+            new TestCaseData(hasHeaderRow, x.Insert, x.Columns, x.IndexOfB).SetArgDisplayNames(hasHeaderRow ? "header row" : "no header row", x.Name))).ToArray();
+
+        [TestCaseSource(nameof(ColumnInserts))]
+        [Issue("205")]
+        public void Table_that_ends_at_the_last_column_has_the_fields_of_its_columns(bool hasHeaderRow, Action<IXLTable> insert, string[] columns, int indexOfB)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("XFB1").InsertData(new object[] { ("a", "b", "c"), (1, 2, 3), (4, 5, 6) });
+            var table = ws.Range("XFB1:XFD3").CreateTable("T");
+            table.ShowHeaderRow = hasHeaderRow;
+            ws.Cell("A1").FormulaA1 = "SUM(T[[#All],[b]])";
+            Assert.AreEqual(7, ws.Cell("A1").Value);
+            CollectionAssert.AreEqual(new[] { "a", "b", "c" }, table.Fields.Select(field => field.Name));
+
+            insert(table);
+
+            // The table gives a name to the new column.
+            var names = columns.Select((name, i) => name.Length > 0 ? name : $"Column{i + 1}").ToArray();
+            AssertTable(table);
+            ws.Cell("A2").FormulaA1 = "SUM(T[[#All],[b]])";
+            Assert.AreEqual(7, ws.Cell("A2").Value);
+            Assert.AreEqual(7, ws.Cells().Single(cell => cell.HasFormula && cell.Address.RowNumber == 1).Value);
+            using var loaded = SaveAndLoad(wb);
+            AssertTable(loaded.Worksheet(1).Table("T"));
+
+            void AssertTable(IXLTable table)
+            {
+                CollectionAssert.AreEqual(names, table.Fields.OrderBy(field => field.Index).Select(field => field.Name));
+                CollectionAssert.AreEqual(new[] { 0, 1, 2 }, table.Fields.Select(field => field.Index).Order());
+                Assert.AreEqual(indexOfB, table.Field("b").Index);
+                Assert.AreEqual(hasHeaderRow ? "XFB1:XFD3" : "XFB2:XFD3", GetAddress(table));
+                if (hasHeaderRow)
+                    CollectionAssert.AreEqual(names, table.HeadersRow().Cells().Select(cell => cell.GetText()));
+            }
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Table_keeps_the_formulas_of_a_lost_totals_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1048573").InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) });
+            var table = ws.Range("A1048573:B1048575").CreateTable("T");
+            table.ShowTotalsRow = true;
+            table.Field("a").TotalsRowFormulaA1 = "SUM(A1048574:A1048575)";
+            table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+            ws.Row(1).InsertRowsAbove(1);
+
+            Assert.IsFalse(table.ShowTotalsRow);
+            using (var loaded = SaveAndLoad(wb))
+                Assert.IsFalse(loaded.Worksheet(1).Table("T").ShowTotalsRow);
+
+            ws.Row(1).Delete();
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual("SUM(A1048574:A1048575)", ws.Cell("A1048576").FormulaA1);
+            Assert.AreEqual(4, ws.Cell("A1048576").Value);
+            Assert.AreEqual(6, ws.Cell("B1048576").Value);
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Table_with_equal_header_cells_loses_its_totals_row([Values] bool hasCustomFormula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1048572").InsertData(new object[] { ("a", "b"), (1, 1), (2, 3) });
+            var table = ws.Range("A1048572:B1048574").CreateTable("T");
+            table.ShowTotalsRow = true;
+            if (hasCustomFormula)
+                table.Field("a").TotalsRowFormulaA1 = "SUM(A1048573:A1048574)";
+
+            // The first data row is now the header row.
+            ws.Row(1048572).Delete();
+
+            Assert.DoesNotThrow(() => ws.Row(1).InsertRowsAbove(3));
+
+            Assert.AreEqual("A1048575:B1048576", GetAddress(table));
+            Assert.IsFalse(table.ShowTotalsRow);
+            CollectionAssert.AreEqual(new XLCellValue[] { 1, 1, 2, 3 }, ws.CellsUsed().Select(cell => cell.Value));
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Transpose_without_space_changes_nothing([Values] bool rows, [Values] XLTransposeOptions option)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var address = rows ? "A1048575:C1048576" : "XFC1:XFD3";
+            ws.Cell(rows ? "A1048575" : "XFC1").InsertData(rows ? new object[] { (1, 2, 3), (4, 5, 6) } : new object[] { (1, 2), (3, 4), (5, 6) });
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => ws.Range(address).Transpose(option));
+
+            CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3, 4, 5, 6 }, ws.Range(address).Cells().Select(cell => cell.Value));
+        }
+
+        private static readonly TestCaseData[] ChangesWithoutSpace = new (string Name, Action<IXLTable> Change, bool HasTotalsRow, string Address, Type Exception)[]
+        {
+            ("show totals row", table => table.ShowTotalsRow = true, false, "A1048574", typeof(InvalidOperationException)),
+            ("show header row", table => { table.ShowHeaderRow = false; table.Worksheet.Cell("A1048573").Value = "x"; table.ShowHeaderRow = true; }, true, "A1048573", typeof(InvalidOperationException)),
+            ("append", table => table.AppendData(new[] { (5, 6) }), false, "A1048574", typeof(ArgumentException)),
+            ("append, totals row", table => table.AppendData(new[] { (5, 6) }), true, "A1048573", typeof(ArgumentException)),
+            ("append objects", table => table.AppendData((IEnumerable)new object[] { new[] { 5, 6 } }), true, "A1048573", typeof(ArgumentException)),
+            ("append columns", table => table.AppendData(new[] { (5, 6, 7) }), false, "XFC1", typeof(ArgumentException)),
+            ("append columns of objects", table => table.AppendData((IEnumerable)new object[] { new[] { 5, 6, 7 } }), true, "XFC1", typeof(ArgumentException)),
+            ("replace", table => table.ReplaceData(new[] { (5, 6), (7, 8), (9, 10) }), false, "A1048574", typeof(ArgumentException)),
+            ("replace, totals row", table => table.ReplaceData(new[] { (5, 6), (7, 8), (9, 10) }), true, "A1048573", typeof(ArgumentException)),
+            ("replace objects", table => table.ReplaceData((IEnumerable)new object[] { new[] { 5, 6 }, new[] { 5, 6 }, new[] { 5, 6 } }), true, "A1048573", typeof(ArgumentException)),
+            ("replace columns", table => table.ReplaceData(new[] { (5, 6, 7) }), true, "XFC1", typeof(ArgumentException)),
+            ("replace columns of objects", table => table.ReplaceData((IEnumerable)new object[] { new[] { 5, 6, 7 } }), false, "XFC1", typeof(ArgumentException))
+        }.Select(x => new TestCaseData(x.Change, x.HasTotalsRow, x.Address, x.Exception).SetArgDisplayNames(x.Name)).ToArray();
+
+        [TestCaseSource(nameof(ChangesWithoutSpace))]
+        [Issue("205")]
+        public void Table_without_space_for_new_cells_keeps_its_rows(Action<IXLTable> change, bool hasTotalsRow, string address, Type exception)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell(address).InsertData(new object[] { ("a", "b"), (1, 2), (3, 4) });
+            var firstCell = ws.Cell(address);
+            var table = ws.Range(firstCell, firstCell.CellBelow(2).CellRight(1)).CreateTable("T");
+            table.ShowTotalsRow = hasTotalsRow;
+            if (hasTotalsRow)
+                table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+            Assert.Throws(Is.InstanceOf(exception), () => change(table));
+
+            AssertTable(table);
+            using var loaded = SaveAndLoad(wb);
+            AssertTable(loaded.Worksheet(1).Table("T"));
+
+            void AssertTable(IXLTable table)
+            {
+                Assert.AreEqual(hasTotalsRow, table.ShowTotalsRow);
+                CollectionAssert.AreEqual(new XLCellValue[] { 1, 2, 3, 4 }, table.DataRange.Cells().Select(cell => cell.Value));
+                if (hasTotalsRow)
+                    Assert.IsTrue(table.Field("b").TotalsCell.HasFormula);
+            }
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Condition_outside_the_filter_stays_with_its_column([Values] bool isInsertInFilter)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var filter = ws.Range("B1:D5").SetAutoFilter();
+            filter.Column(5).AddFilter("x");
+            filter.Column(2).AddFilter("y");
+
+            ws.Column(isInsertInFilter ? "C" : "B").InsertColumnsBefore(1);
+
+            // The number of a column is relative to the first column of the filter.
+            CollectionAssert.AreEquivalent(isInsertInFilter ? new[] { 3, 6 } : new[] { 2, 5 }, ((XLAutoFilter)filter).Columns.Keys);
+        }
+
         [TestCase("B1", 1, true)]
         [TestCase("A1:B1", 3, false)]
+        [TestCase("A1:XFD1", 3, false)]
         [Issue("205")]
         public void Rows_of_a_removed_filter_are_visible(string insertedCells, int rows, bool isFiltered)
         {
