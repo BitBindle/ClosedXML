@@ -128,7 +128,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ShiftFieldsWithoutHeaderRow(XLAreaShift shift)
         {
-            if (ShowHeaderRow || shift.IsRowShift || shift.Sheet != Worksheet)
+            if (ShowHeaderRow || shift.IsRowShift || shift.Sheet != Worksheet || !RangeAddress.IsValid)
                 return;
 
             var area = Area;

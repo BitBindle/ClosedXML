@@ -554,8 +554,15 @@ namespace ClosedXML.Tests.Excel
         [TestCase("SUM(A4:E5)", "move down", "SUM(A6:E7)")]
         [TestCase("SUM(A4:E5)", "delete of the first two data rows", "SUM(A2:E3)")]
 
-        // Only rows on one side of the totals row remain in the reference.
         [TestCase("SUM(D5:E5)", "delete of the column outside the table", "SUM(D5)")]
+        [TestCase("SUM(A5:E5)", "shorter data; delete of row 5", "SUM(#REF!)")]
+
+        // The reference loses its columns outside the table. The totals row moved before that.
+        [TestCase("SUM(A5:D5)", "append; delete of column D", "SUM(A5:C5)")]
+        [TestCase("SUM(A5:D5)", "append; delete of column D; move down", "SUM(A7:C7)")]
+        [TestCase("SUM(A5:D5)", "append; delete of column D; delete of row 5", "SUM(#REF!)")]
+        [TestCase("SUM(A5:D5)", "shorter data; delete of column D", "SUM(A5:C5)")]
+        [TestCase("SUM(A5:D5)", "shorter data; delete of column D; move down", "SUM(A7:C7)")]
 
         // The sheet gets a new name.
         [TestCase("Main!A5/B5+Main!A8", "new name of the sheet", "'New name'!A5/B5+'New name'!A8")]
@@ -572,7 +579,8 @@ namespace ClosedXML.Tests.Excel
                 table.Field("C").TotalsRowFormulaA1 = formula;
                 table.ShowTotalsRow = !isHidden;
 
-                ChangeSheet(table, change);
+                foreach (var step in change.Split("; "))
+                    ChangeSheet(table, step);
 
                 table.ShowTotalsRow = true;
                 Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
@@ -782,6 +790,19 @@ namespace ClosedXML.Tests.Excel
             ws.Column(2).InsertColumnsBefore(1);
             Assert.AreEqual(new[] { "A", "Column2", "C" }, Names(table));
             Assert.AreEqual(lastValue, table.Field("C").DataCells.First().Value);
+        }
+
+        [Test]
+        public void Insert_of_a_column_ignores_a_table_that_is_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Range("A1048575:B1048576").CreateTable("T");
+            table.ShowHeaderRow = false;
+            ws.Row(2).InsertRowsAbove(5);
+            Assert.IsFalse(table.RangeAddress.IsValid);
+
+            Assert.DoesNotThrow(() => ws.Column(1).InsertColumnsBefore(1));
         }
 
         [Test]
@@ -1197,6 +1218,12 @@ namespace ClosedXML.Tests.Excel
                 case "append and shorter data":
                     ChangeSheet(table, "append");
                     table.ReplaceData(new[] { new object[] { 1, 2, 3 }, new object[] { 4, 5, 6 }, new object[] { 7, 8, 9 } });
+                    break;
+                case "delete of column D":
+                    ws.Column(4).Delete();
+                    break;
+                case "delete of row 5":
+                    ws.Row(5).Delete();
                     break;
                 case "delete of the column outside the table":
                     ws.Column(5).Delete();
