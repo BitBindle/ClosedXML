@@ -304,7 +304,7 @@ public class LetLambdaTests
 
         // The first evaluation has a large stack. It parses all names.
         XLCellValue result = Blank.Value;
-        Exception? exception = null;
+        Exception exception = null;
         Run(() => result = ws.Evaluate("Alias_0"), 64 * 1024 * 1024);
         Run(() => exception = Assert.Catch(() => ws.Evaluate("Alias_0")), 256 * 1024);
         Assert.AreEqual(7, result);
