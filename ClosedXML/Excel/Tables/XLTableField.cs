@@ -337,7 +337,7 @@ namespace ClosedXML.Excel
             foreach (var (field, oldIndex) in nextFields)
                 field.Index = oldIndex - 1;
 
-            table.FieldNames.Remove(this.Name);
+            table.RemoveField(this.Name);
         }
 
         public bool IsConsistentDataType()
