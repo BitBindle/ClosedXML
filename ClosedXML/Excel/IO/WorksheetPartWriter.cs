@@ -615,13 +615,15 @@ namespace ClosedXML.Excel.IO
                 .SelectMany<XLPivotTable, XLConditionalFormat>(pt => pt.ConditionalFormats.Select(cf => cf.Format))
                 .ToHashSet();
 
-            // Elements in sheet.ConditionalFormats were sorted according to priority during load,
-            // but new ones have priority 0. A new one goes after the element before it in the
-            // collection. The sort is stable, so the same priority keeps the order.
+            // Elements in sheet.ConditionalFormats were sorted according to priority during load.
+            // A new one has the priority 0, and one that the user adds again or adds from another
+            // sheet has its old priority. The order of the collection is the correct order, so an
+            // element goes after the element before it. The sort is stable, so the same priority
+            // keeps the order.
             var lastPriority = 0;
             foreach (XLConditionalFormat sheetCf in xlWorksheet.ConditionalFormats)
             {
-                if (sheetCf.Priority == 0)
+                if (sheetCf.Priority < lastPriority)
                     sheetCf.Priority = lastPriority;
 
                 lastPriority = sheetCf.Priority;

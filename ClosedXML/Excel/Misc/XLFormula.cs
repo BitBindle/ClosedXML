@@ -69,7 +69,8 @@ namespace ClosedXML.Excel
 
         internal XLFormula GetAdjustedCopy(Point sourceAnchor, Point targetAnchor)
         {
-            if (!IsFormula)
+            // Without a move, the formula stays as it is. A loaded formula can be invalid, and it must not stop a save.
+            if (!IsFormula || sourceAnchor == targetAnchor)
                 return new XLFormula(this);
 
             var formulaR1C1 = FormulaConverter.ToR1C1(Value, sourceAnchor.Row, sourceAnchor.Column);

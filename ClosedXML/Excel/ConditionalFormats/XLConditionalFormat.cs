@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -17,10 +18,10 @@ namespace ClosedXML.Excel
                 if (ReferenceEquals(yy, null)) return false;
                 if (xx.GetType() != yy.GetType()) return false;
 
-                var xxValues = xx.Values.Values.Where(v => v == null || !v.IsFormula).Select(v => v?.Value);
-                var yyValues = yy.Values.Values.Where(v => v == null || !v.IsFormula).Select(v => v?.Value);
-                var xxFormulas = xx.Areas.Count > 0 ? xx.Values.Values.OfType<XLFormula>().Where(v => v.IsFormula).Select(f => ((XLCell)xx.Range.FirstCell()).GetFormulaR1C1(f.Value)) : null;
-                var yyFormulas = yy.Areas.Count > 0 ? yy.Values.Values.OfType<XLFormula>().Where(v => v.IsFormula).Select(f => ((XLCell)yy.Range.FirstCell()).GetFormulaR1C1(f.Value)) : null;
+                var xxValues = GetValues(xx);
+                var yyValues = GetValues(yy);
+                var xxFormulas = GetRelativeFormulas(xx);
+                var yyFormulas = GetRelativeFormulas(yy);
                 var xStyle = xx.FormatValue;
                 var yStyle = yy.FormatValue;
                 return Equals(xStyle, yStyle)
@@ -47,8 +48,8 @@ namespace ClosedXML.Excel
             {
                 var xx = obj;
 
-                // Equal formats must have the same hash code. The hash uses only the values that Equals
-                // compares directly. A dictionary contributes its count, because Equals compares its items.
+                // Equal formats must have the same hash code. A dictionary contributes its count, because Equals
+                // compares its items. The values and the formulas are sets, so their order must not change the hash.
                 // A data bar or a color scale has no style.
                 unchecked
                 {
@@ -67,8 +68,44 @@ namespace ClosedXML.Excel
                     hashCode = (hashCode * 397) ^ xx.ShowBarOnly.GetHashCode();
                     hashCode = (hashCode * 397) ^ xx.Gradient.GetHashCode();
                     hashCode = (hashCode * 397) ^ xx.StopIfTrue.GetHashCode();
+                    hashCode = (hashCode * 397) ^ GetSetHashCode(GetValues(xx));
+                    hashCode = (hashCode * 397) ^ GetSetHashCode(GetRelativeFormulas(xx));
                     return hashCode;
                 }
+            }
+
+            private static IEnumerable<string?> GetValues(XLConditionalFormat format)
+            {
+                return format.Values.Values.Where(v => v == null || !v.IsFormula).Select(v => v?.Value);
+            }
+
+            /// <returns>The formulas in R1C1 for the first cell, or null if the format has no areas.</returns>
+            private static IEnumerable<string>? GetRelativeFormulas(XLConditionalFormat format)
+            {
+                if (format.Areas.Count == 0)
+                    return null;
+
+                return format.Values.Values.OfType<XLFormula>().Where(v => v.IsFormula).Select(formula =>
+                {
+                    try
+                    {
+                        return ((XLCell)format.Range.FirstCell()).GetFormulaR1C1(formula.Value);
+                    }
+                    catch (ParsingException)
+                    {
+                        // A loaded formula can be invalid. It must not stop the save.
+                        return formula.Value;
+                    }
+                });
+            }
+
+            private static int GetSetHashCode<T>(IEnumerable<T>? items)
+            {
+                var hashCode = 0;
+                foreach (var item in (items ?? []).Distinct())
+                    hashCode = unchecked(hashCode + (item?.GetHashCode() ?? 0));
+
+                return hashCode;
             }
 
             private static bool SetEquals<T>(IEnumerable<T>? first, IEnumerable<T>? second)

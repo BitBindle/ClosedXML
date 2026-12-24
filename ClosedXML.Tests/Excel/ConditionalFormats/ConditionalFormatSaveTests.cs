@@ -94,6 +94,74 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Conditional_format_that_user_removes_and_adds_again_is_the_last_one(bool consolidate)
+        {
+            using var original = new MemoryStream();
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:A10").AddConditionalFormat().WhenGreaterThan(5).Fill.SetBackgroundColor(XLColor.Green);
+            ws.Range("A1:A10").AddConditionalFormat().WhenIsTop(3).Fill.SetBackgroundColor(XLColor.Red);
+            ws.Range("A1:A10").AddConditionalFormat().WhenIsTrue("A1=1").Fill.SetBackgroundColor(XLColor.Blue);
+            Assert.AreEqual(new[] { "cellIs", "top10", "expression" }, Save(wb, original, consolidate));
+
+            var first = ws.ConditionalFormats.First();
+            ws.ConditionalFormats.Remove(cf => cf == first);
+            ws.ConditionalFormats.Add(first);
+
+            using var saved = new MemoryStream();
+            Assert.AreEqual(new[] { "top10", "expression", "cellIs" }, Save(wb, saved, consolidate));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Pivot_table_format_stays_between_the_formats_of_the_sheet(bool consolidate)
+        {
+            using var original = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = (XLWorksheet)wb.AddWorksheet();
+                ws.Cell("A1").InsertData(new[] { ("Name", "Value"), ("a", "1"), ("b", "2") });
+                var pivotTable = (XLPivotTable)ws.PivotTables.Add("Pivot", ws.Cell("E1"), ws.Range("A1:B3"));
+                pivotTable.RowLabels.Add("Name");
+                pivotTable.Values.Add("Value");
+
+                ws.Range("A1:A10").AddConditionalFormat().WhenIsTop(3).Fill.SetBackgroundColor(XLColor.Red);
+                var pivotFormat = new XLConditionalFormat(ws, new XLAreaList(new Area(2, 6, 3, 6))) { Priority = 1 };
+                pivotFormat.WhenIsUnique().Fill.SetBackgroundColor(XLColor.Yellow);
+                pivotTable.AddConditionalFormat(new XLPivotConditionalFormat(pivotFormat));
+                ws.Range("A1:A10").AddConditionalFormat().WhenGreaterThan(5).Fill.SetBackgroundColor(XLColor.Green);
+                ws.ConditionalFormats.Last<XLConditionalFormat>().Priority = 2;
+                Assert.AreEqual(new[] { "top10", "uniqueValues", "cellIs" }, Save(wb, original, consolidate));
+            }
+
+            using (var wb = new XLWorkbook(original))
+            {
+                using var saved = new MemoryStream();
+                Assert.AreEqual(new[] { "top10", "uniqueValues", "cellIs" }, Save(wb, saved, consolidate));
+            }
+        }
+
+        [Test]
+        public void Consolidation_joins_equal_formats_and_keeps_invalid_formulas()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            for (var row = 1; row <= 3; ++row)
+            {
+                ws.Cell(row, 1).AsRange().AddConditionalFormat().WhenIsTrue($"A{row}=1").Fill.SetBackgroundColor(XLColor.Red);
+                ws.Cell(row, 3).AsRange().AddConditionalFormat().WhenIsTrue("1+").Fill.SetBackgroundColor(XLColor.Red);
+                ws.Cell(row, 5).AsRange().AddConditionalFormat().WhenBetween(row, 10).Fill.SetBackgroundColor(XLColor.Red);
+            }
+
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms);
+
+            var areas = ws.ConditionalFormats.Select(cf => cf.Range.RangeAddress.ToString());
+            Assert.AreEqual(new[] { "A1:A3", "C1:C3", "E1:E1", "E2:E2", "E3:E3" }, areas);
+        }
+
         [Test]
         public void Formula_for_last_week_finds_the_seven_days_before_this_week()
         {
