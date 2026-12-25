@@ -226,6 +226,11 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Use the same terms as BINOM.DIST, so the result of BINOM.DIST as the criterion gives its number of successes.
             var (first, last) = GetBinomialLimits(0, n, n, p);
+
+            // The lower tail is long for a probability near 1. Start where the term can't change the sum.
+            for (var distance = n * p - first; first > 0 && GetBinomialMass(ctx, first, n, p) > alpha * 1e-17; distance *= 2)
+                first = Math.Max(0, Math.Floor(first - distance));
+
             var sum = 0d;
             for (var x = first; x <= last; ++x)
             {
@@ -1138,6 +1143,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample.Count < 3 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
+            // The slope is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
+
             // The difference of the sums of squares loses digits if the points are near the line.
             var slope = sample.ProductDiff / sample.SquareDiff2;
             var sum = 0d;
@@ -1194,7 +1203,9 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!GetPairs(ctx, ToArray(ctx, args[0]), ToArray(ctx, args[1])).TryPickT0(out var pairs, out error))
                     return error;
 
-                var sample = Moments.Create(pairs.ConvertAll(static pair => pair.Number1 - pair.Number2));
+                if (!Moments.Create(pairs.ConvertAll(static pair => pair.Number1 - pair.Number2)).TryPickT0(out var sample, out error))
+                    return error;
+
                 if (sample.Count < 2)
                     return XLError.DivisionByZero;
 
@@ -1510,7 +1521,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return Create(numbers);
             }
 
-            internal static Moments Create(List<double> numbers)
+            internal static OneOf<Moments, XLError> Create(List<double> numbers)
             {
                 if (numbers.Count == 0)
                     return new Moments(numbers, 0, 0);
@@ -1521,6 +1532,10 @@ namespace ClosedXML.Excel.CalcEngine
                 var squareDiff = 0d;
                 foreach (var number in numbers)
                     squareDiff += (number - mean) * (number - mean);
+
+                // A quotient with an infinite variance is 0, and that is not the result.
+                if (!double.IsFinite(squareDiff))
+                    return XLError.NumberInvalid;
 
                 return new Moments(numbers, mean, squareDiff);
             }

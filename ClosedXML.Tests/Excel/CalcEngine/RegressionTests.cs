@@ -162,6 +162,72 @@ public class RegressionTests
         Assert.AreEqual(expected, string.Join(";", rows));
     }
 
+    [Test]
+    public void Statistics_that_are_too_large_are_num_errors()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:B5").FormulaArrayA1 = "LINEST({1E200;2E200;4E200},,TRUE,TRUE)";
+        AssertRange(ws.Range("A1:B5"), 1e-12, new object[,]
+        {
+            { 1.5E200, -2 / 3d * 1E200 },
+            { 0.28867513459481287 * 1E200, 0.62360956446232356 * 1E200 },
+            { 27 / 28d, 0.40824829046386302 * 1E200 },
+            { 27, 1 },
+            { XLError.NumberInvalid, XLError.NumberInvalid }
+        });
+
+        ws.Range("D1:E5").FormulaArrayA1 = "LINEST({1E308;-1E308;1E308},{1E-300;2E-300;4E-300},TRUE,TRUE)";
+        foreach (var address in new[] { "D1", "D2", "D5", "E5" })
+            Assert.AreEqual(XLError.NumberInvalid, ws.Cell(address).Value, address);
+    }
+
+    // The squares of the values are not in the range of a double.
+    [TestCase("LINEST({3;5;7},{1E200;2E200;3E200})", 2E-200, 1)]
+    [TestCase("LINEST({3;5;7},{1E-200;2E-200;3E-200})", 2E200, 1)]
+    [TestCase("LINEST({3E-200;5E-200;7E-200},{1;2;3})", 2E-200, 1E-200)]
+    [TestCase("LOGEST({6;18;54},{1E200;2E200;3E200})", 1, 2)]
+    public void Scale_of_values_has_no_effect_on_line(string formula, double expectedFactor, double expectedConstant)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:B1").FormulaArrayA1 = formula;
+        Assert.AreEqual(expectedFactor, (double)ws.Cell("A1").Value, expectedFactor * 1e-12);
+        Assert.AreEqual(expectedConstant, (double)ws.Cell("B1").Value, expectedConstant * 1e-12);
+    }
+
+    [TestCase("LINEST({3;5;7},,{TRUE;FALSE})", 2, 17 / 7d)]
+    [TestCase("LINEST({3;5;7},,,{TRUE;FALSE})", 2, 2)]
+    [TestCase("LOGEST({3;9;27},,{TRUE;FALSE})", 3, 3)]
+    [TestCase("TREND({3;5;7},,,{TRUE;FALSE})", 3, 17 / 7d)]
+    [TestCase("TREND({3;5;7},{1;2;3},,{TRUE;FALSE})", 3, 17 / 7d)]
+    [TestCase("GROWTH({3;9;27},,,{TRUE;FALSE})", 3, 3)]
+    // A blank cell is FALSE, but an omitted argument is TRUE.
+    [TestCase("LINEST({3;5;7},,D1:D2)", 17 / 7d, 17 / 7d)]
+    public void Omitted_argument_has_default_value_for_each_item_of_other_argument(string formula, double expected1, double expected2)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:A2").FormulaArrayA1 = formula;
+        Assert.AreEqual(expected1, (double)ws.Cell("A1").Value, 1e-12);
+        Assert.AreEqual(expected2, (double)ws.Cell("A2").Value, 1e-12);
+    }
+
+    [TestCase("LINEST({3;5;7},,D1)", 17 / 7d)]
+    [TestCase("LINEST({3;5;7},,IFERROR(D1,1))", 17 / 7d)]
+    [TestCase("LINEST({3;5;7},,)", 2)]
+    [TestCase("TREND({3;5;7},,,D1)", 17 / 7d)]
+    [TestCase("TREND({3;5;7},,,)", 3)]
+    public void Blank_cell_is_false_but_omitted_argument_is_true(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = formula;
+        ws.Range("B1:B1").FormulaArrayA1 = formula;
+        Assert.AreEqual(expected, (double)ws.Cell("A1").Value, 1e-12);
+        Assert.AreEqual(expected, (double)ws.Cell("B1").Value, 1e-12);
+    }
+
     [TestCase("LINEST({1;2;3},{1;2})", XLError.CellReference)]
     [TestCase("LINEST({1,2;3,4},{1,2,3;4,5,6})", XLError.CellReference)]
     [TestCase("TREND({1;2;3},{1,2;2,3;3,5},{1;2})", XLError.CellReference)]

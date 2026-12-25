@@ -270,9 +270,10 @@ internal static class Distributions
         if (cumulative)
             return SpecialFunctions.IncompleteGamma(alpha, z).Lower;
 
-        return z == 0
-            ? GetDensityAtBound(alpha, 1 / beta)
-            : alpha * SpecialFunctions.GammaKernel(alpha, z) / z / beta;
+        if (z == 0)
+            return GetDensityAtBound(alpha, 1 / beta);
+
+        return double.IsPositiveInfinity(z) ? 0 : alpha * SpecialFunctions.GammaKernel(alpha, z) / z / beta;
     }
 
     private static ScalarValue GammaInv(CalcContext ctx, double probability, double alpha, double beta)
@@ -318,16 +319,19 @@ internal static class Distributions
         if (!cumulative)
             return GetMass(ctx, x, n, successes, size);
 
-        // Sum only the terms that can change the result. The variance is less than the one of a binomial distribution.
+        // Sum only the terms that can change the result. The other terms are more than 40 standard deviations away.
         var mean = n * (successes / size);
-        var last = Math.Min(x, Math.Ceiling(mean + 40 * (Math.Sqrt(mean) + 1)));
+        var variance = mean * (1 - successes / size) * (size - n) / Math.Max(1, size - 1);
+        var last = Math.Min(x, Math.Ceiling(mean + 40 * (Math.Sqrt(variance) + 1)));
         var sum = 0d;
         for (var i = last; i >= minimum; --i)
         {
             ctx.ThrowIfCancelled();
             var mass = GetMass(ctx, i, n, successes, size);
             sum += mass;
-            if (i < mean && mass < sum * 1e-17)
+
+            // The terms decrease below the mean. If the first term is 0, all other terms are 0.
+            if (i < mean && mass <= sum * 1e-17)
                 break;
         }
 

@@ -8,7 +8,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal static class Regression
 {
-    private const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters;
+    private const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue;
 
     public static void Register(FunctionRegistry ce)
     {
@@ -49,16 +49,15 @@ internal static class Regression
             }
 
             for (var i = 0; i < variableCount; ++i)
-                result[1, variableCount - 1 - i] = model.StandardErrors[i];
+                result[1, variableCount - 1 - i] = ToFinite(model.StandardErrors[i]);
 
-            var total = model.RegressionSquares + model.ResidualSquares;
-            result[1, variableCount] = hasConstant ? model.ConstantStandardError : XLError.NoValueAvailable;
-            result[2, 0] = total == 0 ? 1 : model.RegressionSquares / total;
-            result[2, 1] = model.StandardError;
-            result[3, 0] = ToFinite(model.RegressionSquares / model.UsedVariableCount / (model.StandardError * model.StandardError));
+            result[1, variableCount] = hasConstant ? ToFinite(model.ConstantStandardError) : XLError.NoValueAvailable;
+            result[2, 0] = ToFinite(model.Determination);
+            result[2, 1] = ToFinite(model.StandardError);
+            result[3, 0] = ToFinite(model.FStatistic);
             result[3, 1] = model.DegreesOfFreedom;
-            result[4, 0] = model.RegressionSquares;
-            result[4, 1] = model.ResidualSquares;
+            result[4, 0] = ToFinite(model.RegressionSquares);
+            result[4, 1] = ToFinite(model.ResidualSquares);
         }
 
         return new ConstArray(result);
@@ -116,6 +115,9 @@ internal static class Regression
         return new ConstArray(result);
     }
 
+    /// <summary>
+    /// Get the item of an array. A cell can't have a number that is not finite.
+    /// </summary>
     private static ScalarValue ToFinite(double value) => double.IsFinite(value) ? value : XLError.NumberInvalid;
 
     private static bool HasArgument(Span<AnyValue> args, int index) => index < args.Length && !args[index].IsBlank;
@@ -291,21 +293,24 @@ internal static class Regression
         /// </summary>
         internal double StandardError { get; private set; }
 
+        /// <summary>
+        /// The coefficient of determination.
+        /// </summary>
+        internal double Determination { get; private set; }
+
+        internal double FStatistic { get; private set; }
+
         internal double RegressionSquares { get; private set; }
 
         internal double ResidualSquares { get; private set; }
 
         internal int DegreesOfFreedom { get; private set; }
 
-        /// <summary>
-        /// The number of variables that are not redundant.
-        /// </summary>
-        internal int UsedVariableCount { get; private set; }
-
         internal static Model Create(CalcContext ctx, Points points, bool hasConstant)
         {
             // The method is a QR decomposition with the modified Gram-Schmidt process. Each step takes the column with the
-            // largest remainder, so only redundant columns stay at the end.
+            // largest remainder, so only redundant columns stay at the end. The scales keep the squares of large and small
+            // numbers in the range of a double.
             var variableCount = points.VariableCount;
             var model = new Model(variableCount);
             var y = new double[points.Y.Length];
@@ -313,7 +318,9 @@ internal static class Regression
             for (var i = 0; i < y.Length; ++i)
                 y[i] = points.Y[i / width, i % width];
 
+            var scaleY = Scale(y);
             model.MeanY = hasConstant ? Center(y) : 0;
+            var scales = new double[variableCount];
             var columns = new double[variableCount][];
             var minSquares = new double[variableCount];
             for (var j = 0; j < variableCount; ++j)
@@ -330,6 +337,7 @@ internal static class Regression
                     };
                 }
 
+                scales[j] = Scale(column);
                 model.MeansX[j] = hasConstant ? Center(column) : 0;
                 columns[j] = column;
                 minSquares[j] = MaxRedundantPart * MaxRedundantPart * Multiply(column, column);
@@ -343,15 +351,19 @@ internal static class Regression
             var triangle = new double[variableCount, variableCount];
             var projections = new double[variableCount];
             var residuals = (double[])y.Clone();
+            var regressionSquares = 0d;
             var used = 0;
             for (; used < variableCount; ++used)
             {
-                var (best, bestSquares) = (-1, 0d);
+                var (best, bestSquares, bestLength) = (-1, 0d, -1d);
                 for (var k = used; k < variableCount; ++k)
                 {
                     var squares = Multiply(columns[order[k]], columns[order[k]]);
-                    if (squares > minSquares[order[k]] && squares > bestSquares)
-                        (best, bestSquares) = (k, squares);
+
+                    // Compare the remainders in the units of the arguments.
+                    var length = Math.Sqrt(squares) * scales[order[k]];
+                    if (squares > minSquares[order[k]] && length > bestLength)
+                        (best, bestSquares, bestLength) = (k, squares, length);
                 }
 
                 if (best < 0)
@@ -370,16 +382,19 @@ internal static class Regression
                 }
 
                 projections[used] = Subtract(residuals, column, bestSquares);
-                model.RegressionSquares += projections[used] * projections[used] * bestSquares;
+                regressionSquares += projections[used] * projections[used] * bestSquares;
                 minSquares[order[used]] = bestSquares;
             }
 
-            model.UsedVariableCount = used;
             model.DegreesOfFreedom = y.Length - used - (hasConstant ? 1 : 0);
 
             // Without degrees of freedom, the function goes through all points. The residuals are only rounding errors.
-            model.ResidualSquares = model.DegreesOfFreedom == 0 ? 0 : Multiply(residuals, residuals);
-            model.StandardError = model.DegreesOfFreedom == 0 ? 0 : Math.Sqrt(model.ResidualSquares / model.DegreesOfFreedom);
+            var residualSquares = model.DegreesOfFreedom == 0 ? 0 : Multiply(residuals, residuals);
+            model.StandardError = model.DegreesOfFreedom == 0 ? 0 : Math.Sqrt(residualSquares / model.DegreesOfFreedom);
+
+            var total = regressionSquares + residualSquares;
+            model.Determination = total == 0 ? 1 : regressionSquares / total;
+            model.FStatistic = regressionSquares / used / (model.StandardError * model.StandardError);
 
             model.Constant = model.MeanY;
             for (var j = used - 1; j >= 0; --j)
@@ -393,6 +408,24 @@ internal static class Regression
             }
 
             SetStandardErrors();
+
+            // Go back to the units of the arguments. The values of a redundant variable stay 0, also if a ratio is infinite.
+            for (var j = 0; j < variableCount; ++j)
+            {
+                model.MeansX[j] *= scales[j];
+                if (model.Coefficients[j] != 0)
+                    model.Coefficients[j] *= scaleY / scales[j];
+
+                if (model.StandardErrors[j] != 0)
+                    model.StandardErrors[j] *= scaleY / scales[j];
+            }
+
+            model.MeanY *= scaleY;
+            model.Constant *= scaleY;
+            model.ConstantStandardError *= scaleY;
+            model.StandardError *= scaleY;
+            model.RegressionSquares = regressionSquares * scaleY * scaleY;
+            model.ResidualSquares = residualSquares * scaleY * scaleY;
             return model;
 
             void SetStandardErrors()
@@ -424,6 +457,27 @@ internal static class Regression
 
                 model.ConstantStandardError = model.StandardError * Math.Sqrt(constantSum);
             }
+        }
+
+        /// <summary>
+        /// Divide the values by a power of 2, so the largest value is near 1. A power of 2 does not change the digits.
+        /// </summary>
+        /// <returns>The power of 2.</returns>
+        private static double Scale(double[] values)
+        {
+            var max = 0d;
+            foreach (var value in values)
+                max = Math.Max(max, Math.Abs(value));
+
+            // The exponent of 0 is not a number of a double, and the reciprocal of the smallest numbers is infinite.
+            if (max == 0)
+                return 1;
+
+            var scale = Math.ScaleB(1, Math.Max(Math.ILogB(max), -1022));
+            for (var i = 0; i < values.Length; ++i)
+                values[i] /= scale;
+
+            return scale;
         }
 
         /// <summary>

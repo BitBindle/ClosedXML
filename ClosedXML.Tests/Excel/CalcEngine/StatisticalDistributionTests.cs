@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
@@ -470,9 +471,64 @@ public class StatisticalDistributionTests
     [TestCase("BINOM.INV(2000000000,0.5,0.5)", 1000000000)]
     [TestCase("BINOM.INV(2000000000,1E-10,0.9)", 1)]
     [TestCase("BINOM.INV(3,0.9999999999,0.5)", 3)]
+    // The lower tail is long for a probability near 1.
+    [TestCase("BINOM.INV(1000,0.999,1E-300)", 837)]
+    [TestCase("BINOM.INV(5000,0.99,1E-200)", 4618)]
+    [TestCase("BINOM.INV(100000,0.9999,1E-250)", 99748)]
     public void BinomInv_accepts_large_number_of_trials_and_small_tails(string formula, double expected)
     {
         Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+    }
+
+    // The tails have many terms, or the terms are 0. Each calculation needs less than a second.
+    [TestCase("HYPGEOM.DIST(400000000,1000000000,1000000000,2000000000,TRUE)", 0)]
+    [TestCase("HYPGEOM.DIST(600000000,1000000000,1000000000,2000000000,TRUE)", 1)]
+    [TestCase("HYPGEOM.DIST(500000000,1000000000,1000000000,2000000000,TRUE)", 0.50001784124)]
+    [TestCase("HYPGEOM.DIST(1073741823,1073741823,1073741823,2147483646,TRUE)", 1)]
+    [TestCase("BINOM.DIST(400000000,2000000000,0.5,TRUE)", 0)]
+    [TestCase("BINOM.DIST(1600000000,2000000000,0.5,TRUE)", 1)]
+    [TestCase("BINOM.DIST.RANGE(2147483646,0.5,0,2147483646)", 1)]
+    [TestCase("BINOM.DIST.RANGE(2147483646,0.5,1500000000,2147483646)", 0)]
+    [TestCase("NEGBINOM.DIST(2000000000,1000000000,0.9,TRUE)", 1)]
+    [TestCase("POISSON.DIST(1E15,1E10,TRUE)", 1)]
+    [TestCase("POISSON.DIST(1E10,1E15,TRUE)", 0)]
+    // The sum of the numbers, or their quotient, is out of the range of a double.
+    [TestCase("CHISQ.DIST(1E308,1,TRUE)", 1)]
+    [TestCase("GAMMA.DIST(1E308,1E-200,1,TRUE)", 1)]
+    [TestCase("GAMMA.DIST(1E10,3,1E-300,FALSE)", 0)]
+    [TestCase("GAMMA.DIST(1E-300,1E308,1,TRUE)", 0)]
+    public void Extreme_arguments_do_not_need_much_time(string formula, double expected)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), 1e-11);
+
+        // The limit is large, because other tests use the processor at the same time.
+        Assert.Less(stopwatch.Elapsed.TotalSeconds, 20);
+    }
+
+    [TestCase("BETA.DIST(0.999,1E-320,1E-320,TRUE)")]
+    [TestCase("BETA.INV(1E-300,1E300,1E-320)")]
+    [TestCase("GAMMA.DIST(1E308,1E-320,1,TRUE)")]
+    public void Calculation_with_smallest_shapes_is_num_error(string formula)
+    {
+        // The intermediate results are not finite. The result is an error, not a wrong number.
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void Item_of_array_can_not_be_infinite()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:B1").FormulaArrayA1 = "CHISQ.INV({1,0},3)";
+        ws.Range("A2:B2").FormulaArrayA1 = "GAMMA({200,3})";
+        ws.Range("A3:B3").FormulaArrayA1 = "STANDARDIZE({1E300,1},1,1E-100)";
+
+        for (var row = 1; row <= 3; ++row)
+        {
+            Assert.AreEqual(XLError.NumberInvalid, ws.Cell(row, 1).Value);
+            Assert.IsTrue(ws.Cell(row, 2).Value.IsNumber);
+        }
     }
 
     [Test]

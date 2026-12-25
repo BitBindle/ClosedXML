@@ -134,11 +134,16 @@ internal static class SpecialFunctions
     internal static double Deviance(double x, double mean)
     {
         var difference = x - mean;
-        if (Math.Abs(difference) >= 0.3 * (x + mean))
-            return x * Math.Log(x / mean) - difference;
+        if (Math.Abs(difference) >= 0.3 * x + 0.3 * mean)
+        {
+            // The ratio of numbers with very different exponents is out of the range of a double.
+            var quotient = x / mean;
+            var logarithm = quotient == 0 || double.IsPositiveInfinity(quotient) ? Math.Log(x) - Math.Log(mean) : Math.Log(quotient);
+            return x * logarithm - difference;
+        }
 
-        // The terms cancel out near the mean, so use the series.
-        var ratio = difference / (x + mean);
+        // The terms cancel out near the mean, so use the series. The sum of two halves can't be infinite.
+        var ratio = difference / 2 / (x / 2 + mean / 2);
         var sum = difference * ratio;
         var term = 2 * x * ratio;
 
@@ -178,7 +183,7 @@ internal static class SpecialFunctions
         if (a == 0)
             return Math.Exp(-x);
 
-        return Math.Exp(-XLMath.StirlingError(a) - Deviance(a, x)) / Math.Sqrt(2 * Math.PI * a);
+        return Math.Exp(-XLMath.StirlingError(a) - Deviance(a, x) - LogSqrt2Pi) / Math.Sqrt(a);
     }
 
     /// <summary>
@@ -197,7 +202,11 @@ internal static class SpecialFunctions
         if (a >= 1e8)
             return IncompleteGammaOfLargeShape(a, x);
 
+        // The factor of the smallest shapes is not finite. Then the result has no digits.
         var kernel = GammaKernel(a, x);
+        if (!double.IsFinite(kernel))
+            return (double.NaN, double.NaN);
+
         if (x < a + 1)
         {
             // The series has only positive terms.
@@ -214,6 +223,10 @@ internal static class SpecialFunctions
             var lower = Math.Min(1, kernel * sum);
             return (lower, 1 - lower);
         }
+
+        // The continued fraction does not converge for the largest numbers. The tail is too small for a double.
+        if (kernel == 0)
+            return (1, 0);
 
         // The continued fraction of Legendre, calculated with the method of Lentz.
         var b = x + 1 - a;
@@ -364,6 +377,9 @@ internal static class SpecialFunctions
                 fraction = numerator2 / denominator2;
                 if (Math.Abs(fraction - previous) <= 1e-16 * fraction)
                     return Math.Min(1, kernel * fraction);
+
+                if (double.IsNaN(fraction))
+                    break;
 
                 // Keep the values small, so they do not overflow.
                 (numerator0, denominator0) = (numerator1 / denominator2, denominator1 / denominator2);

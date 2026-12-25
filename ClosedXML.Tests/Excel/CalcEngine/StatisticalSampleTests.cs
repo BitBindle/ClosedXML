@@ -192,6 +192,15 @@ public class StatisticalSampleTests
     [TestCase("Z.TEST({1,2},\"x\")", XLError.IncompatibleValue)]
     [TestCase("Z.TEST({1,2},1,\"x\")", XLError.IncompatibleValue)]
     [TestCase("Z.TEST({1,#N/A},1)", XLError.NoValueAvailable)]
+    // The variance is infinite.
+    [TestCase("KURT({0,0,1E200,1E200,0.5})", XLError.NumberInvalid)]
+    [TestCase("SKEW({0,0,1E200,0.5})", XLError.NumberInvalid)]
+    [TestCase("SKEW.P({0,0,1E200,0.5})", XLError.NumberInvalid)]
+    [TestCase("STEYX({1,2,4},{1E200,2E200,4E200})", XLError.NumberInvalid)]
+    [TestCase("T.TEST({1E200,2,3},{1,5,3},2,1)", XLError.NumberInvalid)]
+    [TestCase("T.TEST({1E200,2,3},{1,5,3},2,2)", XLError.NumberInvalid)]
+    [TestCase("F.TEST({1E200,2,3},{1,5,3})", XLError.NumberInvalid)]
+    [TestCase("Z.TEST({1E200,2,3},3)", XLError.NumberInvalid)]
     public void Function_of_sample_error(string formula, XLError expected)
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
