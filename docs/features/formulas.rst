@@ -306,8 +306,10 @@ the pattern to a pattern of .NET.
   ``\u``, ``\l``, ``\E``). Conditions such as ``${1:+a:b}`` give ``#VALUE!``.
 * A search for one match has a limit of 1 second. The search in one text stops after at most 2 seconds. The result is
   then ``#VALUE!``. Excel has a limit for the number of steps.
-* A text with a character above U+FFFF, e.g. an emoji, needs a longer pattern. If it has more than 500,000 characters,
-  the result is ``#VALUE!``.
+* The preparation of a pattern has no time limit, and a cancellation does not stop it. A pattern with 32,767 characters
+  needs approximately 1 second or less. The calculation keeps at most 100 prepared patterns.
+* .NET needs a longer pattern for a text with a character above U+FFFF, e.g. an emoji, and for a large range without
+  case. If the pattern of .NET has more than 500,000 characters, the result is ``#VALUE!``.
 * The language of the workbook does not change the result.
 
 Data table

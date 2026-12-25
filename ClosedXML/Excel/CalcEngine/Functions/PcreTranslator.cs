@@ -32,6 +32,11 @@ internal sealed class PcreTranslator
     /// </summary>
     private const int MaxLength = 500_000;
 
+    /// <summary>
+    /// The ranges up to U+FFFF with the letters that have a different form for the other case. A range can have other characters.
+    /// </summary>
+    private static readonly Lazy<List<(int First, int Last)>> CasedRanges = new(GetCasedRanges);
+
     private readonly string _pattern;
 
     /// <summary>
@@ -46,6 +51,7 @@ internal sealed class PcreTranslator
 
     private readonly Dictionary<string, int> _allNames;
     private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);
+    private readonly SupplementaryRanges _supplementaryRanges = new();
     private readonly StringBuilder _output = new();
     private readonly Stack<(int Start, PatternOptions Options)> _openGroups = new();
     private int _position;
@@ -153,7 +159,7 @@ internal sealed class PcreTranslator
                     break;
                 case '.':
                     _position++;
-                    AddItem(_isExact ? $"(?>{SurrogatePair}|.)" : ".");
+                    AddItem(_isExact ? $"(?>{WithoutCase(SurrogatePair)}|.)" : ".");
                     break;
                 case '^':
                     // In a text of several lines, PCRE2 has no line after a line break at the end.
@@ -220,9 +226,7 @@ internal sealed class PcreTranslator
             return;
         }
 
-        var ranges = new SupplementaryRanges();
-        ranges.AddRange(codePoint, codePoint, _options.IgnoresCase);
-        AddItem($"(?:{ranges.GetPattern(isNegated: false)})");
+        AddItem($"(?:{_supplementaryRanges.GetPattern(0, [(codePoint, codePoint)], _options.IgnoresCase, isNegated: false)})");
     }
 
     private static string Escape(int unit) => char.IsAsciiLetterOrDigit((char)unit) ? ((char)unit).ToString() : $@"\u{unit:X4}";
@@ -523,9 +527,9 @@ internal sealed class PcreTranslator
         if (IsEnd)
             throw new FormatException("The pattern ends with a backslash.");
 
-        if (TryReadSet(out var set, out var dependsOnCase))
+        if (TryReadSet(out var set))
         {
-            AddItem(GetSetPattern(set, dependsOnCase));
+            AddItem(GetSetPattern(set));
             return;
         }
 
@@ -551,7 +555,7 @@ internal sealed class PcreTranslator
                 return;
             case 'b' or 'B' when _isExact:
                 _position++;
-                var word = GetSetPattern(PcreCharacterSet.GetEscape('w')!.Value, dependsOnCase: false);
+                var word = GetSetPattern(PcreCharacterSet.GetEscape('w')!.Value);
                 AddPosition(c == 'b' ? $"(?:(?<={word})(?!{word})|(?<!{word})(?={word}))" : $"(?:(?<={word})(?={word})|(?<!{word})(?!{word}))");
                 return;
             case 'A' or 'Z' or 'z' or 'G' or 'b' or 'B':
@@ -573,7 +577,7 @@ internal sealed class PcreTranslator
                 if (!IsEnd && _pattern[_position] == '{' && !IsQuantifier())
                     throw new FormatException("The name of a character is not correct.");
 
-                AddItem(_isExact ? $@"(?>{SurrogatePair}|[^\n])" : @"[^\n]");
+                AddItem(_isExact ? $@"(?>{WithoutCase(SurrogatePair)}|[^\n])" : @"[^\n]");
                 return;
             case 'k':
                 _position++;
@@ -646,10 +650,8 @@ internal sealed class PcreTranslator
     /// Read the letter of an escape that stands for more than one character, e.g. <c>\d</c> or <c>\p{Lu}</c>.
     /// </summary>
     /// <param name="set">The characters.</param>
-    /// <param name="dependsOnCase">Is the set for one case of letters? The option <c>i</c> does not change it.</param>
-    private bool TryReadSet(out PcreCharacterSet set, out bool dependsOnCase)
+    private bool TryReadSet(out PcreCharacterSet set)
     {
-        dependsOnCase = false;
         set = default;
         var letter = _pattern[_position];
         if (PcreCharacterSet.GetEscape(letter) is { } escape)
@@ -677,31 +679,31 @@ internal sealed class PcreTranslator
         // PCRE2 ignores the case and the spaces of the name.
         name = name.Trim(' ');
         name = name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..].ToLowerInvariant() : name;
-        dependsOnCase = name is "Lu" or "Ll" or "Lt";
         set = PcreCharacterSet.GetProperty(name, isComplement) ?? throw new NotSupportedException("The property is not supported.");
         return true;
     }
 
-    private string GetSetPattern(PcreCharacterSet set, bool dependsOnCase)
-    {
-        var ranges = new SupplementaryRanges();
-        if (_isExact)
-            ranges.AddCategories(set.Categories);
-
-        return dependsOnCase ? GetClassPattern(string.Empty, set.Basic, ranges, isNegated: false) : GetClassPattern(set.Basic, string.Empty, ranges, isNegated: false);
-    }
+    private string GetSetPattern(PcreCharacterSet set) => GetClassPattern(set.Basic, set.Categories, [], isNegated: false);
 
     /// <summary>
     /// Get the pattern for one character of a class.
     /// </summary>
-    /// <param name="set">The characters up to U+FFFF.</param>
     /// <param name="caseSet">
-    /// The characters up to U+FFFF of the categories for one case of letters. The option <c>i</c> does not change them.
+    /// The characters up to U+FFFF of the named sets, e.g. of <c>\w</c>. The option <c>i</c> does not change them: PCRE2 does
+    /// not find <c>k</c> with <c>[[:^ascii:]]</c>, although <c>k</c> is the other case of U+212A.
     /// </param>
-    /// <param name="ranges">The characters above U+FFFF.</param>
+    /// <param name="categories">The categories of the named sets for the characters above U+FFFF.</param>
+    /// <param name="characters">The other characters. The option <c>i</c> adds the other case of the letters.</param>
     /// <param name="isNegated">Get the pattern for one character that is not in the class.</param>
-    private string GetClassPattern(string set, string caseSet, SupplementaryRanges ranges, bool isNegated)
+    private string GetClassPattern(string caseSet, int categories, List<(int First, int Last)> characters, bool isNegated)
     {
+        characters = SupplementaryRanges.Merge(characters);
+        var set = GetSet(characters);
+        if (!_options.IgnoresCase)
+            (set, caseSet) = (caseSet + set, string.Empty);
+        else if (IsLarge(characters))
+            (set, caseSet) = (GetSet(GetCasedCharacters(characters)), caseSet + set);
+
         // A set can contain one half of a pair, e.g. \p{C} or [\x{100}-\x{FFFF}]. It must not match without the other half.
         var end = _isExact ? $"-{Surrogates}]" : "]";
         string? basic;
@@ -719,11 +721,90 @@ internal sealed class PcreTranslator
             basic = isNegated ? $@"[\s\S{end}" : null;
         }
 
-        var pairs = _isExact ? ranges.GetPattern(isNegated) : null;
+        var pairs = _isExact ? _supplementaryRanges.GetPattern(categories, characters, _options.IgnoresCase, isNegated) : null;
         if (pairs is null)
             return basic is null ? "(?!)" : caseSet.Length > 0 ? $"(?>{basic})" : basic;
 
+        pairs = WithoutCase(pairs);
         return basic is null ? $"(?>{pairs})" : $"(?>{basic}|{pairs})";
+    }
+
+    /// <summary>
+    /// Get the pattern without the option <c>i</c>. .NET looks for the other case of each character in a class, so the
+    /// creation of a <see cref="System.Text.RegularExpressions.Regex"/> with many large classes is slow.
+    /// </summary>
+    private string WithoutCase(string pattern) => _options.IgnoresCase ? $"(?-i:{pattern})" : pattern;
+
+    /// <summary>
+    /// Do the ranges have many characters up to U+FFFF? Then a class with the option <c>i</c> gets only the letters.
+    /// </summary>
+    private static bool IsLarge(List<(int First, int Last)> characters)
+    {
+        const int maxCount = 1000;
+        var count = 0;
+        foreach (var (first, last) in characters)
+            count += Math.Max(Math.Min(last, LastUtf16Unit) - first + 1, 0);
+
+        return count > maxCount;
+    }
+
+    /// <summary>
+    /// Get the parts of the ranges that can have a letter with a different form for the other case.
+    /// </summary>
+    private static List<(int First, int Last)> GetCasedCharacters(List<(int First, int Last)> characters)
+    {
+        var result = new List<(int First, int Last)>();
+        var index = 0;
+        foreach (var (first, last) in CasedRanges.Value)
+        {
+            while (index < characters.Count && characters[index].Last < first)
+                index++;
+
+            // The last of these ranges can also be a part of the next range of letters.
+            for (var i = index; i < characters.Count && characters[i].First <= last; ++i)
+                result.Add((Math.Max(first, characters[i].First), Math.Min(last, characters[i].Last)));
+        }
+
+        return result;
+    }
+
+    private static List<(int First, int Last)> GetCasedRanges()
+    {
+        // More ranges make the pattern longer, and more characters make the creation of the regular expression slower.
+        const int maxGap = 100;
+        var ranges = new List<(int First, int Last)>();
+        for (var c = 0; c <= LastUtf16Unit; ++c)
+        {
+            // The two letters of Turkish have no other case in the invariant culture.
+            if (char.ToUpperInvariant((char)c) == c && char.ToLowerInvariant((char)c) == c && c is not (0x130 or 0x131))
+                continue;
+
+            if (ranges.Count > 0 && c - ranges[^1].Last <= maxGap)
+                ranges[^1] = (ranges[^1].First, c);
+            else
+                ranges.Add((c, c));
+        }
+
+        return ranges;
+    }
+
+    /// <summary>
+    /// Get the items of a class of .NET for the characters up to U+FFFF.
+    /// </summary>
+    private static string GetSet(List<(int First, int Last)> characters)
+    {
+        var set = new StringBuilder();
+        foreach (var (first, last) in characters)
+        {
+            if (first > LastUtf16Unit)
+                break;
+
+            set.Append(Escape(first));
+            if (last > first)
+                set.Append('-').Append(Escape(Math.Min(last, LastUtf16Unit)));
+        }
+
+        return set.ToString();
     }
 
     /// <summary>
@@ -818,7 +899,7 @@ internal sealed class PcreTranslator
     {
         SkipClassSpaces();
         var isNegated = TryRead("^");
-        var items = new ClassItems(new StringBuilder(), new StringBuilder(), new SupplementaryRanges());
+        var items = new ClassItems();
         var isFirst = true;
         while (true)
         {
@@ -856,10 +937,10 @@ internal sealed class PcreTranslator
             if (last < first)
                 throw new FormatException("The start of a range is after its end.");
 
-            AddClassRange(items, first, last);
+            items.Characters.Add((first, last));
         }
 
-        return GetClassPattern(items.Set.ToString(), items.CaseSet.ToString(), items.Ranges, isNegated);
+        return GetClassPattern(string.Concat(items.Sets), items.Categories, items.Characters, isNegated);
     }
 
     /// <summary>
@@ -886,18 +967,6 @@ internal sealed class PcreTranslator
         return next < _pattern.Length && _pattern[next] != ']';
     }
 
-    private void AddClassRange(ClassItems items, int first, int last)
-    {
-        if (first <= LastUtf16Unit)
-        {
-            items.Set.Append(Escape(first));
-            if (last > first)
-                items.Set.Append('-').Append(Escape(Math.Min(last, LastUtf16Unit)));
-        }
-
-        items.Ranges.AddRange(first, last, _options.IgnoresCase);
-    }
-
     /// <summary>
     /// Read one item of a class. The result is <c>null</c> if the item is not one character. The method then adds it to the
     /// <paramref name="items"/>.
@@ -910,7 +979,7 @@ internal sealed class PcreTranslator
             var isComplement = TryRead("^");
             var name = ReadUntil(':');
             _position++;
-            AddSet(PcreCharacterSet.GetPosixClass(name, isComplement) ?? throw new FormatException("The class of POSIX is not correct."), name is "lower" or "upper");
+            items.AddSet(PcreCharacterSet.GetPosixClass(name, isComplement) ?? throw new FormatException("The class of POSIX is not correct."));
             return null;
         }
 
@@ -932,25 +1001,18 @@ internal sealed class PcreTranslator
             while (_position < end)
             {
                 var codePoint = ReadCharacter();
-                AddClassRange(items, codePoint, codePoint);
+                items.Characters.Add((codePoint, codePoint));
             }
 
             _position += 2;
             return null;
         }
 
-        if (!TryReadSet(out var set, out var dependsOnCase))
+        if (!TryReadSet(out var set))
             return ReadEscapedCharacter(isInClass: true);
 
-        AddSet(set, dependsOnCase);
+        items.AddSet(set);
         return null;
-
-        void AddSet(PcreCharacterSet added, bool isCaseSet)
-        {
-            (isCaseSet ? items.CaseSet : items.Set).Append(added.Basic);
-            if (_isExact)
-                items.Ranges.AddCategories(added.Categories);
-        }
     }
 
     /// <summary>
@@ -983,7 +1045,23 @@ internal sealed class PcreTranslator
     /// <summary>
     /// The items of a class. See the parameters of <see cref="GetClassPattern"/>.
     /// </summary>
-    private readonly record struct ClassItems(StringBuilder Set, StringBuilder CaseSet, SupplementaryRanges Ranges);
+    private sealed class ClassItems
+    {
+        /// <summary>
+        /// The characters up to U+FFFF of the named sets. A class can have the same named set many times.
+        /// </summary>
+        internal HashSet<string> Sets { get; } = new(StringComparer.Ordinal);
+
+        internal int Categories { get; private set; }
+
+        internal List<(int First, int Last)> Characters { get; } = [];
+
+        internal void AddSet(PcreCharacterSet set)
+        {
+            Sets.Add(set.Basic);
+            Categories |= set.Categories;
+        }
+    }
 
     /// <param name="Pattern">The pattern of .NET.</param>
     /// <param name="GroupCount">The number of groups.</param>

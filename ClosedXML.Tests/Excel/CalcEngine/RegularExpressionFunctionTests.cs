@@ -239,6 +239,30 @@ public class RegularExpressionFunctionTests
         Assert.AreEqual(expected, Replace(text, pattern, "x", ignoresCase: true));
     }
 
+    // U+212A is the sign for kelvin. Its other case is k.
+    [TestCase("[[:^ascii:]]", "Kiosk é\u212A", "Kiosk xx")]
+    [TestCase("[[:ascii:]]", "Kk\u212A😀", "xx\u212A😀")]
+    [TestCase("[^[:ascii:]]", "Kk\u212A😀", "Kkxx")]
+    [TestCase("[[:^ascii:]k]", "Kio\u212A", "xiox")]
+    [TestCase("[^[:xdigit:]]", "aAk\u212A", "aAxx")]
+    [TestCase("\\V", "k\n\u212A", "x\nx")]
+    public void Named_set_does_not_get_other_case_of_characters(string pattern, string text, string expected)
+    {
+        Assert.AreEqual(expected, Replace(text, pattern, "x", ignoresCase: true));
+    }
+
+    // A large range has many characters without another case.
+    [TestCase("[\\x{80}-\\x{FFFF}]", "Kiwi k é", "xiwi x x")]
+    [TestCase("[^\\x{80}-\\x{FFFF}]", "Kiwi k é", "KxxxxkxÉ", "É")]
+    [TestCase("[\\x{2000}-\\x{2200}\\x{4E00}-\\x{9FFF}\\x{410}-\\x{42F}]", "kK\u212Aя漢aå", "xxxxxax")]
+    [TestCase("[\\x{0}-\\x{60}\\x{4E00}-\\x{9FFF}]", "zZ1漢é", "xxxxé")]
+    [TestCase("[\\x{1000}-\\x{1042F}\\w-]", "𐐨𐑏-\u212Ak", "xxxxx")]
+    [TestCase("[\\x{1000}-\\x{1040F}]", "𐐨𐑏😀k", "x𐑏😀x")]
+    public void Large_range_ignores_case(string pattern, string text, string expected, string last = "é")
+    {
+        Assert.AreEqual(expected, Replace(text.Replace("é", last), pattern, "x", ignoresCase: true));
+    }
+
     [TestCase("𐐀+", "𐐀𐐨𐐁", "x𐐁")]
     [TestCase("[𐐀-𐐂]+", "𐐀𐐨𐐁𐐩𐐃", "x𐐃")]
     [TestCase("[^𐐀]", "𐐀𐐨𐐁", "𐐀𐐨x")]
@@ -372,6 +396,33 @@ public class RegularExpressionFunctionTests
         var pattern = string.Concat(Enumerable.Repeat("\\w", 5000));
         Assert.AreEqual("#VALUE!", Replace("😀", pattern, "x"));
         Assert.AreEqual("a", Replace("a", pattern, "x"));
+    }
+
+    // The allocated memory does not depend on the speed of the machine. The work for a class must not depend on the number of
+    // its items and on the number of characters at the same time.
+    [TestCase("\"[\"&REPT(\"\\S\",16000)&\"]\"", "😀", true)]
+    [TestCase("\"[^\"&REPT(\"\\S\",16000)&\"]\"", "a", false)]
+    [TestCase("\"[\"&REPT(\"[:^word:]\",3600)&\"]\"", "😀", true)]
+    [TestCase("\"[\"&REPT(\"𐐀-\U0010FFFF\",6500)&\"]\"", "😀", true)]
+    [TestCase("\"[\"&REPT(\"!-\uFFFD\",10000)&\"]\"", "a", true)]
+    [TestCase("REPT(\"[😀-\U0010FFFD]\",4000)", "😀", false)]
+    [TestCase("REPT(\"[^a]\",8000)", "😀", false)]
+    [TestCase("REPT(\"[[:^ascii:]]\",2700)", "😀", false)]
+    public void Long_pattern_with_large_sets_needs_little_memory(string pattern, string text, bool expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = text;
+        ws.Cell("A2").FormulaA1 = pattern;
+        var watch = Stopwatch.StartNew();
+        foreach (var ignoresCase in new[] { 0, 1 })
+        {
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            Assert.AreEqual(expected, ws.Evaluate($"REGEXTEST(A1,A2,{ignoresCase})"));
+            Assert.That(GC.GetAllocatedBytesForCurrentThread() - start, Is.LessThan(100_000_000));
+        }
+
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(60)));
     }
 
     [TestCase("\"a\",\"\\X\",\"x\"")] // The pattern

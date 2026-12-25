@@ -7,7 +7,8 @@ using System.Text;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// A set of characters above U+FFFF. A text has two UTF-16 units for each of them, so a class of .NET can't contain them.
+/// Creates the patterns for sets of characters above U+FFFF. A text has two UTF-16 units for each of them, so a class of
+/// .NET can't contain them. A pattern can have many classes, so the object keeps the results for the named sets.
 /// </summary>
 internal sealed class SupplementaryRanges
 {
@@ -24,51 +25,68 @@ internal sealed class SupplementaryRanges
     /// </summary>
     private static readonly Lazy<List<(int Letter, int OtherCase)>> CasedLetters = new(GetCasedLetters);
 
-    private readonly List<(int First, int Last)> _ranges = [];
+    private readonly Dictionary<int, List<(int First, int Last)>> _categoryRanges = [];
+    private readonly Dictionary<(int Categories, bool IsNegated), string?> _categoryPatterns = [];
 
     /// <summary>
-    /// Add the characters of the categories. See <see cref="PcreCharacterSet.Categories"/>.
+    /// Get the pattern for one character of a set.
     /// </summary>
-    internal void AddCategories(int categories)
-    {
-        if (categories == 0)
-            return;
-
-        foreach (var (first, last, category) in CategoryRanges.Value)
-        {
-            if ((categories & (1 << (int)category)) != 0)
-                _ranges.Add((first, last));
-        }
-    }
-
-    /// <summary>
-    /// Add the characters of a range. The range can start before the first character of this set.
-    /// </summary>
-    internal void AddRange(int first, int last, bool ignoresCase)
-    {
-        first = Math.Max(first, FirstCharacter);
-        if (last < first)
-            return;
-
-        _ranges.Add((first, last));
-        if (!ignoresCase)
-            return;
-
-        foreach (var (letter, otherCase) in CasedLetters.Value)
-        {
-            if (first <= letter && letter <= last)
-                _ranges.Add((otherCase, otherCase));
-        }
-    }
-
-    /// <summary>
-    /// Get the pattern for one character of the set.
-    /// </summary>
+    /// <param name="categories">The categories of the characters. See <see cref="PcreCharacterSet.Categories"/>.</param>
+    /// <param name="ranges">
+    /// The other characters, from <see cref="Merge"/>. The characters up to U+FFFF are not a part of the result.
+    /// </param>
+    /// <param name="ignoresCase">Add the other case of the letters in the <paramref name="ranges"/>?</param>
     /// <param name="isNegated">Get the pattern for one character above U+FFFF that is not in the set.</param>
     /// <returns><c>null</c> if no character matches.</returns>
-    internal string? GetPattern(bool isNegated)
+    internal string? GetPattern(int categories, List<(int First, int Last)> ranges, bool ignoresCase, bool isNegated)
     {
-        var ranges = Merge();
+        if (ranges.Count > 0 && ranges[^1].Last >= FirstCharacter)
+            return CreatePattern(Merge([.. GetRanges(categories), .. GetCharacters(ranges, ignoresCase)]), isNegated);
+
+        if (!_categoryPatterns.TryGetValue((categories, isNegated), out var pattern))
+            _categoryPatterns.Add((categories, isNegated), pattern = CreatePattern(GetRanges(categories), isNegated));
+
+        return pattern;
+    }
+
+    /// <summary>
+    /// Get the merged ranges of the categories.
+    /// </summary>
+    private List<(int First, int Last)> GetRanges(int categories)
+    {
+        if (!_categoryRanges.TryGetValue(categories, out var ranges))
+        {
+            ranges = Merge(CategoryRanges.Value.Where(x => (categories & (1 << (int)x.Category)) != 0).Select(static x => (x.First, x.Last)).ToList());
+            _categoryRanges.Add(categories, ranges);
+        }
+
+        return ranges;
+    }
+
+    private static List<(int First, int Last)> GetCharacters(List<(int First, int Last)> ranges, bool ignoresCase)
+    {
+        var characters = new List<(int First, int Last)>();
+        foreach (var range in ranges)
+        {
+            if (range.Last < FirstCharacter)
+                continue;
+
+            var (first, last) = (Math.Max(range.First, FirstCharacter), range.Last);
+            characters.Add((first, last));
+            if (!ignoresCase)
+                continue;
+
+            var letters = CasedLetters.Value;
+            var index = letters.BinarySearch((first, 0));
+            for (index = index < 0 ? ~index : index; index < letters.Count && letters[index].Letter <= last; ++index)
+                characters.Add((letters[index].OtherCase, letters[index].OtherCase));
+        }
+
+        return characters;
+    }
+
+    private static string? CreatePattern(List<(int First, int Last)> ranges, bool isNegated)
+    {
         if (isNegated)
             ranges = GetComplement(ranges);
 
@@ -77,26 +95,40 @@ internal sealed class SupplementaryRanges
 
         // The second units for each first unit. Many first units have the same second units.
         var secondUnits = new SortedDictionary<int, StringBuilder>();
+        var allSecondUnits = new StringBuilder();
         foreach (var (first, last) in ranges)
         {
             for (var start = first; start <= last; start = (start | 0x3FF) + 1)
             {
-                var unit = start >> 10;
-                if (!secondUnits.TryGetValue(unit, out var units))
-                    secondUnits.Add(unit, units = new StringBuilder());
+                // A range can have all second units of many first units.
+                var end = Math.Min(last, start | 0x3FF);
+                if ((start & 0x3FF) == 0 && (last - start) >> 10 > 0)
+                {
+                    end = ((last + 1) & ~0x3FF) - 1;
+                    allSecondUnits.Append(GetUnits(GetFirstUnit(start), GetFirstUnit(end)));
+                    start = end;
+                    continue;
+                }
 
-                units.Append(GetUnits(0xDC00 + (start & 0x3FF), 0xDC00 + (Math.Min(last, start | 0x3FF) & 0x3FF)));
+                if (!secondUnits.TryGetValue(GetFirstUnit(start), out var units))
+                    secondUnits.Add(GetFirstUnit(start), units = new StringBuilder());
+
+                units.Append(GetUnits(0xDC00 + (start & 0x3FF), 0xDC00 + (end & 0x3FF)));
             }
         }
 
         var alternatives = secondUnits
-            .GroupBy(x => x.Value.ToString(), x => 0xD800 - (FirstCharacter >> 10) + x.Key, StringComparer.Ordinal)
+            .GroupBy(x => x.Value.ToString(), x => x.Key, StringComparer.Ordinal)
             .Select(x => $"[{GetUnits(x)}][{x.Key}]")
             .ToList();
+        if (allSecondUnits.Length > 0)
+            alternatives.Add($@"[{allSecondUnits}][\uDC00-\uDFFF]");
 
         // Most characters of a text are not a pair, so check the first unit before the alternatives.
         return alternatives.Count == 1 ? alternatives[0] : $@"(?=[\uD800-\uDBFF])(?:{string.Join('|', alternatives)})";
     }
+
+    private static int GetFirstUnit(int character) => 0xD800 + ((character - FirstCharacter) >> 10);
 
     private static string GetUnits(IEnumerable<int> units)
     {
@@ -120,10 +152,14 @@ internal sealed class SupplementaryRanges
 
     private static string GetUnits(int first, int last) => first == last ? $@"\u{first:X4}" : $@"\u{first:X4}-\u{last:X4}";
 
-    private List<(int First, int Last)> Merge()
+    /// <summary>
+    /// Sort the ranges and join the ranges that overlap or that are next to each other.
+    /// </summary>
+    internal static List<(int First, int Last)> Merge(List<(int First, int Last)> ranges)
     {
+        ranges.Sort();
         var merged = new List<(int First, int Last)>();
-        foreach (var (first, last) in _ranges.Order())
+        foreach (var (first, last) in ranges)
         {
             if (merged.Count > 0 && first <= merged[^1].Last + 1)
                 merged[^1] = (merged[^1].First, Math.Max(merged[^1].Last, last));

@@ -28,6 +28,7 @@ internal sealed class PcrePattern
     private readonly RegexOptions _options;
     private readonly PcreTranslator.Result _translation;
     private readonly Regex _regex;
+    private readonly Lazy<string> _exactPattern;
     private readonly Lazy<Regex> _exactRegex;
     private readonly Lazy<Regex> _longerRegex;
     private readonly Lazy<Regex> _longerExactRegex;
@@ -38,9 +39,10 @@ internal sealed class PcrePattern
         _options = RegexOptions.CultureInvariant | (ignoresCase ? RegexOptions.IgnoreCase : RegexOptions.None);
         _translation = PcreTranslator.Translate(pattern, ignoresCase, isExact: false);
         _regex = CreateRegex(_translation.Pattern);
-        _exactRegex = new Lazy<Regex>(() => CreateRegex(GetExactPattern()));
+        _exactPattern = new Lazy<string>(GetExactPattern);
+        _exactRegex = new Lazy<Regex>(() => CreateRegex(_exactPattern.Value));
         _longerRegex = new Lazy<Regex>(() => CreateRegex(GetLongerPattern(_translation.Pattern)));
-        _longerExactRegex = new Lazy<Regex>(() => CreateRegex(GetLongerPattern(GetExactPattern())));
+        _longerExactRegex = new Lazy<Regex>(() => CreateRegex(GetLongerPattern(_exactPattern.Value)));
     }
 
     internal int GroupCount => _translation.GroupCount;
