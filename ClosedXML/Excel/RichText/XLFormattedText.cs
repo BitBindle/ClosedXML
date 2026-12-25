@@ -15,7 +15,7 @@ namespace ClosedXML.Excel
         /// Font used for a new rich text run, never modified. It is generally provided by a container of the formatted text.
         /// </summary>
         private readonly XLFontFormatValue _defaultFont;
-        private readonly List<XLRichString> _richTexts = new();
+        private List<XLRichString> _richTexts = new();
         private XLPhonetics? _phonetics;
 
         protected XLFormattedText(XLFontFormatValue defaultFont, XLWorkbookStyles styles)
@@ -29,7 +29,17 @@ namespace ClosedXML.Excel
 
         public Int32 Count => _richTexts.Count;
 
-        public int Length { get; private set; }
+        public int Length
+        {
+            get
+            {
+                var length = 0;
+                foreach (var richText in _richTexts)
+                    length += richText.Text.Length;
+
+                return length;
+            }
+        }
 
         public String Text => ToString();
 
@@ -44,18 +54,18 @@ namespace ClosedXML.Excel
 
         public IXLRichString AddText(String text)
         {
-            var richText = new XLRichString(text, _defaultFont, this, Styles, OnContentChanged);
-            AddText(richText);
-            OnContentChanged();
+            ArgumentNullException.ThrowIfNull(text);
+            var richText = new XLRichString(text, _defaultFont, this, Styles, OnStringChanged);
+            AddChangedText(richText);
             return richText;
         }
 
         public IXLRichString AddText(String text, IXLFontBase font)
         {
+            ArgumentNullException.ThrowIfNull(text);
             var richFont = XLFontFormatValue.FromFontBase(font, Styles);
-            var richText = new XLRichString(text, richFont, this, Styles, OnContentChanged);
-            AddText(richText);
-            OnContentChanged();
+            var richText = new XLRichString(text, richFont, this, Styles, OnStringChanged);
+            AddChangedText(richText);
             return richText;
         }
 
@@ -66,16 +76,13 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> ClearText()
         {
-            ClearContent();
-            OnContentChanged();
+            ReplaceTexts(new List<XLRichString>());
             return this;
         }
 
         public IXLFormattedText<T> ClearFont()
         {
-            String text = Text;
-            ClearContent();
-            AddText(text);
+            ReplaceTexts(new List<XLRichString> { new(Text, _defaultFont, this, Styles, OnStringChanged) });
             return this;
         }
 
@@ -100,9 +107,10 @@ namespace ClosedXML.Excel
             var retVal = new XLFormattedText<T>(_defaultFont, Styles);
 
             var lastPosition = 0;
+            var takenLength = 0;
             foreach (var rt in _richTexts)
             {
-                if (lastPosition >= index + 1 + length) // We already have what we need
+                if (lastPosition >= index + length) // We already have what we need
                 {
                     newRichTexts.Add(rt);
                 }
@@ -111,20 +119,24 @@ namespace ClosedXML.Excel
                     var startIndex = index - lastPosition;
 
                     if (startIndex > 0)
-                        newRichTexts.Add(new XLRichString(rt.Text[..startIndex], rt.Font, this, Styles, OnContentChanged));
+                        newRichTexts.Add(new XLRichString(rt.Text[..startIndex], rt.Font, this, Styles, OnStringChanged));
                     else if (startIndex < 0)
                         startIndex = 0;
 
-                    var leftToTake = length - retVal.Length;
+                    var leftToTake = length - takenLength;
                     if (leftToTake > rt.Text.Length - startIndex)
                         leftToTake = rt.Text.Length - startIndex;
 
-                    var newRt = new XLRichString(rt.Text.Substring(startIndex, leftToTake), rt.Font, this, Styles, OnContentChanged);
+                    // A string without a split stays, so a change of the object that the caller already has still applies.
+                    var newRt = leftToTake == rt.Text.Length
+                        ? rt
+                        : new XLRichString(rt.Text.Substring(startIndex, leftToTake), rt.Font, this, Styles, OnStringChanged);
                     newRichTexts.Add(newRt);
                     retVal.AddText(newRt);
+                    takenLength += leftToTake;
 
                     if (startIndex + leftToTake < rt.Text.Length)
-                        newRichTexts.Add(new XLRichString(rt.Text.Substring(startIndex + leftToTake), rt.Font, this, Styles, OnContentChanged));
+                        newRichTexts.Add(new XLRichString(rt.Text.Substring(startIndex + leftToTake), rt.Font, this, Styles, OnStringChanged));
                 }
                 else // We haven't reached the desired position yet
                 {
@@ -133,23 +145,22 @@ namespace ClosedXML.Excel
                 lastPosition += rt.Text.Length;
             }
 
-            _richTexts.Clear();
-            _richTexts.AddRange(newRichTexts);
-            OnContentChanged();
+            // The text and the formats are the same as before, so this is not a change. The next change writes the new strings.
+            _richTexts = newRichTexts;
             return retVal;
         }
 
         public IXLFormattedText<T> CopyFrom(IXLFormattedText<T> original)
         {
-            ClearContent();
+            var newRichTexts = new List<XLRichString>(original.Count);
             foreach (var richText in original)
             {
                 var copyFont = XLFontFormatValue.FromFontBase(richText, Styles);
-                var copyText = new XLRichString(richText.Text, copyFont, this, Styles, OnContentChanged);
-                AddText(copyText);
+                var copyText = new XLRichString(richText.Text, copyFont, this, Styles, OnStringChanged);
+                newRichTexts.Add(copyText);
             }
 
-            OnContentChanged();
+            ReplaceTexts(newRichTexts);
             return this;
         }
 
@@ -206,7 +217,44 @@ namespace ClosedXML.Excel
         protected void AddText(XLRichString richText)
         {
             _richTexts.Add(richText);
-            Length += richText.Text.Length;
+        }
+
+        /// <summary>
+        /// Add the text and use the change. If the owner refuses the change, for example because the text is too long, the
+        /// formatted text stays as it was.
+        /// </summary>
+        private void AddChangedText(XLRichString richText)
+        {
+            AddText(richText);
+            try
+            {
+                OnContentChanged();
+            }
+            catch
+            {
+                _richTexts.RemoveAt(_richTexts.Count - 1);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// This method is called when a string changed its text or its format.
+        /// </summary>
+        /// <remarks>
+        /// The caller can keep a string that this text no longer has, for example after a split. Such a change must not
+        /// replace the content of the owner, because the owner does not get the changed string.
+        /// </remarks>
+        protected void OnStringChanged(XLRichString changedText)
+        {
+            // Search from the end, because a caller usually sets the format of the string that it added last.
+            for (var i = _richTexts.Count - 1; i >= 0; --i)
+            {
+                if (ReferenceEquals(_richTexts[i], changedText))
+                {
+                    OnContentChanged();
+                    return;
+                }
+            }
         }
 
         /// <summary>
@@ -217,10 +265,22 @@ namespace ClosedXML.Excel
             // Do nothing, intended to be overriden.
         }
 
-        private void ClearContent()
+        /// <summary>
+        /// Replace all strings and use the change. If the owner refuses the change, the formatted text stays as it was.
+        /// </summary>
+        private void ReplaceTexts(List<XLRichString> newRichTexts)
         {
-            _richTexts.Clear();
-            Length = 0;
+            var oldRichTexts = _richTexts;
+            _richTexts = newRichTexts;
+            try
+            {
+                OnContentChanged();
+            }
+            catch
+            {
+                _richTexts = oldRichTexts;
+                throw;
+            }
         }
     }
 }

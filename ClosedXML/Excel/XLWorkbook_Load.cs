@@ -384,7 +384,7 @@ namespace ClosedXML.Excel
 
                             // An earlier version could write a label together with a function. The cell has the function.
                             if (tableColumn.TotalsRowLabel?.Value is { } totalsRowLabel && xlField.TotalsRowFunction == XLTotalsRowFunction.None)
-                                xlField.TotalsRowLabel = XStringConvert.Decode(totalsRowLabel);
+                                xlField.LoadTotalsRowLabel(XStringConvert.Decode(totalsRowLabel));
                         }
                     }
                 }

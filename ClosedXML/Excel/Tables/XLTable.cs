@@ -2055,6 +2055,21 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Uses the rich text of a cell as the label of its field, if the cell is in the totals row. The method does not write
+        /// the cell, because the cell would lose the formats of the text.
+        /// </summary>
+        internal void SetTotalsRowLabelFromCell(Point point, string text)
+        {
+            if (!ShowTotalsRow || !RangeAddress.IsValid || !Area.SliceFromBottom(1).Contains(point))
+                return;
+
+            var fieldIndex = point.Column - Area.LeftColumn;
+            var hasNames = HasCurrentFieldNames || !ShowHeaderRow || HasUniqueHeaderNames();
+            var field = hasNames ? (XLTableField)Field(fieldIndex) : _fieldNames.Values.FirstOrDefault(f => f.Index == fieldIndex);
+            field?.SetTotalsRowLabelFromCell(text);
+        }
+
+        /// <summary>
         /// Renames the fields after a change of their header cells. The fields can swap their names.
         /// </summary>
         private void RenameFieldsFromCells(List<(XLTableField Field, string Name)> changedNames)
