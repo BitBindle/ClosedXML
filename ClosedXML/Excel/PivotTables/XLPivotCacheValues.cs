@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using ClosedXML.Excel.Cells;
 using ClosedXML.Extensions;
 using DocumentFormat.OpenXml;
@@ -47,6 +48,11 @@ namespace ClosedXML.Excel
         /// <inheritdoc cref="XLPivotCacheValuesStats.ContainsNonDate"/>
         private bool _containsNonDate;
 
+        /// <summary>
+        /// The number of the first records that have a shared item for their value. The next records can also have one.
+        /// </summary>
+        private int _recordsWithSharedItem;
+
         /// <param name="valueSlice">The values of the sheet.</param>
         /// <param name="column">The column of the field in the sheet.</param>
         /// <param name="firstRow">The row of the first record.</param>
@@ -85,6 +91,7 @@ namespace ClosedXML.Excel
             : this(original._sharedItems.Copy(), original.Stats)
         {
             _values.AddRange(original._values);
+            _recordsWithSharedItem = original._recordsWithSharedItem;
             _stringStorage.AddRange(original._stringStorage);
             Formula = original.Formula;
             IsDatabaseField = original.IsDatabaseField;
@@ -302,17 +309,61 @@ namespace ClosedXML.Excel
         /// <returns>Index in shared items.</returns>
         internal int GetOrAddSharedItem(XLCellValue value)
         {
-            var sharedItemsIndex = _sharedItems.IndexOf(value);
+            // The pivot cache has a time as a date. A user can also use the date of the file.
+            var item = value.IsDateTime || value.IsTimeSpan
+                ? XLPivotCacheValue.FromPivotDate(XLPivotCacheValue.ToPivotDate(value))
+                : value;
+
+            var sharedItemsIndex = _sharedItems.IndexOf(item);
             if (sharedItemsIndex >= 0)
                 return sharedItemsIndex;
 
             // Not in shared items, make sure it actually is present.
-            if (!ContainsRecord(value))
+            if (!ContainsRecord(item))
                 throw new ArgumentException($"Value '{value}' not among cache field values.");
 
-            _sharedItems.Add(value);
+            _sharedItems.Add(item);
 
             return _sharedItems.Count - 1;
+        }
+
+        /// <summary>
+        /// Correct the times of an old ClosedXML version after the load of the records. The old version wrote the time 14:30 as
+        /// 1899-12-30T14:30 to the records, but as 1899-12-31T14:30 to the shared items. Only such a file has all shared items exactly
+        /// one day after the records. A set of dates is never equal to the same set one day later, so no other file of ClosedXML
+        /// meets the condition.
+        /// </summary>
+        internal void CorrectLateSharedItems()
+        {
+            var lateDates = _sharedItems.GetEarlyDates().ToHashSet();
+            if (lateDates.Count > 0 && lateDates.SetEquals(_values.Where(static value => value.CanBeLate).Select(static value => value.GetDateTime().AddDays(1))))
+                _sharedItems.MoveEarlyDates();
+        }
+
+        /// <summary>
+        /// Add a shared item for each value of the records that has none. A loaded field can have such values. An example is a field with
+        /// numbers that no pivot table has on an axis.
+        /// </summary>
+        /// <returns>Does the field have new shared items?</returns>
+        internal bool AddSharedItemsOfRecords()
+        {
+            if (_recordsWithSharedItem == _values.Count)
+                return false;
+
+            var oldCount = _sharedItems.Count;
+            var uniqueItems = new HashSet<XLCellValue>(_sharedItems.GetCellValues(), XLCellValueComparer.OrdinalIgnoreCase);
+            for (; _recordsWithSharedItem < _values.Count; ++_recordsWithSharedItem)
+            {
+                var record = _values[_recordsWithSharedItem];
+                if (record.Type == XLPivotCacheValueType.Index)
+                    continue;
+
+                var value = record.GetCellValue(_stringStorage, _sharedItems);
+                if (uniqueItems.Add(value))
+                    _sharedItems.Add(value);
+            }
+
+            return _sharedItems.Count > oldCount;
         }
 
         /// <summary>
@@ -342,6 +393,14 @@ namespace ClosedXML.Excel
                 if (value.IsError)
                     value = value.GetError().ToFileError();
 
+                // A date and a time with the same number are one value of the pivot cache.
+                var pivotDate = default(DateTime);
+                if (value.IsDateTime || value.IsTimeSpan)
+                {
+                    pivotDate = XLPivotCacheValue.ToPivotDate(value);
+                    value = XLPivotCacheValue.FromPivotDate(pivotDate);
+                }
+
                 // Add to shared items first, because value can be an index to shared items.
                 if (uniqueItems.Add(value))
                     _sharedItems.Add(value);
@@ -364,17 +423,14 @@ namespace ClosedXML.Excel
                         AddError(value.GetError());
                         break;
                     case XLDataType.DateTime:
-                        AddDateTime(value.GetDateTime());
-                        break;
-                    case XLDataType.TimeSpan:
-                        // TimeSpan is represented as datetime in pivot cache, e.g. 14:30 into 1899-12-30T14:30:00
-                        var adjustedTimeSpan = DateTime.FromOADate(0).Add(value.GetTimeSpan());
-                        AddDateTime(adjustedTimeSpan);
+                        AddDateTime(pivotDate);
                         break;
                     default:
                         throw new UnreachableException();
                 }
             }
+
+            _recordsWithSharedItem = _values.Count;
         }
 
         [SuppressMessage("ReSharper", "CompareOfFloatsByEqualityOperator", Justification = "double.IsInteger() in NET7 uses same method.")]

@@ -13,7 +13,7 @@ namespace ClosedXML.Excel;
 /// </summary>
 /// <remarks>
 /// A refresh of the cache and a new cache make new fields and items, so an element that refers to one of them is gone. A data field
-/// stays, if the new cache has its field.
+/// stays, if the new cache has its field. The date filter of a timeline also stays.
 /// </remarks>
 internal sealed class XLPivotTableOtherContent
 {
@@ -99,6 +99,20 @@ internal sealed class XLPivotTableOtherContent
     {
         RemoveFilters(static filter => filter.GetXml() is null);
         return _filters.Select(static filter => filter.GetXml()!).ToList();
+    }
+
+    /// <summary>
+    /// Get copies of the filters of a field that do not use the values of a data field. These are the label filters and the date
+    /// filters.
+    /// </summary>
+    internal List<XElement> GetFiltersWithoutDataField(int fieldIndex)
+    {
+        return _filters
+            .Where(filter => filter.FilterField == fieldIndex && !filter.IsMeasureFilter)
+            .Select(static filter => filter.GetXml())
+            .OfType<XElement>()
+            .Select(static xml => new XElement(xml))
+            .ToList();
     }
 
     /// <summary>

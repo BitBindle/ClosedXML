@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using ClosedXML.Excel.Cells;
 using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
 {
@@ -86,11 +88,8 @@ namespace ClosedXML.Excel
                     AddError(value.GetError());
                     break;
                 case XLDataType.DateTime:
-                    AddDateTime(value.GetDateTime());
-                    break;
                 case XLDataType.TimeSpan:
-                    var timeSpan = value.GetTimeSpan().ToSerialDateTime().ToSerialDateTime();
-                    AddDateTime(timeSpan);
+                    AddDateTime(XLPivotCacheValue.ToPivotDate(value));
                     break;
                 default:
                     throw new UnreachableException();
@@ -134,6 +133,36 @@ namespace ClosedXML.Excel
             foreach (var value in _values)
             {
                 yield return value.GetCellValue(_stringStorage, this);
+            }
+        }
+
+        /// <summary>
+        /// Get the dates of the items that can be one day too late.
+        /// </summary>
+        /// <seealso cref="XLPivotCacheValue.CanBeLate"/>
+        internal IEnumerable<DateTime> GetEarlyDates()
+        {
+            return _values.Where(static value => value.CanBeLate).Select(static value => value.GetDateTime());
+        }
+
+        /// <summary>
+        /// Move the dates of <see cref="GetEarlyDates"/> to the day before.
+        /// </summary>
+        internal void MoveEarlyDates()
+        {
+            for (var i = 0; i < _values.Count; ++i)
+            {
+                if (!_values[i].CanBeLate)
+                    continue;
+
+                _values[i] = XLPivotCacheValue.ForDateTime(_values[i].GetDateTime().AddDays(-1));
+
+                // The save writes the element, and not the value.
+                if (GetElement(i)?.CloneNode(true) is DateTimeItem item)
+                {
+                    item.Val = _values[i].GetDateTime();
+                    _elements![i] = item;
+                }
             }
         }
 

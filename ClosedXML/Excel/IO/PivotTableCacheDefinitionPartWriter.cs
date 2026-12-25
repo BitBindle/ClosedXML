@@ -8,6 +8,7 @@ using System.Linq;
 using ClosedXML.Extensions;
 using ClosedXML.IO;
 using static ClosedXML.Excel.XLWorkbook;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Excel.IO
 {
@@ -312,8 +313,7 @@ namespace ClosedXML.Excel.IO
                         XLDataType.Number => new NumberItem { Val = value.GetNumber() },
                         XLDataType.Text => new StringItem { Val = XmlEncoder.EncodeString(value.GetText(), escapeLineFeed: true) },
                         XLDataType.Error => new ErrorItem { Val = value.GetError().ToFileString() },
-                        XLDataType.DateTime => new DateTimeItem { Val = value.GetDateTime() },
-                        XLDataType.TimeSpan => new DateTimeItem { Val = DateTime.FromOADate(value.GetUnifiedNumber()) },
+                        XLDataType.DateTime => new DateTimeItem { Val = fieldValues.SharedItems.GetValue((uint)itemIndex).GetDateTime() },
                         _ => throw new InvalidOperationException()
                     };
                     sharedItems.AppendChild(toAdd);
@@ -321,6 +321,24 @@ namespace ClosedXML.Excel.IO
             }
 
             // End CacheFields
+
+            if (context.PivotCacheIds.TryGetValue(pivotCache, out var pivotCacheId))
+                SetPivotCacheId(pivotCacheDefinition, pivotCacheId);
+        }
+
+        /// <summary>
+        /// Write the id that the slicers and the timelines use for the cache.
+        /// </summary>
+        private static void SetPivotCacheId(PivotCacheDefinition definition, uint pivotCacheId)
+        {
+            if (PivotCachesWithoutWorksheet.GetExtension(definition) is { } extension)
+            {
+                extension.PivotCacheId = pivotCacheId;
+                return;
+            }
+
+            var extensionList = definition.GetFirstChild<PivotCacheDefinitionExtensionList>() ?? definition.AppendChild(new PivotCacheDefinitionExtensionList());
+            extensionList.PrependChild(new PivotCacheDefinitionExtension(new X14.PivotCacheDefinition { PivotCacheId = pivotCacheId }) { Uri = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}" });
         }
 
         private static CacheSource CreateSource(IXLPivotSource source)
