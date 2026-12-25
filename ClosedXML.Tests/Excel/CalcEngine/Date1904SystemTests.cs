@@ -75,6 +75,8 @@ public class Date1904SystemTests
     [TestCase("EDATE(DATE(9999,12,1),1)", XLError.NumberInvalid)]
     [TestCase("EDATE(-1463,0)", XLError.NumberInvalid)]
     [TestCase("WORKDAY(DATE(9999,12,31),1)", XLError.NumberInvalid)]
+    [TestCase("WORKDAY(DATE(1904,1,1),-1100)", XLError.NumberInvalid)]
+    [TestCase("WORKDAY(-1,1)", XLError.NumberInvalid)]
     [TestCase("DATEVALUE(\"1903-12-31\")", XLError.IncompatibleValue)]
     [TestCase("DATEVALUE(\"December 1903\")", XLError.IncompatibleValue)]
     [TestCase("EDATE(\"1903-12-31\",0)", XLError.IncompatibleValue)]
@@ -102,6 +104,33 @@ public class Date1904SystemTests
     [TestCase("YEARFRAC(DATE(2020,1,1),\"2020-12-31\",3)", (1462 - 365) / 365d)]
     [Issue("333")]
     public void Text_date_of_some_functions_is_1462_days_earlier(string formula, double expected)
+    {
+        using var wb = CreateWorkbook();
+
+        Assert.AreEqual(expected, wb.Evaluate(formula).GetNumber(), 1e-10);
+    }
+
+    // These functions convert the serial date of the 1900 date system as EDATE does, so the result can be before 1904.
+    [TestCase("EOMONTH(DATE(1904,1,1),-1)", -1)]
+    [TestCase("WORKDAY(DATE(1904,1,1),-1)", -1)]
+    [TestCase("WORKDAY.INTL(DATE(1904,1,1),-1,\"1111000\")", -5)]
+    [TestCase("COUPPCD(DATE(1904,1,1),DATE(1904,6,15),1)", -200)]
+    [Issue("333")]
+    public void Result_before_1904_is_a_negative_serial_date(string formula, double expected)
+    {
+        using var wb = CreateWorkbook();
+
+        Assert.AreEqual(expected, wb.Evaluate(formula).GetNumber());
+    }
+
+    // The text has the same number in each date system.
+    [TestCase("EDATE(\"43904\",0)", 43904)]
+    [TestCase("EDATE(\"12:00\",0)", 0)]
+    [TestCase("EOMONTH(\"0\",0)", 30)]
+    [TestCase("YEARFRAC(\"0\",\"365\",3)", 1)]
+    [TestCase("YEARFRAC(0,\"365\",3)", 1)]
+    [Issue("333")]
+    public void Text_without_a_date_has_its_number(string formula, double expected)
     {
         using var wb = CreateWorkbook();
 
@@ -262,6 +291,91 @@ public class Date1904SystemTests
         CollectionAssert.AreEqual(new[] { "3000000" }, ReadValues(secondSave));
     }
 
+    // An OLE Automation date starts at 0100-01-01, so the save can't write the time of the day before it.
+    [TestCase(-658896.5)]
+    [TestCase(-658896.000001)]
+    [TestCase(-658897)]
+    [Issue("333")]
+    public void Number_before_the_first_date_stays_a_number_after_a_load(double number)
+    {
+        using var wb = CreateWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.Value = number;
+        cell.Style.NumberFormat.Format = "yyyy-mm-dd";
+        using var stream = PackageEditor.Save(wb);
+
+        using var loaded = new XLWorkbook(stream);
+
+        Assert.AreEqual(number, loaded.Worksheet(1).Cell("A1").GetDouble());
+        Assert.IsFalse(loaded.Worksheet(1).Cell("A1").TryGetValue(out DateTime _));
+        using var secondSave = PackageEditor.Save(loaded);
+        CollectionAssert.AreEqual(new[] { number.ToString(CultureInfo.InvariantCulture) }, ReadValues(secondSave));
+    }
+
+    [Test]
+    [Issue("333")]
+    public void First_date_of_the_automation_dates_is_a_date_after_a_load()
+    {
+        using var wb = CreateWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.Value = -658896;
+        cell.Style.NumberFormat.Format = "yyyy-mm-dd";
+        using var stream = PackageEditor.Save(wb);
+
+        using var loaded = new XLWorkbook(stream);
+
+        Assert.AreEqual(new DateTime(100, 1, 1), loaded.Worksheet(1).Cell("A1").GetDateTime());
+        Assert.AreEqual(new DateTime(100, 1, 1), loaded.Worksheet(1).Cell("A1").GetValue<DateTime>());
+        using var secondSave = PackageEditor.Save(loaded);
+        CollectionAssert.AreEqual(new[] { "-658896" }, ReadValues(secondSave));
+    }
+
+    [TestCase(-1, "yyyy-mm-dd", "-1904-01-02")]
+    [TestCase(-1.25, "yyyy-mm-dd hh:mm", "-1904-01-02 06:00")]
+    [TestCase(-1462, "yyyy-mm-dd", "-1908-01-02")]
+    [TestCase(42369, "yyyy-mm-dd", "2020-01-01")]
+    [Issue("333")]
+    public void Text_of_a_cell_is_the_same_before_a_save_and_after_a_load(double number, string format, string expected)
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "Day";
+        ws.Cell("A2").Value = number;
+        ws.Cell("A2").Style.NumberFormat.Format = format;
+        ws.Column(1).AdjustToContents();
+        ws.Range("A1:A2").SetAutoFilter().Column(1).AddFilter(expected);
+        Assert.AreEqual(expected, ws.Cell("A2").GetFormattedString());
+        Assert.AreEqual(expected, ws.Evaluate($"TEXT(A2,\"{format}\")").GetText());
+        Assert.IsFalse(ws.Row(2).IsHidden);
+
+        using var stream = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(stream);
+        var loadedSheet = loaded.Worksheet(1);
+
+        Assert.IsTrue(loadedSheet.Cell("A2").Value.IsDateTime);
+        Assert.AreEqual(expected, loadedSheet.Cell("A2").GetFormattedString());
+        Assert.AreEqual(expected, loadedSheet.Evaluate($"TEXT(A2,\"{format}\")").GetText());
+        loadedSheet.AutoFilter.Reapply();
+        Assert.IsFalse(loadedSheet.Row(2).IsHidden);
+        loadedSheet.Column(1).AdjustToContents();
+        Assert.AreEqual(ws.Column(1).Width, loadedSheet.Column(1).Width, 0.01);
+    }
+
+    [Test]
+    [Issue("333")]
+    public void Text_of_a_date_before_1904_has_the_number_of_the_file()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = new DateTime(1903, 12, 31);
+        ws.Cell("A1").Style.NumberFormat.Format = "0";
+
+        Assert.AreEqual("-1", ws.Cell("A1").GetFormattedString());
+        Assert.AreEqual("-1", ws.Evaluate("TEXT(A1,\"0\")").GetText());
+        using var stream = PackageEditor.Save(wb);
+        CollectionAssert.AreEqual(new[] { "-1" }, ReadValues(stream));
+    }
+
     [Test]
     [Issue("333")]
     public void Text_of_a_cell_uses_the_date_system()
@@ -277,7 +391,7 @@ public class Date1904SystemTests
         ws.Cell("A5").Style.NumberFormat.Format = "0";
 
         CollectionAssert.AreEqual(
-            new[] { "2020-01-01", "2020-01-01", "-1904-01-02", "1900-03-01", "42369" },
+            new[] { "2020-01-01", "2020-01-01", "-1904-01-02", "-1907-11-02", "42369" },
             ws.Column(1).CellsUsed().Select(static cell => cell.GetFormattedString()));
     }
 
@@ -309,6 +423,24 @@ public class Date1904SystemTests
 
         wb.SetUse1904DateSystem(false);
         Assert.AreEqual(43831, ws.Cell("B1").Value.GetNumber());
+    }
+
+    [Test]
+    [Issue("333")]
+    public void Calculation_uses_the_culture_of_its_start()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        using var wb = CreateWorkbook();
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+            Assert.AreEqual("1,5", wb.Evaluate("1.5&\"\"").GetText());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [TestCase(true, 43831)]

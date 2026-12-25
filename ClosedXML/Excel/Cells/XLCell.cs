@@ -588,12 +588,9 @@ namespace ClosedXML.Excel
             if (!value.IsUnifiedNumber)
                 return value.ToString(culture);
 
-            // Excel shows a negative number for a date before 1904. The text of such a cell keeps the date.
+            // The file has this number, so a load does not change the text. A date before 1904 has a negative number.
             var use1904DateSystem = Worksheet.Workbook.Use1904DateSystem;
-            var number = value.GetUnifiedNumber(use1904DateSystem);
-            return value.IsDateTime && number < 0
-                ? value.GetUnifiedNumber().ToExcelFormat(numberFormat, culture, use1904DateSystem: false)
-                : number.ToExcelFormat(numberFormat, culture, use1904DateSystem);
+            return value.GetUnifiedNumber(use1904DateSystem).ToExcelFormat(numberFormat, culture, use1904DateSystem);
         }
 
         public void InvalidateFormula()

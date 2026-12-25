@@ -1395,7 +1395,7 @@ namespace ClosedXML.Excel
                     return;
 
                 field = value;
-                CalcEngine.OnDateSystemChanged(this);
+                _calcEngine?.OnDateSystemChanged(this);
             }
         }
 

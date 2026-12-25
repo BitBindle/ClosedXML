@@ -470,7 +470,11 @@ namespace ClosedXML.Excel
         /// <returns><c>false</c>, if a <see cref="DateTime"/> can't have the date.</returns>
         internal static bool TryGetDate1904(double serialDate, out DateTime date)
         {
-            if (!(serialDate + Calendar1904Offset).IsValidOADateNumber())
+            // An OLE Automation date starts at 0100-01-01. The time of a negative serial date goes forward here, but
+            // IsValidOADateNumber also accepts the numbers of the first day with a time that goes backward.
+            const int firstDay = -657434;
+            var serialDate1900 = serialDate + Calendar1904Offset;
+            if (serialDate1900 < firstDay || !serialDate1900.IsValidOADateNumber())
             {
                 date = default;
                 return false;

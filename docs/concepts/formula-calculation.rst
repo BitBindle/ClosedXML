@@ -340,8 +340,12 @@ These rules apply to the other values:
   the result of a formula and to a number that code sets. The save writes the
   number without a change. If the cell has a date format, a load of the file
   gives a ``DateTime``.
-* ``IXLCell.GetValue<DateTime>()`` and ``IXLCell.GetFormattedString()`` convert
-  such a number with the date system of the workbook.
+* ``IXLCell.GetValue<DateTime>()`` converts such a number with the date system of
+  the workbook.
+* ``IXLCell.GetFormattedString()`` formats the number of the date system of the
+  workbook, as ``TEXT`` does. This also applies to a ``DateTime`` value. A date
+  before 1904-01-01 has a text with a minus sign, e.g. ``-1904-01-02`` for
+  1903-12-31.
 * An ``XLCellValue`` doesn't know its workbook. So ``GetUnifiedNumber()`` and
   ``IXLCell.GetValue<double>()`` of a ``DateTime`` value give the serial date of
   the 1900 date system.
@@ -359,12 +363,20 @@ The functions have these rules of Excel in the 1904 date system:
 
 * A text with a date before 1904-01-01 is not a date, e.g.
   ``=DATEVALUE("1903-12-31")`` gives ``#VALUE!``.
-* ``DATE``, ``YEAR`` and most other functions don't accept a negative serial date.
-  ``EDATE`` and ``EOMONTH`` can give one, and ``TEXT`` formats it with a minus sign,
-  e.g. ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
+* ``DATE`` doesn't give a date before 1904-01-01. ``=DATE(1903,12,31)`` gives
+  ``#NUM!``.
+* ``EDATE``, ``EOMONTH``, ``WORKDAY``, ``WORKDAY.INTL`` and ``COUPPCD`` give a
+  negative serial date for a date from 1900-01-01 to 1903-12-31, e.g.
+  ``=WORKDAY(DATE(1904,1,1),-1)`` gives ``-1``. An earlier date is ``#NUM!``.
+* ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` also accept these negative serial dates.
+  The other functions with a date argument, e.g. ``YEAR`` and ``WORKDAY``, give
+  ``#NUM!``.
+* ``TEXT`` formats a negative serial date with a minus sign, e.g.
+  ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the
   date of a text, e.g. ``=EDATE("2024-03-15",0)`` gives the serial date of
-  2020-03-14. Use ``DATE`` or ``DATEVALUE`` to get the correct date.
+  2020-03-14. Use ``DATE`` or ``DATEVALUE`` to get the correct date. A text without
+  a date has its number, e.g. ``"43904"``.
 
 Wrong number of arguments
 =========================

@@ -1591,6 +1591,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Excel does not move the serial date of a text argument of some functions (e.g. <c>EDATE</c>) to the 1904 date
         /// system. So the date is 1462 days before the date of the text, e.g. <c>EDATE("2024-03-15",0)</c> is 2020-03-14.
+        /// A text without a date (e.g. <c>"43904"</c> or <c>"12:00"</c>) has the same number in each date system.
         /// </summary>
         /// <param name="function">The function.</param>
         /// <param name="count">The first arguments of the function are dates. This is their number.</param>
@@ -1600,7 +1601,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 for (var i = 0; ctx.Use1904DateSystem && i < count && i < args.Length; ++i)
                 {
-                    if (ToScalarValue(args[i], ctx).TryPickT0(out var scalar, out _) && scalar.IsText && scalar.ToNumber(ctx).TryPickT0(out var serialDate, out _))
+                    if (!ToScalarValue(args[i], ctx).TryPickT0(out var scalar, out _) || !scalar.TryPickText(out var text, out _))
+                        continue;
+
+                    // Only a date has a different number in the other date system.
+                    if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, use1904DateSystem: true).TryPickT0(out var serialDate, out _) &&
+                        ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, use1904DateSystem: false).TryPickT0(out var serialDate1900, out _) &&
+                        !serialDate.Equals(serialDate1900))
                         args[i] = serialDate - XLHelper.Calendar1904Offset;
                 }
 
