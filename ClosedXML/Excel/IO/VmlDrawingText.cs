@@ -295,7 +295,7 @@ namespace ClosedXML.Excel.IO
             var position = text.LastIndexOf(endTag, StringComparison.OrdinalIgnoreCase);
             while (position >= 0)
             {
-                if (text.AsSpan(position + endTag.Length).TrimStart().StartsWith('>'))
+                if (text.AsSpan(position + endTag.Length).TrimStart(" \t\r\n").StartsWith('>'))
                     return position;
 
                 position = position > 0 ? text.LastIndexOf(endTag, position - 1, StringComparison.OrdinalIgnoreCase) : -1;
@@ -400,43 +400,45 @@ namespace ClosedXML.Excel.IO
             return null;
         }
 
+        // A character of the text is a byte. The class \s also has the bytes 0x85 and 0xA0, which are a part of some characters in UTF-8, for
+        // example of à. So the expressions use only the white space of XML. Each byte from 0x80 can be a part of a name.
         // An attribute value cannot contain the character <. So no match goes past the next tag.
         [GeneratedRegex(
-            """<(?<name>(?:[\w.-]+:)?shape(?<type>type)?)(?:\s+(?<attribute>[\w:.-]+)\s*=\s*(?<value>"[^"<]*"|'[^'<]*'))*\s*(?<empty>/)?>""",
+            """<(?<name>(?:[\w.\x80-\xFF-]+:)?shape(?<type>type)?)(?:[ \t\r\n]+(?<attribute>[\w:.\x80-\xFF-]+)[ \t\r\n]*=[ \t\r\n]*(?<value>"[^"<]*"|'[^'<]*'))*[ \t\r\n]*(?<empty>/)?>""",
             RegexOptions.CultureInvariant)]
         private static partial Regex StartTagRegex();
 
-        [GeneratedRegex("""</(?<name>(?:[\w.-]+:)?shape(?:type)?)\s*>""", RegexOptions.CultureInvariant)]
+        [GeneratedRegex("""</(?<name>(?:[\w.\x80-\xFF-]+:)?shape(?:type)?)[ \t\r\n]*>""", RegexOptions.CultureInvariant)]
         private static partial Regex EndTagRegex();
 
         [GeneratedRegex(
-            """<(?:[\w.-]+:)?ClientData(?:\s+(?<attribute>[\w:.-]+)\s*=\s*(?<value>"[^"<]*"|'[^'<]*'))*\s*/?>""",
+            """<(?:[\w.\x80-\xFF-]+:)?ClientData(?:[ \t\r\n]+(?<attribute>[\w:.\x80-\xFF-]+)[ \t\r\n]*=[ \t\r\n]*(?<value>"[^"<]*"|'[^'<]*'))*[ \t\r\n]*/?>""",
             RegexOptions.CultureInvariant)]
         private static partial Regex ClientDataRegex();
 
         // A group without content is not a match.
         [GeneratedRegex(
-            """<(?:(?<end>/)(?:[\w.-]+:)?group|(?:[\w.-]+:)?group(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*>""",
+            """<(?:(?<end>/)(?:[\w.\x80-\xFF-]+:)?group|(?:[\w.\x80-\xFF-]+:)?group(?:[ \t\r\n]+[\w:.\x80-\xFF-]+[ \t\r\n]*=[ \t\r\n]*(?:"[^"<]*"|'[^'<]*'))*)[ \t\r\n]*>""",
             RegexOptions.CultureInvariant)]
         private static partial Regex GroupTagRegex();
 
         // The shape elements of VML and the layout, because each of them can be a child of the root element.
         [GeneratedRegex(
-            """<(?<end>/)?(?<name>(?:[\w.-]+:)?(?:shape|shapetype|shapelayout|group|rect|roundrect|oval|line|polyline|curve|arc|image))(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*(?<empty>/)?>""",
+            """<(?<end>/)?(?<name>(?:[\w.\x80-\xFF-]+:)?(?:shape|shapetype|shapelayout|group|rect|roundrect|oval|line|polyline|curve|arc|image))(?:[ \t\r\n]+[\w:.\x80-\xFF-]+[ \t\r\n]*=[ \t\r\n]*(?:"[^"<]*"|'[^'<]*'))*[ \t\r\n]*(?<empty>/)?>""",
             RegexOptions.CultureInvariant)]
         private static partial Regex ShapeTagRegex();
 
-        [GeneratedRegex("""<(?:[\w.-]+:)?(?<name>[\w.-]+)""", RegexOptions.CultureInvariant)]
+        [GeneratedRegex("""<(?:[\w.\x80-\xFF-]+:)?(?<name>[\w.\x80-\xFF-]+)""", RegexOptions.CultureInvariant)]
         private static partial Regex AnyStartTagRegex();
 
-        [GeneratedRegex("""\s(?:id|o:spid)\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
+        [GeneratedRegex("""[ \t\r\n](?:id|o:spid)[ \t\r\n]*=[ \t\r\n]*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
         private static partial Regex IdRegex();
 
         // Excel can write a new line before the formula.
-        [GeneratedRegex("""<(?<name>(?:[\w.-]+:)?Fmla(?:Link|Range|Group|Txbx|Pict))(?:\s[^<>]*)?>\s*(?<formula>[^<\s](?:[^<]*[^<\s])?)\s*</\k<name>\s*>""", RegexOptions.CultureInvariant)]
+        [GeneratedRegex("""<(?<name>(?:[\w.\x80-\xFF-]+:)?Fmla(?:Link|Range|Group|Txbx|Pict))(?:[ \t\r\n][^<>]*)?>[ \t\r\n]*(?<formula>[^< \t\r\n](?:[^<]*[^< \t\r\n])?)[ \t\r\n]*</\k<name>[ \t\r\n]*>""", RegexOptions.CultureInvariant)]
         private static partial Regex FormulaRegex();
 
-        [GeneratedRegex("""\stype\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
+        [GeneratedRegex("""[ \t\r\n]type[ \t\r\n]*=[ \t\r\n]*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
         private static partial Regex TypeRegex();
 
         /// <param name="StartTag">The start tag with the attributes.</param>

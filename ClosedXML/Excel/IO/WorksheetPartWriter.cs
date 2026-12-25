@@ -2140,6 +2140,13 @@ namespace ClosedXML.Excel.IO
 
                 if (pictures.Count > 0 && worksheetPart.DrawingsPart?.WorksheetDrawing is { } worksheetDrawing)
                     shapeIds.SetUniqueIds(worksheetDrawing);
+
+                // The ids of the shapes are unique now.
+                var linkChangeCounts = pictures.Cast<Drawings.XLPicture>()
+                    .Where(picture => picture.LinkChangeCount > 0)
+                    .ToDictionary(picture => GetPictureFromAnchor(anchors[picture])!.NonVisualPictureProperties!.NonVisualDrawingProperties!.Id!.Value, picture => picture.LinkChangeCount);
+                if (linkChangeCounts.Count > 0)
+                    context.PictureLinkChangeCounts.Add(worksheetPart.DrawingsPart!, linkChangeCounts);
             }
             finally
             {

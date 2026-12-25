@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -148,7 +149,9 @@ internal static class DrawingReferenceWriter
                         UpdateVml(part, updater);
                         break;
                     case DrawingsPart:
-                        Update(part, document => UpdateLinks(document, updater));
+                        var pictureUpdaters = context.PictureLinkChangeCounts.GetValueOrDefault(part)?
+                            .ToDictionary(static picture => picture.Key, picture => references.CreateUpdater(sheetName ?? string.Empty, picture.Value));
+                        Update(part, document => UpdateLinks(document, updater, pictureUpdaters));
                         foreach (var chartPart in part.Parts.Select(static drawing => drawing.OpenXmlPart).Where(static drawing => drawing is ChartPart or ExtendedChartPart))
                         {
                             Update(chartPart, document => UpdateChart(document, references, chartUpdater));
@@ -204,16 +207,20 @@ internal static class DrawingReferenceWriter
     {
         foreach (var sheet in workbook.WorksheetsInternal)
         {
-            XLDrawingReferences.FormulaUpdater? updater = null;
             foreach (var picture in sheet.Pictures.Cast<XLPicture>())
             {
                 if (picture.Template is { HasLink: true } template)
-                    picture.Template = template.WithNewLinks(updater ??= workbook.DrawingReferences.CreateUpdater(sheet.Name));
+                    picture.Template = template.WithNewLinks(workbook.DrawingReferences.CreateUpdater(sheet.Name, picture.LinkChangeCount));
+
+                picture.LinkChangeCount = 0;
             }
         }
     }
 
-    private static bool UpdateLinks(XDocument document, XLDrawingReferences.FormulaUpdater updater)
+    /// <param name="document">The content of the part.</param>
+    /// <param name="updater">The updater for the links.</param>
+    /// <param name="pictureUpdaters">The updaters for the pictures that already have some of the changes. The key is the id of the shape.</param>
+    private static bool UpdateLinks(XDocument document, XLDrawingReferences.FormulaUpdater updater, IReadOnlyDictionary<uint, XLDrawingReferences.FormulaUpdater>? pictureUpdaters = null)
     {
         var isChanged = false;
         foreach (var element in document.Descendants())
@@ -223,7 +230,7 @@ internal static class DrawingReferenceWriter
 
             foreach (var attribute in names.Select(name => element.Attribute(name)).OfType<XAttribute>())
             {
-                var newLink = updater.Update(attribute.Value);
+                var newLink = GetUpdater(element).Update(attribute.Value);
                 if (newLink == attribute.Value)
                     continue;
 
@@ -233,6 +240,18 @@ internal static class DrawingReferenceWriter
         }
 
         return isChanged;
+
+        XLDrawingReferences.FormulaUpdater GetUpdater(XElement element)
+        {
+            if (pictureUpdaters is null)
+                return updater;
+
+            var picture = element.Ancestors().FirstOrDefault(static ancestor => ancestor.Name.LocalName == "pic");
+            var properties = picture?.Descendants().FirstOrDefault(static descendant => descendant.Name.LocalName == "cNvPr");
+            return uint.TryParse(properties?.Attribute("id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+                ? pictureUpdaters.GetValueOrDefault(id, updater)
+                : updater;
+        }
     }
 
     private static bool UpdateChart(XDocument document, XLDrawingReferences references, XLDrawingReferences.FormulaUpdater updater)

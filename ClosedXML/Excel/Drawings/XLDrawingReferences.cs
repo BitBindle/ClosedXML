@@ -31,6 +31,11 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
     internal bool HasChanges => _changes.Count > 0;
 
     /// <summary>
+    /// The number of changes that the parts of the source don't have.
+    /// </summary>
+    internal int ChangeCount => _changes.Count;
+
+    /// <summary>
     /// Remove the changes, because the parts of the source have them now.
     /// </summary>
     internal void Clear()
@@ -58,7 +63,8 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
     /// Create an updater for the formulas in the parts of the charts, shapes and controls.
     /// </summary>
     /// <param name="sheetName">The current name of the sheet of the formulas, or an empty string.</param>
-    internal FormulaUpdater CreateUpdater(string sheetName) => new(this, sheetName, 0);
+    /// <param name="firstChange">The index of the first change that the formulas don't have.</param>
+    internal FormulaUpdater CreateUpdater(string sheetName, int firstChange = 0) => new(this, sheetName, firstChange);
 
     /// <summary>
     /// Get the formula after the changes. The rules are the same as for a <see cref="XLDefinedName"/>.

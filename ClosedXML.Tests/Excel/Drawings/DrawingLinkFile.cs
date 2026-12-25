@@ -251,7 +251,7 @@ internal static class DrawingLinkFile
                         case "FmlaMacro" when element.Value != "[0]!Data":
                             throw new InvalidOperationException("The macro is different.");
                         case "FmlaLink" or "FmlaRange" or "FmlaGroup" or "FmlaTxbx" or "FmlaPict":
-                            Add(name, element.Value.Trim());
+                            Add(name, element.Value.Trim(' ', '\t', '\r', '\n'));
                             break;
                     }
 
