@@ -1161,6 +1161,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue PercentOf(CalcContext ctx, Span<AnyValue> args)
         {
+            // Microsoft describes the function as SUM(data_subset)/SUM(data_all), so it uses the rules of SUM.
             var subset = Sum(ctx, args[..1]);
             if (subset.IsError)
                 return subset;
@@ -1176,11 +1177,15 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue Sum(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            var result = tally.Tally(ctx, args, new SumState(0));
-            if (!result.TryPickT0(out var state, out var error))
-                return error;
+            return tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error) ? sum.Corrected : error;
+        }
 
-            return state.Sum;
+        /// <summary>
+        /// Get the sum without the correction of a last result that is almost zero.
+        /// </summary>
+        internal static AnyValue SumExact(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        {
+            return tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error) ? sum.Exact : error;
         }
 
         private static AnyValue SumIf(CalcContext ctx, AnyValue range, ScalarValue selectionCriteria, AnyValue sumRange)
@@ -1201,7 +1206,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             tally.Add(area, criteria);
 
-            return Sum(ctx, new[] { sumRange }, tally);
+            return SumExact(ctx, new[] { sumRange }, tally);
         }
 
         private static AnyValue SumIfs(CalcContext ctx, AnyValue sumRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
@@ -1225,7 +1230,7 @@ namespace ClosedXML.Excel.CalcEngine
                 tally.Add(selectionArea, criteria);
             }
 
-            return Sum(ctx, new[] { sumRange }, tally);
+            return SumExact(ctx, new[] { sumRange }, tally);
         }
 
         /// <summary>
@@ -1424,11 +1429,6 @@ namespace ClosedXML.Excel.CalcEngine
             var form4 = form3.Concat(form4Additions).OrderByDescending(x => x.Value).ToArray();
             allForms.Add(4, form4);
             return allForms;
-        }
-
-        private readonly record struct SumState(double Sum) : ITallyState<SumState>
-        {
-            public SumState Tally(double number) => new(Sum + number);
         }
 
         private readonly record struct SumSqState(double Sum) : ITallyState<SumSqState>
