@@ -12,6 +12,11 @@ namespace ClosedXML.Excel.CalcEngine
     internal static class MathTrig
     {
         /// <summary>
+        /// The trigonometric functions have no result for this angle and for larger angles.
+        /// </summary>
+        private const double MaxAngle = 1 << 27;
+
+        /// <summary>
         /// Maximum integer number that can be precisely represented in a double.
         /// Calculated as <c>Math.Pow(2, 53) - 1</c>, but use literal to make it
         /// constant (=usable in pattern matching).
@@ -366,6 +371,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Cos(double number)
         {
+            if (Math.Abs(number) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             return Math.Cos(number);
         }
 
@@ -380,6 +388,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Cot(double angle)
         {
+            if (Math.Abs(angle) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             var tan = Math.Tan(angle);
             if (tan == 0)
                 return XLError.DivisionByZero;
@@ -399,6 +410,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (angle == 0)
                 return XLError.DivisionByZero;
+
+            if (Math.Abs(angle) >= MaxAngle)
+                return XLError.NumberInvalid;
 
             return 1 / Math.Sin(angle);
         }
@@ -718,10 +732,17 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Mod(CalcContext ctx, double number, double divisor)
         {
+            // Excel has no result for a quotient that is this large.
+            const double maxQuotient = 1125900000000;
+
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return number - Math.Floor(number / divisor) * divisor;
+            var quotient = number / divisor;
+            if (Math.Abs(quotient) >= maxQuotient)
+                return XLError.NumberInvalid;
+
+            return number - Math.Floor(quotient) * divisor;
         }
 
         private static ScalarValue MRound(CalcContext ctx, double number, double multiple)
@@ -735,7 +756,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Sign(number) != Math.Sign(multiple))
                 return XLError.NumberInvalid;
 
-            return Math.Round(number / multiple, MidpointRounding.AwayFromZero) * multiple;
+            // The quotient of two decimal numbers has a small error, e.g. 0.145/0.01 is 14.499999999999998. The largest
+            // difference to a half that Excel still rounds up is between 90 and 91 parts of 2^54.
+            const double maxDifference = 5e-15;
+            var quotient = number / multiple;
+            var lower = Math.Floor(quotient);
+            return (0.5 - (quotient - lower) <= maxDifference ? lower + 1 : lower) * multiple;
         }
 
         private static AnyValue MUnit(CalcContext ctx, Span<AnyValue> args)
@@ -808,18 +834,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Power(CalcContext ctx, double x, double y)
         {
-            // The value of x is negative and y is not a whole number, #NUM! is returned.
-            var isPowerFraction = y % 1 != 0;
-            if (x < 0 && isPowerFraction)
-                return XLError.NumberInvalid;
-
             if (x == 0 && y == 0)
                 return XLError.NumberInvalid;
 
             if (x == 0 && y < 0)
                 return XLError.DivisionByZero;
 
-            var power = Math.Pow(x, y);
+            var power = XLMath.Pow(x, y);
             if (double.IsInfinity(power) || double.IsNaN(power))
                 return XLError.NumberInvalid;
 
@@ -971,6 +992,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sec(double angle)
         {
+            if (Math.Abs(angle) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             // Cos is actually never 0, because PI/2 can't be represented
             // as a double. It's just a really small number and the result
             // is thus never infinity.
@@ -1009,6 +1033,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sin(double radians)
         {
+            if (Math.Abs(radians) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             return Math.Sin(radians);
         }
 
@@ -1357,10 +1384,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Tan(double radians)
         {
-            // Cutoff point for Excel. .NET Core allows all values and .NET Fx ~< 1e+19.
-            // To ensure consistent behavior for all platforms, respect Excel limit. It's
-            // lower than both the .NET Core and the .NET Fx one.
-            if (Math.Abs(radians) >= 134217728)
+            if (Math.Abs(radians) >= MaxAngle)
                 return XLError.NumberInvalid;
 
             return Math.Tan(radians);

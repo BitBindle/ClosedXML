@@ -547,8 +547,14 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetNumbers(ctx, args[..1]).TryPickT0(out var data, out var error))
                 return error;
 
-            if (!GetNumbers(ctx, args[1..]).TryPickT0(out var bins, out error))
+            // An array or a reference can have errors, and they are not bins.
+            var binValues = args[1].TryPickScalar(out _, out _) ? TallyNumbers.Default : TallyNumbers.IgnoreErrors;
+            if (!GetNumbers(ctx, args[1..], binValues).TryPickT0(out var bins, out error))
                 return error;
+
+            // Excel counts all numbers above one empty bin, if there are no bins.
+            if (bins.Count == 0)
+                return new NumberArray(new double[,] { { 0 }, { data.Count } });
 
             // The counts have the order of the bins in the argument, but each bin starts at the end of the next smaller bin.
             // The first of equal bins has the smallest index, so it is the first one after the sort.

@@ -119,7 +119,7 @@ public class StatisticalSampleTests
     [TestCase("F.TEST({1,#N/A},{3,3})", XLError.NoValueAvailable)]
     [TestCase("F.TEST({1,2},{#NUM!,3})", XLError.NumberInvalid)]
     [TestCase("FREQUENCY({1,#N/A},{3})", XLError.NoValueAvailable)]
-    [TestCase("FREQUENCY({1,2},{#NUM!,3})", XLError.NumberInvalid)]
+    [TestCase("FREQUENCY({1,#NUM!},{#N/A,3})", XLError.NumberInvalid)]
     [TestCase("FREQUENCY({1,2},\"x\")", XLError.IncompatibleValue)]
     [TestCase("HARMEAN(1,0)", XLError.NumberInvalid)]
     [TestCase("HARMEAN(1,-2)", XLError.NumberInvalid)]
@@ -274,7 +274,7 @@ public class StatisticalSampleTests
     [TestCase("FREQUENCY({1;2;3;4},{2;2;3})", "2;0;1;1")] // Only the first of the equal bins has the numbers
     [TestCase("FREQUENCY({1,TRUE;\"3\",4},{2,\"x\";TRUE,3})", "1;0;1")]
     [TestCase("FREQUENCY({TRUE},{2;3})", "0;0;0")]
-    [TestCase("FREQUENCY({1;2;3},{TRUE})", "3")]
+    [TestCase("FREQUENCY({1;2;3},{TRUE})", "0;3")]
     [TestCase("FREQUENCY(5,3)", "0;1")]
     [TestCase("MODE.MULT({1;2;3;4;3;2;1;2;3;5;6;1})", "1;2;3")]
     [TestCase("MODE.MULT({3;1;1;3;7},7)", "3;1;7")]

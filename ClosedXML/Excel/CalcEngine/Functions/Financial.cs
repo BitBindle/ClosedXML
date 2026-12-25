@@ -94,8 +94,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || month is < 1 or > 12)
                 return XLError.NumberInvalid;
 
+            // Only the rate uses the fraction of the life.
+            var wholeLife = Math.Truncate(life);
+            period = Math.Truncate(period);
+
             // An incomplete first year moves the rest of its depreciation to one extra year.
-            var lastPeriod = month < 12 ? life + 1 : life;
+            var lastPeriod = month < 12 ? wholeLife + 1 : wholeLife;
             if (period > lastPeriod)
                 return XLError.NumberInvalid;
 
@@ -104,12 +108,12 @@ namespace ClosedXML.Excel.CalcEngine
 
             var rate = Math.Round(1 - Math.Pow(salvage / cost, 1 / life), 3, MidpointRounding.AwayFromZero);
             var firstDepreciation = cost * rate * month / 12;
-            if (period <= 1)
+            var isExtraPeriod = period > wholeLife;
+            if (period <= 1 && !isExtraPeriod)
                 return firstDepreciation;
 
             // Each full period leaves (1 - rate) of the value.
-            var isExtraPeriod = period > life;
-            var fullPeriods = Math.Ceiling(isExtraPeriod ? life : period) - (isExtraPeriod ? 1 : 2);
+            var fullPeriods = Math.Max(period - 2, 0);
             var value = (cost - firstDepreciation) * Math.Pow(1 - rate, fullPeriods);
             return isExtraPeriod
                 ? value * rate * (12 - month) / 12

@@ -98,6 +98,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (p.Length == 0 || p[0].IsBlank)
                 return ctx.FormulaAddress.ColumnNumber;
 
+            if (p[0].TryPickArray(out var items))
+                return GetItemsWithoutPosition(ctx, items);
+
             if (!p[0].TryPickArea(out var area, out var error))
                 return error;
 
@@ -561,6 +564,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (p.Length == 0 || p[0].IsBlank)
                 return ctx.FormulaAddress.RowNumber;
 
+            if (p[0].TryPickArray(out var items))
+                return GetItemsWithoutPosition(ctx, items);
+
             if (!p[0].TryPickArea(out var area, out var error))
                 return error;
 
@@ -578,6 +584,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return new ConstArray(array);
+        }
+
+        /// <summary>
+        /// Get the result of <c>ROW</c> and <c>COLUMN</c> for an array, e.g. from <c>IF</c> of a range. An item of an array has
+        /// no position, so it is <c>#VALUE!</c>. An error stays the same error.
+        /// </summary>
+        private static AnyValue GetItemsWithoutPosition(CalcContext ctx, Array items)
+        {
+            return items.Apply(item =>
+            {
+                ctx.ThrowIfCancelled();
+                return item.IsError ? item : XLError.IncompatibleValue;
+            }, ctx);
         }
 
         private static AnyValue Rows(CalcContext _, AnyValue value)

@@ -256,6 +256,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// Raise a number to a power. A negative number has a real power also for the reciprocal of an odd whole number, e.g.
+        /// <c>(-8)^(1/3)</c> is <c>-2</c>.
+        /// </summary>
+        /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
+        internal static double Pow(double value, double power)
+        {
+            if (value >= 0 || power == Math.Truncate(power))
+                return Math.Pow(value, power);
+
+            // The reciprocal has the 15 digits of a number in a formula, e.g. it is 3 for 0.333333333333333.
+            var root = RoundToDigits(1 / power, "G15");
+            return Math.Abs(root % 2) == 1 ? -Math.Pow(-value, power) : double.NaN;
+        }
+
+        /// <summary>
         /// Remove the fraction of an argument that is a whole number, e.g. a count. Excel uses the next whole number if the
         /// value is nearly this number, e.g. <c>3</c> for <c>2.9999999</c>.
         /// </summary>
