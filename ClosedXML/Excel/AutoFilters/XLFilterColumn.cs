@@ -230,17 +230,21 @@ namespace ClosedXML.Excel
         internal void LoadOptionalValue(double? optionalValue)
         {
             OptionalValue = optionalValue;
-            _filterValue = GetFilterValue();
+            if (HasValues)
+                _filterValue = GetFilterValue();
         }
 
+        // Without a value, a read of the cells is not necessary.
+        private bool HasValues => OptionalValue is not null || !double.IsNaN(DynamicValue);
+
         /// <summary>
-        /// Are the values of the filter still correct? The filter keeps them after a change of the cells, until the next
+        /// Does the filter have values that are still correct? The filter keeps them after a change of the cells, until the next
         /// <see cref="Refresh"/>. The method calculates the value again, because the filter does not see each change of a cell.
         /// The value of the file can be different from the calculated value, so the method does not compare it.
         /// </summary>
         internal bool HasCurrentValues()
         {
-            return GetFilterValue().Equals(_filterValue) && !GetColumnCells().Any(static cell => cell.NeedsRecalculation);
+            return HasValues && GetFilterValue().Equals(_filterValue) && !GetColumnCells().Any(static cell => cell.NeedsRecalculation);
         }
 
         /// <summary>

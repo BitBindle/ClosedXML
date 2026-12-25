@@ -1873,7 +1873,7 @@ namespace ClosedXML.Excel.IO
                         // The values are optional. After a change of the cells, they are not correct.
                         if (xlFilterColumn.HasCurrentValues())
                         {
-                            // NaN is an average that is not calculated.
+                            // NaN is an average that the file does not have.
                             dynamicFilter.Val = Double.IsNaN(xlFilterColumn.DynamicValue) ? null : xlFilterColumn.DynamicValue;
                             dynamicFilter.MaxVal = xlFilterColumn.OptionalValue is { } maxVal ? maxVal : null;
                         }

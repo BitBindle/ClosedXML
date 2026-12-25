@@ -356,8 +356,8 @@ A file can have another dynamic filter, for example a filter for this month. The
 ``XLFilterDynamicType.Other``. ClosedXML does not apply this filter: a reapply of the autofilter shows all
 rows for the column. A save writes the filter back.
 
-If the average of the cells changes after the last reapply, a save does not write the average. The value in the
-file is optional.
+A save does not write the average if the average of the cells changes after the last reapply. The same applies if a
+formula of the column needs a calculation. The value in the file is optional.
 
 A file can also have a filter for a color or an icon. The ``FilterType`` is then ``XLFilterType.Other``.
 ClosedXML also does not apply this filter, and a save writes it back.
@@ -404,7 +404,8 @@ state is stored in the ``IXLFilterColumn.TopBottomValue``, ``IXLFilterColumn.Top
 and ``IXLFilterColumn.TopBottomPart`` properties.
 
 A file can also contain the cutoff value. ClosedXML always calculates its own value. A save writes the value of
-the loaded file, until you change or reapply the filter, or until the cells of the column give a different value.
+the loaded file, until you change or reapply the filter, or until the cells of the column give a different value. A save
+also does not write the value if a formula of the column needs a calculation.
 
 .. code-block:: csharp
 
