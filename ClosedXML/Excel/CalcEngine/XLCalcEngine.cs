@@ -63,6 +63,12 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<XLWorksheet> _changedTableSheets = new();
 
         /// <summary>
+        /// The defined names that changed after the last update of the dependency tree. As for a table, a change only adds the
+        /// name here. The scope is <c>null</c> for a name with the scope of the workbook.
+        /// </summary>
+        private readonly HashSet<(XLWorksheet? Scope, string Name)> _changedNames = new();
+
+        /// <summary>
         /// The formulas that the load of the workbook calculated. The value is <c>null</c> after the load.
         /// </summary>
         private List<(XLWorksheet Sheet, Point Point, XLCellFormula Formula)>? _formulasCalculatedInLoad;
@@ -298,6 +304,18 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Call after an add or a delete of a defined name, and after a change of its formula.
+        /// </summary>
+        /// <param name="scope">The sheet of the name, or <c>null</c> for a name with the scope of the workbook.</param>
+        /// <param name="name">The name. For a rename, call the method for the old name and the new name.</param>
+        internal void OnNameChanged(XLWorksheet? scope, string name)
+        {
+            OnContentChanged();
+            if (HasCleanFormulas)
+                _changedNames.Add((scope, name));
+        }
+
+        /// <summary>
         /// Call after a change of the rows that a filter hides. Each formula that can call <c>SUBTOTAL</c> becomes dirty,
         /// also if it does not read these rows.
         /// </summary>
@@ -337,11 +355,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _changedTables.Count > 0 || _hasPendingFilterChange;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _changedTables.Count > 0 || _changedNames.Count > 0 || _hasPendingFilterChange;
 
         /// <summary>
-        /// Mark the formulas that depend on a change after the load or on a change of a table as dirty. Call it before code reads
-        /// <see cref="XLCellFormula.IsDirty"/> of a formula.
+        /// Mark the formulas that depend on a change after the load, or on a change of a table or a defined name, as dirty. Call
+        /// it before code reads <see cref="XLCellFormula.IsDirty"/> of a formula.
         /// </summary>
         internal void ApplyPendingChanges(XLWorkbook wb)
         {
@@ -419,13 +437,14 @@ namespace ClosedXML.Excel.CalcEngine
             _hasPendingFilterChange = false;
             _pendingChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
-            ForgetChangedTables();
+            ForgetChangedObjects();
         }
 
-        private void ForgetChangedTables()
+        private void ForgetChangedObjects()
         {
             _changedTables.Clear();
             _changedTableSheets.Clear();
+            _changedNames.Clear();
         }
 
         /// <summary>
@@ -528,6 +547,9 @@ namespace ClosedXML.Excel.CalcEngine
                 if (_changedTables.Count > 0)
                     tree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
 
+                if (_changedNames.Count > 0)
+                    tree.MarkNameDependentsDirty(_changedNames, wb);
+
                 if (_hasPendingFilterChange)
                     tree.MarkFilterDependentsDirty();
 
@@ -536,10 +558,15 @@ namespace ClosedXML.Excel.CalcEngine
                 _dependencyTree = tree;
                 ForgetPendingChanges();
             }
-            else if (_changedTables.Count > 0)
+            else if (_changedTables.Count > 0 || _changedNames.Count > 0)
             {
-                _dependencyTree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
-                ForgetChangedTables();
+                if (_changedTables.Count > 0)
+                    _dependencyTree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
+
+                if (_changedNames.Count > 0)
+                    _dependencyTree.OnNamesChanged(_changedNames, wb);
+
+                ForgetChangedObjects();
             }
         }
 

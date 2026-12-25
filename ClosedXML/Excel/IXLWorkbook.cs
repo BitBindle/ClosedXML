@@ -336,7 +336,8 @@ namespace ClosedXML.Excel
         /// </para>
         /// <para>
         /// A change of a table, e.g. a resize or a new name, marks the formulas with a structured reference to the
-        /// table as dirty.
+        /// table as dirty. A change of a defined name, e.g. an add, a delete or a new formula, marks the formulas that
+        /// use the name as dirty.
         /// </para>
         /// </remarks>
         void RecalculateDirtyFormulas();

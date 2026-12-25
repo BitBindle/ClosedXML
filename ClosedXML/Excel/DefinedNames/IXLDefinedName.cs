@@ -64,6 +64,7 @@ namespace ClosedXML.Excel
         /// local cell references (i.e. references without a sheet like <c>A5</c>).
         /// The value can't be empty and it must be a valid formula.
         /// </summary>
+        /// <remarks>A new formula marks each cell formula that uses the name as dirty.</remarks>
         /// <exception cref="ArgumentException">When passed formula is empty.</exception>
         String RefersTo { get; set; }
 

@@ -20,7 +20,7 @@ namespace ClosedXML.Excel.CalcEngine
     /// Dependency tree must be updated, when structure of a workbook is updated:
     /// <list type="bullet">
     ///   <item>Sheet is added, renamed or deleted.</item>
-    ///   <item>Name is added or deleted.</item>
+    ///   <item>Name is added, renamed or deleted, or its formula changes.</item>
     ///   <item>Table is resized, renamed, added or deleted.</item>
     /// </list>
     /// Any such action changes what cells formula depends on and
@@ -46,9 +46,9 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly Dictionary<string, SheetDependencyTree> _sheetTrees = new(XLHelper.SheetComparer);
 
         /// <summary>
-        /// The formulas that depend on a table.
+        /// The formulas that depend on a table or on a defined name.
         /// </summary>
-        private readonly TableDependents _tableDependents = new();
+        private readonly ObjectDependents _objectDependents = new();
 
         /// <summary>
         /// The areas that the results of the dynamic array formulas need, also when a cell blocks the spill. The
@@ -157,7 +157,7 @@ namespace ClosedXML.Excel.CalcEngine
         private void AddDependencies(SheetArea formulaArea, XLCellFormula formula, FormulaDependencies precedents)
         {
             _dependencies.Add(formula, precedents);
-            _tableDependents.Add(formulaArea, formula, precedents);
+            _objectDependents.Add(formulaArea, formula, precedents);
             if (precedents.UsesFilteredRows)
                 _filterDependents.Add(formula, new Dependent(formulaArea, formula));
 
@@ -186,7 +186,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!_dependencies.Remove(formula, out var dependencies))
                 return;
 
-            _tableDependents.Remove(formula, dependencies);
+            _objectDependents.Remove(formula, dependencies);
             _filterDependents.Remove(formula);
             foreach (var precedentArea in dependencies.Areas)
             {
@@ -208,7 +208,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!_dependencies.Remove(formula, out var dependencies))
                     continue;
 
-                _tableDependents.Remove(formula, dependencies);
+                _objectDependents.Remove(formula, dependencies);
                 _filterDependents.Remove(formula);
                 precedentAreas.UnionWith(dependencies.Areas);
             }
@@ -256,7 +256,7 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var formulaDependencies in _dependencies.Values)
                 formulaDependencies.RenameSheet(oldSheetName, newSheetName);
 
-            _tableDependents.RenameSheet(oldSheetName, newSheetName);
+            _objectDependents.RenameSheet(oldSheetName, newSheetName);
 
             var renamedSheetTree = _sheetTrees[oldSheetName];
             _sheetTrees.Remove(oldSheetName);
@@ -305,16 +305,52 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="workbook">The workbook with the tables.</param>
         internal void OnTablesChanged(IEnumerable<string> tableNames, IEnumerable<XLWorksheet> sheets, XLWorkbook workbook)
         {
-            var formulas = _tableDependents.Find(tableNames, sheets);
+            UpdateDependents(_objectDependents.Find(tableNames, sheets), static x => x.CanChangeWithTable, workbook);
+        }
+
+        /// <summary>
+        /// Update the areas of the formulas that use the changed defined names. Mark these formulas and their dependents
+        /// as dirty.
+        /// </summary>
+        /// <param name="names">
+        /// The changed names. The scope is <c>null</c> for a name with the scope of the workbook. A renamed name has the old
+        /// name and the new name.
+        /// </param>
+        /// <param name="workbook">The workbook with the names.</param>
+        internal void OnNamesChanged(IEnumerable<(XLWorksheet? Scope, string Name)> names, XLWorkbook workbook)
+        {
+            UpdateDependents(_objectDependents.Find(names, workbook), static x => x.Names.Count > 0, workbook);
+        }
+
+        /// <summary>
+        /// Mark the formulas that use the changed defined names as dirty, with their dependents. The tree must already have the
+        /// areas after the change.
+        /// </summary>
+        /// <inheritdoc cref="OnNamesChanged"/>
+        internal void MarkNameDependentsDirty(IEnumerable<(XLWorksheet? Scope, string Name)> names, XLWorkbook workbook)
+        {
+            MarkDirty(_objectDependents.Find(names, workbook));
+        }
+
+        private void MarkDirty(Dictionary<XLCellFormula, SheetArea> formulas)
+        {
+            PropagateDirty(new Queue<SheetArea>(), formulas.Select(x => new Dependent(x.Value, x.Key)));
+        }
+
+        /// <param name="formulas">The formulas that become dirty, with their areas.</param>
+        /// <param name="canChange">Can the change of the workbook change these dependencies?</param>
+        /// <param name="workbook">The workbook after the change.</param>
+        private void UpdateDependents(Dictionary<XLCellFormula, SheetArea> formulas, Func<FormulaDependencies, bool> canChange, XLWorkbook workbook)
+        {
             var changedFormulas = new HashSet<XLCellFormula>(ReferenceEqualityComparer.Instance);
             var newDependencies = new List<(XLCellFormula Formula, FormulaDependencies Dependencies)>();
             foreach (var (formula, formulaArea) in formulas)
             {
                 var oldDependencies = _dependencies[formula];
-                if (!oldDependencies.CanChangeWithTable)
+                if (!canChange(oldDependencies))
                     continue;
 
-                // Most changes of a table keep the areas of most formulas. The tree does not change for these formulas.
+                // Most changes keep the areas of most formulas. The tree does not change for these formulas.
                 var dependencies = GetFormulaPrecedents(formulaArea, formula, workbook);
                 if (dependencies.HasSameDependencies(oldDependencies))
                     continue;
@@ -327,7 +363,7 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var (formula, dependencies) in newDependencies)
                 AddDependencies(formulas[formula], formula, dependencies);
 
-            PropagateDirty(new Queue<SheetArea>(), formulas.Select(x => new Dependent(x.Value, x.Key)));
+            MarkDirty(formulas);
         }
 
         /// <summary>
@@ -395,11 +431,20 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var ast = formula.GetAst(workbook.CalcEngine);
             var context = new DependenciesContext(formulaArea, workbook);
-            var rootReference = ast.AstRoot.Accept(context, _visitor);
+            try
+            {
+                var rootReference = ast.AstRoot.Accept(context, _visitor);
 
-            // If formula references are propagated to the root, make sure to add them.
-            if (rootReference is not null)
-                context.AddAreas(rootReference);
+                // If formula references are propagated to the root, make sure to add them.
+                if (rootReference is not null)
+                    context.AddAreas(rootReference);
+            }
+            catch (ExpressionParseException)
+            {
+                // The parser can't read the formula of a defined name, or the nesting is too deep. The calculation of the
+                // cell throws the same exception. A later change of the name must mark the formula as dirty.
+                context.AddAllCells();
+            }
 
             return context.Dependencies;
         }

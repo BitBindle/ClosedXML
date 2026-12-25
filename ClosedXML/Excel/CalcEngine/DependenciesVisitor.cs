@@ -553,7 +553,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (node.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, node.Name, out var local))
                 return local?.Areas?.ToList();
 
-            var name = node.Prefix?.Sheet is { } sheetName
+            var name = (node.Prefix?.Sheet ?? context.NameScope?.Name) is { } sheetName
                 ? new XLName(sheetName, node.Name)
                 : new XLName(node.Name);
             context.AddName(name);

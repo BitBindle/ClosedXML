@@ -59,7 +59,8 @@ reasons:
 * Worksheet has been added or removed and thus some values might be available
   or are no longer available (e.g. ``=Test!A1``, but sheet ``Test`` didn't
   exist previously and was just added).
-* Defined name was added or removed
+* A defined name that the formula uses was added, removed or renamed, or its
+  formula changed.
 
 Whether a formula is dirty can be checked through ``IXLCell.NeedsRecalculation``
 property. Cells without formulas are never dirty.
@@ -86,15 +87,37 @@ The mark doesn't go past a formula that is already dirty. After
 so that the formulas that read the cell become dirty too.
 
 A loaded formula keeps the value of the file until a change of a cell that the
-formula reads. A formula that a change of an autofilter marks keeps the value
-only until this change. The first read of a formula value after the first change parses
-all formulas of the workbook one time to find the dependencies. A load, a change
-and a save without evaluation don't need this step.
+formula reads. A formula that a change of an autofilter, a table or a defined
+name marks keeps the value only until this change. The first read of a formula
+value after the first change parses all formulas of the workbook one time to find
+the dependencies. A load, a change and a save without evaluation don't need this
+step.
 
 A formula with a structured reference, e.g. ``SUM(Table1[Value])``, depends on the
 cells of the reference. It becomes dirty when one of these cells changes. It also
 becomes dirty when the table changes. Examples are a resize, a rename, an add or a
 remove of the table and a change of a header cell.
+
+A change of a defined name marks each formula that uses the name as dirty, also
+through a different name. The formula then depends on the cells of the new
+reference:
+
+.. code-block:: csharp
+
+   ws.Cell("A1").FormulaA1 = "Cost+1";
+   var missing = ws.Cell("A1").Value; // #NAME?
+   var name = wb.DefinedNames.Add("Cost", "Sheet1!$B$1");
+   var first = ws.Cell("A1").Value;   // B1+1
+   name.RefersTo = "Sheet1!$B$2";
+   var second = ws.Cell("A1").Value;  // B2+1
+
+A sheet-scoped name hides the workbook-scoped name with the same text in its
+sheet. So a change of a sheet-scoped name marks only the formulas that look for
+the name in this sheet.
+
+A change of a table or a defined name also marks a formula if only a calculation
+can find its cells, e.g. a formula with ``INDIRECT``. The change itself only
+stores the name. The next read of a formula value finds the formulas.
 
 Transitive nature
 -----------------

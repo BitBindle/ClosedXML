@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Parser;
@@ -12,8 +13,8 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 {
     private readonly XLDefinedNames _container;
     private String _name;
-    private String _formula = null!;
-    private FormulaReferences _references = null!;
+    private String _formula;
+    private FormulaReferences _references;
 
     internal XLDefinedName(XLDefinedNames container, String name, Boolean validateName, String formula, String? comment)
     {
@@ -27,7 +28,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
         _container = container;
         _name = name;
-        RefersTo = formula;
+        SetFormula(formula);
         Visible = true;
         Comment = comment;
     }
@@ -67,27 +68,12 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         get => _formula;
         set
         {
-            if (value is null)
-                throw new ArgumentNullException();
+            var oldFormula = _formula;
+            SetFormula(value);
 
-            var formula = value.TrimFormulaEqual();
-            if (string.IsNullOrWhiteSpace(formula))
-                throw new ArgumentException("Formula can't be empty.");
-
-            // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
-            formula = FormulaTransformation.FixFutureFunctions(formula, string.Empty, new Point(1, 1));
-            var references = FormulaReferences.ForFormula(formula);
-            if (references.References.Any())
-            {
-                // `[MS-XLSX] 2.2.2.5: The formula MUST NOT use the local-cell-reference production
-                // rule.` Excel will refuse to load a workbook with such a defined name (e.g. `A1`).
-                // In theory, defined name should support bang references as a replacement for local
-                // references, but ClosedParser doesn't support it yet.
-                throw new ArgumentException($"Formula '{formula}' contains references without a sheet.");
-            }
-
-            _references = references;
-            _formula = formula;
+            // A shift of cells sets each name again, also if its formula stays the same.
+            if (_formula != oldFormula)
+                _container.OnChanged(_name);
         }
     }
 
@@ -175,6 +161,32 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     {
         if (_references.ContainsSheet(oldSheetName) || _references.ContainsSheetRangeEnd(oldSheetName))
             RefersTo = FormulaConverter.ModifyA1(_formula, newSheetName, 1, 1, RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
+    }
+
+    [MemberNotNull(nameof(_formula), nameof(_references))]
+    private void SetFormula(String value)
+    {
+        if (value is null)
+            throw new ArgumentNullException();
+
+        var formula = value.TrimFormulaEqual();
+        if (string.IsNullOrWhiteSpace(formula))
+            throw new ArgumentException("Formula can't be empty.");
+
+        // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
+        formula = FormulaTransformation.FixFutureFunctions(formula, string.Empty, new Point(1, 1));
+        var references = FormulaReferences.ForFormula(formula);
+        if (references.References.Any())
+        {
+            // `[MS-XLSX] 2.2.2.5: The formula MUST NOT use the local-cell-reference production
+            // rule.` Excel will refuse to load a workbook with such a defined name (e.g. `A1`).
+            // In theory, defined name should support bang references as a replacement for local
+            // references, but ClosedParser doesn't support it yet.
+            throw new ArgumentException($"Formula '{formula}' contains references without a sheet.");
+        }
+
+        _references = references;
+        _formula = formula;
     }
 
     private static string RangeToFixed(IXLRangeBase range)
