@@ -16,8 +16,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         public static void Register(FunctionRegistry ce)
         {
-            ce.RegisterFunction("ACCRINT", 6, 8, WithoutOmitted(AdaptAccruedInterest(AccrInt, DefaultPar), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays periodic interest
-            ce.RegisterFunction("ACCRINTM", 4, 5, WithoutOmitted(AdaptAccruedInterest(AccrIntM, DefaultPar), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays interest at maturity
+            ce.RegisterFunction("ACCRINT", 6, 8, WithDefaults(WithoutOmitted(AdaptAccruedInterest(AccrInt), 6), 4, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays periodic interest
+            ce.RegisterFunction("ACCRINTM", 4, 5, WithDefaults(WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => AccrIntM(ctx, x[0], x[1], x[2], x[3], x[4])), 4), 3, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays interest at maturity
             ce.RegisterFunction("COUPDAYBS", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDayBs(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days from the beginning of the coupon period to the settlement date
             ce.RegisterFunction("COUPDAYS", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDays(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days in the coupon period that contains the settlement date
             ce.RegisterFunction("COUPDAYSNC", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDaysNc(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days from the settlement date to the next coupon date

@@ -129,6 +129,12 @@ public class OperatorAndMathRuleTests
     [TestCase("WORKDAY(DATE(2024,5,15),-1.2)-DATE(2024,5,13)", 0)]
     [TestCase("WORKDAY(DATE(2024,5,15),1.8)-DATE(2024,5,16)", 0)]
     [TestCase("WORKDAY(DATE(2024,5,15),0.8)-DATE(2024,5,15)", 0)]
+    [TestCase("WORKDAY(DATE(2024,5,15),1.99999995)-DATE(2024,5,16)", 0)] // This is not nearly 2
+    // The error of a binary fraction is not a part of a day.
+    [TestCase("WORKDAY(DATE(2024,5,15),-(0.1+0.2)*10)-DATE(2024,5,10)", 0)]
+    [TestCase("WORKDAY.INTL(DATE(2024,5,15),-(0.1+0.2)*10,1)-DATE(2024,5,10)", 0)]
+    [TestCase("DB(100000,10000,8,0.7/0.1)-DB(100000,10000,8,7)", 0)]
+    [TestCase("DB(100000,10000,0.7/0.1,7)-DB(100000,10000,7,7)", 0)]
     [TestCase("WORKDAY.INTL(DATE(2024,5,15),-1.2,1)-DATE(2024,5,13)", 0)]
     [TestCase("WORKDAY(2958465.5,-1)", 2958464)]
     [TestCase("WORKDAY(2958465.5,0)", 2958465)]

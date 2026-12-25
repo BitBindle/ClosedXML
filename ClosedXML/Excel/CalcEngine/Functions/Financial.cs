@@ -94,9 +94,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || month is < 1 or > 12)
                 return XLError.NumberInvalid;
 
-            // Only the rate uses the fraction of the life.
-            var wholeLife = Math.Truncate(life);
-            period = Math.Truncate(period);
+            // Only the rate uses the fraction of the life. The error of a binary fraction is not a fraction, e.g. in 0.7/0.1.
+            var wholeLife = Math.Truncate(XLMath.SnapToInteger(life));
+            period = Math.Truncate(XLMath.SnapToInteger(period));
 
             // An incomplete first year moves the rest of its depreciation to one extra year.
             var lastPeriod = month < 12 ? wholeLife + 1 : wholeLife;

@@ -1536,18 +1536,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Adapt ACCRINT.
         /// </summary>
-        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f, double defaultPar)
+        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f)
         {
-            const int parIndex = 4;
             const int calcMethodIndex = 7;
             var adapted = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], true));
             var adaptedWithoutIssue = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], false));
             return (ctx, args) =>
             {
                 // Only an omitted argument is blank. The argument for a blank cell is an array.
-                if (args[parIndex].IsBlank)
-                    args[parIndex] = defaultPar;
-
                 if (args.Length <= calcMethodIndex || args[calcMethodIndex].IsBlank)
                     return adapted(ctx, args[..Math.Min(args.Length, calcMethodIndex)]);
 
@@ -1555,23 +1551,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return error;
 
                 return (fromIssue ? adapted : adaptedWithoutIssue)(ctx, args[..calcMethodIndex]);
-            };
-        }
-
-        /// <summary>
-        /// Adapt ACCRINTM.
-        /// </summary>
-        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, ScalarValue> f, double defaultPar)
-        {
-            const int parIndex = 3;
-            var adapted = AdaptWithoutLogical(5, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4]));
-            return (ctx, args) =>
-            {
-                // Only an omitted argument is blank. The argument for a blank cell is an array.
-                if (args[parIndex].IsBlank)
-                    args[parIndex] = defaultPar;
-
-                return adapted(ctx, args);
             };
         }
 
