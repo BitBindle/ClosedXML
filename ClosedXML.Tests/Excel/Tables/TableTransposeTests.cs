@@ -157,6 +157,22 @@ internal class TableTransposeTests
         PackageEditor.Save(loaded).Dispose();
     }
 
+    [Test]
+    [Issue("297")]
+    public void Transpose_of_a_sheet_with_a_table_that_lost_its_data_rows_does_not_throw()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddCells(wb);
+        ws.Range("H9:I10").CreateTable("Second");
+        ws.Row(10).Delete();
+        Assert.AreEqual("Second H9:I9", GetTables(ws));
+
+        ws.Range("E3:F5").Transpose(XLTransposeOptions.MoveCells);
+
+        Assert.AreEqual("Second H9:I9", GetTables(ws));
+        Assert.AreEqual("F3", ws.Cell("E4").Value);
+    }
+
     private static IXLWorksheet AddCells(XLWorkbook wb)
     {
         var ws = wb.AddWorksheet();

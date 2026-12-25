@@ -16,7 +16,7 @@ internal sealed class TableTransposeCheck
 
     /// <param name="range">The range of the transpose. It can be a table.</param>
     /// <param name="transposition">The moves of the cells.</param>
-    /// <exception cref="InvalidOperationException">A table would lose all its data rows.</exception>
+    /// <exception cref="InvalidOperationException">A table would lose its last data row.</exception>
     internal TableTransposeCheck(XLRange range, Transposition transposition)
     {
         _range = range;
@@ -83,11 +83,12 @@ internal sealed class TableTransposeCheck
     private Area GetNewAreaWithData(XLTable table)
     {
         var newArea = GetNewArea(table);
+        var hadDataRow = table.Area.Height > (table.ShowHeaderRow ? 1 : 0) + (table.ShowTotalsRow ? 1 : 0);
         var hasTotalsRow = table.ShowTotalsRow && (ReferenceEquals(table, _range) || !_transposition.DeletesTotalsRowOf(table.Area));
         var otherRows = (table.ShowHeaderRow ? 1 : 0) + (hasTotalsRow ? 1 : 0);
 
-        // A loaded table without a data row can stay without it.
-        if (newArea is not { } area || (area.Height <= otherRows && !table.IsLoadedWithoutData))
+        // A table can already be without a data row, for example after a load or a delete of its rows.
+        if (newArea is not { } area || (area.Height <= otherRows && hadDataRow))
             throw new InvalidOperationException($"The range {_range.SheetRange} can't be transposed, because table '{table.Name}' would have no data row.");
 
         return area;

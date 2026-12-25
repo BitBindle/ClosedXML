@@ -44,7 +44,8 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ReplaceChangedHeaderFormulas()
         {
-            // A header formula can read a cell that lost its formula. Each repetition changes a cell to its name, so the loop ends.
+            // A header formula can read a cell that lost its formula. Each repetition changes a cell to a
+            // constant, so the loop ends.
             bool isReplaced;
             do
             {

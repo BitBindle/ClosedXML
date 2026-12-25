@@ -2333,8 +2333,11 @@ namespace ClosedXML.Excel
                 if (name == field.LastReadName || field.LastReadName.Length == 0)
                     continue;
 
-                headerCells[field.Index].SetValue(field.LastReadName, setTableHeader: false, checkMergedRanges: true);
-                isReplaced = true;
+                // The cell can keep a different text, for example a merged cell. A repetition then changes nothing.
+                var cell = headerCells[field.Index];
+                var (oldFormula, oldValue) = (cell.Formula, cell.CachedValue);
+                cell.SetValue(field.LastReadName, setTableHeader: false, checkMergedRanges: true);
+                isReplaced |= cell.Formula != oldFormula || !cell.CachedValue.Equals(oldValue);
             }
 
             return isReplaced;
