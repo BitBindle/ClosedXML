@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -36,6 +37,8 @@ public class FormulaTextFunctionTests
     [TestCase("{1,true;2.50,#n/a}", "={1,TRUE;2.5,#N/A}")]
     [TestCase("Other!a1+'My Sheet'!b2", "=Other!A1+'My Sheet'!B2")]
     [TestCase("SUM(Other:Sheet1!a1)", "=SUM(Other:Sheet1!A1)")]
+    [TestCase("Other!#REF!+'My Sheet'!#REF! +#ref!", "=Other!#REF!+'My Sheet'!#REF! +#REF!")]
+    [TestCase("log10(a1)+abc1(a1)", "=LOG10(A1)+abc1(A1)")]
     public void Text_is_formula_that_Excel_shows(string formula, string expected)
     {
         using var wb = new XLWorkbook();
@@ -44,6 +47,17 @@ public class FormulaTextFunctionTests
         ws.Cell("J1").FormulaA1 = "FORMULATEXT(H1)";
         Assert.AreEqual("_xlfn.FORMULATEXT(H1)", ws.Cell("J1").FormulaA1);
         Assert.AreEqual(expected, ws.Cell("J1").Value);
+    }
+
+    // The calculation does not support these references.
+    [TestCase("[1]Other!a1+SUM([1]Other:Sheet1!a1)", "[1]Other!A1+SUM([1]Other:Sheet1!A1)")]
+    [TestCase("[1]!name+Other!name+[1]Other!name+[1]!run(a1)", "[1]!name+Other!name+[1]Other!name+[1]!run(A1)")]
+    [TestCase("!a1+1", "!A1+1")]
+    [TestCase("'a#b'!#REF!+#ref!a1", "'a#b'!#REF!+#REF!A1")]
+    public void Text_keeps_names_of_sheets_and_workbooks(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(expected, DisplayTextVisitor.GetText(formula, (XLWorksheet)wb.AddWorksheet(), new Point(1, 1)));
     }
 
     // Excel shows @ for this row and no name of the table that contains the cell.

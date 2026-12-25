@@ -50,7 +50,11 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
 
     public override object? LogicalValue(Changes context, SymbolRange range, bool value) => context.ToUpper(range);
 
-    public override object? ErrorNode(Changes context, SymbolRange range, ReadOnlySpan<char> error) => context.ToUpper(range);
+    public override object? ErrorNode(Changes context, SymbolRange range, ReadOnlySpan<char> error)
+    {
+        // The error can have a sheet, e.g. `Sheet1!#REF!`.
+        return context.ToUpper(new SymbolRange(context.Formula.LastIndexOf('#', range.End - 1), range.End));
+    }
 
     public override object? ErrorValue(Changes context, SymbolRange range, ReadOnlySpan<char> error) => context.ToUpper(range);
 
@@ -61,6 +65,18 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     public override object? Reference(Changes context, SymbolRange range, ReferenceArea reference) => context.ToUpper(range);
 
     public override object? SheetReference(Changes context, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
+    {
+        return context.ToUpperAfterSheet(range);
+    }
+
+    public override object? BangReference(Changes context, SymbolRange range, ReferenceArea reference) => context.ToUpper(range);
+
+    public override object? ExternalSheetReference(Changes context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> sheet, ReferenceArea reference)
+    {
+        return context.ToUpperAfterSheet(range);
+    }
+
+    public override object? ExternalReference3D(Changes context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> firstSheet, ReadOnlySpan<char> lastSheet, ReferenceArea reference)
     {
         return context.ToUpperAfterSheet(range);
     }
@@ -185,6 +201,17 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         {
             context.Replace(range.Start, functionName.Length, name.ToUpperInvariant());
         }
+
+        return null;
+    }
+
+    public override object? CellFunction(Changes context, SymbolRange range, RowCol cell, IReadOnlyList<object?> arguments)
+    {
+        // The parser reads the name of a function as a cell, if a cell can have this name, e.g. `LOG10`.
+        var length = context.Formula.IndexOf('(', range.Start) - range.Start;
+        var name = context.Formula.Substring(range.Start, length);
+        if (FunctionNames.IsFunction(name.Trim()))
+            context.Replace(range.Start, length, name.ToUpperInvariant());
 
         return null;
     }
