@@ -97,7 +97,7 @@ namespace ClosedXML.Excel
             if (!IsEnabled)
                 return this;
 
-            CalculateFormulas(_columns.Values.Where(static column => column.HasFilters));
+            CalculateFormulasOfConditions();
             foreach (var filterColumn in _columns.Values)
                 filterColumn.Refresh();
 
@@ -129,9 +129,15 @@ namespace ClosedXML.Excel
             return true;
         }
 
+        private void CalculateFormulasOfConditions()
+        {
+            CalculateFormulas(_columns.Values.Where(static column => column.HasFilters));
+        }
+
         /// <summary>
         /// Calculate the changed formulas, if a cell of the columns needs it. The filters read the stored values. A formula with
-        /// <c>SUBTOTAL</c> gets the result for the rows that are visible before the filter changes them.
+        /// <c>SUBTOTAL</c> gets the result for the rows that are visible before the filter changes them. A changed dynamic array
+        /// formula of the sheet also starts the calculation.
         /// </summary>
         internal void CalculateFormulas(IEnumerable<XLFilterColumn> columns)
         {
@@ -432,6 +438,10 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException("Filter has not been enabled.");
 
             var range = RequiredRange;
+
+            // A cancellation can stop the calculation, so calculate before the move of the cells. The move changes formulas of the
+            // rows, so Reapply can calculate them again.
+            CalculateFormulasOfConditions();
 
             // A range with only the header row has no rows to sort.
             if (range.RowCount() > 1)

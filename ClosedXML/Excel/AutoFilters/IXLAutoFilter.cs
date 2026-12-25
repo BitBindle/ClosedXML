@@ -143,8 +143,17 @@ namespace ClosedXML.Excel
         /// called after a cell value change or row deletion.
         /// </para>
         /// <para>
-        /// The method and a filter change calculate the changed formulas, if a cell of a column with a condition needs it. If a
-        /// formula fails, the filter uses the stored value of its cell. A calculation, a load and a save do not apply the filter.
+        /// The method calculates the changed formulas first, if a cell of a column with a condition needs it. A changed dynamic
+        /// array formula in a different column of the sheet also starts the calculation, because it can fill the cells of the
+        /// column. If a formula fails, the filter uses the stored value of its cell.
+        /// </para>
+        /// <para>
+        /// A filter change that applies the filter does the same. A change with <c>reapply: false</c> does not calculate. Only
+        /// <see cref="IXLFilterColumn.AboveAverage"/> and <see cref="IXLFilterColumn.BelowAverage"/> also calculate then, because
+        /// they set the <see cref="IXLFilterColumn.DynamicValue"/>. A calculation, a load and a save do not apply the filter.
+        /// </para>
+        /// <para>
+        /// If a cancellation stops the calculation, the rows and the condition of the column stay as they were before the call.
         /// </para>
         /// </remarks>
         IXLAutoFilter Reapply();
@@ -153,7 +162,13 @@ namespace ClosedXML.Excel
         /// Sort rows of the range using data of one column.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// This method sets <see cref="Sorted"/>, <see cref="SortColumn"/> and <see cref="SortOrder"/> properties.
+        /// </para>
+        /// <para>
+        /// The method applies the filter after the sort. The sort changes the formulas that it moves, so the filter can calculate
+        /// them again. If a cancellation stops this second calculation, the cells are sorted, but the filter is not applied.
+        /// </para>
         /// </remarks>
         /// <param name="columnToSortBy">
         /// Column number in the range, from 1 to width of the <see cref="Range"/>.

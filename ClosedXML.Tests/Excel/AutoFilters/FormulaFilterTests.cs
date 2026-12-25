@@ -283,6 +283,122 @@ namespace ClosedXML.Tests.Excel.AutoFilters
             Assert.AreEqual(XLFilterType.Custom, filter.Column(1).FilterType);
         }
 
+        private static readonly TestCaseData[] Changes =
+        [
+            Condition("regular value", column => column.AddFilter("b")),
+            Condition("date group", column => column.AddDateGroupFilter(new DateTime(2020, 1, 1), XLDateTimeGrouping.Year)),
+            Condition("pattern", column => column.EqualTo("b")),
+            Condition("comparison", column => column.GreaterThan("b")),
+            Condition("two comparisons", column => column.Between("b", "c")),
+            Condition("two other comparisons", column => column.NotBetween("a", "b")),
+            Condition("top", column => column.Top(1)),
+            Condition("above average", column => column.AboveAverage())
+        ];
+
+        [TestCaseSource(nameof(Changes))]
+        public void Cancellation_keeps_the_condition_of_the_column(Action<IXLFilterColumn> change, int[] _)
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = AddTexts(wb);
+            var column = ws.Range("A1:B4").SetAutoFilter().Column(1);
+            column.EqualTo("a");
+            ws.Cell("A4").InvalidateFormula();
+            cts.Cancel();
+
+            Assert.Throws<OperationCanceledException>(() => change(column));
+
+            AssertHasOnlyFirstText(ws, column);
+        }
+
+        [Test]
+        public void Cancellation_keeps_the_values_of_the_column([Values] bool isClear)
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = AddTexts(wb);
+            var filter = ws.Range("A1:B4").SetAutoFilter();
+            var column = filter.Column(1);
+            column.AddFilter("a").AddFilter("x");
+
+            // The clear of the first column applies the condition of the second column.
+            filter.Column(2).GreaterThan(0);
+            ws.Cell("A4").InvalidateFormula();
+            ws.Cell("B4").FormulaA1 = "LEN(TRIM(\"a\"))";
+            cts.Cancel();
+
+            if (isClear)
+                Assert.Throws<OperationCanceledException>(() => column.Clear());
+            else
+                Assert.Throws<OperationCanceledException>(() => column.AddFilter("b"));
+
+            Assert.AreEqual(XLFilterType.Regular, column.FilterType);
+            CollectionAssert.AreEqual(new[] { "a", "x" }, ((XLFilterColumn)column).Select(condition => condition.Value));
+            AssertVisibleRows(ws, 2);
+
+            // The conditions of the column work without a calculation.
+            ws.Cell("A3").Value = "x";
+            ws.Range("A4:B4").Value = "a";
+            filter.Reapply();
+            AssertVisibleRows(ws, 2, 3);
+        }
+
+        [Test]
+        public void Cancellation_keeps_a_new_filter_disabled()
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = AddTexts(wb);
+            var filter = ws.Range("A1:B4").SetAutoFilter();
+            filter.IsEnabled = false;
+            ws.Cell("A4").InvalidateFormula();
+            cts.Cancel();
+
+            Assert.Throws<OperationCanceledException>(() => filter.Column(1).EqualTo("a"));
+
+            Assert.IsFalse(filter.IsEnabled);
+            Assert.AreEqual(XLFilterType.None, filter.Column(1).FilterType);
+            AssertVisibleRows(ws, 2, 3, 4);
+        }
+
+        [Test]
+        public void Cancellation_of_the_calculation_stops_the_sort_before_the_move_of_the_cells()
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = AddTexts(wb);
+            var filter = ws.Range("A1:B4").SetAutoFilter();
+            filter.Column(1).EqualTo("a");
+
+            // The sort does not compare the cells of the first column.
+            ws.Cell("A4").InvalidateFormula();
+            cts.Cancel();
+
+            Assert.Throws<OperationCanceledException>(() => filter.Sort(2, XLSortOrder.Descending));
+
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, ws.Range("B2:B4").Cells().Select(cell => (int)cell.CachedValue.GetNumber()));
+            Assert.IsFalse(filter.Sorted);
+            AssertHasOnlyFirstText(ws, filter.Column(1));
+        }
+
+        [Test]
+        public void Cancellation_after_the_move_of_the_cells_keeps_the_visible_rows()
+        {
+            using var cts = new CancellationTokenSource();
+            using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+            var ws = AddTexts(wb);
+            var filter = ws.Range("A1:B4").SetAutoFilter();
+            filter.Column(1).EqualTo("a");
+            cts.Cancel();
+
+            // The formula has a current result, but the move changes the formula.
+            Assert.Throws<OperationCanceledException>(() => filter.Sort(2, XLSortOrder.Descending));
+
+            CollectionAssert.AreEqual(new[] { 3, 2, 1 }, ws.Range("B2:B4").Cells().Select(cell => (int)cell.CachedValue.GetNumber()));
+            Assert.IsTrue(filter.Sorted);
+            AssertHasOnlyFirstText(ws, filter.Column(1));
+        }
+
         [Test]
         public void Condition_that_throws_does_not_change_the_rows()
         {
@@ -364,6 +480,25 @@ namespace ClosedXML.Tests.Excel.AutoFilters
             ws.Cell("A1").Value = "h";
             ws.Range("A2:A4").FormulaA1 = "10-ROW()";
             return ws;
+        }
+
+        /// <summary>
+        /// Add the texts a, b and c and the numbers 1, 2 and 3. A cancellation stops the calculation of the last text.
+        /// </summary>
+        private static IXLWorksheet AddTexts(XLWorkbook wb)
+        {
+            var ws = wb.AddWorksheet("Data");
+            ws.Cell("A1").InsertData(new[] { "Text", "a", "b" });
+            ws.Cell("A4").FormulaA1 = "TRIM(\"c\")";
+            ws.Cell("B1").InsertData(new object[] { "Number", 1, 2, 3 });
+            return ws;
+        }
+
+        private static void AssertHasOnlyFirstText(IXLWorksheet ws, IXLFilterColumn column)
+        {
+            Assert.AreEqual(XLFilterType.Custom, column.FilterType);
+            Assert.AreEqual("a", ((XLFilterColumn)column).Single().CustomValue);
+            AssertVisibleRows(ws, 2);
         }
 
         private static IXLWorksheet AddFormulasWithInput(XLWorkbook wb)
