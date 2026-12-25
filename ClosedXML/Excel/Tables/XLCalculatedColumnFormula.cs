@@ -102,9 +102,13 @@ namespace ClosedXML.Excel
             (int First, int Last)? newRows = null;
             var readCells = _readCellsAfterShift && Table.RangeAddress.IsValid;
             _readCellsAfterShift = false;
-            if (readCells && GetDataRows(_field) is { } rows &&
+            if (readCells && GetDataRows(_field) is { } rows && shift.Apply(Table.Area) is { } newTable &&
                 shift.Apply(new Area(rows.First, Table.Area.LeftColumn, rows.Last, Table.Area.RightColumn)) is { } newArea)
-                newRows = (newArea.TopRow, newArea.BottomRow);
+            {
+                // After a delete of the header row, the first data row is the header row.
+                var firstRow = Math.Max(newArea.TopRow, Table.ShowHeaderRow ? newTable.TopRow + 1 : newTable.TopRow);
+                newRows = firstRow <= newArea.BottomRow ? (firstRow, newArea.BottomRow) : null;
+            }
 
             if (shift.Sheet == Table.Worksheet && Table.RangeAddress.IsValid)
                 MoveOriginOutOf(shift);
@@ -204,7 +208,8 @@ namespace ClosedXML.Excel
         /// <summary>
         /// A delete can remove the cell of the origin, but not the formula. A part of the rows can also move out of the
         /// column. A shift of only some columns moves the origin, but not each cell that the formula uses. Thus use a data
-        /// row that the change does not move, or a row that the change does not remove.
+        /// row that the change does not move, or a row that the change does not remove. If a delete removes all data rows, use
+        /// a row outside the deleted rows.
         /// </summary>
         private void MoveOriginOutOf(XLCellShift shift)
         {
@@ -218,6 +223,8 @@ namespace ClosedXML.Excel
                 MoveOriginTo(new Point(rows.First, _origin.Column));
             else if (isRemoved && shift.Area.BottomRow < rows.Last)
                 MoveOriginTo(new Point(shift.Area.BottomRow + 1, _origin.Column));
+            else if (isRemoved && shift.IsRowShift)
+                MoveOriginTo(new Point(shift.Area.TopRow > 1 ? shift.Area.TopRow - 1 : shift.Area.BottomRow + 1, _origin.Column));
         }
 
         /// <summary>
@@ -256,6 +263,7 @@ namespace ClosedXML.Excel
             var dataCells = new Area(rows.First, origin.Column, rows.Last, origin.Column);
             var blankCount = dataCells.Height;
             string? firstFormula = null;
+            XLRowFormulaPattern? pattern = null;
             using var enumerator = table.Worksheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(dataCells);
             while (enumerator.MoveNext())
             {
@@ -263,16 +271,34 @@ namespace ClosedXML.Excel
                     continue;
 
                 --blankCount;
-                var formulaR1C1 = Convert(formula.A1, FormulaConversionType.A1ToR1C1, enumerator.Point);
-                firstFormula ??= formulaR1C1;
-                if (formulaR1C1 != firstFormula)
+                var point = enumerator.Point;
+                if (pattern is not null && pattern.IsMatch(formula.A1, point.Row))
+                    continue;
+
+                var formulaR1C1 = Convert(formula.A1, FormulaConversionType.A1ToR1C1, point);
+                if (firstFormula is null)
+                {
+                    firstFormula = formulaR1C1;
+                    pattern = CreatePattern(formulaR1C1, point);
+                }
+                else if (formulaR1C1 != firstFormula)
+                {
                     return null;
+                }
             }
 
             if (firstFormula is null)
                 return string.Empty;
 
             return blankCount == 0 ? Convert(firstFormula, FormulaConversionType.R1C1ToA1, origin) : null;
+
+            static XLRowFormulaPattern? CreatePattern(string formulaR1C1, Point point)
+            {
+                var otherPoint = new Point(point.Row < XLHelper.MaxRowNumber ? point.Row + 1 : point.Row - 1, point.Column);
+                return XLRowFormulaPattern.Create(
+                    Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, point), point.Row,
+                    Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, otherPoint), otherPoint.Row);
+            }
         }
 
         /// <summary>

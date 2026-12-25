@@ -44,16 +44,16 @@ public class TablePropertiesTests
         ("delete of the other data rows", "A2*$E$6", ws => ws.Rows(3, 4).Delete(), "A2*$E$4"),
         ("insert of a column", "A2*$E$6", ws => ws.Column(2).InsertColumnsBefore(1), "A2*$F$6"),
         ("insert of cells in the first data row", "A2*$E$6", ws => ws.Range("B2:B2").InsertColumnsBefore(1), "A2*$E$6"),
-        ("change of an other sheet", "A2*Other!$G$2", ws => ws.Workbook.Worksheet("Other").Row(1).InsertRowsAbove(1), "A2*Other!$G$3"),
+        ("change of another sheet", "A2*Other!$G$2", ws => ws.Workbook.Worksheet("Other").Row(1).InsertRowsAbove(1), "A2*Other!$G$3"),
         ("new name of a sheet", "A2*Other!$G$2", ws => ws.Workbook.Worksheet("Other").Name = "New name", "A2*'New name'!$G$2"),
         ("new name of a column", "T[[#This Row],[a]]*2", ws => ws.Table("T").Field("a").Name = "x[1]", "T[[#This Row],[x'[1']]]*2"),
         ("new header cells", "T[[#This Row],[a]]-T[[#This Row],[b]]", ws => ws.Cell("A1").InsertData(new[] { ("b", "a") }), "T[[#This Row],[b]]-T[[#This Row],[a]]"),
         ("new name of the table", "SUM(T[a],T[[#This Row],[b]],T[#Totals])", ws => ws.Table("T").Name = "New", "SUM(New[a],New[[#This Row],[b]],New[#Totals])"),
-        ("new column of an other table", "SUM(Other[x])", ws => ws.Workbook.Table("Other").Field(0).Name = "y", "SUM(Other[y])"),
+        ("new column of another table", "SUM(Other[x])", ws => ws.Workbook.Table("Other").Field(0).Name = "y", "SUM(Other[y])"),
         ("delete of a column", "T[[#This Row],[a]]*2", ws => ws.Table("T").Field("a").Delete(), "#REF!*2"),
         ("delete of one of two columns", "SUM(T[[#This Row],[a]:[b]])", ws => ws.Table("T").Field("a").Delete(), "SUM(T[[#This Row],[b]])"),
-        ("delete of an other table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Tables.Remove("Other"), "SUM(#REF!)"),
-        ("delete of the sheet of an other table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Delete(), "SUM(#REF!)"),
+        ("delete of another table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Tables.Remove("Other"), "SUM(#REF!)"),
+        ("delete of the sheet of another table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Delete(), "SUM(#REF!)"),
         ("unknown table", "SUM(Unknown[x],T[unknown])", ws => ws.Table("T").Field("a").Name = "x", "SUM(Unknown[x],T[unknown])"),
         ("sort of the columns", "A2*2", ws => ws.Range("B1:C4").SortLeftToRight(XLSortOrder.Descending), "#REF!*2"),
         ("sort and insert of columns", "B2*2", ws => { ws.Range("B1:C4").SortLeftToRight(XLSortOrder.Descending); ws.Column(2).InsertColumnsBefore(1); }, "A2*2"),
@@ -143,6 +143,75 @@ public class TablePropertiesTests
         ws.Row(3).Delete();
 
         Assert.AreEqual("T[[#This Row],[a]]*4", GetColumnFormula(wb));
+    }
+
+    [TestCase("A2*2", 3, false)]
+    [TestCase("A2*2", 1, false)]
+    [TestCase("A2*$E$8", 3, false)]
+    [TestCase("A2*2", 3, true)]
+    [TestCase("A2*E2", 3, true)]
+    [TestCase("A2*E2", 1, true)]
+    [Issue("243")]
+    public void New_rows_after_a_delete_of_all_data_rows_have_the_formula_of_the_column(string formula, int rowsInOneDelete, bool hasTotalsRow)
+    {
+        using var file = CreateFile(formula, "A2*2", "A3*2", "A4*2");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+        const int firstRow = 2;
+        const int lastRow = 4;
+        ws.Tables.Remove("U");
+        ws.Table("T").ShowTotalsRow = hasTotalsRow;
+        for (var row = lastRow; row >= firstRow; row -= rowsInOneDelete)
+        {
+            if (hasTotalsRow)
+                ws.Range(row - rowsInOneDelete + 1, 1, row, 3).Delete(XLShiftDeletedCells.ShiftCellsUp);
+            else
+                ws.Rows(row - rowsInOneDelete + 1, row).Delete();
+        }
+
+        ws.Table("T").Resize(hasTotalsRow ? "A1:C5" : "A1:C4");
+
+        Assert.AreEqual(formula.Replace("$E$8", "$E$5"), GetColumnFormula(wb));
+    }
+
+    [Test]
+    [Issue("243")]
+    public void Delete_of_the_header_row_does_not_change_the_formula_of_the_column()
+    {
+        using var file = CreateFile("A2*4", "A2*2", "A3*3", "A4*3");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+        ws.Cell("C2").Value = "c";
+        ws.Cell("A2").Value = "x";
+        ws.Cell("B2").Value = "y";
+        ws.Cell("C3").FormulaA1 = "A3*2";
+
+        ws.Row(1).Delete();
+
+        Assert.AreEqual("A2*4", GetColumnFormula(wb));
+    }
+
+    [TestCase("A2+$A$1&\"A2\"&A1", "A3+$A$1&\"A2\"&A2", "A4+$A$1&\"A2\"&A3", true)]
+    [TestCase("LOG10(A2)+Sheet2!B2+2", "LOG10(A3)+Sheet2!B3+2", "LOG10(A4)+Sheet2!B4+2", true)]
+    [TestCase("A2*2", "a3*2", "A4*2", true)]
+    [TestCase("A1048576", "A1", "A2", true)]
+    [TestCase("A2*2", "A3*3", "A4*4", false)]
+    [TestCase("A2*2", "A2*2", "A2*2", false)]
+    [TestCase("SUM(A2:A9)", "SUM(A3:A10)", "SUM(A4:A11)", true)]
+    [TestCase("SUM(A2:A9)", "SUM(A3:A10)", "SUM(A4:A11,1)", false)]
+    [Issue("243")]
+    public void Formula_that_the_file_has_in_all_cells_is_not_a_new_formula(string firstFormula, string secondFormula, string thirdFormula, bool isSame)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*4", firstFormula, secondFormula, thirdFormula);
+        using var wb = new XLWorkbook(file);
+
+        // The formula is new only if the loaded cells are different.
+        var dataCells = wb.Table("T").Field("c").DataCells.ToList();
+        var formula = dataCells[0].FormulaR1C1;
+        foreach (var cell in dataCells)
+            cell.FormulaR1C1 = formula;
+
+        Assert.AreEqual(isSame ? "T[[#This Row],[a]]*4" : firstFormula, GetColumnFormula(wb));
     }
 
     private static readonly TestCaseData[] RemovedCells = new (string Name, Action<IXLWorksheet> Change)[]
@@ -282,7 +351,7 @@ public class TablePropertiesTests
 
     [Test]
     [Issue("243")]
-    public void Copy_of_a_table_to_an_other_workbook_keeps_the_names_of_the_other_tables()
+    public void Copy_of_a_table_to_another_workbook_keeps_the_names_of_the_other_tables()
     {
         using var file = CreateFile("SUM(T[a],Other[x])");
         using var wb = new XLWorkbook(file);
@@ -295,7 +364,7 @@ public class TablePropertiesTests
 
     [TestCase("copy of the sheet")]
     [TestCase("copy of the table")]
-    [TestCase("copy to an other workbook")]
+    [TestCase("copy to another workbook")]
     [Issue("243")]
     public void Copy_does_not_have_the_deleted_columns_of_a_formula(string change)
     {
@@ -303,7 +372,7 @@ public class TablePropertiesTests
         using var wb = new XLWorkbook(file);
         wb.Table("T").Field("a").Delete();
         using var otherWorkbook = new XLWorkbook();
-        var target = change == "copy to an other workbook" ? otherWorkbook : wb;
+        var target = change == "copy to another workbook" ? otherWorkbook : wb;
         var copy = change switch
         {
             "copy of the sheet" => wb.Worksheet("S").CopyTo("Copy").Tables.First(),
@@ -401,7 +470,7 @@ public class TablePropertiesTests
     [TestCase("load")]
     [TestCase("copy of the sheet")]
     [TestCase("copy of the table")]
-    [TestCase("copy to an other workbook")]
+    [TestCase("copy to another workbook")]
     [TestCase("template")]
     [Issue("243")]
     public void Table_keeps_the_comment_and_the_alternative_text_and_the_formats(string change)
@@ -415,12 +484,12 @@ public class TablePropertiesTests
 
             using var wb = change == "template" ? XLWorkbook.OpenFromTemplate(path) : new XLWorkbook(path);
             using var otherWorkbook = new XLWorkbook();
-            var target = change == "copy to an other workbook" ? otherWorkbook : wb;
+            var target = change == "copy to another workbook" ? otherWorkbook : wb;
             var copy = change switch
             {
                 "copy of the sheet" => wb.Worksheet("S").CopyTo("Copy").Tables.First(),
                 "copy of the table" => wb.Table("T").CopyTo(wb.AddWorksheet("Copy")),
-                "copy to an other workbook" => wb.Table("T").CopyTo(otherWorkbook.AddWorksheet()),
+                "copy to another workbook" => wb.Table("T").CopyTo(otherWorkbook.AddWorksheet()),
                 _ => wb.Table("T")
             };
 
@@ -478,7 +547,7 @@ public class TablePropertiesTests
 
     [Test]
     [Issue("243")]
-    public void Failed_save_to_an_other_file_keeps_the_defined_name_of_a_slicer()
+    public void Failed_save_to_another_file_keeps_the_defined_name_of_a_slicer()
     {
         using var file = CreateFile(null, change: part => AddSlicers(part));
         using var wb = new XLWorkbook(file);
