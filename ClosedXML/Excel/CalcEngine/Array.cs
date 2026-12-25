@@ -256,7 +256,10 @@ internal class RepeatedColumnArray : Array
         _columnArray = oneColumnArray;
         Width = columns;
         Height = rows;
+        ViewDepth = oneColumnArray.ViewDepth + 1;
     }
+
+    public override int ViewDepth { get; }
 
     public override int Width { get; }
 
@@ -287,7 +290,10 @@ internal class RepeatedRowArray : Array
         _rowArray = oneRowArray;
         Width = columns;
         Height = rows;
+        ViewDepth = oneRowArray.ViewDepth + 1;
     }
+
+    public override int ViewDepth { get; }
 
     public override int Width { get; }
 

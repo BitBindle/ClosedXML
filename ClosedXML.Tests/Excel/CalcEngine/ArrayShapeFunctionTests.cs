@@ -189,6 +189,8 @@ public class ArrayShapeFunctionTests
     [TestCase("TAKE('S1:S3'!A1:B1,1)", "#VALUE!")]
     [TestCase("HSTACK((B5,Result!C6),9)", "#VALUE!,9")]
     [TestCase("HSTACK((B5,'S1'!C6),9)", "#VALUE!,9")]
+    [TestCase("HSTACK(('S1'!A1,'S2'!A1),9)", "#VALUE!,9")]
+    [TestCase("HSTACK('S1:S1'!A1:B1,9)", "1,0,9")]
     public void Function_accepts_reference_to_many_sheets(string formula, string expected)
     {
         using var wb = new XLWorkbook();

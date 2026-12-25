@@ -335,7 +335,7 @@ internal static class ArrayShape
     /// </summary>
     private static void AddParts(CalcContext ctx, AnyValue arg, bool isTransposed, List<Array> parts)
     {
-        if (arg.TryPickReference(out var reference, out _) && IsReferenceToMoreSheets(ctx, reference))
+        if (arg.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, Areas.Count: > 1 })
         {
             foreach (var area in reference.Areas)
                 AddPart(new ReferenceArray(area, ctx));
@@ -346,20 +346,6 @@ internal static class ArrayShape
         AddPart(arg.TryPickSingleOrMultiValue(out var scalar, out var array, ctx) ? new ScalarArray(scalar, 1, 1) : ReplaceLambda(array));
 
         void AddPart(Array part) => parts.Add(isTransposed ? new TransposedArray(part) : part);
-    }
-
-    /// <summary>
-    /// Does the reference have the same area in more than one sheet, for example <c>'Jan:Mar'!A1:B2</c>? A union can also
-    /// have areas in more than one sheet, but it is not an array.
-    /// </summary>
-    private static bool IsReferenceToMoreSheets(CalcContext ctx, Reference reference)
-    {
-        if (reference.Areas.Count < 2)
-            return false;
-
-        var first = Area.FromRangeAddress(reference.Areas[0]);
-        return reference.Areas.All(x => Area.FromRangeAddress(x) == first) &&
-               reference.Areas.Select(x => x.Worksheet ?? ctx.Worksheet).Distinct().Count() == reference.Areas.Count;
     }
 
     /// <summary>
