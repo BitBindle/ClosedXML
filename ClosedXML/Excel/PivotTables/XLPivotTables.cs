@@ -64,12 +64,28 @@ namespace ClosedXML.Excel
 
         public void Delete(String name)
         {
-            _pivotTables.Remove(name);
+            if (_pivotTables.Remove(name))
+                Worksheet.Workbook.ChartReferences.OnPivotTableDeleted(Worksheet.Name, name);
         }
 
         public void DeleteAll()
         {
-            _pivotTables.Clear();
+            foreach (var name in _pivotTables.Keys.ToList())
+                Delete(name);
+        }
+
+        /// <summary>
+        /// Update the collection after a change of the name of a pivot table.
+        /// </summary>
+        internal void Rename(string oldName, XLPivotTable pivotTable)
+        {
+            // A new name of a deleted pivot table must not add it again.
+            if (!_pivotTables.TryGetValue(oldName, out var current) || current != pivotTable)
+                return;
+
+            _pivotTables.Remove(oldName);
+            _pivotTables.Add(pivotTable.Name, pivotTable);
+            Worksheet.Workbook.ChartReferences.OnPivotTableRenamed(Worksheet.Name, oldName, pivotTable.Name);
         }
 
         IXLPivotTable IXLPivotTables.PivotTable(String name)

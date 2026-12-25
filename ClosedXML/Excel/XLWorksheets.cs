@@ -243,6 +243,7 @@ namespace ClosedXML.Excel
             // be enumerated here.
             yield return _workbook.CalcEngine;
             yield return _workbook.PivotCachesInternal;
+            yield return _workbook.ChartReferences;
 
             foreach (var sheet in sheets)
             {

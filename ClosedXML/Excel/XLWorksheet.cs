@@ -1593,6 +1593,7 @@ namespace ClosedXML.Excel
                 Hyperlinks,
                 Workbook.DefinedNamesInternal,
                 Workbook.PivotCachesInternal,
+                Workbook.ChartReferences,
                 PivotTables,
             };
             foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
