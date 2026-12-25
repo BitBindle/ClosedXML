@@ -142,6 +142,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal int ArrayFormulaChecksSuspended { get; set; }
 
+        /// <summary>
+        /// Does an operation with more than one insert or delete show the rows outside of the filters at its end?
+        /// </summary>
+        private bool _isFilterChange;
+
         internal XLSparklineGroups SparklineGroupsInternal { get; }
 
         public XLRangeFactory RangeFactory
@@ -1581,26 +1586,35 @@ namespace ClosedXML.Excel
         /// Remove the filter, the tables, the print areas and the merged ranges that lose all cells.
         /// </summary>
         /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
-        /// <param name="showFilteredRows">Show the rows that a removed filter hides?</param>
+        /// <param name="rows">Does the change shift rows?</param>
         /// <param name="isFixed">Does the change keep a range with this area?</param>
-        private void RemovePartsWithoutCells(Area lostArea, Boolean showFilteredRows, Func<Area, Boolean>? isFixed = null)
+        private void RemovePartsWithoutCells(Area lostArea, Boolean rows, Func<Area, Boolean>? isFixed = null)
         {
+            var deletedFilterRows = new List<Area>();
             if (AutoFilter.Range is { } filterRange && IsLost(filterRange))
             {
-                ShowFilteredRows(AutoFilter, filterRange);
+                AddFilteredRows(deletedFilterRows, AutoFilter);
                 AutoFilter.Remove();
                 AutoFilter.Range = null;
             }
 
             foreach (var table in Enumerable.Where<XLTable>(Tables, IsLost).ToList())
             {
-                if (table.ShowAutoFilter)
-                {
-                    ShowFilteredRows(table.AutoFilter, table);
-                    table.AutoFilter.Remove();
-                }
-
+                AddFilteredRows(deletedFilterRows, table);
+                table.ExistingAutoFilter?.Remove();
                 Tables.Remove(table.Name);
+            }
+
+            // A shift of rows can move another filter to these rows, so it shows the rows after the shift.
+            if (deletedFilterRows.Count > 0 && !rows)
+            {
+                // Don't create a row. Its cells would get the format of the columns before the columns move.
+                var otherFilteredRows = GetFilteredRows();
+                foreach (var (rowNumber, row) in Internals.RowsCollection)
+                {
+                    if (IsInRows(deletedFilterRows, rowNumber) && !IsInRows(otherFilteredRows, rowNumber))
+                        row.Unhide();
+                }
             }
 
             ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsLost);
@@ -1608,20 +1622,6 @@ namespace ClosedXML.Excel
             var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
             foreach (var mergedRange in mergedRanges.Where(IsLost).ToList())
                 Internals.MergedRanges.Remove(mergedRange);
-
-            void ShowFilteredRows(XLAutoFilter filter, IXLRangeBase range)
-            {
-                if (!showFilteredRows || !filter.HasCondition)
-                    return;
-
-                // Don't create a row. Its cells would get the format of the columns before the columns move.
-                var filterArea = Excel.Area.FromRangeAddress(range.RangeAddress);
-                foreach (var (rowNumber, row) in Internals.RowsCollection)
-                {
-                    if (rowNumber > filterArea.TopRow && rowNumber <= filterArea.BottomRow)
-                        row.Unhide();
-                }
-            }
 
             bool IsLost(IXLRangeBase range)
             {
@@ -1677,12 +1677,10 @@ namespace ClosedXML.Excel
         /// <param name="area">The insert moves this area.</param>
         /// <param name="lostArea">The cells that the insert moves out of the sheet.</param>
         /// <param name="rows">Does the insert add rows?</param>
-        /// <param name="areRowsMoved">Does the caller also move the rows with their properties?</param>
         /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
-        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeInsertOfRange(Area area, Area lostArea, Boolean rows, Boolean areRowsMoved)
+        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeInsertOfRange(Area area, Area lostArea, Boolean rows)
         {
-            // If the rows move, the rows of a removed filter are also out of the sheet, and other rows have their numbers.
-            RemovePartsWithoutCells(lostArea, showFilteredRows: !areRowsMoved, IsFixed);
+            RemovePartsWithoutCells(lostArea, rows, IsFixed);
 
             // A merged range has more than one cell.
             var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
@@ -1713,7 +1711,7 @@ namespace ClosedXML.Excel
         /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
         private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
         {
-            RemovePartsWithoutCells(deletedArea, showFilteredRows: true);
+            RemovePartsWithoutCells(deletedArea, rows);
             return GetLostMarkers(deletedArea, rows);
         }
 
@@ -1788,7 +1786,133 @@ namespace ClosedXML.Excel
                 .ToList();
         }
 
-        /// <param name="range">The inserted or deleted cells, and the cells below them.</param>
+        /// <summary>
+        /// Get the data rows of each filter with a condition. Only these rows can be hidden by a filter.
+        /// </summary>
+        private List<Area> GetFilteredRows()
+        {
+            var filteredRows = new List<Area>();
+            AddFilteredRows(filteredRows, AutoFilter);
+            foreach (var table in Tables.Cast<XLTable>())
+                AddFilteredRows(filteredRows, table);
+
+            return filteredRows;
+        }
+
+        private static void AddFilteredRows(List<Area> filteredRows, XLAutoFilter filter)
+        {
+            if (filter is { HasCondition: true, Range.RangeAddress.IsValid: true })
+                AddDataRows(filteredRows, Excel.Area.FromRangeAddress(filter.Range.RangeAddress), 1, 0);
+        }
+
+        private static void AddFilteredRows(List<Area> filteredRows, XLTable table)
+        {
+            if (table.CanHaveFilteredRows && table.RangeAddress.IsValid)
+                AddDataRows(filteredRows, table.Area, table.ShowHeaderRow ? 1 : 0, table.ShowTotalsRow ? 1 : 0);
+        }
+
+        private static void AddDataRows(List<Area> filteredRows, Area filterArea, int headerRows, int totalsRows)
+        {
+            var firstRow = filterArea.TopRow + headerRows;
+            var lastRow = filterArea.BottomRow - totalsRows;
+            if (firstRow <= lastRow)
+                filteredRows.Add(new Area(firstRow, filterArea.LeftColumn, lastRow, filterArea.RightColumn));
+        }
+
+        private static bool IsInRows(List<Area> areas, int rowNumber)
+        {
+            return areas.Exists(area => area.TopRow <= rowNumber && rowNumber <= area.BottomRow);
+        }
+
+        /// <summary>
+        /// Does a filter with a condition have this row, but no filter has the next row?
+        /// </summary>
+        internal bool IsLastFilteredRow(int rowNumber)
+        {
+            var filteredRows = GetFilteredRows();
+            return IsInRows(filteredRows, rowNumber) && !IsInRows(filteredRows, rowNumber + 1);
+        }
+
+        /// <summary>
+        /// Start a change that inserts and deletes cells. A filter can leave a row in one step and get it again in the next
+        /// step. Thus the change compares the rows of the filters only before the first step and after the last step.
+        /// </summary>
+        /// <returns>An object that ends the change when you dispose it, or <c>null</c> inside another change of the sheet.</returns>
+        internal IDisposable? BeginFilterChange()
+        {
+            return BeginFilterChange([this]);
+        }
+
+        /// <summary>
+        /// Start a change that deletes parts one by one. The result is the same as for one delete of all parts.
+        /// </summary>
+        /// <param name="parts">The deleted parts. They can be in more than one sheet.</param>
+        /// <returns>An object that ends the change when you dispose it, or <c>null</c> inside another change of the sheets.</returns>
+        internal static IDisposable? BeginFilterChange(IEnumerable<XLRangeBase> parts)
+        {
+            var changes = parts.Select(static part => part.Worksheet).Distinct()
+                .Where(static sheet => !sheet._isFilterChange)
+                .Select(static sheet => (sheet, sheet.GetFilteredRows()))
+                .ToList();
+            if (changes.Count == 0)
+                return null;
+
+            changes.ForEach(static change => change.sheet._isFilterChange = true);
+            return new FilterChange(changes);
+        }
+
+        private sealed class FilterChange(List<(XLWorksheet Sheet, List<Area> OldFilteredRows)> changes) : IDisposable
+        {
+            public void Dispose()
+            {
+                foreach (var (sheet, oldFilteredRows) in changes)
+                {
+                    sheet._isFilterChange = false;
+                    sheet.ShowRowsOutsideOfFilters(oldFilteredRows, null);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Show the hidden rows that are no longer below the header row of a filter. Else no filter can show them.
+        /// </summary>
+        /// <param name="oldFilteredRows">The rows of the filters before the shift.</param>
+        /// <param name="deletedRows">The deleted rows, or <c>null</c> when only cells move and the rows stay.</param>
+        private void ShowRowsOutsideOfFilters(List<Area> oldFilteredRows, Area? deletedRows)
+        {
+            if (oldFilteredRows.Count == 0)
+                return;
+
+            var filteredRows = GetFilteredRows();
+            var isRowShown = false;
+            foreach (var (oldRowNumber, row) in Internals.RowsCollection)
+            {
+                if (!row.IsHidden || !IsInRows(oldFilteredRows, oldRowNumber))
+                    continue;
+
+                // The caller moves the rows after the cells.
+                var rowNumber = oldRowNumber;
+                if (deletedRows is { } deleted && oldRowNumber >= deleted.TopRow)
+                {
+                    if (oldRowNumber <= deleted.BottomRow)
+                        continue;
+
+                    rowNumber -= deleted.Height;
+                }
+
+                if (!IsInRows(filteredRows, rowNumber))
+                {
+                    row.Unhide();
+                    isRowShown = true;
+                }
+            }
+
+            // A change with several steps can calculate a formula before the last step.
+            if (isRowShown)
+                Workbook.CalcEngine.OnFilterChanged();
+        }
+
+        /// <param name="range">The deleted cells. For an insert, the range gives only the first new row and the columns.</param>
         /// <param name="rowsShifted">The number of inserted rows. It is negative for deleted rows.</param>
         /// <param name="areRowsMoved">Does the caller also move the rows with their properties?</param>
         public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted, Boolean areRowsMoved)
@@ -1796,8 +1920,11 @@ namespace ClosedXML.Excel
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = rowsShifted < 0;
+
+            // An insert of sheet rows moves the hidden rows with the filter.
+            var filteredRows = _isFilterChange || (!isDelete && areRowsMoved) ? [] : GetFilteredRows();
             var lostArea = isDelete ? area : GetLostArea(area, rowsShifted, rows: true);
-            var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : BeforeInsertOfRange(area, lostArea, rows: true, areRowsMoved);
+            var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : BeforeInsertOfRange(area, lostArea, rows: true);
             var tablesWithoutTotalsRow = GetTablesWithTotalsRowIn(lostArea);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
@@ -1818,6 +1945,8 @@ namespace ClosedXML.Excel
             MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
             if (!isDelete)
                 KeepOrderOfMarkers(rows: true);
+
+            ShowRowsOutsideOfFilters(filteredRows, areRowsMoved ? area : null);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)
@@ -1825,7 +1954,7 @@ namespace ClosedXML.Excel
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
-            var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false, areRowsMoved: false);
+            var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.

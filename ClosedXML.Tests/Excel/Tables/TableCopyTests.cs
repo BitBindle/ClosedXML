@@ -96,6 +96,25 @@ public class TableCopyTests
         CollectionAssert.AreEqual(new[] { 3, 4, 5, 6 }, GetHiddenRows(target));
     }
 
+    [Test]
+    [Issue("198")]
+    public void Copy_of_a_table_without_a_header_row_hides_the_rows_that_the_filter_hides()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        table.AutoFilter.Column(1).AddFilter(30);
+        table.ShowHeaderRow = false;
+        var hiddenRows = GetHiddenRows(table.Worksheet);
+        CollectionAssert.Contains(hiddenRows, 2);
+        var target = wb.AddWorksheet();
+
+        var copy = table.CopyTo(target);
+
+        CollectionAssert.AreEqual(hiddenRows, GetHiddenRows(target));
+        copy.ShowHeaderRow = true;
+        CollectionAssert.AreEqual(hiddenRows, GetHiddenRows(target));
+    }
+
     [TestCase("D3", true)]
     [TestCase("D2", false)]
     [TestCase("D7", false)]

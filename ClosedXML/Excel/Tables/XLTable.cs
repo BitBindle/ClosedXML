@@ -665,6 +665,12 @@ namespace ClosedXML.Excel
         /// </summary>
         internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
 
+        /// <summary>
+        /// Can the autofilter have hidden a data row? A table without a header row shows no autofilter, but keeps the condition
+        /// and the hidden rows.
+        /// </summary>
+        internal bool CanHaveFilteredRows => _showAutoFilter && _autoFilter is { HasCondition: true };
+
         public override IXLAutoFilter SetAutoFilter()
         {
             return AutoFilter;
@@ -856,6 +862,9 @@ namespace ClosedXML.Excel
             set
             {
                 var isChanged = _showTotalsRow != value;
+
+                // The table can insert a data row and the totals row.
+                using var filterChange = value && isChanged ? Worksheet.BeginFilterChange() : null;
                 if (value && isChanged)
                 {
                     AddMissingDataRow(1);
@@ -1008,6 +1017,7 @@ namespace ClosedXML.Excel
 
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
+            using var filterChange = Worksheet.BeginFilterChange();
 
             var existingHeaders = this.FieldNames.Keys;
             var newHeaders = new HashSet<string>();
@@ -1378,6 +1388,7 @@ namespace ClosedXML.Excel
 
                 // The address changes before the header row does, so the property is not correct between the two changes.
                 var isLoadedWithoutData = IsLoadedWithoutData;
+                using var filterChange = Worksheet.BeginFilterChange();
                 if (_showHeaderRow)
                 {
                     AddMissingDataRow(0);
@@ -1790,11 +1801,10 @@ namespace ClosedXML.Excel
         {
             var targetSheet = newTable.Worksheet;
             var hiddenRows = new List<int>();
-            if (HasFilterCondition)
+            if (CanHaveFilteredRows && DataRange is { RangeAddress: var dataAddress })
             {
                 var rows = Worksheet.Internals.RowsCollection;
-                var filterArea = ((XLRange)AutoFilter.RequiredRange).SheetRange;
-                for (var rowNumber = filterArea.TopRow + 1; rowNumber <= filterArea.BottomRow; ++rowNumber)
+                for (var rowNumber = dataAddress.FirstAddress.RowNumber; rowNumber <= dataAddress.LastAddress.RowNumber; ++rowNumber)
                 {
                     if (rows.TryGetValue(rowNumber, out var row) && row.IsHidden)
                         hiddenRows.Add(rowNumber);
@@ -1840,6 +1850,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
@@ -1865,6 +1876,7 @@ namespace ClosedXML.Excel
                 return null;
 
             var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
@@ -1889,6 +1901,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
@@ -1935,6 +1948,7 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
             var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
