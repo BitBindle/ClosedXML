@@ -249,6 +249,13 @@ The functions read their arguments as Excel does:
   database functions.
 * ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
   nearest second.
+* An optional argument that has a comma but no value has its default value, e.g. ``FIXED(2.344,)`` gives ``2.34``. A
+  blank cell is ``0``.
+* A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
+  ``EDATE(,3)``.
+* ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
+  ``WEEKNUM``, ``WORKDAY``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical value. The result is
+  ``#VALUE!``.
 
 Local names and lambdas
 =======================

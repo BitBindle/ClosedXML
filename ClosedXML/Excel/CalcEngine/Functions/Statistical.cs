@@ -66,9 +66,9 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("PERCENTILE", 2, 2, Adapt(Percentile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the k-th percentile of values in a range
             ce.RegisterFunction("PERCENTILE.EXC", 2, 2, Adapt(PercentileExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the k-th percentile of values in a range, without the first and the last percentile
             ce.RegisterFunction("PERCENTILE.INC", 2, 2, Adapt(Percentile), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
-            ce.RegisterFunction("PERCENTRANK", 2, 3, AdaptPercentRank(PercentRank), FunctionFlags.Range, AllowRange.Only, 0); // Returns the percentage rank of a value in a data set
-            ce.RegisterFunction("PERCENTRANK.EXC", 2, 3, AdaptPercentRank(PercentRankExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the percentage rank of a value in a data set, without 0 and 1
-            ce.RegisterFunction("PERCENTRANK.INC", 2, 3, AdaptPercentRank(PercentRank), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
+            ce.RegisterFunction("PERCENTRANK", 2, 3, WithDefaults(AdaptPercentRank(PercentRank), 2, 3), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Returns the percentage rank of a value in a data set
+            ce.RegisterFunction("PERCENTRANK.EXC", 2, 3, WithDefaults(AdaptPercentRank(PercentRankExc), 2, 3), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Returns the percentage rank of a value in a data set, without 0 and 1
+            ce.RegisterFunction("PERCENTRANK.INC", 2, 3, WithDefaults(AdaptPercentRank(PercentRank), 2, 3), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0);
             ce.RegisterFunction("PERMUT", 2, 2, Adapt(Permut), FunctionFlags.Scalar); // Returns the number of permutations for a given number of objects
             ce.RegisterFunction("PERMUTATIONA", 2, 2, Adapt(PermutationA), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of permutations with repetitions for a given number of objects
             ce.RegisterFunction("POISSON", 3, 3, Adapt(Poisson), FunctionFlags.Scalar); // Returns the Poisson distribution

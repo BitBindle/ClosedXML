@@ -90,6 +90,123 @@ public class ArgumentRuleTests
         Assert.AreEqual(expected, Evaluate(formula));
     }
 
+    [TestCase("CEILING.MATH(2.2,,)", 3)]
+    [TestCase("CEILING.MATH(-2.5,,)", -2)]
+    [TestCase("CEILING.MATH(-2.5,,1)", -3)]
+    [TestCase("FLOOR.MATH(2.5,,)", 2)]
+    [TestCase("FLOOR.MATH(-2.5,,1)", -2)]
+    [TestCase("FIXED(2.344,)", "2.34")]
+    [TestCase("FIXED(2345.678,,)", "2,345.68")]
+    [TestCase("FIXED(2345.678,,TRUE)", "2345.68")]
+    [TestCase("ADDRESS(3,2,,)", "$B$3")]
+    [TestCase("ADDRESS(3,2,,FALSE)", "R3C2")]
+    [TestCase("ADDRESS(3,2,,,\"T\")", "T!$B$3")]
+    [TestCase("DEC2BIN(6,)", "110")]
+    [TestCase("HEX2OCT(\"A\",)", "12")]
+    [TestCase("WEEKNUM(10,)", 2)]
+    [TestCase("TEXTJOIN(\"-\",,\"x\",\"\",\"y\")", "x-y")]
+    [TestCase("PERCENTRANK.INC({1,2,3},2,)", 0.5)]
+    [TestCase("PERCENTRANK.EXC({1,2,3},2,)", 0.5)]
+    [TestCase("XIRR({-10,20},{1,366},)-XIRR({-10,20},{1,366})", 0)]
+    [TestCase("ACCRINTM(1,366,0.1,)", 100)]
+    [TestCase("COUNT(EXPAND({1,2},2,3,))", 2)]
+    [TestCase("COUNT(EXPAND({1,2},2,3,5))", 6)]
+    // A blank cell is zero, also where an omitted argument has a default value.
+    [TestCase("CEILING.MATH(2.2,Z9)", 0)]
+    [TestCase("FIXED(2.344,Z9)", "2")]
+    [TestCase("ADDRESS(3,2,Z9)", XLError.IncompatibleValue)]
+    [TestCase("DEC2BIN(6,Z9)", XLError.NumberInvalid)]
+    public void Omitted_optional_argument_has_default_value(string formula, object expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula));
+    }
+
+    [Test]
+    public void New_items_of_expand_are_zero_when_padding_is_omitted()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("EXPAND({1,2},2,3,)");
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual("1|2|0;0|0|0", SpilledText.Get(ws, "A1"));
+    }
+
+    [TestCase("EDATE(,3)")]
+    [TestCase("EDATE(45000,)")]
+    [TestCase("EOMONTH(,1)")]
+    [TestCase("NETWORKDAYS(,9)")]
+    [TestCase("NETWORKDAYS.INTL(4,)")]
+    [TestCase("WORKDAY(4,)")]
+    [TestCase("WORKDAY.INTL(,4)")]
+    [TestCase("WEEKNUM(,)")]
+    [TestCase("YEARFRAC(4,)")]
+    [TestCase("DEC2BIN(,3)")]
+    [TestCase("OCT2HEX(,3)")]
+    [TestCase("CONVERT(,\"g\",\"kg\")")]
+    [TestCase("CUMIPMT(0.1,5,100,1,1,)")]
+    [TestCase("CUMPRINC(,5,100,1,1,0)")]
+    [TestCase("DOLLARDE(,4)")]
+    [TestCase("DOLLARFR(,4)")]
+    [TestCase("EFFECT(,4)")]
+    [TestCase("NOMINAL(,4)")]
+    [TestCase("FVSCHEDULE(,{0.2})")]
+    [TestCase("XIRR(,{1,366})")]
+    [TestCase("XNPV(,{1,2},{1,2})")]
+    [TestCase("COUPNUM(,45000,2)")]
+    [TestCase("PRICE(,45000,0.1,0.1,100,2)")]
+    [TestCase("TBILLEQ(,90,0.1)")]
+    [TestCase("ACCRINTM(,45000,0.1,100)")]
+    [TestCase("GCD(,4)")]
+    [TestCase("LCM(,4)")]
+    [TestCase("MULTINOMIAL(,4)")]
+    [TestCase("QUOTIENT(,4)")]
+    [TestCase("MROUND(4,)")]
+    [TestCase("RANDBETWEEN(,1)")]
+    [TestCase("SERIESSUM(,1,1,{1})")]
+    public void Omitted_required_argument_is_no_value_available(string formula)
+    {
+        Assert.AreEqual(XLError.NoValueAvailable, Evaluate(formula));
+    }
+
+    [TestCase("EDATE(Z9,1)", 31)]
+    [TestCase("GCD(Z9,4)", 4)]
+    [TestCase("QUOTIENT(Z9,4)", 0)]
+    [TestCase("DEC2BIN(Z9)", "0")]
+    public void Blank_cell_is_not_omitted_argument(string formula, object expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula));
+    }
+
+    [TestCase("MROUND(TRUE,2)")]
+    [TestCase("MROUND(A1,2)")]
+    [TestCase("QUOTIENT(6,TRUE)")]
+    [TestCase("FACTDOUBLE(TRUE)")]
+    [TestCase("SQRTPI(A1)")]
+    [TestCase("WEEKNUM(TRUE)")]
+    [TestCase("WEEKNUM(45000,TRUE)")]
+    [TestCase("WEEKNUM(45000,A1)")]
+    [TestCase("WORKDAY(45000,TRUE)")]
+    [TestCase("RANDBETWEEN(FALSE,1)")]
+    [TestCase("CUMIPMT(TRUE,5,100,1,1,0)")]
+    [TestCase("CUMPRINC(0.1,5,100,1,1,TRUE)")]
+    [TestCase("XNPV(TRUE,{1,2},{1,2})")]
+    [TestCase("XIRR({-10,11},{1,366},A1)")]
+    [TestCase("SERIESSUM(A1,1,1,{1})")]
+    [TestCase("SERIESSUM(2,A1,1,{1})")]
+    [TestCase("SERIESSUM(2,1,A1,{1})")]
+    public void Logical_value_is_not_number(string formula)
+    {
+        Assert.AreEqual(XLError.IncompatibleValue, Evaluate(formula));
+    }
+
+    [TestCase("WEEKNUM(1/0,TRUE)")]
+    [TestCase("MROUND(1/0,TRUE)")]
+    [TestCase("XNPV(1/0,{1,2},{1,2})")]
+    public void First_error_is_before_logical_value(string formula)
+    {
+        Assert.AreEqual(XLError.DivisionByZero, Evaluate(formula));
+    }
+
     private static XLCellValue Evaluate(string formula)
     {
         using var wb = new XLWorkbook();

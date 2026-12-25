@@ -56,7 +56,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("BASE", 2, 3, AdaptLastOptional(Base, 1), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("CEILING", 2, 2, Adapt(Ceiling), FunctionFlags.Scalar);
             ce.RegisterFunction("CEILING.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number up, also a negative number
-            ce.RegisterFunction("CEILING.MATH", 1, 3, AdaptLastTwoOptional(CeilingMath, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future);
+            ce.RegisterFunction("CEILING.MATH", 1, 3, WithDefaults(AdaptLastTwoOptional(CeilingMath, 1, 0), 1, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("COMBIN", 2, 2, Adapt(Combin), FunctionFlags.Scalar);
             ce.RegisterFunction("COMBINA", 2, 2, Adapt(CombinA), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("COS", 1, 1, Adapt(Cos), FunctionFlags.Scalar);
@@ -71,14 +71,14 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("EVEN", 1, 1, Adapt(Even), FunctionFlags.Scalar);
             ce.RegisterFunction("EXP", 1, 1, Adapt(Exp), FunctionFlags.Scalar);
             ce.RegisterFunction("FACT", 1, 1, Adapt(Fact), FunctionFlags.Scalar);
-            ce.RegisterFunction("FACTDOUBLE", 1, 1, Adapt(FactDouble), FunctionFlags.Scalar);
+            ce.RegisterFunction("FACTDOUBLE", 1, 1, AdaptWithoutLogical(1, static (_, x) => FactDouble(x[0])), FunctionFlags.Scalar);
             ce.RegisterFunction("FLOOR", 2, 2, Adapt(Floor), FunctionFlags.Scalar);
             ce.RegisterFunction("FLOOR.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => FloorMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number down, also a negative number
-            ce.RegisterFunction("FLOOR.MATH", 1, 3, AdaptLastTwoOptional(FloorMath, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("GCD", 1, 255, Adapt(Gcd), FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("FLOOR.MATH", 1, 3, WithDefaults(AdaptLastTwoOptional(FloorMath, 1, 0), 1, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
+            ce.RegisterFunction("GCD", 1, 255, WithoutOmitted(Adapt(Gcd)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("INT", 1, 1, Adapt(Int), FunctionFlags.Scalar);
             ce.RegisterFunction("ISO.CEILING", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar);
-            ce.RegisterFunction("LCM", 1, 255, Adapt(Lcm), FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("LCM", 1, 255, WithoutOmitted(Adapt(Lcm)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("LN", 1, 1, Adapt(Ln), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG", 1, 2, AdaptLastOptional(Log, 10), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG10", 1, 1, Adapt(Log10), FunctionFlags.Scalar);
@@ -86,31 +86,31 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MINVERSE", 1, 1, Adapt(MInverse), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("MMULT", 2, 2, MMult, FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("MOD", 2, 2, Adapt(Mod), FunctionFlags.Scalar);
-            ce.RegisterFunction("MROUND", 2, 2, Adapt(MRound), FunctionFlags.Scalar);
-            ce.RegisterFunction("MULTINOMIAL", 1, 255, AdaptMultinomial(Multinomial), FunctionFlags.Scalar, AllowRange.All);
+            ce.RegisterFunction("MROUND", 2, 2, WithoutOmitted(AdaptWithoutLogical(MRound), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue);
+            ce.RegisterFunction("MULTINOMIAL", 1, 255, WithoutOmitted(AdaptMultinomial(Multinomial)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("MUNIT", 1, 1, MUnit, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.Future); // Returns the unit matrix
             ce.RegisterFunction("ODD", 1, 1, Adapt(Odd), FunctionFlags.Scalar);
             ce.RegisterFunction("PERCENTOF", 2, 2, PercentOf, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("PI", 0, 0, Adapt(Pi), FunctionFlags.Scalar);
             ce.RegisterFunction("POWER", 2, 2, Adapt(Power), FunctionFlags.Scalar);
             ce.RegisterFunction("PRODUCT", 1, 255, Product, FunctionFlags.Range, AllowRange.All);
-            ce.RegisterFunction("QUOTIENT", 2, 2, Adapt(Quotient), FunctionFlags.Scalar);
+            ce.RegisterFunction("QUOTIENT", 2, 2, WithoutOmitted(AdaptWithoutLogical(Quotient), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("RADIANS", 1, 1, Adapt(Radians), FunctionFlags.Scalar);
             ce.RegisterFunction("RAND", 0, 0, Adapt(Rand), FunctionFlags.Scalar | FunctionFlags.Volatile);
             ce.RegisterFunction("RANDARRAY", 0, 5, RandArray, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.KeepsSingleValue | FunctionFlags.Future | FunctionFlags.Volatile); // Returns an array of random numbers
-            ce.RegisterFunction("RANDBETWEEN", 2, 2, Adapt(RandBetween), FunctionFlags.Scalar | FunctionFlags.Volatile);
+            ce.RegisterFunction("RANDBETWEEN", 2, 2, WithoutOmitted(AdaptWithoutLogical(RandBetween), 2), FunctionFlags.Scalar | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("ROMAN", 1, 2, AdaptLastOptional(Roman, (ScalarValue)0), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUND", 2, 2, Adapt(Round), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDDOWN", 2, 2, Adapt(RoundDown), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDUP", 2, 2, Adapt(RoundUp), FunctionFlags.Scalar);
             ce.RegisterFunction("SEC", 1, 1, Adapt(Sec), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("SECH", 1, 1, Adapt(Sech), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("SERIESSUM", 4, 4, AdaptSeriesSum(SeriesSum), FunctionFlags.Range, AllowRange.Only, 3);
+            ce.RegisterFunction("SERIESSUM", 4, 4, WithoutOmitted(AdaptSeriesSum(SeriesSum), 4), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3);
             ce.RegisterFunction("SIGN", 1, 1, Adapt(Sign), FunctionFlags.Scalar);
             ce.RegisterFunction("SIN", 1, 1, Adapt(Sin), FunctionFlags.Scalar);
             ce.RegisterFunction("SINH", 1, 1, Adapt(Sinh), FunctionFlags.Scalar);
             ce.RegisterFunction("SQRT", 1, 1, Adapt(Sqrt), FunctionFlags.Scalar);
-            ce.RegisterFunction("SQRTPI", 1, 1, Adapt(SqrtPi), FunctionFlags.Scalar);
+            ce.RegisterFunction("SQRTPI", 1, 1, AdaptWithoutLogical(1, static (_, x) => SqrtPi(x[0])), FunctionFlags.Scalar);
             ce.RegisterFunction("SUBTOTAL", 2, 255, Adapt(Subtotal), FunctionFlags.Range, AllowRange.Except, 0);
             ce.RegisterFunction("SUM", 1, 255, Sum, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("SUMIF", 2, 3, AdaptLastOptional(SumIf), FunctionFlags.Range, AllowRange.Only, 0, 2);

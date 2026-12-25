@@ -57,7 +57,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("EXACT", 2, 2, Adapt(Exact), FunctionFlags.Scalar); // Checks to see if two text values are identical
             ce.RegisterFunction("FIND", 2, 3, AdaptLastOptional(Find), FunctionFlags.Scalar); //Finds one text value within another (case-sensitive)
             ce.RegisterFunction("FINDB", 2, 3, AdaptBytes(AdaptLastOptional(Find)), FunctionFlags.Scalar); // The same as FIND, because a character is one byte
-            ce.RegisterFunction("FIXED", 1, 3, AdaptLastTwoOptional(Fixed, 2, false), FunctionFlags.Scalar); // Formats a number as text with a fixed number of decimals
+            ce.RegisterFunction("FIXED", 1, 3, WithDefaults(AdaptLastTwoOptional(Fixed, 2, false), 1, 2, false), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Formats a number as text with a fixed number of decimals
             ce.RegisterFunction("JIS", 1, 1, Adapt(Dbcs), FunctionFlags.Scalar); // The name of DBCS in a Japanese Excel
             ce.RegisterFunction("LEFT", 1, 2, AdaptLastOptional(Left, 1), FunctionFlags.Scalar); // Returns the leftmost characters from a text value
             ce.RegisterFunction("LEFTB", 1, 2, AdaptBytes(AdaptLastOptional(Left, 1)), FunctionFlags.Scalar); // The same as LEFT, because a character is one byte
@@ -81,7 +81,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("TEXT", 2, 2, Adapt(_Text), FunctionFlags.Scalar); // Formats a number and converts it to text
             ce.RegisterFunction("TEXTAFTER", 2, 6, TextAfter, DelimiterFlags, AllowRange.Only, 1); // Returns the text after a delimiter
             ce.RegisterFunction("TEXTBEFORE", 2, 6, TextBefore, DelimiterFlags, AllowRange.Only, 1); // Returns the text before a delimiter
-            ce.RegisterFunction("TEXTJOIN", 3, 255, Adapt(TextJoin), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Except, 0, 1); // Joins text via delimiter
+            ce.RegisterFunction("TEXTJOIN", 3, 255, WithDefaults(Adapt(TextJoin), 1, true), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0, 1); // Joins text via delimiter
             ce.RegisterFunction("TEXTSPLIT", 2, 6, TextSplit, DelimiterFlags | FunctionFlags.ReturnsArray, AllowRange.Only, 1, 2); // Splits a text into rows and columns at delimiters
             ce.RegisterFunction("TRIM", 1, 1, Adapt(Trim), FunctionFlags.Scalar); // Removes spaces from text
             ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
