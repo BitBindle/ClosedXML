@@ -144,3 +144,15 @@ You can use ``IXLWorkbook.Unprotect``/``IXLWorksheet.Unprotect`` methods to
 remove protection from a workbook/worksheet. If the protection uses password,
 you must supply a valid password, otherwise an ``ArgumentException`` will be
 thrown.
+
+Digital signature
+=================
+
+ClosedXML can load a workbook with a digital signature, but it does not check
+the signature. A save writes the signed parts again, and the signature is then
+not valid if a part is different. For this reason, each save removes the digital
+signatures from the saved file, also if the workbook has no changes. Sign the
+file again after the save.
+
+The signature of a VBA project stays, because ClosedXML does not change the VBA
+project.
