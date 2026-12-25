@@ -1824,8 +1824,8 @@ namespace ClosedXML.Excel
 
         internal void CheckRangeNotOverlappingOtherEntities(XLRange range)
         {
-            // Check that the range doesn't overlap with any existing tables
-            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeUsed() is { } tableRange && tableRange.Intersects(range));
+            // Check that the range doesn't overlap with any existing tables. The cells of a table can be blank.
+            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeAddress.IsValid && t.Intersects(range));
             if (firstOverlappingTable != null)
                 throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
 

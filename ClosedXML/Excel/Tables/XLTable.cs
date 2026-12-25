@@ -1672,8 +1672,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Copy the conditions and the hidden rows of the filter. A hidden row also hides the cells beside the table. If
-        /// such a cell has a content, copy nothing, because conditions without their hidden rows are not consistent.
+        /// Copy the conditions of the filter and its hidden rows, also the ones that the user hid. A hidden row also hides
+        /// the cells beside the table. If such a cell has a content, copy nothing, because conditions without their hidden
+        /// rows are not consistent.
         /// </summary>
         private void CopyFilterTo(XLTable newTable)
         {

@@ -165,6 +165,40 @@ public class TableCopyTests
         CollectionAssert.AreEqual(isTable ? new[] { "C", "D" } : Array.Empty<string>(), target.Tables.SelectMany(t => t.Fields).Select(field => field.Name).ToList());
     }
 
+    [Test]
+    [Issue("256")]
+    public void Copy_that_overlaps_blank_cells_of_a_table_does_not_change_the_target([Values] bool isCopyBlank)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Range("A5:B8").CreateTable("Sales");
+        if (isCopyBlank)
+            table.ShowHeaderRow = false;
+
+        var target = wb.AddWorksheet();
+        target.Range("A1:B10").CreateTable("Other");
+        target.Cell("A6").Style.Font.Bold = true;
+
+        Assert.Throws<InvalidOperationException>(() => table.CopyTo(target));
+
+        Assert.AreEqual("A1:B1", target.RangeUsed()!.RangeAddress.ToString());
+        Assert.IsTrue(target.Cell("A6").Style.Font.Bold);
+        Assert.AreEqual("Other", target.Tables.Single().Name);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void New_table_cannot_overlap_blank_cells_of_a_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:B10").CreateTable("Other");
+
+        Assert.Throws<InvalidOperationException>(() => ws.Range("B8:C12").CreateTable());
+
+        Assert.AreEqual("Other", ws.Tables.Single().Name);
+    }
+
     private static IXLTable AddTable(XLWorkbook wb)
     {
         var ws = wb.AddWorksheet("Data");

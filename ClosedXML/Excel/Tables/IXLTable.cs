@@ -345,7 +345,7 @@ namespace ClosedXML.Excel
         /// a number after the name. The formulas of the copied cells then use the new name of the table.
         /// </para>
         /// <para>
-        /// The method copies the conditions of the filter and hides the rows that the filter hides. If a row to hide has a
+        /// If the filter has conditions, the method copies them and hides the same rows. If a row to hide has a
         /// cell with content beside the table, the copy has no conditions and the method hides no row.
         /// </para>
         /// </remarks>

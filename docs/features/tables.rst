@@ -203,8 +203,8 @@ Copy a table
 If the workbook already has a table with this name, the copy gets a number after the name. The formulas
 in the copied cells then use the new name.
 
-The copy has the conditions of the filter, and the same rows are hidden. A hidden row also hides the cells
-beside the table. If such a cell has content, the copy has no conditions and the method hides no row.
+The copy has the conditions of the filter. With a condition, the hidden rows of the table are also hidden in
+the copy. A hidden row also hides the cells beside the table. If such a cell has content, the copy has no conditions and the method hides no row.
 
 Append and replace data
 =======================
