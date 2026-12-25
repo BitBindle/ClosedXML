@@ -127,7 +127,7 @@ namespace ClosedXML.Excel
         private void ReadFieldNamesWithoutCellChange(IReadOnlyList<XLCell> headerCells)
         {
             ReadHeaderRow(headerCells, changeCells: false);
-            if (headerCells.All(cell => !cell.HasFormula && cell.CachedValue.IsText))
+            if (headerCells.All(cell => !cell.HasFormula && cell.CachedValue.IsText && cell.CachedValue.GetText().Length > 0))
                 _lastRangeAddress = RangeAddress;
         }
 
@@ -163,7 +163,7 @@ namespace ClosedXML.Excel
 
                 var headerTexts = GetHeaderTexts(headerCells);
                 var hasUniqueNames = HasUniqueNames(headerTexts);
-                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || HasTotalWithFunction())
+                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || headerTexts.Contains(string.Empty) || HasTotalWithFunction())
                     return FindName(name, hasUniqueNames ? GetFieldNames(headerTexts) : headerTexts);
             }
 
@@ -2312,9 +2312,59 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Uses the new rich text of a cell as the name of its field, if the cell is in the header row. The method does not
+        /// write the cell, because the cell would lose the formats of the text. Call it before the change of the cell.
+        /// </summary>
+        /// <returns>
+        /// The text for the cell. It is different from the <paramref name="text"/> only for an empty text of a header cell,
+        /// because the field must have a name.
+        /// </returns>
+        /// <exception cref="ArgumentException">A different field has the name.</exception>
+        internal string SetFieldNameFromRichText(Point point, string text)
+        {
+            if (!IsHeaderRowIn(new Area(point)))
+                return text;
+
+            var fieldIndex = point.Column - Area.LeftColumn;
+            if (!HasCurrentFieldNames)
+            {
+                var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+                var headerTexts = GetHeaderTexts(headerCells);
+                if (!HasUniqueNames(headerTexts))
+                {
+                    // The table has no names until a write corrects the header row.
+                    headerTexts.RemoveAt(fieldIndex);
+                    return text.Length > 0 ? text : GetUniqueName(CreateNameSet(headerTexts), fieldIndex + 1);
+                }
+
+                // The next read of the names gives the same name.
+                if (text.Length > 0 && headerTexts[fieldIndex] == text)
+                    return text;
+
+                // The table finds an existing field by the old name.
+                ReadFieldNamesWithoutCellChange(headerCells);
+            }
+
+            if (_fieldNames.TryGetValue(text, out var fieldWithName))
+            {
+                if (fieldWithName.Index != fieldIndex)
+                    throw DuplicateFieldName(text);
+
+                if (fieldWithName.Name == text)
+                    return text;
+            }
+
+            var field = _fieldNames.Values.First(f => f.Index == fieldIndex);
+            RenameFieldsFromCells([(field, text)], changeCells: false);
+            return field.Name;
+        }
+
+        /// <summary>
         /// Renames the fields after a change of their header cells. The fields can swap their names.
         /// </summary>
-        private void RenameFieldsFromCells(List<(XLTableField Field, string Name)> changedNames)
+        /// <param name="changedNames">The fields and the texts of their header cells.</param>
+        /// <param name="changeCells">Write the names to the cells?</param>
+        private void RenameFieldsFromCells(List<(XLTableField Field, string Name)> changedNames, bool changeCells = true)
         {
             foreach (var (field, _) in changedNames)
                 _fieldNames.Remove(field.Name);
@@ -2326,7 +2376,9 @@ namespace ClosedXML.Excel
                 _fieldNames.Add(name, field);
 
                 // The cell can have a value that is not a text, for example a number.
-                ((XLCell)ShownHeadersRow(false).Cell(field.Index + 1)).SetValue(name, setTableHeader: false, checkMergedRanges: true);
+                if (changeCells)
+                    ((XLCell)ShownHeadersRow(false).Cell(field.Index + 1)).SetValue(name, setTableHeader: false, checkMergedRanges: true);
+
                 field.SetNameFromCell(name);
             }
 

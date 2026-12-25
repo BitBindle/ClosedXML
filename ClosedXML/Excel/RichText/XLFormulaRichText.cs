@@ -9,8 +9,6 @@ namespace ClosedXML.Excel
     /// </summary>
     internal sealed class XLFormulaRichText : XLRichText
     {
-        private readonly XLCell _cell;
-
         /// <summary>
         /// The formula that calculates the value of the cell. <c>null</c> after the first change, because the rich text is then
         /// the content of the cell.
@@ -26,7 +24,6 @@ namespace ClosedXML.Excel
         internal XLFormulaRichText(XLCell cell, XLFontFormatValue defaultFont, string text, XLCellFormula formula)
             : base(cell, defaultFont)
         {
-            _cell = cell;
             _formula = formula;
             _formulaPoint = cell.GetFormulaPoint(formula);
             if (text.Length > 0)
@@ -35,12 +32,12 @@ namespace ClosedXML.Excel
             KeepContent();
         }
 
-        protected override void OnContentChanged()
+        protected override void WriteContent(XLCell cell)
         {
-            if (_formula is not null && ReferenceEquals(_formula, _cell.GetValueFormula()) && _cell.GetFormulaPoint(_formula) == _formulaPoint)
+            if (_formula is not null && ReferenceEquals(_formula, cell.GetValueFormula()) && cell.GetFormulaPoint(_formula) == _formulaPoint)
                 ReplaceContent();
             else
-                base.OnContentChanged(); // A different object of the same cell or a write can already have removed the formula.
+                base.WriteContent(cell); // A different object of the same cell or a write can already have removed the formula.
 
             _formula = null;
         }
