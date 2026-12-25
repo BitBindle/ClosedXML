@@ -226,18 +226,51 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Read the new formulas of the columns before an insert or a delete of rows.
+        /// Read the new formulas of the columns before an insert or a delete of cells.
         /// </summary>
-        /// <param name="changedArea">The area of the new cells or of the deleted cells.</param>
-        /// <param name="isDelete">Does the change delete the cells?</param>
-        internal void ReadColumnFormulas(Area changedArea, Boolean isDelete)
+        internal void ReadColumnFormulas(XLCellShift shift)
         {
-            // An insert below the last data row can also add rows to the table.
-            if (!RangeAddress.IsValid || changedArea.TopRow > Area.BottomRow + 1 || changedArea.BottomRow < Area.TopRow)
+            if (!RangeAddress.IsValid || !ChangesRows(shift))
                 return;
 
+            // An insert in only a part of the table moves cells out of the table.
+            ReadColumnFormulas(isRemoval: !shift.IsInsert || !IsMovedBy(shift));
+        }
+
+        private void ReadColumnFormulas(Boolean isRemoval)
+        {
             foreach (var field in _fieldNames.Values)
-                field.ReadCalculatedColumnFormula(isDelete);
+                field.ReadCalculatedColumnFormula(isRemoval);
+        }
+
+        /// <summary>
+        /// Can the columns of the table have other data cells after the shift?
+        /// </summary>
+        private Boolean ChangesRows(XLCellShift shift)
+        {
+            var area = Area;
+            var shiftArea = shift.Area;
+            if (!shift.IsRowShift)
+            {
+                return !IsMovedBy(shift) && shiftArea.LeftColumn <= area.RightColumn &&
+                       shiftArea.TopRow <= area.BottomRow && shiftArea.BottomRow >= area.TopRow;
+            }
+
+            // An insert below the last data row can also add rows to the table.
+            if (shiftArea.TopRow > area.BottomRow + 1 || shiftArea.LeftColumn > area.RightColumn || shiftArea.RightColumn < area.LeftColumn)
+                return false;
+
+            return !IsMovedBy(shift) || shiftArea.BottomRow >= area.TopRow;
+        }
+
+        /// <summary>
+        /// Does the shift change all columns or all rows of the table? If not, the table keeps its area.
+        /// </summary>
+        internal Boolean IsMovedBy(XLCellShift shift)
+        {
+            return shift.IsRowShift
+                ? shift.Area.LeftColumn <= Area.LeftColumn && shift.Area.RightColumn >= Area.RightColumn
+                : shift.Area.TopRow <= Area.TopRow && shift.Area.BottomRow >= Area.BottomRow;
         }
 
         /// <summary>
@@ -1004,7 +1037,7 @@ namespace ClosedXML.Excel
 
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
-            ReadColumnFormulas(Area, isDelete: false);
+            ReadColumnFormulas(isRemoval: false);
 
             var existingHeaders = this.FieldNames.Keys;
             var newHeaders = new HashSet<string>();
@@ -1067,6 +1100,8 @@ namespace ClosedXML.Excel
             // The new range can have other columns, so a header without a field is a new field.
             _hasMovedFields = true;
             RescanFieldNames();
+            foreach (var formula in CalculatedColumnFormulas)
+                formula.ReadCellsAfterRemoval();
 
             // The scan can find new names when the address stays the same.
             OnChanged();

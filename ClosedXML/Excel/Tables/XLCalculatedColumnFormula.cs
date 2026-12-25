@@ -34,10 +34,10 @@ namespace ClosedXML.Excel
         private Point _origin;
 
         /// <summary>
-        /// Must the next delete read the formulas of the data cells again? A delete can leave cells with only one formula.
-        /// This is not a new formula from the user.
+        /// Must the next shift read the formulas of the data cells again? A shift can remove cells from the column and leave
+        /// cells with only one formula. This is not a new formula from the user.
         /// </summary>
-        private bool _readCellsAfterDelete;
+        private bool _readCellsAfterShift;
 
         private XLCalculatedColumnFormula(XLTableField field, Point origin, string text, bool isArray, string? cellText, Dictionary<string, ColumnReference> references)
         {
@@ -100,8 +100,8 @@ namespace ClosedXML.Excel
         {
             // The cells already have their new places, but the table has its old area.
             (int First, int Last)? newRows = null;
-            var readCells = _readCellsAfterDelete && Table.RangeAddress.IsValid;
-            _readCellsAfterDelete = false;
+            var readCells = _readCellsAfterShift && Table.RangeAddress.IsValid;
+            _readCellsAfterShift = false;
             if (readCells && GetDataRows(_field) is { } rows &&
                 shift.Apply(new Area(rows.First, Table.Area.LeftColumn, rows.Last, Table.Area.RightColumn)) is { } newArea)
                 newRows = (newArea.TopRow, newArea.BottomRow);
@@ -114,11 +114,25 @@ namespace ClosedXML.Excel
             if (_cellText is not null)
                 _cellText = Modify(_cellText, _field, _origin, visitor);
 
-            if (shift.Sheet == Table.Worksheet && shift.Apply(new Area(_origin)) is { } newOrigin)
+            // If only a part of the rows moves to the left or to the right, the field stays in its column.
+            var isOriginMoved = shift.Sheet == Table.Worksheet && (shift.IsRowShift || !Table.RangeAddress.IsValid || Table.IsMovedBy(shift));
+            if (isOriginMoved && shift.Apply(new Area(_origin)) is { } newOrigin)
                 _origin = newOrigin.FirstPoint;
 
             if (readCells)
-                _cellText = GetCellText(Table, newRows, _origin);
+                ReadCellsAfterRemoval(newRows);
+        }
+
+        /// <summary>
+        /// Read the formula of the data cells after a change that can remove cells from the column. The cells that stay can
+        /// have only one formula. This is not a new formula from the user.
+        /// </summary>
+        internal void ReadCellsAfterRemoval() => ReadCellsAfterRemoval(GetDataRows(_field));
+
+        private void ReadCellsAfterRemoval((int First, int Last)? dataRows)
+        {
+            // The change can also add blank cells. They do not change the formula of the other cells.
+            _cellText = GetCellText(Table, dataRows, _origin) ?? _cellText;
         }
 
         /// <summary>
@@ -143,9 +157,9 @@ namespace ClosedXML.Excel
         /// Get the formula of the column after the changes of the data cells. If the user gave all data cells a new formula,
         /// it is the formula of the column.
         /// </summary>
-        /// <param name="isBeforeDelete">Will a delete of cells follow?</param>
+        /// <param name="isBeforeRemoval">Will a shift follow that can remove cells from the column?</param>
         /// <returns>The formula, or <c>null</c> if the user removed the formulas of all data cells.</returns>
-        internal XLCalculatedColumnFormula? ReadCells(bool isBeforeDelete)
+        internal XLCalculatedColumnFormula? ReadCells(bool isBeforeRemoval)
         {
             var formula = this;
             var cellText = GetCellText(Table, GetDataRows(_field), _origin);
@@ -158,7 +172,7 @@ namespace ClosedXML.Excel
                 formula = Create(_field, _origin, cellText, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, cellText);
             }
 
-            formula._readCellsAfterDelete = isBeforeDelete;
+            formula._readCellsAfterShift = isBeforeRemoval;
             return formula;
         }
 

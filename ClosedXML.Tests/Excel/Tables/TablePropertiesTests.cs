@@ -145,6 +145,60 @@ public class TablePropertiesTests
         Assert.AreEqual("T[[#This Row],[a]]*4", GetColumnFormula(wb));
     }
 
+    private static readonly TestCaseData[] RemovedCells = new (string Name, Action<IXLWorksheet> Change)[]
+    {
+        ("resize", ws => ws.Table("T").Resize("A1:C3")),
+        ("resize with a totals row", ws => { ws.Table("T").ShowTotalsRow = true; ws.Table("T").Resize("A1:C4"); }),
+        ("delete with a shift to the left", ws => ws.Range("C4").Delete(XLShiftDeletedCells.ShiftCellsLeft)),
+        ("delete with a shift up", ws => ws.Range("C4").Delete(XLShiftDeletedCells.ShiftCellsUp)),
+        ("insert with a shift to the right", ws => ws.Range("C4").InsertColumnsBefore(1)),
+        ("insert with a shift down", ws => ws.Range("C3").InsertRowsAbove(1)),
+    }.SelectMany(change => new[] { null, "A2*2" }, (change, formula) =>
+        new TestCaseData(formula, change.Change).SetArgDisplayNames(change.Name, formula ?? "no formula")).ToArray();
+
+    [TestCaseSource(nameof(RemovedCells))]
+    [Issue("243")]
+    public void Change_that_moves_cells_out_of_the_table_does_not_change_the_formula_of_the_column(string formula, Action<IXLWorksheet> change)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*4", formula, formula?.Replace("A2", "A3"), "A4*3");
+        using var wb = new XLWorkbook(file);
+
+        change(wb.Worksheet("S"));
+
+        Assert.AreEqual("T[[#This Row],[a]]*4", GetColumnFormula(wb));
+    }
+
+    [Test]
+    [Issue("243")]
+    public void New_cells_after_a_resize_do_not_change_the_formula_of_the_column()
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*2", "A2*2", "A3*2", "A4*2");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+
+        ws.Table("T").Resize("A1:C5");
+        ws.Cell("C5").FormulaA1 = "A5*2";
+
+        Assert.AreEqual("T[[#This Row],[a]]*2", GetColumnFormula(wb));
+    }
+
+    [TestCase("insert", "A2*$F$6")]
+    [TestCase("delete", "A2*$E$6")]
+    [Issue("243")]
+    public void Formula_stays_in_its_column_after_a_shift_of_all_data_cells(string change, string expected)
+    {
+        using var file = CreateFile(change == "insert" ? "A2*$E$6" : "A2*$F$6");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+
+        if (change == "insert")
+            ws.Range("C2:C6").InsertColumnsBefore(1);
+        else
+            ws.Range("C2:C6").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        Assert.AreEqual(expected, GetColumnFormula(wb));
+    }
+
     [TestCase("insert", "$A2*3")]
     [TestCase("delete", "$A2*3")]
     [TestCase("append", "$A2*3")]

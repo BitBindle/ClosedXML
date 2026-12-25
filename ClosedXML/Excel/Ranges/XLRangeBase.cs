@@ -1104,6 +1104,7 @@ namespace ClosedXML.Excel
                 RangeAddress.FirstAddress.RowNumber, RangeAddress.LastAddress.RowNumber);
 
             var insertedColumns = Area.FromRangeAddress(RangeAddress).SliceFromLeft(1).ExtendRight(numberOfColumns - 1);
+            ReadColumnFormulas(new XLCellShift(Worksheet, insertedColumns, IsInsert: true, IsRowShift: false));
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedColumns), shiftDown: false));
 
             // Inserting and shifting of whole columns is rather inconsistent across the codebase. In some places, the columns collection
@@ -1288,8 +1289,7 @@ namespace ClosedXML.Excel
                 RangeAddress.FirstAddress.ColumnNumber, RangeAddress.LastAddress.ColumnNumber);
 
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
-            foreach (var table in Worksheet.Tables)
-                table.ReadColumnFormulas(insertedRows, isDelete: false);
+            ReadColumnFormulas(new XLCellShift(Worksheet, insertedRows, IsInsert: true, IsRowShift: true));
 
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
@@ -1371,6 +1371,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the new formulas of the table columns before the shift moves the cells.
+        /// </summary>
+        private void ReadColumnFormulas(XLCellShift shift)
+        {
+            foreach (var table in Worksheet.Tables)
+                table.ReadColumnFormulas(shift);
+        }
+
+        /// <summary>
         /// Shift the references in the formula of each formula cell of the workbook.
         /// </summary>
         private void ShiftFormulaReferences(CopyVisitor refMod)
@@ -1430,11 +1439,7 @@ namespace ClosedXML.Excel
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
             Worksheet.SparklineGroups.Remove(this);
 
-            if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
-            {
-                foreach (var table in Worksheet.Tables)
-                    table.ReadColumnFormulas(SheetRange, isDelete: true);
-            }
+            ReadColumnFormulas(new XLCellShift(Worksheet, SheetRange, IsInsert: false, IsRowShift: shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp));
 
             // Shift formulas first
             var deletedArea = new SheetArea(Worksheet.Name, Area.FromRangeAddress(RangeAddress));

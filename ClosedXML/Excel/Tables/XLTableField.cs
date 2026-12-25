@@ -384,7 +384,7 @@ namespace ClosedXML.Excel
         {
             if (CalculatedColumnFormula is not null)
             {
-                ReadCalculatedColumnFormula(isBeforeDelete: false);
+                ReadCalculatedColumnFormula(isBeforeRemoval: false);
                 return CalculatedColumnFormula?.GetFormula();
             }
 
@@ -399,10 +399,10 @@ namespace ClosedXML.Excel
         /// Change the formula of the column to the formula that the user gave all data cells. Call the method before a change
         /// of the data rows, because a new row has no formula.
         /// </summary>
-        /// <param name="isBeforeDelete">Is the change a delete?</param>
-        internal void ReadCalculatedColumnFormula(Boolean isBeforeDelete)
+        /// <param name="isBeforeRemoval">Will a shift follow that can remove cells from the column?</param>
+        internal void ReadCalculatedColumnFormula(Boolean isBeforeRemoval)
         {
-            CalculatedColumnFormula = CalculatedColumnFormula?.ReadCells(isBeforeDelete);
+            CalculatedColumnFormula = CalculatedColumnFormula?.ReadCells(isBeforeRemoval);
         }
 
         public bool IsConsistentStyle()
