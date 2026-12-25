@@ -316,6 +316,20 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Add a shared item for each value of the records. Call it if the field has no shared items. An example is a loaded field with
+        /// numbers that no pivot table has on an axis.
+        /// </summary>
+        internal void AddSharedItemsOfRecords()
+        {
+            var uniqueItems = new HashSet<XLCellValue>(XLCellValueComparer.OrdinalIgnoreCase);
+            foreach (var value in GetCellValues())
+            {
+                if (uniqueItems.Add(value))
+                    _sharedItems.Add(value);
+            }
+        }
+
+        /// <summary>
         /// Is among the <c>value</c> among values of the record.
         /// </summary>
         private bool ContainsRecord(XLCellValue value)

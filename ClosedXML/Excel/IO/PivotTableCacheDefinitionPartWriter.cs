@@ -8,6 +8,7 @@ using System.Linq;
 using ClosedXML.Extensions;
 using ClosedXML.IO;
 using static ClosedXML.Excel.XLWorkbook;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Excel.IO
 {
@@ -313,6 +314,24 @@ namespace ClosedXML.Excel.IO
             }
 
             // End CacheFields
+
+            if (context.PivotCacheIds.TryGetValue(pivotCache, out var pivotCacheId))
+                SetPivotCacheId(pivotCacheDefinition, pivotCacheId);
+        }
+
+        /// <summary>
+        /// Write the id that the slicers and the timelines use for the cache.
+        /// </summary>
+        private static void SetPivotCacheId(PivotCacheDefinition definition, uint pivotCacheId)
+        {
+            if (PivotCachesWithoutWorksheet.GetExtension(definition) is { } extension)
+            {
+                extension.PivotCacheId = pivotCacheId;
+                return;
+            }
+
+            var extensionList = definition.GetFirstChild<PivotCacheDefinitionExtensionList>() ?? definition.AppendChild(new PivotCacheDefinitionExtensionList());
+            extensionList.PrependChild(new PivotCacheDefinitionExtension(new X14.PivotCacheDefinition { PivotCacheId = pivotCacheId }) { Uri = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}" });
         }
 
         private static CacheSource CreateSource(IXLPivotSource source)

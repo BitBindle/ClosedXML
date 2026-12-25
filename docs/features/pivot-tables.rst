@@ -225,6 +225,20 @@ data. E.g.
 
 Refresh data from the source through `IXLPivotCache.Refresh()` method.
 
+A refresh removes the filters of the fields. A field with a slicer keeps its filter:
+
+* A selected value stays selected.
+* A new value is not selected. It is selected if the slicer selected all values, or if the field
+  includes new items in its filter.
+* If the source has none of the selected values, the slicer selects all values.
+
+A field with a timeline keeps its date filter. A new pivot cache for the pivot table has the same
+result. If only one pivot table of a slicer gets a new pivot cache, a save removes this pivot table
+from the slicer. If the pivot cache no longer has the field, a save removes the slicer.
+
+If you change the filter of a pivot table, a save also changes the selection of its slicer. The other
+pivot tables of the slicer keep their filter until the next refresh, so change them too.
+
 If the source is a table, the pivot cache contains the header and the data of the table, but not
 the totals row. If the source cells move, the pivot cache uses the new place. If the source sheet or
 the source table gets a new name, the pivot cache uses the new name. If a delete removes the whole

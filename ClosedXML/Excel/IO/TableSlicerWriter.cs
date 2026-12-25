@@ -14,7 +14,7 @@ namespace ClosedXML.Excel.IO
     /// <summary>
     /// Deletes the slicers and the timelines of the table columns and the pivot tables that the workbook no longer has. Also
     /// deletes the caches that no slicer and no timeline uses, for example after a delete of their sheet. The load does not read
-    /// the slicers and the timelines.
+    /// the slicers and the timelines, but it reads the caches of pivot tables. See <see cref="SlicerPivotTables"/>.
     /// </summary>
     internal static class TableSlicerWriter
     {
@@ -24,7 +24,7 @@ namespace ClosedXML.Excel.IO
 
         /// <summary>
         /// Find the caches without a table column, without a pivot table or without a slicer or a timeline. The other caches lose
-        /// their references to deleted pivot tables. The package must not have the deleted sheets. A save can fail after each
+        /// their references to deleted pivot tables and take the changes of the other pivot tables. The package must not have the deleted sheets. A save can fail after each
         /// step, and the next save can start from its result. Thus the save deletes a slicer in the order shape, reference,
         /// slicer, cache. Each save finds the caches that are still in the package and does the remaining steps.
         /// </summary>
@@ -38,7 +38,8 @@ namespace ClosedXML.Excel.IO
             // A save to the source changes the caches of the source also if it fails later.
             var links = workbook.SlicerPivotTables.Copy();
             context.SourceActions.Add(() => workbook.SlicerPivotTables = links);
-            var pivotTables = workbook.WorksheetsInternal.SelectMany<XLWorksheet, XLPivotTable>(sheet => sheet.PivotTables).ToHashSet();
+            links.Synchronize(workbook);
+            var pivotTables = SlicerPivotTables.GetPivotTables(workbook);
             var columns = workbook.WorksheetsInternal
                 .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
                 .SelectMany(table => table.Fields.Select(field => (TableId: table.Id, ColumnId: field.Id)))
@@ -59,7 +60,7 @@ namespace ClosedXML.Excel.IO
             foreach (var definedName in definedNames.OfType<string>())
                 DeleteDefinedName(workbook, definedName, context);
 
-            bool UpdateReferences(OpenXmlPart part, OpenXmlElement? definition) => links.UpdateReferences(workbookPart.GetIdOfPart(part), definition, pivotTables);
+            bool UpdateReferences(OpenXmlPart part, OpenXmlElement? definition) => links.UpdateReferences(workbookPart.GetIdOfPart(part), definition, pivotTables, workbookPart, context);
 
             static bool IsUsed(StringValue? cacheName, IReadOnlySet<string> usedNames)
             {

@@ -5,6 +5,7 @@ using ClosedXML.IO;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
+using static ClosedXML.Excel.XLWorkbook;
 using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 using X15 = DocumentFormat.OpenXml.Office2013.Excel;
 
@@ -13,24 +14,31 @@ namespace ClosedXML.Excel.IO
     /// <summary>
     /// The pivot tables that the slicer caches and the timeline caches of the source package refer to. A reference has the id of
     /// a sheet and the name of a pivot table. A name can change its meaning: the user can delete or rename a pivot table, and a
-    /// failed save can write only some parts. Thus the workbook keeps the pivot table of each reference from the load on.
+    /// failed save can write only some parts. Thus the workbook keeps the pivot table of each reference from the load on. For the
+    /// same reason, it keeps the pivot cache and the selected values of each slicer in <see cref="XLPivotSlicer"/>.
     /// </summary>
     internal sealed class SlicerPivotTables
     {
         /// <summary>
-        /// The pivot tables of the references. The name in the key is the name in the reference. The name in the value is the name
-        /// of the pivot table at the time when the reference got its name.
+        /// The pivot tables of the references. The name in the key is the name in the reference.
         /// </summary>
-        private readonly Dictionary<Key, (XLPivotTable PivotTable, string Name)> _links;
+        private readonly Dictionary<Key, Link> _links;
+
+        /// <summary>
+        /// The slicers and the timelines of the cache parts. The key is the relationship id of the part. A cache part is not in the
+        /// dictionary, if its field is unknown. Examples are the part of a table column and the part of an OLAP hierarchy.
+        /// </summary>
+        private readonly Dictionary<string, XLPivotSlicer> _slicers;
 
         internal SlicerPivotTables()
-            : this(new Dictionary<Key, (XLPivotTable, string)>())
+            : this(new Dictionary<Key, Link>(), new Dictionary<string, XLPivotSlicer>())
         {
         }
 
-        private SlicerPivotTables(Dictionary<Key, (XLPivotTable, string)> links)
+        private SlicerPivotTables(Dictionary<Key, Link> links, Dictionary<string, XLPivotSlicer> slicers)
         {
             _links = links;
+            _slicers = slicers;
         }
 
         /// <summary>
@@ -54,52 +62,157 @@ namespace ClosedXML.Excel.IO
             foreach (var cachePart in cacheParts)
             {
                 var cacheRelId = workbookPart.GetIdOfPart(cachePart);
-                foreach (var reference in ReadReferences(cachePart))
+                var (fieldName, references, state) = ReadCache(cachePart);
+                var linkedPivotTables = new List<XLPivotTable>();
+                foreach (var reference in references)
                 {
                     if (GetKey(cacheRelId, reference) is { } key && pivotTables.TryGetValue((key.SheetId, key.Name), out var pivotTable))
-                        result._links[key] = (pivotTable, pivotTable.Name);
+                    {
+                        result._links[key] = new Link(pivotTable, pivotTable.Name, pivotTable.PivotCache);
+                        linkedPivotTables.Add(pivotTable);
+                    }
                 }
+
+                if (fieldName is not null && CreateSlicer(workbookPart, workbook, fieldName, linkedPivotTables, state) is { } slicer)
+                    result._slicers.Add(cacheRelId, slicer);
             }
 
             return result;
         }
 
         /// <summary>
-        /// Create a copy for the changes of a save. The package of a failed save can be a copy of the source, and then the
-        /// workbook must keep the old links.
+        /// Create the state of a slicer or a timeline.
         /// </summary>
-        internal SlicerPivotTables Copy() => new(new Dictionary<Key, (XLPivotTable, string)>(_links));
+        /// <returns>The state, or null if the cache part does not follow the rules for a field of a pivot cache.</returns>
+        private static XLPivotSlicer? CreateSlicer(WorkbookPart workbookPart, XLWorkbook workbook, string fieldName, List<XLPivotTable> pivotTables, OpenXmlElement? state)
+        {
+            if (pivotTables.Count == 0)
+                return null;
+
+            var cache = pivotTables[0].PivotCache;
+            if (!cache.TryGetFieldIndex(fieldName, out var fieldIndex) || pivotTables.Exists(pivotTable => pivotTable.PivotCache != cache || fieldIndex >= pivotTable.PivotFields.Count))
+                return null;
+
+            if (state is X15.TimelineState timeline)
+            {
+                var ids = workbook.PivotCachesInternal
+                    .Where<XLPivotCache>(pivotCache => timeline.PivotCacheId is { HasValue: true, Value: var id } && GetPart(workbookPart, pivotCache)?.PivotCacheDefinition is { } definition && PivotCachesWithoutWorksheet.GetExtension(definition)?.PivotCacheId?.Value == id)
+                    .ToList();
+                return new XLPivotSlicer(fieldName, pivotTables, null, ids.Count > 0 && !ids.Contains(cache));
+            }
+
+            if (state?.GetFirstChild<X14.TabularSlicerCache>() is not { } slicer)
+                return null;
+
+            var unselectedItems = slicer.Descendants<X14.TabularSlicerCacheItem>()
+                .Where(item => item.IsSelected is not { HasValue: true, Value: true })
+                .Select(item => item.Atom is { HasValue: true, Value: <= int.MaxValue and var index } ? (int)index : -1)
+                .ToHashSet();
+            return new XLPivotSlicer(fieldName, pivotTables, unselectedItems, false);
+        }
 
         /// <summary>
-        /// Delete the references to the deleted pivot tables, and write the new names to the other references. If no reference
-        /// would remain, the method changes nothing, so that a save after a failed save has the same result.
+        /// Take the changes of the pivot tables into the slicers: a new cache, new values of the field and a new filter. Call it before
+        /// a change of the fields of a cache and before a save. A second call has no effect.
+        /// </summary>
+        internal void Synchronize(XLWorkbook workbook)
+        {
+            if (_slicers.Count == 0)
+                return;
+
+            var pivotTables = GetPivotTables(workbook);
+            foreach (var (cacheRelId, slicer) in _slicers)
+                slicer.Synchronize(GetLinkedPivotTables(cacheRelId, slicer, pivotTables));
+        }
+
+        /// <summary>
+        /// Get the pivot tables that the slicer still filters, in the order of the file.
+        /// </summary>
+        private IEnumerable<XLPivotTable> GetLinkedPivotTables(string cacheRelId, XLPivotSlicer slicer, HashSet<XLPivotTable> usedPivotTables)
+        {
+            return slicer.PivotTables.Where(pivotTable => usedPivotTables.Contains(pivotTable) && IsLinked(cacheRelId, pivotTable));
+        }
+
+        /// <summary>
+        /// Filter the new fields of a pivot table by the selections of its slicers.
+        /// </summary>
+        internal void ApplyFilters(XLPivotTable pivotTable)
+        {
+            var slicers = GetSlicers(pivotTable).ToList();
+            if (slicers.Count == 0)
+                return;
+
+            var pivotTables = GetPivotTables(pivotTable.Worksheet.Workbook);
+            foreach (var (cacheRelId, slicer) in slicers)
+                slicer.ApplyTo(pivotTable, GetLinkedPivotTables(cacheRelId, slicer, pivotTables));
+        }
+
+        /// <summary>
+        /// Get the fields of the timelines of a pivot table.
+        /// </summary>
+        internal IEnumerable<string> GetTimelineFields(XLPivotTable pivotTable)
+        {
+            return GetSlicers(pivotTable).Where(slicer => slicer.Value.IsTimeline).Select(slicer => slicer.Value.FieldName).Distinct(XLHelper.NameComparer);
+        }
+
+        /// <summary>
+        /// Get the pivot tables on the worksheets.
+        /// </summary>
+        internal static HashSet<XLPivotTable> GetPivotTables(XLWorkbook workbook)
+        {
+            return workbook.WorksheetsInternal.SelectMany<XLWorksheet, XLPivotTable>(sheet => sheet.PivotTables).ToHashSet();
+        }
+
+        private IEnumerable<KeyValuePair<string, XLPivotSlicer>> GetSlicers(XLPivotTable pivotTable)
+        {
+            return _slicers.Where(slicer => IsLinked(slicer.Key, pivotTable));
+        }
+
+        private bool IsLinked(string cacheRelId, XLPivotTable pivotTable)
+        {
+            return _links.Any(link => link.Key.CacheRelId == cacheRelId && link.Value.PivotTable == pivotTable);
+        }
+
+        /// <summary>
+        /// Create a copy for the changes of a save. The package of a failed save can be a copy of the source, and then the
+        /// workbook must keep the old links. The copy has the same slicers, because their state does not depend on the package.
+        /// </summary>
+        internal SlicerPivotTables Copy() => new(new Dictionary<Key, Link>(_links), _slicers);
+
+        /// <summary>
+        /// Delete the references to the deleted pivot tables, and write the new names to the other references. Also delete the
+        /// references to the pivot tables that the slicer can't filter, because they have a different cache or no longer have the field.
+        /// If no reference would remain, the method changes nothing, so that a save after a failed save has the same result.
         /// </summary>
         /// <param name="cacheRelId">The relationship id of the cache part.</param>
         /// <param name="cacheDefinition">The root element of the cache part.</param>
         /// <param name="usedPivotTables">The pivot tables of the workbook.</param>
+        /// <param name="workbookPart">The workbook part of the package.</param>
+        /// <param name="context">The context of the save.</param>
         /// <returns>
         /// <c>false</c> if the workbook has none of the pivot tables. The value is <c>true</c> for a cache that never had a
         /// reference, for example the cache of a table column.
         /// </returns>
-        internal bool UpdateReferences(string cacheRelId, OpenXmlElement? cacheDefinition, IReadOnlySet<XLPivotTable> usedPivotTables)
+        internal bool UpdateReferences(string cacheRelId, OpenXmlElement? cacheDefinition, IReadOnlySet<XLPivotTable> usedPivotTables, WorkbookPart workbookPart, SaveContext context)
         {
-            var links = new List<(OpenXmlElement Reference, Key Key, XLPivotTable PivotTable, string Name)>();
+            var slicer = _slicers.GetValueOrDefault(cacheRelId);
+            var links = new List<(OpenXmlElement Reference, Key Key, Link Link, bool IsConnected)>();
             foreach (var reference in GetReferences(cacheDefinition))
             {
                 // A reference without a link stays, because the user can't delete its pivot table.
                 if (GetKey(cacheRelId, reference) is { } key && _links.TryGetValue(key, out var link))
-                    links.Add((reference, key, link.PivotTable, link.Name));
+                    links.Add((reference, key, link, usedPivotTables.Contains(link.PivotTable) && IsConnected(link, slicer)));
             }
 
-            var deletedLinks = links.Where(link => !usedPivotTables.Contains(link.PivotTable)).ToList();
+            var deletedLinks = links.Where(link => !link.IsConnected).ToList();
             if (deletedLinks.Count > 0 && deletedLinks.Count == cacheDefinition!.Descendants().Count(IsReference))
                 return false;
 
             // Two pivot tables can exchange their names, so delete all old keys before the add of a new key.
             links.ForEach(link => _links.Remove(link.Key));
-            foreach (var (reference, _, pivotTable, name) in links)
+            foreach (var (reference, _, link, isConnected) in links)
             {
-                if (!usedPivotTables.Contains(pivotTable))
+                if (!isConnected)
                 {
                     var list = reference.Parent;
                     reference.Remove();
@@ -109,24 +222,144 @@ namespace ClosedXML.Excel.IO
                     continue;
                 }
 
-                if (pivotTable.Name != name)
-                    SetName(reference, XmlEncoder.EncodeString(pivotTable.Name, escapeLineFeed: true));
+                var name = link.PivotTable.Name;
+                if (name != link.Name)
+                    SetName(reference, XmlEncoder.EncodeString(name, escapeLineFeed: true));
 
                 if (GetKey(cacheRelId, reference) is { } key)
-                    _links[key] = (pivotTable, pivotTable.Name);
+                    _links[key] = link with { Name = name };
             }
+
+            if (slicer is not null && deletedLinks.Count < links.Count)
+                WriteState(cacheDefinition!, slicer, workbookPart, context);
 
             return true;
         }
 
         /// <summary>
-        /// Read the same references as <see cref="GetReferences(OpenXmlElement?)"/>. The list is the first element of the part.
-        /// The items of a slicer come after it. A cache can have thousands of items, so the method does not read them.
+        /// Can the slicer filter the pivot table? The slicer and the timeline of a field must have the cache of their pivot tables. The
+        /// slicers and the timelines of a data model have their own cache. It must have the same source as the caches of their pivot
+        /// tables.
         /// </summary>
-        private static List<OpenXmlElement> ReadReferences(OpenXmlPart cachePart)
+        private static bool IsConnected(Link link, XLPivotSlicer? slicer)
+        {
+            var cache = link.PivotTable.PivotCache;
+            if (slicer is not null && !slicer.HasField(link.PivotTable))
+                return false;
+
+            return slicer is { HasOwnCache: false } ? cache == slicer.Cache : cache == link.LoadedCache || cache.Source.Equals(link.LoadedCache.Source);
+        }
+
+        /// <summary>
+        /// Write the changes of the pivot tables to the slicer cache or the timeline cache.
+        /// </summary>
+        private static void WriteState(OpenXmlElement cacheDefinition, XLPivotSlicer slicer, WorkbookPart workbookPart, SaveContext context)
+        {
+            if (!slicer.HasNewCache && !slicer.HasNewValues)
+                return;
+
+            // The new field can have the same name in a different case.
+            slicer.Cache.TryGetFieldIndex(slicer.FieldName, out var fieldIndex);
+            var sourceName = XmlEncoder.EncodeString(slicer.Cache.FieldNames[fieldIndex], escapeLineFeed: true);
+            if (cacheDefinition is X15.TimelineCacheDefinition timelineCache)
+            {
+                timelineCache.SourceName = sourceName;
+                if (slicer.HasNewCache)
+                    timelineCache.TimelineState!.PivotCacheId = GetPivotCacheId(slicer.Cache, workbookPart, context);
+
+                return;
+            }
+
+            var slicerCache = (X14.SlicerCacheDefinition)cacheDefinition;
+            var tabular = slicerCache.SlicerCacheData!.TabularSlicerCache!;
+            slicerCache.SourceName = sourceName;
+            if (slicer.HasNewCache)
+                tabular.PivotCacheId = GetPivotCacheId(slicer.Cache, workbookPart, context);
+
+            if (slicer.HasNewValues)
+                tabular.TabularSlicerCacheItems = CreateItems(slicer, tabular);
+        }
+
+        /// <summary>
+        /// Create an item for each shared item of the field. The attributes of the slicer cache specify the order of the items.
+        /// </summary>
+        /// <returns>The items, or null if the field has no values. The file format does not allow an empty list.</returns>
+        private static X14.TabularSlicerCacheItems? CreateItems(XLPivotSlicer slicer, X14.TabularSlicerCache tabular)
+        {
+            var sharedItems = slicer.Values.SharedItems;
+            if (sharedItems.Count == 0)
+                return null;
+
+            // Only the attribute 'u' of a shared item says that no record has the value.
+            var crossFilter = tabular.CrossFilter?.Value ?? X14.SlicerCacheCrossFilterValues.ShowItemsWithDataAtTop;
+            var hasNoData = Enumerable.Range(0, sharedItems.Count)
+                .Select(index => crossFilter != X14.SlicerCacheCrossFilterValues.None &&
+                                 sharedItems.GetElement(index)?.GetAttributes().Any(static attribute => attribute is { LocalName: "u", Value: "1" or "true" }) == true)
+                .ToArray();
+            var isDescending = tabular.SortOrder?.Value == X14.TabularSlicerCacheSortOrderValues.Descending;
+            var comparer = new XLCellValueSortComparer(new XLSortElement(1, isDescending ? XLSortOrder.Descending : XLSortOrder.Ascending, true, false));
+            var items = sharedItems.GetCellValues()
+                .Select((value, index) => (Value: value, Index: index))
+                .OrderBy(item => crossFilter == X14.SlicerCacheCrossFilterValues.ShowItemsWithDataAtTop && hasNoData[item.Index])
+                .ThenBy(item => item.Value, comparer)
+                .Select(item => new X14.TabularSlicerCacheItem
+                {
+                    Atom = (uint)item.Index,
+                    IsSelected = slicer.UnselectedItems.Contains(item.Index) ? null : true,
+                    NonDisplay = hasNoData[item.Index] ? true : null
+                });
+            return new X14.TabularSlicerCacheItems(items) { Count = (uint)sharedItems.Count };
+        }
+
+        /// <summary>
+        /// Get the id in the extension list of the pivot cache. A cache without a slicer can have no id or the id 0. Then it gets a new
+        /// one, and the save of the cache writes it.
+        /// </summary>
+        private static uint GetPivotCacheId(XLPivotCache cache, WorkbookPart workbookPart, SaveContext context)
+        {
+            if (context.PivotCacheIds.TryGetValue(cache, out var newId))
+                return newId;
+
+            if (GetPart(workbookPart, cache)?.PivotCacheDefinition is { } definition && PivotCachesWithoutWorksheet.GetExtension(definition)?.PivotCacheId?.Value is > 0 and var id)
+                return id;
+
+            var usedIds = PivotCachesWithoutWorksheet.GetPivotCacheIds(workbookPart);
+            usedIds.UnionWith(context.PivotCacheIds.Values);
+            newId = 1;
+            while (usedIds.Contains(newId))
+                newId++;
+
+            context.PivotCacheIds.Add(cache, newId);
+            return newId;
+        }
+
+        private static PivotTableCacheDefinitionPart? GetPart(WorkbookPart workbookPart, XLPivotCache cache)
+        {
+            return cache.WorkbookCacheRelId is { } relId && workbookPart.TryGetPartById(relId, out var part) ? part as PivotTableCacheDefinitionPart : null;
+        }
+
+        /// <summary>
+        /// Read the same references as <see cref="GetReferences(OpenXmlElement?)"/>. If the cache has references, also read the items
+        /// of the slicer or the state of the timeline.
+        /// </summary>
+        private static (string? SourceName, List<OpenXmlElement> References, OpenXmlElement? State) ReadCache(OpenXmlPart cachePart)
         {
             using var reader = new OpenXmlPartReader(cachePart);
-            return reader.Read() && reader.ReadFirstChild() && reader.LoadCurrentElement() is { } list ? GetReferencesOfList(list) : [];
+            if (!reader.Read())
+                return (null, [], null);
+
+            var sourceName = XStringConvert.Decode(reader.Attributes.FirstOrDefault(attribute => attribute.LocalName == "sourceName").Value);
+            var references = new List<OpenXmlElement>();
+            OpenXmlElement? state = null;
+            for (var hasElement = reader.ReadFirstChild(); hasElement && state is null; hasElement = reader.ReadNextSibling())
+            {
+                if (reader.ElementType == typeof(X14.SlicerCachePivotTables) || reader.ElementType == typeof(X15.TimelineCachePivotTables))
+                    references.AddRange(GetReferencesOfList(reader.LoadCurrentElement()!));
+                else if (references.Count > 0 && (reader.ElementType == typeof(X14.SlicerCacheData) || reader.ElementType == typeof(X15.TimelineState)))
+                    state = reader.LoadCurrentElement();
+            }
+
+            return (sourceName, references, state);
         }
 
         /// <summary>
@@ -165,6 +398,11 @@ namespace ClosedXML.Excel.IO
             else
                 ((X15.TimelineCachePivotTable)reference).Name = name;
         }
+
+        /// <param name="PivotTable">The pivot table of the reference.</param>
+        /// <param name="Name">The name of the pivot table at the time when the reference got its name.</param>
+        /// <param name="LoadedCache">The cache of the pivot table at the load.</param>
+        private sealed record Link(XLPivotTable PivotTable, string Name, XLPivotCache LoadedCache);
 
         /// <param name="CacheRelId">The relationship id of the cache part.</param>
         /// <param name="SheetId">The id of the sheet in the reference.</param>

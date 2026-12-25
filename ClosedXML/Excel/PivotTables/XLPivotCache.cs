@@ -74,6 +74,7 @@ namespace ClosedXML.Excel
                 throw new InvalidReferenceException();
 
             Debug.Assert(sheet is not null && foundArea is not null);
+            _workbook.SlicerPivotTables.Synchronize(_workbook);
             var oldCacheFields = GetFields();
 
             // A calculated field uses names of other fields in its formula. The source doesn't

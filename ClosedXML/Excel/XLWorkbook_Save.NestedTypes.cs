@@ -77,6 +77,12 @@ namespace ClosedXML.Excel
             internal Dictionary<(IXLWorksheet Sheet, string RuleId), int> ExtensionRulePriorities { get; } = new();
 
             /// <summary>
+            /// The new values of <c>x14:pivotCacheDefinition/@pivotCacheId</c>. A pivot cache gets one, if a slicer or a timeline starts
+            /// to use it and the cache has no id.
+            /// </summary>
+            internal Dictionary<XLPivotCache, uint> PivotCacheIds { get; } = new();
+
+            /// <summary>
             /// The ids of the worksheets with a selected tab.
             /// </summary>
             internal HashSet<uint> SelectedTabs { get; } = new();

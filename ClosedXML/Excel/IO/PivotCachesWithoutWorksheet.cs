@@ -122,8 +122,28 @@ namespace ClosedXML.Excel.IO
 
             static uint? GetId(PivotTableCacheDefinitionPart part)
             {
-                return part.PivotCacheDefinition?.GetFirstChild<PivotCacheDefinitionExtensionList>()?.Descendants<X14.PivotCacheDefinition>().FirstOrDefault()?.PivotCacheId?.Value;
+                return part.PivotCacheDefinition is { } definition ? GetExtension(definition)?.PivotCacheId?.Value : null;
             }
+        }
+
+        /// <summary>
+        /// Get the extension of the pivot cache that has the <c>pivotCacheId</c>.
+        /// </summary>
+        internal static X14.PivotCacheDefinition? GetExtension(PivotCacheDefinition definition)
+        {
+            return definition.GetFirstChild<PivotCacheDefinitionExtensionList>()?.Descendants<X14.PivotCacheDefinition>().FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Get each <c>pivotCacheId</c> of the package: the ids of the pivot caches, the slicers and the timelines.
+        /// </summary>
+        internal static HashSet<uint> GetPivotCacheIds(WorkbookPart workbookPart)
+        {
+            return workbookPart.PivotTableCacheDefinitionParts.Select(part => part.PivotCacheDefinition is { } definition ? GetExtension(definition)?.PivotCacheId?.Value : null)
+                .Concat(workbookPart.GetPartsOfType<SlicerCachePart>().Select(part => GetPivotCacheId(part.SlicerCacheDefinition)))
+                .Concat(workbookPart.GetPartsOfType<TimeLineCachePart>().Select(part => GetPivotCacheId(part.TimelineCacheDefinition)))
+                .OfType<uint>()
+                .ToHashSet();
         }
 
         /// <summary>

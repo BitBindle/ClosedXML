@@ -71,6 +71,7 @@ namespace ClosedXML.Excel
             get => _cache;
             set
             {
+                _worksheet.Workbook.SlicerPivotTables.Synchronize(_worksheet.Workbook);
                 var oldFields = _cache.GetFields();
                 _cache = Worksheet.Workbook.PivotCachesInternal.GetOrCopy(value);
                 UpdateCacheFields(oldFields);
@@ -1728,6 +1729,12 @@ namespace ClosedXML.Excel
             var keptRowSourceNames = GetKeptNames(RowAxis.Fields, oldFieldNames, newNames, includeValuesField);
             var keptColumnSourceNames = GetKeptNames(ColumnAxis.Fields, oldFieldNames, newNames, includeValuesField);
 
+            // A timeline has a date filter in each of its pivot tables. The other filters go with the old fields.
+            var slicers = _worksheet.Workbook.SlicerPivotTables;
+            var timelineFilters = slicers.GetTimelineFields(this)
+                .SelectMany(fieldName => OtherContent.GetFiltersWithoutDataField(oldFieldNames.FindIndex(name => XLHelper.NameComparer.Equals(name, fieldName))), (fieldName, filter) => (FieldName: fieldName, Filter: filter))
+                .ToList();
+
             // The formats need the fields of the new cache, so the removal of the old fields must not remove them.
             var oldFormats = _formats.ToArray();
             var oldConditionalFormats = _conditionalFormats.ToArray();
@@ -1765,6 +1772,16 @@ namespace ClosedXML.Excel
                 PivotCache.TryGetFieldIndex(sourceName, out var fieldIndex);
                 dataField.OnCacheFieldsChanged(fieldIndex);
                 DataFields.AddFieldAndUpdateAxes(dataField);
+            }
+
+            slicers.ApplyFilters(this);
+            foreach (var (fieldName, filter) in timelineFilters)
+            {
+                if (PivotCache.TryGetFieldIndex(fieldName, out var fieldIndex))
+                {
+                    filter.SetAttributeValue("fld", fieldIndex);
+                    OtherContent.AddFilter(new XLPivotTableElement(filter, this));
+                }
             }
 
             _formats.AddRange(oldFormats);
@@ -1808,6 +1825,46 @@ namespace ClosedXML.Excel
             return RowAxis.Fields.Contains(fieldIndex) ||
                    ColumnAxis.Fields.Contains(fieldIndex) ||
                    Filters.Contains(fieldIndex);
+        }
+
+        /// <summary>
+        /// Get the shared items of a field that its filter hides.
+        /// </summary>
+        /// <returns>The indexes of the shared items.</returns>
+        internal HashSet<int> GetHiddenSharedItems(int fieldIndex)
+        {
+            var field = _fields[fieldIndex];
+            var selectedItem = field.MultipleItemSelectionAllowed ? null : Filters.Fields.FirstOrDefault(filter => filter.Field == fieldIndex)?.ItemIndex;
+            if (selectedItem is >= 0 and var position && position < field.Items.Count && field.Items[position].ItemIndex is { } selectedSharedItem)
+                return Enumerable.Range(0, PivotCache.GetFieldValues(fieldIndex).SharedCount).Where(sharedItem => sharedItem != selectedSharedItem).ToHashSet();
+
+            return field.Items.Where(static item => item.Hidden).Select(static item => item.ItemIndex).OfType<int>().ToHashSet();
+        }
+
+        /// <summary>
+        /// Filter a field by its items. The field can be on an axis or not.
+        /// </summary>
+        /// <param name="fieldIndex">The index of the field.</param>
+        /// <param name="sharedItems">The indexes of the shared items to hide. At least one other shared item must stay visible.</param>
+        internal void HideSharedItems(int fieldIndex, IReadOnlySet<int> sharedItems)
+        {
+            var field = _fields[fieldIndex];
+            var sharedCount = PivotCache.GetFieldValues(fieldIndex).SharedCount;
+            field.SynchronizeItems(sharedCount);
+            if (Filters.Fields.FirstOrDefault(filter => filter.Field == fieldIndex) is { } pageField)
+            {
+                // The filter shows the name of a single selected value. It has the position of the item, and it hides no item.
+                if (sharedCount - sharedItems.Count == 1)
+                {
+                    pageField.ItemIndex = field.Items.TakeWhile(item => item.ItemIndex is not { } sharedItem || sharedItems.Contains(sharedItem)).Count();
+                    return;
+                }
+
+                field.MultipleItemSelectionAllowed = true;
+            }
+
+            foreach (var item in field.Items)
+                item.Hidden = item.ItemIndex is { } sharedItem && sharedItems.Contains(sharedItem);
         }
 
         internal int GetFieldIndex(XLPivotTableField field)
