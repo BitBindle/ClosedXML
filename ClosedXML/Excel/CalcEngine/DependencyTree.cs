@@ -68,9 +68,9 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<XLCellFormula> _formulasWithoutMark = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>
-        /// The formulas whose result can change after a change of a filter, see <see cref="FormulaDependencies.UsesFilteredRows"/>.
+        /// The formulas whose result can change after a change of a setting, see <see cref="FormulaDependencies.Settings"/>.
         /// </summary>
-        private readonly Dictionary<XLCellFormula, Dependent> _filterDependents = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<XLCellFormula, Dependent> _settingDependents = new(ReferenceEqualityComparer.Instance);
 
         public DependencyTree()
         {
@@ -160,8 +160,8 @@ namespace ClosedXML.Excel.CalcEngine
         {
             _dependencies.Add(formula, precedents);
             _objectDependents.Add(formulaArea, formula, precedents);
-            if (precedents.UsesFilteredRows)
-                _filterDependents.Add(formula, new Dependent(formulaArea, formula));
+            if (precedents.Settings != CalculationSettings.None)
+                _settingDependents.Add(formula, new Dependent(formulaArea, formula));
 
             foreach (var precedentArea in precedents.Areas)
             {
@@ -189,7 +189,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return;
 
             _objectDependents.Remove(formula, dependencies);
-            _filterDependents.Remove(formula);
+            _settingDependents.Remove(formula);
             foreach (var precedentArea in dependencies.Areas)
             {
                 // The add of a formula ignores a sheet that the workbook doesn't have.
@@ -211,7 +211,7 @@ namespace ClosedXML.Excel.CalcEngine
                     continue;
 
                 _objectDependents.Remove(formula, dependencies);
-                _filterDependents.Remove(formula);
+                _settingDependents.Remove(formula);
                 precedentAreas.UnionWith(dependencies.Areas);
             }
 
@@ -267,8 +267,8 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var sheetTree in _sheetTrees.Values)
                 sheetTree.RenameSheet(oldSheetName, newSheetName);
 
-            foreach (var (formula, dependent) in _filterDependents.ToList())
-                _filterDependents[formula] = dependent.RenameSheet(oldSheetName, newSheetName);
+            foreach (var (formula, dependent) in _settingDependents.ToList())
+                _settingDependents[formula] = dependent.RenameSheet(oldSheetName, newSheetName);
 
             // A spill area is always in the sheet of its formula.
             _spillTrees.Remove(oldSheetName, out var renamedSpillTree);
@@ -377,11 +377,13 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Mark the formulas that ignore the rows of a filter as dirty, with their dependents.
+        /// Mark the formulas that read one of the <paramref name="settings"/> as dirty, with their dependents.
         /// </summary>
-        internal void MarkFilterDependentsDirty()
+        internal void MarkSettingDependentsDirty(CalculationSettings settings)
         {
-            PropagateDirty(new Queue<SheetArea>(), _filterDependents.Values);
+            PropagateDirty(new Queue<SheetArea>(), _settingDependents
+                .Where(x => (_dependencies[x.Key].Settings & settings) != CalculationSettings.None)
+                .Select(x => x.Value));
         }
 
         private IEnumerable<Dependent> FindSpills(SheetArea dirtyArea, XLCellFormula? spillingFormula)

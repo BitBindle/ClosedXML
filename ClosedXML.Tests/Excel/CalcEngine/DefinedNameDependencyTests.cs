@@ -553,6 +553,28 @@ internal class DefinedNameDependencyTests
     }
 
     [Test]
+    public void Name_that_uses_the_calculation_mode_marks_formula_after_a_change_of_the_mode()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet("Sheet1");
+        var name = wb.DefinedNames.Add("Mode", "INFO(\"recalc\")");
+        ws.Cell("A1").FormulaA1 = "Mode";
+        Assert.That(ws.Cell("A1").Value, Is.EqualTo((XLCellValue)"Automatic"));
+
+        wb.CalculateMode = XLCalculateMode.Manual;
+        Assert.That(ws.Cell("A1").Value, Is.EqualTo((XLCellValue)"Manual"));
+
+        // The formula does not use the calculation mode after the change of the name.
+        name.RefersTo = "Sheet1!$B$3";
+        Assert.That(ws.Cell("A1").Value, Is.EqualTo((XLCellValue)3));
+        wb.CalculateMode = XLCalculateMode.Auto;
+        Assert.That(ws.Cell("A1").NeedsRecalculation, Is.False);
+
+        name.RefersTo = "INFO(\"recalc\")";
+        Assert.That(ws.Cell("A1").Value, Is.EqualTo((XLCellValue)"Automatic"));
+    }
+
+    [Test]
     public void Changes_of_sheets_keep_correct_results()
     {
         using var wb = CreateWorkbook();
