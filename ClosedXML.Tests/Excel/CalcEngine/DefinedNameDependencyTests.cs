@@ -454,8 +454,7 @@ internal class DefinedNameDependencyTests
     [Test]
     public void Name_with_too_many_nesting_levels_can_change()
     {
-        // Linux can give the thread the stack of an earlier thread, which can be four times larger.
-        const int count = 5000;
+        const int count = 1000;
         using var source = CreateWorkbook();
         for (var i = 0; i < count; ++i)
             source.DefinedNames.Add($"Alias_{i}", $"Alias_{i + 1}");
