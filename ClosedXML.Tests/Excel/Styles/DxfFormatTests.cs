@@ -203,6 +203,18 @@ internal class DxfFormatTests
     }
 
     [Test]
+    public void Reading_order_stays_after_save_and_load()
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet().Range("A1").AddConditionalFormat().WhenIsTrue("TRUE").Alignment.SetReadingOrder(XLAlignmentReadingOrderValues.RightToLeft);
+
+        using var saved = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(saved);
+
+        Assert.AreEqual(XLAlignmentReadingOrderValues.RightToLeft, loaded.Worksheet(1).ConditionalFormats.Single().Style.Alignment.ReadingOrder);
+    }
+
+    [Test]
     public void Alignment_boolean_values_can_be_cleared()
     {
         using var wb = new XLWorkbook();

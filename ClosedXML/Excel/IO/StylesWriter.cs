@@ -182,8 +182,26 @@ internal class StylesWriter
                     if (field.NumberFormatValue is { } fieldNumFmt)
                         usedNumberFormats.Add(fieldNumFmt);
                 }
+
+                foreach (var dataField in pt.DataFields)
+                {
+                    if (dataField.NumberFormatValue is { } dataFieldNumFmt)
+                        usedNumberFormats.Add(dataFieldNumFmt);
+                }
             }
         }
+
+        // A cache without a pivot table can stay in the file, because something outside of the worksheets uses it.
+        foreach (var pivotCache in workbook.PivotCachesInternal)
+        {
+            for (var fieldIndex = 0; fieldIndex < pivotCache.FieldCount; ++fieldIndex)
+            {
+                if (pivotCache.GetFieldValues(fieldIndex).NumberFormatValue is { } cacheFieldNumFmt)
+                    usedNumberFormats.Add(cacheFieldNumFmt);
+            }
+        }
+
+        workbook.PivotTablesWithoutWorksheet.AddUsedFormats(usedNumberFormats, usedDxf);
 
         // Pivot table styles should be retained in a workbook, even if not used in a pivot table.
         foreach (var pivotStyle in styles.PivotStyles.Values)

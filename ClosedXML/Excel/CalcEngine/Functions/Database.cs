@@ -18,7 +18,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
     {
         public static void Register(FunctionRegistry ce)
         {
-            RegisterDatabaseFunction("DAVERAGE", Adapt(Statistical.Average)); // Returns the average of selected database entries
+            RegisterDatabaseFunction("DAVERAGE", Adapt(Statistical.AverageExact)); // Returns the average of selected database entries
             RegisterDatabaseFunction("DCOUNT", (ctx, args) => Count(ctx, args, static value => value.IsNumber)); // Counts the cells that contain numbers in a database
             RegisterDatabaseFunction("DCOUNTA", (ctx, args) => Count(ctx, args, static value => !value.IsBlank)); // Counts nonblank cells in a database
             RegisterDatabaseFunction("DGET", DGet); // Extracts from a database a single record that matches the specified criteria
@@ -27,7 +27,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             RegisterDatabaseFunction("DPRODUCT", Adapt(MathTrig.Product)); // Multiplies the values in a particular field of records that match the criteria in a database
             RegisterDatabaseFunction("DSTDEV", Adapt(Statistical.StDev)); // Estimates the standard deviation based on a sample of selected database entries
             RegisterDatabaseFunction("DSTDEVP", Adapt(Statistical.StDevP)); // Calculates the standard deviation based on the entire population of selected database entries
-            RegisterDatabaseFunction("DSUM", Adapt(MathTrig.Sum)); // Adds the numbers in the field column of records in the database that match the criteria
+            RegisterDatabaseFunction("DSUM", Adapt(MathTrig.SumExact)); // Adds the numbers in the field column of records in the database that match the criteria
             RegisterDatabaseFunction("DVAR", Adapt(Statistical.Var)); // Estimates variance based on a sample from selected database entries
             RegisterDatabaseFunction("DVARP", Adapt(Statistical.VarP)); // Calculates variance based on the entire population of selected database entries
 

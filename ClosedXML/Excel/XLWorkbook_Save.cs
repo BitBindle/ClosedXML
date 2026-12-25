@@ -325,6 +325,7 @@ namespace ClosedXML.Excel
             // ids are set (in this case `Workbook.PivotCaches` relationship table).
             // Only sources that are used by a table are saved.
             SynchronizePivotTableParts(workbookPart, allPivotTables, PivotCachesInternal, context);
+            PivotTablesWithoutWorksheet.UpdateIds(workbookPart, context);
 
             // Phase 2 - All parts and relationships are set, fill in the parts.
             if (allPivotTables.Any())
@@ -575,7 +576,7 @@ namespace ClosedXML.Excel
             foreach (var cache in allCaches)
             {
                 if (GetCachePart(cache) is { } cachePart && !usedCacheParts.Contains(cachePart))
-                    PivotTableCacheDefinitionPartWriter.UpdateSource(cachePart, cache.Source);
+                    PivotTableCacheDefinitionPartWriter.UpdateContent(cachePart, cache, context);
             }
 
             AddUsedPivotCacheDefinitionParts(workbookPart, allPivotTables, context);

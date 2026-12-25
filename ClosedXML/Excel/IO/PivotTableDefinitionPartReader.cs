@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using ClosedXML.IO;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Excel.IO;
 
@@ -126,8 +128,7 @@ internal class PivotTableDefinitionPartReader
                 var showDataAsFormat = dataField.ShowDataAs?.Value.ToClosedXml() ?? XLPivotCalculation.Normal;
                 var baseField = dataField.BaseField?.Value ?? -1;
                 var baseItem = dataField.BaseItem?.Value ?? 1048832;
-                var numberFormatId = checked((int?)dataField.NumberFormatId?.Value);
-                var numberFormat = numberFormatId is not null ? styles.NumberFormats[numberFormatId.Value] : (XLNumberFormat?)null;
+                var numberFormat = PivotTableCacheDefinitionPartReader.GetNumberFormat(dataField.NumberFormatId, styles);
                 var xlDataField = new XLPivotDataField(xlPivotTable, checked((int)field))
                 {
                     DataFieldName = name,
@@ -136,6 +137,8 @@ internal class PivotTableDefinitionPartReader
                     BaseField = baseField,
                     BaseItem = baseItem,
                     NumberFormatValue = numberFormat,
+                    NumberFormatIdWithoutFormat = GetNumberFormatIdWithoutFormat(dataField.NumberFormatId, numberFormat),
+                    Extensions = XLPivotTableElement.ReadItems(dataField.GetFirstChild<DataFieldExtensionList>()).ToList(),
                 };
                 xlPivotTable.DataFields.AddField(xlDataField);
             }
@@ -190,15 +193,13 @@ internal class PivotTableDefinitionPartReader
             }
         }
 
-        // TODO: chartFormats
-        // pivotHierarchies is OLAP and thus for now out of scope.
         var pivotTableStyle = pivotTable.GetFirstChild<PivotTableStyle>();
         LoadPivotTableStyle(pivotTableStyle, xlPivotTable);
 
-        // TODO: filters
-        // rowHierarchiesUsage is OLAP and thus for now out of scope.
-        // colHierarchiesUsage is OLAP and thus for now out of scope.
         LoadExtensionList(pivotTable, xlPivotTable);
+
+        // These elements refer to the fields, the items and the data fields.
+        LoadOtherContent(pivotTable, xlPivotTable);
 
         return xlPivotTable;
     }
@@ -360,8 +361,7 @@ internal class PivotTableDefinitionPartReader
         var uniqueMemberProperty = XStringConvert.Decode(pivotField.UniqueMemberProperty?.Value);
         var compact = pivotField.Compact?.Value ?? true;
         var allDrilled = pivotField.AllDrilled?.Value ?? false;
-        var numberFormatId = checked((int?)pivotField.NumberFormatId?.Value);
-        var numberFormat = numberFormatId is not null ? styles.NumberFormats[numberFormatId.Value] : (XLNumberFormat?)null;
+        var numberFormat = PivotTableCacheDefinitionPartReader.GetNumberFormat(pivotField.NumberFormatId, styles);
         var outline = pivotField.Outline?.Value ?? true;
         var subtotalTop = pivotField.SubtotalTop?.Value ?? true;
         var dragToRow = pivotField.DragToRow?.Value ?? true;
@@ -450,6 +450,7 @@ internal class PivotTableDefinitionPartReader
             Compact = compact,
             AllDrilled = allDrilled,
             NumberFormatValue = numberFormat,
+            NumberFormatIdWithoutFormat = GetNumberFormatIdWithoutFormat(pivotField.NumberFormatId, numberFormat),
             Outline = outline,
             SubtotalTop = subtotalTop,
             DragToRow = dragToRow,
@@ -514,13 +515,11 @@ internal class PivotTableDefinitionPartReader
             }
         }
 
-        // TODO: autoSortScope
-
         // extLst
         var pivotFieldExtensionList = pivotField.GetFirstChild<PivotFieldExtensionList>();
-        var pivotFieldExtension = pivotFieldExtensionList?.GetFirstChild<PivotFieldExtension>();
-        var field2010 = pivotFieldExtension?.GetFirstChild<DocumentFormat.OpenXml.Office2010.Excel.PivotField>();
+        var field2010 = pivotFieldExtensionList?.Descendants<X14.PivotField>().FirstOrDefault();
         xlField.RepeatItemLabels = field2010?.FillDownLabels?.Value ?? false;
+        xlField.Extensions = XLPivotExtensions.RemoveAttribute(XLPivotTableElement.ReadItems(pivotFieldExtensionList).ToList(), XLPivotExtensions.X14 + "pivotField", "fillDownLabels");
 
         return xlField;
     }
@@ -719,13 +718,87 @@ internal class PivotTableDefinitionPartReader
     private static void LoadExtensionList(PivotTableDefinition pivotTable, XLPivotTable xlPivotTable)
     {
         var extList = pivotTable.GetFirstChild<PivotTableDefinitionExtensionList>();
-        var ext2010 = extList?.GetFirstChild<PivotTableDefinitionExtension>();
-        var ptExt2010 = ext2010?.GetFirstChild<DocumentFormat.OpenXml.Office2010.Excel.PivotTableDefinition>();
+        var ptExt2010 = extList?.Descendants<X14.PivotTableDefinition>().FirstOrDefault();
         if (ptExt2010 is not null)
         {
             xlPivotTable.EnableCellEditing = ptExt2010.EnableEdit?.Value ?? false;
             var hideValuesRow = ptExt2010.HideValuesRow?.Value ?? false;
             xlPivotTable.ShowValuesRow = !hideValuesRow;
+            xlPivotTable.LoadAlternativeText(XStringConvert.Decode(ptExt2010.AltText?.Value), XStringConvert.Decode(ptExt2010.AltTextSummary?.Value));
         }
+
+        var otherContent = xlPivotTable.OtherContent;
+        foreach (var extension in XLPivotTableElement.ReadItems(extList))
+        {
+            if (extension.Element(XLPivotExtensions.X14 + "pivotTableDefinition") is { } definition2010)
+            {
+                otherContent.Attributes2010 = definition2010.Attributes()
+                    .Where(attribute => attribute.Name.Namespace == XNamespace.None &&
+                                        !attribute.IsNamespaceDeclaration &&
+                                        attribute.Name.LocalName is not ("enableEdit" or "hideValuesRow" or "altText" or "altTextSummary"))
+                    .ToList();
+                otherContent.PivotEdits2010.AddRange(LoadItems2010("pivotEdits"));
+                otherContent.PivotChanges2010.AddRange(LoadItems2010("pivotChanges"));
+                otherContent.ConditionalFormats2010.AddRange(LoadItems2010("conditionalFormats"));
+
+                IEnumerable<XLPivotTableElement> LoadItems2010(string listName)
+                {
+                    return definition2010.Elements(XLPivotExtensions.X14 + listName).Elements().Select(item => new XLPivotTableElement(item, xlPivotTable));
+                }
+            }
+            else if (extension.Element(XLPivotExtensions.X15 + "pivotTableData") is not null ||
+                     extension.Element(XLPivotExtensions.X15 + "pivotTableServerFormats") is not null)
+            {
+                var dataFields = xlPivotTable.DataFields.ToArray<XLPivotDataField>();
+                otherContent.CellExtensions.Add(new XLPivotTableElement(extension, xlPivotTable)
+                    .KeepOnlyWithFieldsOf(xlPivotTable.RowAxis)
+                    .KeepOnlyWithFieldsOf(xlPivotTable.ColumnAxis)
+                    .KeepOnlyIf(() => xlPivotTable.DataFields.SequenceEqual<XLPivotDataField>(dataFields)));
+            }
+            else
+            {
+                otherContent.Extensions.Add(extension);
+            }
+        }
+    }
+
+    private static void LoadOtherContent(PivotTableDefinition pivotTable, XLPivotTable xlPivotTable)
+    {
+        var fieldIndex = 0;
+        foreach (var pivotField in pivotTable.PivotFields?.Cast<PivotField>() ?? [])
+        {
+            if (Load(pivotField.GetFirstChild<AutoSortScope>()) is { } scope)
+                xlPivotTable.SetAutoSortScope(fieldIndex, scope);
+
+            fieldIndex++;
+        }
+
+        var otherContent = xlPivotTable.OtherContent;
+        otherContent.ChartFormats.AddRange(LoadItems(pivotTable.GetFirstChild<ChartFormats>()));
+        otherContent.PivotHierarchies = Load(pivotTable.GetFirstChild<PivotHierarchies>());
+        foreach (var filter in LoadItems(pivotTable.GetFirstChild<PivotFilters>()))
+            otherContent.AddFilter(filter);
+
+        otherContent.RowHierarchiesUsage = Load(pivotTable.GetFirstChild<RowHierarchiesUsage>())?.KeepOnlyWithFieldsOf(xlPivotTable.RowAxis);
+        otherContent.ColumnHierarchiesUsage = Load(pivotTable.GetFirstChild<ColumnHierarchiesUsage>())?.KeepOnlyWithFieldsOf(xlPivotTable.ColumnAxis);
+
+        XLPivotTableElement? Load(OpenXmlElement? element)
+        {
+            return element is not null ? new XLPivotTableElement(XLPivotTableElement.Read(element), xlPivotTable) : null;
+        }
+
+        IEnumerable<XLPivotTableElement> LoadItems(OpenXmlElement? list)
+        {
+            return XLPivotTableElement.ReadItems(list).Select(item => new XLPivotTableElement(item, xlPivotTable));
+        }
+    }
+
+    /// <summary>
+    /// Get the id of a number format that depends on the language of the user. An id of a user format without a format has no
+    /// meaning, because the save gives new ids to the user formats.
+    /// </summary>
+    private static uint? GetNumberFormatIdWithoutFormat(UInt32Value? numberFormatId, XLNumberFormat? numberFormat)
+    {
+        return numberFormat is null && numberFormatId?.Value is < XLWorkbookStyles.FirstUserDefinedNumberFormatIndex and var id ? id : null;
     }
 }
