@@ -52,6 +52,22 @@ public class SheetDeleteTests
 
     [Test]
     [Issue("240")]
+    public void Spill_of_a_deleted_cell_keeps_the_intersection_operator_in_a_totals_row()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet("Target");
+        ws.Cell("K1").InsertData(new object[] { "Name", 1, 2 });
+        var table = ws.Range("K1:K3").CreateTable("Totals");
+        table.ShowTotalsRow = true;
+        table.Field(0).TotalsRowFormulaA1 = "SUM(K1048576# Area)";
+
+        table.Resize("K1:K3");
+
+        Assert.AreEqual("SUM(#REF! Area)", ws.Cell("K3").FormulaA1);
+    }
+
+    [Test]
+    [Issue("240")]
     public void Dynamic_array_formula_has_an_error_after_the_delete_of_its_sheet()
     {
         using var wb = CreateWorkbook();
