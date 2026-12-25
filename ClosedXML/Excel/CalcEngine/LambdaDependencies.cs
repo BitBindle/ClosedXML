@@ -17,6 +17,12 @@ internal sealed record LocalDependency(List<SheetArea>? Areas, KnownLambda? Lamb
 /// <param name="NameScope">The sheet of the defined name that contains the function.</param>
 internal sealed record KnownLambda(LambdaNode Node, LocalNames<LocalDependency>? LocalNames, XLWorksheet? NameScope)
 {
+    /// <summary>
+    /// The value of a defined name whose formula the parser can't read. The calculation throws before a call, so a call has
+    /// no dependencies except its arguments.
+    /// </summary>
+    internal static readonly KnownLambda Unreadable = new(new LambdaNode([], new ScalarNode(XLError.NameNotRecognized)), null, null);
+
     internal bool IsSame(KnownLambda? other)
     {
         return other is not null && ReferenceEquals(Node, other.Node) && ReferenceEquals(LocalNames, other.LocalNames) &&
