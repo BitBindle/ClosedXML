@@ -1,6 +1,7 @@
 // Keep this file CodeMaid organised and cleaned
 using System;
 using System.Linq;
+using ClosedXML.Excel.Formatting;
 
 namespace ClosedXML.Excel
 {
@@ -51,6 +52,26 @@ namespace ClosedXML.Excel
         /// The sort state of the file. A sort of the cells removes it.
         /// </summary>
         internal XLSortState? SortState { get; private set; }
+
+        /// <summary>
+        /// The extension list of the file. ClosedXML does not know its content, so a change of a condition removes it.
+        /// </summary>
+        internal XLLoadedElement? Extensions { get; set; }
+
+        /// <summary>
+        /// The formats of the elements from the file that the save writes again.
+        /// </summary>
+        internal IEnumerable<XLDxfValue> Formats
+        {
+            get
+            {
+                return _columns.Values
+                    .SelectMany(static column => new[] { column.OtherFilter, column.Extensions })
+                    .Append(Extensions)
+                    .SelectMany(static element => element?.Formats ?? [])
+                    .Concat(SortState?.Formats ?? []);
+            }
+        }
 
         public IEnumerable<IXLRangeRow> VisibleRows => RequiredRange.Rows(r => !r.WorksheetRow().IsHidden);
 
@@ -164,6 +185,7 @@ namespace ClosedXML.Excel
             SortColumn = other.SortColumn;
             SortOrder = other.SortOrder;
             SortState = other.SortState?.Copy(styles);
+            Extensions = other.Extensions?.Copy(styles);
         }
 
         /// <summary>
@@ -207,10 +229,7 @@ namespace ClosedXML.Excel
         {
             if (!IsEnabled) return this;
 
-            IsEnabled = false;
-            RemoveSort();
-            foreach (var filterColumn in _columns.Values)
-                filterColumn.Reset();
+            Remove();
 
             if (Range is not null)
             {
@@ -269,10 +288,8 @@ namespace ClosedXML.Excel
         /// <param name="tableArea">The area of the table, if the autofilter is in a table. It can have a totals row.</param>
         internal void ShiftSortState(Area filterArea, XLCellShift shift, Boolean hasHeaderRow, Area? tableArea = null)
         {
-            var isMoved = shift.IsRowShift
-                ? shift.Area.LeftColumn <= filterArea.LeftColumn && shift.Area.RightColumn >= filterArea.RightColumn
-                : HasAllRows(tableArea ?? filterArea, shift.Area);
-            if (SortState is not { } sortState || !isMoved)
+            // The table has the same columns as its filter.
+            if (SortState is not { } sortState || !shift.MovesFullWidthOf(tableArea ?? filterArea))
                 return;
 
             // After a delete of the header row, a sorted row is the new header row.
@@ -357,6 +374,7 @@ namespace ClosedXML.Excel
         {
             IsEnabled = false;
             RemoveSort();
+            Extensions = null;
             foreach (var filterColumn in _columns.Values)
                 filterColumn.Reset();
         }

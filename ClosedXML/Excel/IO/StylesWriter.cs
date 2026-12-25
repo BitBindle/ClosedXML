@@ -139,11 +139,15 @@ internal class StylesWriter
                 }
             }
 
-            AddFilterFormats(ws.AutoFilter);
+            usedDxf.UnionWith(ws.AutoFilter.Formats);
+            if (ws.SortState is { } sortState)
+                usedDxf.UnionWith(sortState.Formats);
+
             foreach (var table in ws.Tables)
             {
                 if (((XLTable)table).ExistingAutoFilter is { } tableFilter)
-                    AddFilterFormats(tableFilter);
+                    usedDxf.UnionWith(tableFilter.Formats);
+
                 usedDxf.UnionWith(table.Formats.All);
 
                 foreach (var field in table.Fields)
@@ -286,18 +290,6 @@ internal class StylesWriter
         }
 
         return;
-
-        void AddFilterFormats(XLAutoFilter autoFilter)
-        {
-            foreach (var column in autoFilter.Columns.Values)
-            {
-                if (column.OtherFilter is { } filter)
-                    usedDxf.UnionWith(filter.Formats);
-            }
-
-            if (autoFilter.SortState is { } sortState)
-                usedDxf.UnionWith(sortState.Formats);
-        }
 
         void AddFillAsUsed(XLFillFormatValue format)
         {

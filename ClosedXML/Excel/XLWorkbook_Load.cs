@@ -367,7 +367,7 @@ namespace ClosedXML.Excel
                     {
                         xlTable.ShowAutoFilter = true;
                         xlTable.AutoFilter.IsEnabled = true;
-                        AutoFilterReader.LoadAutoFilterColumns(dTable.AutoFilter, xlTable.AutoFilter, Styles);
+                        AutoFilterReader.LoadConditions(dTable.AutoFilter, xlTable.AutoFilter, Styles);
                     }
                     else
                         xlTable.ShowAutoFilter = false;

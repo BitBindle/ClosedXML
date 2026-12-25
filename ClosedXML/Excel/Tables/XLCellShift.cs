@@ -30,6 +30,17 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Does the change move or remove cells in each column of the area, or in each row for a shift to the right or to the
+        /// left? If not, it moves only a part of the area.
+        /// </summary>
+        internal bool MovesFullWidthOf(Area area)
+        {
+            return IsRowShift
+                ? Area.LeftColumn <= area.LeftColumn && Area.RightColumn >= area.RightColumn
+                : Area.TopRow <= area.TopRow && Area.BottomRow >= area.BottomRow;
+        }
+
+        /// <summary>
         /// Create a visitor that changes the references of a formula.
         /// </summary>
         internal CopyVisitor CreateVisitor()
