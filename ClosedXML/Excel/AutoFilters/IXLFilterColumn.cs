@@ -79,7 +79,8 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="value">Value of the filter. The type is <c>XLCellValue</c>, but that's for
         /// convenience sake. The value is converted to a string and filter works with string.</param>
-        /// <param name="reapply">Should the autofilter be immediately reapplied?</param>
+        /// <param name="reapply">Should the autofilter be immediately reapplied? A reapply checks all rows of the autofilter. To add
+        /// many values, use <c>false</c> and call <see cref="IXLAutoFilter.Reapply"/> after the last value.</param>
         /// <returns>Fluent API allowing to add additional filter value.</returns>
         IXLFilteredColumn AddFilter(XLCellValue value, bool reapply = true);
 
@@ -121,7 +122,7 @@ namespace ClosedXML.Excel
         /// Starting component of the grouping. Tested date must match all date components of the
         /// <paramref name="date"/> from this one to the <see cref="XLDateTimeGrouping.Year"/>.
         /// </param>
-        /// <param name="reapply">Should the autofilter be immediately reapplied?</param>
+        /// <param name="reapply"><inheritdoc cref="AddFilter" path="/param[@name='reapply']/node()"/></param>
         /// <returns>Fluent API allowing to add additional date time group value.</returns>
         IXLFilteredColumn AddDateGroupFilter(DateTime date, XLDateTimeGrouping dateTimeGrouping, bool reapply = true);
 

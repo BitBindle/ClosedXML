@@ -14,6 +14,11 @@ namespace ClosedXML.Excel
     /// </summary>
     internal class XLFilter
     {
+        /// <summary>
+        /// Compares the text of a cell with a filter value.
+        /// </summary>
+        internal static readonly StringComparer ContentComparer = StringComparer.OrdinalIgnoreCase;
+
         private XLFilter()
         {
         }
@@ -107,6 +112,7 @@ namespace ClosedXML.Excel
 
         internal static XLFilter CreateDateGroupFilter(DateTime date, XLDateTimeGrouping dateTimeGrouping)
         {
+            var groupStart = GetGroupStart(date, dateTimeGrouping);
             return new XLFilter
             {
                 Value = date,
@@ -119,26 +125,29 @@ namespace ClosedXML.Excel
             bool HasSameGroup(IXLCell cell, XLFilterColumn _)
             {
                 var cachedValue = cell.CachedValue;
-                return cachedValue.IsDateTime && IsMatch(date, cachedValue.GetDateTime(), dateTimeGrouping);
+                return cachedValue.IsDateTime && GetGroupStart(cachedValue.GetDateTime(), dateTimeGrouping) == groupStart;
             }
+        }
 
-            static Boolean IsMatch(DateTime date1, DateTime date2, XLDateTimeGrouping dateTimeGrouping)
+        /// <summary>
+        /// Gets the first date and time of the date group. Two dates in the same group have the same start.
+        /// </summary>
+        internal static DateTime GetGroupStart(DateTime date, XLDateTimeGrouping dateTimeGrouping)
+        {
+            return dateTimeGrouping switch
             {
-                Boolean isMatch = true;
-                if (dateTimeGrouping >= XLDateTimeGrouping.Year) isMatch &= date1.Year.Equals(date2.Year);
-                if (isMatch && dateTimeGrouping >= XLDateTimeGrouping.Month) isMatch &= date1.Month.Equals(date2.Month);
-                if (isMatch && dateTimeGrouping >= XLDateTimeGrouping.Day) isMatch &= date1.Day.Equals(date2.Day);
-                if (isMatch && dateTimeGrouping >= XLDateTimeGrouping.Hour) isMatch &= date1.Hour.Equals(date2.Hour);
-                if (isMatch && dateTimeGrouping >= XLDateTimeGrouping.Minute) isMatch &= date1.Minute.Equals(date2.Minute);
-                if (isMatch && dateTimeGrouping >= XLDateTimeGrouping.Second) isMatch &= date1.Second.Equals(date2.Second);
-
-                return isMatch;
-            }
+                XLDateTimeGrouping.Year => new DateTime(date.Year, 1, 1),
+                XLDateTimeGrouping.Month => new DateTime(date.Year, date.Month, 1),
+                XLDateTimeGrouping.Day => date.Date,
+                XLDateTimeGrouping.Hour => date.AddTicks(-(date.Ticks % TimeSpan.TicksPerHour)),
+                XLDateTimeGrouping.Minute => date.AddTicks(-(date.Ticks % TimeSpan.TicksPerMinute)),
+                _ => date.AddTicks(-(date.Ticks % TimeSpan.TicksPerSecond)),
+            };
         }
 
         private static bool ContentMatches(IXLCell cell, string filterValue)
         {
-            return ContentMatches(GetContent(cell), filterValue);
+            return ContentComparer.Equals(GetContent(cell), filterValue);
         }
 
         /// <summary>
@@ -148,11 +157,6 @@ namespace ClosedXML.Excel
         {
             // IXLCell.GetFormattedString() could trigger formula evaluation.
             return ((XLCell)cell).GetFormattedString(cell.CachedValue);
-        }
-
-        internal static bool ContentMatches(string content, string filterValue)
-        {
-            return content.Equals(filterValue, StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool CustomFilterSatisfied(XLCellValue cellValue, XLFilterOperator op, XLCellValue filterValue, StringComparer textComparer)

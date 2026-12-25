@@ -427,6 +427,20 @@ namespace ClosedXML.Tests.Excel.Ranges
             Assert.IsFalse(ws.Cell("C1").Style.Font.Bold);
         }
 
+        [Test]
+        public void Sort_by_a_number_below_one_throws([Values(-1, 0)] int number)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A2").InsertData(new[] { new[] { 1, 2 }, new[] { 3, 1 }, new[] { 2, 3 } });
+            var range = ws.Range("B3:B4");
+
+            Assert.Throws<ArgumentException>(() => range.Sort(number));
+            Assert.Throws<ArgumentException>(() => range.Sort(number.ToString()));
+
+            Assert.AreEqual(1, ws.Cell("B3").Value);
+        }
+
         [Test, Issue("188")]
         public void Sort_of_columns_uses_all_used_rows_of_full_columns()
         {

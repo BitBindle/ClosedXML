@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Dynamic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using ClosedXML.Parser;
@@ -1301,40 +1300,47 @@ namespace ClosedXML.Excel
         public new IXLRange Sort(String columnsToSortBy, XLSortOrder sortOrder = XLSortOrder.Ascending,
                                  Boolean matchCase = false, Boolean ignoreBlanks = true)
         {
-            var toSortBy = new StringBuilder();
-            foreach (string coPairTrimmed in columnsToSortBy.Split(',').Select(coPair => coPair.Trim()))
-            {
-                var coString = coPairTrimmed;
-                var order = sortOrder == XLSortOrder.Ascending ? "ASC" : "DESC";
+            var columns = XLTableSortReader.Read(this, columnsToSortBy, sortOrder);
+            return SortDataRows(columns.Select(column => new XLSortElement(column.Column, column.Order, ignoreBlanks, matchCase)).ToList());
+        }
 
-                // A field name can have spaces and can end with the text of an order.
-                if (!FieldNames.ContainsKey(coString))
-                {
-                    var lastSpace = coString.LastIndexOf(' ');
-                    var lastWord = coString.Substring(lastSpace + 1).ToUpperInvariant();
-                    if (lastSpace >= 0 && lastWord is "ASC" or "DESC")
-                    {
-                        coString = coString.Substring(0, lastSpace).TrimEnd();
-                        order = lastWord;
-                    }
-                }
+        public new IXLRange Sort(Int32 columnToSortBy, XLSortOrder sortOrder = XLSortOrder.Ascending,
+                                 Boolean matchCase = false, Boolean ignoreBlanks = true)
+        {
+            SortDataRows([new XLSortElement(columnToSortBy, sortOrder, ignoreBlanks, matchCase)]);
+            return this;
+        }
 
-                if (!Int32.TryParse(coString, out Int32 co))
-                    co = Field(coString).Index + 1;
+        public new IXLRange Sort()
+        {
+            SortDataRows(SortColumns.ToList());
+            return this;
+        }
 
-                if (toSortBy.Length > 0)
-                    toSortBy.Append(',');
-
-                toSortBy.Append(co);
-                toSortBy.Append(' ');
-                toSortBy.Append(order);
-            }
-
+        /// <summary>
+        /// Sort only the data rows. The header row and the totals row stay at their place.
+        /// </summary>
+        /// <returns>The range of the data rows.</returns>
+        private IXLRange SortDataRows(IReadOnlyList<IXLSortElement> columns)
+        {
             // The table of the file has no data rows to sort.
             if (IsLoadedWithoutData)
                 return this;
 
-            return DataRangeOrThrow().Sort(toSortBy.ToString(), sortOrder, matchCase, ignoreBlanks);
+            var dataRange = DataRangeOrThrow();
+            CopyColumns(columns, dataRange.SortColumns);
+            var sortedRange = dataRange.Sort();
+
+            // The sort throws for a wrong column number, so the table gets the columns after the sort.
+            SortColumns.Clear();
+            CopyColumns(dataRange.SortColumns, SortColumns);
+            return sortedRange;
+
+            static void CopyColumns(IEnumerable<IXLSortElement> source, IXLSortElements target)
+            {
+                foreach (var column in source)
+                    target.Add(column.ElementNumber, column.SortOrder, column.IgnoreBlanks, column.MatchCase);
+            }
         }
 
         public new IXLTable Clear(XLClearOptions clearOptions = XLClearOptions.All)
