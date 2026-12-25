@@ -54,8 +54,8 @@ namespace ClosedXML.Excel
         private int _recordsWithSharedItem;
 
         /// <summary>
-        /// Can an old ClosedXML version have written the field? It wrote each shared item before 1900-03-01 one day too late. Excel wrote
-        /// the field if a record has the index of a shared item.
+        /// Can an old ClosedXML version have written the field? It wrote a shared item for each value, and each shared item before
+        /// 1900-03-01 was one day too late. Excel wrote the field if a record has the index of a shared item.
         /// </summary>
         private bool _canHaveLateDates;
 
@@ -91,7 +91,7 @@ namespace ClosedXML.Excel
             _minDateTicks = stats.MinDate?.Ticks;
             _maxDateTicks = stats.MaxDate?.Ticks;
             _containsNonDate = stats.ContainsNonDate;
-            _canHaveLateDates = true;
+            _canHaveLateDates = sharedItems is { Count: > 0, HasElements: false };
         }
 
         private XLPivotCacheValues(XLPivotCacheValues original, XLWorkbookStyles targetStyles)
@@ -366,7 +366,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void CorrectLateDates()
         {
-            if (!_canHaveLateDates || _sharedItems.HasElements)
+            if (!_canHaveLateDates)
                 return;
 
             var sharedDates = _sharedItems.GetEarlyDates().ToHashSet();

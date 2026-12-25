@@ -168,6 +168,35 @@ internal class PivotCacheDateTests
     }
 
     /// <summary>
+    /// Excel writes no shared items for a field without an axis. Only shared items of ClosedXML can be one day too late.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Filter_does_not_use_the_next_day_for_a_field_without_shared_items()
+    {
+        using var wb = CreateWorkbook(new DateTime(1900, 1, 2));
+        using var file = PackageEditor.Save(wb);
+        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml =>
+        {
+            var definition = XElement.Parse(xml);
+            definition.Descendants(Main + "sharedItems").First().RemoveNodes();
+            return definition.ToString();
+        });
+        PackageEditor.Edit(file, "xl/pivotTables/pivotTable.xml", xml =>
+        {
+            var definition = XElement.Parse(xml);
+            definition.Descendants(Main + "item").Where(item => item.Attribute("x") is not null).Remove();
+            return definition.ToString();
+        });
+        using var loaded = new XLWorkbook(file);
+
+        Assert.Throws<ArgumentException>(() => GetFilter(loaded).AddSelectedValue(new DateTime(1900, 1, 1)));
+
+        GetFilter(loaded).AddSelectedValue(new DateTime(1900, 1, 2));
+        Assert.AreEqual((XLCellValue)new DateTime(1900, 1, 2), GetFilter(loaded).SelectedValues.Single());
+    }
+
+    /// <summary>
     /// The corrected dates also change the first and the last date of the field.
     /// </summary>
     [Test]

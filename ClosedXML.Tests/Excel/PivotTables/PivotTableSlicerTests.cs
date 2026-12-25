@@ -138,6 +138,40 @@ internal class PivotTableSlicerTests
     }
 
     /// <summary>
+    /// A refresh updates one pivot table after the other. The first one must not use the old fields of the second one.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Refresh_keeps_the_filter_if_all_pivot_tables_get_their_field_back(
+        [Values("row", "filter", "none")] string axis,
+        [Values] bool hasOtherFilter,
+        [Values] bool isFieldFirst)
+    {
+        using var file = CreateFile("k", axis: axis, hasTwoPivotTables: true);
+        using var wb = new XLWorkbook(file);
+        var other = wb.AddWorksheet("B");
+        other.Cell("A1").InsertData(new object[] { new object[] { "x", "d" }, new object[] { "m", 1 }, new object[] { "k", 2 }, new object[] { "o", 3 } });
+        var cache = wb.PivotCaches.Add(other.Range("A1:B4"));
+        foreach (var pivotTable in wb.Worksheet("P").PivotTables)
+            pivotTable.PivotCache = cache;
+
+        if (hasOtherFilter)
+            wb.Worksheet("P").PivotTables.PivotTable("PT2").ReportFilters.Add("x").AddSelectedValue("o");
+
+        // The field of the slicer can also get the index of a different old field.
+        if (!isFieldFirst)
+            other.Range("A1:B4").Value = 0;
+
+        other.Cell(1, isFieldFirst ? 1 : 2).InsertData(new[] { "a", "m", "k", "o" });
+        if (!isFieldFirst)
+            other.Cell("A1").Value = "x";
+
+        cache.Refresh();
+
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "k", "k,m,o", pivotTables: "PT,PT2"));
+    }
+
+    /// <summary>
     /// The slicer takes the selected values and the rule for new values from the same pivot table.
     /// </summary>
     [Test]
@@ -146,7 +180,8 @@ internal class PivotTableSlicerTests
         [Values("PT", "PT2")] string changedTable,
         [Values] bool includesNewItems,
         [Values] bool hasNewSelection,
-        [Values] bool isSavedBetween)
+        [Values] bool isSavedBetween,
+        [Values] bool hasNewCache)
     {
         using var file = CreateFile("k", axis: "filter", hasTwoPivotTables: true);
         using (var document = SpreadsheetDocument.Open(file, true))
@@ -165,7 +200,17 @@ internal class PivotTableSlicerTests
             wb.Save(validate: false);
 
         SetValues(wb, "k", "j", "l", "n");
-        GetPivotTable(wb).PivotCache.Refresh();
+        if (hasNewCache)
+        {
+            // The pivot table with the old filter gets the new cache first.
+            var cache = wb.PivotCaches.Add(wb.Worksheet("Data").Range("A1:C5"));
+            foreach (var pivotTable in wb.Worksheet("P").PivotTables.OrderBy(pivotTable => pivotTable.Name == changedTable))
+                pivotTable.PivotCache = cache;
+        }
+        else
+        {
+            GetPivotTable(wb).PivotCache.Refresh();
+        }
 
         var expected = "k" + (hasNewSelection ? ",l" : "") + (includesNewItems ? ",n" : "");
         AssertAllSaves(wb, saved => AssertSlicer(saved, expected, "j,k,l,n", pivotTables: "PT,PT2"));
