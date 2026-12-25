@@ -49,10 +49,33 @@ public class FormulaTextFunctionTests
         Assert.AreEqual(expected, ws.Cell("J1").Value);
     }
 
+    // Excel shows the name of the sheet from the workbook and the name of a parameter from its definition.
+    [TestCase("oTHER!a1", "=Other!A1")]
+    [TestCase("1+ 'other'!$a$2 +'my sheet'!a1", "=1+ Other!$A$2 +'My Sheet'!A1")]
+    [TestCase("SUM(OTHER:sheet1!a2)", "=SUM(Other:Sheet1!A2)")]
+    [TestCase("SUM('other:MY sheet'!a2)", "=SUM('Other:My Sheet'!A2)")]
+    [TestCase("'it''s'!a1+'IT''S'!A1", "='It''s'!A1+'It''s'!A1")]
+    [TestCase("LET(Xy,1,xY+1)", "=LET(Xy,1,Xy+1)")]
+    [TestCase("LAMBDA(Ab,aB+1)(2)", "=LAMBDA(Ab,Ab+1)(2)")]
+    [TestCase("LAMBDA(Ab,[Cd],AB+cd)(2)", "=LAMBDA(Ab,[Cd],Ab+Cd)(2)")]
+    [TestCase("LET(x,1,LET(X,2,x)+X)+LET(X,1,x)", "=LET(x,1,LET(X,2,X)+x)+LET(X,1,X)")]
+    [TestCase("LET(Fn,LAMBDA(x,X),fN(1))", "=LET(Fn,LAMBDA(x,x),Fn(1))")]
+    [Issue("340")]
+    public void Names_have_case_of_definition(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        wb.AddWorksheet("It's");
+        ws.Cell("H1").FormulaA1 = formula;
+        ws.Cell("J1").FormulaA1 = "FORMULATEXT(H1)";
+        Assert.AreEqual(expected, ws.Cell("J1").Value);
+    }
+
     // The calculation does not support these references.
     [TestCase("[1]Other!a1+SUM([1]Other:Sheet1!a1)", "[1]Other!A1+SUM([1]Other:Sheet1!A1)")]
     [TestCase("[1]!name+Other!name+[1]Other!name+[1]!run(a1)", "[1]!name+Other!name+[1]Other!name+[1]!run(A1)")]
     [TestCase("!a1+1", "!A1+1")]
+    [TestCase("missing!a1+SUM(missing:sheet1!a1)", "missing!A1+SUM(missing:sheet1!A1)")]
     [TestCase("ROWS([1]!T[])+[1]!T[[#This Row],[a]]", "ROWS([1]!T)+[1]!T[@a]")]
     [TestCase("'a#b'!#REF!+#ref!a1", "'a#b'!#REF!+#REF!A1")]
     public void Text_keeps_names_of_sheets_and_workbooks(string formula, string expected)
