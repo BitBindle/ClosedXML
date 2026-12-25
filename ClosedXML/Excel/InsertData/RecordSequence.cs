@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
@@ -7,7 +8,7 @@ namespace ClosedXML.Excel.InsertData;
 /// A sequence whose first record a reader can get before the other records. The source can allow only one enumeration, so the
 /// next <see cref="ReadAll"/> continues the enumeration that gave the first record.
 /// </summary>
-internal sealed class RecordSequence<T>(IEnumerable<T> source)
+internal sealed class RecordSequence<T>(IEnumerable<T> source) : IDisposable
 {
     private IEnumerator<T>? _started;
     private bool _hasFirst;
@@ -47,5 +48,15 @@ internal sealed class RecordSequence<T>(IEnumerable<T> source)
         yield return first!;
         while (records.MoveNext())
             yield return records.Current;
+    }
+
+    /// <summary>
+    /// Ends the enumeration if an exception came after the read of the first record and before <see cref="ReadAll"/>.
+    /// </summary>
+    public void Dispose()
+    {
+        _started?.Dispose();
+        _started = null;
+        _first = default;
     }
 }

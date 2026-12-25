@@ -31,5 +31,7 @@ namespace ClosedXML.Excel.InsertData
         {
             return null;
         }
+
+        public void Dispose() => _records.Dispose();
     }
 }

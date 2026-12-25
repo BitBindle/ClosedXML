@@ -48,5 +48,7 @@ namespace ClosedXML.Excel.InsertData
 
             return dataTable.Columns[propertyIndex].Caption;
         }
+
+        public void Dispose() => _dataRows.Dispose();
     }
 }

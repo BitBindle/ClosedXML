@@ -162,6 +162,41 @@ internal class TableFieldDeleteTests
         AssertTable(wb, table, "B2:D5", "v2_2", "v2_3", "v2_4");
     }
 
+    [Test]
+    [Issue("282")]
+    public void Delete_of_held_columns_that_splits_an_array_formula_beside_a_new_row_throws_before_the_first_change([Values("2-3", "3-3")] string columnNumbers)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        ws.Range("B6:I9").Clear();
+        var table = ws.Range("B2:E5").CreateTable("T");
+        var columns = table.Columns(columnNumbers);
+        table.AppendData(new[] { new[] { 1, 2, 3, 4 }, new[] { 5, 6, 7, 8 } });
+        ws.Range("G7:G8").FormulaArrayA1 = "A7:A8";
+
+        Assert.Throws<InvalidOperationException>(() => columns.Delete());
+
+        AssertTable(wb, table, "B2:E7", "v2_2", "v2_3", "v2_4", "v2_5");
+        Assert.AreEqual("G7:G8", ws.Cell("G8").FormulaReference.ToString());
+    }
+
+    [Test]
+    [Issue("282")]
+    public void Delete_of_held_columns_removes_the_new_rows()
+    {
+        using var wb = CreateWorkbook(out var ws);
+        ws.Range("B6:I9").Clear();
+        var table = ws.Range("B2:E5").CreateTable("T");
+        var columns = table.Columns("2-3");
+        table.AppendData(new[] { new[] { 1, 2, 3, 4 }, new[] { 5, 6, 7, 8 } });
+        ws.Range("G2:G7").FormulaArrayA1 = "A2:A7";
+
+        columns.Delete();
+
+        AssertTable(wb, table, "B2:C7", "v2_2", "v2_5");
+        CollectionAssert.AreEqual(new XLCellValue[] { 1, 4, 5, 8 }, ws.Range("B6:C7").Cells().Select(cell => cell.Value));
+        Assert.AreEqual("E2:E7", ws.Cell("E2").FormulaReference.ToString());
+    }
+
     private static void AssertTable(XLWorkbook wb, IXLTable table, string address, params string[] names)
     {
         using var stream = new MemoryStream();

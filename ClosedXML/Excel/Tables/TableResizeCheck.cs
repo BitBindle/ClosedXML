@@ -12,15 +12,20 @@ internal static class TableResizeCheck
     /// <param name="totalsRowChange">The number of rows that the totals row moves down. It is negative if the row moves up.</param>
     /// <exception cref="InvalidOperationException">
     /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some of
-    /// their cells.
+    /// their cells, or it moves the new header row.
     /// </exception>
     internal static void ThrowIfOtherRangeChanges(XLTable table, XLRange newRange, int totalsRowChange)
     {
         var sheet = table.Worksheet;
         sheet.CheckRangeNotOverlappingOtherEntities(newRange, resizedTable: table);
 
-        if (GetMovedArea(table.Area, Area.FromRangeAddress(newRange.RangeAddress), totalsRowChange) is not { } movedArea)
+        var newArea = Area.FromRangeAddress(newRange.RangeAddress);
+        if (GetMovedArea(table.Area, newArea, totalsRowChange) is not { } movedArea)
             return;
+
+        // The delete of the old totals row moves the cells below it up. A different row would then be the header row.
+        if (totalsRowChange > 0 && newArea.TopRow >= table.Area.BottomRow && movedArea.LeftColumn <= newArea.RightColumn && movedArea.RightColumn >= newArea.LeftColumn)
+            throw new InvalidOperationException($"The header row of the new range can't be below the data rows of table '{table.Name}', because the move of the totals row moves the new header cells.");
 
         foreach (XLTable otherTable in sheet.Tables)
         {

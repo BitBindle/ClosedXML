@@ -41,7 +41,8 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            using (ArrayFormulaShiftCheck.BeginDeleteOfParts(_ranges, rows: false, byFirstLineNumber: false))
+            var deletedRanges = _ranges.Where(c => c.RangeAddress.IsValid).Select(c => c.GetDeletedRange()).ToList();
+            using (ArrayFormulaShiftCheck.BeginDeleteOfParts(deletedRanges, rows: false, byFirstLineNumber: false))
             using (XLDeleteCollector.Begin(_ranges))
                 _ranges.OrderByDescending(c => c.ColumnNumber()).ForEach(r => r.Delete());
             _ranges.Clear();

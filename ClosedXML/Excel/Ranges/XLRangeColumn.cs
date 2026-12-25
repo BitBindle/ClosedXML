@@ -47,13 +47,22 @@ namespace ClosedXML.Excel
                 return;
             }
 
-            // The table can have rows that this range does not have, for example after an append of data. A delete of only a
-            // part of the column does not make the table smaller.
+            field.Delete(GetDeletedRange());
+        }
+
+        /// <summary>
+        /// Gets the cells that <see cref="Delete()"/> deletes. A table can have rows that this range does not have, for example
+        /// after an append of data. A delete of only a part of the column does not make the table smaller.
+        /// </summary>
+        internal XLRange GetDeletedRange()
+        {
+            if (Table is not { } table || !table.HasColumn(RangeAddress))
+                return AsRange();
+
             var cells = Area.FromRangeAddress(RangeAddress);
-            var tableArea = Table.Area;
-            var topRow = Math.Min(cells.TopRow, tableArea.TopRow);
-            var bottomRow = Math.Max(cells.BottomRow, tableArea.BottomRow);
-            field.Delete(Worksheet.Range(new Area(topRow, cells.LeftColumn, bottomRow, cells.RightColumn)));
+            var topRow = Math.Min(cells.TopRow, table.Area.TopRow);
+            var bottomRow = Math.Max(cells.BottomRow, table.Area.BottomRow);
+            return Worksheet.Range(new Area(topRow, cells.LeftColumn, bottomRow, cells.RightColumn));
         }
 
         public IXLCells InsertCellsAbove(int numberOfRows)

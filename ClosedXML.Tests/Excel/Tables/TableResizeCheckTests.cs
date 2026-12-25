@@ -120,6 +120,48 @@ internal class TableResizeCheckTests
         StringAssert.Contains("more than one field name 'v1_1'", exception.Message);
     }
 
+    // The delete of the old totals row moves the cells below it up. The new range would then have a different header row.
+    [Test]
+    [Issue("267")]
+    public void Resize_to_a_header_row_that_the_totals_row_moves_throws_before_the_first_change([Values("A6:B8", "A4:B8", "B6:D8")] string range, [Values] bool hasEqualTexts)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var table = ws.Range("A1:B3").CreateTable("T");
+        table.ShowTotalsRow = true;
+        if (hasEqualTexts)
+            ws.Range("A7:D7").Value = "Same";
+
+        AssertThrowsWithoutChange(table, range, "The header row of the new range can't be below the data rows");
+    }
+
+    [TestCase("D6:E8", "v6_4", "v6_5")]
+    [TestCase("A3:B8", "v3_1", "v3_2")]
+    [Issue("267")]
+    public void Resize_uses_the_texts_of_the_given_header_row(string range, string firstName, string secondName)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var table = ws.Range("A1:B3").CreateTable("T");
+        table.ShowTotalsRow = true;
+
+        table.Resize(range);
+
+        Assert.AreEqual(range, table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(new[] { firstName, secondName }, table.Fields.Select(field => field.Name));
+    }
+
+    [Test]
+    [Issue("267")]
+    public void Resize_to_a_header_cell_whose_formula_gives_an_existing_name_throws_before_the_first_change()
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var table = ws.Range("A1:B4").CreateTable("T");
+        ws.Cell("C1").FormulaA1 = "\"v1_\"&1";
+
+        Assert.Throws<ArgumentException>(() => table.Resize("A1:C3"));
+
+        Assert.AreEqual("A1:B4", table.RangeAddress.ToString());
+    }
+
     private static void AssertThrowsWithoutChange(IXLTable table, string range, string expectedMessage)
     {
         var exception = AssertThrowsWithoutChange<InvalidOperationException>(table, range);

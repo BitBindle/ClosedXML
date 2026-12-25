@@ -508,14 +508,29 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Finds the field of a range of cells by its position, because a header cell can have a different text than its field.
         /// </summary>
-        /// <returns>The field of the first column of the range, or <c>null</c> if the range is not in the table.</returns>
+        /// <returns>The field of the first column of the range, or <c>null</c> if the table does not have the column.</returns>
         internal XLTableField? FindField(XLRangeAddress cells)
         {
-            if (!cells.IsValid || !RangeAddress.IsValid || Area.Intersect(Area.FromRangeAddress(cells)) is not { } common)
-                return null;
+            return HasColumn(cells) ? Field(cells.FirstAddress.ColumnNumber - Area.LeftColumn) : null;
+        }
 
-            var firstColumn = cells.FirstAddress.ColumnNumber;
-            return common.LeftColumn == firstColumn ? Field(firstColumn - Area.LeftColumn) : null;
+        /// <summary>
+        /// Does the table have cells in the first column of the range?
+        /// </summary>
+        internal bool HasColumn(XLRangeAddress cells)
+        {
+            return cells.IsValid && RangeAddress.IsValid &&
+                   Area.Intersect(Area.FromRangeAddress(cells)) is { } common && common.LeftColumn == cells.FirstAddress.ColumnNumber;
+        }
+
+        /// <summary>
+        /// Forgets the columns of the fields after a change of the rows. The method does not read the header row, because the read
+        /// throws if two header cells have the same text.
+        /// </summary>
+        internal void InvalidateFieldColumns()
+        {
+            foreach (var field in _fieldNames.Values)
+                field.InvalidateColumn();
         }
 
         internal void RenameField(String oldName, String newName)
@@ -1139,8 +1154,9 @@ namespace ClosedXML.Excel
         {
             TableResizeCheck.ThrowIfOtherRangeChanges(this, (XLRange)range, totalsRowChanged);
 
-            // The fields get the names of these cells after the change. The method throws if two names are equal.
-            _ = GetFieldNames(GetHeaderTexts(range.FirstRow().Cells()));
+            // The fields get the names of these cells after the change. The method throws if two names are equal. The read of the
+            // values calculates the formulas.
+            _ = GetFieldNames(range.FirstRow().Cells().Select(cell => cell.Value.ToString(CultureInfo.CurrentCulture)).ToList());
 
             // A check without steps does not read the formulas of the sheet.
             var check = ArrayFormulaShiftCheck.CheckOperation(Worksheet);
@@ -1933,7 +1949,9 @@ namespace ClosedXML.Excel
                 propagateExtraColumns = false;
             }
 
-            if (sizeDifference != 0)
+            // The copy of the extra columns also reads the fields. The read throws if two header cells have the same text, so do it
+            // before the first change.
+            if (sizeDifference != 0 || propagateExtraColumns)
                 // Invalidate table fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
@@ -1979,7 +1997,9 @@ namespace ClosedXML.Excel
                 propagateExtraColumns = false;
             }
 
-            if (sizeDifference != 0)
+            // The copy of the extra columns also reads the fields. The read throws if two header cells have the same text, so do it
+            // before the first change.
+            if (sizeDifference != 0 || propagateExtraColumns)
                 // Invalidate table fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
@@ -2046,7 +2066,7 @@ namespace ClosedXML.Excel
         /// </exception>
         private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose, bool isAppend)
         {
-            var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
+            using var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
             var records = InsertedRows.Read(reader, transpose, data.Length);
             if (Area.LeftColumn + records.ColumnCount - 1 > XLHelper.MaxColumnNumber)
                 throw new ArgumentException("Data would write out of the sheet.");

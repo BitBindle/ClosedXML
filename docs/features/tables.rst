@@ -74,7 +74,8 @@ filled with a auto-generated column name.
   :alt: Excel with a resized table.
 
 The new range can't overlap a different table or the autofilter of the sheet. A move of the totals row also can't
-move only some of their cells. `IXLTable.Resize` then throws `InvalidOperationException` and does not change the sheet.
+move only some of their cells, and it can't move the header cells of the new range. `IXLTable.Resize` then throws
+`InvalidOperationException` and does not change the sheet.
 
 Table theme
 ===========

@@ -167,6 +167,73 @@ internal class TableDataReadTests
 
     [Test]
     [Issue("283")]
+    public void Table_with_equal_header_texts_does_not_change_if_the_new_data_has_the_same_number_of_rows([Values] bool isTyped)
+    {
+        using var wb = CreateTable(out var table, secondHeader: "A");
+        var data = new[] { new[] { 1, 2, 3 }, new[] { 4, 5, 6 } };
+        var oldValues = GetValues(table);
+
+        Assert.Throws<ArgumentException>(() => _ = isTyped ? table.ReplaceData(data, propagateExtraColumns: true) : table.ReplaceData((IEnumerable)data, propagateExtraColumns: true));
+
+        CollectionAssert.AreEqual(oldValues, GetValues(table));
+    }
+
+    [Test]
+    [Issue("283")]
+    public void Table_with_equal_header_texts_can_get_new_rows([Values] bool insertAbove)
+    {
+        using var wb = CreateTable(out var table, secondHeader: "A");
+        var row = table.DataRange.LastRow();
+
+        _ = insertAbove ? row.InsertRowsAbove(1) : row.InsertRowsBelow(1);
+
+        Assert.AreEqual("A1:C4", table.RangeAddress.ToString());
+        Assert.AreEqual("Below", table.Worksheet.Cell("A5").Value);
+    }
+
+    [Test]
+    [Issue("283")]
+    public void Insert_that_throws_ends_the_read_of_the_records([Values("table", "data", "late")] string method)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1").Value = "H";
+        ws.Cell("C1").Value = "Y";
+        ws.Range("B1:C3").CreateTable();
+        var openReads = 0;
+
+        // The names of the columns or the first record give two fields the name Y.
+        TestDelegate insert = method switch
+        {
+            "table" => () => ws.Cell("A1").InsertTable(ReadRows(GetRows()), createTable: false),
+            "data" => () => ws.Cell("B1").InsertData(ReadRecords(new object[] { "x", "x" })),
+            _ => () => ws.Cell("XFD5").InsertData(ReadRecords(new object[] { 1 }, new object[] { 1, 2 }, new object[] { 1 })),
+        };
+        Assert.Throws<ArgumentException>(insert);
+
+        Assert.AreEqual(0, openReads);
+
+        IEnumerable<DataRow> ReadRows(DataTable source) => Read(source.Rows.Cast<DataRow>());
+
+        IEnumerable<object[]> ReadRecords(params object[][] records) => Read(records);
+
+        IEnumerable<T> Read<T>(IEnumerable<T> records)
+        {
+            ++openReads;
+            try
+            {
+                foreach (var record in records)
+                    yield return record;
+            }
+            finally
+            {
+                --openReads;
+            }
+        }
+    }
+
+    [Test]
+    [Issue("283")]
     public void Insert_of_data_reads_a_sequence_of_records_one_time([Values] bool transpose, [Values("typed", "untyped", "rows")] string type)
     {
         using var wb = new XLWorkbook();
