@@ -133,19 +133,21 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Gets the date of the cell that a filter compares with a date group. The calculation of a formula gives a number for a
-        /// date, so a number with a date format is also a date.
+        /// date, so a number with a date format is also a date. A date before 1904-01-01 has a negative number in the 1904 date
+        /// system.
         /// </summary>
         internal static bool TryGetDate(IXLCell cell, out DateTime date)
         {
             date = default;
             var value = cell.CachedValue;
-            var isDate = value.IsDateTime || (value.IsNumber && value.GetNumber() >= 0 &&
+            var use1904DateSystem = Uses1904DateSystem(cell);
+            var isDate = value.IsDateTime || (value.IsNumber && (use1904DateSystem || value.GetNumber() >= 0) &&
                                               ((XLCell)cell).GetFormat().NumberFormat.GetNumberDataType() == XLDataType.DateTime);
             if (!isDate)
                 return false;
 
             // A DateTime can't have the day 1900-02-29 of Excel or a date after the year 9999.
-            return value.TryConvert(out date, Uses1904DateSystem(cell));
+            return value.TryConvert(out date, use1904DateSystem);
         }
 
         private static bool Uses1904DateSystem(IXLCell cell) => ((XLCell)cell).Worksheet.Workbook.Use1904DateSystem;

@@ -543,6 +543,48 @@ public class Date1904SystemTests
         CollectionAssert.AreEqual(new[] { 2, 4, 5 }, GetVisibleRows(loaded.Worksheet(1)));
     }
 
+    /// <summary>
+    /// The 1900 date system counts the day 1900-02-29, but the days of a <c>DateTime</c> do not have it.
+    /// </summary>
+    [TestCase("1900-01-01")]
+    [TestCase("1900-01-31")]
+    [TestCase("1900-02-28")]
+    [TestCase("1900-03-01")]
+    [Issue("333")]
+    public void Filter_finds_a_date_before_march_1900(string date)
+    {
+        using var wb = CreateWorkbook();
+        var ws = CreateDates(wb);
+        var day = DateTime.Parse(date, CultureInfo.InvariantCulture);
+        ws.Cell("A2").Value = day;
+        ws.Cell("A3").Value = day.AddDays(1);
+        var column = ws.Range("A1:A5").SetAutoFilter().Column(1);
+
+        column.NotEqualTo(date);
+        CollectionAssert.AreEqual(new[] { 3, 4, 5 }, GetVisibleRows(ws));
+
+        column.GreaterThan(day);
+        CollectionAssert.AreEqual(new[] { 3, 4, 5 }, GetVisibleRows(ws));
+
+        using var loaded = new XLWorkbook(PackageEditor.Save(wb));
+        loaded.Worksheet(1).AutoFilter.Reapply();
+        CollectionAssert.AreEqual(new[] { 3, 4, 5 }, GetVisibleRows(loaded.Worksheet(1)));
+    }
+
+    [Test]
+    [Issue("333")]
+    public void Date_group_filter_finds_a_formula_with_a_date_before_1904()
+    {
+        using var wb = CreateWorkbook();
+        var ws = CreateDates(wb);
+        ws.Cell("A2").FormulaA1 = "EDATE(DATE(1904,1,31),-1)";
+        ws.Cell("A2").Style.NumberFormat.Format = "yyyy-mm-dd";
+
+        ws.Range("A1:A5").SetAutoFilter().Column(1).AddDateGroupFilter(new DateTime(1903, 12, 31), XLDateTimeGrouping.Day);
+
+        CollectionAssert.AreEqual(new[] { 2 }, GetVisibleRows(ws));
+    }
+
     [TestCase("42370", new[] { 4, 5 })]
     [TestCase("2020-01-02", new[] { 4, 5 })]
     [TestCase("01/01/1903 00:00:00", new[] { 2, 3, 4, 5 })]

@@ -293,7 +293,11 @@ namespace ClosedXML.Excel
 
             // A DateTime of a cell before 1904-01-01 has a negative serial date, but a formula does not accept such a text.
             if (use1904DateSystem && ScalarValue.TextToNumber(text, culture, TimeProvider.System, use1904DateSystem: false).TryPickT0(out var number1900, out _))
-                return number1900 - XLHelper.Calendar1904Offset;
+            {
+                // The offset has the day 1900-02-29 of Excel. The serial date of a day before it does not have this day.
+                const int february29 = 60;
+                return number1900 - XLHelper.Calendar1904Offset + (number1900 < february29 ? 1 : 0);
+            }
 
             if (XLErrorParser.TryParseError(text, out var error))
                 return error;
