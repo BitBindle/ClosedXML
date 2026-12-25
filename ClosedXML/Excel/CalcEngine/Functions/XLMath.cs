@@ -300,8 +300,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <c>(-8)^(1/3)</c>.
         /// </summary>
         /// <remarks>
-        /// The result has the rounding errors of Excel, e.g. <c>27^(1/3)</c> is <c>2.9999999999999996</c>. Recorded results of Excel
-        /// agree with these steps to the last digit.
+        /// The result has the rounding errors of Excel, e.g. <c>8^(1/3)</c> is <c>1.9999999999999998</c>. Recorded results of Excel
+        /// for Mac agree with these steps to the last digit. Excel for Windows has a different last digit for some powers.
         /// </remarks>
         internal static OneOf<double, XLError> Pow(double value, double power)
         {
@@ -334,6 +334,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return root % 2 == 1 ? -PowPositive(-value, power) : double.NaN;
             }
 
+            // Excel does not change a very small result of the logarithm to zero.
             return power == 0.5 ? Math.Sqrt(value) : Math.Exp(power * Math.Log(value));
         }
 

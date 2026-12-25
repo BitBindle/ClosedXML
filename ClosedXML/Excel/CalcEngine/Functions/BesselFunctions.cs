@@ -15,7 +15,6 @@ internal static class BesselFunctions
     /// </summary>
     internal const int MaxOrder = 10_000_000;
 
-
     private const double EulerGamma = 0.57721566490153286061;
 
     /// <summary>
@@ -297,7 +296,6 @@ internal static class BesselFunctions
             _ => (cos, -sin),
         };
 
-        // The product of pi and x can be too large.
         var amplitude = Math.Sqrt(2 / Math.PI / x);
         return (amplitude * (p * cos - q * sin), amplitude * (p * sin + q * cos));
     }

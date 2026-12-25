@@ -169,9 +169,13 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELJ(-134217730,1)", true)]
     [TestCase("BESSELJ(134217727.7,2)", false)]
     [TestCase("BESSELJ(134217727.9,2)", true)]
-    [TestCase("BESSELJ(1.7E308,3)", true)]
+    [TestCase("BESSELJ(-1E300,3)", true)]
     [TestCase("BESSELY(134217727,0)", false)]
     [TestCase("BESSELY(134217728,0)", true)]
+    [TestCase("BESSELY(1E10,0)", true)]
+    // The other numbers have no recorded result.
+    [TestCase("BESSELJ(1.7E308,3)", true)]
+    [TestCase("BESSELJ(1E300,1000000)", true)]
     [TestCase("BESSELY(1E300,1000000)", true)]
     [Issue("339")]
     public void Large_argument_has_no_result(string formula, bool isError)

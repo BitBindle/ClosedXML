@@ -253,12 +253,13 @@ They add the numbers in the order of the arguments, and the cells of a range row
 Powers and very small numbers
 =============================
 
-The operator ``^`` and ``POWER`` calculate with the steps of Excel, so the result has the same last digit. A whole power
+The operator ``^`` and ``POWER`` calculate with the steps of Excel, so the result has the same rounding error. A whole power
 uses repeated squares, a different power uses a logarithm, and a negative power is a reciprocal. For example,
 ``8^(1/3)`` is ``1.9999999999999998``. A text and a comparison have 15 digits, so ``8^(1/3)=2`` is ``TRUE``. But
 ``INT(8^(1/3))`` is ``1``.
 
-A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference and ``EXP`` can be smaller.
+A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
+power that uses a logarithm can be smaller.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 1E-309 as ``0``.
 
 Arguments of functions

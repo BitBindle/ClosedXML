@@ -1,3 +1,4 @@
+using System;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -71,8 +72,8 @@ public class OperatorAndMathRuleTests
     }
 
     /// <summary>
-    /// A product, a quotient and a power below 2.2250738585072014E-308 are zero. A sum, a difference and a number with a different
-    /// sign stay. The text of such a number has too few digits, so the formulas multiply it.
+    /// A product, a quotient and a power below 2.2250738585072014E-308 are zero. A sum, a difference, a number with a different
+    /// sign and a power that uses a logarithm stay. The text of such a number has too few digits, so the formulas multiply it.
     /// </summary>
     [TestCase("1E-300*1E-10*1E200", 0)]
     [TestCase("1E-300/1E10*1E200", 0)]
@@ -80,6 +81,7 @@ public class OperatorAndMathRuleTests
     [TestCase("0.5^1023*1E200", 0)]
     [TestCase("2^-1023*1E200", 0)]
     [TestCase("2^-1060.5*1E200", 0)]
+    [TestCase("(2^-530)^2.0000001*2^600*2^474", 16382.798)]
     [TestCase("(2^-354)^3*1E200", 0)]
     [TestCase("POWER(2^-530,2)*1E200", 0)]
     [TestCase("PRODUCT(1E-300,1E-10)*1E200", 0)]
@@ -100,7 +102,7 @@ public class OperatorAndMathRuleTests
     [Issue("339")]
     public void Too_small_product_is_zero(string formula, double expected)
     {
-        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), 1E-10);
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), Math.Max(1E-10, expected * 1E-4));
     }
 
     /// <summary>
