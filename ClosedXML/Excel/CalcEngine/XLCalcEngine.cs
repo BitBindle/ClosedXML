@@ -337,6 +337,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (table.Worksheet.Workbook.CalculationNameFilter is not null)
                 OnTableChanged(table.Worksheet, table.Name);
 
+            // The text of a formula also has the new case of the name.
+            OnFormulaTextChanged(table.Worksheet.Workbook);
+
             // INDIRECT also ignores the case of a name.
             if (XLTables.NameComparer.Equals(oldName, table.Name))
                 return;

@@ -628,6 +628,26 @@ public class TableRenameTests
         Assert.AreEqual(XLTotalsRowFunction.None, result.Field("A").TotalsRowFunction);
     }
 
+    [TestCase("V")]
+    [TestCase("t")]
+    [Issue("317")]
+    public void Text_of_a_formula_has_the_new_table_name(string name)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("F2").FormulaA1 = "FORMULATEXT(F1)";
+        ws.Cell("F3").FormulaA1 = "F2&\"!\"";
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual((XLCellValue)"=SUM(T[A])", ws.Cell("F2").Value);
+
+        table.Name = name;
+
+        Assert.False(ws.Cell("F1").NeedsRecalculation);
+        Assert.AreEqual(((XLCellValue)$"=SUM({name}[A])", (XLCellValue)$"=SUM({name}[A])!"), (ws.Cell("F2").Value, ws.Cell("F3").Value));
+    }
+
     [TestCase("SUM(T[A])")]
     [TestCase("SUBTOTAL(109,Other[First Name])")]
     [TestCase("SUBTOTAL(109,T[First Name])+1")]
