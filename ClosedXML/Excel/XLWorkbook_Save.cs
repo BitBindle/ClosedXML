@@ -57,136 +57,160 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void CreatePackage(String filePath, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
+        /// <summary>
+        /// Save to a file. The save writes the file only after the last step of the save that does not depend on the file. So a
+        /// failed save does not change an existing file.
+        /// </summary>
+        private void SaveToFile(String filePath, SaveOptions options)
         {
-            var directoryName = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrWhiteSpace(directoryName)) Directory.CreateDirectory(directoryName);
+            var documentType = GetSpreadsheetDocumentType(filePath);
 
-            var isSource = _loadSource == XLLoadSource.File && String.Compare(OriginalFile.Trim(), filePath.Trim(), true) == 0;
-            if (isSource && SlicerPivotTables.HasCaches && File.Exists(filePath))
+            // The root user of Unix can write a read-only file. Behave the same everywhere.
+            var exists = File.Exists(filePath);
+            if (exists && (File.GetAttributes(filePath) & FileAttributes.ReadOnly) != 0)
+                throw new UnauthorizedAccessException($"Access to the path '{filePath}' is denied, the file is read-only.");
+
+            // Without its source file, the workbook writes a new file from its model.
+            var hasSource = exists || !IsSourceFile(filePath);
+            var (package, context) = SaveToMemory(options, documentType, hasSource);
+            using (package)
             {
-                using var file = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                ReplaceSource(file, options, SetDocumentType);
-                return;
+                try
+                {
+                    var directoryName = Path.GetDirectoryName(filePath);
+                    if (!string.IsNullOrWhiteSpace(directoryName)) Directory.CreateDirectory(directoryName);
+
+                    if (exists)
+                    {
+                        using var file = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                        ReplaceContent(file, package, IsSourceFile(filePath));
+                    }
+                    else
+                    {
+                        CreateFile(filePath, package);
+                    }
+                }
+                catch
+                {
+                    Run(context.UndoActions);
+                    throw;
+                }
             }
 
-            var package = File.Exists(filePath)
-                ? SpreadsheetDocument.Open(filePath, true)
-                : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
-            WritePackage(package, isSource, options, SetDocumentType);
-
-            void SetDocumentType(SpreadsheetDocument document)
-            {
-                if (document.DocumentType != spreadsheetDocumentType)
-                    document.ChangeDocumentType(spreadsheetDocumentType);
-            }
+            Run(context.SourceActions);
         }
 
-        /// <summary>
-        /// Save to the stream that is the source of the workbook.
-        /// </summary>
-        private void SaveToSource(Stream source, SaveOptions options)
+        private Boolean IsSourceFile(String filePath)
         {
-            // The open of the package throws for a stream that can't write.
-            if (SlicerPivotTables.HasCaches && source.CanWrite)
-                ReplaceSource(source, options);
-            else
-                WritePackage(SpreadsheetDocument.Open(source, true), isSource: true, options);
+            return _loadSource == XLLoadSource.File && String.Equals(OriginalFile.Trim(), filePath.Trim(), StringComparison.CurrentCultureIgnoreCase);
         }
 
-        /// <summary>
-        /// Save in place through a copy of the package in memory. A failed save does not change the source. The save can delete a
-        /// slicer or a timeline with its shape, and the workbook has no model of them. A change after the failed save can make them
-        /// necessary again, for example if their field comes back.
-        /// </summary>
-        private void ReplaceSource(Stream source, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
+        private static void CreateFile(String filePath, MemoryStream package)
         {
-            using var copy = new MemoryStream();
-            source.Position = 0;
-            source.CopyTo(copy);
-            var original = copy.ToArray();
-            var context = WriteParts(SpreadsheetDocument.Open(copy, true), isSource: false, options, prepare);
+            using var file = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             try
             {
-                ReplaceContent(source, copy.GetBuffer().AsSpan(0, checked((int)copy.Length)));
+                package.CopyTo(file);
+                file.Flush();
             }
             catch
             {
-                RestoreSource(source, original);
-                Run(context.UndoActions);
+                file.Dispose();
+                File.Delete(filePath);
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Save to the stream that is the source of the workbook. A failed save does not change the stream.
+        /// </summary>
+        private void SaveToSource(Stream source, SaveOptions options)
+        {
+            if (!source.CanWrite)
+                throw new OpenXmlPackageException("The stream was not opened for writing.");
+
+            var (package, context) = SaveToMemory(options);
+            using (package)
+            {
+                try
+                {
+                    ReplaceContent(source, package, isSource: true);
+                }
+                catch
+                {
+                    Run(context.UndoActions);
+                    throw;
+                }
             }
 
             Run(context.SourceActions);
         }
 
         /// <summary>
-        /// Write the old package to the source again after a failed write. If this also fails, the source can have only a part of a
-        /// package. Then the workbook uses the old package in memory, so that the next save has a complete source.
+        /// Write the <paramref name="package"/> to a file or stream that has other content. If the write fails, the method writes the
+        /// old content again.
         /// </summary>
-        private void RestoreSource(Stream source, byte[] original)
+        /// <param name="target">The file or the stream.</param>
+        /// <param name="package">The new content.</param>
+        /// <param name="isSource">Is the target the source of the workbook? If the write of the old content also fails, the target can
+        /// have only a part of a package. Then the workbook uses the old package in memory, so that the next save has a complete
+        /// source.</param>
+        private void ReplaceContent(Stream target, MemoryStream package, Boolean isSource)
         {
+            var oldContent = new Byte[target.Length];
+            target.Position = 0;
+            target.ReadExactly(oldContent);
             try
             {
-                ReplaceContent(source, original);
+                Write(package.GetBuffer().AsSpan(0, checked((Int32)package.Length)));
             }
             catch
             {
-                UseAsSource(new MemoryStream(original));
+                try
+                {
+                    Write(oldContent);
+                }
+                catch when (isSource)
+                {
+                    UseAsSource(new MemoryStream(oldContent));
+                }
+                catch
+                {
+                    // The first exception has the reason.
+                }
+
+                throw;
+            }
+
+            void Write(ReadOnlySpan<Byte> content)
+            {
+                // A stream that can't grow throws here, before the write changes a byte.
+                if (content.Length > target.Length)
+                    target.SetLength(content.Length);
+
+                target.Position = 0;
+                target.Write(content);
+                RemoveDataAfterPackage(target);
+                target.Flush();
             }
         }
 
-        private static void ReplaceContent(Stream stream, ReadOnlySpan<byte> content)
-        {
-            // A stream that can't grow throws here, before the write changes a byte.
-            if (content.Length > stream.Length)
-                stream.SetLength(content.Length);
-
-            stream.Position = 0;
-            stream.Write(content);
-            RemoveDataAfterPackage(stream);
-            stream.Flush();
-        }
-
         /// <summary>
-        /// Write a complete save, and make the workbook agree with the result.
-        /// </summary>
-        /// <inheritdoc cref="WriteParts"/>
-        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
-        {
-            Run(WriteParts(package, isSource, options, prepare).SourceActions);
-        }
-
-        /// <summary>
-        /// Write the workbook to a package. If the write fails, the workbook agrees with its source again.
+        /// Write the workbook to a package in memory. If the write fails, the workbook agrees with its source again.
         /// </summary>
         /// <param name="package">The package. The method disposes it.</param>
-        /// <param name="isSource">Is the package the source of the workbook?</param>
         /// <param name="options">The options of the save.</param>
-        /// <param name="prepare">The changes to the package before the save.</param>
         /// <returns>The context of the save. The caller must run its <see cref="SaveContext.SourceActions"/> after the last step that can
         /// fail, or its <see cref="SaveContext.UndoActions"/> if such a step fails.</returns>
-        private SaveContext WriteParts(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
+        private SaveContext WriteParts(SpreadsheetDocument package, SaveOptions options)
         {
             var context = new SaveContext();
             try
             {
                 using (package)
                 {
-                    prepare?.Invoke(package);
-                    try
-                    {
-                        CreateParts(package, options, context);
-                    }
-                    catch
-                    {
-                        RemoveIncompleteSheets(package.WorkbookPart, context);
-                        throw;
-                    }
-
+                    CreateParts(package, options, context);
                     if (options.ValidatePackage) Validate(package);
-
-                    // After an exception, the signature stays. Then Excel shows that a failed save changed the signed parts.
                     RemoveSignatures(package);
                 }
 
@@ -194,8 +218,7 @@ namespace ClosedXML.Excel
             }
             catch
             {
-                // The dispose writes the changed parts to the package, also after an exception.
-                Run(isSource ? context.SourceActions : context.UndoActions);
+                Run(context.UndoActions);
                 throw;
             }
         }
@@ -211,59 +234,6 @@ namespace ClosedXML.Excel
         {
             if (package.DigitalSignatureOriginPart is { } originPart)
                 package.DeletePart(originPart);
-        }
-
-        /// <summary>
-        /// Remove the new sheets that a failed save did not write completely. The package can be the source of the next save.
-        /// </summary>
-        private static void RemoveIncompleteSheets(WorkbookPart? workbookPart, SaveContext context)
-        {
-            if (workbookPart is null)
-                return;
-
-            if (context.IncompleteSheetPart is { } worksheetPart)
-                workbookPart.DeletePart(worksheetPart);
-
-            if (workbookPart.Workbook is not { Sheets: { } sheets } workbook)
-                return;
-
-            var oldSheets = sheets.Elements<Sheet>().ToList();
-            var incompleteSheets = oldSheets
-                .Where(sheet => sheet.Id?.Value is { Length: > 0 } relId && !workbookPart.HasPartWithId(relId))
-                .ToList();
-            if (incompleteSheets.Count == 0)
-                return;
-
-            incompleteSheets.ForEach(sheet => sheet.Remove());
-
-            // The workbook part refers to a sheet by its index. A load throws for the index of a removed sheet.
-            var newSheets = sheets.Elements<Sheet>().ToList();
-            foreach (var definedName in workbook.DefinedNames?.Elements<DefinedName>().ToList() ?? [])
-            {
-                if (definedName.LocalSheetId?.Value is not { } index)
-                    continue;
-
-                if (GetNewIndex(index) is { } newIndex)
-                    definedName.LocalSheetId = newIndex;
-                else
-                    definedName.Remove();
-            }
-
-            var firstVisibleIndex = (UInt32)Math.Max(0, newSheets.FindIndex(sheet => sheet.State is null || sheet.State.Value == SheetStateValues.Visible));
-            foreach (var view in workbook.BookViews?.Elements<WorkbookView>() ?? [])
-            {
-                if (view.ActiveTab?.Value is { } activeTab)
-                    view.ActiveTab = GetNewIndex(activeTab) ?? firstVisibleIndex;
-
-                if (view.FirstSheet?.Value is { } firstSheet)
-                    view.FirstSheet = GetNewIndex(firstSheet) ?? firstVisibleIndex;
-            }
-
-            UInt32? GetNewIndex(UInt32 oldIndex)
-            {
-                var newIndex = oldIndex < oldSheets.Count ? newSheets.IndexOf(oldSheets[(Int32)oldIndex]) : -1;
-                return newIndex >= 0 ? (UInt32)newIndex : null;
-            }
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
@@ -369,7 +339,7 @@ namespace ClosedXML.Excel
             // The later synchronization of the pivot cache parts deletes the caches that only the deleted sheets used.
             worksheets.Deleted.ToList().ForEach(relId => DeleteSheetAndDependencies(workbookPart, relId, worksheets));
 
-            // The next save must not delete the sheets again. A failed save to a different package does not change the source.
+            // The next save must not delete the sheets again. A failed save does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);
 
             using var heldNames = CalculateHeaderCells();
@@ -445,7 +415,6 @@ namespace ClosedXML.Excel
                 {
                     worksheetPart = workbookPart.AddNewPart<WorksheetPart>(wsRelId);
                     partIsEmpty = true;
-                    context.IncompleteSheetPart = worksheetPart;
                 }
 
                 var worksheetHasComments = worksheet.Internals.CellsCollection.GetCells(c => c.HasComment).Any();
@@ -491,7 +460,7 @@ namespace ClosedXML.Excel
 
                 if (!hasAnyVmlElements && vmlDrawingPart is not null)
                 {
-                    // The source of the workbook still has the part after a failed save to a different package.
+                    // The source of the workbook still has the part after a failed save.
                     var sourceId = worksheet.LegacyDrawingId;
                     context.UndoActions.Add(() => worksheet.LegacyDrawingId = sourceId);
                     worksheet.LegacyDrawingId = null;
@@ -529,7 +498,6 @@ namespace ClosedXML.Excel
                     GeneratePivotTables(workbookPart, worksheetPart, worksheet, context);
                 }
 
-                context.IncompleteSheetPart = null;
             }
 
             TableSlicerWriter.DeleteCaches(workbookPart, context);

@@ -23,14 +23,12 @@ namespace ClosedXML.Excel
             public RelIdGenerator RelIdGenerator { get; }
 
             /// <summary>
-            /// The actions that make the workbook agree with the saved package. Do them after the last step that can fail. A package
-            /// in place is the source also after a save that fails, except a package with slicers.
+            /// The actions that make the workbook agree with the saved package. Do them after the last step that can fail.
             /// </summary>
             public List<Action> SourceActions { get; } = [];
 
             /// <summary>
-            /// The actions that make the workbook agree with its source again. Do them only after a failed save to a
-            /// different package.
+            /// The actions that make the workbook agree with its source again. Do them only after a failed save.
             /// </summary>
             public List<Action> UndoActions { get; } = [];
 
@@ -61,11 +59,6 @@ namespace ClosedXML.Excel
             /// The parts of the worksheets that already have the new links of their controls.
             /// </summary>
             public HashSet<OpenXmlPart> PartsWithNewControlLinks { get; } = [];
-
-            /// <summary>
-            /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
-            /// </summary>
-            public WorksheetPart? IncompleteSheetPart { get; set; }
 
             /// <summary>
             /// A map of number format to a number format id for saved file. It contains all number

@@ -606,7 +606,7 @@ namespace ClosedXML.Excel
             if (_saveFile is not null)
             {
                 if (_loadSource == XLLoadSource.File && _originalFile == _saveFile)
-                    CreatePackage(_saveFile, _spreadsheetDocumentType, options);
+                    SaveToFile(_saveFile, options);
                 else
                     SaveAs(_saveFile, options);
             }
@@ -660,43 +660,7 @@ namespace ClosedXML.Excel
             ThrowIfDisposed();
             checkForWorksheetsPresent();
 
-            var directoryName = Path.GetDirectoryName(file);
-            if (!string.IsNullOrWhiteSpace(directoryName)) Directory.CreateDirectory(directoryName);
-
-            if (_loadSource == XLLoadSource.New)
-            {
-                if (File.Exists(file))
-                {
-                    // File.Delete throws for a read-only file on Windows, but deletes it on Unix. Behave the same everywhere.
-                    if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0)
-                        throw new UnauthorizedAccessException($"Access to the path '{file}' is denied, the file is read-only.");
-
-                    File.Delete(file);
-                }
-
-                CreatePackage(file, GetSpreadsheetDocumentType(file), options);
-            }
-            else if (_loadSource == XLLoadSource.File)
-            {
-                if (String.Compare(OriginalFile.Trim(), file.Trim(), true) != 0)
-                {
-                    File.Copy(OriginalFile, file, true);
-                    File.SetAttributes(file, FileAttributes.Normal);
-                }
-
-                CreatePackage(file, GetSpreadsheetDocumentType(file), options);
-            }
-            else if (_loadSource == XLLoadSource.Stream)
-            {
-                OriginalStream.Position = 0;
-
-                using (var fileStream = File.Create(file))
-                    OriginalStream.CopyTo(fileStream);
-
-                // The extension of the file sets the document type, for example a macro-enabled workbook.
-                CreatePackage(file, GetSpreadsheetDocumentType(file), options);
-            }
-
+            SaveToFile(file, options);
             ReleaseSourceCopy();
             _loadSource = XLLoadSource.File;
             SetOriginalFile(file);
@@ -768,7 +732,6 @@ namespace ClosedXML.Excel
             if (_loadSource == XLLoadSource.Stream && stream == _originalStream && !_originalStreamIsCopy)
             {
                 // The stream is the source of the workbook. The save changes the package in the stream.
-                stream.Position = 0;
                 SaveToSource(stream, options);
                 return;
             }
@@ -926,25 +889,33 @@ namespace ClosedXML.Excel
         /// Save the workbook to a new memory stream. The position of the returned stream is 0. A loaded workbook first copies its source
         /// to the stream, because the save keeps the parts that ClosedXML does not change.
         /// </summary>
+        /// <param name="options">The options of the save.</param>
+        /// <param name="documentType">The type of the document. Null keeps the type of the source.</param>
+        /// <param name="hasSource">Does the source of the workbook still exist?</param>
         /// <returns>The package and the context of the save. The caller must run the actions of the context.</returns>
-        private (MemoryStream Package, SaveContext Context) SaveToMemory(SaveOptions options)
+        private (MemoryStream Package, SaveContext Context) SaveToMemory(SaveOptions options, SpreadsheetDocumentType? documentType = null, Boolean hasSource = true)
         {
             var stream = new MemoryStream();
-            if (_loadSource == XLLoadSource.File)
+            var loadSource = hasSource ? _loadSource : XLLoadSource.New;
+            if (loadSource == XLLoadSource.File)
             {
-                using var fileStream = new FileStream(OriginalFile, FileMode.Open, FileAccess.Read);
+                // A different program can have the file open. That does not prevent a save to a different file.
+                using var fileStream = new FileStream(OriginalFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 fileStream.CopyTo(stream);
             }
-            else if (_loadSource == XLLoadSource.Stream)
+            else if (loadSource == XLLoadSource.Stream)
             {
                 OriginalStream.Position = 0;
                 OriginalStream.CopyTo(stream);
             }
 
-            var package = _loadSource == XLLoadSource.New
-                ? SpreadsheetDocument.Create(stream, _spreadsheetDocumentType)
+            var package = loadSource == XLLoadSource.New
+                ? SpreadsheetDocument.Create(stream, documentType ?? SpreadsheetDocumentType.Workbook)
                 : SpreadsheetDocument.Open(stream, true);
-            var context = WriteParts(package, isSource: false, options);
+            if (documentType is not null && package.DocumentType != documentType)
+                package.ChangeDocumentType(documentType.Value);
+
+            var context = WriteParts(package, options);
             stream.Position = 0;
             return (stream, context);
         }
@@ -1182,7 +1153,6 @@ namespace ClosedXML.Excel
             _loadSource = XLLoadSource.File;
             _originalFile = file;
             _saveFile = file;
-            _spreadsheetDocumentType = GetSpreadsheetDocumentType(file);
             Styles = new XLWorkbookStyles();
             Load(file);
 
@@ -1572,7 +1542,6 @@ namespace ClosedXML.Excel
         }
 
         private static XLCalcEngine? _calcEngineExpr;
-        private SpreadsheetDocumentType _spreadsheetDocumentType;
 
         private static XLCalcEngine CalcEngineExpr
         {

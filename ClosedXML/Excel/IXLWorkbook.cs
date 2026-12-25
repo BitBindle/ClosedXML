@@ -412,6 +412,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
         /// signature of a VBA project stays.
+        /// A save that throws does not change the file or the stream.
         /// </remarks>
         /// <param name="options">The options of the save.</param>
         void Save(SaveOptions options);
@@ -432,6 +433,7 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
         /// signature of a VBA project stays.
+        /// A save that throws does not change an existing file.
         /// </remarks>
         /// <param name="file">The path of the file.</param>
         /// <param name="options">The options of the save.</param>
