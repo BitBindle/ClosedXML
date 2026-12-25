@@ -12,17 +12,17 @@ namespace ClosedXML.Excel
     {
         private readonly XLWorkbookStyles _styles;
         private readonly IXLWithRichString _withRichString;
-        private readonly Action _onChange;
+        private readonly Action<XLRichString>? _onChange;
         private string _text;
         private XLFontFormatValue _font;
 
-        internal XLRichString(String text, XLFontFormatValue font, IXLWithRichString withRichString, XLWorkbookStyles styles, Action? onChange)
+        internal XLRichString(String text, XLFontFormatValue font, IXLWithRichString withRichString, XLWorkbookStyles styles, Action<XLRichString>? onChange)
         {
             _text = text;
             _font = font;
             _withRichString = withRichString;
             _styles = styles;
-            _onChange = onChange ?? (() => { });
+            _onChange = onChange;
         }
 
         public String Text
@@ -30,8 +30,8 @@ namespace ClosedXML.Excel
             get => _text;
             set
             {
-                _text = value;
-                _onChange();
+                ArgumentNullException.ThrowIfNull(value);
+                Change(ref _text, value);
             }
         }
 
@@ -228,8 +228,26 @@ namespace ClosedXML.Excel
 
         private void ChangeFont(Func<XLFontFormatValue, XLFontFormatValue> modifyFont)
         {
-            _font = _styles.GetRegisteredFontFormat(_font, modifyFont);
-            _onChange();
+            Change(ref _font, _styles.GetRegisteredFontFormat(_font, modifyFont));
+        }
+
+        /// <summary>
+        /// Set a field and use the change. If the owner refuses the change, for example because the text is too long, the
+        /// field keeps its value.
+        /// </summary>
+        private void Change<TValue>(ref TValue field, TValue value)
+        {
+            var oldValue = field;
+            field = value;
+            try
+            {
+                _onChange?.Invoke(this);
+            }
+            catch
+            {
+                field = oldValue;
+                throw;
+            }
         }
     }
 }

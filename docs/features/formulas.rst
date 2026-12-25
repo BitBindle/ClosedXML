@@ -141,15 +141,17 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
-* ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of the language for texts,
+* ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of texts of Excel,
   as ``IXLRange.Sort`` does. An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and
-  ``LOOKUP`` also uses this order.
+  ``LOOKUP`` also uses this order. See :ref:`order-of-texts`.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.
-* An exact match of a linear search compares the characters of the texts without case.
-  The other searches use the order of the language. This order ignores some
-  characters, e.g. a soft hyphen.
+* An exact match of ``XLOOKUP`` and ``XMATCH``, ``UNIQUE``, the operator ``=`` and a criterion
+  of ``COUNTIF`` without a wildcard have the same equality. For example, ``ß`` is equal to ``ss``.
+  In a Turkish or an Azerbaijani culture, a criterion also finds ``I`` with ``i``, but the operator
+  ``=`` does not.
+  An exact match of ``MATCH``, ``VLOOKUP`` and ``HLOOKUP`` compares the characters without case.
 
 Spill range
 -----------

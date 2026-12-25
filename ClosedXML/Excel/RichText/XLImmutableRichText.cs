@@ -64,6 +64,57 @@ namespace ClosedXML.Excel
             return Equals(obj as XLImmutableRichText);
         }
 
+        /// <summary>
+        /// Does the other rich text have the same text, formats and phonetics? Unlike <see cref="Equals(XLImmutableRichText)"/>,
+        /// the method ignores how the runs split the text.
+        /// </summary>
+        /// <param name="other">The other rich text.</param>
+        /// <param name="defaultFont">The font of phonetics that have no properties.</param>
+        internal bool HasSameContent(XLImmutableRichText? other, XLFontFormatValue defaultFont)
+        {
+            if (other is null)
+                return false;
+
+            if (ReferenceEquals(this, other))
+                return true;
+
+            var defaultProperties = new PhoneticProperties(defaultFont, XLPhoneticType.FullWidthKatakana, XLPhoneticAlignment.Left);
+            return Text == other.Text &&
+                   HasSameFormats(_runs, other._runs) &&
+                   _phoneticRuns.SequenceEqual(other._phoneticRuns) &&
+                   (PhoneticsProperties ?? defaultProperties).Equals(other.PhoneticsProperties ?? defaultProperties);
+        }
+
+        /// <summary>
+        /// Do two lists of runs of the same text have the same font for each character?
+        /// </summary>
+        private static bool HasSameFormats(ReadOnlySpan<RichTextRun> x, ReadOnlySpan<RichTextRun> y)
+        {
+            while (true)
+            {
+                while (x.Length > 0 && x[0].Length == 0)
+                    x = x[1..];
+
+                while (y.Length > 0 && y[0].Length == 0)
+                    y = y[1..];
+
+                if (x.IsEmpty || y.IsEmpty)
+                    return x.IsEmpty && y.IsEmpty;
+
+                if (!x[0].Font.Equals(y[0].Font))
+                    return false;
+
+                // Go to the next run in the list with the shorter run, or in both lists.
+                var endX = x[0].StartIndex + x[0].Length;
+                var endY = y[0].StartIndex + y[0].Length;
+                if (endX <= endY)
+                    x = x[1..];
+
+                if (endY <= endX)
+                    y = y[1..];
+            }
+        }
+
         public override int GetHashCode()
         {
             unchecked

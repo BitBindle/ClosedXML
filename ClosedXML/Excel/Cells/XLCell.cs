@@ -56,7 +56,12 @@ namespace ClosedXML.Excel
 
         internal int MemorySstId => _cellsCollection.ValueSlice.GetShareStringId(Point);
 
-        internal XLImmutableRichText? RichText => SliceRichText;
+        /// <summary>
+        /// The rich text that the cell shows and that a save writes. The result of a formula is never a rich text. The slice can
+        /// have an old rich text until the calculation of a new formula. A cell of a data table without the formula can have
+        /// a rich text from a file. <see cref="HasRichText"/> is then <c>false</c>, because the cell has a result.
+        /// </summary>
+        internal XLImmutableRichText? RichText => HasFormula ? null : SliceRichText;
 
         private XLCellValue SliceCellValue
         {
@@ -173,26 +178,92 @@ namespace ClosedXML.Excel
 
         public XLRichText GetRichText()
         {
-            var sliceRichText = SliceRichText;
-            if (sliceRichText is not null)
+            if (HasRichText)
             {
                 var cellFormat = GetFormat();
-                return new XLRichText(this, cellFormat.Font, sliceRichText);
+                return new XLRichText(this, cellFormat.Font, RichText!);
             }
 
-            return CreateRichText();
+            // The text can come from a calculation. It can also put a spill in this cell, so find the formula after it.
+            var text = GetFormattedString();
+            if (GetValueFormula() is { } formula)
+                return new XLFormulaRichText(this, GetFormat().Font, text, formula);
+
+            return CreateRichText(text);
         }
 
         public XLRichText CreateRichText()
+        {
+            ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+            return CreateRichText(GetFormattedString());
+        }
+
+        private XLRichText CreateRichText(string text)
         {
             var fontFormat = GetFormat().Font;
 
             // Don't include rich text string with 0 length to a new rich text
             var richText = DataType == XLDataType.Blank
                 ? new XLRichText(this, fontFormat)
-                : new XLRichText(this, fontFormat, GetFormattedString());
-            SliceRichText = XLImmutableRichText.Create(richText);
+                : new XLRichText(this, fontFormat, text);
+            richText.ReplaceContent();
             return richText;
+        }
+
+        /// <summary>
+        /// Write a rich text to the cell. As for a new value, the rich text replaces the formula.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The text has more characters than the limit of a cell.</exception>
+        /// <exception cref="InvalidOperationException">The cell is only a part of an array formula or a data table.</exception>
+        internal void ReplaceWithRichText(XLImmutableRichText richText)
+        {
+            // The slice accepts a longer text, but each later read of the value throws. So check it before the first write.
+            XLCellValue.ThrowIfTooLong(richText.Text);
+            ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+            SliceRichText = richText;
+            if (GetValueFormula() is not null)
+                ReplaceFormula(null);
+
+            SetTotalsRowLabel(richText.Text);
+        }
+
+        /// <summary>
+        /// Replace the rich text of the cell with its changed text and formats.
+        /// </summary>
+        internal void UpdateRichText(XLImmutableRichText richText)
+        {
+            SetOnlyValue(richText.Text);
+            _cellsCollection.ValueSlice.SetRichText(Point, richText);
+            SetTotalsRowLabel(richText.Text);
+        }
+
+        /// <summary>
+        /// A text in the totals row of a table is the label of its field. It replaces the function of the field.
+        /// </summary>
+        private void SetTotalsRowLabel(string text)
+        {
+            foreach (var table in Worksheet.Tables)
+                table.SetTotalsRowLabelFromCell(Point, text);
+        }
+
+        /// <summary>
+        /// Get the formula that calculates the value of the cell. The formula can be in a different cell, if this cell is
+        /// a part of a data table or of a spill range.
+        /// </summary>
+        internal XLCellFormula? GetValueFormula()
+        {
+            return Formula ?? _cellsCollection.FormulaSlice.GetDataTable(Point) ?? SpillOwner;
+        }
+
+        /// <summary>
+        /// Get the cell that has the formula from <see cref="GetValueFormula"/>.
+        /// </summary>
+        internal Point GetFormulaPoint(XLCellFormula valueFormula)
+        {
+            // The range of a formula of one cell is not set, and a dynamic array formula can have the range from before a shift.
+            return valueFormula.Type == FormulaType.Normal && ReferenceEquals(Formula, valueFormula)
+                ? Point
+                : valueFormula.Range.FirstPoint;
         }
 
         #region IXLCell Members
@@ -1012,7 +1083,7 @@ namespace ClosedXML.Excel
 
         IXLRichText IXLCell.GetRichText() => GetRichText();
 
-        public bool HasRichText => SliceRichText is not null;
+        public bool HasRichText => RichText is not null && GetValueFormula() is null;
 
         IXLRichText IXLCell.CreateRichText() => CreateRichText();
 
@@ -1542,8 +1613,9 @@ namespace ClosedXML.Excel
 
             SetCopiedFormula(source.FormulaR1C1, source.IsDynamicFormula);
             SliceComment = source.Comment;
-            if (source.Hyperlink is not null)
-                SetCellHyperlink(source.Hyperlink);
+
+            // A source without a hyperlink removes the hyperlink of the target, like in Excel.
+            Worksheet.Hyperlinks.SetCellHyperlink(Point, source.Hyperlink);
         }
 
         private IXLCell GetTargetCell(String target, XLWorksheet defaultWorksheet)
@@ -1981,7 +2053,7 @@ namespace ClosedXML.Excel
         /// <param name="output">List where items are added.</param>
         internal void GetGlyphBoxes(IXLGraphicEngine engine, Dpi dpi, List<GlyphBox> output)
         {
-            var richText = SliceRichText;
+            var richText = RichText;
             if (richText is not null)
             {
                 foreach (var richTextRun in richText.Runs)

@@ -154,6 +154,9 @@ namespace ClosedXML.Excel
 
         Boolean HasHyperlink { get; }
 
+        /// <summary>
+        /// Is the value of the cell a rich text? The result of a formula is never a rich text.
+        /// </summary>
         Boolean HasRichText { get; }
 
         Boolean HasSparkline { get; }
@@ -264,8 +267,18 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The clear removes the contents of only part of an array formula or a data table.</exception>
         IXLCell Clear(XLClearOptions clearOptions = XLClearOptions.All);
 
+        /// <summary>
+        /// Copy a different cell to this cell.
+        /// </summary>
+        /// <remarks><inheritdoc cref="CopyTo(IXLCell)" path="/remarks/node()"/></remarks>
+        /// <param name="otherCell">The cell to copy.</param>
+        /// <returns>This cell.</returns>
         IXLCell CopyFrom(IXLCell otherCell);
 
+        /// <summary><inheritdoc cref="CopyFrom(IXLCell)" path="/summary/node()"/></summary>
+        /// <remarks><inheritdoc cref="CopyTo(IXLCell)" path="/remarks/node()"/></remarks>
+        /// <param name="otherCell">The address of the cell to copy. An address without a sheet name is in the sheet of this cell.</param>
+        /// <returns>This cell.</returns>
         IXLCell CopyFrom(String otherCell);
 
         /// <summary>
@@ -286,6 +299,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The copy changes the data validation of only the target cells. It moves the relative references of a copied
         /// data validation with the cells.
+        /// A copy of a cell without a hyperlink removes the hyperlink of the target cell.
+        /// A copied comment keeps its size. At a different address, it gets the default position beside the target cell.
         /// </remarks>
         /// <param name="target">The cell that gets the copy.</param>
         /// <returns>The target cell.</returns>
@@ -311,6 +326,11 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Replaces a value of the cell with a newly created rich text object.
         /// </summary>
+        /// <remarks>
+        /// The rich text has the text of the value. It replaces the formula of the cell, the same as a new value.
+        /// But in a merged range, a rich text also changes a cell that is not the first cell. A new value does not.
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">The cell is only a part of an array formula or a data table.</exception>
         IXLRichText CreateRichText();
 
         /// <summary>
@@ -429,8 +449,31 @@ namespace ClosedXML.Excel
         /// Returns the value of the cell if it formatted as a rich text.
         /// </summary>
         /// <remarks>
-        /// If the cell has no rich text, the method writes the value to the cell as a rich text. In a spill range, use
-        /// <see cref="GetFormattedString"/>, because a write to a cell of the range removes the spill.
+        /// <para>
+        /// If the cell has no rich text and no formula, the method writes the value to the cell as a rich text.
+        /// </para>
+        /// <para>
+        /// If a formula calculates the value, the method does not change the cell. This also applies to a cell of a spill range.
+        /// The returned object has the text of the result at the time of the call. The first change of its text, its format or
+        /// its phonetics writes the rich text to the cell and removes the formula. In a spill range, the write removes the spill.
+        /// </para>
+        /// <para>
+        /// The change throws <see cref="InvalidOperationException"/> and does not change the cell in these cases:
+        /// </para>
+        /// <list type="bullet">
+        ///   <item>The cell is only a part of an array formula or a data table.</item>
+        ///   <item>The cell got a different formula or content after the call. For example, a change of a different object from
+        ///   this method already changed the cell. A sort or a copy to the cell also replaces the formula.</item>
+        ///   <item>An insert or a delete of cells moved the formula after the call.</item>
+        /// </list>
+        /// <para>
+        /// Then call the method again to get the current content. A new result of the same formula does not change the object. The
+        /// first change then writes the old text of the object.
+        /// </para>
+        /// <para>
+        /// A cell can have 32767 characters. A change that makes a longer text throws <see cref="ArgumentOutOfRangeException"/>
+        /// and does not change the cell or the object.
+        /// </para>
         /// </remarks>
         IXLRichText GetRichText();
 

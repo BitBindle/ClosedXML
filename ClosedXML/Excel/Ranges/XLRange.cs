@@ -211,6 +211,13 @@ namespace ClosedXML.Excel
             MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
             TransposeMerged();
             TransposeRange(squareSide);
+
+            // The rows of the filter are now its columns, so no column has the sorted cells.
+            var sheetFilter = ReferenceEquals(Worksheet.AutoFilter.Range, this) ? Worksheet.AutoFilter : null;
+            var filter = this is XLTable table ? table.ExistingAutoFilter : sheetFilter;
+            filter?.RemoveSort();
+            Worksheet.OnSorted(Area.FromRangeAddress(RangeAddress));
+
             RangeAddress = new XLRangeAddress(
                 RangeAddress.FirstAddress,
                 new XLAddress(Worksheet,
@@ -218,6 +225,7 @@ namespace ClosedXML.Excel
                               firstCell.Address.ColumnNumber + rowCount - 1,
                               RangeAddress.LastAddress.FixedRow,
                               RangeAddress.LastAddress.FixedColumn));
+            Worksheet.OnSorted(Area.FromRangeAddress(RangeAddress));
 
             if (rowCount > columnCount)
             {

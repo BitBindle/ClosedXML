@@ -219,7 +219,7 @@ internal class XLPivotTableAxis : IXLPivotFields
     }
 
     /// <summary>
-    /// Set the position of the 'data' field. The load doesn't set the position.
+    /// Set the position of the 'data' field. The load sets it only for a field that is not the last one of its axis.
     /// </summary>
     private void UpdateDataPosition()
     {

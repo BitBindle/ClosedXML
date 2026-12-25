@@ -48,11 +48,19 @@ namespace ClosedXML.Excel
             if (text is null)
                 throw new ArgumentNullException(nameof(text));
 
-            if (text.Length > 32767)
-                throw new ArgumentOutOfRangeException(nameof(text), "Cells can hold a maximum of 32,767 characters.");
-
+            ThrowIfTooLong(text);
             Type = XLDataType.Text;
             _text = text;
+        }
+
+        /// <summary>
+        /// Throw when a cell can't have the text.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The text has more characters than the limit of a cell.</exception>
+        internal static void ThrowIfTooLong(string text)
+        {
+            if (text.Length > XLHelper.CellTextLimit)
+                throw new ArgumentOutOfRangeException(nameof(text), "Cells can hold a maximum of 32,767 characters.");
         }
 
         // The type selects the field that the constructor sets. This property only guards that rule.

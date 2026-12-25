@@ -638,7 +638,7 @@ namespace ClosedXML.Excel.CalcEngine
         ///     <item>Text is always greater than any number, even if empty string</item>
         ///     <item>Logical are compared by value</item>
         ///     <item>Numbers are compared at 15 significant digits</item>
-        ///     <item>Text is compared by through case insensitive comparison for workbook culture.</item>
+        ///     <item>Text is compared without case in the order of <see cref="XLTextComparer"/> for the workbook culture.</item>
         ///     <item>
         ///         If any argument is error, return error (general rule for all operators).
         ///         If all args are errors, pick leftmost error (technically it is left to
@@ -657,14 +657,21 @@ namespace ClosedXML.Excel.CalcEngine
         /// </returns>
         private static OneOf<int, XLError> CompareValues(ScalarValue left, ScalarValue right, CultureInfo culture, bool order)
         {
-            // The order of two texts depends on the language. The equality of two texts depends on the language
-            // only when both texts have the letter i, e.g. in Turkish.
-            if (left.IsText && right.IsText && CalculationRecorder.Current is { } recorder)
+            // The order of two texts depends on the language. The equality of two texts depends on the language only for
+            // some letters, e.g. i in Turkish and æ in Danish.
+            if (left.IsText && right.IsText)
             {
                 if (order)
-                    recorder.Locale();
+                {
+                    CalculationRecorder.Current?.Locale();
+                }
                 else
-                    recorder.LocaleIfBothHaveLetterI(left.GetText(), right.GetText());
+                {
+                    CalculationRecorder.Current?.LocaleOfEquality(left.GetText(), right.GetText());
+
+                    // An equality is faster than an order.
+                    return XLTextComparer.Equals(left.GetText(), right.GetText(), culture) ? 0 : 1;
+                }
             }
 
             return left.Match(culture,
@@ -672,7 +679,7 @@ namespace ClosedXML.Excel.CalcEngine
                         _ => 0,
                         (rightLogical, _) => false.CompareTo(rightLogical),
                         (rightNumber, _) => 0.0.CompareTo(rightNumber),
-                        (rightText, culture) => string.Compare(string.Empty, rightText, culture, CompareOptions.IgnoreCase),
+                        (rightText, culture) => XLTextComparer.Compare(string.Empty, rightText, culture),
                         (rightError, _) => rightError),
                 (leftLogical, _) => right.Match<OneOf<int, XLError>, bool>(leftLogical,
                         leftLogical => leftLogical.CompareTo(false),
@@ -687,10 +694,10 @@ namespace ClosedXML.Excel.CalcEngine
                         (rightText, _) => -1,
                         (rightError, _) => rightError),
                 (leftText, culture) => right.Match<OneOf<int, XLError>, string, CultureInfo>(leftText, culture,
-                        (leftText, culture) => string.Compare(leftText, string.Empty, culture, CompareOptions.IgnoreCase),
+                        (leftText, culture) => XLTextComparer.Compare(leftText, string.Empty, culture),
                         (rightLogical, _, _) => -1,
                         (rightNumber, _, _) => 1,
-                        (rightText, leftText, culture) => string.Compare(leftText, rightText, culture, CompareOptions.IgnoreCase),
+                        (rightText, leftText, culture) => XLTextComparer.Compare(leftText, rightText, culture),
                         (rightError, _, _) => rightError),
                 (leftError, _) => leftError);
         }

@@ -90,6 +90,7 @@ internal class PivotTableDefinitionPartReader
         // Load column axis fields and items
         LoadAxisFields(pivotTable.ColumnFields, xlPivotTable.ColumnAxis, xlPivotTable);
         LoadAxisItems(pivotTable.ColumnItems, xlPivotTable.ColumnAxis);
+        SetDataPosition(xlPivotTable);
 
         // Load page fields, i.e. the filters region.
         var pageFields = pivotTable.PageFields;
@@ -100,8 +101,8 @@ internal class PivotTableDefinitionPartReader
                 var field = pageField.Field?.Value ?? throw PartStructureException.MissingAttribute();
                 var itemIndex = checked((int?)pageField.Item?.Value);
                 var hierarchyIndex = pageField.Hierarchy?.Value;
-                var hierarchyUniqueName = pageField.Name;
-                var hierarchyDisplayName = pageField.Caption;
+                var hierarchyUniqueName = XStringConvert.Decode(pageField.Name?.Value);
+                var hierarchyDisplayName = XStringConvert.Decode(pageField.Caption?.Value);
                 var xlPageField = new XLPivotPageField(field)
                 {
                     ItemIndex = itemIndex,
@@ -204,15 +205,12 @@ internal class PivotTableDefinitionPartReader
 
     private static XLPivotTable LoadPivotTableAttributes(PivotTableDefinition pivotTable, XLWorksheet sheet, XLPivotCache cache)
     {
-        var name = pivotTable.Name?.Value ?? throw PartStructureException.MissingAttribute();
+        var name = XStringConvert.Decode(pivotTable.Name?.Value) ?? throw PartStructureException.MissingAttribute();
         var cacheId = pivotTable.CacheId?.Value ?? throw PartStructureException.MissingAttribute();
         var dataOnRows = pivotTable.DataOnRows?.Value ?? false;
 
-        // DataPosition attribute is skipped, because it basically represents a field on one of axis.
-        // Excel requires that dataPosition and field with index -2 must be in list of respective axis
-        // at correct place, otherwise it crashes. To make things simple, we set the value when it is
-        // encountered on the correct axis (plus there is a check that field is not used on multiple axes
-        // that would cause exception).
+        // The method skips the attribute DataPosition, because it is the position of a field on an axis. Excel crashes if
+        // the field with the index -2 is not at this position. Thus the load sets the value after the load of the axes.
         var autoFormatId = pivotTable.AutoFormatId?.Value;
         var applyNumberFormats = pivotTable.ApplyNumberFormats?.Value ?? false;
         var applyBorderFormats = pivotTable.ApplyBorderFormats?.Value ?? false;
@@ -220,16 +218,16 @@ internal class PivotTableDefinitionPartReader
         var applyPatternFormats = pivotTable.ApplyPatternFormats?.Value ?? false;
         var applyAlignmentFormats = pivotTable.ApplyAlignmentFormats?.Value ?? false;
         var applyWidthHeightFormats = pivotTable.ApplyWidthHeightFormats?.Value ?? false;
-        var dataCaption = pivotTable.DataCaption?.Value ?? throw PartStructureException.MissingAttribute();
-        var grandTotalCaption = pivotTable.GrandTotalCaption?.Value;
-        var errorCaption = pivotTable.ErrorCaption?.Value;
+        var dataCaption = XStringConvert.Decode(pivotTable.DataCaption?.Value) ?? throw PartStructureException.MissingAttribute();
+        var grandTotalCaption = XStringConvert.Decode(pivotTable.GrandTotalCaption?.Value);
+        var errorCaption = XStringConvert.Decode(pivotTable.ErrorCaption?.Value);
         var showError = pivotTable.ShowError?.Value ?? false;
-        var missingCaption = pivotTable.MissingCaption?.Value ?? string.Empty;
+        var missingCaption = XStringConvert.Decode(pivotTable.MissingCaption?.Value) ?? string.Empty;
         var showMissing = pivotTable.ShowMissing?.Value ?? true;
-        var pageStyle = pivotTable.PageStyle?.Value;
-        var pivotTableStyleName = pivotTable.PivotTableStyleName?.Value;
-        var vacatedStyle = pivotTable.VacatedStyle?.Value;
-        var tag = pivotTable.Tag?.Value;
+        var pageStyle = XStringConvert.Decode(pivotTable.PageStyle?.Value);
+        var pivotTableStyleName = XStringConvert.Decode(pivotTable.PivotTableStyleName?.Value);
+        var vacatedStyle = XStringConvert.Decode(pivotTable.VacatedStyle?.Value);
+        var tag = XStringConvert.Decode(pivotTable.Tag?.Value);
         var updatedVersion = pivotTable.UpdatedVersion?.Value ?? 0;
         var minRefreshableVersion = pivotTable.MinRefreshableVersion?.Value ?? 0;
         var asteriskTotals = pivotTable.AsteriskTotals?.Value ?? false;
@@ -272,17 +270,17 @@ internal class PivotTableDefinitionPartReader
         var stopImmersiveUi = pivotTable.StopImmersiveUi?.Value ?? true;
         var multipleFieldFilters = pivotTable.MultipleFieldFilters?.Value ?? true;
         var chartFormat = pivotTable.ChartFormat?.Value ?? 0;
-        var rowHeaderCaption = pivotTable.RowHeaderCaption?.Value;
-        var columnHeaderCaption = pivotTable.ColumnHeaderCaption?.Value;
+        var rowHeaderCaption = XStringConvert.Decode(pivotTable.RowHeaderCaption?.Value);
+        var columnHeaderCaption = XStringConvert.Decode(pivotTable.ColumnHeaderCaption?.Value);
         var fieldListSortAscending = pivotTable.FieldListSortAscending?.Value ?? false;
         var mdxSubQueries = pivotTable.MdxSubqueries?.Value ?? false;
         var customSortList = pivotTable.CustomListSort?.Value ?? true;
 
         var xlPivotTable = new XLPivotTable(sheet, cache)
         {
-            Name = name,
+            LoadedName = name,
             DataOnRows = dataOnRows,
-            DataPosition = null, // 'data' field is set when during axis loading (if present).
+            DataPosition = null, // The load of the axes sets it.
             AutoFormatId = autoFormatId,
             ApplyNumberFormats = applyNumberFormats,
             ApplyBorderFormats = applyBorderFormats,
@@ -356,10 +354,10 @@ internal class PivotTableDefinitionPartReader
         var customName = XStringConvert.Decode(pivotField.Name?.Value);
         var axis = pivotField.Axis?.Value.ToClosedXml();
         var dataField = pivotField.DataField?.Value ?? false;
-        var subtotalCaption = pivotField.SubtotalCaption?.Value;
+        var subtotalCaption = XStringConvert.Decode(pivotField.SubtotalCaption?.Value);
         var showDropDowns = pivotField.ShowDropDowns?.Value ?? true;
         var hiddenLevel = pivotField.HiddenLevel?.Value ?? false;
-        var uniqueMemberProperty = pivotField.UniqueMemberProperty?.Value;
+        var uniqueMemberProperty = XStringConvert.Decode(pivotField.UniqueMemberProperty?.Value);
         var compact = pivotField.Compact?.Value ?? true;
         var allDrilled = pivotField.AllDrilled?.Value ?? false;
         var numberFormatId = checked((int?)pivotField.NumberFormatId?.Value);
@@ -493,7 +491,7 @@ internal class PivotTableDefinitionPartReader
                 var calculatedMember = item.Calculated?.Value ?? false;
                 var hidden = item.Hidden?.Value ?? false;
                 var missing = item.Missing?.Value ?? false;
-                var itemUserCaption = item.ItemName;
+                var itemUserCaption = XStringConvert.Decode(item.ItemName?.Value);
                 var valueIsString = item.HasStringVlue?.Value ?? false;
                 var showDetails = item.HideDetails?.Value ?? true;
                 var itemIndex = item.Index?.Value;
@@ -541,6 +539,17 @@ internal class PivotTableDefinitionPartReader
                 axis.AddField(fieldIndex);
             }
         }
+    }
+
+    /// <summary>
+    /// Set the position of the 'data' field. A file needs no position for a field at the end of its axis.
+    /// </summary>
+    private static void SetDataPosition(XLPivotTable xlPivotTable)
+    {
+        var axis = xlPivotTable.RowAxis.ContainsDataField ? xlPivotTable.RowAxis : xlPivotTable.ColumnAxis;
+        var position = axis.IndexOf(FieldIndex.DataField);
+        if (position >= 0 && position < axis.Fields.Count - 1)
+            xlPivotTable.DataPosition = position;
     }
 
     private static void LoadAxisItems(OpenXmlCompositeElement? axisItems, XLPivotTableAxis axis)

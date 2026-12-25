@@ -68,7 +68,7 @@ internal readonly struct Wildcard
 
     private void Record(CalculationRecorder recorder, ReadOnlySpan<char> input)
     {
-        // An equality of two texts that both have the letter i depends on the language, e.g. in Turkish.
+        // The match compares the upper case of the characters. Only the one of the letter i depends on the language.
         recorder.LocaleIfBothHaveLetterI(_pattern, input);
 
         // Excel documents a ~ only before *, ? or ~. For another ~, the result can differ from Excel.
