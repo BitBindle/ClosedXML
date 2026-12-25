@@ -397,7 +397,7 @@ namespace ClosedXML.Excel
         {
             return HasTotalWithFunction &&
                    table.ShownTotalsRow().Cell(Index + 1) is { HasFormula: true } cell &&
-                   GetFunctionOfFormula(cell.FormulaA1) == totalsRowFunction;
+                   GetFunctionOfFormula(cell.FormulaA1, string.Empty, table.NameInTotals) == totalsRowFunction;
         }
 
         /// <summary>
