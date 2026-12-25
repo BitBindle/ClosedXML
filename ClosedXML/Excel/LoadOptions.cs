@@ -147,6 +147,8 @@ namespace ClosedXML.Excel
         /// GC will collect buffers that are no longer used before new ones are allocated.
         /// A formula and the defined names that it uses share the limit.
         /// The default is 0, which means no limit.
+        /// Each array also has a limit of 67,108,864 items. A formula that needs a larger array gives <c>#NUM!</c>,
+        /// with and without a limit of the memory.
         /// </summary>
         public long MaxCalculationMemoryBytes
         {

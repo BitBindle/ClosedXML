@@ -589,6 +589,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             for (var row = 0; row < rows; row++)
             {
+                ctx.ThrowIfCancelled();
                 for (var col = 0; col < cols; col++)
                 {
                     if (!array[row, col].TryPickNumber(out var number, out var error))
@@ -609,6 +610,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static ScalarValue Lcm(CalcContext ctx, List<Array> arrays)
         {
             var result = 1d;
+            var isTooLarge = false;
             foreach (var array in arrays)
             {
                 foreach (var scalar in array)
@@ -623,11 +625,15 @@ namespace ClosedXML.Excel.CalcEngine
                     if (number is < 0 or > MaxDoubleInt)
                         return XLError.NumberInvalid;
 
-                    result = Lcm(result, Math.Truncate(number));
+                    // The result is 0 if one number is 0, also after a multiple that is too large.
+                    if (!isTooLarge || number < 1)
+                        result = Lcm(result, Math.Truncate(number));
+
+                    isTooLarge = result > MaxDoubleInt;
                 }
             }
 
-            return result;
+            return isTooLarge ? XLError.NumberInvalid : result;
         }
 
         private static double Lcm(double a, double b)
