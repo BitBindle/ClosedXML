@@ -220,6 +220,18 @@ Sort data
 `IXLTable.Sort(String)` accepts a list of field names or column numbers with commas between them. Each one
 can have the order *ASC* or *DESC* after it, for example *First Name DESC, Age*. A field name can have spaces.
 
+If a field has the name *2024*, the text *2024* means this field and not a column number.
+
+A field name can have commas, for example *Name, First DESC, Age*. If a text has more than one meaning, ClosedXML
+splits it at each comma. For example, a table has the fields *A*, *B* and *A, B*. The text *A, B* then means the
+fields *A* and *B*. To sort by the third field, use its column number:
+
+.. code-block:: csharp
+
+   table.Sort(table.Field("A, B").Index + 1);
+
+A sort of a table does not move the header row and the totals row.
+
 Header & Fields
 ===============
 

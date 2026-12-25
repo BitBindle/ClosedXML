@@ -11,6 +11,12 @@ namespace ClosedXML.Excel
         private readonly XLAutoFilter _autoFilter;
         private Int32 _column;
         private readonly List<XLFilter> _filters = new();
+
+        /// <summary>
+        /// The values of the <see cref="_filters"/>, if the filter is a regular filter.
+        /// </summary>
+        private readonly XLRegularFilterValues _regularValues = new();
+
         private XLFilterType _filterType;
 
         public XLFilterColumn(XLAutoFilter autoFilter, Int32 column)
@@ -29,6 +35,7 @@ namespace ClosedXML.Excel
         public void Clear(bool reapply)
         {
             _filters.Clear();
+            _regularValues.Clear();
             FilterType = XLFilterType.None;
             OtherFilter = null;
             if (reapply)
@@ -318,6 +325,8 @@ namespace ClosedXML.Excel
             ShowButton = other.ShowButton;
             _filters.Clear();
             _filters.AddRange(other._filters.Select(static filter => filter.GetCopy()));
+            _regularValues.Clear();
+            _filters.ForEach(_regularValues.Add);
             FilterType = other.FilterType;
             TopBottomValue = other.TopBottomValue;
             TopBottomType = other.TopBottomType;
@@ -344,6 +353,7 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException($"{FilterType} filter can have max {maxFilters} conditions.");
 
             _filters.Add(filter);
+            _regularValues.Add(filter);
             if (reapply)
                 _autoFilter.Reapply();
         }
@@ -374,7 +384,7 @@ namespace ClosedXML.Excel
                 return _filters[0].Condition(cell, this);
 
             if (FilterType == XLFilterType.Regular)
-                return MatchesAnyRegularFilter(cell);
+                return _regularValues.Matches(cell);
 
             // All filter conditions are connected by a single type of logical condition. Custom has
             // up to two clauses connected by 'And'/'Or' and rest is single clause.
@@ -385,25 +395,6 @@ namespace ClosedXML.Excel
                 XLConnector.Or => _filters.Any(filter => filter.Condition(cell, this)),
                 _ => throw new NotSupportedException(),
             };
-        }
-
-        /// <summary>
-        /// Regular filters use 'Or'. A column can have many filter values, and the format of a cell value takes longer
-        /// than a comparison. Thus the method formats the cell value one time for all filter values.
-        /// </summary>
-        private bool MatchesAnyRegularFilter(IXLCell cell)
-        {
-            string? content = null;
-            foreach (var filter in _filters)
-            {
-                var isMatch = filter.Value is string filterValue
-                    ? XLFilter.ContentMatches(content ??= XLFilter.GetContent(cell), filterValue)
-                    : filter.Condition(cell, this);
-                if (isMatch)
-                    return true;
-            }
-
-            return false;
         }
     }
 }

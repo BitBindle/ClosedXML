@@ -453,6 +453,11 @@ namespace ClosedXML.Excel
         /// considered empty strings and are sorted among other cell values with a type
         /// <see cref="XLDataType.Text"/>.
         /// </param>
+        /// <remarks>
+        /// An <see cref="IXLTable"/> sorts only its data rows. Its text has field names or column numbers, not column letters.
+        /// If a field has the name <c>2</c>, the text <c>2</c> means this field. A field name can have commas. If the text has
+        /// more than one meaning, each comma separates two columns.
+        /// </remarks>
         /// <returns>This range.</returns>
         IXLRange Sort(String columnsToSortBy, XLSortOrder sortOrder = XLSortOrder.Ascending, Boolean matchCase = false, Boolean ignoreBlanks = true);
 

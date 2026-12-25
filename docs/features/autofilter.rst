@@ -137,7 +137,17 @@ original filter is replaced.
 All methods to specify filter have a parameter ``reapply`` with default value ``true``. The parameter
 determines whether the filter should be immediately reapplied or not. In cases where multiple
 filters are specified, it's better to apply only the last change of filter configuration to
-avoid multiple filter evaluations.
+avoid multiple filter evaluations. Each evaluation checks all rows of the autofilter.
+
+To add many values, set ``reapply`` to ``false`` and call ``IXLAutoFilter.Reapply()`` after the last value:
+
+.. code-block:: csharp
+
+   var autoFilter = range.SetAutoFilter();
+   foreach (var value in values)
+       autoFilter.Column(1).AddFilter(value, reapply: false);
+
+   autoFilter.Reapply();
 
 Regular filter
 --------------
