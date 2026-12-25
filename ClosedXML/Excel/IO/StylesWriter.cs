@@ -182,6 +182,22 @@ internal class StylesWriter
                     if (field.NumberFormatValue is { } fieldNumFmt)
                         usedNumberFormats.Add(fieldNumFmt);
                 }
+
+                foreach (var dataField in pt.DataFields)
+                {
+                    if (dataField.NumberFormatValue is { } dataFieldNumFmt)
+                        usedNumberFormats.Add(dataFieldNumFmt);
+                }
+            }
+        }
+
+        // A cache without a pivot table can stay in the file, because something outside of the worksheets uses it.
+        foreach (var pivotCache in workbook.PivotCachesInternal)
+        {
+            for (var fieldIndex = 0; fieldIndex < pivotCache.FieldCount; ++fieldIndex)
+            {
+                if (pivotCache.GetFieldValues(fieldIndex).NumberFormatValue is { } cacheFieldNumFmt)
+                    usedNumberFormats.Add(cacheFieldNumFmt);
             }
         }
 
@@ -766,7 +782,7 @@ internal class StylesWriter
             xml.WriteAttribute("shrinkToFit", shrinkToFit);
 
         if (alignment.ReadingOrder is { } readingOrder)
-            xml.WriteAttribute("readingOrder", readingOrder);
+            xml.WriteAttribute("readingOrder", (int)readingOrder);
 
         xml.WriteEndElement();
     }
