@@ -110,7 +110,7 @@ namespace ClosedXML.Excel.CalcEngine
                     var isArrayArgument = !context.IsArrayCalculation && fn.IsArrayParameter(i, parameters.Count);
                     context.IsArrayCalculation |= isArrayArgument;
                     var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
-                    var arg = i == fn.LambdaParameter ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
+                    var arg = fn.IsLambdaParameter(i, parameters.Count) ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
                     args[i] = fn.GetArgument(arg, isOmitted);
                     if (isArrayArgument)
                         context.IsArrayCalculation = false;

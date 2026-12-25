@@ -456,15 +456,40 @@ namespace ClosedXML.Excel.CalcEngine
             private static ValueNode CreateLambda(IReadOnlyList<ValueNode> argumentNodes)
             {
                 var parameters = new string[argumentNodes.Count - 1];
+                var requiredCount = 0;
                 for (var i = 0; i < parameters.Length; ++i)
                 {
-                    if (!TryGetLocalName(argumentNodes[i], out var name))
+                    var isOptional = TryGetOptionalName(argumentNodes[i], out var name);
+                    if (!isOptional && !TryGetLocalName(argumentNodes[i], out name))
                         return new ScalarNode(XLError.IncompatibleValue);
 
-                    parameters[i] = name;
+                    parameters[i] = name!;
+                    if (isOptional)
+                        continue;
+
+                    // Excel does not accept a required parameter after an optional one.
+                    if (requiredCount != i)
+                        return new ScalarNode(XLError.IncompatibleValue);
+
+                    ++requiredCount;
                 }
 
-                return new LambdaNode(parameters, argumentNodes[^1]);
+                return new LambdaNode(parameters, requiredCount, argumentNodes[^1]);
+            }
+
+            /// <summary>
+            /// Get the name of an optional parameter. A file has a prefix, e.g. <c>LAMBDA(_xlpm.x,_xlop.y,_xlpm.x)</c>. A
+            /// user writes <c>LAMBDA(x,[y],x)</c>, and the parser reads <c>[y]</c> as a column of a table.
+            /// </summary>
+            private static bool TryGetOptionalName(ValueNode node, [NotNullWhen(true)] out string? name)
+            {
+                name = node switch
+                {
+                    NameNode { Prefix: null } nameNode when LocalName.HasOptionalPrefix(nameNode.Name) => LocalName.RemovePrefix(nameNode.Name),
+                    StructuredReferenceNode { Prefix: null, Table: null, Area: StructuredReferenceArea.None } column when column.FirstColumn == column.LastColumn => column.FirstColumn,
+                    _ => null
+                };
+                return name is not null;
             }
 
             private static bool TryGetLocalName(ValueNode node, [NotNullWhen(true)] out string? name)

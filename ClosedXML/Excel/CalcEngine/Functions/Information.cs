@@ -215,23 +215,67 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             // The parameter is a single value, but the function needs the reference and not the value of the cell.
             var value = ctx.IsArrayCalculation ? args[0] : args[0].ImplicitIntersection(ctx);
+            return MapFormulas(ctx, value, false, static (_, _, _) => true);
+        }
+
+        internal static AnyValue FormulaText(CalcContext ctx, Span<AnyValue> args)
+        {
+            // A normal formula gets the text for the first cell of a reference.
+            if (!ctx.IsArrayCalculation && args[0].TryPickArea(out var area, out _))
+            {
+                var first = Area.FromRangeAddress(area).FirstPoint;
+                return MapFormulas(ctx, new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, new Area(first))), XLError.NoValueAvailable, GetText);
+            }
+
+            return MapFormulas(ctx, args[0], XLError.NoValueAvailable, GetText);
+
+            static ScalarValue GetText(XLWorksheet sheet, Point point, XLCellFormula formula)
+            {
+                // A protected sheet does not show the formula of a cell with the protection "Hidden".
+                if (sheet.Protection.IsProtected && sheet.GetStyleValue(point).Protection.Hidden)
+                    return XLError.NoValueAvailable;
+
+                // Excel has no longer formulas.
+                const int maxLength = 8192;
+                var text = formula.GetDisplayText();
+                return text.Length <= maxLength ? text : XLError.NoValueAvailable;
+            }
+        }
+
+        /// <summary>
+        /// Get a value for each cell of a reference from its formula.
+        /// </summary>
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="value">The reference. Another value is an error.</param>
+        /// <param name="noFormula">The value for a cell without a formula.</param>
+        /// <param name="getValue">Get the value for a cell with a formula.</param>
+        private static AnyValue MapFormulas(CalcContext ctx, AnyValue value, ScalarValue noFormula, Func<XLWorksheet, Point, XLCellFormula, ScalarValue> getValue)
+        {
             if (!value.TryPickArea(out var area, out var error))
                 return value.IsReference ? XLError.IncompatibleValue : error;
 
-            var formulas = (area.Worksheet ?? ctx.Worksheet).Internals.CellsCollection.FormulaSlice;
+            var sheet = area.Worksheet ?? ctx.Worksheet;
+            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
             var first = Area.FromRangeAddress(area).FirstPoint;
             if (area.RowSpan == 1 && area.ColumnSpan == 1)
-                return formulas.Get(first) is not null;
+                return GetValue(first).ToAnyValue();
 
-            var result = ctx.AllocateArray<ScalarValue>(area.RowSpan, area.ColumnSpan);
-            for (var row = 0; row < area.RowSpan; ++row)
+            // The cells after the last formula all have the same value.
+            var rows = Math.Clamp(formulas.MaxRow - first.Row + 1, 1, area.RowSpan);
+            var columns = Math.Clamp(formulas.MaxColumn - first.Column + 1, 1, area.ColumnSpan);
+            var result = ctx.AllocateArray<ScalarValue>(rows, columns);
+            for (var row = 0; row < rows; ++row)
             {
-                ctx.ThrowIfCancelled();
-                for (var column = 0; column < area.ColumnSpan; ++column)
-                    result[row, column] = formulas.Get(new Point(first.Row + row, first.Column + column)) is not null;
+                for (var column = 0; column < columns; ++column)
+                {
+                    ctx.ThrowIfCancelled();
+                    result[row, column] = GetValue(new Point(first.Row + row, first.Column + column));
+                }
             }
 
-            return new ConstArray(result);
+            return new ResizedArray(new ConstArray(result), area.RowSpan, area.ColumnSpan, noFormula);
+
+            ScalarValue GetValue(Point point) => formulas.Get(point) is { } formula ? getValue(sheet, point, formula) : noFormula;
         }
 
         private static bool IsLogical(ScalarValue value)

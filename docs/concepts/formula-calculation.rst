@@ -78,7 +78,7 @@ formulas that read the range as dirty:
    wb.MarkDependentsDirty(ws.Row(2));
    wb.RecalculateDirtyFormulas();
 
-A change of an autofilter marks each formula with ``SUBTOTAL`` as dirty. It also
+A change of an autofilter marks each formula with ``SUBTOTAL`` or ``AGGREGATE`` as dirty. It also
 marks a formula if only a calculation can find its cells, e.g. a formula with
 ``INDIRECT`` or ``OFFSET``.
 
@@ -297,13 +297,18 @@ The conversion of a number to a text keeps at most 15 significant digits, e.g.
 or less. This applies to ``&`` and to each text argument of a function, e.g.
 ``CONCAT`` or ``LEN``.
 
-Hidden rows in SUBTOTAL
-=======================
+Hidden rows in SUBTOTAL and AGGREGATE
+=====================================
 
 ``SUBTOTAL`` ignores the rows that a filter hides, for each function number. The
 function numbers 101 to 111 also ignore the other hidden rows. The sheet doesn't
 know who hid a row. So each hidden row in the data range of an autofilter with a
 condition is a row that the filter hides.
+
+``AGGREGATE`` ignores all hidden rows with the options 1, 3, 5 and 7. With the
+other options, it uses each hidden row, also a row that a filter hides. With the
+options 0 to 3, it ignores the cells with a formula that has ``SUBTOTAL`` or
+``AGGREGATE``.
 
 1904 date system
 ================

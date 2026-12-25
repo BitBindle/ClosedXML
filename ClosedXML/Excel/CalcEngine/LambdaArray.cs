@@ -62,6 +62,30 @@ internal abstract class LambdaArray : ScalarArray
         }
     }
 
+    /// <summary>
+    /// Call the lambda for one item of an array. The calculation of the lambda is a calculation of an array, also in a
+    /// normal formula.
+    /// </summary>
+    internal AnyValue CallForItem(CalcContext caller, AnyValue[] args)
+    {
+        var isArrayCalculation = caller.IsArrayCalculation;
+        caller.IsArrayCalculation = true;
+        try
+        {
+            return Call(caller, args);
+        }
+        finally
+        {
+            caller.IsArrayCalculation = isArrayCalculation;
+        }
+    }
+
+    /// <summary>
+    /// Has a call the same result for each blank cell of a sheet? If not, or if it is not known, the lambda must
+    /// calculate each cell.
+    /// </summary>
+    internal abstract bool HasSameResultForBlankCells { get; }
+
     protected abstract AnyValue Evaluate(CalcContext caller, AnyValue[] args);
 }
 
@@ -91,17 +115,20 @@ internal sealed class FormulaLambda : LambdaArray
         _visitor = visitor;
     }
 
-    internal override int MinArguments => _node.Parameters.Count;
+    internal override int MinArguments => _node.RequiredCount;
 
     internal override int MaxArguments => _node.Parameters.Count;
 
     internal override string Label => "CUSTOM";
 
+    internal override bool HasSameResultForBlankCells => PositionVisitor.IsIndependentOfPosition(_node, _localNames);
+
     protected override AnyValue Evaluate(CalcContext caller, AnyValue[] args)
     {
+        // A blank value is an omitted argument for ISOMITTED.
         var localNames = _localNames;
-        for (var i = 0; i < args.Length; ++i)
-            localNames = new LocalNames<AnyValue>(localNames, _node.Parameters[i], args[i]);
+        for (var i = 0; i < _node.Parameters.Count; ++i)
+            localNames = new LocalNames<AnyValue>(localNames, _node.Parameters[i], i < args.Length ? args[i] : AnyValue.Blank);
 
         var (outerNames, outerDepth, outerIsArray) = (_context.LocalNames, _context.LambdaDepth, _context.IsArrayCalculation);
         try
@@ -142,6 +169,8 @@ internal sealed class FunctionLambda : LambdaArray
     internal override int MaxArguments => _function.MaxParams;
 
     internal override string Label { get; }
+
+    internal override bool HasSameResultForBlankCells => PositionVisitor.IsIndependentOfPosition(Label);
 
     internal static bool HasPrefix(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 

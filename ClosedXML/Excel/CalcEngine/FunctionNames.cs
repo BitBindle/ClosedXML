@@ -14,7 +14,7 @@ internal static class FunctionNames
     private static readonly string[] MissingFunctions =
     [
         "CUBEKPIMEMBER", "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
-        "GETPIVOTDATA", "JIS", "PHONETIC", "RTD",
+        "GETPIVOTDATA", "PHONETIC", "RTD",
     ];
 
     /// <summary>
@@ -22,7 +22,7 @@ internal static class FunctionNames
     /// </summary>
     private static readonly string[] OtherFutureFunctions =
     [
-        "CALL", "CHOOSE", "COPILOT", "DATESTRING", "DAVERAGE", "DBCS", "DETECTLANGUAGE", "DGET",
+        "CALL", "CHOOSE", "COPILOT", "DATESTRING", "DAVERAGE", "DETECTLANGUAGE", "DGET",
         "DMAX", "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EUROCONVERT",
         "IMAGE", "ISTHAIDIGIT", "NUMBERSTRING",
         "REGISTER.ID", "ROUNDBAHTDOWN", "ROUNDBAHTUP", "STOCKHISTORY", "THAIDAYOFWEEK", "THAIDIGIT",

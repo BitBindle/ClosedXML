@@ -163,6 +163,28 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the text that Excel shows for the formula, e.g. <c>=SUM(A1:A3)</c>. An array formula is in braces.
+        /// </summary>
+        internal string GetDisplayText()
+        {
+            return Type switch
+            {
+                FormulaType.Array => $"{{={DisplayTextVisitor.GetText(A1)}}}",
+                FormulaType.DataTable => $"{{={GetDataTableText()}}}",
+                _ => $"={DisplayTextVisitor.GetText(A1)}"
+            };
+
+            string GetDataTableText()
+            {
+                var input1 = Input1Deleted ? "#REF!" : Input1.ToString();
+                if (Is2DDataTable)
+                    return $"TABLE({input1},{(Input2Deleted ? "#REF!" : Input2.ToString())})";
+
+                return IsRowDataTable ? $"TABLE({input1},)" : $"TABLE(,{input1})";
+            }
+        }
+
+        /// <summary>
         /// A factory method to create a normal A1 formula. Doesn't affect recalculation version.
         /// </summary>
         /// <param name="formulaA1">Formula in A1 form. Shouldn't start with <c>=</c>.</param>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using ClosedXML.Excel.CalcEngine.Functions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine.Visitors;
@@ -9,6 +10,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// Adds the prefix of a file to the names of <c>LET</c> and the parameters of <c>LAMBDA</c>, e.g. <c>LET(x,1,x+y)</c> to
 /// <c>LET(_xlpm.x,1,_xlpm.x+y)</c>. The name <c>y</c> can be a defined name, so it stays as it is. The class also adds the
 /// prefix of a function that is an argument, e.g. <c>GROUPBY(A1:A9,B1:B9,SUM)</c> to <c>GROUPBY(A1:A9,B1:B9,_xleta.SUM)</c>.
+/// An optional parameter has a different prefix, e.g. <c>LAMBDA(x,[y],x)</c> to <c>LAMBDA(_xlpm.x,_xlop.y,_xlpm.x)</c>.
 /// </summary>
 /// <remarks>
 /// A local name can be the name of a function, e.g. <c>LET(max,MAX(A1:A3),MAX(max,1))</c>. The call is a call of the
@@ -19,6 +21,11 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     private static readonly LocalNameVisitor Instance = new();
 
     /// <summary>
+    /// Only a formula with one of these functions can have local names or functions as arguments.
+    /// </summary>
+    private static readonly string[] Functions = ["LET", "LAMBDA", "GROUPBY", "PIVOTBY", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY"];
+
+    /// <summary>
     /// Add the prefix to the local names and to the functions as arguments that don't have it.
     /// </summary>
     /// <param name="formula">The formula in A1 form.</param>
@@ -26,22 +33,21 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     internal static string AddPrefixes(string formula)
     {
         // Most formulas with a future function don't have these functions, so don't parse them.
-        if (!formula.Contains("LET", StringComparison.OrdinalIgnoreCase) && !formula.Contains("LAMBDA", StringComparison.OrdinalIgnoreCase) &&
-            !formula.Contains("GROUPBY", StringComparison.OrdinalIgnoreCase) && !formula.Contains("PIVOTBY", StringComparison.OrdinalIgnoreCase))
+        if (!System.Array.Exists(Functions, function => formula.Contains(function, StringComparison.OrdinalIgnoreCase)))
             return formula;
 
         var root = FormulaParser<object?, object?, string>.CellFormulaA1(formula, formula, Instance);
-        var positions = new SortedDictionary<int, string>();
+        var positions = new SortedDictionary<int, (string Prefix, Node? Optional)>();
         FindPositions(root as Node, null, positions);
         if (positions.Count == 0)
             return formula;
 
         var result = new StringBuilder(formula.Length + positions.Count * LocalName.Prefix.Length);
         var copied = 0;
-        foreach (var (position, prefix) in positions)
+        foreach (var (position, (prefix, optional)) in positions)
         {
-            result.Append(formula, copied, position - copied).Append(prefix);
-            copied = position;
+            result.Append(formula, copied, position - copied).Append(prefix).Append(optional?.Name);
+            copied = position + (optional?.OptionalLength ?? 0);
         }
 
         return result.Append(formula, copied, formula.Length - copied).ToString();
@@ -82,6 +88,14 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
         return new Node(range.Start, name.ToString(), false, []);
     }
 
+    public override object? StructureReference(string context, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        // An optional parameter has the text of a column in a table.
+        return area == StructuredReferenceArea.None && firstColumn.SequenceEqual(lastColumn)
+            ? new Node(range.Start, firstColumn.ToString(), false, [], range.End - range.Start)
+            : null;
+    }
+
     public override object? BinaryNode(string context, SymbolRange range, BinaryOperation operation, object? leftNode, object? rightNode)
     {
         return leftNode is null && rightNode is null ? null : new Node(range.Start, null, false, [leftNode, rightNode]);
@@ -91,28 +105,30 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
     public override object? Nested(string context, SymbolRange range, object? node) => node;
 
-    private static void FindPositions(Node? node, LocalNames<object?>? names, SortedDictionary<int, string> positions, bool acceptsFunction = false)
+    private static void FindPositions(Node? node, LocalNames<object?>? names, SortedDictionary<int, (string Prefix, Node? Optional)> positions, bool acceptsFunction = false)
     {
-        if (node is null)
+        // Text in brackets is a column, if it is not in the list of the parameters.
+        if (node is null || node.OptionalLength > 0)
             return;
 
         FormulaParser.EnsureSufficientStack();
-        var (start, name, isFunction, children) = node;
+        var (start, name, isFunction, children, _) = node;
         var isLet = isFunction && IsFunction(name, "LET");
         if (!isLet && !(isFunction && IsFunction(name, "LAMBDA")))
         {
             if (name is not null && !LocalName.HasPrefix(name) && LocalNames<object?>.TryGetValue(names, name, out _) &&
                 (!isFunction || !FunctionNames.IsFunction(name)))
             {
-                positions[start] = LocalName.Prefix;
+                positions[start] = (LocalName.Prefix, null);
             }
             else if (acceptsFunction && !isFunction && name is not null && FunctionNames.IsFunction(name))
             {
-                positions[start] = FunctionLambda.Prefix;
+                positions[start] = (FunctionLambda.Prefix, null);
             }
 
             // The functions can also be in HSTACK or VSTACK.
-            var lambdaParameter = isFunction && IsFunction(name, "GROUPBY") ? 2 : isFunction && IsFunction(name, "PIVOTBY") ? 3 : -1;
+            var lambdaParameter = isFunction && IsFunction(name, "GROUPBY") ? 2 : isFunction && IsFunction(name, "PIVOTBY") ? 3 :
+                isFunction && LambdaFunctions.CallsLastArgument(GetFunctionName(name)) ? children.Count - 1 : -1;
             var isStack = acceptsFunction && isFunction && (IsFunction(name, "HSTACK") || IsFunction(name, "VSTACK"));
             for (var i = 0; i < children.Count; ++i)
                 FindPositions(children[i] as Node, names, positions, isStack || i == lambdaParameter);
@@ -134,8 +150,18 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
             if (children[i] is not Node { Name: { } localName, IsFunction: false } nameNode)
                 continue;
 
-            if (!LocalName.HasPrefix(localName))
-                positions[nameNode.Start] = LocalName.Prefix;
+            if (nameNode.OptionalLength > 0)
+            {
+                // LET has no optional names.
+                if (isLet)
+                    continue;
+
+                positions[nameNode.Start] = (LocalName.OptionalPrefix, nameNode);
+            }
+            else if (!LocalName.HasPrefix(localName) && !LocalName.HasOptionalPrefix(localName))
+            {
+                positions[nameNode.Start] = (LocalName.Prefix, null);
+            }
 
             if (isLet)
                 FindPositions(children[++i] as Node, names, positions);
@@ -146,12 +172,14 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
     private static bool IsFunction(string? name, string function)
     {
+        return GetFunctionName(name).Equals(function, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ReadOnlySpan<char> GetFunctionName(string? name)
+    {
         const string futurePrefix = "_xlfn.";
         var text = name.AsSpan();
-        if (text.StartsWith(futurePrefix, StringComparison.OrdinalIgnoreCase))
-            text = text[futurePrefix.Length..];
-
-        return text.Equals(function, StringComparison.OrdinalIgnoreCase);
+        return text.StartsWith(futurePrefix, StringComparison.OrdinalIgnoreCase) ? text[futurePrefix.Length..] : text;
     }
 
     /// <summary>
@@ -161,5 +189,6 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     /// <param name="Name">The text of the name or of the function. <c>null</c> if it can't be a local name.</param>
     /// <param name="IsFunction">Is the node a function?</param>
     /// <param name="Children">The arguments of a function or the operands of an operator.</param>
-    private sealed record Node(int Start, string? Name, bool IsFunction, IReadOnlyList<object?> Children);
+    /// <param name="OptionalLength">The number of characters of an optional parameter with its brackets, or 0.</param>
+    private sealed record Node(int Start, string? Name, bool IsFunction, IReadOnlyList<object?> Children, int OptionalLength = 0);
 }

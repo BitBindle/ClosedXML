@@ -53,7 +53,15 @@ internal static class LocalName
 {
     internal const string Prefix = "_xlpm.";
 
+    /// <summary>
+    /// The prefix of an optional parameter in the list of the parameters. The result of the lambda uses <see cref="Prefix"/>
+    /// for the parameter, e.g. <c>_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.x+_xlpm.y)</c>. Both prefixes have the same length.
+    /// </summary>
+    internal const string OptionalPrefix = "_xlop.";
+
     internal static bool HasPrefix(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 
-    internal static string RemovePrefix(string name) => HasPrefix(name) ? name[Prefix.Length..] : name;
+    internal static bool HasOptionalPrefix(string name) => name.StartsWith(OptionalPrefix, StringComparison.OrdinalIgnoreCase);
+
+    internal static string RemovePrefix(string name) => HasPrefix(name) || HasOptionalPrefix(name) ? name[Prefix.Length..] : name;
 }

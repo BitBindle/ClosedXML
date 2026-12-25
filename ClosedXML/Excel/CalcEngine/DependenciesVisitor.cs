@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Functions;
 using ClosedXML.Extensions;
 
 namespace ClosedXML.Excel.CalcEngine
@@ -193,8 +194,7 @@ namespace ClosedXML.Excel.CalcEngine
             // return references, per grammar.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
-            if (XLHelper.FunctionComparer.Equals(node.Name, "INDIRECT") ||
-                XLHelper.FunctionComparer.Equals(node.Name, "OFFSET"))
+            if (ReturnsUnknownReference(node.Name))
             {
                 // The result reference is known only at evaluation, so the formula depends on
                 // every cell. A change anywhere marks it dirty, like a volatile function in Excel.
@@ -312,11 +312,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (XLHelper.FunctionComparer.Equals(node.Name, "SINGLE") && node.Parameters.Count == 1)
                 return node.Parameters[0].Accept(context, this);
 
-            if (context.Workbook.CalcEngine.GetLambdaParameter(node.Name) is { } lambdaParameter)
+            var isReduce = XLHelper.FunctionComparer.Equals(node.Name, "REDUCE");
+            if (isReduce || LambdaFunctions.CallsLastArgument(node.Name))
+                return VisitItemFunction(context, node, isReduce);
+
+            if (context.Workbook.CalcEngine.GetFunction(node.Name) is { LambdaParameter: not null } function)
             {
                 for (var i = 0; i < node.Parameters.Count; ++i)
                 {
-                    if (i == lambdaParameter)
+                    if (function.IsLambdaParameter(i, node.Parameters.Count))
                         VisitFunctions(context, node.Parameters[i]);
                     else if (node.Parameters[i].Accept(context, this) is { } areas)
                         context.AddAreas(areas);
@@ -325,12 +329,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return null;
             }
 
-            if (XLHelper.FunctionComparer.Equals(node.Name, "SUBTOTAL"))
-                context.Dependencies.Settings |= CalculationSettings.FilteredRows;
-            else if (XLHelper.FunctionComparer.Equals(node.Name, "INFO"))
-                context.Dependencies.Settings |= CalculationSettings.CalculationMode;
-            else if (XLHelper.FunctionComparer.Equals(node.Name, "CELL"))
-                context.Dependencies.Settings |= CalculationSettings.FileName;
+            AddSettings(context, node.Name);
 
             // All other functions can have references as arguments, but not as an output value.
             foreach (var parameterNode in node.Parameters)
@@ -343,6 +342,91 @@ namespace ClosedXML.Excel.CalcEngine
             return null;
         }
 
+        private static bool ReturnsUnknownReference(string function)
+        {
+            return XLHelper.FunctionComparer.Equals(function, "INDIRECT") || XLHelper.FunctionComparer.Equals(function, "OFFSET");
+        }
+
+        /// <summary>
+        /// Add the states of the workbook that the function reads.
+        /// </summary>
+        private static void AddSettings(DependenciesContext context, string function)
+        {
+            if (XLHelper.FunctionComparer.Equals(function, "SUBTOTAL") || XLHelper.FunctionComparer.Equals(function, "AGGREGATE"))
+                context.Dependencies.Settings |= CalculationSettings.FilteredRows;
+            else if (XLHelper.FunctionComparer.Equals(function, "INFO"))
+                context.Dependencies.Settings |= CalculationSettings.CalculationMode;
+            else if (XLHelper.FunctionComparer.Equals(function, "CELL"))
+                context.Dependencies.Settings |= CalculationSettings.FileName;
+            else if (XLHelper.FunctionComparer.Equals(function, "FORMULATEXT"))
+                context.Dependencies.Settings |= CalculationSettings.FormulaText;
+        }
+
+        /// <summary>
+        /// Visit a function that calls the lambda in its last argument for each item, row or column of the other arguments.
+        /// The value of a parameter can be a reference to a part of the argument.
+        /// </summary>
+        /// <param name="context">The context of the formula.</param>
+        /// <param name="node">The function.</param>
+        /// <param name="isReduce">Is the result the last result of the lambda? It can be a reference.</param>
+        private List<SheetArea>? VisitItemFunction(DependenciesContext context, FunctionNode node, bool isReduce)
+        {
+            var itemArguments = GetArguments(context, node.Parameters.Take(node.Parameters.Count - 1).ToList());
+            for (var i = 0; i < itemArguments.Length; ++i)
+            {
+                // The first call can get a lambda, but the next call can get a different one.
+                itemArguments[i] = new LocalDependency(itemArguments[i].Areas, null);
+            }
+
+            var functionNode = node.Parameters[^1];
+            if (functionNode.Accept(context, this) is { } functionAreas)
+                context.AddAreas(functionAreas);
+
+            if (functionNode is NameNode { Prefix: null } name && FunctionLambda.HasPrefix(name.Name))
+            {
+                VisitFunction(context, name);
+
+                // A function such as CHOOSE returns one of its arguments.
+                return isReduce ? itemArguments.SelectMany(static x => x.Areas ?? []).ToList() : null;
+            }
+
+            var lambda = GetKnownLambda(context, functionNode);
+            var result = VisitLambdaCall(context, lambda, itemArguments);
+
+            // The first parameter of the lambda also gets the previous result, and it can be a different reference.
+            var hasPreviousResult = isReduce || XLHelper.FunctionComparer.Equals(node.Name, "SCAN");
+            if (hasPreviousResult && result is not null && !Covers(itemArguments[0].Areas, result))
+            {
+                var firstAreas = itemArguments[0].Areas ?? [];
+                itemArguments[0] = new LocalDependency([.. firstAreas, .. result], null);
+                var nextResult = VisitLambdaCall(context, lambda, itemArguments);
+                if (nextResult is not null && !Covers(itemArguments[0].Areas, nextResult))
+                    context.AddAllCells();
+            }
+
+            if (result is not null)
+                context.AddAreas(result);
+
+            return isReduce ? result : null;
+
+            static bool Covers(List<SheetArea>? areas, List<SheetArea> other)
+            {
+                return areas is not null && other.TrueForAll(area => areas.Exists(x => XLHelper.SheetComparer.Equals(x.Name, area.Name) && x.Area.Covers(area.Area)));
+            }
+        }
+
+        /// <summary>
+        /// Visit a function that is an argument, e.g. <c>_xleta.SUM</c>.
+        /// </summary>
+        private static void VisitFunction(DependenciesContext context, NameNode node)
+        {
+            var function = node.Name[FunctionLambda.Prefix.Length..];
+            if (ReturnsUnknownReference(function))
+                context.AddAllCells();
+
+            AddSettings(context, function);
+        }
+
         /// <summary>
         /// Visit the argument with the functions that another function calls. The arguments of the calls are values.
         /// </summary>
@@ -350,7 +434,10 @@ namespace ClosedXML.Excel.CalcEngine
         {
             FormulaParser.EnsureSufficientStack();
             if (node is NameNode { Prefix: null } name && FunctionLambda.HasPrefix(name.Name))
+            {
+                VisitFunction(context, name);
                 return;
+            }
 
             if (node is FunctionNode { Prefix: null } stack)
             {
@@ -535,8 +622,12 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             var parameters = lambda.Node.Parameters;
-            if (parameters.Count != arguments.Length)
+            if (arguments.Length < lambda.Node.RequiredCount || arguments.Length > parameters.Count)
                 return null;
+
+            // The value of an omitted parameter is blank.
+            if (arguments.Length < parameters.Count)
+                arguments = [.. arguments, .. Enumerable.Repeat(new LocalDependency(null, null), parameters.Count - arguments.Length)];
 
             foreach (var outerCall in context.LambdaCalls)
             {
