@@ -1,0 +1,370 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using ClosedXML.Excel;
+using ClosedXML.Excel.IO;
+using ClosedXML.Tests.Utils;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.Loading;
+
+[TestFixture]
+[Issue("330")]
+internal class StrictFormatTests
+{
+    private const string MainNs = "http://purl.oclc.org/ooxml/spreadsheetml/main";
+    private const string DrawingNs = "http://purl.oclc.org/ooxml/drawingml/main";
+    private const string CompatibilityNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    private const string VmlNs = "urn:schemas-microsoft-com:vml";
+    private const string ExcelFile = @"TryToLoad\LO\xlsx\universal-content-strict.xlsx";
+
+    [Test]
+    public void Strict_file_of_excel_is_loaded_and_saved()
+    {
+        using var stream = OpenResource(ExcelFile);
+        using var wb = new XLWorkbook(stream);
+        AssertContent(wb);
+        Assert.AreEqual(11, wb.Worksheet(1).Cell("C4").CachedValue);
+        using var saved = PackageEditor.Save(wb);
+
+        Assert.IsEmpty(StrictPackage.GetStrictParts(saved));
+        using var reloaded = new XLWorkbook(saved);
+        AssertContent(reloaded);
+
+        static void AssertContent(XLWorkbook wb)
+        {
+            CollectionAssert.AreEqual(new[] { "Sheet1", "Sheet2" }, wb.Worksheets.Select(ws => ws.Name));
+            var ws = wb.Worksheet("Sheet1");
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+            Assert.AreEqual("2*3", ws.Cell("C1").FormulaA1);
+            Assert.AreEqual("E2:F3", ws.MergedRanges.Single().RangeAddress.ToString());
+
+            Assert.AreEqual("Test", ws.Cell("H3").GetComment().Text);
+        }
+    }
+
+    [TestCase(@"TryToLoad\AllShapes.xlsx")]
+    [TestCase(@"TryToLoad\CommentAndButton.xlsx")]
+    [TestCase(@"TryToLoad\CommentsWithColorNamesAndIndexes.xlsx")]
+    [TestCase(@"TryToLoad\InvalidColors.xlsx")]
+    [TestCase(@"TryToLoad\TemplateWithTableSourcePivotTables.xlsx")]
+    [TestCase(@"Other\Charts\PreserveCharts\inputfile.xlsx")]
+    [TestCase(@"Other\ExternalLinks\WorkbookWithExternalLink.xlsx")]
+    [TestCase(@"Other\PivotTableReferenceFiles\ChartsheetAndPivotTable.xlsx")]
+    [TestCase(@"Other\Shapes\sheet-with-form-controls-input.xlsx")]
+    [TestCase(@"Examples\PivotTables\PivotTables.xlsx")]
+    [TestCase(@"Examples\Styles\StyleBorder.xlsx")]
+    public void Save_of_strict_file_is_the_same_as_save_of_transitional_file(string resource)
+    {
+        using var transitional = OpenResource(resource);
+        using var strict = StrictPackage.FromTransitional(transitional);
+        Assert.IsNotEmpty(StrictPackage.GetStrictParts(strict));
+
+        using var expected = Save(transitional);
+        using var actual = Save(strict);
+
+        Assert.IsEmpty(StrictPackage.GetStrictParts(actual));
+        var expectedParts = ReadParts(expected);
+        var actualParts = ReadParts(actual);
+        CollectionAssert.AreEquivalent(expectedParts.Keys, actualParts.Keys);
+        foreach (var (name, content) in expectedParts)
+            Assert.AreEqual(content, actualParts[name], name);
+
+        static MemoryStream Save(Stream package)
+        {
+            using var wb = new XLWorkbook(package);
+            return PackageEditor.Save(wb, validate: false);
+        }
+    }
+
+    [Test]
+    public void Iso_dates_of_strict_file_are_dates()
+    {
+        using var strict = CreateStrictFile();
+        PackageEditor.Edit(strict, "xl/worksheets/sheet1.xml", xml => xml.Replace(
+            "<x:sheetData>",
+            "<x:sheetData><x:row r=\"1\"><x:c r=\"C1\" t=\"d\"><x:v>1990-01-01</x:v></x:c><x:c r=\"D1\" t=\"d\"><x:v>2024-02-29T13:30:15.5</x:v></x:c><x:c r=\"E1\" t=\"d\"><x:v>18:00:00</x:v></x:c></x:row>"));
+
+        using var wb = new XLWorkbook(strict);
+        var ws = wb.Worksheet(1);
+        Assert.AreEqual(new DateTime(1990, 1, 1), ws.Cell("C1").GetDateTime());
+        Assert.AreEqual(new DateTime(2024, 2, 29, 13, 30, 15, 500), ws.Cell("D1").GetDateTime());
+        Assert.AreEqual(TimeSpan.FromHours(18), ws.Cell("E1").GetTimeSpan());
+        using var saved = PackageEditor.Save(wb);
+        CollectionAssert.Contains(PackageEditor.ReadElements(saved, "xl/worksheets/sheet1.xml", "v"), "<v>32874</v>");
+    }
+
+    [Test]
+    public void Load_does_not_change_strict_file_and_save_writes_transitional_file()
+    {
+        using var file = new TemporaryFile();
+        using (var strict = CreateStrictFile())
+            File.WriteAllBytes(file.Path, strict.ToArray());
+
+        var original = File.ReadAllBytes(file.Path);
+        using (var wb = new XLWorkbook(file.Path))
+        {
+            Assert.AreEqual($"XLWorkbook({file.Path})", wb.ToString());
+            Assert.AreEqual(original, File.ReadAllBytes(file.Path));
+
+            wb.Worksheet(1).Cell("A1").Value = "first save";
+            wb.Save(true);
+            AssertFile("first save");
+
+            wb.Worksheet(1).Cell("A1").Value = "second save";
+            wb.Save(true);
+            AssertFile("second save");
+        }
+
+        void AssertFile(string expected)
+        {
+            using var stream = new MemoryStream(File.ReadAllBytes(file.Path));
+            Assert.IsEmpty(StrictPackage.GetStrictParts(stream));
+            using var wb = new XLWorkbook(stream);
+            Assert.AreEqual(expected, wb.Worksheet(1).Cell("A1").Value);
+            Assert.AreEqual(XLBorderStyleValues.Thick, wb.Worksheet(1).Cell("A1").Style.Border.LeftBorder);
+
+            // The strict file has the VML shape of the comment only in a choice.
+            Assert.AreEqual(XLColor.Red, wb.Worksheet(1).Cell("A2").GetComment().Style.ColorsAndLines.FillColor);
+        }
+    }
+
+    [Test]
+    public void Load_does_not_change_strict_stream_and_save_writes_transitional_file([Values] bool saveAs)
+    {
+        using var stream = CreateStrictFile();
+        var original = stream.ToArray();
+        using var wb = new XLWorkbook(stream);
+        Assert.AreEqual(original, stream.ToArray());
+
+        for (var i = 1; i <= 2; ++i)
+        {
+            wb.Worksheet(1).Cell("A1").Value = i;
+            if (saveAs)
+                wb.SaveAs(stream, true);
+            else
+                wb.Save(true);
+
+            Assert.IsEmpty(StrictPackage.GetStrictParts(stream));
+            using var reloaded = new XLWorkbook(stream);
+            Assert.AreEqual(i, reloaded.Worksheet(1).Cell("A1").Value);
+        }
+    }
+
+    [Test]
+    public async Task Strict_stream_that_cannot_seek_is_loaded()
+    {
+        using var strict = CreateStrictFile();
+        using var wb = await XLWorkbook.LoadAsync(new ForwardOnlyReadStream(strict.ToArray()));
+
+        Assert.AreEqual("text", wb.Worksheet(1).Cell("A1").Value);
+        Assert.Throws<InvalidOperationException>(() => wb.Save());
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(StrictPackage.GetStrictParts(saved));
+    }
+
+    [Test]
+    public void Strict_file_can_be_a_template()
+    {
+        using var file = new TemporaryFile();
+        using (var strict = CreateStrictFile())
+            File.WriteAllBytes(file.Path, strict.ToArray());
+
+        using var wb = XLWorkbook.OpenFromTemplate(file.Path);
+
+        Assert.AreEqual("text", wb.Worksheet(1).Cell("A1").Value);
+        Assert.AreEqual("XLWorkbook(new)", wb.ToString());
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(StrictPackage.GetStrictParts(saved));
+    }
+
+    [Test]
+    public void Parts_without_strict_namespace_keep_their_bytes_and_other_encodings_are_converted()
+    {
+        // The first part has no valid XML, and the second part has only a URL in the text of a file that is not XML.
+        var parts = new Dictionary<string, byte[]>
+        {
+            ["custom.xml"] = Encoding.UTF8.GetBytes("<a><b></a>"),
+            ["data.bin"] = Encoding.UTF8.GetBytes(DrawingNs),
+            ["little.xml"] = GetUtf16(Encoding.Unicode),
+            ["big.xml"] = GetUtf16(Encoding.BigEndianUnicode),
+        };
+        using var strict = new MemoryStream();
+        using (var archive = new ZipArchive(strict, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in parts)
+            {
+                using var part = archive.CreateEntry(name).Open();
+                part.Write(content);
+            }
+        }
+
+        using var transitional = StrictPackageConverter.ToTransitional(strict);
+
+        using var converted = new ZipArchive(transitional);
+        Assert.AreEqual(parts["custom.xml"], Read("custom.xml"));
+        Assert.AreEqual(parts["data.bin"], Read("data.bin"));
+        foreach (var name in new[] { "little.xml", "big.xml" })
+            Assert.AreEqual("http://schemas.openxmlformats.org/drawingml/2006/main", XElement.Load(new MemoryStream(Read(name))).Name.NamespaceName);
+
+        static byte[] GetUtf16(Encoding encoding) => [.. encoding.GetPreamble(), .. encoding.GetBytes($"<a xmlns=\"{DrawingNs}\"/>")];
+
+        byte[] Read(string name)
+        {
+            using var part = converted.GetEntry(name)!.Open();
+            using var content = new MemoryStream();
+            part.CopyTo(content);
+            return content.ToArray();
+        }
+    }
+
+    [TestCase("spreadsheetml/main", "spreadsheetml/2006/main")]
+    [TestCase("drawingml/spreadsheetDrawing", "drawingml/2006/spreadsheetDrawing")]
+    [TestCase("officeDocument/relationships", "officeDocument/2006/relationships")]
+    [TestCase("officeDocument/docPropsVTypes", "officeDocument/2006/docPropsVTypes")]
+    [TestCase("officeDocument/extendedProperties", "officeDocument/2006/extended-properties")]
+    [TestCase("officeDocument/customProperties", "officeDocument/2006/custom-properties")]
+    [TestCase("officeDocument/relationships/worksheet", "officeDocument/2006/relationships/worksheet")]
+    [TestCase("officeDocument/relationships/customXml", "officeDocument/2006/relationships/customXml")]
+    [TestCase("officeDocument/relationships/extendedProperties", "officeDocument/2006/relationships/extended-properties")]
+    [TestCase("officeDocument/relationships/customProperties", "officeDocument/2006/relationships/custom-properties")]
+    [TestCase("officeDocument/relationships/metadata/thumbnail", "package/2006/relationships/metadata/thumbnail")]
+    public void Strict_uri_has_a_transitional_uri(string strict, string transitional)
+    {
+        Assert.AreEqual("http://schemas.openxmlformats.org/" + transitional, StrictPartConverter.ToTransitionalUri(StrictPackage.StrictNamespaceStart + strict));
+    }
+
+    [TestCase("http://schemas.microsoft.com/office/spreadsheetml/2009/9/main")]
+    [TestCase("http://purl.org/dc/terms/")]
+    [TestCase("http://purl.oclc.org/ooxml/other")]
+    public void Other_uri_stays_as_it_is(string uri)
+    {
+        Assert.AreEqual(uri, StrictPartConverter.ToTransitionalUri(uri));
+    }
+
+    // A percentage of DrawingML is in thousandths of a percent.
+    [TestCase("<a:alpha val='50%'/>", "<a:alpha val='50000'/>")]
+    [TestCase("<a:gs pos='33.333%'/>", "<a:gs pos='33333'/>")]
+    [TestCase("<a:fillToRect t='-80%' b='180%'/>", "<a:fillToRect t='-80000' b='180000'/>")]
+    [TestCase("<a:rPr baseline='30%' spc='1.5pt'/>", "<a:rPr baseline='30000' spc='150'/>")]
+    [TestCase("<a:miter lim='800%'/>", "<a:miter lim='800000'/>")]
+    // A length without a unit is in EMU.
+    [TestCase("<a:off x='1.5in' y='-1cm'/>", "<a:off x='1371600' y='-360000'/>")]
+    [TestCase("<a:bodyPr lIns='1mm' tIns='1pt' rIns='1pc' bIns='1pi'/>", "<a:bodyPr lIns='36000' tIns='12700' rIns='152400' bIns='152400'/>")]
+    [TestCase("<xdr:colOff>0.5in</xdr:colOff>", "<xdr:colOff>457200</xdr:colOff>")]
+    // A percentage of a chart is in percents.
+    [TestCase("<c:gapWidth val='150%'/>", "<c:gapWidth val='150'/>")]
+    [TestCase("<c:numFmt formatCode='0%'/>", "<c:numFmt formatCode='0%'/>")]
+    [TestCase("<a:graphicData uri='http://purl.oclc.org/ooxml/drawingml/chart'/>", "<a:graphicData uri='http://schemas.openxmlformats.org/drawingml/2006/chart'/>")]
+    // These values are text or the name of a guide.
+    [TestCase("<xdr:cNvPr name='50%' descr='1in'/>", "<xdr:cNvPr name='50%' descr='1in'/>")]
+    [TestCase("<a:pt x='hc' y='begin'/>", "<a:pt x='hc' y='begin'/>")]
+    [TestCase("<a:off x='99999999999in' y='x%'/>", "<a:off x='99999999999in' y='x%'/>")]
+    [TestCase("<a:t>50% 1in</a:t>", "<a:t>50% 1in</a:t>")]
+    public void Values_of_drawing_are_converted(string strict, string transitional)
+    {
+        AssertPart(
+            Root(strict),
+            Root(transitional).Replace("http://purl.oclc.org/ooxml/drawingml/", "http://schemas.openxmlformats.org/drawingml/2006/"));
+
+        static string Root(string content) =>
+            $"<r xmlns:a='{DrawingNs}' xmlns:c='http://purl.oclc.org/ooxml/drawingml/chart' xmlns:xdr='http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing'>{content}</r>";
+    }
+
+    // The content of the choice that requires VML is the content of a transitional file.
+    [TestCase("<mc:AlternateContent><mc:Choice Requires='v'><legacyDrawing/></mc:Choice></mc:AlternateContent><b/>", "<legacyDrawing/><b/>")]
+    [TestCase("<mc:AlternateContent> <mc:Choice Requires=' v '><b><c/></b></mc:Choice><mc:Fallback><d><e/></d><f/></mc:Fallback></mc:AlternateContent><g/>", " <b><c/></b><g/>")]
+    [TestCase("<mc:AlternateContent><mc:Choice Requires='v'/><mc:Fallback><b/></mc:Fallback></mc:AlternateContent><c/>", "<c/>")]
+    [TestCase("<mc:AlternateContent><mc:Choice Requires='v'/><mc:Fallback/></mc:AlternateContent><c/>", "<c/>")]
+    [TestCase("<mc:AlternateContent></mc:AlternateContent><b/>", "<b/>")]
+    // The readers and Excel know the other choices.
+    [TestCase("<mc:AlternateContent/>", "<mc:AlternateContent/>")]
+    [TestCase("<mc:AlternateContent mc:Ignorable='v'><mc:Choice Requires='x'><b/></mc:Choice><mc:Fallback><c/></mc:Fallback></mc:AlternateContent>", "<mc:AlternateContent mc:Ignorable='v'><mc:Choice Requires='x'><b/></mc:Choice><mc:Fallback><c/></mc:Fallback></mc:AlternateContent>")]
+    [TestCase("<mc:AlternateContent><mc:Choice Requires='v'><mc:AlternateContent><mc:Choice Requires='x'><b/></mc:Choice></mc:AlternateContent></mc:Choice><mc:Fallback><c/></mc:Fallback></mc:AlternateContent>", "<mc:AlternateContent><mc:Choice Requires='x'><b/></mc:Choice></mc:AlternateContent>")]
+    [TestCase("<mc:AlternateContent><mc:Choice Requires='x'><mc:AlternateContent><mc:Choice Requires='v'><b/></mc:Choice></mc:AlternateContent></mc:Choice></mc:AlternateContent>", "<mc:AlternateContent><mc:Choice Requires='x'><b/></mc:Choice></mc:AlternateContent>")]
+    public void Choice_that_requires_vml_replaces_alternate_content(string strict, string transitional)
+    {
+        AssertPart(Root(strict, MainNs), Root(transitional, PackageEditor.Main));
+
+        static string Root(string content, string ns) =>
+            $"<worksheet xmlns='{ns}' xmlns:mc='{CompatibilityNs}' xmlns:v='{VmlNs}' xmlns:x='urn:x'>{content}</worksheet>";
+    }
+
+    [Test]
+    public void Text_and_other_nodes_are_kept()
+    {
+        var strict = $"<!--c--><?p data?><t xmlns='{MainNs}' xml:space='preserve'> a&#13;\n&lt;<![CDATA[ <b> ]]></t>";
+        AssertPart(strict, strict.Replace(MainNs, PackageEditor.Main));
+    }
+
+    [Test]
+    public void Attributes_of_strict_workbook_are_removed()
+    {
+        AssertPart(
+            $"<workbook xmlns='{MainNs}' conformance='strict'><workbookPr dateCompatibility='0' date1904='1'/></workbook>",
+            $"<workbook xmlns='{PackageEditor.Main}'><workbookPr date1904='1'/></workbook>");
+    }
+
+    private static void AssertPart(string strict, string transitional)
+    {
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes(strict));
+        using var target = new MemoryStream();
+        StrictPartConverter.Convert(source, target);
+
+        // The XDocument has the same text for a different quotation mark or prefix declaration.
+        target.Position = 0;
+        var actual = XDocument.Load(target, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        var expected = XDocument.Parse(transitional, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        Assert.AreEqual(expected.ToString(System.Xml.Linq.SaveOptions.DisableFormatting), actual.ToString(System.Xml.Linq.SaveOptions.DisableFormatting));
+    }
+
+    private static MemoryStream CreateStrictFile()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "text";
+        ws.Cell("A1").Style.Border.LeftBorder = XLBorderStyleValues.Thick;
+        ws.Cell("A2").GetComment().AddText("comment");
+        ws.Cell("A2").GetComment().Style.ColorsAndLines.FillColor = XLColor.Red;
+        using var transitional = PackageEditor.Save(wb);
+        return StrictPackage.FromTransitional(transitional);
+    }
+
+    private static MemoryStream OpenResource(string path)
+    {
+        using var resource = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(path));
+        var stream = new MemoryStream();
+        resource.CopyTo(stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    /// <summary>
+    /// Read the text of the parts without the part of the core properties, which has the time of the save.
+    /// </summary>
+    private static Dictionary<string, string> ReadParts(MemoryStream package)
+    {
+        var parts = new Dictionary<string, string>();
+        using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
+        foreach (var entry in archive.Entries.Where(entry => !entry.FullName.StartsWith("docProps/core") && entry.Name != ".rels"))
+        {
+            using var stream = entry.Open();
+            if (entry.Name.EndsWith(".xml") || entry.Name.EndsWith(".rels"))
+            {
+                parts.Add(entry.FullName, XElement.Load(stream).ToString());
+            }
+            else
+            {
+                using var reader = new StreamReader(stream, Encoding.Latin1);
+                parts.Add(entry.FullName, reader.ReadToEnd());
+            }
+        }
+
+        return parts;
+    }
+}

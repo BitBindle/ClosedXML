@@ -23,6 +23,11 @@ internal partial class SheetDataReader
         "yyyy-MM-ddTHH:mm", "yyyy-MM-dd" // Formats accepted by Excel.
     };
 
+    /// <summary>
+    /// The formats of a time without a date, see "Dates and Times" in ECMA-376 Part 1.
+    /// </summary>
+    private static readonly string[] TimeCellFormats = { "HH':'mm':'ss.FFFFFFF", "HH':'mm" };
+
     private readonly string _ns = OpenXmlConst.Main2006SsNs;
     private readonly XmlTreeReader _reader;
     private readonly XLWorksheet _ws;
@@ -441,6 +446,13 @@ internal partial class SheetDataReader
                     out var date))
             {
                 xlCell.SetOnlyValue(date);
+            }
+            else if (TimeOnly.TryParseExact(cellValue, TimeCellFormats,
+                         XLHelper.ParseCulture,
+                         DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite,
+                         out var time))
+            {
+                xlCell.SetOnlyValue(time.ToTimeSpan());
             }
             else if (TryParseNumber(cellValue, out var serialDate))
             {

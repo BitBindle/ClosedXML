@@ -492,6 +492,22 @@ internal class SheetDataReaderTests
             (ws, _) => Assert.AreEqual(DateTime.Parse(expectedIso), ws.Cell("A1").GetDateTime()));
     }
 
+    [TestCase("18:30:15.25", "18:30:15.25")]
+    [TestCase("18:30:15", "18:30:15")]
+    [TestCase(" 06:30 ", "06:30:00")]
+    public void Reads_iso_time(string xmlValue, string expectedTime)
+    {
+        AssertSheetData(
+            $"""
+             <sheetData>
+               <row r="1">
+                 <c r="A1" t="d"><v>{xmlValue}</v></c>
+               </row>
+             </sheetData>
+             """,
+            (ws, _) => Assert.AreEqual(TimeSpan.Parse(expectedTime, CultureInfo.InvariantCulture), ws.Cell("A1").GetTimeSpan()));
+    }
+
     [Issue("ClosedXML/ClosedXML#1378")]
     [TestCase("38751.5", "2006-02-03T12:00:00")]
     [TestCase("38751", "2006-02-03T00:00:00")]

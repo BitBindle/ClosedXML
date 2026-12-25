@@ -766,7 +766,7 @@ internal class StylesWriter
             xml.WriteAttribute("shrinkToFit", shrinkToFit);
 
         if (alignment.ReadingOrder is { } readingOrder)
-            xml.WriteAttribute("readingOrder", readingOrder);
+            xml.WriteAttribute("readingOrder", (int)readingOrder);
 
         xml.WriteEndElement();
     }

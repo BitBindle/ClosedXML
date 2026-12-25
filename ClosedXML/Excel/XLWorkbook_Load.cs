@@ -42,24 +42,83 @@ namespace ClosedXML.Excel
         private void LoadSheets(String fileName)
         {
             using (var dSpreadsheet = SpreadsheetDocument.Open(fileName, false))
-                LoadSpreadsheetDocument(dSpreadsheet);
+            {
+                if (!dSpreadsheet.StrictRelationshipFound)
+                {
+                    LoadSpreadsheetDocument(dSpreadsheet);
+                    return;
+                }
+            }
+
+            UseTransitionalSource(LoadStrictSheets(fileName));
         }
 
         private void LoadSheets(Stream stream)
         {
             using (var dSpreadsheet = SpreadsheetDocument.Open(stream, false))
+            {
+                if (!dSpreadsheet.StrictRelationshipFound)
+                {
+                    LoadSpreadsheetDocument(dSpreadsheet);
+                    return;
+                }
+            }
+
+            UseTransitionalSource(LoadStrictSheets(stream));
+        }
+
+        private MemoryStream LoadStrictSheets(String fileName)
+        {
+            using var stream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return LoadStrictSheets(stream);
+        }
+
+        /// <summary>
+        /// Load a package in the strict format through a transitional copy in memory.
+        /// </summary>
+        /// <returns>The transitional copy.</returns>
+        private MemoryStream LoadStrictSheets(Stream stream)
+        {
+            var package = StrictPackageConverter.ToTransitional(stream);
+            using (var dSpreadsheet = SpreadsheetDocument.Open(package, false))
                 LoadSpreadsheetDocument(dSpreadsheet);
+
+            return package;
+        }
+
+        /// <summary>
+        /// Use the transitional copy as the source of the next save. A save writes transitional parts, and a package
+        /// must not have parts in both formats. The file or the stream of the user stays the target of the save.
+        /// </summary>
+        private void UseTransitionalSource(MemoryStream package)
+        {
+            _loadSource = XLLoadSource.Stream;
+            _originalStream = package;
+            _originalStreamIsCopy = true;
         }
 
         private void LoadSheetsFromTemplate(String fileName)
         {
-            using (var dSpreadsheet = SpreadsheetDocument.CreateFromTemplate(fileName))
+            if (IsStrict(fileName))
+            {
+                using var package = LoadStrictSheets(fileName);
+            }
+            else
+            {
+                using var dSpreadsheet = SpreadsheetDocument.CreateFromTemplate(fileName);
                 LoadSpreadsheetDocument(dSpreadsheet);
+            }
 
             // If we load a workbook as a template, we have to treat it as a "new" workbook.
             // The original file will NOT be copied into place before changes are applied
             // Hence all loaded RelIds have to be cleared
             ResetAllRelIds();
+        }
+
+        private static Boolean IsStrict(String fileName)
+        {
+            using var dSpreadsheet = SpreadsheetDocument.Open(fileName, false);
+            return dSpreadsheet.StrictRelationshipFound;
         }
 
         private void ResetAllRelIds()

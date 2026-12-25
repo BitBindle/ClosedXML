@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Formatting;
 using NUnit.Framework;
@@ -46,6 +47,15 @@ internal class DxfFormatTests
         var ws = wb.AddWorksheet();
         var cf = ws.Range("A1").AddConditionalFormat();
         Assert.IsFalse(cf.Style.IncludeQuotePrefix);
+    }
+
+    [Test]
+    public void ReadingOrder_is_saved([Values] XLAlignmentReadingOrderValues readingOrder)
+    {
+        // The attribute of the file is a number, not a text.
+        TestHelper.CreateSaveLoadAssert(
+            (_, ws) => ws.Range("A1").AddConditionalFormat().WhenIsTrue("TRUE").Alignment.SetReadingOrder(readingOrder),
+            (_, ws) => Assert.AreEqual(readingOrder, ws.ConditionalFormats.Single().Style.Alignment.ReadingOrder));
     }
 
     [Test]
