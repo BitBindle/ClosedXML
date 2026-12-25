@@ -101,12 +101,12 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            Move(pivotTable => pivotTable.GetOffsetOfInsertAbove(insertedArea));
+            Move(pivotTable => pivotTable.GetOffsetOfInsertAbove(insertedArea), XLAreaShift.InsertDown(sheet, insertedArea));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            Move(pivotTable => pivotTable.GetOffsetOfInsertBefore(insertedArea));
+            Move(pivotTable => pivotTable.GetOffsetOfInsertBefore(insertedArea), XLAreaShift.InsertRight(sheet, insertedArea));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
@@ -125,9 +125,10 @@ namespace ClosedXML.Excel
         {
             foreach (var delete in deletes)
             {
-                Move(pivotTable => delete.MovesCellsUp
-                    ? pivotTable.GetOffsetOfDeleteAbove(delete.Area)
-                    : pivotTable.GetOffsetOfDeleteBefore(delete.Area));
+                if (delete.MovesCellsUp)
+                    Move(pivotTable => pivotTable.GetOffsetOfDeleteAbove(delete.Area), XLAreaShift.DeleteUp(delete.Sheet, delete.Area));
+                else
+                    Move(pivotTable => pivotTable.GetOffsetOfDeleteBefore(delete.Area), XLAreaShift.DeleteLeft(delete.Sheet, delete.Area));
             }
         }
 
@@ -135,7 +136,9 @@ namespace ClosedXML.Excel
         /// Move the pivot tables. Excel can't open a file with one pivot table on top of a different one. Thus a pivot table
         /// stays at its place if the move puts it on top of a different one.
         /// </summary>
-        private void Move(Func<XLPivotTable, (int Rows, int Columns)> getOffset)
+        /// <param name="getOffset">Get the move of a pivot table.</param>
+        /// <param name="shift">The insert or the delete, for the formulas of the conditional formats.</param>
+        private void Move(Func<XLPivotTable, (int Rows, int Columns)> getOffset, XLAreaShift shift)
         {
             var moves = new Dictionary<XLPivotTable, (int Rows, int Columns)>();
             foreach (var pivotTable in _pivotTables.Values)
@@ -158,7 +161,11 @@ namespace ClosedXML.Excel
             // Several elements of the pivot tables can use the same format, but the format must move only one time.
             var movedFormats = new HashSet<XLConditionalFormat>();
             foreach (var (pivotTable, offset) in moves)
-                pivotTable.Move(offset.Rows, offset.Columns, movedFormats);
+                pivotTable.Move(offset.Rows, offset.Columns, shift, movedFormats);
+
+            // A formula of a pivot table that stays can refer to cells that move.
+            foreach (var pivotTable in _pivotTables.Values.Where(pivotTable => !moves.ContainsKey(pivotTable)))
+                pivotTable.Move(0, 0, shift, movedFormats);
 
             bool IsBlocked(XLPivotTable pivotTable)
             {

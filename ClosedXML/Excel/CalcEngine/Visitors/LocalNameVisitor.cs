@@ -11,7 +11,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// </summary>
 /// <remarks>
 /// A local name can be the name of a function, e.g. <c>LET(max,MAX(A1:A3),MAX(max,1))</c>. The call is a call of the
-/// function, unless the value of the local name is a <c>LAMBDA</c>.
+/// function, also if the value of the local name is a <c>LAMBDA</c>. Excel does the same.
 /// </remarks>
 internal sealed class LocalNameVisitor : CollectVisitor<string>
 {
@@ -89,7 +89,7 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
     public override object? Nested(string context, SymbolRange range, object? node) => node;
 
-    private static void FindPositions(Node? node, LocalNames<bool>? names, SortedSet<int> positions)
+    private static void FindPositions(Node? node, LocalNames<object?>? names, SortedSet<int> positions)
     {
         if (node is null)
             return;
@@ -99,8 +99,8 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
         var isLet = isFunction && IsFunction(name, "LET");
         if (!isLet && !(isFunction && IsFunction(name, "LAMBDA")))
         {
-            if (name is not null && !LocalName.HasPrefix(name) && LocalNames<bool>.TryGetValue(names, name, out var isLambda) &&
-                (!isFunction || isLambda || !FunctionNames.IsFunction(name)))
+            if (name is not null && !LocalName.HasPrefix(name) && LocalNames<object?>.TryGetValue(names, name, out _) &&
+                (!isFunction || !FunctionNames.IsFunction(name)))
             {
                 positions.Add(start);
             }
@@ -128,28 +128,11 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
             if (!LocalName.HasPrefix(localName))
                 positions.Add(nameNode.Start);
 
-            var isLambdaName = false;
             if (isLet)
-            {
-                var value = children[++i] as Node;
-                FindPositions(value, names, positions);
+                FindPositions(children[++i] as Node, names, positions);
 
-                // If the name has the prefix, the text is from a file. A call of the lambda then has the prefix too.
-                isLambdaName = !LocalName.HasPrefix(localName) && IsLambda(value, names);
-            }
-
-            names = new LocalNames<bool>(names, LocalName.RemovePrefix(localName), isLambdaName);
+            names = new LocalNames<object?>(names, LocalName.RemovePrefix(localName), null);
         }
-    }
-
-    private static bool IsLambda(Node? value, LocalNames<bool>? names)
-    {
-        if (value?.Name is not { } name)
-            return false;
-
-        return value.IsFunction
-            ? IsFunction(name, "LAMBDA")
-            : LocalNames<bool>.TryGetValue(names, name, out var isLambda) && isLambda;
     }
 
     private static bool IsFunction(string? name, string function)

@@ -58,10 +58,22 @@ namespace ClosedXML.Excel
         /// Gets or sets whether the table shows the totals row.
         /// </summary>
         /// <remarks>
-        /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
+        /// <para>
+        /// The table keeps the labels and the formulas of the hidden totals row, and writes them again when the row appears again.
         /// This applies to the labels and formulas from <see cref="IXLTableField"/>, not to a formula that you set in a cell.
         /// A save with a hidden totals row does not write its labels and formulas to the file.
+        /// </para>
+        /// <para>
+        /// A custom formula changes like the formula of a cell. Thus a cell reference to the hidden totals row becomes
+        /// <c>#REF!</c>. A structured reference, for example <c>Sales[[#Totals],[Amount]]</c>, stays.
+        /// </para>
+        /// <para>
+        /// If you delete the full totals row, for example with its sheet row, the value becomes <c>false</c>. The table then
+        /// does not keep the labels and the formulas.
+        /// </para>
+        /// <para>
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
+        /// </para>
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         Boolean ShowTotalsRow { get; set; }
@@ -105,6 +117,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean propagateExtraColumns = false);
 
@@ -124,6 +137,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean transpose, Boolean propagateExtraColumns = false);
 
@@ -141,6 +155,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
@@ -159,6 +174,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData<T>(IEnumerable<T>? data, Boolean propagateExtraColumns = false);
 
@@ -176,6 +192,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(IEnumerable data, Boolean propagateExtraColumns = false);
 
@@ -195,6 +212,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(IEnumerable data, Boolean transpose, Boolean propagateExtraColumns = false);
 
@@ -212,6 +230,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
@@ -230,6 +249,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData<T>(IEnumerable<T> data, Boolean propagateExtraColumns = false);
 
@@ -336,6 +356,24 @@ namespace ClosedXML.Excel
         /// </summary>
         DataTable AsNativeDataTable();
 
+        /// <summary>
+        /// Copy the table and its cells to the same address of a different sheet.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The name of a table is unique in a workbook. If the workbook of the target already uses the name, the copy gets
+        /// a number after the name. The formulas of the copied cells then use the new name of the table.
+        /// </para>
+        /// <para>
+        /// If the filter has conditions, the method copies them and hides the same rows. If a row to hide has a
+        /// cell with content beside the table, the copy has no conditions and the method hides no row.
+        /// </para>
+        /// </remarks>
+        /// <param name="targetSheet">The sheet of the copy. It can be in a different workbook.</param>
+        /// <returns>The new table.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// The target is the sheet of this table. Or the cells of the copy have a table, an autofilter or an array formula.
+        /// </exception>
         IXLTable CopyTo(IXLWorksheet targetSheet);
     }
 }

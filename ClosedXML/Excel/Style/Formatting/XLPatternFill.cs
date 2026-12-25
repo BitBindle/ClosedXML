@@ -21,6 +21,17 @@ internal record XLPatternFill
     /// </summary>
     internal required XLFillPatternValues PatternType { get; init; }
 
+    /// <summary>
+    /// Does a differential format set the pattern color to the automatic color? If not, a <see cref="PatternColor"/>
+    /// without a value means that the format does not change the color. A cell format does not use this property.
+    /// </summary>
+    internal bool HasAutomaticPatternColor { get; init; }
+
+    /// <summary>
+    /// Does a differential format set the background color to the automatic color? See <see cref="HasAutomaticPatternColor"/>.
+    /// </summary>
+    internal bool HasAutomaticBackgroundColor { get; init; }
+
     internal XLPatternFill WithModifiedPattern(XLFillPatternValues patternType)
     {
         if (PatternType == XLFillPatternValues.None && patternType != XLFillPatternValues.None)
@@ -30,6 +41,7 @@ internal record XLPatternFill
             return this with
             {
                 BackgroundColor = XLColor.FromTheme(XLThemeColor.Text1),
+                HasAutomaticBackgroundColor = false,
                 PatternType = patternType
             };
         }
@@ -55,11 +67,11 @@ internal record XLPatternFill
             newPattern = PatternType;
         }
 
-        return new XLPatternFill
+        return this with
         {
             PatternType = newPattern,
-            PatternColor = PatternColor,
-            BackgroundColor = newBgColor
+            BackgroundColor = newBgColor,
+            HasAutomaticBackgroundColor = false
         };
     }
 }

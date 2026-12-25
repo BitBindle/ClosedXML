@@ -3,6 +3,7 @@ using ClosedXML.Excel;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
@@ -44,6 +45,35 @@ namespace ClosedXML.Utils
             var adapter = new X14ColorTypeAdapter(openXMLColor);
             FillFromClosedXMLColor(adapter, xlColor, isDifferential);
             return (T)adapter.ColorType;
+        }
+
+        /// <summary>
+        /// Copy an element of a file, so a save can write it. The copy declares the namespaces that a choice of an alternate
+        /// content element requires. The reader of a part does not keep the declarations of the parents.
+        /// </summary>
+        /// <returns><c>false</c> if the element does not have the namespace of a required prefix.</returns>
+        public static bool TryCopy<T>(T element, [NotNullWhen(true)] out T? copy)
+            where T : OpenXmlElement
+        {
+            copy = null;
+            var elementCopy = (T)element.CloneNode(true);
+            var choices = element.Descendants<AlternateContentChoice>().Zip(elementCopy.Descendants<AlternateContentChoice>());
+            foreach (var (choice, choiceCopy) in choices)
+            {
+                var prefixes = choice.Requires?.Value?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+                foreach (var prefix in prefixes.Distinct())
+                {
+                    var namespaceUri = choice.LookupNamespace(prefix) ?? choice.Descendants().FirstOrDefault(e => e.Prefix == prefix)?.NamespaceUri;
+                    if (string.IsNullOrEmpty(namespaceUri))
+                        return false;
+
+                    if (choiceCopy.NamespaceDeclarations.All(declaration => declaration.Key != prefix))
+                        choiceCopy.AddNamespaceDeclaration(prefix, namespaceUri);
+                }
+            }
+
+            copy = elementCopy;
+            return true;
         }
 
         public static BooleanValue? GetBooleanValue(bool value, bool? defaultValue = null)

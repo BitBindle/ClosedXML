@@ -196,6 +196,17 @@ You can change table name through `IXLTable.Name` property.
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 
+Copy a table
+============
+
+``IXLTable.CopyTo(IXLWorksheet)`` copies a table and its cells to the same address of a different sheet.
+If the workbook already has a table with this name, the copy gets a number after the name. The formulas
+in the copied cells then use the new name.
+
+The copy has the conditions of the filter. With a condition, the hidden rows of the table are also hidden in
+the copy. A hidden row also hides the cells beside the table. If such a cell has content, the copy has no
+conditions and the method hides no row.
+
 Append and replace data
 =======================
 
@@ -302,10 +313,15 @@ property. Formula should reference table fields through structured
 references to ensure correctness even after table resizing.
 
 A field has a label or a formula in the totals row. If you set one, ClosedXML removes the other one.
-The formula of a `TotalsRowFunction` follows a new name of its field. If you hide the totals row and show it
-again, ClosedXML writes the labels and the formulas again. A reference to the hidden totals row then refers to
-the new totals row. This applies only to labels and formulas from `IXLTableField`, not to a formula that you
-set in a cell. A save with a hidden totals row does not write its labels and formulas.
+The formula of a `TotalsRowFunction` follows a new name of its field.
+
+If you hide the totals row and show it again, ClosedXML writes the labels and the formulas again. This applies
+only to labels and formulas from `IXLTableField`, not to a formula that you set in a cell. A cell reference to
+the hidden totals row becomes `#REF!`, as in Excel. A structured reference stays. A save with a hidden totals
+row does not write its labels and formulas.
+
+If you delete the full totals row, for example with its sheet row, the table does not keep its labels and
+formulas.
 
 Auto Filter
 ===========

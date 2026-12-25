@@ -1479,7 +1479,7 @@ namespace ClosedXML.Tests.Excel
 
             var copy = ws2.Tables.First();
 
-            AssertTablesAreEqual(original, copy);
+            AssertTablesAreEqual(original, copy, "Attached_table1");
 
             Assert.AreEqual("Sheet2!A1:C2", copy.RangeAddress.ToString(XLReferenceStyle.A1, true));
             Assert.AreEqual("Custom column 1", ws2.Cell("A1").Value);
@@ -1524,7 +1524,7 @@ namespace ClosedXML.Tests.Excel
                     Assert.AreEqual(1, ws.Tables.Count());
                     Assert.IsNull((copy as XLTable).RelId);
 
-                    AssertTablesAreEqual(original, copy);
+                    AssertTablesAreEqual(original, copy, "Attached_table1");
 
                     Assert.AreEqual("Sheet2!A1:C2", copy.RangeAddress.ToString(XLReferenceStyle.A1, true));
                     Assert.AreEqual("Custom column 1", ws.Cell("A1").Value);
@@ -1874,7 +1874,7 @@ namespace ClosedXML.Tests.Excel
             var table = ws.Range("A1:B3").CreateTable("T");
             table.ShowHeaderRow = false;
             var copy = table.CopyTo(ws2);
-            ws2.Tables.Remove("T");
+            ws2.Tables.Remove("T_1");
 
             var secondCopy = table.CopyTo(ws2);
 
@@ -2094,7 +2094,7 @@ namespace ClosedXML.Tests.Excel
             GC.KeepAlive(unusedTable);
         }
 
-        private static void AssertTablesAreEqual(IXLTable table1, IXLTable table2)
+        private static void AssertTablesAreEqual(IXLTable table1, IXLTable table2, string expectedName = null)
         {
             Assert.AreEqual(table1.RangeAddress.ToString(XLReferenceStyle.A1, false), table2.RangeAddress.ToString(XLReferenceStyle.A1, false));
             Assert.AreEqual(table1.Fields.Count(), table2.Fields.Count());
@@ -2110,7 +2110,7 @@ namespace ClosedXML.Tests.Excel
                 }
             }
 
-            Assert.AreEqual(table1.Name, table2.Name);
+            Assert.AreEqual(expectedName ?? table1.Name, table2.Name);
             Assert.AreEqual(table1.ShowAutoFilter, table2.ShowAutoFilter);
             Assert.AreEqual(table1.ShowColumnStripes, table2.ShowColumnStripes);
             Assert.AreEqual(table1.ShowHeaderRow, table2.ShowHeaderRow);

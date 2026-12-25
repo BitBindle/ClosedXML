@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
@@ -184,7 +185,7 @@ internal static class DynamicArrays
             return error;
 
         var lines = byColumn ? new TransposedArray(array) : array;
-        var comparer = new LineComparer(lines);
+        var comparer = new LineComparer(lines, ctx.Culture);
 
         // A hash table of the first line of each group of equal lines. The arrays use the memory limit of the
         // calculation, but a dictionary does not. The table has the line number + 1, so 0 is the end of a chain.
@@ -256,13 +257,16 @@ internal static class DynamicArrays
                 return XLError.NoValueAvailable;
 
             // The argument can be a 1x1 array for a blank value. The result is the value, so other functions can use it.
-            return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 }
+            return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 } and not LambdaArray
                 ? fallback[0, 0].ToAnyValue()
                 : args[3];
         }
 
         if (!hasArea)
         {
+            if (returnArray is LambdaArray)
+                return returnArray;
+
             return returnsRow
                 ? new SlicedArray(returnArray!, index, 1, 0, width)
                 : new SlicedArray(returnArray!, 0, height, index, 1);
@@ -357,8 +361,8 @@ internal static class DynamicArrays
             if (matchMode == 0 && item.TryPickText(out var text, out _) && target.TryPickText(out var targetText, out _))
             {
                 // The equality of two texts depends on the language less often than their order.
-                CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, targetText);
-                if (StringComparer.OrdinalIgnoreCase.Equals(text, targetText))
+                CalculationRecorder.Current?.LocaleOfEquality(text, targetText);
+                if (XLTextComparer.Equals(text, targetText, ctx.Culture))
                     return index;
 
                 continue;
@@ -470,6 +474,10 @@ internal static class DynamicArrays
     /// </summary>
     private static AnyValue Select(Array array, IReadOnlyList<int> lines, bool selectRows)
     {
+        // The only item of a lambda is the lambda.
+        if (array is LambdaArray)
+            return array;
+
         return selectRows
             ? new SelectedRowsArray(array, lines)
             : new TransposedArray(new SelectedRowsArray(new TransposedArray(array), lines));
@@ -545,10 +553,12 @@ internal static class DynamicArrays
     private sealed class LineComparer
     {
         private readonly Array _lines;
+        private readonly XLTextComparer _textComparer;
 
-        internal LineComparer(Array lines)
+        internal LineComparer(Array lines, CultureInfo culture)
         {
             _lines = lines;
+            _textComparer = XLTextComparer.Get(culture);
         }
 
         public bool Equals(int x, int y)
@@ -567,7 +577,7 @@ internal static class DynamicArrays
                 }
                 else if (left.TryPickText(out var leftText, out _) && right.TryPickText(out var rightText, out _))
                 {
-                    if (!StringComparer.OrdinalIgnoreCase.Equals(leftText, rightText))
+                    if (!_textComparer.Equals(leftText, rightText))
                         return false;
                 }
                 else if (ScalarValueComparer.SortIgnoreCase.Compare(left, right) != 0)
@@ -587,9 +597,9 @@ internal static class DynamicArrays
                 var value = _lines[line, column];
                 if (value.TryPickText(out var text, out _))
                 {
-                    // The equality of texts with this letter depends on the language.
-                    CalculationRecorder.Current?.LocaleIfLetterI(text);
-                    hash.Add(text, StringComparer.OrdinalIgnoreCase);
+                    // The equality of texts with some letters depends on the language.
+                    CalculationRecorder.Current?.LocaleOfSetItem(text);
+                    hash.Add(text, _textComparer);
                 }
                 else if (value.IsNumber)
                     hash.Add(value.GetNumber());

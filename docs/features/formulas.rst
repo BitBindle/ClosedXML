@@ -141,15 +141,17 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
-* ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of the language for texts,
+* ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of texts of Excel,
   as ``IXLRange.Sort`` does. An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and
-  ``LOOKUP`` also uses this order.
+  ``LOOKUP`` also uses this order. See :ref:`order-of-texts`.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.
-* An exact match of a linear search compares the characters of the texts without case.
-  The other searches use the order of the language. This order ignores some
-  characters, e.g. a soft hyphen.
+* An exact match of ``XLOOKUP`` and ``XMATCH``, ``UNIQUE``, the operator ``=`` and a criterion
+  of ``COUNTIF`` without a wildcard have the same equality. For example, ``ß`` is equal to ``ss``.
+  In a Turkish or an Azerbaijani culture, a criterion also finds ``I`` with ``i``, but the operator
+  ``=`` does not.
+  An exact match of ``MATCH``, ``VLOOKUP`` and ``HLOOKUP`` compares the characters without case.
 
 Spill range
 -----------
@@ -212,6 +214,16 @@ If ``#VALUE!`` is the correct result, the calculation also replaces it. If the
 calculation doesn't have a function of the formula, the new value is an error of
 the calculation, e.g. ``#NAME?``.
 
+Last addition or subtraction
+============================
+
+The last operation of a formula can be an addition or a subtraction. If its result is almost zero, the formula gives
+``0``, as in Excel. For example, ``0.1+0.2-0.3`` gives ``0`` and not ``5.55E-17``. The limit is a difference of less
+than 8 units in the last place of the operands.
+
+An operation in braces or in a function gives the exact result, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
+lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.2,0.3)`` gives ``0``.
+
 Local names and lambdas
 =======================
 
@@ -234,14 +246,15 @@ Local names and lambdas
   ``_xlfn.LET(_xlpm.x,1,_xlpm.x+1)``. A set of a cell formula or of a defined name adds the
   prefixes. A formula with ``x:y`` keeps the columns ``X`` to ``Y``.
 * A local name can be the name of a function, e.g. ``LET(max,MAX(A1:A3),MAX(max,1))``. ``MAX(max,1)`` then
-  calls the function. It calls the local name only if the value of the name is a ``LAMBDA``, or another
-  local name with a ``LAMBDA``. A call never uses a parameter of ``LAMBDA`` with the name of a function. In a
-  file, the prefix gives the difference.
+  calls the function, as in Excel. This is also true if the value of the name is a ``LAMBDA``. To call this
+  lambda, write the prefix, e.g. ``_xlpm.max(1)``.
 * A defined name with the scope of a sheet can use other names in its formula. The calculation looks for them
   first in the sheet of the name, not in the sheet of the cell.
 * ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't.
   ``Factorial(5)`` is then ``#NAME?``, and ``(Factorial)(5)`` throws an exception.
-* A cell with a lambda that nothing calls is ``#CALC!``.
+* A cell with a lambda that nothing calls is ``#CALC!``. A lambda in a formula is not an error: ``ISERROR`` gives
+  ``FALSE`` and ``TYPE`` gives ``128``. An operator or a function that needs a value gives ``#VALUE!``, e.g.
+  ``SUM(LAMBDA(x,x))``.
 * A call with a wrong number of arguments is ``#VALUE!``. A call of a cell is ``#REF!``, e.g. ``(A1)(5)``.
 * A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used
   argument, so it can stop the calls. The other functions calculate all their arguments. A call is

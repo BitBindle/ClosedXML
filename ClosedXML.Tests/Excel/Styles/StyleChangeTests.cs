@@ -383,8 +383,7 @@ namespace ClosedXML.Tests.Excel.Styles
             using var saved = PackageEditor.Save(wb);
             var cells = PackageEditor.Read(saved, otherSheet ? "xl/worksheets/sheet2.xml" : "xl/worksheets/sheet1.xml")
                 .Descendants().Where(e => e.Name.LocalName == "c").Select(e => e.Attribute("r")!.Value).Where(r => r.EndsWith('5'));
-            var hasDifferentCell = hasRowFormat || otherSheet;
-            Assert.AreEqual(hasDifferentCell ? new[] { "E5" } : Array.Empty<string>(), cells.ToArray());
+            Assert.AreEqual(hasRowFormat ? new[] { "E5" } : Array.Empty<string>(), cells.ToArray());
         }
 
         [Test]
