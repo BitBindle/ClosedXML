@@ -2032,6 +2032,11 @@ namespace ClosedXML.Excel
             var tablesWithoutTotalsRow = GetTablesWithTotalsRowIn(lostArea);
             var shift = new XLCellShift(this, area, !isDelete, IsRowShift: true);
             var changedTables = GetTablesWithChangedCells(shift);
+
+            // Without its header row, a table gets the names from the next row.
+            var tablesWithNewHeaderRow = isDelete
+                ? Tables.Where<XLTable>(table => table.IsMovedBy(shift) && table.IsHeaderRowIn(area)).ToList()
+                : [];
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2050,6 +2055,9 @@ namespace ClosedXML.Excel
 
             foreach (var table in changedTables)
                 table.ReadFieldsAfterChange(shift.MovedArea);
+
+            foreach (var table in tablesWithNewHeaderRow)
+                table.ReadFieldNamesWithoutCellChange();
 
             MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
             if (!isDelete)
