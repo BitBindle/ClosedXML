@@ -610,11 +610,13 @@ namespace ClosedXML.Tests.Excel
             var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
             ws.Cell("A4").Value = "Below";
             var row = table.DataRange.Row(rowNumber - 1);
+            _ = table.Field(0).Column;
 
             var newRows = insertAbove ? row.InsertRowsAbove(2) : row.InsertRowsBelow(2);
 
             Assert.AreEqual(2, newRows.Count());
             Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
+            Assert.AreEqual("A1:A5", table.Field(0).Column.RangeAddress.ToString());
             Assert.AreEqual("Below", ws.Cell("A6").Value);
         }
 
@@ -647,11 +649,13 @@ namespace ClosedXML.Tests.Excel
             table.ShowHeaderRow = false;
             var lastRow = showTotalsRow ? 4 : 3;
             ws.Cell(lastRow + 1, 1).Value = "Below";
+            _ = table.Field(0).Column;
 
             var newRows = insertAboveRow ? table.DataRange.FirstRow().InsertRowsAbove(2) : table.DataRange.InsertRowsAbove(2);
             newRows.First().Field(0).Value = "New";
 
             Assert.AreEqual($"A2:B{lastRow + 2}", table.RangeAddress.ToString());
+            Assert.AreEqual($"A2:A{lastRow + 2}", table.Field(0).Column.RangeAddress.ToString());
             CollectionAssert.AreEqual(new XLCellValue[] { "New", Blank.Value, 1, 3 }, table.DataRange.Column(1).Cells().Select(cell => cell.Value));
             Assert.AreEqual("Below", ws.Cell(lastRow + 3, 1).Value);
         }

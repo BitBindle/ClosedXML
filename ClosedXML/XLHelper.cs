@@ -382,6 +382,7 @@ namespace ClosedXML.Excel
             if (expandTable && missingRows > 0)
                 table.ExpandTableRows(missingRows);
 
+            table.Fields.ForEach(field => field.InvalidateColumn());
             return rows;
         }
 
