@@ -451,8 +451,13 @@ namespace ClosedXML.Excel
         /// <list type="bullet">
         ///   <item>The cell is only a part of an array formula or a data table.</item>
         ///   <item>The cell got a different formula or content after the call. For example, a change of a different object from
-        ///   this method already replaced the formula. Call the method again to get the current content.</item>
+        ///   this method already replaced the formula. A sort or a copy to the cell also replaces the formula.</item>
+        ///   <item>An insert or a delete of cells moved the formula after the call.</item>
         /// </list>
+        /// <para>
+        /// Then call the method again to get the current content. A new result of the same formula does not change the object. The
+        /// first change then writes the old text of the object.
+        /// </para>
         /// </remarks>
         IXLRichText GetRichText();
 

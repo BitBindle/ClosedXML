@@ -681,6 +681,144 @@ internal class RichTextOfFormulaTests
         Assert.AreEqual("new", ws.Cell("C3").Value);
     }
 
+    private static readonly Dictionary<string, Action<IXLWorksheet>> Shifts = new()
+    {
+        { "insert row", ws => ws.Row(1).InsertRowsAbove(1) },
+        { "delete row", ws => ws.Row(1).Delete() },
+        { "insert column", ws => ws.Column(1).InsertColumnsBefore(1) },
+        { "delete column", ws => ws.Column(1).Delete() },
+        { "insert cells", ws => ws.Range("B2:E2").InsertRowsAbove(1) },
+        { "delete cells", ws => ws.Range("B2:B5").Delete(XLShiftDeletedCells.ShiftCellsLeft) },
+    };
+
+    private static IEnumerable<string> ShiftNames => Shifts.Keys;
+
+    [Test]
+    [Issue("246")]
+    public void Object_does_not_write_after_the_formula_moved(
+        [ValueSource(nameof(ShiftNames))] string shift, [Values("normal", "array", "spill")] string kind, [Values] bool calculate)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        if (kind == "normal")
+            ws.Cell("C3").FormulaA1 = "1+1";
+        else if (kind == "array")
+            ws.Range("C3:C3").FormulaArrayA1 = "1+1";
+        else
+            ws.Cell("C3").SetDynamicFormulaA1("SEQUENCE(2,2)");
+
+        wb.RecalculateAllFormulas();
+        var objects = ws.CellsUsed().Select(cell => cell.GetRichText()).ToList();
+        Assert.AreEqual(kind == "spill" ? 4 : 1, objects.Count);
+        Shifts[shift](ws);
+        if (calculate)
+            wb.RecalculateAllFormulas();
+
+        foreach (var richText in objects)
+        {
+            // The formula can now spill to the cell of the object, or it can be in this cell.
+            var text = richText.Text;
+            Assert.Throws<InvalidOperationException>(() => richText.AddText("bold"));
+            Assert.AreEqual(text, richText.Text);
+        }
+
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual(kind == "spill" ? "1,2,3,4" : "2", string.Join(",", ws.CellsUsed().Select(cell => cell.Value)));
+        Assert.AreEqual(1, ws.CellsUsed(cell => cell.HasFormula).Count());
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Object_writes_after_a_shift_that_does_not_move_the_formula([Values] bool isSpill)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSpill(wb);
+        var cell = ws.Cell(isSpill ? "C2" : "C1");
+        var richText = cell.GetRichText();
+        ws.Row(9).InsertRowsAbove(1);
+        ws.Column(4).Delete();
+        wb.RecalculateAllFormulas();
+
+        richText.AddText("bold");
+
+        Assert.AreEqual(isSpill ? "2bold" : "1bold", cell.Value);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Object_does_not_write_over_an_equal_formula([Values] bool isSort)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "2+1";
+        ws.Cell("A2").FormulaA1 = "1+1";
+        ws.Cell("B1").FormulaA1 = "2+1";
+        var richText = ws.Cell("A1").GetRichText();
+        if (isSort)
+            ws.Range("A1:A2").Sort();
+        else
+            ws.Cell("B1").CopyTo("A1");
+
+        Assert.Throws<InvalidOperationException>(() => richText.AddText("bold"));
+
+        Assert.AreEqual(isSort ? "1+1" : "2+1", ws.Cell("A1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Object_keeps_the_old_text_after_a_new_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("B1").FormulaA1 = "A1+1";
+        var richText = ws.Cell("B1").GetRichText();
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(6, ws.Cell("B1").Value);
+
+        richText.AddText("bold");
+
+        Assert.AreEqual("2bold", ws.Cell("B1").Value);
+        Assert.IsFalse(ws.Cell("B1").HasFormula);
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Rich_text_in_a_calculated_cell_of_a_file_is_not_a_rich_text([Values] bool isSpill)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("D1").CreateRichText().AddText("rich").SetBold();
+        if (isSpill)
+        {
+            ws.Cell("A1").SetDynamicFormulaA1("SEQUENCE(1,2)");
+            wb.RecalculateAllFormulas();
+        }
+        else
+        {
+            ws.Cell("A1").Formula = XLCellFormula.DataTable1D(Area.Parse("A1:B1"), new Point(9, 9), false, true);
+        }
+
+        // Only a file can have such a cell.
+        var cell = ws.Cell("B1");
+        ws.Internals.CellsCollection.ValueSlice.SetRichText(cell.Point, ws.Cell("D1").RichText);
+
+        Assert.IsFalse(cell.HasRichText);
+        var richText = cell.GetRichText();
+        Assert.AreEqual("rich", richText.Text);
+        if (isSpill)
+        {
+            richText.AddText("bold");
+            Assert.AreEqual("richbold", cell.Value);
+            Assert.AreEqual(XLError.Spill, ws.Cell("A1").Value);
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(() => richText.AddText("bold"));
+            Assert.AreEqual("rich", cell.CachedValue);
+        }
+    }
+
     [Test]
     [Issue("246")]
     public void Copy_of_a_cell_keeps_its_content()

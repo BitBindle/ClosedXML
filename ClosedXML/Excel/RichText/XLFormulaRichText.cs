@@ -17,11 +17,18 @@ namespace ClosedXML.Excel
         /// </summary>
         private XLCellFormula? _formula;
 
+        /// <summary>
+        /// The cell of the formula at the time of the read. An insert or a delete of cells can move the same formula object. The
+        /// value of this cell is then a different part of the result.
+        /// </summary>
+        private readonly Point _formulaPoint;
+
         internal XLFormulaRichText(XLCell cell, XLFontFormatValue defaultFont, string text, XLCellFormula formula)
             : base(cell, defaultFont)
         {
             _cell = cell;
             _formula = formula;
+            _formulaPoint = cell.GetFormulaPoint(formula);
             if (text.Length > 0)
                 AddText(new XLRichString(text, defaultFont, this, Styles, OnStringChanged));
         }
@@ -35,8 +42,8 @@ namespace ClosedXML.Excel
             }
 
             // A different object of the same cell or a write can already have removed the formula. Do not write over that content.
-            if (!ReferenceEquals(_formula, _cell.GetValueFormula()))
-                throw new InvalidOperationException("The rich text isn't a content of a cell. The formula of the cell changed after the read of the rich text.");
+            if (!ReferenceEquals(_formula, _cell.GetValueFormula()) || _cell.GetFormulaPoint(_formula) != _formulaPoint)
+                throw new InvalidOperationException("The rich text isn't a content of a cell. The formula of the cell changed or moved after the read of the rich text.");
 
             _cell.ReplaceWithRichText(XLImmutableRichText.Create(this));
             _formula = null;

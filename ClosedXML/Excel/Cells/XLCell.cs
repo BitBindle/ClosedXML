@@ -58,9 +58,9 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// The rich text of the cell. The result of a formula is never a rich text. The slice can have an old rich text
-        /// until the calculation of a new formula.
+        /// until the calculation of a new formula. A file can have a rich text in a cell of a data table or of a spill range.
         /// </summary>
-        internal XLImmutableRichText? RichText => HasFormula ? null : SliceRichText;
+        internal XLImmutableRichText? RichText => SliceRichText is { } richText && GetValueFormula() is null ? richText : null;
 
         private XLCellValue SliceCellValue
         {
@@ -253,6 +253,17 @@ namespace ClosedXML.Excel
         internal XLCellFormula? GetValueFormula()
         {
             return Formula ?? _cellsCollection.FormulaSlice.GetDataTable(Point) ?? SpillOwner;
+        }
+
+        /// <summary>
+        /// Get the cell that has the formula from <see cref="GetValueFormula"/>.
+        /// </summary>
+        internal Point GetFormulaPoint(XLCellFormula valueFormula)
+        {
+            // The range of a formula of one cell is not set, and a dynamic array formula can have the range from before a shift.
+            return valueFormula.Type == FormulaType.Normal && ReferenceEquals(Formula, valueFormula)
+                ? Point
+                : valueFormula.Range.FirstPoint;
         }
 
         #region IXLCell Members
