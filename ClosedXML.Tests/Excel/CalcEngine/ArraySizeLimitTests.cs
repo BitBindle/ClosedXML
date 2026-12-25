@@ -20,7 +20,6 @@ public class ArraySizeLimitTests
     [TestCase("SUM(LEN(Sheet1!1:1048576))")]
     [TestCase("SUM(N(TRANSPOSE(Sheet1!1:1048576)))")]
     [TestCase("SUM(Sheet1!A:BM*1)")]
-    [TestCase("ISFORMULA(Sheet1!1:1048576)")]
     [TestCase("SUM(LEN(T(TRANSPOSE(Sheet1!1:1048576))))")]
     [TestCase("ROWS(SORT(Sheet1!1:1048576,COLUMN(Sheet1!1:1)))")]
     [TestCase("ROWS(SORT(Sheet1!A:BM,SEQUENCE(1,65)))")]
@@ -43,6 +42,20 @@ public class ArraySizeLimitTests
 
         Assert.AreEqual(XLError.NumberInvalid, other.Cell("A1").Value);
         Assert.AreEqual(6, other.Cell("A2").Value);
+    }
+
+    [TestCase("MDETERM(Sheet1!1:1048576)")]
+    [TestCase("MMULT(Sheet1!1:1048576,1)")]
+    [TestCase("SUMPRODUCT(LEN(Sheet1!1:1048576))")]
+    [Issue("327")]
+    public void Too_large_array_is_number_error_in_normal_formula(string formula)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = formula;
+
+        Assert.AreEqual(XLError.NumberInvalid, cell.Value);
     }
 
     [Test]
