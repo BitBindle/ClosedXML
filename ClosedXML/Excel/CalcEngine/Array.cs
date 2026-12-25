@@ -11,7 +11,7 @@ namespace ClosedXML.Excel.CalcEngine;
 internal abstract class Array : IEnumerable<ScalarValue>
 {
     /// <summary>
-    /// The largest number of items in a new array of values. It is the number of cells in 64 columns, and the array then needs
+    /// The largest number of items in a new array. It is the number of cells in 64 columns, and the array then needs
     /// approximately 1.5 GB. .NET can't create an array for all cells of a sheet.
     /// </summary>
     internal const int MaxItems = 64 * XLHelper.MaxRowNumber;

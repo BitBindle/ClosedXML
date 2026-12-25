@@ -223,9 +223,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (area.RowSpan == 1 && area.ColumnSpan == 1)
                 return formulas.Get(first) is not null;
 
-            if (!Array.CanCreate(area.RowSpan, area.ColumnSpan))
-                return XLError.NumberInvalid;
-
             var result = ctx.AllocateArray<ScalarValue>(area.RowSpan, area.ColumnSpan);
             for (var row = 0; row < area.RowSpan; ++row)
             {

@@ -1,3 +1,5 @@
+using System;
+using System.Threading;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -19,6 +21,10 @@ public class ArraySizeLimitTests
     [TestCase("SUM(N(TRANSPOSE(Sheet1!1:1048576)))")]
     [TestCase("SUM(Sheet1!A:BM*1)")]
     [TestCase("ISFORMULA(Sheet1!1:1048576)")]
+    [TestCase("SUM(LEN(T(TRANSPOSE(Sheet1!1:1048576))))")]
+    [TestCase("ROWS(SORT(Sheet1!1:1048576,COLUMN(Sheet1!1:1)))")]
+    [TestCase("ROWS(SORT(Sheet1!A:BM,SEQUENCE(1,65)))")]
+    [TestCase("IFERROR(MAX(LEN(Sheet1!1:1048576)),0)+IF(ISNA(LEN(Sheet1!1:1048576)),0,MDETERM(Sheet1!A:BM))")]
     [TestCase("MDETERM(Sheet1!1:1048576)")]
     [TestCase("MINVERSE(Sheet1!1:1048576)")]
     [TestCase("MMULT(Sheet1!1:1048576,1)")]
@@ -55,18 +61,36 @@ public class ArraySizeLimitTests
     [TestCase("AND(Sheet1!1:1048576)", true)]
     [TestCase("OR(Sheet1!1:1048576)", true)]
     [TestCase("XOR(Sheet1!1:1048576)", false)]
+    [TestCase("AND(TRANSPOSE(Sheet1!B:XFD))", true)]
     [Issue("327")]
     public void Logical_function_reads_full_sheet(string formula, bool expected)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
         ws.Cell("E5").Value = 5;
-        ws.Cell("XFD1048576").FormulaA1 = "E5=5";
+        ws.Cell("A1048576").FormulaA1 = "E5=5";
         ws.Cell("A7").Value = "text";
         var cell = wb.AddWorksheet().Cell("A1");
         cell.FormulaA1 = formula;
 
         Assert.AreEqual(expected, cell.Value);
+    }
+
+    [TestCase("XOR(TRANSPOSE(Data!1:1048576))")]
+    [TestCase("SUM(B:K*1)")]
+    [TestCase("SUM(-B:K)")]
+    [TestCase("SUM(LEN(B:K))")]
+    [Issue("327")]
+    public void Cancellation_stops_operation_on_large_array(string formula)
+    {
+        using var source = new CancellationTokenSource();
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = source.Token });
+        var cell = wb.AddWorksheet().Cell("A1");
+        wb.AddWorksheet("Data").Cell("XFD1048576").Value = 2;
+        cell.SetDynamicFormulaA1(formula);
+        source.CancelAfter(TimeSpan.FromMilliseconds(50));
+
+        Assert.Throws<OperationCanceledException>(() => _ = cell.Value);
     }
 
     /// <summary>

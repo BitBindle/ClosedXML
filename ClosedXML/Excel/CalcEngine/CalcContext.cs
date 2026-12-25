@@ -172,6 +172,8 @@ internal sealed class CalcContext
             throw new ArgumentOutOfRangeException(nameof(length));
         if (length == 0)
             return [];
+        if (length > Array.MaxItems)
+            throw new ArrayTooLargeException();
 
         // 0 means unlimited
         if (MaxCalculationMemoryBytes == 0)
@@ -192,6 +194,8 @@ internal sealed class CalcContext
             throw new ArgumentOutOfRangeException(nameof(rows));
         if (columns <= 0)
             throw new ArgumentOutOfRangeException(nameof(columns));
+        if (!Array.CanCreate(rows, columns))
+            throw new ArrayTooLargeException();
 
         // 0 means unlimited
         if (MaxCalculationMemoryBytes == 0)

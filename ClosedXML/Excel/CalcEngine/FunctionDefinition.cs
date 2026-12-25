@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Exceptions;
 
 namespace ClosedXML.Excel.CalcEngine
 {
@@ -86,13 +87,32 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            return Invoke(ctx, args);
+            try
+            {
+                return Invoke(ctx, args);
+            }
+            catch (ArrayTooLargeException)
+            {
+                return XLError.NumberInvalid;
+            }
         }
 
         /// <summary>
         /// Evaluate the function with array formula semantic.
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
+        {
+            try
+            {
+                return CallItems(ctx, args);
+            }
+            catch (ArrayTooLargeException)
+            {
+                return XLError.NumberInvalid;
+            }
+        }
+
+        private AnyValue CallItems(CalcContext ctx, Span<AnyValue> args)
         {
             if (_flags.HasFlag(FunctionFlags.ReturnsArray) && _allowRanges == AllowRange.All)
             {
@@ -109,8 +129,6 @@ namespace ClosedXML.Excel.CalcEngine
             // Step 1: For scalar parameters of function, determine maximum size of scalar
             // parameters from argument arrays
             var (totalRows, totalColumns) = GetScalarArgsMaxSize(args);
-            if (!Array.CanCreate(totalRows, totalColumns))
-                return XLError.NumberInvalid;
 
             var keepsSingleValue = _flags.HasFlag(FunctionFlags.KeepsSingleValue);
             var isOmitted = keepsSingleValue ? new bool[args.Length] : [];
@@ -157,6 +175,7 @@ namespace ClosedXML.Excel.CalcEngine
             var result = ctx.AllocateArray<ScalarValue>(totalRows, totalColumns);
             for (var row = 0; row < totalRows; ++row)
             {
+                ctx.ThrowIfCancelled();
                 for (var column = 0; column < totalColumns; ++column)
                 {
                     var itemArg = new AnyValue[args.Length];
@@ -202,7 +221,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var result = _function(ctx, args);
             if (result.TryPickArray(out var array) && array.ViewDepth > MaxViewDepth)
-                return Array.CanCreate(array.Height, array.Width) ? array.Copy(ctx) : XLError.NumberInvalid;
+                return array.Copy(ctx);
 
             return result.TryPickScalar(out var scalar, out _) && scalar.IsNumber && !double.IsFinite(scalar.GetNumber())
                 ? XLError.NumberInvalid
