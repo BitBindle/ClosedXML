@@ -72,4 +72,20 @@ internal record XLCellFormatValue
     {
         return ReferenceEquals(lhs, rhs);
     }
+
+    /// <summary>
+    /// Does an empty cell look the same with the two formats? The method ignores the cell style, because two workbooks have
+    /// different cell styles. It also ignores the pivot button and the custom format. A loaded file can have equal components with different instances.
+    /// </summary>
+    internal static bool HaveSameLook(XLCellFormatValue lhs, XLCellFormatValue rhs)
+    {
+        return ReferenceEquals(lhs, rhs) ||
+               lhs.NumberFormat.Equals(rhs.NumberFormat) &&
+               lhs.Alignment.Equals(rhs.Alignment) &&
+               lhs.Protection.Equals(rhs.Protection) &&
+               lhs.Font.Equals(rhs.Font) &&
+               lhs.Fill.Equals(rhs.Fill) &&
+               lhs.Border.Equals(rhs.Border) &&
+               lhs.IncludeQuotePrefix == rhs.IncludeQuotePrefix;
+    }
 }

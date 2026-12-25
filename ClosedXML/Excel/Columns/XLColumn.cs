@@ -430,7 +430,7 @@ namespace ClosedXML.Excel
             var target = (XLCell)column.FirstCell();
             var prepared = target.PrepareRangeCopy(this);
             var newColumn = (XLColumn)column;
-            newColumn.ClearCells();
+            using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([newColumn]);
             CopyPropertiesTo(newColumn);
             target.CopyFrom(this, prepared);
 
