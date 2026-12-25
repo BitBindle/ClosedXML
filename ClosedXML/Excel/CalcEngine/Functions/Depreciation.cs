@@ -40,6 +40,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // An incomplete first period moves the rest of its depreciation to one extra period.
             var lastPeriod = firstPeriod.IsFull ? life - 2 : life - 1;
+
+            // The rate can't grow to 50% before the last period if this period is the first one. Then all periods keep the
+            // degressive rate.
+            if (lastPeriod < 2)
+                lastPeriod = double.PositiveInfinity;
+
             var periodsBefore = Math.Min(fullPeriods, lastPeriod - 1) - 1;
             var value = (cost - RoundDepreciation(firstDepreciation)) * GetRemainingPart(degressiveRate, periodsBefore);
             if (fullPeriods < lastPeriod - 1)

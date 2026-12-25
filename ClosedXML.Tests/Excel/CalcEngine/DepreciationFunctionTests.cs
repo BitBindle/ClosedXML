@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -69,15 +68,21 @@ public class DepreciationFunctionTests
     [TestCase("VDB(200,50,13,0,3,3,FALSE)", 108.9667728721)]
     [TestCase("VDB(100,10,40,0,3.3,50.3,TRUE)", 90)]
     [TestCase("AMORDEGRC(100,DATE(2014,1,1),DATE(2016,1,1),50,1,0.3,1)", 23)] // The product is a half with a rounding error.
-    [TestCase("VDB(35000,7500,36,10,20,2,1)", 8603.80245372397)]
-    [TestCase("VDB(35000,7500,36,0,20,2,1)", 23841.74274636413)]
     public void Functions_give_the_results_of_Excel(string formula, double expected)
     {
         Assert.AreEqual(expected, Evaluate(formula), 1e-10 * Math.Max(1, Math.Abs(expected)));
     }
 
+    // The expected values are results of LibreOffice.
+    [TestCase("VDB(35000,7500,36,10,20,2,1)", 8603.80245372397)]
+    [TestCase("VDB(35000,7500,36,0,20,2,1)", 23841.74274636413)]
+    public void Vdb_gives_the_results_of_LibreOffice(string formula, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula), 1e-10 * expected);
+    }
+
     // The documentation has the error #NUM! for a life between 2 and 3 years and between 4 and 5 years. Excel has it only
-    // for a life of 2 years or less.
+    // for a life of 2 years or less. The result for the life 2.5 is from a report of a user of Excel, not from a workbook.
     [TestCase("0.5", null)]
     [TestCase("1/2.5", 2009)]
     [TestCase("1/3", 2507)]
@@ -108,6 +113,59 @@ public class DepreciationFunctionTests
         var expected = new[] { 4000, 2400, 1800, 1800, 0 };
         for (var period = 0; period < expected.Length; period++)
             Assert.AreEqual(expected[period], Evaluate($"AMORDEGRC(10000,43831,43831,1000,{period},0.2,4)"));
+    }
+
+    // For a life of 3 years with a full first period, the period with the rate 50% would be the first one. So the rate does
+    // not grow. No result of Excel is known. The formula of ExcelFinancialFunctions gives the same results.
+    [TestCase("1/3", 5000, 2500, 1250, 625)]
+    [TestCase("0.35", 5250, 2494, 1185, 563)]
+    [TestCase("0.49", 7350, 1948, 516, 137)]
+    public void AmorDegrc_keeps_the_rate_for_a_life_of_three_years_with_a_full_first_period(string rate, params double[] expected)
+    {
+        for (var period = 0; period <= 4; period++)
+        {
+            var depreciation = period < expected.Length ? expected[period] : 0;
+            Assert.AreEqual(depreciation, Evaluate($"AMORDEGRC(10000,43831,43831,0,{period},{rate},4)"), $"Period {period}");
+        }
+    }
+
+    // Each pair has 0 counted days for one of the day counts, so the first period is a full year.
+    [TestCase(0, "DATE(2023,1,30),DATE(2023,1,31)")]
+    [TestCase(0, "DATE(2024,2,29),DATE(2024,2,29)")]
+    [TestCase(4, "DATE(2023,1,30),DATE(2023,1,31)")]
+    [TestCase(1, "DATE(2024,2,28),DATE(2024,2,29)")]
+    [TestCase(3, "DATE(2024,2,28),DATE(2024,2,29)")]
+    [TestCase(0, "DATE(2023,1,30),DATE(2023,7,31)")]
+    [TestCase(1, "DATE(2023,1,30),DATE(2023,7,31)")]
+    [TestCase(3, "DATE(2023,1,30),DATE(2023,1,31)")]
+    [TestCase(4, "DATE(2023,1,1),DATE(2026,12,31)")]
+    public void Sum_of_the_French_depreciation_is_not_more_than_the_cost(int basis, string dates)
+    {
+        using var wb = new XLWorkbook();
+        const double cost = 1e9;
+        foreach (var function in new[] { "AMORDEGRC", "AMORLINC" })
+        {
+            // The rates give the lives from 3 to 34 years. The rate 0.49 is near the limit of the life of 2 years.
+            for (var rate = 0.03; rate < 0.5; rate += 0.0115)
+            {
+                foreach (var salvage in new[] { 0, 0.1 * cost, 0.7 * cost })
+                {
+                    var sum = 0.0;
+                    var periods = Math.Ceiling(1 / rate) + 2;
+                    for (var period = 0; period <= periods; period++)
+                    {
+                        var formula = FormattableString.Invariant($"{function}({cost},{dates},{salvage},{period},{rate},{basis})");
+                        var depreciation = (double)wb.Evaluate(formula);
+                        Assert.That(depreciation, Is.GreaterThanOrEqualTo(0), formula);
+                        sum += depreciation;
+                    }
+
+                    // AMORDEGRC rounds each period to a whole number.
+                    var limit = function == "AMORLINC" ? cost - salvage : cost;
+                    Assert.That(sum, Is.LessThanOrEqualTo(limit + periods), FormattableString.Invariant($"{function}, rate {rate}, salvage {salvage}"));
+                }
+            }
+        }
     }
 
     [Test]
@@ -224,8 +282,12 @@ public class DepreciationFunctionTests
             value -= depreciation;
         }
 
-        var total = FormattableString.Invariant($"VDB({cost},{salvage},{life},0,{life},{factor})");
-        Assert.AreEqual(cost - salvage, (double)wb.Evaluate(total), 1e-9, total);
+        var totalFormula = FormattableString.Invariant($"VDB({cost},{salvage},{life},0,{life},{factor},{noSwitch})");
+        var total = (double)wb.Evaluate(totalFormula);
+        if (noSwitch)
+            Assert.That(total, Is.InRange(0, cost - salvage), totalFormula);
+        else
+            Assert.AreEqual(cost - salvage, total, 1e-9, totalFormula);
     }
 
     [TestCase("VDB(2400,300,1E9,0,1E9)", 2100)]

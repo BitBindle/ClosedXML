@@ -172,9 +172,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// An adapter for <c>CONVERT</c>. The number can't be a logical.
-        /// </summary>
-        /// <summary>
         /// Adapt FVSCHEDULE.
         /// </summary>
         public static CalcEngineFunction AdaptFvSchedule(Func<CalcContext, double, AnyValue, ScalarValue> f)
@@ -188,6 +185,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
+        /// <summary>
+        /// An adapter for <c>CONVERT</c>. The number can't be a logical.
+        /// </summary>
         public static CalcEngineFunction AdaptWithoutLogical(Func<CalcContext, double, string, string, ScalarValue> f)
         {
             return (ctx, args) =>
