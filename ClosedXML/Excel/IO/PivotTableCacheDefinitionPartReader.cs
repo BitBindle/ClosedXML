@@ -45,7 +45,7 @@ namespace ClosedXML.Excel.IO
 
             if (cacheDefinition.CacheFields is { } cacheFields)
             {
-                ReadCacheFields(cacheFields, pivotCache);
+                ReadCacheFields(cacheFields, pivotCache, workbook.Styles);
             }
 
             pivotCache.SaveSourceData = cacheDefinition.SaveData?.Value ?? true;
@@ -212,7 +212,7 @@ namespace ClosedXML.Excel.IO
             }
         }
 
-        private static void ReadCacheFields(CacheFields cacheFields, XLPivotCache pivotCache)
+        private static void ReadCacheFields(CacheFields cacheFields, XLPivotCache pivotCache, XLWorkbookStyles styles)
         {
             foreach (var cacheField in cacheFields.Elements<CacheField>())
             {
@@ -230,14 +230,56 @@ namespace ClosedXML.Excel.IO
                     ? ReadSharedItems(cacheField)
                     : new XLPivotCacheSharedItems();
 
+                var numberFormat = GetNumberFormat(cacheField.NumberFormatId, styles);
                 var fieldValues = new XLPivotCacheValues(fieldSharedItems, fieldStats)
                 {
                     Formula = cacheField.Formula?.Value,
                     IsDatabaseField = cacheField.DatabaseField?.Value ?? true,
                     FieldGroupXml = cacheField.FieldGroup?.OuterXml,
+                    NumberFormatValue = numberFormat,
+                    OtherContent = ReadOtherContent(cacheField, numberFormat is not null),
                 };
                 pivotCache.AddCachedField(fieldName, fieldValues);
             }
+        }
+
+        /// <summary>
+        /// Get the number format of an attribute <c>numFmtId</c> in a part of a pivot cache or a pivot table.
+        /// </summary>
+        /// <returns>
+        /// The format, or null if the styles do not have the id. Excel has formats that depend on the language of the user, for
+        /// example 57. A file can use their ids without a format in the styles.
+        /// </returns>
+        internal static XLNumberFormat? GetNumberFormat(UInt32Value? numberFormatId, XLWorkbookStyles styles)
+        {
+            return numberFormatId?.Value is <= int.MaxValue and var id && styles.NumberFormats.TryGetValue((int)id, out var numberFormat)
+                ? numberFormat
+                : null;
+        }
+
+        private static CacheField? ReadOtherContent(CacheField cacheField, bool hasNumberFormat)
+        {
+            CacheField? content = null;
+            foreach (var attribute in cacheField.GetAttributes())
+            {
+                var isOther = attribute.NamespaceUri.Length > 0 || attribute.LocalName switch
+                {
+                    "name" or "formula" or "databaseField" => false,
+                    // The save gives the ids of user formats to other formats, so such an id without a format has no meaning.
+                    "numFmtId" => !hasNumberFormat && cacheField.NumberFormatId!.Value < XLWorkbookStyles.FirstUserDefinedNumberFormatIndex,
+                    _ => true,
+                };
+                if (isOther)
+                    (content ??= new CacheField()).SetAttribute(attribute);
+            }
+
+            foreach (var element in cacheField.Elements())
+            {
+                if (element is not (SharedItems or FieldGroup))
+                    (content ??= new CacheField()).AppendChild(element.CloneNode(true));
+            }
+
+            return content;
         }
 
         private static XLPivotCacheValuesStats ReadCacheFieldStats(CacheField cacheField)
@@ -256,7 +298,9 @@ namespace ClosedXML.Excel.IO
             var containsString = OpenXmlHelper.GetBooleanValueAsBool(sharedItems?.ContainsString, true);
             var longText = OpenXmlHelper.GetBooleanValueAsBool(sharedItems?.LongText, false);
 
-            // The containsMixedTypes, containsNonDate and containsSemiMixedTypes are derived from primary stats.
+            var containsNonDate = OpenXmlHelper.GetBooleanValueAsBool(sharedItems?.ContainsNonDate, true);
+
+            // The containsMixedTypes and containsSemiMixedTypes are derived from primary stats.
             return new XLPivotCacheValuesStats(
                 containsBlank,
                 containsNumber,
@@ -267,7 +311,8 @@ namespace ClosedXML.Excel.IO
                 longText,
                 containsDate,
                 minDate,
-                maxDate);
+                maxDate,
+                containsNonDate);
         }
 
         /// <summary>
@@ -292,6 +337,8 @@ namespace ClosedXML.Excel.IO
 
             foreach (var item in fieldSharedItems.Elements())
             {
+                var count = sharedItems.Count;
+
                 // Shared items can't contain element of type index (`x`),
                 // because index references shared items. That is main reason
                 // for rather significant duplication with reading records.
@@ -342,6 +389,10 @@ namespace ClosedXML.Excel.IO
                     default:
                         throw PartStructureException.ExpectedElementNotFound();
                 }
+
+                var valueAttributes = item is MissingItem ? 0 : 1;
+                if (sharedItems.Count > count && (item.HasChildren || item.GetAttributes().Count > valueAttributes))
+                    sharedItems.SetLastElement(item.CloneNode(true));
             }
 
             return sharedItems;
