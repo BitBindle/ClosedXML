@@ -455,6 +455,7 @@ internal class DefinedNameDependencyTests
     public void Name_with_too_many_nesting_levels_can_change()
     {
         // Optimized code uses less stack for each level. This number of levels is also too large for it.
+        // Linux can give the thread the stack of an earlier thread, which can be four times larger.
         const int count = 5000;
         using var source = CreateWorkbook();
         for (var i = 0; i < count; ++i)

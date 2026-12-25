@@ -160,6 +160,36 @@ public class TableTotalCellTests
         CollectionAssert.IsEmpty(records);
     }
 
+    [Test]
+    [Issue("230")]
+    public void Text_of_a_formula_has_the_new_field_name([Values] bool isCalculatedName, [Values] bool recalculatesAll)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("K1").Value = "A";
+        if (isCalculatedName)
+            ws.Cell("A1").FormulaA1 = "K1";
+
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("F2").FormulaA1 = "FORMULATEXT(F1)";
+        ws.Cell("F3").FormulaA1 = "F2&\"!\"";
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual((XLCellValue)"=SUM(T[A])", ws.Cell("F2").Value);
+
+        if (isCalculatedName)
+            ws.Cell("K1").Value = "Z";
+        else
+            table.Field("A").Name = "Z";
+
+        if (recalculatesAll)
+            wb.RecalculateAllFormulas();
+
+        // The read of the header cell calculates the name of the field.
+        Assert.AreEqual((XLCellValue)"Z", ws.Cell("A1").Value);
+        Assert.AreEqual(((XLCellValue)"=SUM(T[Z])", (XLCellValue)"=SUM(T[Z])!"), (ws.Cell("F2").Value, ws.Cell("F3").Value));
+    }
+
     private static readonly TestCaseData[] FormulaWrites =
     [
         Write("A1 formula", ws => ws.Cell("B5").FormulaA1 = "MAX(B2:B4)"),

@@ -67,7 +67,8 @@ namespace ClosedXML.Excel
             foreach (var pc in PivotCachesInternal)
                 pc.WorkbookCacheRelId = null;
 
-            // The new package does not have the parts of the other sheets, for example of a chart sheet.
+            // The new package does not have the parts of the charts and of the other sheets, for example of a chart sheet.
+            ChartReferences.HasCharts = false;
             UnsupportedSheets.Clear();
             var position = 1;
             var orderedSheets = WorksheetsInternal.OrderBy<XLWorksheet, Int32>(ws => ws.Position).ToList();
@@ -532,8 +533,8 @@ namespace ClosedXML.Excel
                 field.CalculatedColumnFormula = XLCalculatedColumnFormula.Create(field, text, formula.Array?.Value ?? false);
             }
 
-            // Read cache definition before table definition
-            foreach (var pivotTableCacheDefinitionPart in workbookPart.GetPartsOfType<PivotTableCacheDefinitionPart>())
+            // Read cache definition before table definition. The workbook part can have two relationships to one cache part.
+            foreach (var pivotTableCacheDefinitionPart in workbookPart.GetPartsOfType<PivotTableCacheDefinitionPart>().Distinct())
             {
                 var pivotCache = PivotTableCacheDefinitionPartReader.Load(workbookPart, pivotTableCacheDefinitionPart, this);
                 if (pivotTableCacheDefinitionPart.PivotTableCacheRecordsPart is { } recordsPart)
@@ -569,6 +570,7 @@ namespace ClosedXML.Excel
                 }
             }
 
+            ChartReferences.HasCharts = ChartPartWriter.HasCharts(workbookPart);
             SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);
         }
