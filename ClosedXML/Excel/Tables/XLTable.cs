@@ -1595,8 +1595,9 @@ namespace ClosedXML.Excel
             {
                 var isChanged = _showTotalsRow != value;
 
-                // The new totals row does not have the totals, so a later read of a new name would lose them.
-                if (value && isChanged)
+                // A read of the names can throw, so it is before the first change. The new totals row does not have the totals,
+                // so a later read of a new name would lose them.
+                if (isChanged && RangeAddress.IsValid)
                 {
                     ForgetFieldNamesOfRemovedTable();
                     ReadChangedFieldNames();

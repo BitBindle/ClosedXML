@@ -440,12 +440,17 @@ namespace ClosedXML.Excel.CalcEngine
             private static ValueNode CreateLambda(IReadOnlyList<ValueNode> argumentNodes)
             {
                 var parameters = new string[argumentNodes.Count - 1];
+                System.Array.Fill(parameters, string.Empty);
                 var requiredCount = 0;
                 for (var i = 0; i < parameters.Length; ++i)
                 {
                     var isOptional = TryGetOptionalName(argumentNodes[i], out var name);
                     if (!isOptional && !TryGetLocalName(argumentNodes[i], out name))
-                        return new ScalarNode(XLError.IncompatibleValue);
+                    {
+                        // With a cell as a parameter, e.g. LAMBDA(A1,1), the result is a function. Only its call fails.
+                        ValueNode error = new ScalarNode(XLError.IncompatibleValue);
+                        return argumentNodes[i] is ReferenceNode ? new LambdaNode(parameters, 0, error) : error;
+                    }
 
                     parameters[i] = name!;
                     if (isOptional)

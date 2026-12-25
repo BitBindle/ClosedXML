@@ -51,16 +51,17 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
-    public void Removed_table_keeps_its_state_when_its_header_cells_have_equal_texts([Values("append", "replace", "copy", "totals row")] string change)
+    public void Removed_table_keeps_its_state_when_its_header_cells_have_equal_texts([Values("append", "replace", "copy", "totals row", "removed totals row")] string change)
     {
         using var wb = new XLWorkbook();
-        var table = CreateTable(wb).SetShowTotalsRow(false);
+        var table = CreateTable(wb).SetShowTotalsRow(change == "removed totals row");
         var otherSheet = wb.AddWorksheet("Other");
         table.Worksheet.Tables.Remove("T");
         table.Worksheet.Cell("B1").Value = "A";
 
-        // A new range makes the table read its header row again.
-        ((XLTable)table).ExpandTableRows(1);
+        // A new range makes the table read its header row again. The delete of the totals row also gives it a new range.
+        if (change != "removed totals row")
+            ((XLTable)table).ExpandTableRows(1);
 
         // The read of the fields throws, so the test compares only the table and the cells.
         AssertKeepsState(table, readFields: false, change: change switch
@@ -68,7 +69,8 @@ public class TableFailedChangeTests
             "append" => t => t.AppendData(new[] { new object[] { 1 }, [2] }),
             "replace" => t => t.ReplaceData(new[] { new object[] { 1 } }),
             "copy" => t => t.CopyTo(otherSheet),
-            _ => t => t.ShowTotalsRow = true,
+            "totals row" => t => t.ShowTotalsRow = true,
+            _ => t => t.ShowTotalsRow = false,
         });
     }
 
