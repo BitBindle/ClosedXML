@@ -156,7 +156,7 @@ namespace ClosedXML.Excel.IO
                 pivotCacheDefinition.MissingItemsLimit = null;
 
             // The optional counts have old values after a refresh. A file without records can have the number of records too.
-            if (pivotCacheDefinition.RecordCount is not null && pivotCache.RecordCount > 0)
+            if (pivotCacheDefinition.RecordCount is not null && (pivotCache.HasRefreshedRecords || pivotCache.RecordCount > 0))
                 pivotCacheDefinition.RecordCount = checked((uint)pivotCache.RecordCount);
 
             if (pivotCacheDefinition.CacheSource is { } cacheSource)

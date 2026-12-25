@@ -41,6 +41,11 @@ namespace ClosedXML.Excel
         internal int FieldCount => _fieldNames.Count;
 
         /// <summary>
+        /// Are the records from a refresh? If not, they are from the file, and a file can have no records.
+        /// </summary>
+        internal bool HasRefreshedRecords { get; private set; }
+
+        /// <summary>
         /// Number of records in the cache. Only a database field has a value for each record.
         /// </summary>
         internal int RecordCount
@@ -93,6 +98,7 @@ namespace ClosedXML.Excel
             _fieldIndexes.Clear();
             _fieldNames.Clear();
             _values.Clear();
+            HasRefreshedRecords = true;
 
             var valueSlice = sheet.Internals.CellsCollection.ValueSlice;
             var area = foundArea.Value;

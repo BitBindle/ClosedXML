@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using ClosedXML.Excel.Cells;
 using ClosedXML.Extensions;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
@@ -161,7 +162,12 @@ namespace ClosedXML.Excel
             if (OtherContent is not { } content || (content.Caption is null && content.NumberFormatId is null))
                 return null;
 
-            return new CacheField { Caption = content.Caption?.Value, NumberFormatId = content.NumberFormatId?.Value };
+            // The conversion of a null text gives an empty attribute.
+            return new CacheField
+            {
+                Caption = content.Caption?.Value is { } caption ? new StringValue(caption) : null,
+                NumberFormatId = content.NumberFormatId?.Value
+            };
         }
 
         /// <summary>

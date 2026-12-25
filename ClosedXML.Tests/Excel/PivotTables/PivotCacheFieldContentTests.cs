@@ -135,6 +135,36 @@ public class PivotCacheFieldContentTests
         Assert.AreEqual("4", definition.Element(Main + "cacheFields")!.Attribute("count")!.Value);
     }
 
+    [Test]
+    [Issue("318")]
+    public void Refresh_without_records_does_not_keep_the_record_count()
+    {
+        using var file = CreateFile();
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Data").Rows(2, 3).Delete();
+
+        wb.PivotCaches.Single().Refresh();
+
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual("0", PackageEditor.Read(saved, GetCachePaths(saved).Single()).Attribute("recordCount")!.Value);
+    }
+
+    [Test]
+    [Issue("318")]
+    public void Refresh_does_not_add_an_empty_caption()
+    {
+        using var source = CreateFile();
+        using var file = PackageEditor.Edit(source, GetCachePaths(source).Single(), definition => definition.Replace(" caption=\"Caption\"", string.Empty));
+        using var wb = new XLWorkbook(file);
+
+        wb.PivotCaches.Single().Refresh();
+
+        using var saved = PackageEditor.Save(wb);
+        var field = XElement.Parse(ReadFields(saved).Single()[0]);
+        Assert.AreEqual("57", field.Attribute("numFmtId")!.Value);
+        Assert.IsNull(field.Attribute("caption"));
+    }
+
     /// <summary>
     /// Something outside of the worksheets uses the cache, so its part stays without a pivot table.
     /// </summary>
