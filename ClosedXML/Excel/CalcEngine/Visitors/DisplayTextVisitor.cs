@@ -177,8 +177,8 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             var end = context.Formula.LastIndexOf(')', range.End - 1);
             var start = context.Formula.IndexOf('(', range.Start);
             var single = new SingleCall(range.Start, start + 1 - range.Start, end, arguments[0] == Operation ? "(" : string.Empty);
-            context.Replace(single.Start, single.Length, "@" + single.OpenBrace);
-            context.Replace(single.End, 1, single.CloseBrace);
+            context.Replace(single.Start, single.Length, "@" + single.OpenParenthesis);
+            context.Replace(single.End, 1, single.CloseParenthesis);
             return single;
         }
         else if (isFuture || FunctionNames.IsFunction(name))
@@ -194,8 +194,8 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         if (operation is not (BinaryOperation.Range or BinaryOperation.Intersection))
             return Operation;
 
-        AddBraces(context, leftNode);
-        AddBraces(context, rightNode);
+        AddParentheses(context, leftNode);
+        AddParentheses(context, rightNode);
         return null;
     }
 
@@ -204,7 +204,7 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         if (operation != UnaryOperation.SpillRange)
             return Operation;
 
-        AddBraces(context, node);
+        AddParentheses(context, node);
         return null;
     }
 
@@ -212,13 +212,13 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     /// The operators <c>:</c>, <c>#</c> and the space bind more than <c>@</c>. So <c>_xlfn.SINGLE(A1):A3</c> is
     /// <c>(@A1):A3</c>, because <c>@A1:A3</c> is a different formula.
     /// </summary>
-    private static void AddBraces(Changes context, object? operand)
+    private static void AddParentheses(Changes context, object? operand)
     {
         if (operand is not SingleCall single)
             return;
 
-        context.Replace(single.Start, single.Length, "(@" + single.OpenBrace);
-        context.Replace(single.End, 1, single.CloseBrace + ")");
+        context.Replace(single.Start, single.Length, "(@" + single.OpenParenthesis);
+        context.Replace(single.End, 1, single.CloseParenthesis + ")");
     }
 
     /// <summary>
@@ -237,12 +237,12 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     /// A call of the function for the operator <c>@</c>.
     /// </summary>
     /// <param name="Start">The position of the function name.</param>
-    /// <param name="Length">The length of the function name with the opening brace.</param>
-    /// <param name="End">The position of the closing brace.</param>
-    /// <param name="OpenBrace">The opening brace of the argument, or an empty text if the argument needs no braces.</param>
-    private sealed record SingleCall(int Start, int Length, int End, string OpenBrace)
+    /// <param name="Length">The length of the function name with the opening parenthesis.</param>
+    /// <param name="End">The position of the closing parenthesis.</param>
+    /// <param name="OpenParenthesis">The opening parenthesis of the argument, or an empty text if the argument needs no parentheses.</param>
+    private sealed record SingleCall(int Start, int Length, int End, string OpenParenthesis)
     {
-        internal string CloseBrace => OpenBrace.Length == 0 ? string.Empty : ")";
+        internal string CloseParenthesis => OpenParenthesis.Length == 0 ? string.Empty : ")";
     }
 
     /// <summary>

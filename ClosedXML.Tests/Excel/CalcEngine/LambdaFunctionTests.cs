@@ -89,6 +89,7 @@ public class LambdaFunctionTests
     [TestCase("SUM(MAP(A:A,LAMBDA(x,x*2)))", 20)]
     [TestCase("SUM(MAP(A:A,LAMBDA(x,x+1)))", 1048586)]
     [TestCase("SUM(MAP(A:B,LAMBDA(x,IF(ISBLANK(x),1,0))))", 2097148)]
+    [TestCase("COUNT(MAP(A:B,A:A,LAMBDA(x,y,x+y+1)))", 1048576)]
     [TestCase("REDUCE(0,A:A,LAMBDA(a,b,a+b))", 10)]
     [TestCase("MAX(SCAN(0,A:A,LAMBDA(a,b,a+b)))", 10)]
     [TestCase("SUM(BYROW(A:G,LAMBDA(r,SUM(r))))", 31)]
@@ -154,6 +155,8 @@ public class LambdaFunctionTests
     [TestCase("ROWS(UNIQUE(MAP(A1:A100,LAMBDA(x,RAND()))))", "100")]
     [TestCase("SUM(--ISREF(MAP(A1:A3,LAMBDA(x,x))))", "0")]
     [TestCase("SUM(MAP(A1:B100,SEQUENCE(100,2),LAMBDA(x,y,y)))", "20100")]
+    [TestCase("SUM(IFERROR(MAP(A1:B100,A1:A100,LAMBDA(x,y,x+y+1)),1000))", "100120")]
+    [TestCase("SUM(IFERROR(MAP(M1:Z2,M1:Z1,LAMBDA(x,y,x+y+1)),1000))", "14014")]
     [TestCase("REDUCE(5,A50:A100,LAMBDA(a,b,A1))", "1")]
     public void Lambda_for_blank_cells_has_correct_result(string formula, string expected)
     {

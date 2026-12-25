@@ -93,10 +93,13 @@ internal static class LambdaFunctions
             var (usedHeight, usedWidth) = (0, 0);
             foreach (var items in arrays)
             {
-                // A smaller array has #N/A after its last row and column.
+                // A smaller array has #N/A after its last row and column, so not all items after the used size are equal.
                 var array = items.Values;
-                usedHeight = Math.Max(usedHeight, array.Height < height ? height : array.UsedHeight);
-                usedWidth = Math.Max(usedWidth, array.Width < width ? width : array.UsedWidth);
+                if (array.Height < height || array.Width < width)
+                    return (height, width);
+
+                usedHeight = Math.Max(usedHeight, array.UsedHeight);
+                usedWidth = Math.Max(usedWidth, array.UsedWidth);
             }
 
             return (usedHeight, usedWidth);
