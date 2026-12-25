@@ -524,8 +524,8 @@ namespace ClosedXML.Excel
                 field.CalculatedColumnFormula = XLCalculatedColumnFormula.Create(field, text, formula.Array?.Value ?? false);
             }
 
-            // Read cache definition before table definition
-            foreach (var pivotTableCacheDefinitionPart in workbookPart.GetPartsOfType<PivotTableCacheDefinitionPart>())
+            // Read cache definition before table definition. The workbook part can have two relationships to one cache part.
+            foreach (var pivotTableCacheDefinitionPart in workbookPart.GetPartsOfType<PivotTableCacheDefinitionPart>().Distinct())
             {
                 var pivotCache = PivotTableCacheDefinitionPartReader.Load(workbookPart, pivotTableCacheDefinitionPart, this);
                 if (pivotTableCacheDefinitionPart.PivotTableCacheRecordsPart is { } recordsPart)

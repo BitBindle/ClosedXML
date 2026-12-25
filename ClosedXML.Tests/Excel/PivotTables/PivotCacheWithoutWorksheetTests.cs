@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Exceptions;
 using DocumentFormat.OpenXml;
@@ -126,6 +127,242 @@ public class PivotCacheWithoutWorksheetTests
         }
     }
 
+    /// <summary>
+    /// The pivot tables of two worksheets use two different caches. The list of the workbook and the lists in its extension list
+    /// have the same id for different caches.
+    /// </summary>
+    [Test]
+    [Issue("314")]
+    public void Caches_of_worksheets_get_different_ids([Values("slicer", "extension lists", "workbook list")] string equalId)
+    {
+        using var file = CreateFile();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            UseCache(workbookPart, "PT2", "chart", 11);
+            if (equalId == "extension lists")
+            {
+                UseCache(workbookPart, "PT", "olap", 12);
+                GetEntry(workbookPart, "olap", "pivotCaches", isExtension: true).CacheId = 0;
+            }
+            else if (equalId == "workbook list")
+            {
+                GetEntry(workbookPart, "tabular", "pivotCaches", isExtension: false).CacheId = 0;
+            }
+            else
+            {
+                // A slicer uses the cache of the pivot table PT.
+                SetPivotCacheId(workbookPart, "PT", 74);
+                GetSlicerCache(workbookPart, "tabular").Descendants<X14.TabularSlicerCache>().Single().PivotCacheId = 74;
+                GetEntry(workbookPart, "PT", "pivotCaches", isExtension: false).CacheId = 0;
+                workbookPart.WorksheetParts.SelectMany(part => part.PivotTableParts).Single(part => part.PivotTableDefinition!.Name == "PT").PivotTableDefinition!.CacheId = 0;
+            }
+        }
+
+        using var wb = new XLWorkbook(file);
+        for (var i = 0; i < 3; i++)
+        {
+            using var saved = Save(wb);
+            using var document = SpreadsheetDocument.Open(saved, false);
+            var workbookPart = document.WorkbookPart!;
+            var entries = workbookPart.Workbook!.PivotCaches!.Elements<PivotCache>().ToList();
+            CollectionAssert.AllItemsAreUnique(entries.Select(entry => entry.CacheId!.Value));
+            var pivotTables = workbookPart.WorksheetParts.SelectMany(part => part.PivotTableParts).ToList();
+            Assert.AreEqual(2, pivotTables.Count);
+            foreach (var pivotTable in pivotTables)
+            {
+                var entry = entries.Single(cache => cache.CacheId!.Value == pivotTable.PivotTableDefinition!.CacheId!.Value);
+                Assert.AreEqual(pivotTable.PivotTableCacheDefinitionPart, workbookPart.GetPartById(entry.Id!));
+            }
+
+            Assert.AreEqual(0, workbookPart.GetPartsOfType<PivotTablePart>().Single().PivotTableDefinition!.CacheId!.Value);
+            Assert.AreEqual(0, GetEntry(workbookPart, "chart", "pivotCaches", isExtension: true).CacheId!.Value);
+            Assert.AreEqual(equalId == "extension lists" ? 0 : 1, GetEntry(workbookPart, "olap", "pivotCaches", isExtension: true).CacheId!.Value);
+        }
+    }
+
+    [Test]
+    [Issue("314")]
+    public void Cache_can_have_two_relationships([Values("PT", "chart", "tabular")] string name, [Values] bool isSecondIdUsed, [Values] bool isDeleted)
+    {
+        using var file = CreateFile();
+        string relId;
+        string partUri;
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            var entry = workbookPart.Workbook!.Descendants<PivotCache>().Single(cache => GetUser(workbookPart, cache) == name);
+            relId = entry.Id!.Value!;
+            partUri = workbookPart.GetPartById(relId).Uri.OriginalString;
+            if (isSecondIdUsed)
+                entry.Id = "rIdSecond";
+        }
+
+        PackageEditor.Edit(file, "xl/_rels/workbook.xml.rels", xml => xml.Replace("</Relationships>",
+            $"<Relationship Id=\"rIdSecond\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition\" Target=\"{partUri}\"/></Relationships>"));
+        var caches = ReadCaches(file);
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual(6, wb.PivotCaches.Count());
+        if (isDeleted)
+            wb.Worksheet("Pivot").PivotTables.Delete("PT");
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var saved = Save(wb);
+            CollectionAssert.AreEquivalent(caches, ReadCaches(saved));
+            using var document = SpreadsheetDocument.Open(saved, false);
+            var workbookPart = document.WorkbookPart!;
+            var ids = workbookPart.Parts.Where(part => part.OpenXmlPart is PivotTableCacheDefinitionPart).Select(part => part.RelationshipId).ToList();
+            Assert.AreEqual(isDeleted && name == "PT", !ids.Contains(relId) && !ids.Contains("rIdSecond"));
+            Assert.AreEqual(isDeleted ? 5 : 6, workbookPart.Workbook!.Descendants<PivotCache>().Select(cache => GetUser(workbookPart, cache)).Distinct().Count());
+        }
+    }
+
+    /// <summary>
+    /// The only entry of a cache with two users is in the list of the slicers.
+    /// </summary>
+    [Test]
+    [Issue("314")]
+    public void Entry_of_a_deleted_slicer_stays_for_a_different_user([Values("chart", "timeline")] string name)
+    {
+        using var file = CreateFile();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            var entry = workbookPart.Workbook!.Descendants<PivotCache>().Single(cache => GetUser(workbookPart, cache) == name);
+            entry.Ancestors<WorkbookExtension>().Single().Remove();
+            entry.Remove();
+            workbookPart.Workbook.Descendants<X14.PivotCaches>().Single().AppendChild(entry);
+            if (name == "chart")
+                SetPivotCacheId(workbookPart, "chart", 72);
+
+            GetSlicerCache(workbookPart, "olap2").Descendants<X14.OlapSlicerCache>().Single().PivotCacheId = 72;
+        }
+
+        var caches = ReadCaches(file).Where(cache => cache.User != (name == "chart" ? "timeline" : "")).ToList();
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Second").Delete();
+        if (name == "chart")
+        {
+            // The timeline must not keep the entry.
+            wb.Worksheet("First").Delete();
+            caches.RemoveAll(cache => cache.User != "chart");
+        }
+
+        using var saved = Save(wb);
+
+        CollectionAssert.AreEquivalent(caches, ReadCaches(saved));
+    }
+
+    [Test]
+    [Issue("314")]
+    public void Entry_of_a_deleted_slicer_goes_if_a_different_list_has_the_cache()
+    {
+        using var file = CreateFile();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            var entry = workbookPart.Workbook!.Descendants<PivotCache>().Single(cache => GetUser(workbookPart, cache) == "timeline");
+            workbookPart.Workbook.Descendants<X14.PivotCaches>().Single().AppendChild(entry.CloneNode(true));
+            GetSlicerCache(workbookPart, "olap2").Descendants<X14.OlapSlicerCache>().Single().PivotCacheId = 72;
+        }
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Second").Delete();
+        using var saved = Save(wb);
+
+        using var savedDocument = SpreadsheetDocument.Open(saved, false);
+        var savedPart = savedDocument.WorkbookPart!;
+        var list = savedPart.Workbook!.Descendants<PivotCache>().Single(cache => GetUser(savedPart, cache) == "timeline").Parent;
+        Assert.IsInstanceOf<X15.TimelineCachePivotCaches>(list);
+    }
+
+    [Test]
+    [Issue("314")]
+    public void Source_of_a_kept_cache_follows_its_range()
+    {
+        using var file = CreateFile();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            SetSource("olap", new CacheSource(new WorksheetSource { Name = "SourceTable" }) { Type = SourceValues.Worksheet });
+            SetSource("timeline", new CacheSource(new Consolidation(new RangeSets(
+                new RangeSet { Reference = "A1:B2", Sheet = "Source" },
+                new RangeSet { Name = "SourceTable" },
+                new RangeSet { Reference = "A1:B2", Sheet = "First" }))) { Type = SourceValues.Consolidation });
+
+            void SetSource(string user, CacheSource source)
+            {
+                var entry = workbookPart.Workbook!.Descendants<PivotCache>().Single(cache => GetUser(workbookPart, cache) == user);
+                ((PivotTableCacheDefinitionPart)workbookPart.GetPartById(entry.Id!)).PivotCacheDefinition!.CacheSource = source;
+            }
+        }
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Source").Range("BZ1:CA2").CreateTable("SourceTable");
+        using var source = Save(wb);
+        var caches = ReadCaches(source);
+        wb.Worksheet("Source").Row(1).InsertRowsAbove(2);
+        wb.Worksheet("Source").Table("SourceTable").Name = "NewTable";
+        wb.Worksheet("Source").Name = "New name";
+        var expected = caches.Select(cache => cache with
+        {
+            Definition = Regex
+                .Replace(cache.Definition, "ref=\"([A-Z]+)1:([A-Z]+)2\" sheet=\"Source\"", "ref=\"${1}3:${2}4\" sheet=\"New name\"")
+                .Replace("\"SourceTable\"", "\"NewTable\"")
+        }).ToList();
+        Assert.AreEqual(4, expected.Except(caches).Count());
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var saved = Save(wb);
+            CollectionAssert.AreEquivalent(expected, ReadCaches(saved));
+        }
+    }
+
+    /// <summary>
+    /// Let a pivot table of a worksheet use the cache of a different user.
+    /// </summary>
+    private static void UseCache(WorkbookPart workbookPart, string pivotTableName, string user, uint cacheId)
+    {
+        var workbook = workbookPart.Workbook!;
+        var pivotTable = workbookPart.WorksheetParts.SelectMany(part => part.PivotTableParts).Single(part => part.PivotTableDefinition!.Name == pivotTableName);
+        var oldCachePart = pivotTable.PivotTableCacheDefinitionPart!;
+        var relId = GetEntry(workbookPart, user, "pivotCaches", isExtension: true).Id!.Value!;
+        GetEntry(workbookPart, pivotTableName, "pivotCaches", isExtension: false).Remove();
+        workbook.PivotCaches!.AppendChild(new PivotCache { Id = relId, CacheId = cacheId });
+        pivotTable.DeletePart(oldCachePart);
+        workbookPart.DeletePart(oldCachePart);
+        pivotTable.CreateRelationshipToPart(workbookPart.GetPartById(relId), "rIdCache");
+        pivotTable.PivotTableDefinition!.CacheId = cacheId;
+    }
+
+    private static void SetPivotCacheId(WorkbookPart workbookPart, string user, uint pivotCacheId)
+    {
+        var entry = workbookPart.Workbook!.Descendants<PivotCache>().First(cache => GetUser(workbookPart, cache) == user);
+        ((PivotTableCacheDefinitionPart)workbookPart.GetPartById(entry.Id!)).PivotCacheDefinition!.AppendChild(new PivotCacheDefinitionExtensionList(
+            new PivotCacheDefinitionExtension(new X14.PivotCacheDefinition { PivotCacheId = pivotCacheId }) { Uri = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}" }));
+    }
+
+    private static X14.SlicerCacheDefinition GetSlicerCache(WorkbookPart workbookPart, string name)
+    {
+        return workbookPart.GetPartsOfType<SlicerCachePart>().Select(part => part.SlicerCacheDefinition!).Single(cache => cache.Name == "Cache_" + name);
+    }
+
+    private static PivotCache GetEntry(WorkbookPart workbookPart, string user, string list, bool isExtension)
+    {
+        return workbookPart.Workbook!.Descendants<PivotCache>()
+            .Single(entry => entry.Parent!.LocalName == list && entry.Ancestors<WorkbookExtension>().Any() == isExtension && GetUser(workbookPart, entry) == user);
+    }
+
+    /// <summary>
+    /// The name of the first field of a cache is its user.
+    /// </summary>
+    private static string GetUser(WorkbookPart workbookPart, PivotCache entry)
+    {
+        return ((PivotTableCacheDefinitionPart)workbookPart.GetPartById(entry.Id!)).PivotCacheDefinition!.CacheFields!.Elements<CacheField>().First().Name!.Value!;
+    }
+
     private static MemoryStream Save(XLWorkbook wb) => PackageEditor.Save(wb, validate: false);
 
     private static void AssertCaches(MemoryStream file, IReadOnlyList<Cache> caches, int pivotTableCount)
@@ -158,7 +395,7 @@ public class PivotCacheWithoutWorksheetTests
     private sealed record Cache(string User, string RelId, uint CacheId, string List, string Definition, string Records, string PivotTable);
 
     /// <summary>
-    /// Read the caches with a user outside of the worksheets. The name of the first field of a cache is its user.
+    /// Read the caches with a user outside of the worksheets.
     /// </summary>
     private static List<Cache> ReadCaches(MemoryStream file)
     {
@@ -167,7 +404,7 @@ public class PivotCacheWithoutWorksheetTests
         var workbookPart = document.WorkbookPart!;
         return workbookPart.Workbook!.Descendants<PivotCache>()
             .Select(entry => (Entry: entry, Part: (PivotTableCacheDefinitionPart)workbookPart.GetPartById(entry.Id!)))
-            .Select(cache => (cache.Entry, cache.Part, User: cache.Part.PivotCacheDefinition!.CacheFields!.Elements<CacheField>().First().Name!.Value!))
+            .Select(cache => (cache.Entry, cache.Part, User: GetUser(workbookPart, cache.Entry)))
             .Where(cache => AllUsers.Split(',').Contains(cache.User))
             .Select(cache => new Cache(
                 cache.User,

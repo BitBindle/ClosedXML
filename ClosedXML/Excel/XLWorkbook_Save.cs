@@ -324,7 +324,7 @@ namespace ClosedXML.Excel
             // source that will be saved has all required parts created and relationship
             // ids are set (in this case `Workbook.PivotCaches` relationship table).
             // Only sources that are used by a table are saved.
-            SynchronizePivotTableParts(workbookPart, allPivotTables, context);
+            SynchronizePivotTableParts(workbookPart, allPivotTables, PivotCachesInternal, context);
 
             // Phase 2 - All parts and relationships are set, fill in the parts.
             if (allPivotTables.Any())
@@ -564,11 +564,19 @@ namespace ClosedXML.Excel
             document.PackageProperties.ContentStatus = Properties.Status;
         }
 
-        private static void SynchronizePivotTableParts(WorkbookPart workbookPart, IReadOnlyList<IXLPivotTable> allPivotTables, SaveContext context)
+        private static void SynchronizePivotTableParts(WorkbookPart workbookPart, IReadOnlyList<IXLPivotTable> allPivotTables, XLPivotCaches allCaches, SaveContext context)
         {
             var workbook = workbookPart.Workbook ?? throw new InvalidOperationException("The workbook part has no workbook.");
-            var cachesWithoutWorksheet = PivotCachesWithoutWorksheet.Find(workbookPart, workbook, context);
-            RemoveUnusedPivotCacheDefinitionParts(workbookPart, workbook, allPivotTables, cachesWithoutWorksheet);
+            var xlUsedCaches = allPivotTables.Select(pt => pt.PivotCache).Distinct().Cast<XLPivotCache>().ToList();
+            var usedCacheParts = xlUsedCaches.Select(GetCachePart).OfType<OpenXmlPart>().ToHashSet();
+            var cachesWithoutWorksheet = PivotCachesWithoutWorksheet.Find(workbookPart, workbook, usedCacheParts, context);
+            RemoveUnusedPivotCacheDefinitionParts(workbookPart, workbook, usedCacheParts, cachesWithoutWorksheet);
+            foreach (var cache in allCaches)
+            {
+                if (GetCachePart(cache) is { } cachePart && !usedCacheParts.Contains(cachePart))
+                    PivotTableCacheDefinitionPartWriter.UpdateSource(cachePart, cache.Source);
+            }
+
             AddUsedPivotCacheDefinitionParts(workbookPart, allPivotTables, context);
 
             // Ensure this in workbook.xml:
@@ -577,9 +585,7 @@ namespace ClosedXML.Excel
             //  </pivotCaches>
 
             context.PivotSourceCacheId = 0;
-            var xlUsedCaches = allPivotTables.Select(pt => pt.PivotCache).Distinct().Cast<XLPivotCache>().ToList();
-            var usedRelIds = xlUsedCaches.Select(cache => cache.WorkbookCacheRelId).ToHashSet();
-            var keptEntries = workbook.PivotCaches?.Elements<PivotCache>().Where(entry => !usedRelIds.Contains(entry.Id?.Value)).ToList() ?? [];
+            var keptEntries = workbook.PivotCaches?.Elements<PivotCache>().Where(entry => !usedCacheParts.Contains(workbookPart.GetPartById(entry.Id!))).ToList() ?? [];
             if (xlUsedCaches.Count > 0 || keptEntries.Count > 0)
             {
                 // Recreate the workbook pivot cache references to remove previous gunk
@@ -589,7 +595,7 @@ namespace ClosedXML.Excel
 
                 foreach (var source in xlUsedCaches)
                 {
-                    var cacheId = cachesWithoutWorksheet.GetCacheId(source.WorkbookCacheRelId, context);
+                    var cacheId = cachesWithoutWorksheet.GetCacheId(workbookPart.GetPartById(source.WorkbookCacheRelId!), context);
                     source.CacheId = cacheId;
                     var pivotCache = new PivotCache { CacheId = cacheId, Id = source.WorkbookCacheRelId };
                     pivotCaches.AppendChild(pivotCache);
@@ -604,25 +610,26 @@ namespace ClosedXML.Excel
                 }
             }
 
+            // The id of a cache can be the id of a part that the package does not have.
+            PivotTableCacheDefinitionPart? GetCachePart(XLPivotCache cache)
+            {
+                return cache.WorkbookCacheRelId is { } relId && workbookPart.TryGetPartById(relId, out var part) ? part as PivotTableCacheDefinitionPart : null;
+            }
+
             // Remove pivot cache parts that are a part of the loaded document, but aren't used by a pivot table of the xlWorkbook
             // or by something outside of the worksheets. Part of the first phase of saving.
-            static void RemoveUnusedPivotCacheDefinitionParts(WorkbookPart workbookPart, Workbook workbook, IReadOnlyList<IXLPivotTable> allPivotTables, PivotCachesWithoutWorksheet cachesWithoutWorksheet)
+            static void RemoveUnusedPivotCacheDefinitionParts(WorkbookPart workbookPart, Workbook workbook, IReadOnlySet<OpenXmlPart> usedCacheParts, PivotCachesWithoutWorksheet cachesWithoutWorksheet)
             {
-                var workbookCacheRelIds = allPivotTables
-                    .Select(pt => pt.PivotCache.CastTo<XLPivotCache>().WorkbookCacheRelId)
-                    .Distinct()
-                    .ToList();
-
-                var orphanedParts = workbookPart
-                    .GetPartsOfType<PivotTableCacheDefinitionPart>()
-                    .Where(pcdp => workbookPart.GetIdOfPart(pcdp) is var relId && !workbookCacheRelIds.Contains(relId) && !cachesWithoutWorksheet.Contains(relId))
+                // The workbook part can have two relationships to one part. The part goes with its last relationship.
+                var orphanedParts = workbookPart.Parts
+                    .Where(part => part.OpenXmlPart is PivotTableCacheDefinitionPart && !usedCacheParts.Contains(part.OpenXmlPart) && !cachesWithoutWorksheet.Contains(part.OpenXmlPart))
                     .ToList();
 
                 foreach (var orphanPart in orphanedParts)
                 {
-                    if (orphanPart.PivotTableCacheRecordsPart is { } recordsPart)
-                        orphanPart.DeletePart(recordsPart);
-                    workbookPart.DeletePart(orphanPart);
+                    if (((PivotTableCacheDefinitionPart)orphanPart.OpenXmlPart).PivotTableCacheRecordsPart is { } recordsPart)
+                        orphanPart.OpenXmlPart.DeletePart(recordsPart);
+                    workbookPart.DeletePart(orphanPart.RelationshipId);
                 }
 
                 // Remove deleted pivot cache parts
