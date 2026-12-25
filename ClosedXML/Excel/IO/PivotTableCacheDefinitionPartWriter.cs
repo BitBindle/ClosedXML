@@ -245,8 +245,8 @@ namespace ClosedXML.Excel.IO
                     // If the field contains a date, the number values are considered serial date times.
 
                     // This is an exception to the "1900 is a leap year". Values are saved correctly, i.e starting at 1899-12-30.
-                    long? minValueAsDateTime = stats.MinValue is not null ? DateTime.FromOADate(stats.MinValue.Value).Ticks : null;
-                    long? maxValueAsDateTime = stats.MaxValue is not null ? DateTime.FromOADate(stats.MaxValue.Value).Ticks : null;
+                    long? minValueAsDateTime = stats.MinValue is { } minValue ? GetTicks(minValue) : null;
+                    long? maxValueAsDateTime = stats.MaxValue is { } maxValue ? GetTicks(maxValue) : null;
 
                     long? minDateTicks = Min(stats.MinDate?.Ticks, minValueAsDateTime);
                     long? maxDateTicks = Max(stats.MaxDate?.Ticks, maxValueAsDateTime);
@@ -254,6 +254,14 @@ namespace ClosedXML.Excel.IO
                     // @minDate/@maxDate can be present, only if at least one child is a d element.
                     sharedItems.MinDate = minDateTicks is not null ? new DateTime(minDateTicks.Value) : null;
                     sharedItems.MaxDate = maxDateTicks is not null ? new DateTime(maxDateTicks.Value) : null;
+
+                    long? GetTicks(double serialDate)
+                    {
+                        if (!pivotCache.Workbook.Use1904DateSystem)
+                            return DateTime.FromOADate(serialDate).Ticks;
+
+                        return XLHelper.TryGetDate1904(serialDate, out var date) ? date.Ticks : null;
+                    }
 
                     static long? Min(long? val1, long? val2)
                     {

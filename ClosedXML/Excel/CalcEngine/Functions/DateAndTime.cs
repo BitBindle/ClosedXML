@@ -9,7 +9,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
     internal static class DateAndTime
     {
         /// <summary>
-        /// Serial date of 9999-12-31. Date is generally considered invalid, if above that or below 0.
+        /// Serial date of 9999-12-31 in the 1900 date system.
         /// </summary>
         private const int Year10K = 2958465;
 
@@ -23,8 +23,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("DAY", 1, 1, Adapt(Day), FunctionFlags.Scalar); // Converts a serial number to a day of the month
             ce.RegisterFunction("DAYS", 2, 2, Adapt(Days), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of days between two dates.
             ce.RegisterFunction("DAYS360", 2, 3, AdaptLastOptional(Days360, false), FunctionFlags.Scalar); // Calculates the number of days between two dates based on a 360-day year
-            ce.RegisterFunction("EDATE", 2, 2, WithoutOmitted(AdaptWithoutLogical(EDate), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the serial number of the date that is the indicated number of months before or after the start date
-            ce.RegisterFunction("EOMONTH", 2, 2, WithoutOmitted(AdaptWithoutLogical(Eomonth), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the serial number of the last day of the month before or after a specified number of months
+            ce.RegisterFunction("EDATE", 2, 2, WithoutOmitted(WithUnmovedTextDates(AdaptWithoutLogical(EDate), 1), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the serial number of the date that is the indicated number of months before or after the start date
+            ce.RegisterFunction("EOMONTH", 2, 2, WithoutOmitted(WithUnmovedTextDates(AdaptWithoutLogical(Eomonth), 1), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the serial number of the last day of the month before or after a specified number of months
             ce.RegisterFunction("HOUR", 1, 1, Adapt(Hour), FunctionFlags.Scalar); // Converts a serial number to an hour
             ce.RegisterFunction("ISOWEEKNUM", 1, 1, Adapt(IsoWeekNum), FunctionFlags.Scalar | FunctionFlags.Future); // Returns number of the ISO week number of the year for a given date.
             ce.RegisterFunction("MINUTE", 1, 1, Adapt(Minute), FunctionFlags.Scalar); // Converts a serial number to a minute
@@ -41,7 +41,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("WORKDAY", 2, 3, WithoutOmitted(AdaptLastOptional(Workday), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 2); // Returns the serial number of the date before or after a specified number of workdays
             ce.RegisterFunction("WORKDAY.INTL", 2, 4, WithoutOmitted(WithDefaults(AdaptLastTwoOptional(WorkdayIntl, 1), 2, 1), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3); // Returns the serial number of the date before or after a specified number of workdays with custom weekend days
             ce.RegisterFunction("YEAR", 1, 1, Adapt(Year), FunctionFlags.Scalar); // Converts a serial number to a year
-            ce.RegisterFunction("YEARFRAC", 2, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => YearFrac(ctx, x[0], x[1], x[2])), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the year fraction representing the number of whole days between start_date and end_date
+            ce.RegisterFunction("YEARFRAC", 2, 3, WithoutOmitted(WithUnmovedTextDates(AdaptWithoutLogical(3, static (ctx, x) => YearFrac(ctx, x[0], x[1], x[2])), 2), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the year fraction representing the number of whole days between start_date and end_date
         }
 
         private static int BusinessDaysUntil(CalcContext ctx, int firstDay, int lastDay, ICollection<int> distinctHolidays, WeekendDays weekend)
@@ -113,7 +113,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NumberInvalid;
 
             var startOfMonth = new DateTime((int)year, (int)month, 1).ToSerialDateTime();
-            var serialDate = startOfMonth + day - 1;
+            var serialDate = startOfMonth + day - 1 - ctx.DateSystemOffset;
             if (serialDate < 0 || serialDate >= ctx.DateSystemUpperLimit)
                 return XLError.NumberInvalid;
 
@@ -131,8 +131,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (startSerialDate > endSerialDate)
                 return XLError.NumberInvalid;
 
-            var startDate = DateParts.From(ctx, startSerialDate);
-            var endDate = DateParts.From(ctx, endSerialDate);
+            var startDate = DateParts.From(startSerialDate);
+            var endDate = DateParts.From(endSerialDate);
             unit = unit.ToUpperInvariant();
 
             if (unit == "Y")
@@ -202,8 +202,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return error;
 
             // VALUE also reads the texts of the second method, e.g. "January 2020".
-            if (!ScalarValue.ToSerialDateTime(text, ctx.Culture, ctx.TimeProvider, out var serialDateTime) &&
-                !Text.TryParseLongDate(text, ctx.Culture, out serialDateTime))
+            if (!ScalarValue.ToSerialDateTime(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem, out var serialDateTime) &&
+                !Text.TryParseLongDate(text, ctx.Culture, ctx.Use1904DateSystem, out serialDateTime))
                 return XLError.IncompatibleValue;
 
             return Math.Truncate(serialDateTime);
@@ -214,7 +214,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, RoundToSecond(serialDateTime), out var serialDate))
                 return XLError.NumberInvalid;
 
-            return DateParts.From(ctx, serialDate).Day;
+            return DateParts.From(serialDate).Day;
         }
 
         private static ScalarValue Days(CalcContext ctx, double endSerialDate, double startSerialDate)
@@ -241,9 +241,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static int Days360(CalcContext ctx, int startSerialDate, int endSerialDate, bool isEuropean)
         {
-            var startDate = DateParts.From(ctx, startSerialDate);
+            var startDate = DateParts.From(startSerialDate);
             var (startYear, startMonth, startDay) = startDate;
-            var (endYear, endMonth, endDay) = DateParts.From(ctx, endSerialDate);
+            var (endYear, endMonth, endDay) = DateParts.From(endSerialDate);
 
             if (isEuropean)
             {
@@ -269,30 +269,30 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue EDate(CalcContext ctx, double startSerialDate, double monthOffset)
         {
-            if (!TryGetDate(ctx, startSerialDate, out var startSerial))
+            if (!TryGetDateFrom1900(ctx, startSerialDate, out var startSerial))
                 return XLError.NumberInvalid;
 
             if (!TryGetMonthsOffset(monthOffset, out var months))
                 return XLError.NumberInvalid;
 
-            var startDate = DateParts.From(ctx, startSerial);
+            var startDate = DateParts.From(startSerial);
             var endDate = startDate.AddMonths(months);
-            return endDate.ToSerialDate()
+            return endDate.ToSerialDate(ctx)
                 .Match<ScalarValue>(d => d, e => e);
         }
 
         private static ScalarValue Eomonth(CalcContext ctx, double startSerialDate, double monthOffset)
         {
-            if (!TryGetDate(ctx, startSerialDate, out var startSerial))
+            if (!TryGetDateFrom1900(ctx, startSerialDate, out var startSerial))
                 return XLError.NumberInvalid;
 
             if (!TryGetMonthsOffset(monthOffset, out var months))
                 return XLError.NumberInvalid;
 
-            var startDate = DateParts.From(ctx, startSerial);
+            var startDate = DateParts.From(startSerial);
             var endDate = startDate.AddMonths(months);
             var endOfMonth = endDate.EndOfMonth();
-            return endOfMonth.ToSerialDate()
+            return endOfMonth.ToSerialDate(ctx)
                 .Match<ScalarValue>(d => d, e => e);
         }
 
@@ -307,7 +307,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, serialDateTime, out var serialDate))
                 return XLError.NumberInvalid;
 
-            var date = DateParts.From(ctx, serialDate);
+            var date = DateParts.From(serialDate);
 
             // Normalized to Monday = 1, Sunday = 7
             var dayOfWeek = ((int)date.DayOfWeek + 6) % 7 + 1;
@@ -351,7 +351,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, RoundToSecond(serialDateTime), out var serialDate))
                 return XLError.NumberInvalid;
 
-            return DateParts.From(ctx, serialDate).Month;
+            return DateParts.From(serialDate).Month;
         }
 
         private static ScalarValue NetWorkDays(CalcContext ctx, ScalarValue startDate, ScalarValue endDate, AnyValue holidays)
@@ -391,7 +391,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Now(CalcContext ctx)
         {
-            return CalculationRecorder.GetLocalNow(ctx.TimeProvider).DateTime.ToSerialDateTime();
+            return CalculationRecorder.GetLocalNow(ctx.TimeProvider).DateTime.ToSerialDateTime(ctx.Use1904DateSystem);
         }
 
         private static ScalarValue Second(CalcContext ctx, double serialDate)
@@ -432,7 +432,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!value.TryPickText(out var text, out var error))
                 return error;
 
-            if (!ScalarValue.ToSerialDateTime(text, ctx.Culture, ctx.TimeProvider, out var serialDateTime))
+            if (!ScalarValue.ToSerialDateTime(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem, out var serialDateTime))
                 return XLError.IncompatibleValue;
 
             return serialDateTime % 1.0;
@@ -440,13 +440,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Today(CalcContext ctx)
         {
-            return CalculationRecorder.GetLocalNow(ctx.TimeProvider).Date.ToSerialDateTime();
+            return CalculationRecorder.GetLocalNow(ctx.TimeProvider).Date.ToSerialDateTime(ctx.Use1904DateSystem);
         }
 
         private static ScalarValue Weekday(CalcContext ctx, ScalarValue date, ScalarValue flag)
         {
             // Omitted flag is 1, but blank (e.g. empty argument) is 0
-            var hasFlag = flag.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var flagValue, out var flagError);
+            var hasFlag = flag.ToNumber(ctx).TryPickT0(out var flagValue, out var flagError);
             if (!TryGetDate(ctx, date, out var serialDate, out var dateError, isWeekday: true))
             {
                 // Excel converts both arguments to numbers before it checks if the first one is a date.
@@ -488,7 +488,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var numberOffset = startFlag == 3 ? 0 : 1;
 
-            // Because we don't go below 1900, there is no need to deal with UTC vs Gregorian calendar.
+            // Because the date is a serial date of the 1900 date system that is not negative, there is no need to deal with UTC vs Gregorian calendar.
             // It is affected by 1900 bug, so no accurate weekdays before 1900-02-29. It was Wednesday BTW :)
             var weekday = WeekdayCalc(serialDate, weekStartOffset.Value, numberOffset);
             return weekday;
@@ -534,7 +534,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (serialDate == 0 && firstDayOfWeek == DayOfWeek.Sunday)
                 return 0;
 
-            var date = DateParts.From(ctx, serialDate);
+            var date = DateParts.From(serialDate);
             var startOfYearDate = (int)(new DateTime(date.Year, 1, 1).ToSerialDateTime());
             var startOfYearDayOfWeek = (DayOfWeek)((startOfYearDate + 6) % 7);
             var startOfWeekAdjust = firstDayOfWeek - startOfYearDayOfWeek;
@@ -574,7 +574,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (dayOffsetValue.IsLogical)
                 return XLError.IncompatibleValue;
 
-            if (!dayOffsetValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var dayOffsetDouble, out var dayOffsetError))
+            if (!dayOffsetValue.ToNumber(ctx).TryPickT0(out var dayOffsetDouble, out var dayOffsetError))
                 return dayOffsetError;
 
             // The result would not be a valid date. The check also prevents an overflow in the calculation.
@@ -587,7 +587,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // When offset is zero, return the startDate, regardless if it is Saturday or Sunday.
             if (dayOffset == 0)
-                return startDate;
+                return startDate - ctx.DateSystemOffset;
 
             var cmp = dayOffset > 0 ? Comparer<int>.Default : Comparer<int>.Create(static (x, y) => y.CompareTo(x));
             var oneDay = dayOffset > 0 ? 1 : -1; // One day in a specified direction
@@ -657,10 +657,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 remaining -= oneDay;
             }
 
-            if (workday < 0 || workday >= ctx.DateSystemUpperLimit)
+            var serialDate = workday - ctx.DateSystemOffset;
+            if (workday < 0 || serialDate >= ctx.DateSystemUpperLimit)
                 return XLError.NumberInvalid;
 
-            return workday;
+            return serialDate;
 
             OneOf<List<int>, XLError> GetHolidays(IComparer<int> comparer)
             {
@@ -693,15 +694,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, RoundToSecond(serialDateTime), out var serialDate))
                 return XLError.NumberInvalid;
 
-            return DateParts.From(ctx, serialDate).Year;
+            return DateParts.From(serialDate).Year;
         }
 
         private static ScalarValue YearFrac(CalcContext ctx, double startDateTime, double endDateTime, double basis)
         {
-            if (!TryGetDate(ctx, startDateTime, out var startDate))
+            if (!TryGetDateFrom1900(ctx, startDateTime, out var startDate))
                 return XLError.NumberInvalid;
 
-            if (!TryGetDate(ctx, endDateTime, out var endDate))
+            if (!TryGetDateFrom1900(ctx, endDateTime, out var endDate))
                 return XLError.NumberInvalid;
 
             if (!DayCount.TryCreate(basis, out var dayCount))
@@ -711,11 +712,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (startDate > endDate)
                 (startDate, endDate) = (endDate, startDate);
 
-            var start = DateParts.From(ctx, startDate);
-            var end = DateParts.From(ctx, endDate);
+            var start = DateParts.From(startDate);
+            var end = DateParts.From(endDate);
             return dayCount.GetDays(start, end) / dayCount.GetYearLength(ctx, start, end);
         }
 
+        /// <summary>
+        /// Get the serial date of the 1900 date system for a date argument.
+        /// </summary>
         private static bool TryGetDate(CalcContext ctx, ScalarValue value, out int serialDate, out XLError error, bool isWeekday = false)
         {
             // For some reason, Excel dislikes logical for things that are "date" in functions.
@@ -727,7 +731,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return false;
             }
 
-            if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var serialDateTime, out error))
+            if (!value.ToNumber(ctx).TryPickT0(out var serialDateTime, out error))
             {
                 serialDate = default;
                 return false;
@@ -736,17 +740,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (isWeekday)
                 serialDateTime = RoundToSecond(serialDateTime);
 
-            // The time of the last day is also valid.
-            if (serialDateTime is < 0 or >= Year10K + 1)
-            {
-                serialDate = default;
-                error = XLError.NumberInvalid;
-                return false;
-            }
-
-            serialDate = (int)Math.Truncate(serialDateTime);
-            error = default;
-            return true;
+            error = XLError.NumberInvalid;
+            return TryGetDate(ctx, serialDateTime, out serialDate);
         }
 
         private static bool TryGetMonthsOffset(double monthsOffset, out int months)
@@ -762,16 +757,35 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return true;
         }
 
+        /// <summary>
+        /// Get the serial date of the 1900 date system, or <c>false</c> if the date system of the workbook does not have the
+        /// date. The functions calculate with the 1900 date system, and only their results are in the date system of the workbook.
+        /// </summary>
         internal static bool TryGetDate(CalcContext ctx, double serialDateTime, out int serialDate)
         {
+            // The time of the last day is also valid.
             if (serialDateTime < 0 || serialDateTime >= ctx.DateSystemUpperLimit)
             {
                 serialDate = default;
                 return false;
             }
 
-            serialDate = checked((int)Math.Truncate(serialDateTime));
+            serialDate = checked((int)Math.Truncate(serialDateTime)) + ctx.DateSystemOffset;
             return true;
+        }
+
+        /// <summary>
+        /// As <see cref="TryGetDate(CalcContext, double, out int)"/>, but a date before 1904 is also valid in the 1904 date
+        /// system. Its serial date is negative.
+        /// </summary>
+        private static bool TryGetDateFrom1900(CalcContext ctx, double serialDateTime, out int serialDate)
+        {
+            if (serialDateTime >= 0)
+                return TryGetDate(ctx, serialDateTime, out serialDate);
+
+            var serialDate1900 = Math.Floor(serialDateTime) + ctx.DateSystemOffset;
+            serialDate = serialDate1900 >= 0 ? (int)serialDate1900 : default;
+            return serialDate1900 >= 0;
         }
 
         /// <summary>
@@ -845,14 +859,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             private int CompareTo(DateParts other) => (Year, Month, Day).CompareTo((other.Year, other.Month, other.Day));
 
-            internal static DateParts From(CalcContext ctx, int serialDate)
+            /// <param name="serialDate">A serial date of the 1900 date system.</param>
+            internal static DateParts From(int serialDate)
             {
-                if (ctx.Use1904DateSystem)
-                {
-                    var date1904 = DateTime.FromOADate(serialDate + 1462);
-                    return From(date1904);
-                }
-
                 // Return value for 1900-01-00
                 if (serialDate == 0)
                     return Epoch1900;
@@ -914,12 +923,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return this with { Day = DaysInMonth(Year, Month) };
             }
 
-            internal OneOf<int, XLError> ToSerialDate()
+            /// <summary>
+            /// Get the serial date in the date system of the workbook. In the 1904 date system, a result before 1904 is negative.
+            /// </summary>
+            internal OneOf<int, XLError> ToSerialDate(CalcContext ctx)
             {
                 if (Year is > 9999 or < 1900)
                     return XLError.NumberInvalid;
 
-                return SerialDate;
+                return SerialDate - ctx.DateSystemOffset;
             }
         }
 
@@ -965,7 +977,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return new WeekendDays(days);
                 }
 
-                if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                if (!value.ToNumber(ctx).TryPickT0(out var number, out var error))
                     return error;
 
                 // 1 is Saturday and Sunday, 2 is Sunday and Monday, 7 is Friday and Saturday.

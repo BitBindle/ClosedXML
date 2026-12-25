@@ -48,6 +48,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal const int Calendar1904Offset = 1462;
 
+        /// <summary>
+        /// The first day of the 1904 calendar. It has the serial date 0.
+        /// </summary>
+        internal static readonly DateTime Calendar1904Epoch = new(1904, 1, 1);
+
         public static Encoding NoBomUTF8 = new UTF8Encoding(false);
 
         public static String LastCell { get { return $"{MaxColumnLetter}{MaxRowNumber}"; } }
@@ -457,6 +462,24 @@ namespace ClosedXML.Excel
         {
             const double msPerDay = 24 * 60 * 60 * 1000;
             return d > -657435 && d * msPerDay + 0.5 < 2958466 * msPerDay;
+        }
+
+        /// <summary>
+        /// Convert a serial date of the 1904 calendar. As <see cref="DateTime.FromOADate"/>, the method rounds to milliseconds.
+        /// </summary>
+        /// <returns><c>false</c>, if a <see cref="DateTime"/> can't have the date.</returns>
+        internal static bool TryGetDate1904(double serialDate, out DateTime date)
+        {
+            if (!(serialDate + Calendar1904Offset).IsValidOADateNumber())
+            {
+                date = default;
+                return false;
+            }
+
+            // FromOADate also subtracts the time from the day of a negative number, so convert only the part of the day.
+            var day = Math.Floor(serialDate);
+            date = Calendar1904Epoch.AddDays(day) + (DateTime.FromOADate(serialDate - day) - DateTime.FromOADate(0));
+            return true;
         }
 
         /// <summary>

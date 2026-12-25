@@ -55,14 +55,14 @@ namespace ClosedXML.Excel
                 CustomValue = value,
                 Operator = op,
                 Connector = connector,
-                Condition = (cell, _) => CustomFilterSatisfied(cell.CachedValue, op, value, comparer),
+                Condition = (cell, _) => CustomFilterSatisfied(cell, op, value, comparer),
             };
         }
 
         internal static XLFilter CreateCustomPatternFilter(string filterValue, bool match, XLConnector connector)
         {
             // Excel really parses value in current culture to detect type (e.g. 1,00 is detected as a number in cs-CZ).
-            var testValue = XLCellValue.FromText(filterValue, CultureInfo.CurrentCulture);
+            var testValue = XLCellValue.FromText(filterValue, CultureInfo.CurrentCulture, use1904DateSystem: false);
             if (testValue.Type == XLDataType.Text)
             {
                 // Custom filter Equal matches strings with a pattern. Custom uses it mostly for filters like begin-with (e.g. `ABC*`).
@@ -76,6 +76,9 @@ namespace ClosedXML.Excel
                 };
             }
 
+            // The number of a text with a date depends on the date system of the workbook with the cell.
+            var testValue1904 = XLCellValue.FromText(filterValue, CultureInfo.CurrentCulture, use1904DateSystem: true);
+
             // Keep in closure, so it doesn't have to be checked for every cell.
             var comparer = XLTextComparer.Get(CultureInfo.CurrentCulture);
             return new XLFilter
@@ -84,7 +87,7 @@ namespace ClosedXML.Excel
                 Operator = match ? XLFilterOperator.Equal : XLFilterOperator.NotEqual,
                 Connector = connector,
                 Condition = match ? (c, _) => ContentMatches(c, filterValue)
-                    : (c, _) => !CustomFilterSatisfied(c.CachedValue, XLFilterOperator.Equal, testValue, comparer),
+                    : (c, _) => !CustomFilterSatisfied(c, XLFilterOperator.Equal, Uses1904DateSystem(c) ? testValue1904 : testValue, comparer),
             };
 
             static bool TextMatchesWildcard(string pattern, IXLCell cell)
@@ -142,12 +145,20 @@ namespace ClosedXML.Excel
                 return false;
 
             // A DateTime can't have the day 1900-02-29 of Excel or a date after the year 9999.
-            var serialDate = value.GetUnifiedNumber();
-            if (serialDate is >= 60 and < 61 || !serialDate.IsValidOADateNumber())
-                return false;
+            return value.TryConvert(out date, Uses1904DateSystem(cell));
+        }
 
-            date = serialDate.ToSerialDateTime();
-            return true;
+        private static bool Uses1904DateSystem(IXLCell cell) => ((XLCell)cell).Worksheet.Workbook.Use1904DateSystem;
+
+        /// <summary>
+        /// Gets the number of the cell that a filter compares, in the date system of the workbook. The calculation of a formula
+        /// gives a serial date of this date system.
+        /// </summary>
+        internal static bool TryGetNumber(IXLCell cell, out double number)
+        {
+            var value = cell.CachedValue;
+            number = value.IsUnifiedNumber ? value.GetUnifiedNumber(Uses1904DateSystem(cell)) : default;
+            return value.IsUnifiedNumber;
         }
 
         /// <summary>
@@ -180,8 +191,10 @@ namespace ClosedXML.Excel
             return ((XLCell)cell).GetFormattedString(cell.CachedValue);
         }
 
-        private static bool CustomFilterSatisfied(XLCellValue cellValue, XLFilterOperator op, XLCellValue filterValue, StringComparer textComparer)
+        private static bool CustomFilterSatisfied(IXLCell cell, XLFilterOperator op, XLCellValue filterValue, StringComparer textComparer)
         {
+            var cellValue = cell.CachedValue;
+
             // Blanks are rather strange case. Excel parsing logic for custom filter value into
             // XLCellValue is very inconsistent. E.g. 'does not equal' for empty string ignores
             // blanks and empty strings.
@@ -197,12 +210,13 @@ namespace ClosedXML.Excel
             }
 
             // Note that custom filter even error values, basically everything as a number.
+            var use1904DateSystem = Uses1904DateSystem(cell);
             var comparison = cellValue.Type switch
             {
                 XLDataType.Text => textComparer.Compare(cellValue.GetText(), filterValue.GetText()),
                 XLDataType.Boolean => cellValue.GetBoolean().CompareTo(filterValue.GetBoolean()),
                 XLDataType.Error => cellValue.GetError().CompareTo(filterValue.GetError()),
-                _ => cellValue.GetUnifiedNumber().CompareTo(filterValue.GetUnifiedNumber())
+                _ => cellValue.GetUnifiedNumber(use1904DateSystem).CompareTo(filterValue.GetUnifiedNumber(use1904DateSystem))
             };
 
             // !!! Deviation from Excel !!!
@@ -226,13 +240,11 @@ namespace ClosedXML.Excel
         {
             bool TopFilter(IXLCell cell, XLFilterColumn filterColumn)
             {
-                var cachedValue = cell.CachedValue;
-                return cachedValue.IsUnifiedNumber && cachedValue.GetUnifiedNumber() >= filterColumn.TopBottomFilterValue;
+                return TryGetNumber(cell, out var number) && number >= filterColumn.TopBottomFilterValue;
             }
             bool BottomFilter(IXLCell cell, XLFilterColumn filterColumn)
             {
-                var cachedValue = cell.CachedValue;
-                return cachedValue.IsUnifiedNumber && cachedValue.GetUnifiedNumber() <= filterColumn.TopBottomFilterValue;
+                return TryGetNumber(cell, out var number) && number <= filterColumn.TopBottomFilterValue;
             }
 
             return new XLFilter
@@ -248,15 +260,11 @@ namespace ClosedXML.Excel
         {
             bool AboveAverage(IXLCell cell, XLFilterColumn filterColumn)
             {
-                var cachedValue = cell.CachedValue;
-                var average = filterColumn.DynamicValue;
-                return cachedValue.IsUnifiedNumber && cachedValue.GetUnifiedNumber() > average;
+                return TryGetNumber(cell, out var number) && number > filterColumn.DynamicValue;
             }
             bool BelowAverage(IXLCell cell, XLFilterColumn filterColumn)
             {
-                var cachedValue = cell.CachedValue;
-                var average = filterColumn.DynamicValue;
-                return cachedValue.IsUnifiedNumber && cachedValue.GetUnifiedNumber() < average;
+                return TryGetNumber(cell, out var number) && number < filterColumn.DynamicValue;
             }
 
             return new XLFilter

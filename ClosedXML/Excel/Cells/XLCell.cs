@@ -417,7 +417,7 @@ namespace ClosedXML.Excel
             // JIT compiles a separate version for each T value type and one for all reference types
             // Optimization then removes the double casting for value types.
             var underlyingType = targetType.GetUnderlyingType();
-            if (underlyingType == typeof(DateTime) && currentValue.TryConvert(out DateTime dateTime))
+            if (underlyingType == typeof(DateTime) && currentValue.TryConvert(out DateTime dateTime, Worksheet.Workbook.Use1904DateSystem))
             {
                 value = (T)(object)dateTime;
                 return true;
@@ -585,9 +585,15 @@ namespace ClosedXML.Excel
         {
             culture ??= CultureInfo.CurrentCulture;
             var numberFormat = GetFormat().NumberFormat;
-            return value.IsUnifiedNumber
-                ? value.GetUnifiedNumber().ToExcelFormat(numberFormat, culture)
-                : value.ToString(culture);
+            if (!value.IsUnifiedNumber)
+                return value.ToString(culture);
+
+            // Excel shows a negative number for a date before 1904. The text of such a cell keeps the date.
+            var use1904DateSystem = Worksheet.Workbook.Use1904DateSystem;
+            var number = value.GetUnifiedNumber(use1904DateSystem);
+            return value.IsDateTime && number < 0
+                ? value.GetUnifiedNumber().ToExcelFormat(numberFormat, culture, use1904DateSystem: false)
+                : number.ToExcelFormat(numberFormat, culture, use1904DateSystem);
         }
 
         public void InvalidateFormula()

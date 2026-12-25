@@ -171,8 +171,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!DayCount.TryCreate(basis, out var dayCount) || dayCount.IsActualPer360)
                     return XLError.NumberInvalid;
 
-                var start = DateParts.From(ctx, startDate);
-                var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(DateParts.From(ctx, endDate)));
+                var start = DateParts.From(startDate);
+                var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(DateParts.From(endDate)));
                 var fraction = days / dayCount.GetYearLength(ctx, start, start);
                 return fraction > 0
                     ? new FirstPeriod(fraction, false)

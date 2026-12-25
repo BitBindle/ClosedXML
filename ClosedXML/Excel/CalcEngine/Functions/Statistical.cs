@@ -164,7 +164,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return averageAreaError;
 
             var tally = new TallyCriteria();
-            tally.Add(area, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider));
+            tally.Add(area, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem));
             return AverageExact(ctx, new[] { averageRange }, tally);
         }
 
@@ -195,7 +195,7 @@ namespace ClosedXML.Excel.CalcEngine
                     tallyArea.ColumnSpan != selectionArea.ColumnSpan)
                     return XLError.IncompatibleValue;
 
-                tally.Add(selectionArea, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider));
+                tally.Add(selectionArea, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem));
             }
 
             return tally;
@@ -446,7 +446,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return areaError;
 
             var tally = new TallyCriteria(static _ => 1);
-            var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider);
+            var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
             tally.Add(countArea, criteria);
 
             // TallyCriteria only sums up the value.
@@ -465,7 +465,7 @@ namespace ClosedXML.Excel.CalcEngine
             var tally = new TallyCriteria(static _ => 1);
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
             {
-                var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider);
+                var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
                 if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;
 
@@ -942,7 +942,7 @@ namespace ClosedXML.Excel.CalcEngine
             return k!.Apply(item =>
             {
                 ctx.ThrowIfCancelled();
-                if (!item.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var itemError))
+                if (!item.ToNumber(ctx).TryPickT0(out var number, out var itemError))
                     return itemError;
 
                 return function switch
@@ -1466,7 +1466,7 @@ namespace ClosedXML.Excel.CalcEngine
             long size;
             if (arrayParam.TryPickScalar(out var scalar, out var collection))
             {
-                if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                     return error;
 
                 values = [number];

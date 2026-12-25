@@ -18,10 +18,15 @@ namespace ClosedXML.Excel
     {
         private readonly bool _isAscending;
         private readonly bool _interpretBlankAsString;
+        private readonly bool _use1904DateSystem;
         private readonly StringComparer _comparer;
 
-        public XLCellValueSortComparer(IXLSortElement sortElement)
+        /// <param name="sortElement">The order of the sort.</param>
+        /// <param name="use1904DateSystem">Is a number in a cell without a date a serial date of the 1904 date system?</param>
+        public XLCellValueSortComparer(IXLSortElement sortElement, bool use1904DateSystem)
         {
+            _use1904DateSystem = use1904DateSystem;
+
             // Detecting current culture is expensive, when called enough time. Keep pre-calculated comparer.
             _comparer = XLTextComparer.Get(CultureInfo.CurrentCulture, ignoreCase: !sortElement.MatchCase);
             _isAscending = sortElement.SortOrder == XLSortOrder.Ascending;
@@ -79,7 +84,7 @@ namespace ClosedXML.Excel
                 case XLDataType.Number:
                 case XLDataType.DateTime:
                 case XLDataType.TimeSpan:
-                    return x.GetUnifiedNumber().CompareTo(y.GetUnifiedNumber());
+                    return x.GetUnifiedNumber(_use1904DateSystem).CompareTo(y.GetUnifiedNumber(_use1904DateSystem));
 
                 default:
                     throw new NotSupportedException();

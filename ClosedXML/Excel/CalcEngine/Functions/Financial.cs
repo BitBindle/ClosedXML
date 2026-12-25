@@ -607,7 +607,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             OneOf<double, XLError> ToNumber(ScalarValue value)
             {
-                return value.IsLogical ? XLError.IncompatibleValue : value.ToNumber(ctx.Culture, ctx.TimeProvider);
+                return value.IsLogical ? XLError.IncompatibleValue : value.ToNumber(ctx);
             }
         }
 

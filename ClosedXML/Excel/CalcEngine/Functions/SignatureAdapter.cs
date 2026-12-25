@@ -1094,7 +1094,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     arg3 = new ScalarArray(number, 1, 1);
@@ -1576,16 +1576,36 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         internal static OneOf<double, XLError> ToNumber(in AnyValue value, CalcContext ctx)
         {
             if (value.TryPickScalar(out var scalar, out var collection))
-                return scalar.ToNumber(ctx.Culture, ctx.TimeProvider);
+                return scalar.ToNumber(ctx);
 
             // When user specifies array as an argument in an array formula for a scalar function, use [0,0]
             if (collection.TryPickT0(out var array, out var reference))
-                return array[0, 0].ToNumber(ctx.Culture, ctx.TimeProvider);
+                return array[0, 0].ToNumber(ctx);
 
             if (reference.TryGetSingleCellValue(out var scalarValue, ctx))
-                return scalarValue.ToNumber(ctx.Culture, ctx.TimeProvider);
+                return scalarValue.ToNumber(ctx);
 
             throw new NotImplementedException("Array formulas not implemented.");
+        }
+
+        /// <summary>
+        /// Excel does not move the serial date of a text argument of some functions (e.g. <c>EDATE</c>) to the 1904 date
+        /// system. So the date is 1462 days before the date of the text, e.g. <c>EDATE("2024-03-15",0)</c> is 2020-03-14.
+        /// </summary>
+        /// <param name="function">The function.</param>
+        /// <param name="count">The first arguments of the function are dates. This is their number.</param>
+        internal static CalcEngineFunction WithUnmovedTextDates(CalcEngineFunction function, int count)
+        {
+            return (ctx, args) =>
+            {
+                for (var i = 0; ctx.Use1904DateSystem && i < count && i < args.Length; ++i)
+                {
+                    if (ToScalarValue(args[i], ctx).TryPickT0(out var scalar, out _) && scalar.IsText && scalar.ToNumber(ctx).TryPickT0(out var serialDate, out _))
+                        args[i] = serialDate - XLHelper.Calendar1904Offset;
+                }
+
+                return function(ctx, args);
+            };
         }
 
         /// <summary>
@@ -1599,7 +1619,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (scalar.IsLogical)
                 return XLError.IncompatibleValue;
 
-            return scalar.ToNumber(ctx.Culture, ctx.TimeProvider);
+            return scalar.ToNumber(ctx);
         }
 
         internal static OneOf<string, XLError> ToText(in AnyValue value, CalcContext ctx)

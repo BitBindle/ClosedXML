@@ -417,7 +417,8 @@ namespace ClosedXML.Excel
         ///         to <c>decimal</c> keeps at most 15 significant digits, for example <c>12345678901234567.89m</c>
         ///         gives <c>12345678901234600m</c>.</item>
         ///   <item>String - sets the result to a text representation of a cell value (using current culture).</item>
-        ///   <item>DateTime - uses a logic of <see cref="XLCellValue.TryConvert(out DateTime)"/></item>
+        ///   <item>DateTime - uses a logic of <see cref="XLCellValue.TryConvert(out DateTime)"/>. A number is a serial date of the
+        ///         date system of the workbook, see <see cref="IXLWorkbook.Use1904DateSystem"/>.</item>
         ///   <item>TimeSpan - uses a logic of <see cref="XLCellValue.TryConvert(out TimeSpan, System.Globalization.CultureInfo)"/></item>
         ///   <item>XLError - if the value is of type <see cref="XLDataType.Error"/>, it will return the value.</item>
         ///   <item>Enum - tries to parse a value to a member by comparing the text of a cell value and a member name.</item>

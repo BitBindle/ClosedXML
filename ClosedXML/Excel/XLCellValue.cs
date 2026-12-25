@@ -273,8 +273,9 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="text">Text to parse into a value.</param>
         /// <param name="culture">Culture used to parse numbers.</param>
+        /// <param name="use1904DateSystem">Is the number for a text with a date a serial date of the 1904 date system?</param>
         /// <returns>Parsed value.</returns>
-        internal static XLCellValue FromText(string text, CultureInfo culture)
+        internal static XLCellValue FromText(string text, CultureInfo culture, bool use1904DateSystem)
         {
             // AutoFilter custom filter operand can be stored as `1 1/2` and Excel correctly
             // interprets it as a `1.5`. Same for 2015-01-01, therefore use `TextToNumber` that
@@ -287,7 +288,7 @@ namespace ClosedXML.Excel
                 return true;
             if (StringComparer.OrdinalIgnoreCase.Equals("FALSE", text))
                 return false;
-            if (ScalarValue.TextToNumber(text, culture, TimeProvider.System).TryPickT0(out var number, out _))
+            if (ScalarValue.TextToNumber(text, culture, TimeProvider.System, use1904DateSystem).TryPickT0(out var number, out _))
                 return number;
             if (XLErrorParser.TryParseError(text, out var error))
                 return error;
@@ -377,10 +378,28 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Get the serial number of a date with the precision of <see cref="GetDateTime"/>, which is a millisecond. The day
-        /// 1900-02-29 is not a <see cref="DateTime"/>, so its serial number stays as it is.
+        /// Get the serial date of a <see cref="XLDataType.DateTime"/> value in a date system. The value has a serial date of the
+        /// 1900 date system, also in a workbook with the 1904 date system.
         /// </summary>
-        internal double GetSerialDateTime() => IsDateTime && _value is >= 60 and < 61 ? _value : GetDateTime().ToSerialDateTime();
+        /// <remarks>
+        /// The result has the precision of <see cref="GetDateTime"/>, which is a millisecond. The day 1900-02-29 and a day after
+        /// 9999-12-31 are not a <see cref="DateTime"/>, so their serial date stays as it is.
+        /// </remarks>
+        internal double GetSerialDateTime(bool use1904DateSystem)
+        {
+            if (TryConvert(out DateTime date))
+                return date.ToSerialDateTime(use1904DateSystem);
+
+            return use1904DateSystem ? GetUnifiedNumber() - XLHelper.Calendar1904Offset : GetUnifiedNumber();
+        }
+
+        /// <summary>
+        /// Get the number that a workbook with the date system uses for the value.
+        /// </summary>
+        internal double GetUnifiedNumber(bool use1904DateSystem)
+        {
+            return use1904DateSystem && IsDateTime ? GetSerialDateTime(use1904DateSystem) : GetUnifiedNumber();
+        }
 
         internal Object? ToObject()
         {
@@ -580,7 +599,7 @@ namespace ClosedXML.Excel
                     return true;
                 case XLDataType.Text:
                     {
-                        var coercionResult = ScalarValue.TextToNumber(GetText(), culture, TimeProvider.System);
+                        var coercionResult = ScalarValue.TextToNumber(GetText(), culture, TimeProvider.System, use1904DateSystem: false);
                         if (coercionResult.TryPickT0(out var number, out _))
                         {
                             value = number;
@@ -605,8 +624,19 @@ namespace ClosedXML.Excel
         /// </list>
         /// The method fails for a serial date time from 60 to 61 (exclusive). It is a time on 1900-02-29, a day that does not exist.
         /// </summary>
-        public bool TryConvert(out DateTime value)
+        public bool TryConvert(out DateTime value) => TryConvert(out value, use1904DateSystem: false);
+
+        /// <summary>
+        /// Try to convert the value to a <see cref="DateTime"/>, as <see cref="TryConvert(out DateTime)"/> does.
+        /// </summary>
+        /// <param name="value">The converted value.</param>
+        /// <param name="use1904DateSystem">Is a number a serial date of the 1904 date system?</param>
+        internal bool TryConvert(out DateTime value, bool use1904DateSystem)
         {
+            // A date has the same day in each date system.
+            if (use1904DateSystem && IsUnifiedNumber && !IsDateTime)
+                return XLHelper.TryGetDate1904(GetUnifiedNumber(), out value);
+
             if (IsUnifiedNumber)
             {
                 var number = GetUnifiedNumber();

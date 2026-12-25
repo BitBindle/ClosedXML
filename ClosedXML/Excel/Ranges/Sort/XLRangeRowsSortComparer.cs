@@ -32,7 +32,7 @@ namespace ClosedXML.Excel
                 throw new ArgumentException("Range has fewer columns that sort specification.");
 
             _valueSlice = sheet.Internals.CellsCollection.ValueSlice;
-            _columnComparers = sortColumns.Select(se => (se.ElementNumber + sortRange.LeftColumn - 1, new XLCellValueSortComparer(se))).ToList();
+            _columnComparers = sortColumns.Select(se => (se.ElementNumber + sortRange.LeftColumn - 1, new XLCellValueSortComparer(se, sheet.Workbook.Use1904DateSystem))).ToList();
         }
 
         public int Compare(int rowNumber1, int rowNumber2)

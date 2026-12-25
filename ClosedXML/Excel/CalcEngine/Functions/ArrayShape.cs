@@ -66,7 +66,7 @@ internal static class ArrayShape
         foreach (var number in numbers.SelectMany(static x => x))
         {
             ctx.ThrowIfCancelled();
-            if (!number.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var index, out error))
+            if (!number.ToNumber(ctx).TryPickT0(out var index, out error))
                 return error;
 
             index = Math.Truncate(index);

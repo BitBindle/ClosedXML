@@ -44,6 +44,7 @@ internal sealed class CalcContext
         CancellationToken = workbook?.CancellationToken ?? CancellationToken.None;
         MaxCalculationMemoryBytes = workbook?.MaxCalculationMemoryBytes ?? 0;
         TimeProvider = workbook?.TimeProvider ?? TimeProvider.System;
+        Use1904DateSystem = workbook?.Use1904DateSystem ?? false;
     }
 
     /// <summary>
@@ -144,14 +145,19 @@ internal sealed class CalcContext
     internal Point FormulaPoint => new(FormulaAddress.RowNumber, FormulaAddress.ColumnNumber);
 
     /// <summary>
-    /// What date system should be used in calculation. Either 1900 or 1904.
+    /// Are the serial dates of the calculation in the 1904 date system? If not, they are in the 1900 date system.
     /// </summary>
-    internal bool Use1904DateSystem { get; init; } = false;
+    internal bool Use1904DateSystem { get; }
 
     /// <summary>
     /// An upper limit (exclusive) of used calendar system.
     /// </summary>
     internal double DateSystemUpperLimit => Use1904DateSystem ? XLHelper.Calendar1904UpperLimit : XLHelper.Calendar1900UpperLimit;
+
+    /// <summary>
+    /// The serial date 0 of the calculation as a serial date of the 1900 date system.
+    /// </summary>
+    internal int DateSystemOffset => Use1904DateSystem ? XLHelper.Calendar1904Offset : 0;
 
     internal CancellationToken CancellationToken { get; }
 
@@ -253,17 +259,17 @@ internal sealed class CalcContext
             // A dynamic array formula calculates the value of a spill cell.
             formula = sheet.Internals.CellsCollection.FormulaSlice.Spills.GetOwner(point);
             if (formula is null)
-                return valueSlice.GetCellValue(point);
+                return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
 
             formulaPoint = formula.Range.FirstPoint;
         }
 
         if (!formula.IsDirty)
-            return valueSlice.GetCellValue(point);
+            return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
 
         // Used when only one sheet should be recalculated, leaving other sheets with their data.
         if (RecalculateSheetName is not null && !XLHelper.SheetComparer.Equals(sheet.Name, RecalculateSheetName))
-            return valueSlice.GetCellValue(point);
+            return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
 
         // A special branch for functions out of cells (e.g. worksheet.Evaluate("A1+2")).
         // These functions are not a part of calculation chain and thus reordering a chain
@@ -271,7 +277,7 @@ internal sealed class CalcContext
         if (IsRecursive)
         {
             var cell = sheet.GetCell(point);
-            return cell?.Value ?? Blank.Value;
+            return cell is null ? ScalarValue.Blank : ScalarValue.From(cell.Value, Use1904DateSystem);
         }
 
         throw new GettingDataException(new SheetPoint(sheet.Name, formulaPoint));
