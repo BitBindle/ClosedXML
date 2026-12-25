@@ -510,6 +510,71 @@ public class TableTotalCellTests
         Assert.AreEqual(((XLCellValue)4, (XLCellValue)2, (XLCellValue)3), (table.Field("A").TotalsCell!.Value, table.Field("B").TotalsCell!.Value, ws.Cell("K1").Value));
     }
 
+    [Test]
+    [Issue("230")]
+    public void Resize_to_a_different_header_row_removes_the_functions_of_the_removed_fields([Values("A2:B5", "A2:B4", "A2:B7", "A2:C5", "A2:A5", "B2:B5")] string range)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithTotals(wb);
+
+        table.Resize(range);
+        CollectionAssert.DoesNotContain(table.Fields.Select(field => field.Name), "A");
+        CollectionAssert.AreEqual(Enumerable.Repeat(XLTotalsRowFunction.None, table.Fields.Count()), table.Fields.Select(field => field.TotalsRowFunction));
+        CollectionAssert.IsEmpty(table.Worksheet.CellsUsed(cell => cell.HasFormula));
+    }
+
+    [TestCase("A2:B5", "A5")]
+    [TestCase("A2:B4", "A6")]
+    [TestCase("A2:B7", "A7")]
+    [TestCase("B2:B5", "A5")]
+    [Issue("230")]
+    public void Resize_to_a_different_header_row_keeps_the_totals_of_the_user(string range, string formulaCell)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        table.Field("A").TotalsRowFormulaA1 = "MAX(D1:D9)+1";
+        table.Field("B").TotalsRowLabel = "label";
+
+        table.Resize(range);
+        var ws = table.Worksheet;
+        Assert.AreEqual("MAX(D1:D9)+1", ws.CellsUsed(cell => cell.HasFormula).Single().FormulaA1);
+        Assert.True(ws.Cell(formulaCell).HasFormula);
+        if (range != "A2:B4")
+            Assert.AreEqual("label", table.Fields.Last().TotalsRowLabel);
+
+        foreach (var field in table.Fields)
+            Assert.AreEqual(field.TotalsCell!.HasFormula ? XLTotalsRowFunction.Custom : XLTotalsRowFunction.None, field.TotalsRowFunction);
+    }
+
+    [TestCase("A2:B5", "B5", "SUBTOTAL(109,[A])")]
+    [TestCase("A2:B5", "B5", "SUM([A])")]
+    [TestCase("A2:B4", "B4", "SUBTOTAL(109,[A])")]
+    [TestCase("A2:B4", "B4", "SUM([A])")]
+    [TestCase("A2:B7", "B7", "SUBTOTAL(109,[A])")]
+    [TestCase("A2:B7", "B7", "SUM([A])")]
+    [TestCase("B2:B5", "B5", "SUBTOTAL(109,[A])")]
+    [TestCase("B2:B5", "B5", "SUM(T[A])")]
+    [Issue("230")]
+    public void Resize_to_a_different_header_row_moves_the_total_with_its_field(string range, string totalsCell, string expectedFormula)
+    {
+        var hasFunction = expectedFormula.StartsWith("SUBTOTAL");
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        ws.Cell("A2").InsertData(new object[] { ("New", "A") });
+        if (hasFunction)
+            table.Field("A").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        else
+            table.Field("A").TotalsRowFormulaA1 = "SUM([A])";
+
+        table.Resize(range);
+        var cell = ws.CellsUsed(cell => cell.HasFormula).Single();
+        Assert.AreEqual((totalsCell, expectedFormula), (cell.Address.ToString(), cell.FormulaA1));
+        Assert.AreEqual((XLCellValue)(range == "A2:B4" ? 2 : 5), cell.Value);
+        Assert.AreEqual(hasFunction ? XLTotalsRowFunction.Sum : XLTotalsRowFunction.Custom, table.Field("A").TotalsRowFunction);
+        CollectionAssert.AreEqual(Enumerable.Repeat(XLTotalsRowFunction.None, table.Fields.Count() - 1), table.Fields.SkipLast(1).Select(field => field.TotalsRowFunction));
+    }
+
     /// <summary>
     /// Create the table A1:B5 with a sum in each totals cell.
     /// </summary>

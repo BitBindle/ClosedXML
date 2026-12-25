@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using ClosedXML.Excel.Cells;
+using DocumentFormat.OpenXml;
 
 namespace ClosedXML.Excel
 {
@@ -32,6 +33,11 @@ namespace ClosedXML.Excel
         /// </summary>
         private readonly Dictionary<string, int> _stringMap = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// The elements of the items that have more than a value. The key is the index of the item.
+        /// </summary>
+        private Dictionary<int, OpenXmlElement>? _elements;
+
         internal XLCellValue this[uint index] => GetValue(index).GetCellValue(_stringStorage, this);
 
         internal int Count => _values.Count;
@@ -44,8 +50,28 @@ namespace ClosedXML.Excel
             foreach (var (text, index) in _stringMap)
                 copy._stringMap.Add(text, index);
 
+            // The copies never change the elements, so they can share them.
+            if (_elements is not null)
+                copy._elements = new Dictionary<int, OpenXmlElement>(_elements);
+
             return copy;
         }
+
+        /// <summary>
+        /// Keep the element of the last item from the file, because the item has content that ClosedXML does not use, for example
+        /// <c>u</c> for an item that no record uses. The save writes the element back.
+        /// </summary>
+        internal void SetLastElement(OpenXmlElement element)
+        {
+            _elements ??= new Dictionary<int, OpenXmlElement>();
+            _elements[_values.Count - 1] = element;
+        }
+
+        /// <summary>
+        /// Get the element of an item from the file. Do not change it.
+        /// </summary>
+        /// <returns>The element, or null if the item has only a value.</returns>
+        internal OpenXmlElement? GetElement(int index) => _elements?.GetValueOrDefault(index);
 
         internal void Add(XLCellValue value)
         {

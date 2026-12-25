@@ -114,6 +114,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the header row again at the next read of the names, if the sheet does not list the table. Such a table does not
+        /// know the changes of its header cells, so an operation calls the method before its first change.
+        /// </summary>
+        private void ForgetFieldNamesOfRemovedTable()
+        {
+            if (!IsInTables)
+                ForgetFieldNames();
+        }
+
+        /// <summary>
         /// Area of the range, including headings and totals, if table has them.
         /// </summary>
         internal Area Area => Area.FromRangeAddress(RangeAddress);
@@ -1352,8 +1362,9 @@ namespace ClosedXML.Excel
             {
                 if (_name == value) return;
 
-                // Else the formulas of the other table would use this table. A load can give two tables the same name.
-                if (Worksheet.Workbook.WorksheetsInternal.Any<XLWorksheet>(sheet => sheet.Tables.TryGetTable(value, out var table) && !ReferenceEquals(table, this)))
+                // Else the formulas of the other table would use this table. A load can give two tables the same name. The check
+                // accepts only a valid text, and SetName throws for the other texts.
+                if (XLHelper.ValidateName("table", value, out _) && Worksheet.Workbook.WorksheetsInternal.Any<XLWorksheet>(sheet => sheet.Tables.TryGetTable(value, out var table) && !ReferenceEquals(table, this)))
                     throw new ArgumentException($"There is already a table named '{value}' in the workbook.", nameof(value));
 
                 SetName(value, checkExcelRules: true);
@@ -1590,13 +1601,10 @@ namespace ClosedXML.Excel
             {
                 var isChanged = _showTotalsRow != value;
 
-                // The new totals row does not have the totals, so a later read of a new name would lose them. A removed table
-                // does not know the changes of its header cells.
+                // The new totals row does not have the totals, so a later read of a new name would lose them.
                 if (value && isChanged)
                 {
-                    if (!IsInTables)
-                        ForgetFieldNames();
-
+                    ForgetFieldNamesOfRemovedTable();
                     ReadChangedFieldNames();
                 }
 
@@ -1609,6 +1617,12 @@ namespace ClosedXML.Excel
                 }
                 else if (isChanged)
                 {
+                    // The delete throws for a part of an array formula. Check it before the fields keep their totals.
+                    var check = ArrayFormulaShiftCheck.CheckOperation(Worksheet);
+                    if (RangeAddress.IsValid)
+                        check.Delete(true, Area.SliceFromBottom(1));
+
+                    using var resumer = check.Begin();
                     ReadTotals();
                     this.Fields.ForEach(f => f.KeepTotalsRowFormula());
                     DeleteTotalsRowAndKeepFields();
@@ -1783,14 +1797,19 @@ namespace ClosedXML.Excel
             {
                 hasNewHeaderRow = true;
                 var headerCells = firstRow.Cells().Cast<XLCell>().ToList();
-                var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
+
+                // The check calculated the cells. A new calculation in the middle of the change can throw.
+                var usedNames = CreateNameSet(GetHeaderTexts(headerCells));
                 var co = 1;
                 foreach (var c in headerCells)
                 {
                     if (c.IsEmpty(XLCellsUsedOptions.Contents))
-                        c.SetValue(GetUniqueName(usedNames, co), false, false);
+                    {
+                        var name = GetUniqueName(usedNames, co);
+                        c.SetValue(name, false, false);
+                        usedNames.Add(name);
+                    }
 
-                    usedNames.Add(c.GetString());
                     co++;
                 }
             }
@@ -1801,7 +1820,7 @@ namespace ClosedXML.Excel
                 var totalsRowNumber = ShownTotalsRow().RowNumber();
                 insertedColumns = Area.FromRangeAddress(range.RangeAddress);
                 var rowBelowNewTotalsRow = range.Rows(r => r.RowNumber().Equals(totalsRowNumber + totalsRowChanged)).Single();
-                ChangeRowsAndKeepFields(() => rowBelowNewTotalsRow.InsertRowsAbove(1));
+                ChangeCellsAndKeepFields(() => rowBelowNewTotalsRow.InsertRowsAbove(1));
                 range = Worksheet.Range(range.FirstCell(), range.LastCell().CellAbove());
 
                 // The insert can move the old totals row out of the sheet. The new row replaces it.
@@ -1831,8 +1850,11 @@ namespace ClosedXML.Excel
             // gets a number only while a different field has the same name. In a different row, a header without a field is a new
             // field.
             var isSameHeaderRow = range.RangeAddress.FirstAddress.RowNumber == RangeAddress.FirstAddress.RowNumber;
+            var movedFields = new List<XLTableField>();
             if (isSameHeaderRow)
                 KeepFieldsOf((XLRangeAddress)range.RangeAddress);
+            else if (ShowTotalsRow && totalsRowChanged == 0)
+                movedFields = RemoveTotalsOfOtherColumns(Area.FromRangeAddress(range.RangeAddress));
 
             ChangeColumns((XLRangeAddress)range.RangeAddress);
             if (!isSameHeaderRow)
@@ -1859,17 +1881,19 @@ namespace ClosedXML.Excel
                     }
                 }
 
-                if (totalsRowChanged != 0)
+                var fieldsWithNewCell = totalsRowChanged != 0 ? _fieldNames.Values.ToList() : movedFields;
+                foreach (var f in fieldsWithNewCell)
                 {
-                    foreach (var f in this._fieldNames.Values.Cast<XLTableField>())
-                    {
-                        f.RestoreTotalsRowFormula(_movedTotalsRowFormulas.GetValueOrDefault(f));
-                        var fieldColumn = f.Index + 1;
-                        var c = ShownTotalsRow().Cell(fieldColumn);
-                        if (!string.IsNullOrEmpty(f.TotalsRowLabel))
-                            ((XLCell)c).SetValue(f.TotalsRowLabel, setTableHeader: true, checkMergedRanges: true);
-                    }
+                    f.RestoreTotalsRowFormula(_movedTotalsRowFormulas.GetValueOrDefault(f));
+                    var fieldColumn = f.Index + 1;
+                    var c = ShownTotalsRow().Cell(fieldColumn);
+                    if (!string.IsNullOrEmpty(f.TotalsRowLabel))
+                        ((XLCell)c).SetValue(f.TotalsRowLabel, setTableHeader: true, checkMergedRanges: true);
                 }
+
+                // A cell of the same totals row can have the label or the formula of a removed field.
+                foreach (var f in movedFields)
+                    f.ReadTotalFromCell();
 
                 // With more rows, the table already deleted the old totals row.
                 if (totalsRowChanged <= 0)
@@ -1905,6 +1929,40 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Remove the totals of the fields that a new header row moves to a different column or removes. The totals row stays,
+        /// so its cell would keep the total of a different field. A label and a formula of the user stay for a removed field.
+        /// </summary>
+        /// <param name="newArea">The new area of the table.</param>
+        /// <returns>The moved fields. Their totals must get the new cells.</returns>
+        private List<XLTableField> RemoveTotalsOfOtherColumns(Area newArea)
+        {
+            var headerCells = Worksheet.Range(newArea.SliceFromTop(1)).Cells().Cast<XLCell>().ToList();
+            var names = GetFieldNames(GetHeaderTexts(headerCells), headerCells.Select(IsCalculated).ToList());
+            var movedFields = new List<XLTableField>();
+            var area = Area;
+            ChangeCellsAndKeepFields(() =>
+            {
+                foreach (var field in _fieldNames.Values)
+                {
+                    var column = area.LeftColumn + field.Index;
+                    var newIndex = FindName(field.LastReadName, names);
+                    if (newArea.LeftColumn + newIndex == column)
+                        continue;
+
+                    if (newIndex is not null)
+                    {
+                        movedFields.Add(field);
+                        if (field.GetCustomTotalsRowFormula() is { } formula)
+                            _movedTotalsRowFormulas.Add(field, formula);
+                    }
+
+                    field.RemoveOldTotal(new Point(area.BottomRow, column), onlyFunction: newIndex is null);
+                }
+            });
+            return movedFields;
+        }
+
+        /// <summary>
         /// Remove the totals from the cells of the old totals row that are not in the table now. A total of a removed column
         /// goes only if the table wrote its formula, because the formula has no column now.
         /// </summary>
@@ -1922,28 +1980,37 @@ namespace ClosedXML.Excel
                 if (row > XLHelper.MaxRowNumber || Area.Contains(new Point(row, column)))
                     continue;
 
-                var isRemoved = _fieldNames.GetValueOrDefault(field.LastReadName) != field;
+                var isRemoved = IsRemoved(field);
                 if (inserted is not null || isRemoved)
                     field.RemoveOldTotal(new Point(row, column), isRemoved);
             }
         }
 
         /// <summary>
-        /// Write the labels and the formulas of the user for the removed columns. The table deleted them with the old totals row,
-        /// so they move to the new totals row.
+        /// Write the labels and the formulas of the user for the removed fields. The table deleted them with the old totals row,
+        /// so they move to the new totals row. After a change of the header row, a different field can already have the cell.
         /// </summary>
         private void RestoreTotalsOfRemovedFields(Dictionary<XLTableField, int> oldColumns)
         {
             var area = Area;
-            foreach (var (field, column) in oldColumns.Where(x => x.Value < area.LeftColumn || x.Value > area.RightColumn))
+            foreach (var (field, column) in oldColumns.Where(x => IsRemoved(x.Key)))
             {
                 var cell = Worksheet.Cell(area.BottomRow, column);
+                var isInTable = column >= area.LeftColumn && column <= area.RightColumn;
+                if (isInTable && !cell.IsEmpty(XLCellsUsedOptions.Contents))
+                    continue;
+
                 if (_movedTotalsRowFormulas.TryGetValue(field, out var formula))
                     formula.WriteTo(cell);
                 else if (field.TotalsRowLabelText is not null)
                     cell.SetValue(field.TotalsRowLabel, setTableHeader: false, checkMergedRanges: true);
+
+                if (isInTable)
+                    Field(column - area.LeftColumn).ReadTotalFromCell();
             }
         }
+
+        private bool IsRemoved(XLTableField field) => _fieldNames.GetValueOrDefault(field.LastReadName) != field;
 
         private ArrayFormulaShiftCheck.OperationCheck CheckResize(IXLRange range, int totalsRowChanged)
         {
@@ -2564,16 +2631,18 @@ namespace ClosedXML.Excel
 
         public IXLTable CopyTo(IXLWorksheet targetSheet)
         {
+            if (targetSheet == Worksheet)
+                throw new InvalidOperationException("Cannot copy table to the worksheet it already belongs to.");
+
             // The copy of a worksheet does not do these checks, because its target is a new sheet.
             var sheet = (XLWorksheet)targetSheet;
-            if (sheet != Worksheet)
-            {
-                ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
-                sheet.CheckRangeNotOverlappingOtherEntities(sheet.Range(Area));
-            }
+            ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
+            sheet.CheckRangeNotOverlappingOtherEntities(sheet.Range(Area));
 
             // A table with two equal header texts has no fields. The read throws before the first change.
+            ForgetFieldNamesOfRemovedTable();
             _ = FieldNames;
+            ThrowIfFormulaHasNoR1C1Text(Area);
 
             var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
             using var copiedNames = new FieldNameHold();
@@ -2600,9 +2669,9 @@ namespace ClosedXML.Excel
                 _fieldNames.Values.ForEach(field => field.ClearTotals());
         }
 
-        private void DeleteTotalsRowAndKeepFields() => ChangeRowsAndKeepFields(() => ShownTotalsRow().Delete());
+        private void DeleteTotalsRowAndKeepFields() => ChangeCellsAndKeepFields(() => ShownTotalsRow().Delete());
 
-        private void ChangeRowsAndKeepFields(Action change)
+        private void ChangeCellsAndKeepFields(Action change)
         {
             _isTotalsRowKept = true;
             try
@@ -2713,9 +2782,6 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string name, FieldNameHold copiedNames)
         {
-            if (targetSheet == Worksheet)
-                throw new InvalidOperationException("Cannot copy table to the worksheet it already belongs to.");
-
             var targetRange = targetSheet.Range(RangeAddress.WithoutWorksheet());
 
             // The names and the formulas of the totals must be new, and the table keeps them until the copy also has them.
@@ -3013,7 +3079,10 @@ namespace ClosedXML.Excel
 
             // The caller reads the fields after the change of the rows. The read throws if two header cells have the same text.
             if (isMissing || otherNewRows != 0)
+            {
+                ForgetFieldNamesOfRemovedTable();
                 _ = FieldNames;
+            }
 
             if (!isMissing)
                 return;
@@ -3069,7 +3138,28 @@ namespace ClosedXML.Excel
                 ThrowIfNoSpaceBelow(records.Rows.Count - (isAppend ? 0 : DataRange?.RowCount() ?? 1) + (MissesDataRow ? 1 : 0));
 
             records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend, propagateExtraColumns);
+
+            // The new rows get the formulas of the last data row.
+            var firstExtraColumn = Area.LeftColumn + Math.Max(records.ColumnCount, 1);
+            if (propagateExtraColumns && firstExtraColumn <= Area.RightColumn && DataRange is { } dataRange)
+            {
+                var lastRow = dataRange.RangeAddress.LastAddress.RowNumber;
+                ThrowIfFormulaHasNoR1C1Text(new Area(lastRow, firstExtraColumn, lastRow, Area.RightColumn));
+            }
+
             return (records.Rows, records.PropCount, records.Rows.Count);
+        }
+
+        /// <summary>
+        /// Check that a copy of the cells can read all formulas. A cell can have a formula that the parser can't read. The check is
+        /// before the first change, because the copy would stop in the middle.
+        /// </summary>
+        /// <exception cref="ParsingException">The parser can't read a formula.</exception>
+        private void ThrowIfFormulaHasNoR1C1Text(Area area)
+        {
+            using var formulas = Worksheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(area);
+            while (formulas.MoveNext())
+                _ = formulas.Current?.GetFormulaR1C1(formulas.Point);
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)
@@ -3104,7 +3194,7 @@ namespace ClosedXML.Excel
                 return;
 
             var tableArea = Area;
-            if (ShowTotalsRow)
+            if (ShowTotalsRow && !_isTotalsRowKept)
             {
                 var totalsRow = tableArea.SliceFromBottom(1);
                 var intersection = totalsRow.Intersect(refreshArea);

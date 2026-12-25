@@ -63,7 +63,6 @@ namespace ClosedXML.Excel
                 .ToHashSet();
         }
 
-        /// <inheritdoc/>
         /// <summary>
         /// Do the formulas with the new names have the same results as before? After a calculation, only a name that a reference
         /// cannot have changes a result.

@@ -180,6 +180,17 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Throw the exception that <see cref="AddNormalFormula"/> throws for the formula. The caller calls the method before its
+        /// first change.
+        /// </summary>
+        internal void ThrowIfUnparsable(XLCellFormula formula)
+        {
+            // Without the tree, only the calculation reads the formula.
+            if (_dependencyTree is not null)
+                _ = formula.GetAst(this);
+        }
+
+        /// <summary>
         /// Remove formula from dependency tree (=precedents won't mark
         /// it as dirty) and remove <paramref name="point"/> from the chain.
         /// Note that even if formula is used by many cells (e.g. array formula),
@@ -1303,6 +1314,7 @@ namespace ClosedXML.Excel.CalcEngine
             MathTrig.Register(fr);
             Text.Register(fr);
             RegularExpressions.Register(fr);
+            XmlFilter.Register(fr);
             GroupedArrays.Register(fr);
             LambdaFunctions.Register(fr);
             Statistical.Register(fr);

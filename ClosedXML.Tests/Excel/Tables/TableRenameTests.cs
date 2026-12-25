@@ -670,6 +670,7 @@ public class TableRenameTests
         Assert.AreEqual(formula, ws.Cell("B5").FormulaA1);
     }
 
+    [TestCase(null)]
     [TestCase("")]
     [TestCase("a b")]
     [TestCase("A1")]
@@ -677,7 +678,7 @@ public class TableRenameTests
     [TestCase("Taken")]
     [TestCase("Other")]
     [Issue("317")]
-    public void Invalid_name_changes_nothing(string name)
+    public void Invalid_name_changes_nothing(string? name)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
@@ -687,7 +688,7 @@ public class TableRenameTests
         ws.Cell("F1").FormulaA1 = "SUM(T[A])";
         wb.RecalculateAllFormulas();
 
-        Assert.Throws<ArgumentException>(() => table.Name = name);
+        Assert.Throws<ArgumentException>(() => table.Name = name!);
 
         Assert.AreEqual("T", table.Name);
         Assert.AreSame(table, wb.Table("T"));
