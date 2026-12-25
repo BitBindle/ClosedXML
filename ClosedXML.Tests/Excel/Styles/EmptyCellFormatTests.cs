@@ -87,8 +87,9 @@ public class EmptyCellFormatTests
         ws.Internals.ColumnsCollection.Tail = new XLColumnTail(5, 10) { FormatValue = GetFormat(wb, true, false, 11) };
         RemoveCellFormats(ws);
 
+        // The row gets the format of the last columns, because most columns have it.
         ws.Row(1).Style.Font.FontSize = 20;
-        Assert.AreEqual(new[] { "C1" }, GetCellsWithFormat(ws));
+        Assert.AreEqual(new[] { "A1", "B1", "D1" }, GetCellsWithFormat(ws));
 
         // Row 1 already has the size, so its cell keeps the format of the row.
         RemoveCellFormats(ws);
@@ -126,10 +127,6 @@ public class EmptyCellFormatTests
         {
             var isRow = random.Next(2) == 0;
             var numbers = Enumerable.Range(1, 12).Where(_ => random.Next(4) == 0).Append(13).ToList();
-
-            // A change of a row does not make a cell for each of the last columns.
-            if (isRow)
-                ws.Internals.ColumnsCollection.Tail = null;
 
             var expected = ReadFormats(ws);
             var property = random.Next(3);
@@ -230,55 +227,297 @@ public class EmptyCellFormatTests
         var ws = CreateRandomSheet(wb, random);
         var target = CreateRandomSheet(random.Next(3) == 0 ? otherWorkbook : wb, random);
         for (var step = 0; step < 3; ++step)
+            AssertRandomCopy(ws, target, random);
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Random_copies_in_same_sheet_keep_visible_format([Range(1, 60)] int seed)
+    {
+        var random = new Random(seed);
+        using var wb = new XLWorkbook();
+        for (var step = 0; step < 3; ++step)
         {
-            var kind = random.Next(7);
-            var top = random.Next(1, 6);
-            var left = random.Next(1, 6);
-            var bottom = top + random.Next(6);
-            var right = left + random.Next(6);
-            if (kind is 1 or 3)
-                (left, right) = (1, XLHelper.MaxColumnNumber);
-
-            if (kind is 2 or 3)
-                (top, bottom) = (1, XLHelper.MaxRowNumber);
-
-            if (kind == 4)
-                (left, right, bottom) = (1, XLHelper.MaxColumnNumber, top);
-
-            if (kind == 5)
-                (top, bottom, right) = (1, XLHelper.MaxRowNumber, left);
-
-            if (kind == 6)
-                (top, bottom, right) = (1, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
-
-            // The last cells of a copy beside the first row or column are not in the sheet. The source has only empty cells there.
-            var targetRow = random.Next(1, 6);
-            var targetColumn = random.Next(1, 6);
-            if (kind == 4)
-                targetColumn = 1;
-
-            if (kind == 5)
-                targetRow = 1;
-
-            var source = ReadFormats(ws);
-            var expected = ReadFormats(target);
-            foreach (var (row, column) in expected.Keys.ToList())
-            {
-                var sourceRow = row - targetRow + top;
-                var sourceColumn = column - targetColumn + left;
-                if (row >= targetRow && sourceRow <= bottom && column >= targetColumn && sourceColumn <= right)
-                    expected[(row, column)] = source.TryGetValue((sourceRow, sourceColumn), out var format) ? format : ReadFormat(ws, sourceRow, sourceColumn);
-            }
-
-            if (kind == 4)
-                ws.Row(top).CopyTo(target.Row(targetRow));
-            else if (kind == 5)
-                ws.Column(left).CopyTo(target.Column(targetColumn));
-            else
-                ws.Range(top, left, bottom, right).CopyTo(target.Cell(targetRow, targetColumn));
-
-            Assert.AreEqual(expected, ReadFormats(target), $"Step {step}, kind {kind}, source {top},{left}:{bottom},{right}, target {targetRow},{targetColumn}");
+            var ws = CreateRandomSheet(wb, random);
+            AssertRandomCopy(ws, ws, random);
         }
+    }
+
+    /// <summary>
+    /// Copy a random range, row, column or sheet, and compare the visible formats of the target. The target area can overlap the
+    /// source area in each direction.
+    /// </summary>
+    private static void AssertRandomCopy(XLWorksheet ws, XLWorksheet target, Random random)
+    {
+        var kind = random.Next(7);
+        var top = random.Next(1, 6);
+        var left = random.Next(1, 6);
+        var bottom = top + random.Next(6);
+        var right = left + random.Next(6);
+        if (kind is 1 or 3)
+            (left, right) = (1, XLHelper.MaxColumnNumber);
+
+        if (kind is 2 or 3)
+            (top, bottom) = (1, XLHelper.MaxRowNumber);
+
+        if (kind == 4)
+            (left, right, bottom) = (1, XLHelper.MaxColumnNumber, top);
+
+        if (kind == 5)
+            (top, bottom, right) = (1, XLHelper.MaxRowNumber, left);
+
+        if (kind == 6)
+            (top, bottom, right) = (1, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+
+        // The last cells of a copy beside the first row or column are not in the sheet. The source has only empty cells there.
+        var targetRow = random.Next(1, 6);
+        var targetColumn = random.Next(1, 6);
+        if (kind == 4)
+            targetColumn = 1;
+
+        if (kind == 5)
+            targetRow = 1;
+
+        var source = ReadFormats(ws);
+        var expected = ReadFormats(target);
+        foreach (var (row, column) in expected.Keys.ToList())
+        {
+            var sourceRow = row - targetRow + top;
+            var sourceColumn = column - targetColumn + left;
+            if (row >= targetRow && sourceRow <= bottom && column >= targetColumn && sourceColumn <= right)
+                expected[(row, column)] = source.TryGetValue((sourceRow, sourceColumn), out var format) ? format : ReadFormat(ws, sourceRow, sourceColumn);
+        }
+
+        var targetCell = target.Cell(targetRow, targetColumn);
+        if (kind == 4 && random.Next(2) == 0)
+            targetCell.CopyFrom(ws.Row(top));
+        else if (kind == 4)
+            ws.Row(top).CopyTo(target.Row(targetRow));
+        else if (kind == 5 && random.Next(2) == 0)
+            targetCell.CopyFrom(ws.Column(left));
+        else if (kind == 5)
+            ws.Column(left).CopyTo(target.Column(targetColumn));
+        else
+            ws.Range(top, left, bottom, right).CopyTo(targetCell);
+
+        Assert.AreEqual(expected, ReadFormats(target), $"Kind {kind}, source {top},{left}:{bottom},{right}, target {targetRow},{targetColumn}");
+    }
+
+    [TestCase("D", "A1:D1", "F1", "I1", "H1", 1)]
+    [TestCase("D", "A1:F9", "C1", "F5", "D5", 18, Description = "The target overlaps the source on the right.")]
+    [TestCase("D", "C1:F9", "B1", "C5", "D5", 18, Description = "The target overlaps the source on the left.")]
+    [TestCase("D", "A1:F9", "A3", "D11", "E11", 0, Description = "The columns of the target have the same formats.")]
+    [TestCase("3", "A3:D3", "A6", "A6", "E6", 4)]
+    [TestCase("3", "A1:D4", "A3", "D5", "A3", 8, Description = "The target overlaps the source below.")]
+    [TestCase("3", "A2:D6", "A1", "D2", "A3", 8, Description = "The target overlaps the source above.")]
+    [TestCase("3", "A1:D9", "E1", "E3", "E4", 0, Description = "The rows of the target have the same formats.")]
+    [Issue("262")]
+    public void Copy_in_same_sheet_keeps_format_of_rows_and_columns(string line, string source, string target, string bold, string notBold, int cellCount)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        if (line == "D")
+            ws.Column(line).Style.Font.Bold = true;
+        else
+            ws.Row(int.Parse(line)).Style.Font.Bold = true;
+
+        ws.Range(source).CopyTo(ws.Cell(target));
+
+        Assert.True(ws.Cell(bold).Style.Font.Bold);
+        Assert.False(ws.Cell(notBold).Style.Font.Bold);
+        Assert.AreEqual(cellCount, GetCellsWithFormat(ws).Count);
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Copy_of_full_rows_and_columns_in_same_sheet_makes_no_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Row(3).Style.Font.Italic = true;
+        ws.Row(3).CopyTo(ws.Cell("A6"));
+        ws.Range("3:6").CopyTo(ws.Cell("A4"));
+
+        var italicRows = Enumerable.Range(1, 10).Where(row => ws.Cell(row, 1).Style.Font.Italic && ws.Cell(row, XLHelper.MaxColumnNumber).Style.Font.Italic);
+        Assert.AreEqual(new[] { 3, 4, 7 }, italicRows);
+        Assert.IsEmpty(GetCellsWithFormat(ws));
+
+        ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Column("C").Style.Font.Bold = true;
+        ws.Column("C").CopyTo(ws.Cell("F1"));
+        ws.Range("C:F").CopyTo(ws.Cell("D1"));
+
+        var boldColumns = Enumerable.Range(1, 10).Where(column => ws.Cell(1, column).Style.Font.Bold && ws.Cell(XLHelper.MaxRowNumber, column).Style.Font.Bold);
+        Assert.AreEqual(new[] { 3, 4, 7 }, boldColumns);
+        Assert.IsEmpty(GetCellsWithFormat(ws));
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Copy_of_sheet_to_its_own_cells_changes_no_format()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("B2").Value = 1;
+        ws.Column("XFD").Style.Font.Bold = true;
+
+        ws.AsRange().CopyTo(ws.Cell("A1"));
+
+        Assert.AreEqual(1, ws.Cell("B2").Value);
+        Assert.False(ws.Cell("A1").Style.Font.Bold);
+        Assert.False(ws.Style.Font.Bold);
+        Assert.True(ws.Cell("XFD1").Style.Font.Bold);
+        Assert.AreEqual(1, ws.Internals.ColumnsCollection.Count);
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Copy_from_row_or_column_clears_target([Values] bool isRow, [Values] bool isSameSheet)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var target = isSameSheet ? ws : (XLWorksheet)wb.AddWorksheet();
+        if (isRow)
+            ws.Column("D").Style.Font.Bold = true;
+        else
+            ws.Row(4).Style.Font.Bold = true;
+
+        var valueCell = target.Cell(isRow ? "B7" : "G2");
+        var formatCell = target.Cell(isRow ? "D7" : "G4");
+        valueCell.Value = 7;
+        valueCell.CreateComment().AddText("Text");
+        formatCell.Style.Fill.BackgroundColor = XLColor.Red;
+        formatCell.Style.Font.Bold = false;
+        target.Range(isRow ? "E7:F7" : "G5:G6").Merge();
+
+        if (isRow)
+            target.Cell("A7").CopyFrom(ws.Row(1));
+        else
+            target.Cell("G1").CopyFrom(ws.Column("A"));
+
+        Assert.True(valueCell.Value.IsBlank);
+        Assert.False(valueCell.HasComment);
+        Assert.True(formatCell.Style.Font.Bold);
+        Assert.AreEqual(XLFillPatternValues.None, formatCell.Style.Fill.PatternType);
+        Assert.IsEmpty(target.MergedRanges);
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Style_change_of_loaded_row_keeps_format_of_last_columns()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Column("E").Style.Font.Bold = true;
+        using var saved = PackageEditor.Save(wb);
+        using var stream = PackageEditor.Edit(saved, "xl/worksheets/sheet1.xml", text =>
+            Regex.Replace(text, "<x:cols>.*</x:cols>", "<x:cols><x:col min=\"5\" max=\"16384\" hidden=\"1\" style=\"1\" /></x:cols>"));
+        using var loaded = new XLWorkbook(stream);
+        var sheet = (XLWorksheet)loaded.Worksheet(1);
+        Assert.AreEqual(5, sheet.Internals.ColumnsCollection.Tail.FirstColumn);
+        Assert.IsEmpty(sheet.Internals.ColumnsCollection);
+
+        sheet.Row(1).Style.Font.Italic = true;
+
+        // The cell A1 has a value. The format of the row makes the cells B1:D1 necessary.
+        Assert.AreEqual(new[] { "A1", "B1", "C1", "D1" }, GetCellsWithFormat(sheet));
+        using var savedAgain = PackageEditor.Save(loaded);
+        using var loadedAgain = new XLWorkbook(savedAgain);
+        foreach (var checkedSheet in new[] { sheet, (XLWorksheet)loadedAgain.Worksheet(1) })
+        {
+            foreach (var column in CheckedColumns)
+            {
+                Assert.AreEqual((column >= 5, true, 11), ReadFormat(checkedSheet, 1, column), $"Column {column}");
+                Assert.AreEqual((column >= 5, false, 11), ReadFormat(checkedSheet, 2, column), $"Column {column}");
+            }
+        }
+    }
+
+    [TestCase(257, 256, true)]
+    [TestCase(258, 0, false, Description = "Each row would get too many cells.")]
+    [TestCase(16128, 0, false, Description = "Each row would get too many cells.")]
+    [TestCase(16129, 256, true)]
+    [TestCase(16384, 1, true)]
+    [TestCase(1, 0, true)]
+    [Issue("262")]
+    public void Style_change_of_row_makes_few_cells_for_format_of_last_columns(int firstColumn, int cellCount, bool isBold)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Internals.ColumnsCollection.Tail = new XLColumnTail(firstColumn, 10) { FormatValue = GetFormat(wb, true, false, 11) };
+
+        ws.Row(2).Style.Font.Italic = true;
+
+        Assert.AreEqual(cellCount, GetCellsWithFormat(ws).Count);
+        Assert.AreEqual((isBold, true, 11), ReadFormat(ws, 2, firstColumn));
+        Assert.AreEqual((isBold, true, 11), ReadFormat(ws, 2, XLHelper.MaxColumnNumber));
+        if (firstColumn > 1)
+            Assert.AreEqual((false, true, 11), ReadFormat(ws, 2, firstColumn - 1));
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Style_change_of_rows_uses_columns_of_each_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Internals.ColumnsCollection.Tail = new XLColumnTail(3, 10) { FormatValue = GetFormat(wb, true, false, 11) };
+        ws.Column("B").Width = 20;
+        ws.Column("F").Style.Font.FontSize = 20;
+        ws.Row(2).Style.Font.FontSize = 30;
+        RemoveCellFormats(ws);
+
+        ws.Rows("1:3").Style.Font.Italic = true;
+
+        foreach (var row in new[] { 1, 3 })
+        {
+            Assert.AreEqual((false, true, 11), ReadFormat(ws, row, 2));
+            Assert.AreEqual((true, true, 11), ReadFormat(ws, row, 3));
+            Assert.AreEqual((true, true, 20), ReadFormat(ws, row, 6));
+        }
+
+        // A row with a format gets no cells.
+        Assert.AreEqual(new[] { "A1", "B1", "F1", "A3", "B3", "F3" }, GetCellsWithFormat(ws));
+    }
+
+    [TestCase("degree=\"90\"")]
+    [TestCase("type=\"path\" left=\"0.5\" right=\"0.5\"")]
+    [Issue("262")]
+    public void Copy_does_not_make_cells_for_equal_gradient_fill_of_loaded_file(string attributes)
+    {
+        const string firstStop = "<stop position=\"0\"><color rgb=\"FF92D050\"/></stop>";
+        const string lastStop = "<stop position=\"1\"><color theme=\"4\" tint=\"0.5\"/></stop>";
+        using var firstFile = CreateFileWithGradient(attributes, firstStop + lastStop);
+        using var secondFile = CreateFileWithGradient(attributes, lastStop + firstStop);
+        using var wb = new XLWorkbook(firstFile);
+        using var otherWorkbook = new XLWorkbook(secondFile);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        var target = (XLWorksheet)otherWorkbook.Worksheet(1);
+        var fillCount = otherWorkbook.Styles.Fills.Count;
+        Assert.Null(ws.Internals.ColumnsCollection.GetFormat(4).Fill.Pattern);
+        Assert.Null(target.Internals.ColumnsCollection.GetFormat(4).Fill.Pattern);
+
+        ws.Range("A1:D1000").CopyTo(target.Cell("A1"));
+
+        Assert.IsEmpty(GetCellsWithFormat(target));
+        Assert.AreEqual(fillCount, otherWorkbook.Styles.Fills.Count);
+
+        using var saved = PackageEditor.Save(otherWorkbook);
+        using var loaded = new XLWorkbook(saved);
+        Assert.AreEqual(ws.Internals.ColumnsCollection.GetFormat(4).Fill, ((XLWorksheet)loaded.Worksheet(1)).Internals.ColumnsCollection.GetFormat(4).Fill);
+    }
+
+    private static MemoryStream CreateFileWithGradient(string attributes, string stops)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet().Column("D").Style.Fill.BackgroundColor = XLColor.Red;
+        return PackageEditor.Edit(PackageEditor.Save(wb), "xl/styles.xml", text =>
+        {
+            var changed = Regex.Replace(text, "<patternFill patternType=\"solid\">.*?</patternFill>", $"<gradientFill {attributes}>{stops}</gradientFill>");
+            Assert.AreNotEqual(text, changed);
+            return changed;
+        });
     }
 
     [Test]

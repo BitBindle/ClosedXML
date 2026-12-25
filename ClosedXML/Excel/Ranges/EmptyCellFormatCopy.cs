@@ -8,7 +8,7 @@ namespace ClosedXML.Excel;
 
 /// <summary>
 /// The copy of the format that the empty cells of a range have from their row, column or sheet. The rows, columns and the
-/// sheet of the target can have other formats.
+/// sheet of the target can have other formats. The target can be in the same sheet and overlap the source.
 /// </summary>
 internal sealed class EmptyCellFormatCopy
 {
@@ -30,7 +30,7 @@ internal sealed class EmptyCellFormatCopy
     /// </summary>
     /// <param name="source">The sheet of the copied range.</param>
     /// <param name="sourceArea">The area of the copied range.</param>
-    /// <param name="target">The sheet of the copy. It is not <paramref name="source"/>.</param>
+    /// <param name="target">The sheet of the copy. It can be <paramref name="source"/>.</param>
     /// <param name="targetArea">The area of the copy. It has the part of the copy that is in the sheet.</param>
     internal static void Copy(XLWorksheet source, Area sourceArea, XLWorksheet target, Area targetArea)
     {
@@ -39,6 +39,9 @@ internal sealed class EmptyCellFormatCopy
 
     private void Copy()
     {
+        if (_source == _target && _sourceArea == _targetArea)
+            return;
+
         // A copy of the full sheet gives the sheet the format of the last column. A new row then also has this format.
         if (_sourceArea == Area.Full && _targetArea == Area.Full)
         {
@@ -50,21 +53,23 @@ internal sealed class EmptyCellFormatCopy
 
         // A copy of full rows can change the format of the row. Then the cells beside the copy keep their format.
         var canSetRows = _sourceArea.Width == XLHelper.MaxColumnNumber;
+
+        // The copy can change the rows and columns of an overlapping source, so read all formats of the source first.
         var segments = GetSegments(canSetRows);
+        var rowsWithFormat = GetRowsWithFormat();
         if (_sourceArea.Height == XLHelper.MaxRowNumber && _targetArea.Height > _targetArea.TopRow - 1)
             CopyToColumns(segments, canSetRows);
 
         var rowCopy = new RowCopy(_target, segments, canSetRows);
-        var rowsWithFormat = GetRowsWithFormat();
-        foreach (var rowNumber in rowsWithFormat)
-            rowCopy.CopyTo(rowNumber, GetRowFormat(_source, rowNumber - _targetArea.TopRow + _sourceArea.TopRow));
+        foreach (var (rowNumber, sourceRowFormat) in rowsWithFormat)
+            rowCopy.CopyTo(rowNumber, sourceRowFormat);
 
         if (segments.All(segment => HasSameLook(segment.Copied, segment.Column)))
             return;
 
         for (var rowNumber = _targetArea.TopRow; rowNumber <= _targetArea.BottomRow; ++rowNumber)
         {
-            if (!rowsWithFormat.Contains(rowNumber))
+            if (!rowsWithFormat.ContainsKey(rowNumber))
                 rowCopy.CopyTo(rowNumber, null);
         }
     }
@@ -209,11 +214,12 @@ internal sealed class EmptyCellFormatCopy
     }
 
     /// <summary>
-    /// Get the rows of the target that have a format or are a copy of a row with a format.
+    /// Get the rows of the target that have a format or are a copy of a row with a format. The value is the format of the
+    /// source row.
     /// </summary>
-    private HashSet<int> GetRowsWithFormat()
+    private Dictionary<int, XLCellFormatValue?> GetRowsWithFormat()
     {
-        var rows = new HashSet<int>();
+        var rows = new Dictionary<int, XLCellFormatValue?>();
         AddRows(_source, _sourceArea.TopRow);
         AddRows(_target, _targetArea.TopRow);
         return rows;
@@ -226,7 +232,7 @@ internal sealed class EmptyCellFormatCopy
                 for (var i = 0; i < _targetArea.Height; ++i)
                 {
                     if (GetRowFormat(sheet, topRow + i) is not null)
-                        rows.Add(_targetArea.TopRow + i);
+                        AddRow(i);
                 }
 
                 return;
@@ -235,8 +241,13 @@ internal sealed class EmptyCellFormatCopy
             foreach (var (rowNumber, row) in sheetRows)
             {
                 if (row.FormatValue is not null && rowNumber >= topRow && rowNumber < topRow + _targetArea.Height)
-                    rows.Add(rowNumber - topRow + _targetArea.TopRow);
+                    AddRow(rowNumber - topRow);
             }
+        }
+
+        void AddRow(int rowIndex)
+        {
+            rows.TryAdd(_targetArea.TopRow + rowIndex, GetRowFormat(_source, _sourceArea.TopRow + rowIndex));
         }
     }
 
@@ -245,22 +256,9 @@ internal sealed class EmptyCellFormatCopy
         return sheet.Internals.RowsCollection.TryGetValue(rowNumber, out var row) ? row.FormatValue : null;
     }
 
-    /// <summary>
-    /// Does an empty cell look the same with the two formats? The method ignores the cell style, because two workbooks have
-    /// different cell styles. It also ignores the pivot button and the custom format. A loaded file can have equal components with different instances.
-    /// </summary>
     private static bool HasSameLook(XLCellFormatValue? lhs, XLCellFormatValue rhs)
     {
-        if (lhs is null || ReferenceEquals(lhs, rhs))
-            return true;
-
-        return lhs.NumberFormat.Equals(rhs.NumberFormat) &&
-               lhs.Alignment.Equals(rhs.Alignment) &&
-               lhs.Protection.Equals(rhs.Protection) &&
-               lhs.Font.Equals(rhs.Font) &&
-               lhs.Fill.Equals(rhs.Fill) &&
-               lhs.Border.Equals(rhs.Border) &&
-               lhs.IncludeQuotePrefix == rhs.IncludeQuotePrefix;
+        return lhs is null || XLCellFormatValue.HaveSameLook(lhs, rhs);
     }
 
     /// <summary>
