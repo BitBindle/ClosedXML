@@ -821,6 +821,105 @@ internal class RichTextOfFormulaTests
 
     [Test]
     [Issue("246")]
+    public void Totals_cell_with_an_inline_text_keeps_its_content([Values("value", "GetRichText", "CreateRichText")] string kind)
+    {
+        using var wb = new XLWorkbook();
+        var table = wb.AddWorksheet().Cell("A1").InsertTable(new[] { new { a = 1 } }, "Data");
+        table.ShowTotalsRow = true;
+        var cell = (XLCell)table.Field("a").TotalsCell;
+        cell.ShareString = false;
+        if (kind == "value")
+            cell.Value = "Total";
+        else
+            (kind == "GetRichText" ? cell.GetRichText() : cell.CreateRichText()).AddText("Total").SetBold();
+
+        cell.ShareString = false;
+        var content = cell.RichText;
+
+        // The second save uses the content of a loaded inline text.
+        var workbook = wb;
+        for (var i = 0; i < 2; ++i)
+        {
+            var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            workbook = new XLWorkbook(stream);
+            cell = (XLCell)workbook.Worksheet(1).Cell("A3");
+            Assert.AreEqual("Total", cell.Value);
+            Assert.AreEqual(content, cell.RichText);
+            Assert.AreEqual("Total", workbook.Worksheet(1).Table("Data").Field("a").TotalsRowLabel);
+
+            // Excel needs the label in the shared strings.
+            Assert.IsTrue(cell.ShareString);
+        }
+    }
+
+    [Test]
+    [Issue("246")]
+    public void Header_cell_with_an_inline_text_keeps_its_content([Values] bool create)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertTable(new[] { new { a = 1 } }, "Data");
+        ws.Cell("A1").ShareString = false;
+        (create ? ws.Cell("A1").CreateRichText() : ws.Cell("A1").GetRichText()).SetBold();
+
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        using var loaded = new XLWorkbook(stream);
+
+        Assert.AreEqual("a", loaded.Worksheet(1).Cell("A1").Value);
+        Assert.IsTrue(loaded.Worksheet(1).Cell("A1").GetRichText().First().Bold);
+    }
+
+    [Test]
+    public void Inline_rich_text_in_a_data_table_keeps_its_formats()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("D1").CreateRichText().AddText("rich").SetBold();
+        var content = ws.Cell("D1").RichText;
+        ws.Cell("A1").Value = 1;
+        ws.Cell("A1").Formula = XLCellFormula.DataTable1D(Area.Parse("A1:B1"), new Point(9, 9), false, true);
+        ws.Internals.CellsCollection.ValueSlice.SetRichText(new Point(1, 2), content);
+        ws.Cell("B1").ShareString = false;
+
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        using var loaded = new XLWorkbook(stream);
+
+        Assert.AreEqual(content, ((XLCell)loaded.Worksheet(1).Cell("B1")).RichText);
+        Assert.IsFalse(loaded.Worksheet(1).Cell("B1").HasRichText);
+    }
+
+    [Test]
+    public void Object_does_not_write_over_a_different_rich_text([Values] bool isFormula, [Values("other object", "sort")] string change)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula);
+        var ws = cell.Worksheet;
+        var richText = cell.GetRichText();
+        richText.AddText("x");
+        richText.AddText("x").SetBold();
+        if (change == "sort")
+        {
+            ws.Cell("A2").CreateRichText().AddText("first");
+            ws.Range("A1:A2").Sort();
+        }
+        else
+        {
+            cell.GetRichText().AddText("y");
+        }
+
+        var content = ((XLCell)cell).RichText;
+        Assert.Throws<InvalidOperationException>(() => richText.AddText("z"));
+        Assert.Throws<InvalidOperationException>(() => richText.SetItalic());
+
+        Assert.AreEqual(content, ((XLCell)cell).RichText);
+        Assert.AreEqual("textxx", richText.Text);
+    }
+
+    [Test]
+    [Issue("246")]
     public void Copy_of_a_cell_keeps_its_content()
     {
         using var wb = new XLWorkbook();

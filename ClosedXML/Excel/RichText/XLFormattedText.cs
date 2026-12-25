@@ -245,9 +245,10 @@ namespace ClosedXML.Excel
         /// </remarks>
         protected void OnStringChanged(XLRichString changedText)
         {
-            foreach (var richText in _richTexts)
+            // Search from the end, because a caller usually sets the format of the string that it added last.
+            for (var i = _richTexts.Count - 1; i >= 0; --i)
             {
-                if (ReferenceEquals(richText, changedText))
+                if (ReferenceEquals(_richTexts[i], changedText))
                 {
                     OnContentChanged();
                     return;

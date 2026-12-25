@@ -45,7 +45,7 @@ namespace ClosedXML.Excel
             if (!ReferenceEquals(_formula, _cell.GetValueFormula()) || _cell.GetFormulaPoint(_formula) != _formulaPoint)
                 throw new InvalidOperationException("The rich text isn't a content of a cell. The formula of the cell changed or moved after the read of the rich text.");
 
-            _cell.ReplaceWithRichText(XLImmutableRichText.Create(this));
+            ReplaceContent();
             _formula = null;
         }
 

@@ -2764,6 +2764,7 @@ namespace ClosedXML.Excel.IO
                 }
                 else if (tableTotalCells.Count > 0 &&
                          tableTotalCells.Contains(xlCell.Point) &&
+                         xlCell.ShareString &&
                          GetTableTotalLabel(xlCell) is { } totalsRowLabel)
                 {
                     // Only label can be written. Total functions are basically formulas that use structured

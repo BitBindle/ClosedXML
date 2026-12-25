@@ -451,7 +451,7 @@ namespace ClosedXML.Excel
         /// <list type="bullet">
         ///   <item>The cell is only a part of an array formula or a data table.</item>
         ///   <item>The cell got a different formula or content after the call. For example, a change of a different object from
-        ///   this method already replaced the formula. A sort or a copy to the cell also replaces the formula.</item>
+        ///   this method already changed the cell. A sort or a copy to the cell also replaces the formula.</item>
         ///   <item>An insert or a delete of cells moved the formula after the call.</item>
         /// </list>
         /// <para>

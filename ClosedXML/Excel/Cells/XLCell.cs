@@ -57,10 +57,11 @@ namespace ClosedXML.Excel
         internal int MemorySstId => _cellsCollection.ValueSlice.GetShareStringId(Point);
 
         /// <summary>
-        /// The rich text of the cell. The result of a formula is never a rich text. The slice can have an old rich text
-        /// until the calculation of a new formula. A file can have a rich text in a cell of a data table or of a spill range.
+        /// The rich text that the cell shows and that a save writes. The result of a formula is never a rich text. The slice can
+        /// have an old rich text until the calculation of a new formula. A cell of a data table without the formula can have
+        /// a rich text from a file. <see cref="HasRichText"/> is then <c>false</c>, because the cell has a result.
         /// </summary>
-        internal XLImmutableRichText? RichText => SliceRichText is { } richText && GetValueFormula() is null ? richText : null;
+        internal XLImmutableRichText? RichText => HasFormula ? null : SliceRichText;
 
         private XLCellValue SliceCellValue
         {
@@ -177,11 +178,10 @@ namespace ClosedXML.Excel
 
         public XLRichText GetRichText()
         {
-            var richText = RichText;
-            if (richText is not null)
+            if (HasRichText)
             {
                 var cellFormat = GetFormat();
-                return new XLRichText(this, cellFormat.Font, richText);
+                return new XLRichText(this, cellFormat.Font, RichText!);
             }
 
             // The text can come from a calculation. It can also put a spill in this cell, so find the formula after it.
@@ -206,7 +206,7 @@ namespace ClosedXML.Excel
             var richText = DataType == XLDataType.Blank
                 ? new XLRichText(this, fontFormat)
                 : new XLRichText(this, fontFormat, text);
-            ReplaceWithRichText(XLImmutableRichText.Create(richText));
+            richText.ReplaceContent();
             return richText;
         }
 
@@ -1083,7 +1083,7 @@ namespace ClosedXML.Excel
 
         IXLRichText IXLCell.GetRichText() => GetRichText();
 
-        public bool HasRichText => RichText is not null;
+        public bool HasRichText => RichText is not null && GetValueFormula() is null;
 
         IXLRichText IXLCell.CreateRichText() => CreateRichText();
 

@@ -212,10 +212,17 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void LoadTotalsRowLabel(string label)
         {
-            if (TotalsCell is { HasFormula: false } cell && cell.CachedValue.Equals(label))
+            if (TotalsCell is XLCell { HasFormula: false } cell && cell.CachedValue.Equals(label))
+            {
                 SetTotalsRowLabelFromCell(label);
+
+                // Excel needs the label in the shared strings, but the file can have an inline text.
+                cell.ShareString = true;
+            }
             else
+            {
                 TotalsRowLabel = label;
+            }
         }
 
         /// <summary>

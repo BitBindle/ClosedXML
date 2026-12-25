@@ -13,6 +13,11 @@ namespace ClosedXML.Excel
         private readonly XLCell? _cell;
 
         /// <summary>
+        /// The rich text that this object read from the cell or wrote to it. <c>null</c>, if it did not do this.
+        /// </summary>
+        private XLImmutableRichText? _content;
+
+        /// <summary>
         /// Copy ctor to return user modifiable rich text from an immutable rich text stored
         /// in the shared string table.
         /// </summary>
@@ -51,6 +56,7 @@ namespace ClosedXML.Excel
 
             // TODO Styles: Convert to a factory method. The cell is set at the end to avoid false change trigger. Refactor so it's not needed anymore
             _cell = cell;
+            _content = original;
         }
 
         internal XLRichText(XLCell cell, XLFontFormatValue defaultFont, String text)
@@ -71,10 +77,23 @@ namespace ClosedXML.Excel
             if (_cell is null)
                 return;
 
-            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText)
+            // Do not write over the change of a different object of the cell, or over the text that a sort put in the cell.
+            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText || !_cell.RichText!.Equals(_content))
                 throw new InvalidOperationException("The rich text isn't a content of a cell.");
 
-            _cell.UpdateRichText(XLImmutableRichText.Create(this));
+            var content = XLImmutableRichText.Create(this);
+            _cell.UpdateRichText(content);
+            _content = content;
+        }
+
+        /// <summary>
+        /// Replace the value or the formula of the cell with this rich text.
+        /// </summary>
+        internal void ReplaceContent()
+        {
+            var content = XLImmutableRichText.Create(this);
+            _cell!.ReplaceWithRichText(content);
+            _content = content;
         }
     }
 }
