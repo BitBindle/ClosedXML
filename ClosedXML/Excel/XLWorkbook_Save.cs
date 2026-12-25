@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Xml;
@@ -15,6 +16,7 @@ using System.Xml.Linq;
 using Path = System.IO.Path;
 using ClosedXML.Excel.IO;
 using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 
 namespace ClosedXML.Excel
 {
@@ -64,10 +66,11 @@ namespace ClosedXML.Excel
         private void SaveToFile(String filePath, SaveOptions options)
         {
             var documentType = GetSpreadsheetDocumentType(filePath);
+            filePath = ResolveLink(filePath);
 
-            // The root user of Unix can write a read-only file. Behave the same everywhere.
+            // A new workbook does not replace a read-only file. In the other cases, the access rights of the process decide.
             var exists = File.Exists(filePath);
-            if (exists && (File.GetAttributes(filePath) & FileAttributes.ReadOnly) != 0)
+            if (exists && _loadSource == XLLoadSource.New && (File.GetAttributes(filePath) & FileAttributes.ReadOnly) != 0)
                 throw new UnauthorizedAccessException($"Access to the path '{filePath}' is denied, the file is read-only.");
 
             // Without its source file, the workbook writes a new file from its model.
@@ -102,7 +105,22 @@ namespace ClosedXML.Excel
 
         private Boolean IsSourceFile(String filePath)
         {
-            return _loadSource == XLLoadSource.File && String.Equals(OriginalFile.Trim(), filePath.Trim(), StringComparison.CurrentCultureIgnoreCase);
+            if (_loadSource != XLLoadSource.File)
+                return false;
+
+            // The other systems can have two files with names that differ only by their case.
+            var ignoresCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+            var comparison = ignoresCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return String.Equals(ResolveLink(OriginalFile), ResolveLink(filePath), comparison);
+        }
+
+        /// <summary>
+        /// Get the full path of a file, or of the file behind a symbolic link. This file can be missing.
+        /// </summary>
+        private static String ResolveLink(String filePath)
+        {
+            var file = new FileInfo(filePath);
+            return file.LinkTarget is null ? file.FullName : file.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
         }
 
         /// <summary>
@@ -125,9 +143,8 @@ namespace ClosedXML.Excel
             using var file = new FileStream(filePath, options);
             try
             {
-                // The mask of the process can remove permissions from the new file.
                 if (!OperatingSystem.IsWindows() && permissions is not null)
-                    File.SetUnixFileMode(file.SafeFileHandle, permissions.Value);
+                    AddPermissions(file.SafeFileHandle, permissions.Value);
 
                 package.CopyTo(file);
                 file.Flush();
@@ -137,6 +154,23 @@ namespace ClosedXML.Excel
                 file.Dispose();
                 File.Delete(filePath);
                 throw;
+            }
+
+            // The mask of the process can remove permissions from the new file.
+            [UnsupportedOSPlatform("windows")]
+            static void AddPermissions(SafeFileHandle handle, UnixFileMode permissions)
+            {
+                if (File.GetUnixFileMode(handle) == permissions)
+                    return;
+
+                try
+                {
+                    File.SetUnixFileMode(handle, permissions);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Some file systems have no permissions, e.g. FAT. The file is complete without this change.
+                }
             }
         }
 

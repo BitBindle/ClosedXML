@@ -175,6 +175,95 @@ public class FailedSaveTests
     }
 
     /// <summary>
+    /// The attribute for a read-only file does not tell if the process can write. For example, the root user of Unix can write each file.
+    /// </summary>
+    [Test]
+    public void Save_of_a_loaded_workbook_writes_a_read_only_file_if_the_process_can()
+    {
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, CreatePackage());
+        using var wb = new XLWorkbook(file.Path);
+        wb.AddWorksheet("New");
+        File.SetAttributes(file.Path, FileAttributes.ReadOnly);
+        try
+        {
+            if (CanWrite())
+                wb.Save();
+            else
+                Assert.Throws<UnauthorizedAccessException>(() => wb.Save());
+
+            using var saved = new XLWorkbook(file.Path);
+            Assert.AreEqual(CanWrite(), saved.Worksheets.Contains("New"));
+        }
+        finally
+        {
+            File.SetAttributes(file.Path, FileAttributes.Normal);
+        }
+
+        bool CanWrite()
+        {
+            try
+            {
+                using var stream = File.OpenWrite(file.Path);
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
+
+    [Test]
+    [Platform("Linux,Unix,MacOsX")]
+    public void Save_to_a_symbolic_link_writes_the_file_behind_the_link([Values] bool isLoaded, [Values] bool hasTarget)
+    {
+        using var source = new TemporaryFile();
+        using var target = new TemporaryFile();
+        using var link = new TemporaryFile();
+        File.WriteAllBytes(source.Path, CreatePackage());
+        if (hasTarget)
+            File.WriteAllBytes(target.Path, CreatePackage());
+        else
+            File.Delete(target.Path);
+
+        File.Delete(link.Path);
+        File.CreateSymbolicLink(link.Path, target.Path);
+        using (var wb = isLoaded ? new XLWorkbook(source.Path) : new XLWorkbook())
+        {
+            wb.AddWorksheet("New");
+            wb.SaveAs(link.Path);
+            wb.AddWorksheet("Second");
+            wb.Save();
+        }
+
+        Assert.AreEqual(target.Path, new FileInfo(link.Path).LinkTarget);
+        using var saved = new XLWorkbook(target.Path);
+        Assert.True(saved.Worksheets.Contains("New"));
+        Assert.True(saved.Worksheets.Contains("Second"));
+    }
+
+    /// <summary>
+    /// The workbook knows its source also by a different path, so it does not need the deleted file.
+    /// </summary>
+    [Test]
+    public void Save_to_a_different_path_of_a_deleted_source_writes_a_new_file()
+    {
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, CreatePackage());
+        using (var wb = new XLWorkbook(file.Path))
+        {
+            wb.AddWorksheet("New");
+            File.Delete(file.Path);
+            var directory = Path.GetDirectoryName(file.Path)!;
+            wb.SaveAs(Path.Combine(directory, ".", Path.GetFileName(file.Path)));
+        }
+
+        using var saved = new XLWorkbook(file.Path);
+        Assert.True(saved.Worksheets.Contains("New"));
+    }
+
+    /// <summary>
     /// ClosedXML does not know the parts of the source that it keeps. A file system can have two names that differ only in the case.
     /// </summary>
     [Test]

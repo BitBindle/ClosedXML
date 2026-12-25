@@ -26,7 +26,7 @@ namespace ClosedXML.Excel.IO
         /// Find the caches without a table column, without a pivot table or without a slicer or a timeline. The other caches lose
         /// their references to deleted pivot tables and take the changes of the other pivot tables. The package must not have the
         /// deleted sheets. After this method, the save deletes a slicer in the order shape, reference, slicer, cache. A failed save
-        /// does not change the source of the workbook, because the save in place of a package with these caches uses a copy.
+        /// does not change the source of the workbook, because each save uses a copy of the package.
         /// </summary>
         internal static void FindCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
         {
