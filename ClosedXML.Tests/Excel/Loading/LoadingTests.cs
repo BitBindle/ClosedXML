@@ -847,6 +847,32 @@ public class LoadingTests
         }, @"TryToLoad\DialogSheet.xlsx");
     }
 
+    /// <summary>
+    /// ClosedXML has no model of the dialog sheet, but the sheet has a position in the file.
+    /// </summary>
+    [TestCase(1, "New", "Dialog", "Pivot", "Data")]
+    [TestCase(2, "Dialog", "New", "Pivot", "Data")]
+    [TestCase(3, "Dialog", "Pivot", "New", "Data")]
+    [TestCase(4, "Dialog", "Pivot", "Data", "New")]
+    public void Dialog_sheet_keeps_its_place_between_the_sheets_after_a_move(int position, params string[] names)
+    {
+        TestHelper.LoadAndAssert(wb =>
+        {
+            var ws = wb.AddWorksheet("New");
+            ws.Position = position;
+            CollectionAssert.AreEqual(names, GetSavedNames());
+
+            ws.Position = 4;
+            CollectionAssert.AreEqual(names.Where(name => name != "New").Append("New"), GetSavedNames());
+
+            string[] GetSavedNames()
+            {
+                using var saved = PackageEditor.Save(wb);
+                return PackageEditor.Read(saved, "xl/workbook.xml").Descendants().Where(element => element.Name.LocalName == "sheet").Select(element => element.Attribute("name")!.Value).ToArray();
+            }
+        }, @"TryToLoad\DialogSheet.xlsx");
+    }
+
     [Test]
     public void Can_load_workbook_with_invalid_attributes_when_strict_parsing_is_disabled()
     {

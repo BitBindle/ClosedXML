@@ -269,6 +269,9 @@ namespace ClosedXML.Excel
                     Workbook.WorksheetsInternal
                         .Where<XLWorksheet>(w => w.Position >= value && w.Position < _position)
                         .ForEach(w => w._position += 1);
+                    Workbook.UnsupportedSheets
+                        .Where(w => w.Position >= value && w.Position < _position)
+                        .ForEach(w => w.Position += 1);
                 }
 
                 if (value > _position)
@@ -276,6 +279,9 @@ namespace ClosedXML.Excel
                     Workbook.WorksheetsInternal
                         .Where<XLWorksheet>(w => w.Position <= value && w.Position > _position)
                         .ForEach(w => (w)._position -= 1);
+                    Workbook.UnsupportedSheets
+                        .Where(w => w.Position <= value && w.Position > _position)
+                        .ForEach(w => w.Position -= 1);
                 }
 
                 var moved = _position != value;
