@@ -108,15 +108,29 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> ClearFont()
         {
-            // Keep the strings, because the caller can still have them.
-            var strings = Strings;
-            strings.ForEach(rt => rt.SetFont(_defaultFont));
-
-            // The method also replaces a formula that has an empty text.
-            if (strings.Count == 0)
-                OnContentChanged();
-
+            SetFont(Strings, _defaultFont);
             return this;
+        }
+
+        /// <summary>
+        /// Set the font of all strings and use the change one time. If the owner refuses the change, the strings keep their
+        /// fonts. The method keeps the strings, because the caller can still have them.
+        /// </summary>
+        private protected virtual void SetFont(List<XLRichString> strings, XLFontFormatValue font)
+        {
+            var oldFonts = strings.ConvertAll(static rt => rt.Font);
+            strings.ForEach(rt => rt.SetFontWithoutChange(font));
+            try
+            {
+                OnContentChanged();
+            }
+            catch
+            {
+                for (var i = 0; i < strings.Count; ++i)
+                    strings[i].SetFontWithoutChange(oldFonts[i]);
+
+                throw;
+            }
         }
 
         public override string ToString()

@@ -210,6 +210,24 @@ internal class RichTextPartTests
 
     [Test]
     [Issue("273")]
+    public void ClearFont_that_the_cell_refuses_keeps_the_fonts()
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        var richText = cell.CreateRichText();
+        richText.AddText("bold").SetBold();
+        richText.AddText("italic").SetItalic();
+        cell.Value = "new";
+
+        Assert.Throws<InvalidOperationException>(() => richText.ClearFont());
+
+        Assert.IsTrue(richText.First().Bold);
+        Assert.IsTrue(richText.Last().Italic);
+        Assert.AreEqual("new", cell.Value);
+    }
+
+    [Test]
+    [Issue("273")]
     public void ClearFont_of_an_empty_text_replaces_the_formula()
     {
         using var wb = new XLWorkbook();

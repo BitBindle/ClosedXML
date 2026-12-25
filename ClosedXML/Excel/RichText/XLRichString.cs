@@ -257,6 +257,15 @@ namespace ClosedXML.Excel
         internal void SetFont(XLFontFormatValue font) => ChangeFont(_ => font);
 
         /// <summary>
+        /// Set all properties of the font of a string without parts. The caller must tell the owner about the change.
+        /// </summary>
+        internal void SetFontWithoutChange(XLFontFormatValue font)
+        {
+            Debug.Assert(_parts is null);
+            _font = font;
+        }
+
+        /// <summary>
         /// Replace this string with two or three strings, if the part is not the whole string. The text and the formats stay
         /// the same, so this is not a change.
         /// </summary>
