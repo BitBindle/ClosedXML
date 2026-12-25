@@ -6,6 +6,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using ClosedXML.Extensions;
+using ClosedXML.IO;
 using static ClosedXML.Excel.XLWorkbook;
 
 namespace ClosedXML.Excel.IO
@@ -26,46 +27,68 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Write a changed source to the part of a cache that no pivot table on a worksheet uses. The other content of the part
-        /// stays the same. If the source has no change, the method does not change the part.
+        /// Write the changes to the part of a cache that no pivot table on a worksheet uses. These are a changed source and the
+        /// new ids of the number formats. The other content of the part stays the same.
         /// </summary>
-        internal static void UpdateSource(PivotTableCacheDefinitionPart cachePart, IXLPivotSource source)
+        internal static void UpdateContent(PivotTableCacheDefinitionPart cachePart, XLPivotCache pivotCache, SaveContext context)
         {
-            if (cachePart.PivotCacheDefinition?.CacheSource is not { } cacheSource)
+            if (cachePart.PivotCacheDefinition is not { } definition)
                 return;
 
+            if (definition.CacheSource is { } cacheSource)
+                UpdateSource(cacheSource, pivotCache.Source);
+
+            foreach (var cacheField in definition.CacheFields?.Elements<CacheField>() ?? [])
+            {
+                if (cacheField.NumberFormatId?.Value is not { } oldId || XStringConvert.Decode(cacheField.Name?.Value) is not { } name)
+                    continue;
+
+                var numberFormat = pivotCache.TryGetFieldIndex(name, out var fieldIndex) ? pivotCache.GetFieldValues(fieldIndex).NumberFormatValue : null;
+                if (numberFormat is not null)
+                    cacheField.NumberFormatId = checked((uint)context.GetNumberFormatId(numberFormat)!.Value);
+                else if (oldId >= XLWorkbookStyles.FirstUserDefinedNumberFormatIndex)
+                    cacheField.NumberFormatId = null;
+            }
+        }
+
+        /// <summary>
+        /// Write a changed source to the element from the file. The element can have content that ClosedXML does not use, for
+        /// example the name of the connection to a data model.
+        /// </summary>
+        private static void UpdateSource(CacheSource cacheSource, IXLPivotSource source)
+        {
             if (source is XLPivotSourceReference reference && cacheSource.WorksheetSource is { } worksheetSource)
             {
-                if (reference.Equals(PivotTableCacheDefinitionPartReader.ParsePivotSourceReference(cacheSource)))
-                    return;
-
                 if (reference.UsesName)
                 {
                     worksheetSource.Name = reference.Name;
                 }
                 else
                 {
-                    worksheetSource.Reference = reference.Area.Value.Area.ToString();
+                    worksheetSource.Reference = GetReference(worksheetSource.Reference, reference.Area.Value.Area);
                     worksheetSource.Sheet = reference.Area.Value.Name;
                 }
             }
-            else if (source is XLPivotSourceConsolidation consolidation &&
-                     PivotTableCacheDefinitionPartReader.ParsePivotSourceReference(cacheSource) is XLPivotSourceConsolidation oldConsolidation)
+            else if (source is XLPivotSourceConsolidation consolidation && cacheSource.Consolidation?.RangeSets is { } rangeSets)
             {
-                var elements = cacheSource.Consolidation!.RangeSets!.Elements<RangeSet>();
-                foreach (var (element, rangeSet, oldRangeSet) in elements.Zip(consolidation.RangeSets, oldConsolidation.RangeSets))
+                foreach (var (element, rangeSet) in rangeSets.Elements<RangeSet>().Zip(consolidation.RangeSets))
                 {
                     if (rangeSet.UsesName)
                     {
-                        if (rangeSet.TableOrName != oldRangeSet.TableOrName)
-                            element.Name = rangeSet.TableOrName;
+                        element.Name = rangeSet.TableOrName;
                     }
-                    else if (rangeSet.Area != oldRangeSet.Area)
+                    else
                     {
-                        element.Reference = rangeSet.Area.Value.Area.ToString();
+                        element.Reference = GetReference(element.Reference, rangeSet.Area.Value.Area);
                         element.Sheet = rangeSet.Area.Value.Name;
                     }
                 }
+            }
+
+            // The text of the file can be different from the text of the area, for example $A$1:$B$2.
+            static string GetReference(StringValue? oldReference, Area area)
+            {
+                return oldReference?.Value is { } text && Area.TryParse(text.AsSpan(), out var oldArea) && oldArea == area ? text : area.ToString();
             }
         }
 
@@ -129,102 +152,17 @@ namespace ClosedXML.Excel.IO
                 pivotCacheDefinition.MissingItemsLimit = 0U;
             else if (pivotCache.ItemsToRetainPerField == XLItemsToRetain.Max)
                 pivotCacheDefinition.MissingItemsLimit = XLHelper.MaxRowNumber;
+            else if (pivotCacheDefinition.MissingItemsLimit?.Value is 0 or XLHelper.MaxRowNumber)
+                pivotCacheDefinition.MissingItemsLimit = null;
 
-            // Begin CacheSource
-            var cacheSource = new CacheSource();
+            // The optional counts have old values after a refresh. A file without records can have the number of records too.
+            if (pivotCacheDefinition.RecordCount is not null && (pivotCache.HasRefreshedRecords || pivotCache.RecordCount > 0))
+                pivotCacheDefinition.RecordCount = checked((uint)pivotCache.RecordCount);
 
-            if (pivotCache.Source is XLPivotSourceReference localSource)
-            {
-                // Do not quote worksheet name with whitespace here - issue #955
-                var worksheetSource = localSource.UsesName
-                    ? new WorksheetSource { Name = localSource.Name }
-                    : new WorksheetSource { Reference = localSource.Area.Value.Area.ToString(), Sheet = localSource.Area.Value.Name };
-                cacheSource.Type = SourceValues.Worksheet;
-                cacheSource.AddChild(worksheetSource);
-            }
-            else if (pivotCache.Source is XLPivotSourceExternalWorkbook externalSource)
-            {
-                var worksheetSource = externalSource.UsesName
-                    ? new WorksheetSource { Id = externalSource.RelId, Name = externalSource.TableOrName }
-                    : new WorksheetSource { Id = externalSource.RelId, Sheet = externalSource.Area.Value.Name, Reference = externalSource.Area.Value.Area.ToString() };
-                cacheSource.Type = SourceValues.Worksheet;
-                cacheSource.AddChild(worksheetSource);
-            }
-            else if (pivotCache.Source is XLPivotSourceConnection connectionSource)
-            {
-                cacheSource.Type = SourceValues.External;
-                cacheSource.ConnectionId = connectionSource.ConnectionId;
-            }
-            else if (pivotCache.Source is XLPivotSourceConsolidation consolidationSource)
-            {
-                cacheSource.Type = SourceValues.Consolidation;
-                var consolidation = new Consolidation
-                {
-                    AutoPage = consolidationSource.AutoPage
-                };
-
-                // OpenXML SDK has few bugs here. Use AppendChild to add more children, AddChild keeps only one child. 
-                if (consolidationSource.Pages.Count > 0)
-                {
-                    var pages = new Pages();
-                    foreach (var xlPageFilter in consolidationSource.Pages)
-                    {
-                        var page = new Page();
-                        foreach (var xlPageItem in xlPageFilter.PageItems)
-                            page.AppendChild(new PageItem { Name = xlPageItem });
-
-                        pages.AppendChild(page);
-                    }
-
-                    consolidation.AddChild(pages);
-                }
-
-                var rangeSets = new RangeSets();
-                foreach (var xlRangeSet in consolidationSource.RangeSets)
-                {
-                    var indexes = xlRangeSet.Indexes;
-                    var rangeSet = new RangeSet
-                    {
-                        FieldItemIndexPage1 = indexes.Count > 0 ? indexes[0] : null,
-                        FieldItemIndexPage2 = indexes.Count > 1 ? indexes[1] : null,
-                        FieldItemIndexPage3 = indexes.Count > 2 ? indexes[2] : null,
-                        FieldItemIndexPage4 = indexes.Count > 3 ? indexes[3] : null,
-                    };
-
-                    // Properties can't be set to null and be skipped, OpenXML SDK would
-                    // write out empty string. Don't touch them unless setting a value.
-                    if (xlRangeSet.RelId is not null)
-                        rangeSet.Id = xlRangeSet.RelId;
-
-                    if (xlRangeSet.UsesName)
-                    {
-                        rangeSet.Name = xlRangeSet.TableOrName;
-                    }
-                    else
-                    {
-                        var rangeArea = xlRangeSet.Area.Value;
-                        rangeSet.Sheet = rangeArea.Name;
-                        rangeSet.Reference = rangeArea.Area.ToString();
-                    }
-
-                    rangeSets.AppendChild(rangeSet);
-                }
-
-                consolidation.AddChild(rangeSets);
-                cacheSource.AddChild(consolidation);
-            }
-            else if (pivotCache.Source is XLPivotSourceScenario)
-            {
-                cacheSource.Type = SourceValues.Scenario;
-            }
+            if (pivotCacheDefinition.CacheSource is { } cacheSource)
+                UpdateSource(cacheSource, pivotCache.Source);
             else
-            {
-                throw new UnreachableException();
-            }
-
-            pivotCacheDefinition.CacheSource = cacheSource;
-
-            // End CacheSource
+                pivotCacheDefinition.CacheSource = CreateSource(pivotCache.Source);
 
             // Begin CacheFields
             var cacheFields = pivotCacheDefinition.CacheFields;
@@ -234,6 +172,9 @@ namespace ClosedXML.Excel.IO
                 pivotCacheDefinition.CacheFields = cacheFields;
             }
 
+            if (cacheFields.Count is not null)
+                cacheFields.Count = checked((uint)pivotCache.FieldCount);
+
             for (var fieldIdx = 0; fieldIdx < pivotCache.FieldCount; ++fieldIdx)
             {
                 var cacheFieldName = XmlEncoder.EncodeString(pivotCache.FieldNames[fieldIdx], escapeLineFeed: true);
@@ -242,22 +183,12 @@ namespace ClosedXML.Excel.IO
                     .GetCellValues()
                     .ToArray();
 
-                // .CacheFields is cleared when workbook is begin saved
-                // So if there are any entries, it would be from previous pivot tables
-                // with an identical source range.
-                // When pivot sources get its refactoring, this will not be necessary
-                var cacheField = cacheFields
-                    .Elements<CacheField>()
-                    .FirstOrDefault(f => f.Name == cacheFieldName);
+                var cacheField = (CacheField?)fieldValues.OtherContent?.CloneNode(true) ?? new CacheField();
+                cacheField.Name = cacheFieldName;
+                if (fieldValues.NumberFormatValue is { } numberFormat)
+                    cacheField.NumberFormatId = checked((uint)context.GetNumberFormatId(numberFormat)!.Value);
 
-                if (cacheField == null)
-                {
-                    cacheField = new CacheField
-                    {
-                        Name = cacheFieldName,
-                    };
-                    cacheFields.AppendChild(cacheField);
-                }
+                cacheFields.AppendChild(cacheField);
 
                 cacheField.Formula = fieldValues.Formula is { } formula ? new StringValue(formula) : null;
                 cacheField.DatabaseField = fieldValues.IsDatabaseField ? null : false;
@@ -305,8 +236,7 @@ namespace ClosedXML.Excel.IO
                 sharedItems.ContainsMixedTypes = OpenXmlHelper.GetBooleanValue(typesCount > 1, false);
 
                 // ISO29500: Specifies a boolean value that indicates that the field contains at least one value that is not a date.
-                var containsNonDate = stats.ContainsString || stats.ContainsNumber;
-                sharedItems.ContainsNonDate = OpenXmlHelper.GetBooleanValue(containsNonDate, true);
+                sharedItems.ContainsNonDate = OpenXmlHelper.GetBooleanValue(stats.ContainsNonDate, true);
 
                 // Excel will have to repair the cache definition, if both @containsNumber and @containsDate are specified. Likely because
                 // ultimately they are both numbers, but date has preference.
@@ -364,9 +294,10 @@ namespace ClosedXML.Excel.IO
 
                 sharedItems.LongText = OpenXmlHelper.GetBooleanValue(stats.LongText, false);
 
-                foreach (var value in xlSharedItems)
+                for (var itemIndex = 0; itemIndex < xlSharedItems.Length; ++itemIndex)
                 {
-                    OpenXmlElement toAdd = value.Type switch
+                    var value = xlSharedItems[itemIndex];
+                    var toAdd = fieldValues.SharedItems.GetElement(itemIndex)?.CloneNode(true) ?? value.Type switch
                     {
                         XLDataType.Blank => new MissingItem(),
                         XLDataType.Boolean => new BooleanItem { Val = value.GetBoolean() },
@@ -382,6 +313,102 @@ namespace ClosedXML.Excel.IO
             }
 
             // End CacheFields
+        }
+
+        private static CacheSource CreateSource(IXLPivotSource source)
+        {
+            var cacheSource = new CacheSource();
+
+            if (source is XLPivotSourceReference localSource)
+            {
+                // The attribute has the name of the sheet without quotes, also for a name with a space.
+                var worksheetSource = localSource.UsesName
+                    ? new WorksheetSource { Name = localSource.Name }
+                    : new WorksheetSource { Reference = localSource.Area.Value.Area.ToString(), Sheet = localSource.Area.Value.Name };
+                cacheSource.Type = SourceValues.Worksheet;
+                cacheSource.AddChild(worksheetSource);
+            }
+            else if (source is XLPivotSourceExternalWorkbook externalSource)
+            {
+                var worksheetSource = externalSource.UsesName
+                    ? new WorksheetSource { Id = externalSource.RelId, Name = externalSource.TableOrName }
+                    : new WorksheetSource { Id = externalSource.RelId, Sheet = externalSource.Area.Value.Name, Reference = externalSource.Area.Value.Area.ToString() };
+                cacheSource.Type = SourceValues.Worksheet;
+                cacheSource.AddChild(worksheetSource);
+            }
+            else if (source is XLPivotSourceConnection connectionSource)
+            {
+                cacheSource.Type = SourceValues.External;
+                cacheSource.ConnectionId = connectionSource.ConnectionId;
+            }
+            else if (source is XLPivotSourceConsolidation consolidationSource)
+            {
+                cacheSource.Type = SourceValues.Consolidation;
+                var consolidation = new Consolidation
+                {
+                    AutoPage = consolidationSource.AutoPage
+                };
+
+                // OpenXML SDK has few bugs here. Use AppendChild to add more children, AddChild keeps only one child. 
+                if (consolidationSource.Pages.Count > 0)
+                {
+                    var pages = new Pages();
+                    foreach (var xlPageFilter in consolidationSource.Pages)
+                    {
+                        var page = new Page();
+                        foreach (var xlPageItem in xlPageFilter.PageItems)
+                            page.AppendChild(new PageItem { Name = xlPageItem });
+
+                        pages.AppendChild(page);
+                    }
+
+                    consolidation.AddChild(pages);
+                }
+
+                var rangeSets = new RangeSets();
+                foreach (var xlRangeSet in consolidationSource.RangeSets)
+                {
+                    var indexes = xlRangeSet.Indexes;
+                    var rangeSet = new RangeSet
+                    {
+                        FieldItemIndexPage1 = indexes.Count > 0 ? indexes[0] : null,
+                        FieldItemIndexPage2 = indexes.Count > 1 ? indexes[1] : null,
+                        FieldItemIndexPage3 = indexes.Count > 2 ? indexes[2] : null,
+                        FieldItemIndexPage4 = indexes.Count > 3 ? indexes[3] : null,
+                    };
+
+                    // Properties can't be set to null and be skipped, OpenXML SDK would
+                    // write out empty string. Don't touch them unless setting a value.
+                    if (xlRangeSet.RelId is not null)
+                        rangeSet.Id = xlRangeSet.RelId;
+
+                    if (xlRangeSet.UsesName)
+                    {
+                        rangeSet.Name = xlRangeSet.TableOrName;
+                    }
+                    else
+                    {
+                        var rangeArea = xlRangeSet.Area.Value;
+                        rangeSet.Sheet = rangeArea.Name;
+                        rangeSet.Reference = rangeArea.Area.ToString();
+                    }
+
+                    rangeSets.AppendChild(rangeSet);
+                }
+
+                consolidation.AddChild(rangeSets);
+                cacheSource.AddChild(consolidation);
+            }
+            else if (source is XLPivotSourceScenario)
+            {
+                cacheSource.Type = SourceValues.Scenario;
+            }
+            else
+            {
+                throw new UnreachableException();
+            }
+
+            return cacheSource;
         }
     }
 }

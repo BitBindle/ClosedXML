@@ -575,7 +575,7 @@ namespace ClosedXML.Excel
             foreach (var cache in allCaches)
             {
                 if (GetCachePart(cache) is { } cachePart && !usedCacheParts.Contains(cachePart))
-                    PivotTableCacheDefinitionPartWriter.UpdateSource(cachePart, cache.Source);
+                    PivotTableCacheDefinitionPartWriter.UpdateContent(cachePart, cache, context);
             }
 
             AddUsedPivotCacheDefinitionParts(workbookPart, allPivotTables, context);

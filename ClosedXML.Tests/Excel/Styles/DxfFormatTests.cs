@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Formatting;
 using NUnit.Framework;
@@ -190,6 +191,18 @@ internal class DxfFormatTests
         Assert.True(alignment.ShrinkToFit);
         Assert.AreEqual(45, alignment.TextRotation);
         Assert.True(alignment.WrapText);
+    }
+
+    [Test]
+    public void Reading_order_stays_after_save_and_load()
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet().Range("A1").AddConditionalFormat().WhenIsTrue("TRUE").Alignment.SetReadingOrder(XLAlignmentReadingOrderValues.RightToLeft);
+
+        using var saved = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(saved);
+
+        Assert.AreEqual(XLAlignmentReadingOrderValues.RightToLeft, loaded.Worksheet(1).ConditionalFormats.Single().Style.Alignment.ReadingOrder);
     }
 
     [Test]
