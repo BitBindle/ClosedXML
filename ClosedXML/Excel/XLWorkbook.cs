@@ -456,6 +456,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal SlicerPivotTables SlicerPivotTables { get; set; } = new();
 
+        /// <summary>
+        /// The formats of the pivot tables in the source package that are not on a worksheet.
+        /// </summary>
+        internal PivotTablesWithoutWorksheet PivotTablesWithoutWorksheet { get; set; } = PivotTablesWithoutWorksheet.Empty;
+
         [MemberNotNull(nameof(Theme), nameof(SavedTheme))]
         private void InitializeTheme()
         {

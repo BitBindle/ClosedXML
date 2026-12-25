@@ -201,6 +201,8 @@ internal class StylesWriter
             }
         }
 
+        workbook.PivotTablesWithoutWorksheet.AddUsedFormats(usedNumberFormats, usedDxf);
+
         // Pivot table styles should be retained in a workbook, even if not used in a pivot table.
         foreach (var pivotStyle in styles.PivotStyles.Values)
             usedDxf.UnionWith(pivotStyle.RegionFormats.Values);
