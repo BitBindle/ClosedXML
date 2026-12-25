@@ -345,9 +345,17 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number)
         {
+            // Hebrew and Arabic have a mark for the direction of the text before the hyphen. A user writes only the hyphen.
+            var format = culture.NumberFormat;
+            if (format.NegativeSign is { Length: > 1 } sign && text.Contains('-') && !text.Contains(sign, StringComparison.Ordinal))
+            {
+                format = (NumberFormatInfo)format.Clone();
+                format.NegativeSign = "-";
+            }
+
             // The symbol of a currency in the text can be replaced by a longer one.
             number = default;
-            if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, culture, out number) || !HasValidGroups(text, culture.NumberFormat))
+            if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, format, out number) || !HasValidGroups(text, format))
                 return false;
 
             const int maxDigits = 15;
@@ -371,7 +379,7 @@ namespace ClosedXML.Excel.CalcEngine
                 c = '0';
             }
 
-            return !isCut || double.TryParse(cutText, styles, culture, out number);
+            return !isCut || double.TryParse(cutText, styles, format, out number);
         }
 
         /// <summary>

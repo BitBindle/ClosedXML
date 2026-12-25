@@ -194,6 +194,7 @@ internal sealed class TextFormat
                     if (length > 1 && IsWide(token[1]))
                         return null;
 
+                    AppendSeparator(result);
                     break;
 
                 // The library reads only one UTF-16 code unit after these signs.
@@ -221,6 +222,8 @@ internal sealed class TextFormat
                     section.HasDate = true;
                     if (culture.TwoLetterISOLanguageName == "ja")
                         result.Append(token);
+                    else
+                        AppendSeparator(result);
 
                     break;
 
@@ -248,6 +251,9 @@ internal sealed class TextFormat
 
                     hasExponent |= token.Length > 1 && token[0] is 'e' or 'E' && token[1] is '+' or '-';
                     section.Add(token);
+                    if (result.Length > 0 && char.ToLowerInvariant(result[^1]) == char.ToLowerInvariant(token[0]))
+                        AppendSeparator(result);
+
                     result.Append(token);
                     break;
             }
@@ -315,7 +321,18 @@ internal sealed class TextFormat
         }
 
         section.HasDate = true;
+        AppendSeparator(result);
         result.Append(isYear ? 'y' : 'd', isYear && length > 2 ? 4 : Math.Min(length, 4));
+    }
+
+    /// <summary>
+    /// End a part of a date or of a time with an empty text. Without it, the library reads the next letters as the same part, if the
+    /// code removed or replaced the characters between them.
+    /// </summary>
+    private static void AppendSeparator(StringBuilder result)
+    {
+        if (result.Length > 0 && result[^1] is 'y' or 'Y' or 'm' or 'M' or 'd' or 'D' or 'h' or 'H' or 's' or 'S' or 'e' or 'E')
+            result.Append("\"\"");
     }
 
     private static int GetTokenLength(ReadOnlySpan<char> text)
@@ -408,7 +425,7 @@ internal sealed class TextFormat
         /// <summary>
         /// Does the section show no part of the value?
         /// </summary>
-        internal readonly bool IsLiteral => !_hasPlaceholder && !_hasText && !HasDate;
+        internal readonly bool IsLiteral => !_hasPlaceholder && !_hasText && !HasDate && _slashes == 0;
 
         /// <summary>
         /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit.

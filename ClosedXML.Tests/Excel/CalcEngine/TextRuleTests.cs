@@ -335,6 +335,17 @@ public class TextRuleTests
     [TestCase(-0.5, "\"a/b \"0 1/8", "-a/b 0 1/8")]
     [TestCase(1.5, "\"5\"0 1/8", "51 1/8")]
     [TestCase(0.5, "0 ?/16", "0 8/16")]
+    [TestCase(-0.5, " 1/8", "- 1/8")]
+    [TestCase(-0.5, "\"a/b\" 1/8", "-a/b 1/8")]
+    [TestCase(-5, "\"a/b\"", "-a/b")]
+    // Two parts of a date stay two parts, also if the function does not show the character between them.
+    [TestCase(45383, "d* dddd", "1Monday")]
+    [TestCase(45383, "m*xmmm", "4Apr")]
+    [TestCase(45383, "daaa", "1Mon")]
+    [TestCase(45383, "aaad", "Mon1")]
+    [TestCase(45383, "dgddd", "1Mon")]
+    [TestCase(0.75, "h*-hh", "1818")]
+    [TestCase(45383.5, "h*x:mm", "12:00")]
     // Excel does not accept these formats.
     [TestCase(5, "n", null)]
     [TestCase(5, "Standard", null)]
