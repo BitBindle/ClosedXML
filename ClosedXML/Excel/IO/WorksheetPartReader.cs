@@ -141,7 +141,7 @@ internal class WorksheetPartReader
 
         using (var treeReader = new XmlTreeReader(xmlReader, XmlToEnumMapper.Instance, ws.Workbook.StrictAttributeParsing, leaveOpen: true))
         {
-            var sheetDataReader = new SheetDataReader(treeReader, ws, ws.Workbook.Styles, sst, context.DynamicArrayMetaIndexes);
+            var sheetDataReader = new SheetDataReader(treeReader, ws, ws.Workbook.Styles, sst, context);
             sheetDataReader.ParseCtSheetData("sheetData", OpenXmlConst.Main2006SsNs);
             sheetDataReader.SetSpillRanges();
         }

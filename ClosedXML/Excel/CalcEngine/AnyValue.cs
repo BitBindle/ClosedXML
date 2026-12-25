@@ -490,7 +490,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
-                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => lhs == 0 && rhs <= 0 ? (rhs == 0 ? XLError.NumberInvalid : XLError.DivisionByZero) : Math.Pow(lhs, rhs), ctx);
+                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => lhs == 0 && rhs <= 0 ? (rhs == 0 ? XLError.NumberInvalid : XLError.DivisionByZero) : Functions.XLMath.Pow(lhs, rhs), ctx);
             }, context);
         }
 
@@ -572,10 +572,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!rightTextResult.TryPickT0(out var rightText, out var rightError))
                     return rightError;
 
-                if ((long)leftText.Length + rightText.Length > XLHelper.CellTextLimit)
-                    return XLError.IncompatibleValue;
-
-                return leftText + rightText;
+                return Text.JoinToLimit(leftText, rightText);
             }, context);
         }
 

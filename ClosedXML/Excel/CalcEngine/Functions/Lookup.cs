@@ -19,7 +19,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         public static void Register(FunctionRegistry ce)
         {
-            ce.RegisterFunction("ADDRESS", 2, 5, AdaptAddress(Address), FunctionFlags.Scalar); // Returns a reference as text to a single cell in a worksheet
+            ce.RegisterFunction("ADDRESS", 2, 5, WithDefaults(AdaptAddress(Address), 2, 1, true), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns a reference as text to a single cell in a worksheet
             ce.RegisterFunction("ANCHORARRAY", 1, 1, AnchorArray, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // A function form of the spill range operator #
             ce.RegisterFunction("AREAS", 1, 1, Areas, FunctionFlags.Range, AllowRange.All); // Returns the number of areas in a reference
             ce.RegisterResultFunction("CHOOSE", 2, 255, Adapt(Choose), FunctionFlags.Range | FunctionFlags.ReturnsArray, (1, 254), AllowRange.Except, 0); // Chooses a value from a list of values
@@ -63,8 +63,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Address(CalcContext ctx, double rowNumber, double columnNumber, double absNumber, bool a1, string? sheetText)
         {
-            var row = (int)Math.Truncate(rowNumber);
-            var column = (int)Math.Truncate(columnNumber);
+            var row = (int)XLMath.ToWholeNumber(rowNumber);
+            var column = (int)XLMath.ToWholeNumber(columnNumber);
             var absKind = (int)Math.Truncate(absNumber);
             if (row < 1 || row > XLHelper.MaxRowNumber || column < 1 || column > XLHelper.MaxColumnNumber || absKind is < 1 or > 4)
                 return XLError.IncompatibleValue;
@@ -97,6 +97,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             if (p.Length == 0 || p[0].IsBlank)
                 return ctx.FormulaAddress.ColumnNumber;
+
+            if (p[0].TryPickArray(out var items))
+                return GetItemsWithoutPosition(ctx, items);
 
             if (!p[0].TryPickArea(out var area, out var error))
                 return error;
@@ -144,7 +147,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 array = new ReferenceArray(reference.Areas.Single(), ctx);
             }
 
-            var rowIndex = (int)Math.Truncate(rowNumber) - 1;
+            var rowIndex = (int)XLMath.ToWholeNumber(rowNumber) - 1;
             if (rowIndex < 0)
                 return XLError.IncompatibleValue;
             if (rowIndex >= array.Height)
@@ -561,6 +564,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (p.Length == 0 || p[0].IsBlank)
                 return ctx.FormulaAddress.RowNumber;
 
+            if (p[0].TryPickArray(out var items))
+                return GetItemsWithoutPosition(ctx, items);
+
             if (!p[0].TryPickArea(out var area, out var error))
                 return error;
 
@@ -578,6 +584,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return new ConstArray(array);
+        }
+
+        /// <summary>
+        /// Get the result of <c>ROW</c> and <c>COLUMN</c> for an array, e.g. from <c>IF</c> of a range. An item of an array has
+        /// no position, so it is <c>#VALUE!</c>. An error stays the same error.
+        /// </summary>
+        private static AnyValue GetItemsWithoutPosition(CalcContext ctx, Array items)
+        {
+            return items.Apply(item =>
+            {
+                ctx.ThrowIfCancelled();
+                return item.IsError ? item : XLError.IncompatibleValue;
+            }, ctx);
         }
 
         private static AnyValue Rows(CalcContext _, AnyValue value)
@@ -618,7 +637,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 array = new ReferenceArray(reference.Areas.Single(), ctx);
             }
 
-            var columnIdx = (int)Math.Truncate(columnNumber) - 1;
+            var columnIdx = (int)XLMath.ToWholeNumber(columnNumber) - 1;
             if (columnIdx < 0)
                 return XLError.IncompatibleValue;
             if (columnIdx >= array.Width)
