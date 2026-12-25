@@ -65,6 +65,21 @@ namespace ClosedXML.Tests.Excel.Styles
             Assert.AreEqual("10000,5", czechCultureFormat);
         }
 
+        [TestCase(46288, "[$-D07041E]d mmmm yyyy", "๒๓ กันยายน ๒๕๖๙")]
+        [TestCase(46288, "[$-1B000000]d", "二十三")]
+        [TestCase(46288, "[$-407]d. mmmm yyyy", "23. September 2026")]
+        [TestCase(-1, "m/d/yyyy", "-1")]
+        [TestCase(-5, "[<10]0.0;0", "-5.0")]
+        [SetCulture("en-US")]
+        public void Custom_format_code_gives_the_text_of_the_cell(double value, string format, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var cell = wb.AddWorksheet().Cell("A1").SetValue(value);
+            cell.Style.NumberFormat.Format = format;
+
+            Assert.AreEqual(expected, cell.GetFormattedString());
+        }
+
         [Test]
         public void ReadAndWriteColumnNumberFormat()
         {
