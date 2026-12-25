@@ -33,27 +33,27 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("BESSELK", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.K, onlyPositive: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the modified Bessel function Kn(x)
             ce.RegisterFunction("BESSELY", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.Y, onlyPositive: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Yn(x)
             ce.RegisterFunction("BIN2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 2)), FunctionFlags.Scalar); // Converts a binary number to decimal
-            ce.RegisterFunction("BIN2HEX", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 16, places)), FunctionFlags.Scalar); // Converts a binary number to hexadecimal
-            ce.RegisterFunction("BIN2OCT", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 8, places)), FunctionFlags.Scalar); // Converts a binary number to octal
+            ce.RegisterFunction("BIN2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a binary number to hexadecimal
+            ce.RegisterFunction("BIN2OCT", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 8, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a binary number to octal
             ce.RegisterFunction("BITAND", 2, 2, AdaptBits(static (x, y) => x & y), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a bitwise 'And' of two numbers
             ce.RegisterFunction("BITLSHIFT", 2, 2, Adapt(static (_, number, shift) => ShiftLeft(number, shift)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a number shifted left by shift_amount bits
             ce.RegisterFunction("BITOR", 2, 2, AdaptBits(static (x, y) => x | y), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a bitwise 'Or' of two numbers
             ce.RegisterFunction("BITRSHIFT", 2, 2, Adapt(static (_, number, shift) => ShiftLeft(number, -shift)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a number shifted right by shift_amount bits
             ce.RegisterFunction("BITXOR", 2, 2, AdaptBits(static (x, y) => x ^ y), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a bitwise 'Exclusive Or' of two numbers
             ce.RegisterFunction("COMPLEX", 2, 3, WithoutOmitted(Complex, 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts real and imaginary coefficients into a complex number
-            ce.RegisterFunction("CONVERT", 3, 3, AdaptWithoutLogical(Convert), FunctionFlags.Scalar); // Converts a number from one measurement system to another
-            ce.RegisterFunction("DEC2BIN", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 2, places)), FunctionFlags.Scalar); // Converts a decimal number to binary
-            ce.RegisterFunction("DEC2HEX", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 16, places)), FunctionFlags.Scalar); // Converts a decimal number to hexadecimal
-            ce.RegisterFunction("DEC2OCT", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 8, places)), FunctionFlags.Scalar); // Converts a decimal number to octal
+            ce.RegisterFunction("CONVERT", 3, 3, WithoutOmitted(AdaptWithoutLogical(Convert), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a number from one measurement system to another
+            ce.RegisterFunction("DEC2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a decimal number to binary
+            ce.RegisterFunction("DEC2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a decimal number to hexadecimal
+            ce.RegisterFunction("DEC2OCT", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 8, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a decimal number to octal
             ce.RegisterFunction("DELTA", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => x == (y ?? 0) ? 1 : 0)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether two values are equal
             ce.RegisterFunction("ERF", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => y is null ? ErrorFunction.Erf(x) : ErrorFunction.Erf(x, y.Value))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the error function
             ce.RegisterFunction("ERF.PRECISE", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erf(x)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the error function
             ce.RegisterFunction("ERFC", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erfc(x)), FunctionFlags.Scalar); // Returns the complementary error function
             ce.RegisterFunction("ERFC.PRECISE", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erfc(x)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the complementary ERF function integrated between x and infinity
             ce.RegisterFunction("GESTEP", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => x >= (y ?? 0) ? 1 : 0)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether a number is greater than a threshold value
-            ce.RegisterFunction("HEX2BIN", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 2, places)), FunctionFlags.Scalar); // Converts a hexadecimal number to binary
+            ce.RegisterFunction("HEX2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a hexadecimal number to binary
             ce.RegisterFunction("HEX2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 16)), FunctionFlags.Scalar); // Converts a hexadecimal number to decimal
-            ce.RegisterFunction("HEX2OCT", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 8, places)), FunctionFlags.Scalar); // Converts a hexadecimal number to octal
+            ce.RegisterFunction("HEX2OCT", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 8, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a hexadecimal number to octal
             ce.RegisterFunction("IMABS", 1, 1, AdaptComplex(static z => z.Modulus), FunctionFlags.Scalar); // Returns the absolute value(modulus) of a complex number
             ce.RegisterFunction("IMAGINARY", 1, 1, AdaptComplex(static z => z.Imaginary), FunctionFlags.Scalar); // Returns the imaginary coefficient of a complex number
             ce.RegisterFunction("IMARGUMENT", 1, 1, AdaptComplex(static z => z.IsZero ? XLError.DivisionByZero : z.Argument), FunctionFlags.Scalar); // Returns the argument theta, an angle expressed in radians
@@ -79,32 +79,12 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMSUB", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => x.Subtract(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the difference between two complex numbers
             ce.RegisterFunction("IMSUM", 1, 255, WithoutOmitted(AdaptComplexList(static (x, y, suffix) => x.Add(y, suffix), ignoresBlank: true)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the sum of complex numbers
             ce.RegisterFunction("IMTAN", 1, 1, AdaptComplex(static z => z.Tan()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the tangent of a complex number
-            ce.RegisterFunction("OCT2BIN", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 2, places)), FunctionFlags.Scalar); // Converts an octal number to binary
+            ce.RegisterFunction("OCT2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to binary
             ce.RegisterFunction("OCT2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 8)), FunctionFlags.Scalar); // Converts an octal number to decimal
-            ce.RegisterFunction("OCT2HEX", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 16, places)), FunctionFlags.Scalar); // Converts an octal number to hexadecimal
+            ce.RegisterFunction("OCT2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to hexadecimal
         }
 
         #region Adapters
-
-        /// <summary>
-        /// Adapt a function that gives <c>#N/A</c> for an omitted argument. A blank cell is still 0. The function needs the
-        /// flag <see cref="FunctionFlags.KeepsSingleValue"/>, because without it a blank cell can be the same value.
-        /// </summary>
-        /// <param name="function">The function.</param>
-        /// <param name="count">The number of the first arguments that the formula can't omit.</param>
-        private static CalcEngineFunction WithoutOmitted(CalcEngineFunction function, int count = 255)
-        {
-            return (ctx, args) =>
-            {
-                foreach (var arg in args[..Math.Min(count, args.Length)])
-                {
-                    if (arg.IsBlank)
-                        return XLError.NoValueAvailable;
-                }
-
-                return function(ctx, args);
-            };
-        }
 
         /// <summary>
         /// Adapt a function of a number and an optional number. A logical value is not a number.

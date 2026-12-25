@@ -65,8 +65,8 @@ internal static class DynamicArrays
             !TryGetNumber(args, 3, 1, ctx, out var step, out error))
             return error;
 
-        rows = Math.Truncate(rows);
-        columns = Math.Truncate(columns);
+        rows = XLMath.ToWholeNumber(rows);
+        columns = XLMath.ToWholeNumber(columns);
         if (rows < 0 || columns < 0)
             return XLError.IncompatibleValue;
 
