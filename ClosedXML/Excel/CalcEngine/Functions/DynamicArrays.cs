@@ -11,7 +11,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal static class DynamicArrays
 {
-    private const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future;
+    internal const FunctionFlags ArrayFlags = FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future;
 
     public static void Register(FunctionRegistry ce)
     {
@@ -472,7 +472,7 @@ internal static class DynamicArrays
     /// <summary>
     /// Get an array with some rows or some columns of an array.
     /// </summary>
-    private static AnyValue Select(Array array, IReadOnlyList<int> lines, bool selectRows)
+    internal static AnyValue Select(Array array, IReadOnlyList<int> lines, bool selectRows)
     {
         // The only item of a lambda is the lambda.
         if (array is LambdaArray)
@@ -487,7 +487,7 @@ internal static class DynamicArrays
     /// Get an argument as an array. A single value is an array with one item. An argument that is an error is not an
     /// array, but an array can contain errors.
     /// </summary>
-    private static bool TryGetArray(in AnyValue value, CalcContext ctx, out Array array, out XLError error)
+    internal static bool TryGetArray(in AnyValue value, CalcContext ctx, out Array array, out XLError error)
     {
         if (value.TryPickError(out error))
         {
@@ -513,14 +513,14 @@ internal static class DynamicArrays
     /// <summary>
     /// Get a number from an optional argument. An argument without a value has the default value.
     /// </summary>
-    private static bool TryGetNumber(Span<AnyValue> args, int index, double defaultValue, CalcContext ctx, out double number, out XLError error)
+    internal static bool TryGetNumber(Span<AnyValue> args, int index, double defaultValue, CalcContext ctx, out double number, out XLError error)
     {
         error = default;
         number = defaultValue;
         return index >= args.Length || args[index].IsBlank || ToNumber(args[index], ctx).TryPickT0(out number, out error);
     }
 
-    private static bool TryGetLogical(Span<AnyValue> args, int index, CalcContext ctx, out bool logical, out XLError error)
+    internal static bool TryGetLogical(Span<AnyValue> args, int index, CalcContext ctx, out bool logical, out XLError error)
     {
         error = default;
         logical = false;

@@ -5,7 +5,7 @@ using System.Linq;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// Tally for <c>{SUM,COUNT,AVERAGE}IF/S</c> and database function. The created tally must contain
+/// Tally for <c>{SUM,COUNT,AVERAGE}IF/S</c>, <c>{MAX,MIN}IFS</c> and database function. The created tally must contain
 /// all selection areas and associated criteria. The main <see cref="Tally{T}"/> function is then
 /// called with values that will be tallied, based on the areas+criteria in the tally object.
 /// </summary>

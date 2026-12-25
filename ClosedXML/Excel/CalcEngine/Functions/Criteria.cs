@@ -6,8 +6,8 @@ using System.Globalization;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// A representation of selection criteria used in IFs functions <c>{SUM,AVERAGE,COUNT}{IF,IFS}</c>
-/// and database functions (<c>D{AVERAGE,COUNT,COUNTA,...}</c>).
+/// A representation of selection criteria used in IFs functions <c>{SUM,AVERAGE,COUNT}{IF,IFS}</c>,
+/// <c>{MAX,MIN}IFS</c> and database functions (<c>D{AVERAGE,COUNT,COUNTA,...}</c>).
 /// </summary>
 internal class Criteria
 {

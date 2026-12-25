@@ -1075,6 +1075,7 @@ namespace ClosedXML.Excel.CalcEngine
             Logical.Register(fr);
             Lookup.Register(fr);
             DynamicArrays.Register(fr);
+            ArrayShape.Register(fr);
             MathTrig.Register(fr);
             Text.Register(fr);
             Statistical.Register(fr);
