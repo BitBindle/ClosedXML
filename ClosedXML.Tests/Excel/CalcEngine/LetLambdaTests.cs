@@ -7,6 +7,7 @@ using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Exceptions;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -447,18 +448,12 @@ public class LetLambdaTests
 
         // The first evaluation has a large stack. It parses all names.
         XLCellValue result = Blank.Value;
-        Exception exception = null;
-        Run(() => result = ws.Evaluate("Alias_0"), 64 * 1024 * 1024);
-        Run(() => exception = Assert.Catch(() => ws.Evaluate("Alias_0")), 256 * 1024);
+        var thread = new Thread(() => result = ws.Evaluate("Alias_0"), 64 * 1024 * 1024);
+        thread.Start();
+        thread.Join();
+        var exception = SmallStack.Run(() => ws.Evaluate("Alias_0"));
         Assert.AreEqual(7, result);
         Assert.IsInstanceOf<ExpressionParseException>(exception);
-
-        static void Run(ThreadStart action, int stackSize)
-        {
-            var thread = new Thread(action, stackSize);
-            thread.Start();
-            thread.Join();
-        }
     }
 
     [Test]

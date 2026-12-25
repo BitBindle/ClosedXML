@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
@@ -589,7 +590,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var ws = wb.AddWorksheet();
             ws.Cell("A1").FormulaA1 = DeepFormula(nesting);
 
-            var exception = RunOnThread(() => _ = ws.Cell("A1").Value, 256 * 1024);
+            var exception = SmallStack.Run(() => _ = ws.Cell("A1").Value);
 
             Assert.That(exception, Is.TypeOf<ExpressionParseException>());
         }
@@ -607,14 +608,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var parseException = RunOnThread(() => formula = wb.CalcEngine.Parse(DeepFormula(nesting)), 64 * 1024 * 1024);
             Assert.That(parseException, Is.Null);
 
-            var dependencies = RunOnThread(
-                () => formula.AstRoot.Accept(new DependenciesContext(new SheetArea(ws.Name, Area.Parse("A1")), wb), new DependenciesVisitor()),
-                256 * 1024);
+            var dependencies = SmallStack.Run(
+                () => formula.AstRoot.Accept(new DependenciesContext(new SheetArea(ws.Name, Area.Parse("A1")), wb), new DependenciesVisitor()));
             var functions = new FunctionRegistry();
             MathTrig.Register(functions);
-            var calculation = RunOnThread(
-                () => formula.AstRoot.Accept(new CalcContext(wb.CalcEngine, CultureInfo.InvariantCulture, wb, ws, null), new CalculationVisitor(functions)),
-                256 * 1024);
+            var calculation = SmallStack.Run(
+                () => formula.AstRoot.Accept(new CalcContext(wb.CalcEngine, CultureInfo.InvariantCulture, wb, ws, null), new CalculationVisitor(functions)));
 
             Assert.That(dependencies, Is.TypeOf<ExpressionParseException>());
             Assert.That(calculation, Is.TypeOf<ExpressionParseException>());
