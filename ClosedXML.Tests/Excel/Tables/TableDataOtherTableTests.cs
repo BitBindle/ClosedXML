@@ -85,6 +85,39 @@ internal class TableDataOtherTableTests
         Assert.AreEqual(extraValue.Trim('=', '"'), ws.Cell("C4").Value);
     }
 
+    // The write of a text removes one quote from its start. The text of a header cell keeps its quote.
+    [Test]
+    [Issue("283")]
+    public void Quote_at_the_start_of_a_header_text_is_a_part_of_the_name()
+    {
+        using var wb = CreateTable(out var ws, out var table);
+        ws.Cell("A4").Value = "''x";
+        ws.Range("A4:B6").CreateTable("U");
+        Assert.AreEqual("'x", ws.Cell("A4").Value);
+
+        AssertThrowsWithoutChange(ws, () => table.AppendData(new[] { new[] { "''x", "y" } }), "'x");
+        table.AppendData(new[] { new[] { "x", "y" } });
+
+        Assert.AreEqual("x", ws.Cell("B4").Value);
+        Assert.AreEqual("B1:C4", table.RangeAddress.ToString());
+    }
+
+    [Test]
+    [Issue("283")]
+    public void Record_without_a_value_does_not_copy_the_first_column()
+    {
+        using var wb = CreateTable(out var ws, out var table);
+        ws.Cell("A4").Value = "x";
+        ws.Cell("B3").Value = "x";
+        ws.Range("A4:B6").CreateTable("U");
+
+        table.AppendData(new[] { new object[0] });
+
+        Assert.AreEqual("B1:C4", table.RangeAddress.ToString());
+        Assert.AreNotEqual("x", ws.Cell("B4").Value);
+        Assert.AreEqual("3_3", ws.Cell("C4").Value);
+    }
+
     // The insert moves all cells of this table, so its header row can have the same text as the data.
     [Test]
     [Issue("283")]
@@ -99,13 +132,13 @@ internal class TableDataOtherTableTests
         CollectionAssert.AreEqual(new[] { "4_2", "4_3" }, other.Fields.Select(field => field.Name));
     }
 
-    private static void AssertThrowsWithoutChange(IXLWorksheet ws, Action action)
+    private static void AssertThrowsWithoutChange(IXLWorksheet ws, Action action, string name = "x")
     {
         var oldState = GetState(ws);
 
         var exception = Assert.Catch<ArgumentException>(() => action());
 
-        StringAssert.Contains("more than one field name 'x'", exception.Message);
+        StringAssert.Contains($"more than one field name '{name}'", exception.Message);
         CollectionAssert.AreEqual(oldState, GetState(ws));
     }
 

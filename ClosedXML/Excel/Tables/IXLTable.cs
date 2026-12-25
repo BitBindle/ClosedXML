@@ -119,7 +119,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -143,7 +143,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -165,7 +165,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -188,7 +188,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -210,7 +210,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -234,7 +234,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -256,7 +256,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
@@ -279,7 +279,7 @@ namespace ClosedXML.Excel
         /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
         /// <exception cref="ArgumentException">
-        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>

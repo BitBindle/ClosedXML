@@ -83,8 +83,9 @@ internal sealed class InsertedRows
         if (!propagateExtraColumns || table.DataRange?.LastRow() is not { } lastRow)
             return;
 
-        // The table copies one extra column after the other. The copy of a formula does not change the name of a field.
-        for (var column = ColumnCount + 1; column <= table.Area.Width; ++column)
+        // The table copies one extra column after the other. The copy of a formula does not change the name of a field. The
+        // inserted range has at least one column, also for records without a value.
+        for (var column = Math.Max(ColumnCount, 1) + 1; column <= table.Area.Width; ++column)
         {
             var cell = lastRow.Cell(column);
             if (!cell.HasFormula)

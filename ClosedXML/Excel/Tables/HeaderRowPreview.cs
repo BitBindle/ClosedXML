@@ -22,7 +22,7 @@ internal sealed class HeaderRowPreview
 
         // The insert of the rows does not change the names that the table already read. Else the table reads the new cells.
         _names = table.CachedFieldNames ?? table.Area.SliceFromTop(1)
-            .Select(point => newCells.Contains(point) ? string.Empty : GetName(table.Worksheet.Cell(point).CachedValue))
+            .Select(point => newCells.Contains(point) ? string.Empty : table.Worksheet.Cell(point).CachedValue.ToString(CultureInfo.CurrentCulture))
             .ToList();
     }
 
@@ -43,13 +43,11 @@ internal sealed class HeaderRowPreview
         {
             var index = firstColumn + i - _firstColumn;
             if (index >= 0 && index < _names.Count)
-                _names[index] = GetName(values[i]);
+                _names[index] = XLTable.GetHeaderText(values[i]);
         }
 
         // The method throws if two names are equal.
         if (hasUniqueNames)
             _names = XLTable.GetFieldNames(_names);
     }
-
-    private static string GetName(XLCellValue value) => XLTable.GetHeaderText(value);
 }

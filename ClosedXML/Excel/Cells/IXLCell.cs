@@ -518,8 +518,7 @@ namespace ClosedXML.Excel
         /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
-        /// The method reads each record one time. It writes a record before it reads the next one. If a record throws, the sheet
-        /// keeps the values of the records before it.
+        /// The method reads each record one time. If a record throws, the sheet can keep the values of the records before it.
         /// </remarks>
         IXLRange? InsertData(IEnumerable? data);
 
@@ -533,8 +532,7 @@ namespace ClosedXML.Excel
         /// The method removes the formulas of the written cells. If a written cell is a part of an array formula or
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
-        /// The method reads each record one time. Without a transpose, it writes a record before it reads the next one. If
-        /// a record throws, the sheet keeps the values of the records before it.
+        /// The method reads each record one time. If a record throws, the sheet can keep the values of the records before it.
         /// </remarks>
         IXLRange? InsertData(IEnumerable? data, Boolean transpose);
 
