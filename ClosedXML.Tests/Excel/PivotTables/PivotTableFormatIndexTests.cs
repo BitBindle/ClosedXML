@@ -397,6 +397,154 @@ public class PivotTableFormatIndexTests
     }
 
     /// <summary>
+    /// The change of the cache removes the subtotals of the old fields first. A format must not use the items after this step.
+    /// </summary>
+    [Test]
+    [Issue("323")]
+    public void Format_follows_its_item_if_the_subtotal_is_before_the_items([Values] bool isRefresh)
+    {
+        using var file = CreateFile(table =>
+        {
+            KeepAreas(table, 1);
+            var items = table.Descendants(Main + "items").First();
+            items.Elements().SingleOrDefault(item => item.Attribute("t") is not null)?.Remove();
+            items.AddFirst(new XElement(Main + "item", new XAttribute("t", "default")));
+            items.SetAttributeValue("count", items.Elements().Count());
+            items.Parent!.Attribute("defaultSubtotal")?.Remove();
+            foreach (var x in table.Descendants(Main + "pivotArea").Select(area => area.Descendants(Main + "x").First()))
+                x.SetAttributeValue("v", 2);
+        });
+        var expected = ReadAreas(file).Select(area => area.Text).ToList();
+        Assert.AreEqual("1. a:j data:V2", expected[0]);
+        using var wb = new XLWorkbook(file);
+        var pivotTable = wb.Worksheet("P").PivotTables.Single();
+
+        if (isRefresh)
+            pivotTable.PivotCache.Refresh();
+        else
+            pivotTable.PivotCache = wb.PivotCaches.Add(wb.Worksheet("Data").Range("A1:F4"));
+
+        using var saved = PackageEditor.Save(wb);
+        AssertAreas(expected, saved);
+    }
+
+    /// <summary>
+    /// The shared items of a file can have a value two times. The values after it must keep their indexes.
+    /// </summary>
+    [Test]
+    [Issue("323")]
+    public void Format_follows_its_item_if_the_new_cache_has_a_value_two_times([Values(1, 2, 3)] int value)
+    {
+        using var original = new XLWorkbook();
+        var ws = original.AddWorksheet("P");
+        var data = original.AddWorksheet("Data");
+        data.Cell("A1").InsertData(new object[] { "a", 3, 1, 2 });
+        data.Cell("C1").InsertData(new object[] { "a", 1, 1, 2, 3 });
+        var first = ws.PivotTables.Add("PT", ws.Cell("A1"), data.Range("A1:A4"));
+        ws.PivotTables.Add("Other", ws.Cell("E1"), data.Range("C1:C5")).RowLabels.Add("a");
+        first.RowLabels.Add("a").StyleFormats.DataValuesFormat.AndWith(first.RowLabels.Get("a"), item => item.GetNumber() == value).Style.Font.Bold = true;
+        using var file = PackageEditor.Edit(PackageEditor.Save(original), "pivotCache/pivotCacheDefinition2.xml", text =>
+        {
+            var cache = XElement.Parse(text);
+            var items = cache.Descendants(Main + "sharedItems").Single();
+            items.AddFirst(new XElement(items.Elements().First()));
+            items.SetAttributeValue("count", 4);
+            return cache.ToString();
+        });
+        using var wb = new XLWorkbook(file);
+        var pivotTables = wb.Worksheet("P").PivotTables;
+
+        pivotTables.PivotTable("PT").PivotCache = pivotTables.PivotTable("Other").PivotCache;
+
+        using var saved = PackageEditor.Save(wb);
+        CollectionAssert.AreEqual(new[] { $"a: a:{value}" }, ReadAreas(saved).Select(area => area.Text));
+    }
+
+    /// <summary>
+    /// The records and the items of a pivot field have the indexes of the shared items. The load must keep a text that occurs two times,
+    /// because the items after it have a larger index.
+    /// </summary>
+    [Test]
+    [Issue("323")]
+    public void Load_keeps_a_text_that_the_shared_items_have_two_times([Values("k", "K")] string text)
+    {
+        using var original = CreateWorkbook();
+        using var file = PackageEditor.Edit(PackageEditor.Save(original), "pivotCache/pivotCacheDefinition1.xml", content =>
+        {
+            var cache = XElement.Parse(content);
+            var items = cache.Descendants(Main + "sharedItems").First();
+            items.Elements().First().AddAfterSelf(new XElement(Main + "s", new XAttribute("v", text)));
+            items.SetAttributeValue("count", 4);
+            return cache.ToString();
+        });
+        using var edited = PackageEditor.Edit(file, TablePath, content =>
+        {
+            var table = XElement.Parse(content);
+            var items = table.Descendants(Main + "items").First();
+            items.Elements().ElementAt(1).AddBeforeSelf(new XElement(Main + "item", new XAttribute("x", 3)));
+            items.SetAttributeValue("count", items.Elements().Count());
+            return table.ToString();
+        });
+        using var wb = new XLWorkbook(edited);
+        var pivotTable = wb.Worksheet("P").PivotTables.Single();
+        var rowField = pivotTable.RowLabels.Get("a");
+
+        rowField.StyleFormats.DataValuesFormat.AndWith(rowField, item => item.GetText() == "l").Style.Font.Bold = true;
+
+        using var saved = PackageEditor.Save(wb);
+        CollectionAssert.AreEqual(new[] { "k", text, "j", "l" }, PackageEditor.Read(saved, "pivotCache/pivotCacheDefinition1.xml").Descendants(Main + "sharedItems").First().Elements().Select(item => item.Attribute("v")!.Value));
+        CollectionAssert.AreEqual(new[] { "a: a:l" }, ReadAreas(saved).Select(area => area.Text));
+    }
+
+    /// <summary>
+    /// Two items of a file can have the same value. A refresh makes one item of them.
+    /// </summary>
+    [Test]
+    [Issue("323")]
+    public void Format_of_two_items_with_the_same_value_has_one_item_after_a_refresh()
+    {
+        using var original = CreateWorkbook();
+        using var file = PackageEditor.Edit(PackageEditor.Save(original), "pivotCache/pivotCacheDefinition1.xml", text =>
+        {
+            var cache = XElement.Parse(text);
+            cache.Descendants(Main + "sharedItems").First().Elements().ElementAt(1).SetAttributeValue("v", "K");
+            return cache.ToString();
+        });
+        using var wb = new XLWorkbook(file);
+        var pivotTable = wb.Worksheet("P").PivotTables.Single();
+        var rowField = pivotTable.RowLabels.Get("a");
+        var format = rowField.StyleFormats.DataValuesFormat.AndWith(rowField, item => item.GetText().ToLowerInvariant() == "k");
+        format.Style.Font.Bold = true;
+
+        pivotTable.PivotCache.Refresh();
+
+        Assert.IsTrue(format.Style.Font.Bold);
+        using var saved = PackageEditor.Save(wb);
+        CollectionAssert.AreEqual(new[] { "a: a:k" }, ReadAreas(saved).Select(area => area.Text));
+    }
+
+    /// <summary>
+    /// The items of a format have the order of the items of the field. A refresh can change this order.
+    /// </summary>
+    [Test]
+    [Issue("323")]
+    public void Kept_object_finds_its_format_after_a_new_order_of_its_items()
+    {
+        using var wb = CreateWorkbook();
+        var pivotTable = wb.Worksheet("P").PivotTables.Single();
+        var rowField = pivotTable.RowLabels.Get("a");
+        var format = rowField.StyleFormats.DataValuesFormat.AndWith(rowField, item => item.GetText() != "l");
+        format.Style.Font.Bold = true;
+        SetData(pivotTable, ["a"], [["j"], ["k"], ["l"]]);
+
+        pivotTable.PivotCache.Refresh();
+
+        Assert.IsTrue(format.Style.Font.Bold);
+        using var saved = PackageEditor.Save(wb);
+        CollectionAssert.AreEqual(new[] { "a: a:j,k" }, ReadAreas(saved).Select(area => area.Text));
+    }
+
+    /// <summary>
     /// The items of an axis have the indexes of the items of each field. Excel makes them again, so a change removes them.
     /// </summary>
     [Test]
@@ -553,6 +701,20 @@ public class PivotTableFormatIndexTests
         }
     }
 
+    /// <summary>
+    /// Remove the formats and the areas with a different number.
+    /// </summary>
+    private static void KeepAreas(XElement table, params int[] numbers)
+    {
+        foreach (var list in new[] { table.Element(Main + "formats")!, table.Descendants(Main + "pivotAreas").Single() })
+        {
+            foreach (var item in list.Elements().Where(item => !numbers.Contains(int.Parse(item.DescendantsAndSelf(Main + "pivotArea").Single().Attribute("offset")!.Value[1..]))).ToList())
+                item.Remove();
+
+            list.SetAttributeValue("count", numbers.Length);
+        }
+    }
+
     private static void AssertAreas(List<string> expected, MemoryStream stream)
     {
         // The order of the data and the case of a text can be different after a refresh.
@@ -601,7 +763,7 @@ public class PivotTableFormatIndexTests
                     : reference.Attribute("byPosition") is not null ? "position " + item
                     : area.Attribute("cacheIndex") is not null ? GetSharedItem(index, item)
                     : GetSharedItem(index, (int)table.Descendants(Main + "pivotField").ElementAt(index).Descendants(Main + "item").ElementAt(item).Attribute("x")!));
-                parts.Add($"{GetFieldName(index)}:{string.Join(",", items)}");
+                parts.Add($"{GetFieldName(index)}:{string.Join(",", items.Order(StringComparer.OrdinalIgnoreCase))}");
             }
 
             return (number, string.Join(" ", parts));

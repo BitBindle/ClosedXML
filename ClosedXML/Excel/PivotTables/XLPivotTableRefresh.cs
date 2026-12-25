@@ -17,7 +17,7 @@ internal sealed class XLPivotTableRefresh
 
     private readonly XLPivotTable _pivotTable;
     private readonly IReadOnlyList<(string Name, XLPivotCacheValues Values)> _oldCacheFields;
-    private readonly XLPivotTableField[] _oldFields;
+    private readonly XLPivotFieldItem[][] _oldItems;
     private readonly XLPivotDataField[] _oldDataFields;
     private readonly Dictionary<XLPivotAxis, FieldIndex[]> _oldAxes;
     private readonly Dictionary<int, Dictionary<XLCellValue, int>> _newSharedItems = new();
@@ -27,7 +27,9 @@ internal sealed class XLPivotTableRefresh
     {
         _pivotTable = pivotTable;
         _oldCacheFields = oldCacheFields;
-        _oldFields = pivotTable.PivotFields.ToArray();
+
+        // The change removes the old fields from the axes, and thus it changes their items.
+        _oldItems = pivotTable.PivotFields.Select(static field => field.Items.ToArray()).ToArray();
         _oldDataFields = pivotTable.DataFields.ToArray<XLPivotDataField>();
         _oldAxes = GetAxes();
     }
@@ -87,10 +89,10 @@ internal sealed class XLPivotTableRefresh
         if (oldItem >= FirstSpecialItem)
             return oldItem;
 
-        if (oldField >= _oldFields.Length || oldItem < 0 || oldItem >= _oldFields[oldField].Items.Count)
+        if (oldField >= _oldItems.Length || oldItem < 0 || oldItem >= _oldItems[oldField].Length)
             return null;
 
-        var item = _oldFields[oldField].Items[oldItem];
+        var item = _oldItems[oldField][oldItem];
         var newItems = _pivotTable.PivotFields[newField].Items;
         if (item.ItemIndex is not { } oldSharedItem)
             return ToIndex(newItems.ToList().FindIndex(newItem => newItem.ItemType == item.ItemType));
@@ -122,8 +124,9 @@ internal sealed class XLPivotTableRefresh
         {
             // Two shared items can have the same value in a file. The first one is the item of the value.
             indexes = new Dictionary<XLCellValue, int>(XLCellValueComparer.OrdinalIgnoreCase);
+            var index = 0;
             foreach (var value in _pivotTable.PivotCache.GetFieldValues(newField).SharedItems.GetCellValues())
-                indexes.TryAdd(value, indexes.Count);
+                indexes.TryAdd(value, index++);
 
             _newSharedItems.Add(newField, indexes);
         }

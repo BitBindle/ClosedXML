@@ -405,6 +405,29 @@ public class PivotTableOtherContentTests
     }
 
     /// <summary>
+    /// The position in an area is the position of a field on its axis. A refresh makes a new field, so the area is gone.
+    /// </summary>
+    [TestCase("axisRow", "0", false)]
+    [TestCase("axisCol", "0", false)]
+    [TestCase("axisCol", "1", true)]
+    [Issue("323")]
+    public void Refresh_removes_an_area_at_the_position_of_a_field(string axis, string position, bool isKept)
+    {
+        using var file = EditTable(CreateFile(), table =>
+        {
+            var area = table.Element(Main + "chartFormats")!.Elements().ElementAt(1).Element(Main + "pivotArea")!;
+            area.SetAttributeValue("axis", axis);
+            area.SetAttributeValue("fieldPosition", position);
+        });
+        using var wb = new XLWorkbook(file);
+        GetTable(wb).PivotCache.Refresh();
+
+        using var saved = PackageEditor.Save(wb);
+
+        Assert.AreEqual(isKept, ReadContent(saved).Any(line => line.StartsWith("chart format 1:")));
+    }
+
+    /// <summary>
     /// The save doesn't write the sort by values for a field that moved to the filters. A copy of the pivot table must not get it.
     /// </summary>
     [Test]

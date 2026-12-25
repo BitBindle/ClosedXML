@@ -279,6 +279,7 @@ internal class XLPivotTableField
 
     private void SetItemsForSharedItems(int sharedItemsCount)
     {
+        var subtotalItems = _items.Where(static item => item.ItemType != XLPivotItemType.Data).ToList();
         _items.RemoveAll(static item => item.ItemType != XLPivotItemType.Data);
 
         var existingIndexes = _items.Select(static item => item.ItemIndex).ToHashSet();
@@ -292,7 +293,10 @@ internal class XLPivotTableField
         // subtotal function, but doesn't declare subtotals function, Excel will try to
         // repair workbook. Subtotal items can be in any order.
         foreach (var subtotalFunction in Subtotals)
-            _items.Add(new XLPivotFieldItem(this, null) { ItemType = GetItemTypeForSubtotal(subtotalFunction) });
+        {
+            var itemType = GetItemTypeForSubtotal(subtotalFunction);
+            _items.Add(subtotalItems.Find(item => item.ItemType == itemType) ?? new XLPivotFieldItem(this, null) { ItemType = itemType });
+        }
     }
 
     /// <summary>

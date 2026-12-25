@@ -81,7 +81,7 @@ internal sealed class XLPivotTableOtherContent
 
     /// <summary>
     /// The extensions <c>x15:pivotTableData</c> and <c>x15:pivotTableServerFormats</c>. They have the values and the formats of the
-    /// cells, so they are gone after a change of the fields on the rows or the columns, or of the data fields. A new cache and a
+    /// cells. They are gone after a change of the data fields, or of the fields on the rows or the columns. A new cache and a
     /// copy don't have them.
     /// </summary>
     internal List<XLPivotTableElement> CellExtensions { get; } = new();

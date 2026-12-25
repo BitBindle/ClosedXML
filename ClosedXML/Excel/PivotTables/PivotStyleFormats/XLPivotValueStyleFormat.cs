@@ -111,9 +111,8 @@ internal class XLPivotValueStyleFormat : XLPivotStyleFormatBase, IXLPivotValueSt
             positions.Add((uint)position);
         }
 
-        // Excel writes the items in the order of the field.
-        positions.Sort();
-        return positions;
+        // Excel writes the items in the order of the field. After a refresh, two old items with the same value have one new item.
+        return positions.Distinct().Order().ToList();
     }
 
     private FieldReference CreateReference(

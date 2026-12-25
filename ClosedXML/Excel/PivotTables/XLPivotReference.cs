@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel;
 
@@ -80,6 +81,7 @@ internal class XLPivotReference
             Field = unchecked((uint)newField);
         }
 
+        var newItems = new List<uint>(_fieldItems.Count);
         for (var i = 0; i < _fieldItems.Count; ++i)
         {
             var item = unchecked((int)_fieldItems[i]);
@@ -90,7 +92,14 @@ internal class XLPivotReference
             if (newItem is null)
                 return false;
 
-            _fieldItems[i] = unchecked((uint)newItem.Value);
+            newItems.Add(unchecked((uint)newItem.Value));
+        }
+
+        // The items have the order of the field. Two old items with the same value can have one new item.
+        if (!newItems.SequenceEqual(_fieldItems))
+        {
+            _fieldItems.Clear();
+            _fieldItems.AddRange(newItems.Distinct().Order());
         }
 
         return true;
