@@ -904,6 +904,9 @@ namespace ClosedXML.Excel
         {
             Worksheet.RemoveFormulaOfRange(Point, formula);
             Formula = formula;
+            if (formula is not null)
+                Worksheet.OnFormulaSet(new Area(Point));
+
             InvalidateFormula();
         }
 

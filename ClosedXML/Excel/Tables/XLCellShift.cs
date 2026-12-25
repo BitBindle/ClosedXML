@@ -30,6 +30,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Does the shift change all columns of the area in a shift of rows, or all its rows in a shift of columns?
+        /// </summary>
+        internal bool ChangesAllLinesOf(Area area)
+        {
+            return IsRowShift
+                ? Area.LeftColumn <= area.LeftColumn && Area.RightColumn >= area.RightColumn
+                : Area.TopRow <= area.TopRow && Area.BottomRow >= area.BottomRow;
+        }
+
+        /// <summary>
         /// Create a visitor that changes the references of a formula.
         /// </summary>
         internal CopyVisitor CreateVisitor()

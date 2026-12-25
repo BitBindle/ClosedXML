@@ -617,7 +617,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             {
                 var worksheet = package.WorkbookPart!.WorksheetParts.Single().Worksheet!;
                 var headerCells = worksheet.Descendants<Row>().First().Elements<Cell>().ToList();
-                Assert.AreEqual("A1:C1", headerCells[0].CellFormula!.Reference!.Value);
+
+                // The save writes the names of the fields and not the formula. A different program can write the formula.
+                Assert.IsNull(headerCells[0].CellFormula);
+                headerCells[0].CellFormula = new CellFormula("{\"a\",\"b\",\"c\"}") { FormulaType = CellFormulaValues.Array, Reference = "A1:C1" };
                 for (var i = 0; i < headerCells.Count; ++i)
                 {
                     headerCells[i].DataType = null;

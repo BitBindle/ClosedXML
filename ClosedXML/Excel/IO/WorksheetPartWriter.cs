@@ -2657,7 +2657,7 @@ namespace ClosedXML.Excel.IO
                 return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(xlCell.FormulaA1));
             }
 
-            static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId, SaveContext context)
+            static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId, SaveContext context, bool writeMetadata = true)
             {
                 w.WriteStartElement("c", Main2006SsNs);
 
@@ -2674,6 +2674,10 @@ namespace ClosedXML.Excel.IO
                 if (xlCell.ShowPhonetic)
                     w.WriteAttributeString("ph", TrueValue);
 
+                // The metadata are for the formula and its result.
+                if (!writeMetadata)
+                    return;
+
                 var cellMetaIndex = xlCell.HasDynamicFormula ? context.DynamicArrayMetaIndex : xlCell.CellMetaIndex;
                 if (cellMetaIndex is not null)
                     w.WriteAttribute("cm", cellMetaIndex.Value);
@@ -2689,7 +2693,17 @@ namespace ClosedXML.Excel.IO
                 Span<Char> cellRefSpan = cellRef;
                 var cellRefLen = xlCell.Point.Format(cellRefSpan);
 
-                if (xlCell.HasFormula)
+                if (context.HeaderCellsWithFormula.Count > 0 &&
+                    context.HeaderCellsWithFormula.TryGetValue(new SheetPoint(xlCell.Worksheet.Name, xlCell.Point), out var headerStringId))
+                {
+                    // Excel replaces the formula in a header cell of a table with its text. The text must be the name of the column.
+                    WriteStartCell(xml, xlCell, cellRef, cellRefLen, "s", styleId, context, writeMetadata: false);
+                    xml.WriteStartElement("v", Main2006SsNs);
+                    xml.WriteNumberValue(headerStringId);
+                    xml.WriteEndElement();
+                    xml.WriteEndElement(); // cell
+                }
+                else if (xlCell.HasFormula)
                 {
                     String? dataType = null;
                     if (options.EvaluateFormulasBeforeSaving)

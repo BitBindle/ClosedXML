@@ -750,6 +750,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Call after the area gets a new formula. A new formula does not change the fields. The calculation can change them.
+        /// </summary>
+        internal void OnFormulaSet(Area changedArea)
+        {
+            foreach (var table in Tables)
+                table.OnFormulaSet(changedArea);
+        }
+
+        /// <summary>
         /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
         /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
         /// </summary>
@@ -832,6 +841,7 @@ namespace ClosedXML.Excel
             // All cells of the range share the formula, so this marks all cells.
             arrayFormula.IsDirty = true;
             Workbook.CalcEngine.MarkDirty(this, range);
+            OnFormulaSet(range);
         }
 
         /// <summary>

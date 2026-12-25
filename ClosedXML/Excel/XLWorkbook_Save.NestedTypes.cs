@@ -35,7 +35,7 @@ namespace ClosedXML.Excel
             public List<Action> UndoActions { get; } = [];
 
             /// <summary>
-            /// The slicer caches of the table columns that the workbook no longer has.
+            /// The slicer caches without a slicer, and the slicer caches of the table columns that the workbook no longer has.
             /// </summary>
             public IReadOnlyList<SlicerCachePart> SlicerCachesToDelete { get; set; } = [];
 
@@ -98,6 +98,11 @@ namespace ClosedXML.Excel
             /// between ids.
             /// </summary>
             public List<int> SstMap { get; set; } = new();
+
+            /// <summary>
+            /// The ids of the names in the shared string table of the file, for the header cells of tables with a formula.
+            /// </summary>
+            internal Dictionary<SheetPoint, int> HeaderCellsWithFormula { get; } = new();
 
             internal int GetSharedStringId(XLCell xlCell, string text)
             {

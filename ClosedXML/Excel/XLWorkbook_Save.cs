@@ -257,6 +257,20 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Calculate the formulas in the header rows of the tables, because the file has their results and not the formulas. A
+        /// formula that fails keeps its old value.
+        /// </summary>
+        private void CalculateHeaderCells()
+        {
+            var needsCalculation = WorksheetsInternal
+                .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
+                .SelectMany(table => table.GetHeaderCellsWithFormula())
+                .Any(header => header.Cell.NeedsRecalculation);
+            if (needsCalculation)
+                CalcEngine.CalculateFormulas(this);
+        }
+
         // Adds child parts and generates content of the specified part.
         private void CreateParts(SpreadsheetDocument document, SaveOptions options, SaveContext context)
         {
@@ -291,7 +305,9 @@ namespace ClosedXML.Excel
             // The next save must not delete the sheets again. A failed save to a different package does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);
 
-            TableSlicerWriter.FindCachesWithoutColumn(workbookPart, this, context);
+            CalculateHeaderCells();
+            TableSlicerWriter.FindCachesToDelete(workbookPart, this, context);
+            TableSlicerWriter.DeleteTimelineCaches(workbookPart, this, context);
 
             // Ensure all RelId's have been added to the context
             context.RelIdGenerator.AddExistingValues(workbookPart, this);

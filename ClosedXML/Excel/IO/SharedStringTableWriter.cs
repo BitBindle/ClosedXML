@@ -19,6 +19,27 @@ namespace ClosedXML.Excel.IO
 
             ShareTotalsRowLabels(workbook);
 
+            // The cell of a formula does not have a reference to the shared string of the name.
+            var headerCells = workbook.WorksheetsInternal
+                .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
+                .SelectMany(table => table.GetHeaderCellsWithFormula())
+                .Select(header => (Point: new SheetPoint(header.Cell.Worksheet.Name, header.Cell.Point), StringId: workbook.SharedStringTable.IncreaseRef(header.Name, inline: false)))
+                .ToList();
+            try
+            {
+                WriteSharedStrings(workbook, sharedStringTablePart, context);
+            }
+            finally
+            {
+                headerCells.ForEach(header => workbook.SharedStringTable.DecreaseRef(header.StringId));
+            }
+
+            foreach (var (point, stringId) in headerCells)
+                context.HeaderCellsWithFormula.Add(point, context.SstMap[stringId]);
+        }
+
+        private static void WriteSharedStrings(XLWorkbook workbook, SharedStringTablePart sharedStringTablePart, SaveContext context)
+        {
             var settings = new XmlWriterSettings
             {
                 CloseOutput = true,
