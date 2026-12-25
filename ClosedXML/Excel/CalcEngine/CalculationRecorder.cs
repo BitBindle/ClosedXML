@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Text;
 
 namespace ClosedXML.Excel.CalcEngine;
 
@@ -47,7 +48,8 @@ internal sealed class CalculationRecorder
     /// The characters with a letter i. In Turkish, a character with <c>i</c> is not the same as the character with
     /// <c>I</c>, also without case.
     /// </summary>
-    private static readonly SearchValues<char> FormsOfI = SearchValues.Create("iIıİﬁﬃĳĲÌìÍíÎîÏïĨĩĪīĬĭĮįǏǐȈȉȊȋḬḭḮḯỈỉỊị");
+    private static readonly SearchValues<char> FormsOfI = SearchValues.Create(
+        "iIıİﬁﬃĳĲÌìÍíÎîÏïĨĩĪīĬĭĮįǏǐȈȉȊȋḬḭḮḯỈỉỊịᴵᵢⁱℐℑℹⅈⅠⅡⅢⅣⅥⅦⅧⅨⅪⅫⅰⅱⅲⅳⅵⅶⅷⅸⅺⅻ⒤Ⓘⓘ㍺㏌㏕Ｉｉ");
 
     private readonly ICollection<XLCalculationRecord> _records;
     private XLWorksheet? _sheet;
@@ -205,7 +207,8 @@ internal sealed class CalculationRecorder
     /// <list type="bullet">
     ///   <item>Both texts have the letter i in one of its forms, also with an accent or as a part of <c>ﬁ</c>.</item>
     ///   <item>One text has a letter such as <c>æ</c>, and the other text has the two letters that replace it, for example
-    ///   <c>ae</c>. In a language with <c>æ</c> in its alphabet, these texts are different.</item>
+    ///   <c>ae</c>. In a language with <c>æ</c> in its alphabet, these texts are different. The other text can also have the
+    ///   letters in a different form, for example <c>aé</c>.</item>
     /// </list>
     /// </summary>
     internal void LocaleOfEquality(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
@@ -217,11 +220,19 @@ internal sealed class CalculationRecorder
         {
             foreach (var (letter, replacement) in LettersOfAlphabets)
             {
-                if (text.IndexOfAny(letter) >= 0 && otherText.Contains(replacement, StringComparison.OrdinalIgnoreCase))
+                if (text.IndexOfAny(letter) >= 0 && HasForm(otherText, replacement))
                     return true;
             }
 
             return false;
+        }
+
+        // A character that is not ASCII can be the second letter with an accent or a soft hyphen between the letters. The
+        // check does not read the accents, so it can also find a text that does not have both letters.
+        static bool HasForm(ReadOnlySpan<char> text, ReadOnlySpan<char> replacement)
+        {
+            return text.Contains(replacement, StringComparison.OrdinalIgnoreCase) ||
+                   (!Ascii.IsValid(text) && text.Contains(replacement[..1], StringComparison.OrdinalIgnoreCase));
         }
     }
 

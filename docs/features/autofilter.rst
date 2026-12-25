@@ -218,6 +218,8 @@ numbers and are greater satisfy the filter.
 * Numbers are compared using their value. DateTime and TimeSpan are considered number using their
   serial date time value.
 * Text compares texts using case-insensitive current culture and the rules in :ref:`order-of-texts`.
+  ``EqualTo`` and ``NotEqualTo`` do not use these rules for a text. They compare the characters without
+  case, and the text can have wildcards.
 * Errors are compared by their `ERROR.TYPE` numerical value (e.g. ``#REF!`` is 4, ``#N/A`` is 7).
 
 Custom filter compare filter methods:

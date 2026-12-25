@@ -234,13 +234,15 @@ overload with records to find the formula cells that use such an operation:
 * A criterion with the name of a logical or an error value in English or German.
 * A text criterion on a logical or an error value.
 * An order comparison of two texts.
-* An equality of two texts that both have ``i``, ``I``, ``ı`` or ``İ``. For the
-  operator ``=``, this includes characters with an accent, e.g. ``í``, and
-  characters with more letters, e.g. ``ﬁ``.
+* An equality of two texts that both have ``i``, ``I``, ``ı`` or ``İ``.
+* An equality of two texts that both have a different form of these letters,
+  e.g. ``í``, ``ﬁ`` or ``ⅳ``. This applies to the operators ``=`` and ``<>``,
+  ``XMATCH``, ``XLOOKUP``, a criterion without a wildcard and the labels of the
+  database functions.
 * An equality of a text with ``æ``, ``œ``, ``þ`` or ``å`` and a text with
-  ``ae``, ``oe``, ``th`` or ``aa``.
-* ``UNIQUE`` of a text with ``i``, ``I``, ``ı``, ``İ``, ``æ``, ``œ``, ``þ`` or
-  ``å``.
+  ``ae``, ``oe``, ``th`` or ``aa``. This applies to the same operators and
+  functions. The letters can have an accent, e.g. ``ǽ`` and ``aé``.
+* ``UNIQUE`` of a text with one of the characters in the last three points.
 * ``TEXT``, ``FIXED`` and ``DOLLAR`` of a number.
 * ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
   ``İ``.
