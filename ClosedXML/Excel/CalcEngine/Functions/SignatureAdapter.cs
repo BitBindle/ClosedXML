@@ -1099,11 +1099,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 }
                 else if (collection.TryPickT0(out var array, out var reference))
                 {
-                    foreach (var element in array)
-                    {
-                        if (!element.IsBlank)
-                            yield return element;
-                    }
+                    foreach (var element in ctx.GetNonBlankValues(array))
+                        yield return element;
                 }
                 else
                 {
@@ -1535,7 +1532,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Some functions (e.g. EDATE) don't convert logical to number, not even from a reference.
         /// </summary>
-        private static OneOf<double, XLError> ToNumberWithoutLogical(in AnyValue value, CalcContext ctx)
+        internal static OneOf<double, XLError> ToNumberWithoutLogical(in AnyValue value, CalcContext ctx)
         {
             if (!ToScalarValue(value, ctx).TryPickT0(out var scalar, out var error))
                 return error;
@@ -1546,7 +1543,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return scalar.ToNumber(ctx.Culture, ctx.TimeProvider);
         }
 
-        private static OneOf<string, XLError> ToText(in AnyValue value, CalcContext ctx)
+        internal static OneOf<string, XLError> ToText(in AnyValue value, CalcContext ctx)
         {
             if (value.TryPickScalar(out var scalar, out var collection))
                 return scalar.ToText(ctx.Culture);

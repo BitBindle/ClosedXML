@@ -500,9 +500,29 @@ internal sealed class CalcContext
         }
 
         if (collection.TryPickT0(out var array, out var reference))
-            return array.Where(x => !x.IsBlank);
+            return GetNonBlankValues(array);
 
         return GetNonBlankValues(reference);
+    }
+
+    /// <summary>
+    /// Get the values of the <paramref name="array"/> that are not blank, from top to bottom, from left to right. The array
+    /// can be a view of a full sheet, so the method does not read the rows and columns after the last value.
+    /// </summary>
+    internal IEnumerable<ScalarValue> GetNonBlankValues(Array array)
+    {
+        // The calculation of a cell can increase the used size.
+        for (var row = 0; row < array.UsedHeight; ++row)
+        {
+            // The caller can check the token only for a value.
+            ThrowIfCancelled();
+            for (var column = 0; column < array.UsedWidth; ++column)
+            {
+                var value = array[row, column];
+                if (!value.IsBlank)
+                    yield return value;
+            }
+        }
     }
 
     internal IEnumerable<ScalarValue> GetAllValues(AnyValue value)
