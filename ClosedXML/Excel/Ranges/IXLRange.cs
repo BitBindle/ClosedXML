@@ -403,6 +403,9 @@ namespace ClosedXML.Excel
         /// in <see cref="SortColumns"/>.
         /// </remarks>
         /// <returns>This range.</returns>
+        /// <exception cref="ArgumentException">
+        /// The sort puts a row into the header row of a table, and two columns of the table then have the same name.
+        /// </exception>
         IXLRange Sort();
 
         /// <summary>
@@ -435,6 +438,9 @@ namespace ClosedXML.Excel
         /// <see cref="XLDataType.Text"/>.
         /// </param>
         /// <returns>This range.</returns>
+        /// <exception cref="ArgumentException">
+        /// The sort puts a row into the header row of a table, and two columns of the table then have the same name.
+        /// </exception>
         IXLRange Sort(String columnsToSortBy, XLSortOrder sortOrder = XLSortOrder.Ascending, Boolean matchCase = false, Boolean ignoreBlanks = true);
 
         /// <summary>
@@ -445,6 +451,9 @@ namespace ClosedXML.Excel
         /// <param name="matchCase"><inheritdoc cref="Sort(String, XLSortOrder, bool, bool)"/></param>
         /// <param name="ignoreBlanks"><inheritdoc cref="Sort(String, XLSortOrder, bool, bool)"/></param>
         /// <returns>This range.</returns>
+        /// <exception cref="ArgumentException">
+        /// The sort puts a row into the header row of a table, and two columns of the table then have the same name.
+        /// </exception>
         IXLRange Sort(Int32 columnToSortBy, XLSortOrder sortOrder = XLSortOrder.Ascending, Boolean matchCase = false, Boolean ignoreBlanks = true);
 
         /// <summary>

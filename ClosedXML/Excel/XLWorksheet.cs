@@ -755,19 +755,16 @@ namespace ClosedXML.Excel
 
             // The copy gets the defined names of this sheet after the tables.
             usedNames.UnionWith(DefinedNames.Select<XLDefinedName, string>(definedName => definedName.Name));
-            var copiedTables = new Dictionary<XLTable, XLTable>(ReferenceEqualityComparer.Instance);
+            var copies = new XLTableCopies();
             foreach (var table in Tables)
             {
                 var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);
-                copiedTables.Add(table, table.CopyTo(targetSheet, copyData: false, newName));
+                copies.Add(table, table.CopyTo(targetSheet, copyData: false, newName));
                 if (newName != table.Name)
                     newNames.Add(table.Name, newName);
             }
 
-            // A formula can refer to a table that the method copies later.
-            foreach (var (table, copy) in copiedTables)
-                table.CopyCalculatedColumnFormulasTo(copy, copiedTables);
-
+            copies.CopyCalculatedColumnFormulas();
             if (newNames.Count == 0)
                 return;
 
@@ -775,7 +772,7 @@ namespace ClosedXML.Excel
             foreach (var formula in targetSheet.Tables.SelectMany<XLTable, XLHiddenTotalsRowFormula>(table => table.HiddenTotalsRowFormulas))
                 formula.Rename(tableRename);
 
-            foreach (var formula in copiedTables.Values.SelectMany(table => table.CalculatedColumnFormulas))
+            foreach (var formula in targetSheet.Tables.SelectMany<XLTable, XLCalculatedColumnFormula>(table => table.CalculatedColumnFormulas))
                 formula.Rename(tableRename);
 
             var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;

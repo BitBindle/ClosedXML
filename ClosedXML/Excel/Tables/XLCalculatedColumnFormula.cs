@@ -62,16 +62,16 @@ namespace ClosedXML.Excel
         /// Get the formula for the field of a copy of the table. The copy has the same cells in a different sheet.
         /// </summary>
         /// <param name="copy">The field of the copy.</param>
-        /// <param name="copiedTables">The tables of the sheet and their copies. The copy of the table is one of them.</param>
-        internal XLCalculatedColumnFormula CopyTo(XLTableField copy, IReadOnlyDictionary<XLTable, XLTable> copiedTables)
+        /// <param name="copies">The copies of the tables. The copy of the table is one of them.</param>
+        internal XLCalculatedColumnFormula CopyTo(XLTableField copy, XLTableCopies copies)
         {
             var isInOtherWorkbook = copy.OwnerTable.Worksheet.Workbook != Table.Worksheet.Workbook;
             var references = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
             var otherReferences = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
             foreach (var (name, reference) in _references)
             {
-                if (copiedTables.TryGetValue(reference.Table, out var copiedTable))
-                    references.Add(name, reference.WithTable(copiedTable));
+                if (copies.TryGetTable(reference.Table, out var copiedTable))
+                    references.Add(name, reference with { Table = copiedTable, Fields = copies.GetFields(reference.Fields) });
                 else
                     (isInOtherWorkbook ? otherReferences : references).Add(name, reference);
             }
@@ -210,13 +210,6 @@ namespace ClosedXML.Excel
         /// <param name="Fields">The columns of the reference. The list is empty if the reference has no column.</param>
         private sealed record ColumnReference(XLTable Table, bool HasTable, StructuredReferenceArea Rows, IReadOnlyList<XLTableField> Fields)
         {
-            internal ColumnReference WithTable(XLTable copy)
-            {
-                var fields = Table.Fields.ToList();
-                var copiedFields = copy.Fields.ToList();
-                return this with { Table = copy, Fields = Fields.Where(fields.Contains).Select(field => copiedFields[fields.IndexOf(field)]).ToList() };
-            }
-
             /// <summary>
             /// Get the first and the last column that the table still has.
             /// </summary>
@@ -231,13 +224,11 @@ namespace ClosedXML.Excel
                 if (Fields.Count == 0)
                     return true;
 
-                var tableFields = Table.Fields.ToHashSet();
-                var fields = Fields.Where(tableFields.Contains).ToList();
-                if (fields.Count == 0)
+                if (Fields.FirstOrDefault(Table.HasField) is not { } firstField)
                     return false;
 
-                firstColumn = fields[0].Name;
-                lastColumn = fields[^1].Name;
+                firstColumn = firstField.Name;
+                lastColumn = Fields.Last(Table.HasField).Name;
                 return true;
             }
         }

@@ -284,6 +284,7 @@ namespace ClosedXML.Excel
                 cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
                                                & ~XLClearOptions.MergedRanges
                                                & ~XLClearOptions.NormalFormats, true));
+                Worksheet.ReadTableFields(SheetRange);
 
                 // When a range is merged, remaining cells of the area take on the format of the first cell
                 if (firstCell.FormatValue is null)
@@ -1744,6 +1745,20 @@ namespace ClosedXML.Excel
                 rows[i] = i + sortRange.TopRow;
 
             Array.Sort(rows, comparer);
+
+            // A sort can put a data row into the header row of a table. Each field must keep a unique name.
+            foreach (var table in Worksheet.Tables.Where<XLTable>(table => table.IsHeaderRowIn(sortRange)))
+            {
+                var area = table.Area.SliceFromTop(1).Intersect(sortRange)!.Value;
+                var newHeaderRow = rows[area.TopRow - sortRange.TopRow];
+                if (newHeaderRow == area.TopRow)
+                    continue;
+
+                var values = Enumerable.Range(area.LeftColumn, area.Width)
+                    .Select(column => Worksheet.Cell(newHeaderRow, column).CachedValue)
+                    .ToList();
+                table.ThrowIfHeaderValuesRepeatName(area.FirstPoint, values);
+            }
 
             cellsCollection.RemapRows(rows, sortRange);
             Worksheet.ReadTableFields(sortRange);

@@ -1617,20 +1617,20 @@ namespace ClosedXML.Excel
             if (!_fieldNames.TryGetValue(firstName, out var first) || !_fieldNames.TryGetValue(lastName, out var last))
                 return null;
 
+            if (first == last)
+                return [first];
+
             var firstIndex = Math.Min(first.Index, last.Index);
             var lastIndex = Math.Max(first.Index, last.Index);
             return _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index <= lastIndex).OrderBy(f => f.Index).ToList();
         }
 
         /// <summary>
-        /// Copy the formulas of the columns to a copy of the table.
+        /// Does the table still have the field? A delete can remove it.
         /// </summary>
-        /// <param name="copy">The copy of the table.</param>
-        /// <param name="copiedTables">The tables of the sheet and their copies.</param>
-        internal void CopyCalculatedColumnFormulasTo(XLTable copy, IReadOnlyDictionary<XLTable, XLTable> copiedTables)
+        internal bool HasField(XLTableField field)
         {
-            foreach (var (field, copiedField) in Fields.Zip(copy.Fields))
-                copiedField.CalculatedColumnFormula = field.CalculatedColumnFormula?.CopyTo(copiedField, copiedTables);
+            return FieldNames.TryGetValue(field.Name, out var tableField) && tableField == field && field.Index < ColumnCount();
         }
 
         /// <summary>
@@ -1644,7 +1644,8 @@ namespace ClosedXML.Excel
         /// <param name="targetSheet">The sheet of the copy.</param>
         /// <param name="copyData">
         /// If false, the sheet already has the cells of the table and the visibility of its rows. Then the method also
-        /// copies the conditions of the filter.
+        /// copies the conditions of the filter. The caller copies the formulas of the columns, because they can refer to a
+        /// table that has no copy yet.
         /// </param>
         /// <param name="name">The name of the copy. The copy keeps the name of the table when it is <c>null</c>.</param>
         internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string? name = null)
@@ -1701,7 +1702,12 @@ namespace ClosedXML.Excel
                 tableField.CellStyles = tField.CellStyles;
             }
 
-            CopyCalculatedColumnFormulasTo(newTable, new Dictionary<XLTable, XLTable>(ReferenceEqualityComparer.Instance) { { this, newTable } });
+            if (copyData)
+            {
+                var copies = new XLTableCopies();
+                copies.Add(this, newTable);
+                copies.CopyCalculatedColumnFormulas();
+            }
 
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);

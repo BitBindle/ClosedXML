@@ -2,14 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Excel.Exceptions;
+using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Drawing.Spreadsheet;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
-using A = DocumentFormat.OpenXml.Drawing;
-using FromMarker = DocumentFormat.OpenXml.Drawing.Spreadsheet.FromMarker;
-using ToMarker = DocumentFormat.OpenXml.Drawing.Spreadsheet.ToMarker;
 using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 using X15 = DocumentFormat.OpenXml.Office2013.Excel;
 
@@ -272,7 +271,7 @@ public class TablePropertiesTests
     [Issue("243")]
     public void Save_deletes_the_slicer_of_a_deleted_column(string deleted)
     {
-        using var file = CreateFile(null, change: AddSlicers);
+        using var file = CreateFile(null, change: part => AddSlicers(part));
         using var wb = new XLWorkbook(file);
 
         if (deleted == "table")
@@ -295,7 +294,7 @@ public class TablePropertiesTests
     [Issue("243")]
     public void Save_keeps_the_slicers_of_the_columns()
     {
-        using var file = CreateFile(null, change: AddSlicers);
+        using var file = CreateFile(null, change: part => AddSlicers(part));
         using var wb = new XLWorkbook(file);
 
         wb.Table("T").Field("a").Name = "new";
@@ -308,7 +307,7 @@ public class TablePropertiesTests
     [Issue("243")]
     public void Failed_save_to_an_other_file_keeps_the_defined_name_of_a_slicer()
     {
-        using var file = CreateFile(null, change: AddSlicers);
+        using var file = CreateFile(null, change: part => AddSlicers(part));
         using var wb = new XLWorkbook(file);
         wb.Table("T").Field("a").Delete();
 
@@ -319,12 +318,119 @@ public class TablePropertiesTests
         AssertSlicers(wb, ["x"]);
     }
 
+    private static readonly TestCaseData[] SlicerShapes = new (string Name, string Shapes, string[] Expected)[]
+    {
+        ("Group with another slicer", Group("G", Frame(2, "a") + Frame(3, "x")), ["G", "x"]),
+        ("Group with a picture", Group("G", Picture(3, "p") + Frame(2, "a")), ["G", "p"]),
+        ("Group with only the slicer", Group("G", Frame(2, "a")), []),
+        ("Nested group with a shape", Group("G", Group("H", Frame(2, "a") + Shape(3, "s"))), ["G", "H", "s"]),
+        ("Nested group with only the slicer", Group("G", Group("H", Frame(2, "a")) + Shape(3, "s")), ["G", "s"]),
+        ("Nested groups without another shape", Group("G", Group("H", Frame(2, "a"))), []),
+        ("Alternate content", Alternate(Frame(2, "a"), Shape(0, "")), []),
+        ("Alternate content in a group", Group("G", Alternate(Frame(2, "a"), Shape(0, "")) + Alternate(Frame(3, "x"), Shape(0, ""))), ["G", "x", ""]),
+        ("Group in alternate content", Alternate(Group("G", Frame(2, "a") + Frame(3, "x")), Group("G", Shape(2, "a") + Shape(3, "x"))), ["G", "x", "G", "x"]),
+        ("Group with only the slicer in alternate content", Alternate(Group("G", Frame(2, "a")), Group("G", Shape(2, "a"))), [])
+    }.Select(data => new TestCaseData(data.Shapes, data.Expected).SetArgDisplayNames(data.Name)).ToArray();
+
+    [TestCaseSource(nameof(SlicerShapes))]
+    [Issue("243")]
+    public void Save_deletes_only_the_shape_of_the_deleted_slicer(string shapes, string[] expectedShapes)
+    {
+        using var file = CreateFile(null, change: part => AddSlicers(part, drawing: Anchor(shapes) + Anchor(Shape(9, "Last"))));
+        using var wb = new XLWorkbook(file);
+
+        wb.Table("T").Field("a").Delete();
+
+        AssertSlicers(wb, ["x"], shapes: [.. expectedShapes, "Last"]);
+    }
+
+    [Test]
+    [Issue("243")]
+    public void Save_deletes_all_slicers_of_a_deleted_column([Values] bool isOnePart)
+    {
+        using var file = CreateFile(null, change: part => AddSlicers(part, slicers: [("a", "a"), ("x", "x"), ("a2", "a"), ("x2", "x")], isOnePart: isOnePart));
+        using var wb = new XLWorkbook(file);
+        AssertSlicers(wb, ["a", "a2", "x", "x2"], caches: ["a", "x"]);
+
+        wb.Table("T").Field("a").Delete();
+
+        AssertSlicers(wb, ["x", "x2"], caches: ["x"]);
+    }
+
+    [Test]
+    [Issue("243")]
+    public void Save_keeps_the_slicer_of_a_pivot_table([Values] bool isOnePart)
+    {
+        using var file = CreateFile(null, change: part => AddSlicers(part, slicers: [("a", "a"), ("x", "x"), ("pivot", "pivot")], isOnePart: isOnePart));
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet("S").Tables.Remove("T");
+        wb.Worksheet("Other").Tables.Remove("Other");
+
+        AssertSlicers(wb, ["pivot"]);
+    }
+
+    /// <summary>
+    /// A failed save in place changes the source of the workbook, so the next save starts from the changed source.
+    /// </summary>
+    [Test]
+    [Issue("243")]
+    public void Save_after_a_failed_save_in_place_deletes_the_slicer(
+        [Values("file", "stream")] string source,
+        [Values("earlier sheet", "sheet of the slicer", "later sheet", "validation")] string failure)
+    {
+        using var stream = CreateFile(null, change: part =>
+        {
+            AddQueryTable(part);
+            AddSlicers(part, slicers: [("a", "a"), ("x", "x"), ("a2", "a")]);
+        });
+        using var file = new TemporaryFile();
+        if (source == "file")
+            File.WriteAllBytes(file.Path, stream.ToArray());
+
+        using (var wb = source == "file" ? new XLWorkbook(file.Path) : new XLWorkbook(stream))
+        {
+            wb.Table("T").Field("a").Delete();
+            if (failure == "validation")
+            {
+                Assert.Throws<ApplicationException>(() => wb.Save(validate: true));
+            }
+            else if (failure == "sheet of the slicer")
+            {
+                using var image = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Images\SampleImagePng.png"));
+                var pictures = wb.Worksheet("Other").Pictures;
+                pictures.Add(image, "Broken").ImageStream.Dispose();
+                Assert.Throws<ObjectDisposedException>(() => wb.Save(validate: false));
+                pictures.Delete("Broken");
+            }
+            else
+            {
+                var failingSheet = wb.AddWorksheet("Failing", failure == "earlier sheet" ? 1 : 3);
+                failingSheet.Cell("A1").InsertData(new[] { "a", "1" });
+                failingSheet.Range("A1:A2").CreateTable();
+                failingSheet.Row(2).Delete();
+                Assert.Throws<EmptyTableException>(() => wb.Save(validate: false));
+                failingSheet.Delete();
+            }
+
+            wb.Save(validate: false);
+        }
+
+        using var saved = source == "file" ? new MemoryStream(File.ReadAllBytes(file.Path)) : stream;
+        AssertSavedSlicers(saved, ["x"]);
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var refresh = GetTablePart(document, "T").QueryTableParts.Single().QueryTable!.QueryTableRefresh!;
+        Assert.AreEqual(new[] { "b", "c" }, refresh.QueryTableFields!.Elements<QueryTableField>().Select(f => f.Name!.Value));
+        Assert.AreEqual(new[] { "a" }, refresh.QueryTableDeletedFields!.Elements<DeletedField>().Select(f => f.Name!.Value));
+    }
+
     [TestCase("cell", "Column1", "b", "c")]
     [TestCase("range", "Column1", "Column2", "c")]
     [TestCase("row", "Column1", "Column2", "Column3")]
     [TestCase("sheet", "Column1", "Column2", "Column3")]
     [TestCase("formats", "a", "b", "c")]
     [TestCase("sort", "x1", "y1", "z1")]
+    [TestCase("merge", "a", "Column2", "c")]
     [Issue("243")]
     public void Change_of_the_header_cells_changes_the_fields(string change, params string[] expectedNames)
     {
@@ -348,6 +454,9 @@ public class TablePropertiesTests
             case "sheet":
                 ws.Clear(XLClearOptions.Contents);
                 break;
+            case "merge":
+                ws.Range("A1:B1").Merge();
+                break;
             case "formats":
                 ws.Range("A1:C1").Clear(XLClearOptions.AllFormats);
                 break;
@@ -360,6 +469,22 @@ public class TablePropertiesTests
         ReadTable(wb, "T", part => Assert.AreEqual(expectedNames, part.Table!.TableColumns!.Elements<TableColumn>().Select(c => c.Name!.Value)));
         Assert.AreEqual(expectedNames, table.Fields.Select(f => f.Name));
         Assert.AreEqual(expectedNames, ws.Range("A1:C1").Cells().Select(c => c.GetText()));
+    }
+
+    [TestCase("A1:C2", "x1")]
+    [TestCase("B1:C2", "a")]
+    [Issue("243")]
+    public void Sort_throws_when_the_new_header_row_has_equal_names(string range, string secondValue)
+    {
+        using var file = CreateFile(null);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+        ws.Cell("A2").InsertData(new[] { ("x1", secondValue, "z1") });
+
+        Assert.Throws<ArgumentException>(() => ws.Range(range).Sort("2", XLSortOrder.Descending));
+
+        Assert.AreEqual(new[] { "a", "b", "c", "x1", secondValue, "z1" }, ws.Range("A1:C2").Cells().Select(c => c.GetText()));
+        ReadTable(wb, "T", part => Assert.AreEqual(new[] { "a", "b", "c" }, part.Table!.TableColumns!.Elements<TableColumn>().Select(c => c.Name!.Value)));
     }
 
     [Test]
@@ -444,10 +569,18 @@ public class TablePropertiesTests
     }
 
     /// <summary>
-    /// Adds a slicer of the column <c>a</c> and a slicer of the table <c>Other</c>. Both are on the sheet <c>Other</c>.
+    /// Adds slicers to the sheet <c>Other</c>. The default is a slicer of the column <c>a</c> and a slicer of the table <c>Other</c>.
     /// </summary>
-    private static void AddSlicers(TableDefinitionPart part)
+    /// <param name="part">The part of the table <c>T</c>.</param>
+    /// <param name="slicers">
+    /// The names of the slicers and the names of their caches. The cache <c>a</c> is for the column <c>a</c>, the cache
+    /// <c>x</c> is for the table <c>Other</c>. The other caches are for a pivot table.
+    /// </param>
+    /// <param name="isOnePart">Are all slicers in one part?</param>
+    /// <param name="drawing">The anchors of the drawing. The default is one anchor for each slicer.</param>
+    private static void AddSlicers(TableDefinitionPart part, (string Name, string Cache)[] slicers = null, bool isOnePart = false, string drawing = null)
     {
+        slicers ??= [("a", "a"), ("x", "x")];
         var workbookPart = ((SpreadsheetDocument)part.OpenXmlPackage).WorkbookPart!;
         var otherTable = GetTablePart((SpreadsheetDocument)part.OpenXmlPackage, "Other");
         var worksheetPart = workbookPart.WorksheetParts.Single(sheet => sheet.TableDefinitionParts.Contains(otherTable));
@@ -455,64 +588,110 @@ public class TablePropertiesTests
         workbook.DefinedNames ??= new DefinedNames();
 
         var cacheReferences = new X15.SlicerCaches();
-        var slicerReferences = new X14.SlicerList();
-        var drawing = new WorksheetDrawing();
-        foreach (var (name, table) in new[] { ("a", part.Table!), ("x", otherTable.Table!) })
+        foreach (var name in slicers.Select(slicer => slicer.Cache).Distinct())
         {
             var cachePart = workbookPart.AddNewPart<SlicerCachePart>();
-            var tableCache = new X15.TableSlicerCache { TableId = table.Id, Column = table.TableColumns!.Elements<TableColumn>().First().Id };
-            cachePart.SlicerCacheDefinition = new X14.SlicerCacheDefinition(
-                new X14.SlicerCacheDefinitionExtensionList(new SlicerCacheDefinitionExtension(tableCache) { Uri = "{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}" }))
+            cachePart.SlicerCacheDefinition = new X14.SlicerCacheDefinition { Name = $"Slicer_{name}", SourceName = name };
+            if (name is "a" or "x")
             {
-                Name = $"Slicer_{name}",
-                SourceName = name
-            };
+                var table = name == "a" ? part.Table! : otherTable.Table!;
+                var tableCache = new X15.TableSlicerCache { TableId = table.Id, Column = table.TableColumns!.Elements<TableColumn>().First().Id };
+                cachePart.SlicerCacheDefinition.AppendChild(
+                    new X14.SlicerCacheDefinitionExtensionList(new SlicerCacheDefinitionExtension(tableCache) { Uri = "{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}" }));
+            }
+
             cacheReferences.AppendChild(new X14.SlicerCache { Id = workbookPart.GetIdOfPart(cachePart) });
             workbook.DefinedNames.AppendChild(new DefinedName("#N/A") { Name = $"Slicer_{name}" });
-
-            var slicersPart = worksheetPart.AddNewPart<SlicersPart>();
-            slicersPart.Slicers = new X14.Slicers(new X14.Slicer { Name = name, Cache = $"Slicer_{name}", Caption = name, RowHeight = 241300 });
-            slicerReferences.AppendChild(new X14.SlicerRef { Id = worksheetPart.GetIdOfPart(slicersPart) });
-
-            drawing.AppendChild(new TwoCellAnchor(
-                new FromMarker(new ColumnId("4"), new ColumnOffset("0"), new RowId("1"), new RowOffset("0")),
-                new ToMarker(new ColumnId("6"), new ColumnOffset("0"), new RowId("9"), new RowOffset("0")),
-                new GraphicFrame(
-                    new NonVisualGraphicFrameProperties(
-                        new NonVisualDrawingProperties { Id = table.Id!.Value + 1, Name = name },
-                        new NonVisualGraphicFrameDrawingProperties()),
-                    new Transform(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = 0, Cy = 0 }),
-                    new A.Graphic(new A.GraphicData(new DocumentFormat.OpenXml.Office2010.Drawing.Slicer.Slicer { Name = name }) { Uri = "http://schemas.microsoft.com/office/drawing/2010/slicer" }))
-                { Macro = "" },
-                new ClientData()));
         }
 
         workbook.AppendChild(new WorkbookExtensionList(new WorkbookExtension(cacheReferences) { Uri = "{46BE6895-7355-4a93-B00E-2C351335B9C9}" }));
 
+        var slicerReferences = new X14.SlicerList();
+        SlicersPart slicersPart = null;
+        foreach (var (name, cache) in slicers)
+        {
+            if (slicersPart is null || !isOnePart)
+            {
+                slicersPart = worksheetPart.AddNewPart<SlicersPart>();
+                slicersPart.Slicers = new X14.Slicers();
+                slicerReferences.AppendChild(new X14.SlicerRef { Id = worksheetPart.GetIdOfPart(slicersPart) });
+            }
+
+            slicersPart.Slicers!.AppendChild(new X14.Slicer { Name = name, Cache = $"Slicer_{cache}", Caption = name, RowHeight = 241300 });
+        }
+
+        drawing ??= string.Concat(slicers.Select((slicer, i) => Anchor(Frame(i + 2, slicer.Name))));
         var drawingsPart = worksheetPart.AddNewPart<DrawingsPart>();
-        drawingsPart.WorksheetDrawing = drawing;
+        drawingsPart.WorksheetDrawing = new WorksheetDrawing(
+            "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" + drawing + "</xdr:wsDr>");
         var worksheet = worksheetPart.Worksheet!;
         worksheet.InsertBefore(new Drawing { Id = worksheetPart.GetIdOfPart(drawingsPart) }, worksheet.Elements<TableParts>().First());
         worksheet.AppendChild(new WorksheetExtensionList(new WorksheetExtension(slicerReferences) { Uri = "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}" }));
     }
 
-    private static void AssertSlicers(XLWorkbook wb, string[] names)
+    private static string Anchor(string shapes)
+    {
+        return "<xdr:twoCellAnchor><xdr:from><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>" +
+               $"<xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>9</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>{shapes}<xdr:clientData/></xdr:twoCellAnchor>";
+    }
+
+    private static string Frame(int id, string name)
+    {
+        return $"<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>" +
+               "<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/drawing/2010/slicer\">" +
+               $"<sle:slicer xmlns:sle=\"http://schemas.microsoft.com/office/drawing/2010/slicer\" name=\"{name}\"/></a:graphicData></a:graphic></xdr:graphicFrame>";
+    }
+
+    private static string Shape(int id, string name)
+    {
+        return $"<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>";
+    }
+
+    private static string Picture(int id, string name)
+    {
+        return $"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip/></xdr:blipFill><xdr:spPr/></xdr:pic>";
+    }
+
+    private static string Group(string name, string shapes)
+    {
+        return $"<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{(name == "G" ? 7 : 8)}\" name=\"{name}\"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/>{shapes}</xdr:grpSp>";
+    }
+
+    /// <summary>
+    /// Create the alternate content that Excel writes for a slicer of a table. A program that does not know the slicer uses the fallback.
+    /// </summary>
+    private static string Alternate(string choice, string fallback)
+    {
+        return "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">" +
+               $"<mc:Choice xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\" Requires=\"sle15\">{choice}</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>";
+    }
+
+    private static void AssertSlicers(XLWorkbook wb, string[] names, string[] caches = null, string[] shapes = null)
     {
         using var saved = new MemoryStream();
         wb.SaveAs(saved, validate: false);
+        AssertSavedSlicers(saved, names, caches, shapes);
+    }
+
+    private static void AssertSavedSlicers(Stream saved, string[] names, string[] caches = null, string[] shapes = null)
+    {
         using var document = SpreadsheetDocument.Open(saved, false);
         var workbookPart = document.WorkbookPart!;
-        var worksheetPart = workbookPart.WorksheetParts.Single(part => part.Worksheet!.Descendants<TablePart>().Count() < 2 && IsSheet(part, "Other"));
+        var worksheetPart = workbookPart.WorksheetParts.Single(part => IsSheet(part, "Other"));
 
-        var cacheNames = names.Select(name => $"Slicer_{name}").ToList();
+        var cacheNames = (caches ?? names).Select(name => $"Slicer_{name}").ToList();
         CollectionAssert.AreEquivalent(cacheNames, workbookPart.GetPartsOfType<SlicerCachePart>().Select(part => part.SlicerCacheDefinition!.Name!.Value));
         CollectionAssert.AreEquivalent(cacheNames, workbookPart.Workbook!.Descendants<X14.SlicerCache>().Select(reference => ((SlicerCachePart)workbookPart.GetPartById(reference.Id!)).SlicerCacheDefinition!.Name!.Value));
         CollectionAssert.AreEquivalent(cacheNames, workbookPart.Workbook.Descendants<DefinedName>().Select(name => name.Name!.Value));
         CollectionAssert.AreEquivalent(names, worksheetPart.SlicersParts.SelectMany(part => part.Slicers!.Elements<X14.Slicer>()).Select(slicer => slicer.Name!.Value));
-        CollectionAssert.AreEquivalent(names, worksheetPart.Worksheet!.Descendants<X14.SlicerRef>().Select(reference => ((SlicersPart)worksheetPart.GetPartById(reference.Id!)).Slicers!.Elements<X14.Slicer>().Single().Name!.Value));
-        CollectionAssert.AreEquivalent(names, worksheetPart.DrawingsPart?.WorksheetDrawing!.Descendants<NonVisualDrawingProperties>().Select(shape => shape.Name!.Value) ?? []);
+        CollectionAssert.AreEquivalent(names, worksheetPart.Worksheet!.Descendants<X14.SlicerRef>().SelectMany(reference => ((SlicersPart)worksheetPart.GetPartById(reference.Id!)).Slicers!.Elements<X14.Slicer>()).Select(slicer => slicer.Name!.Value));
         Assert.AreEqual(names.Length > 0, workbookPart.Workbook.Descendants<WorkbookExtension>().Any());
         Assert.AreEqual(names.Length > 0, worksheetPart.Worksheet.Descendants<WorksheetExtension>().Any());
+
+        // The save deletes a drawing without anchors.
+        var anchors = worksheetPart.DrawingsPart?.WorksheetDrawing!.ChildElements.ToList() ?? [];
+        CollectionAssert.AreEquivalent(shapes ?? names, anchors.SelectMany(anchor => anchor.Descendants<NonVisualDrawingProperties>()).Select(shape => shape.Name!.Value));
+        Assert.IsTrue(anchors.All(anchor => anchor.Descendants<NonVisualDrawingProperties>().Any()));
 
         bool IsSheet(WorksheetPart part, string sheetName)
         {

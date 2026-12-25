@@ -715,7 +715,7 @@ namespace ClosedXML.Excel
                     SliceCellValue = Blank.Value;
                     WriteFormulaA1(null);
 
-                    // The clear of a range changes the tables one time for all cells.
+                    // A caller that clears more cells changes the tables one time after all cells.
                     if (!calledFromRange)
                         Worksheet.ReadTableFields(new Area(Point));
                 }

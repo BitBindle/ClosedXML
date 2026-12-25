@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
-using ClosedXML.Excel.IO;
 using DocumentFormat.OpenXml.Packaging;
 
 namespace ClosedXML.Excel
@@ -36,9 +35,9 @@ namespace ClosedXML.Excel
             public List<Action> UndoActions { get; } = [];
 
             /// <summary>
-            /// The slicers that the save deleted from each sheet.
+            /// The slicer caches of the table columns that the workbook no longer has.
             /// </summary>
-            public Dictionary<WorksheetPart, TableSlicerWriter.DeletedSlicers> DeletedSlicers { get; } = [];
+            public IReadOnlyList<SlicerCachePart> SlicerCachesToDelete { get; set; } = [];
 
             /// <summary>
             /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
