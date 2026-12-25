@@ -82,19 +82,16 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
+        /// <summary>
+        /// Save to the stream that is the source of the workbook.
+        /// </summary>
+        private void SaveToSource(Stream source, SaveOptions options)
         {
-            var isSource = _loadSource == XLLoadSource.Stream && stream == _originalStream;
-            if (isSource && SlicerPivotTables.HasCaches)
-            {
-                ReplaceSource(stream, options);
-                return;
-            }
-
-            var package = newStream
-                ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
-                : SpreadsheetDocument.Open(stream, true);
-            WritePackage(package, isSource, options);
+            // The open of the package throws for a stream that can't write.
+            if (SlicerPivotTables.HasCaches && source.CanWrite)
+                ReplaceSource(source, options);
+            else
+                WritePackage(SpreadsheetDocument.Open(source, true), isSource: true, options);
         }
 
         /// <summary>
@@ -107,23 +104,71 @@ namespace ClosedXML.Excel
             using var copy = new MemoryStream();
             source.Position = 0;
             source.CopyTo(copy);
-            WritePackage(SpreadsheetDocument.Open(copy, true), isSource: false, options, prepare);
+            var original = copy.ToArray();
+            var context = WriteParts(SpreadsheetDocument.Open(copy, true), isSource: false, options, prepare);
+            try
+            {
+                ReplaceContent(source, copy.GetBuffer().AsSpan(0, checked((int)copy.Length)));
+            }
+            catch
+            {
+                RestoreSource(source, original);
+                Run(context.UndoActions);
+                throw;
+            }
 
-            copy.Position = 0;
-            source.Position = 0;
-            copy.CopyTo(source);
-            RemoveDataAfterPackage(source);
-            source.Flush();
+            Run(context.SourceActions);
         }
 
+        /// <summary>
+        /// Write the old package to the source again after a failed write. If this also fails, the source can have only a part of a
+        /// package. Then the workbook uses the old package in memory, so that the next save has a complete source.
+        /// </summary>
+        private void RestoreSource(Stream source, byte[] original)
+        {
+            try
+            {
+                ReplaceContent(source, original);
+            }
+            catch
+            {
+                UseAsSource(new MemoryStream(original));
+            }
+        }
+
+        private static void ReplaceContent(Stream stream, ReadOnlySpan<byte> content)
+        {
+            // A stream that can't grow throws here, before the write changes a byte.
+            if (content.Length > stream.Length)
+                stream.SetLength(content.Length);
+
+            stream.Position = 0;
+            stream.Write(content);
+            RemoveDataAfterPackage(stream);
+            stream.Flush();
+        }
+
+        /// <summary>
+        /// Write a complete save, and make the workbook agree with the result.
+        /// </summary>
+        /// <inheritdoc cref="WriteParts"/>
+        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
+        {
+            Run(WriteParts(package, isSource, options, prepare).SourceActions);
+        }
+
+        /// <summary>
+        /// Write the workbook to a package. If the write fails, the workbook agrees with its source again.
+        /// </summary>
         /// <param name="package">The package. The method disposes it.</param>
         /// <param name="isSource">Is the package the source of the workbook?</param>
         /// <param name="options">The options of the save.</param>
         /// <param name="prepare">The changes to the package before the save.</param>
-        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
+        /// <returns>The context of the save. The caller must run its <see cref="SaveContext.SourceActions"/> after the last step that can
+        /// fail, or its <see cref="SaveContext.UndoActions"/> if such a step fails.</returns>
+        private SaveContext WriteParts(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
         {
             var context = new SaveContext();
-            var isSaved = false;
             try
             {
                 using (package)
@@ -142,15 +187,17 @@ namespace ClosedXML.Excel
                     if (options.ValidatePackage) Validate(package);
                 }
 
-                isSaved = true;
+                return context;
             }
-            finally
+            catch
             {
                 // The dispose writes the changed parts to the package, also after an exception.
-                var actions = isSaved || isSource ? context.SourceActions : context.UndoActions;
-                actions.ForEach(action => action());
+                Run(isSource ? context.SourceActions : context.UndoActions);
+                throw;
             }
         }
+
+        private static void Run(List<Action> actions) => actions.ForEach(static action => action());
 
         /// <summary>
         /// Remove the new sheets that a failed save did not write completely. The package can be the source of the next save.

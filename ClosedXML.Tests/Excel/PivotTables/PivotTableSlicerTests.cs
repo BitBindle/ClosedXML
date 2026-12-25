@@ -4,8 +4,11 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using ClosedXML.Excel.Exceptions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -1064,24 +1067,186 @@ internal class PivotTableSlicerTests
                 }
 
                 using var archive = target == "file" ? ZipFile.OpenRead(path) : new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-                return archive.Entries.Where(entry => !entry.FullName.EndsWith(".psmdcp", StringComparison.Ordinal)).Select(ReadPart).Order(StringComparer.Ordinal).ToList();
+                return ReadParts(archive);
             }
             finally
             {
                 File.Delete(path);
             }
         }
+    }
 
-        // The package can have the relationships and the content types in a different order. The part of the core properties has the
-        // time of the save.
-        static string ReadPart(ZipArchiveEntry entry)
+    private static readonly TestCaseData[] FailedWrites = new (string Name, Action<XLWorkbook> Before, Action<XLWorkbook> After)[]
+    {
+        ("slicer and timeline", wb => ReplaceHeaders(wb, "x", "y"), wb => ReplaceHeaders(wb, "a", "d")),
+        ("no return", wb => ReplaceHeaders(wb, "x", "y"), _ => { }),
+        ("other objects", wb =>
         {
-            using var stream = entry.Open();
-            var xml = XElement.Load(stream);
+            wb.Worksheet("Other").Delete();
+            wb.Worksheet("Old").Cell("A1").GetComment().Delete();
+            wb.Worksheet("Old").Tables.Remove("OldTable");
+            wb.Worksheet("P").PivotTables.PivotTable("PT").Name = "New";
+        }, _ => { }),
+        ("other objects after the failed save", _ => { }, wb =>
+        {
+            wb.Worksheet("Other").Delete();
+            wb.Worksheet("Large").Delete();
+        })
+    }.SelectMany(data => new[] { "source", "damaged source", "fixed source", "read-only source", "other stream", "other fixed stream", "other read-only stream" }.SelectMany(target => new[] { false, true }.SelectMany(isAsync => new[] { 1, 2 }.Select(count =>
+        new TestCaseData(data.Before, data.After, target, isAsync, count).SetArgDisplayNames(data.Name, target, isAsync ? "async" : "sync", count.ToString()))))).ToArray();
+
+    /// <summary>
+    /// The write to the stream is the last step of a save. If it fails, the workbook must not have the state of a successful save.
+    /// </summary>
+    [TestCaseSource(nameof(FailedWrites))]
+    [Issue("326")]
+    public async Task Failed_write_does_not_change_the_next_file(Action<XLWorkbook> before, Action<XLWorkbook> after, string target, bool isAsync, int count)
+    {
+        byte[] source;
+        using (var file = CreateFile("k", hasOtherCache: true))
+        using (var wb = new XLWorkbook(file))
+        {
+            var old = wb.AddWorksheet("Old");
+            old.Cell("A1").Value = "h";
+            old.Cell("A2").Value = 1;
+            old.Cell("A1").CreateComment().AddText("text");
+            old.Range("A1:A2").CreateTable("OldTable");
+            using var saved = Save(wb);
+            source = saved.ToArray();
+        }
+
+        CollectionAssert.AreEqual(await GetParts(0), await GetParts(count));
+
+        async Task<List<string>> GetParts(int failedSaves)
+        {
+            // A damaged source also throws when the save writes the old package again.
+            var isDamaged = target == "damaged source";
+            using Stream stream = target switch
+            {
+                "fixed source" => new MemoryStream(source.ToArray()),
+                "read-only source" => new MemoryStream(source.ToArray(), writable: false),
+                "other fixed stream" => new MemoryStream(new byte[100]),
+                "other read-only stream" => new MemoryStream(new byte[100], writable: false),
+                _ => new FailingStream()
+            };
+            var isSource = target.EndsWith("source", StringComparison.Ordinal);
+            if (stream is FailingStream && isSource)
+                stream.Write(source);
+
+            using var copy = new MemoryStream();
+            copy.Write(source);
+            using var wb = new XLWorkbook(isSource ? stream : copy);
+            before(wb);
+
+            // The new package is larger than the source.
+            var random = new Random(1);
+            var large = wb.AddWorksheet("Large");
+            large.Cell("A1").InsertData(new[] { "h" }.Concat(Enumerable.Range(0, 2000).Select(_ => random.NextInt64().ToString(CultureInfo.InvariantCulture))));
+            large.Range("A1:A2001").CreateTable("LargeTable");
+            large.Cell("C1").CreateComment().AddText("text");
+            var names = wb.DefinedNames.Select(name => name.Name).ToList();
+            for (var i = 0; i < failedSaves; i++)
+            {
+                if (stream is FailingStream failingStream)
+                    failingStream.Failures = isDamaged ? 2 : 1;
+
+                var exception = isAsync ? Assert.ThrowsAsync(Is.InstanceOf<Exception>(), () => wb.SaveAsAsync(stream)) : Assert.Throws(Is.InstanceOf<Exception>(), () => wb.SaveAs(stream));
+                Assert.IsInstanceOf(stream is FailingStream ? typeof(IOException) : target == "read-only source" && !isAsync ? GetOpenException(stream) : typeof(NotSupportedException), exception);
+                CollectionAssert.AreEqual(names, wb.DefinedNames.Select(name => name.Name));
+                if (isSource && !isDamaged)
+                    CollectionAssert.AreEqual(source, ((MemoryStream)stream).ToArray());
+
+                if (stream is FailingStream workingStream)
+                    workingStream.Failures = 0;
+            }
+
+            after(wb);
+            var result = stream as FailingStream ?? new MemoryStream();
+            if (!isSource)
+                result.SetLength(0);
+
+            wb.SaveAs(result, validate: true);
+            wb.SaveAs(result, validate: true);
+            using var archive = new ZipArchive(result, ZipArchiveMode.Read, leaveOpen: true);
+            return ReadParts(archive, hasTargets: true);
+        }
+
+        static Type GetOpenException(Stream stream)
+        {
+            return Assert.Throws(Is.InstanceOf<Exception>(), () => SpreadsheetDocument.Open(stream, true).Dispose())!.GetType();
+        }
+    }
+
+    /// <summary>
+    /// A cancelled copy is a failed save.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Cancelled_save_does_not_delete_the_slicer()
+    {
+        using var file = CreateFile("k");
+        using var wb = new XLWorkbook(file);
+        ReplaceHeaders(wb, "x", "y");
+        using var cancellation = new CancellationTokenSource();
+        using var stream = new CancellingStream(cancellation);
+
+        Assert.ThrowsAsync<TaskCanceledException>(() => wb.SaveAsAsync(stream, cancellationToken: cancellation.Token));
+
+        ReplaceHeaders(wb, "a", "d");
+        using var saved = Save(wb);
+        AssertCacheCount(saved, 1, 1);
+    }
+
+    /// <summary>
+    /// A stream that cancels the save after the write.
+    /// </summary>
+    private sealed class CancellingStream(CancellationTokenSource cancellation) : MemoryStream
+    {
+        public override bool CanSeek => false;
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            cancellation.Cancel();
+            return Task.FromCanceled(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Read all parts except the core properties, because they have the time of the save.
+    /// </summary>
+    /// <param name="archive">The package.</param>
+    /// <param name="hasTargets">Replace each relationship id by its target? A new sheet can get other ids after a failed save.</param>
+    private static List<string> ReadParts(ZipArchive archive, bool hasTargets = false)
+    {
+        return archive.Entries.Where(entry => !entry.FullName.EndsWith(".psmdcp", StringComparison.Ordinal)).Select(ReadPart).Order(StringComparer.Ordinal).ToList();
+
+        // The package can have the relationships and the content types in a different order.
+        string ReadPart(ZipArchiveEntry entry)
+        {
+            var xml = ReadXml(entry);
+            var name = entry.FullName;
+            if (hasTargets && name.EndsWith(".rels", StringComparison.Ordinal))
+            {
+                foreach (var relationship in xml.Elements())
+                    relationship.SetAttributeValue("Id", relationship.Attribute("Target")!.Value);
+            }
+            else if (hasTargets && archive.GetEntry(name.Insert(name.LastIndexOf('/') + 1, "_rels/") + ".rels") is { } relationships)
+            {
+                var targets = ReadXml(relationships).Elements().ToDictionary(element => element.Attribute("Id")!.Value, element => element.Attribute("Target")!.Value);
+                foreach (var attribute in xml.Descendants().Attributes().Where(attribute => attribute.Name.NamespaceName == "http://schemas.openxmlformats.org/officeDocument/2006/relationships"))
+                    attribute.Value = targets[attribute.Value];
+            }
+
             if (entry.FullName.EndsWith(".rels", StringComparison.Ordinal) || entry.FullName == "[Content_Types].xml")
                 xml.ReplaceNodes(xml.Elements().OrderBy(element => element.ToString(), StringComparer.Ordinal).ToList());
 
             return entry.FullName + ": " + xml;
+        }
+
+        static XElement ReadXml(ZipArchiveEntry entry)
+        {
+            using var stream = entry.Open();
+            return XElement.Load(stream);
         }
     }
 

@@ -23,8 +23,8 @@ namespace ClosedXML.Excel
             public RelIdGenerator RelIdGenerator { get; }
 
             /// <summary>
-            /// The actions that make the workbook agree with the saved package. Do them only if the package is the source
-            /// of the workbook. A package in place is the source also after a save that fails, except a package with slicers.
+            /// The actions that make the workbook agree with the saved package. Do them after the last step that can fail. A package
+            /// in place is the source also after a save that fails, except a package with slicers.
             /// </summary>
             public List<Action> SourceActions { get; } = [];
 

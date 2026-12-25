@@ -385,10 +385,15 @@ namespace ClosedXML.Excel
 
             // The records with a date and not a time have the same error as the shared items.
             sharedDates = _sharedItems.GetEarlyDates().ToHashSet();
+            _minDateTicks = null;
+            _maxDateTicks = null;
             for (var i = 0; i < _values.Count; ++i)
             {
                 if (_values[i].CanBeLate && _values[i].GetDateTime() is var date && !sharedDates.Contains(date))
                     _values[i] = XLPivotCacheValue.ForDateTime(date.AddDays(-1));
+
+                if (_values[i].Type == XLPivotCacheValueType.DateTime)
+                    AdjustStats(_values[i].GetDateTime());
             }
         }
 

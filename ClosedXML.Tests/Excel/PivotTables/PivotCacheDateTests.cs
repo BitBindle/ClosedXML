@@ -168,6 +168,28 @@ internal class PivotCacheDateTests
     }
 
     /// <summary>
+    /// The corrected dates also change the first and the last date of the field.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void File_of_an_old_version_gets_the_correct_last_date()
+    {
+        using var wb = CreateWorkbook(new TimeSpan(14, 30, 0), new DateTime(1900, 1, 5));
+        using var file = PackageEditor.Save(wb);
+        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml => xml.Replace("<x:d v=\"1899-12-30T14:30:00\"", "<x:d v=\"1899-12-31T14:30:00\"").Replace("1900-01-04", "1900-01-05"));
+        PackageEditor.Edit(file, "pivotCache/pivotCacheRecords1.xml", xml => xml.Replace("1900-01-04", "1900-01-05"));
+        using var loaded = new XLWorkbook(file);
+
+        using var saved = PackageEditor.Save(loaded);
+
+        CollectionAssert.AreEqual(new[] { "1899-12-30T14:30:00", "1900-01-04T00:00:00" }, ReadSharedItems(saved, 0));
+        CollectionAssert.AreEqual(new[] { "1899-12-30T14:30:00", "1900-01-04T00:00:00" }, ReadRecords(saved, 0));
+        var sharedItems = PackageEditor.Read(saved, "pivotCache/pivotCacheDefinition1.xml").Descendants(Main + "sharedItems").First();
+        Assert.AreEqual("1899-12-30T14:30:00", sharedItems.Attribute("minDate")!.Value);
+        Assert.AreEqual("1900-01-04T00:00:00", sharedItems.Attribute("maxDate")!.Value);
+    }
+
+    /// <summary>
     /// The file has a date one day too late, and no record shows this. The selection must still find the date of the cell.
     /// </summary>
     [Test]
