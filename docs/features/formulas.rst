@@ -152,6 +152,15 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * The result of ``CHOOSECOLS``, ``CHOOSEROWS``, ``EXPAND``, ``HSTACK``, ``VSTACK``, ``WRAPCOLS`` and
   ``WRAPROWS`` is ``#NUM!`` if it does not fit in the sheet or has more than 16,777,216 items. The
   result of ``TOCOL`` and ``TOROW`` is ``#NUM!`` if it does not fit in one column or one row.
+* The match modes ``-1`` and ``1`` of ``XLOOKUP`` and ``XMATCH`` find the next smaller and the next larger
+  item. All values have one order: numbers, texts, logical values, errors and blank cells. The errors have the
+  order of ``ERROR.TYPE``. So the next larger item can be a text, an error or a blank cell, e.g.
+  ``XMATCH(9,{1;"a"},1)`` is ``2``.
+* The match mode ``3`` of ``XLOOKUP`` and ``XMATCH`` finds the first item with a match of a regular expression,
+  as ``REGEXTEST`` does. The case of the letters matters, and a match with a part of the text is enough. A
+  number, a logical value and a blank cell are texts for the search. An error never matches.
+* With more than one lookup value, the argument ``if_not_found`` of ``XLOOKUP`` must be one value. For a
+  range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find.
 * An array that the calculation creates can have at most 67,108,864 items. This is the number of cells in
   64 full columns. A formula that needs a larger array gives ``#NUM!``, e.g. ``SUM(1:1048576*2)`` or
   ``MDETERM(1:1048576)``. The limit also applies to the array that ``IXLWorksheet.EvaluateFormula``

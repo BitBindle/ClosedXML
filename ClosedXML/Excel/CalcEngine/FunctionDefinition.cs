@@ -64,6 +64,19 @@ namespace ClosedXML.Excel.CalcEngine
         public bool HasDefaultResult { get; init; }
 
         /// <summary>
+        /// Do the <see cref="ResultParameters"/> accept only one value, when the function is calculated for more than one
+        /// item of another argument? Then a larger range or array is <c>#VALUE!</c>, e.g. <c>XLOOKUP({1;9},{1;2},{3;4},{5;6})</c> is
+        /// <c>{3;#VALUE!}</c>.
+        /// </summary>
+        public bool HasSingleResults { get; init; }
+
+        /// <summary>
+        /// The index of the parameter of a single value that does not accept a reference to more than one cell, e.g. the
+        /// field of <c>DSUM</c>. Such a reference has no implicit intersection and no calculation for each cell.
+        /// </summary>
+        public int? CellParameter { get; init; }
+
+        /// <summary>
         /// The index of the parameter that accepts one or more functions, e.g. <c>GROUPBY(A1:A9,B1:B9,HSTACK(SUM,COUNT))</c>.
         /// It is <see cref="LastParameter"/>, if the last argument is the function, e.g. <c>MAP(A1:A9,B1:B9,LAMBDA(x,y,x*y))</c>.
         /// </summary>
@@ -85,6 +98,11 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsArrayParameter(int paramIndex, int argCount) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex, argCount);
 
         /// <summary>
+        /// Is the argument the blank result of a function, e.g. of <c>IF(TRUE,)</c>? A blank cell is a reference.
+        /// </summary>
+        public static bool IsBlankResult(AnyValue argument) => argument.TryPickArray(out var array) && array == BlankArgument;
+
+        /// <summary>
         /// Get the argument of the function for a result of the argument expression. Only the caller knows if the
         /// formula omits the argument.
         /// </summary>
@@ -95,6 +113,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
+            if (HasLargeCellArgument(args))
+                return XLError.IncompatibleValue;
+
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
@@ -130,12 +151,18 @@ namespace ClosedXML.Excel.CalcEngine
                 return Invoke(ctx, args);
             }
 
+            if (HasLargeCellArgument(args))
+                return XLError.IncompatibleValue;
+
             // Without a multi-value argument of a scalar parameter, there is nothing to calculate per item and
             // the result can stay a reference or an array, e.g. INDEX(A1:B3,0,1).
             if (!HasMultiValueScalarArgument(args))
             {
                 return Invoke(ctx, args);
             }
+
+            if (HasSingleResults && HasManyItems(args))
+                RejectLargeResults(args);
 
             // Step 1: For scalar parameters of function, determine maximum size of scalar
             // parameters from argument arrays
@@ -249,6 +276,34 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
+        private bool HasLargeCellArgument(Span<AnyValue> args)
+        {
+            return CellParameter < args.Length &&
+                   args[CellParameter.Value].TryPickReference(out var reference, out _) &&
+                   !reference.IsSingleCell();
+        }
+
+        private bool HasManyItems(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (IsParameterSingleValue(i, args.Length) && !IsResultParameter(i) && args[i].GetArraySize() != (1, 1))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void RejectLargeResults(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                ref var arg = ref args[i];
+                if (IsResultParameter(i) && !arg.IsLambda && arg.GetArraySize() != (1, 1))
+                    arg = XLError.IncompatibleValue;
+            }
+        }
+
         private (int Rows, int Columns) GetScalarArgsMaxSize(Span<AnyValue> args)
         {
             var maxRows = 1;
@@ -283,7 +338,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Does the parameter get one value for each item, when the function is calculated for each item?
         /// </summary>
-        private bool IsItemParameter(int paramIndex, int argCount) => IsParameterSingleValue(paramIndex, argCount) || (paramIndex >= ResultParameters?.First && paramIndex <= ResultParameters?.Last);
+        private bool IsItemParameter(int paramIndex, int argCount) => IsParameterSingleValue(paramIndex, argCount) || IsResultParameter(paramIndex);
+
+        private bool IsResultParameter(int paramIndex) => paramIndex >= ResultParameters?.First && paramIndex <= ResultParameters?.Last;
 
         private bool IsParameterSingleValue(int paramIndex, int argCount)
         {
