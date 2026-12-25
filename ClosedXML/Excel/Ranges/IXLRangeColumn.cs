@@ -87,6 +87,9 @@ namespace ClosedXML.Excel
 
         IXLRangeColumn CopyTo(IXLRangeBase target);
 
+        /// <exception cref="ArgumentException">
+        /// The sort puts a row into the header row of a table, and two columns of the table then have the same name.
+        /// </exception>
         IXLRangeColumn Sort(XLSortOrder sortOrder = XLSortOrder.Ascending, Boolean matchCase = false, Boolean ignoreBlanks = true);
 
         IXLRangeColumn Column(Int32 start, Int32 end);

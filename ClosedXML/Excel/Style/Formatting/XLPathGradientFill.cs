@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace ClosedXML.Excel.Formatting;
 
 /// <summary>
@@ -14,10 +12,9 @@ namespace ClosedXML.Excel.Formatting;
 internal record XLPathGradientFill
 {
     /// <summary>
-    /// The key is a position of color gradient from position 0 to 1. If stops are not available
-    /// for values for 0 and 1, the gradient uses black color for them. The collection can be empty.
+    /// The colors of the gradient and their positions.
     /// </summary>
-    public required IReadOnlyDictionary<FractionOfOne, XLColor> Stops { get; init; }
+    public required XLGradientStops Stops { get; init; }
 
     /// <summary>
     /// A fractional position of the left side of inner rectangle inside the outer rectangle.

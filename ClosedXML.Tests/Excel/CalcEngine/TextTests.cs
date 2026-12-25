@@ -1135,6 +1135,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($@"TEXT(DATE({year},{months},{days}) + TIME({hour},{minutes},{seconds}),""{format}"")"));
         }
 
+        [TestCase(46288, "[$-D07041E]d mmmm yyyy", "๒๓ กันยายน ๒๕๖๙")]
+        [TestCase(46288, "[$-1B000000]d", "二十三")]
+        [TestCase(123, "[$-1B000000]General", "百二十三")]
+        public void Text_uses_the_calendar_and_the_digits_of_a_locale_code(double number, string format, string expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"TEXT({number},\"{format}\")"));
+        }
+
         [Test]
         public void Text_propagates_errors()
         {

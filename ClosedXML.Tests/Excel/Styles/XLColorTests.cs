@@ -46,4 +46,16 @@ public class XLColorTests
         Assert.That(red.Equals("Red"), Is.False);
         Assert.That(red.Equals((object)XLColor.FromColor(Color.Red)), Is.True);
     }
+
+    [Test]
+    [Issue("262")]
+    public void Equal_theme_colors_have_same_hash_code()
+    {
+        // The equality ignores a very small difference of the tint.
+        var color = XLColor.FromTheme(XLThemeColor.Accent1, 0.5);
+        var sameColor = XLColor.FromTheme(XLThemeColor.Accent1, 0.5 + 1e-12);
+
+        Assert.AreEqual(color, sameColor);
+        Assert.AreEqual(color.GetHashCode(), sameColor.GetHashCode());
+    }
 }

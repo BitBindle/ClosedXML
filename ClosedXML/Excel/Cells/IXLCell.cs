@@ -285,6 +285,10 @@ namespace ClosedXML.Excel
         /// Copy range content to an area of same size starting at the cell.
         /// Original content of cells is overwritten.
         /// </summary>
+        /// <remarks>
+        /// The copy first clears the target area, also for a row or a column. An empty cell of the target gets the visible
+        /// format of the copied cell. The format of the copied cell can come from its row, its column or the sheet.
+        /// </remarks>
         /// <param name="rangeBase">Range whose content to copy.</param>
         /// <returns>This cell.</returns>
         /// <exception cref="InvalidOperationException">
