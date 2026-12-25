@@ -18,6 +18,32 @@ namespace ClosedXML.Excel
         private List<XLRichString> _richTexts = new();
         private XLPhonetics? _phonetics;
 
+        /// <summary>
+        /// The strings of the text. A split of a string can come from this text or from a different text that has the same
+        /// string, so the property puts the parts in the place of each split string.
+        /// </summary>
+        private protected List<XLRichString> Strings
+        {
+            get
+            {
+                if (_richTexts.Exists(static rt => rt.IsSplit))
+                {
+                    var strings = new List<XLRichString>(_richTexts.Count + 2);
+                    foreach (var richText in _richTexts)
+                    {
+                        if (richText.IsSplit)
+                            strings.AddRange(richText.GetParts());
+                        else
+                            strings.Add(richText);
+                    }
+
+                    _richTexts = strings;
+                }
+
+                return _richTexts;
+            }
+        }
+
         protected XLFormattedText(XLFontFormatValue defaultFont, XLWorkbookStyles styles)
         {
             Debug.Assert(styles.Fonts.ContainsValue(defaultFont));
@@ -27,14 +53,14 @@ namespace ClosedXML.Excel
 
         IXLPhonetics IXLFormattedText<T>.Phonetics => Phonetics;
 
-        public Int32 Count => _richTexts.Count;
+        public Int32 Count => Strings.Count;
 
         public int Length
         {
             get
             {
                 var length = 0;
-                foreach (var richText in _richTexts)
+                foreach (var richText in Strings)
                     length += richText.Text.Length;
 
                 return length;
@@ -80,7 +106,7 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        public IXLFormattedText<T> ClearFont()
+        public virtual IXLFormattedText<T> ClearFont()
         {
             ReplaceTexts(new List<XLRichString> { new(Text, _defaultFont, this, Styles, OnStringChanged) });
             return this;
@@ -88,8 +114,9 @@ namespace ClosedXML.Excel
 
         public override string ToString()
         {
-            var sb = new StringBuilder(_richTexts.Count);
-            _richTexts.ForEach(rt => sb.Append(rt.Text));
+            var strings = Strings;
+            var sb = new StringBuilder(strings.Count);
+            strings.ForEach(rt => sb.Append(rt.Text));
             return sb.ToString();
         }
 
@@ -103,51 +130,20 @@ namespace ClosedXML.Excel
             if (index + 1 > Length || (Length - index + 1) < length || length <= 0)
                 throw new IndexOutOfRangeException("Index and length must refer to a location within the string.");
 
-            var newRichTexts = new List<XLRichString>();
-            var retVal = new XLFormattedText<T>(_defaultFont, Styles);
-
-            var lastPosition = 0;
-            var takenLength = 0;
-            foreach (var rt in _richTexts)
+            // The text and the formats stay the same, so a split is not a change. The next change writes the new strings.
+            var strings = new List<XLRichString>();
+            var position = 0;
+            foreach (var rt in Strings)
             {
-                if (lastPosition >= index + length) // We already have what we need
-                {
-                    newRichTexts.Add(rt);
-                }
-                else if (lastPosition + rt.Text.Length >= index + 1) // Eureka!
-                {
-                    var startIndex = index - lastPosition;
+                // An empty string is a part of the result, if it is between two characters of the result.
+                var textLength = rt.Text.Length;
+                if (position < index + length && position + textLength > index)
+                    strings.Add(rt.Split(Math.Max(index - position, 0), Math.Min(index + length - position, textLength)));
 
-                    if (startIndex > 0)
-                        newRichTexts.Add(new XLRichString(rt.Text[..startIndex], rt.Font, this, Styles, OnStringChanged));
-                    else if (startIndex < 0)
-                        startIndex = 0;
-
-                    var leftToTake = length - takenLength;
-                    if (leftToTake > rt.Text.Length - startIndex)
-                        leftToTake = rt.Text.Length - startIndex;
-
-                    // A string without a split stays, so a change of the object that the caller already has still applies.
-                    var newRt = leftToTake == rt.Text.Length
-                        ? rt
-                        : new XLRichString(rt.Text.Substring(startIndex, leftToTake), rt.Font, this, Styles, OnStringChanged);
-                    newRichTexts.Add(newRt);
-                    retVal.AddText(newRt);
-                    takenLength += leftToTake;
-
-                    if (startIndex + leftToTake < rt.Text.Length)
-                        newRichTexts.Add(new XLRichString(rt.Text.Substring(startIndex + leftToTake), rt.Font, this, Styles, OnStringChanged));
-                }
-                else // We haven't reached the desired position yet
-                {
-                    newRichTexts.Add(rt);
-                }
-                lastPosition += rt.Text.Length;
+                position += textLength;
             }
 
-            // The text and the formats are the same as before, so this is not a change. The next change writes the new strings.
-            _richTexts = newRichTexts;
-            return retVal;
+            return new XLFormattedTextPart<T>(strings, _defaultFont, Styles);
         }
 
         public IXLFormattedText<T> CopyFrom(IXLFormattedText<T> original)
@@ -164,22 +160,22 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        public List<XLRichString>.Enumerator GetEnumerator() => _richTexts.GetEnumerator();
+        public List<XLRichString>.Enumerator GetEnumerator() => Strings.GetEnumerator();
 
         IEnumerator<IXLRichString> IEnumerable<IXLRichString>.GetEnumerator() => GetEnumerator();
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-        public Boolean Bold { set { _richTexts.ForEach(rt => rt.Bold = value); } }
-        public Boolean Italic { set { _richTexts.ForEach(rt => rt.Italic = value); } }
-        public XLFontUnderlineValues Underline { set { _richTexts.ForEach(rt => rt.Underline = value); } }
-        public Boolean Strikethrough { set { _richTexts.ForEach(rt => rt.Strikethrough = value); } }
-        public XLFontVerticalTextAlignmentValues VerticalAlignment { set { _richTexts.ForEach(rt => rt.VerticalAlignment = value); } }
-        public Boolean Shadow { set { _richTexts.ForEach(rt => rt.Shadow = value); } }
-        public Double FontSize { set { _richTexts.ForEach(rt => rt.FontSize = value); } }
-        public XLColor FontColor { set { _richTexts.ForEach(rt => rt.FontColor = value); } }
-        public String FontName { set { _richTexts.ForEach(rt => rt.FontName = value); } }
-        public XLFontFamilyNumberingValues FontFamilyNumbering { set { _richTexts.ForEach(rt => rt.FontFamilyNumbering = value); } }
+        public Boolean Bold { set { Strings.ForEach(rt => rt.Bold = value); } }
+        public Boolean Italic { set { Strings.ForEach(rt => rt.Italic = value); } }
+        public XLFontUnderlineValues Underline { set { Strings.ForEach(rt => rt.Underline = value); } }
+        public Boolean Strikethrough { set { Strings.ForEach(rt => rt.Strikethrough = value); } }
+        public XLFontVerticalTextAlignmentValues VerticalAlignment { set { Strings.ForEach(rt => rt.VerticalAlignment = value); } }
+        public Boolean Shadow { set { Strings.ForEach(rt => rt.Shadow = value); } }
+        public Double FontSize { set { Strings.ForEach(rt => rt.FontSize = value); } }
+        public XLColor FontColor { set { Strings.ForEach(rt => rt.FontColor = value); } }
+        public String FontName { set { Strings.ForEach(rt => rt.FontName = value); } }
+        public XLFontFamilyNumberingValues FontFamilyNumbering { set { Strings.ForEach(rt => rt.FontFamilyNumbering = value); } }
 
         public IXLFormattedText<T> SetBold() { Bold = true; return this; }
         public IXLFormattedText<T> SetBold(Boolean value) { Bold = value; return this; }
@@ -208,7 +204,7 @@ namespace ClosedXML.Excel
             if (Count != other.Count)
                 return false;
 
-            if (!_richTexts.SequenceEqual(other))
+            if (!Strings.SequenceEqual(other))
                 return false;
 
             return (_phonetics is null && !other.HasPhonetics) || Phonetics.Equals(other.Phonetics);
@@ -241,15 +237,16 @@ namespace ClosedXML.Excel
         /// This method is called when a string changed its text or its format.
         /// </summary>
         /// <remarks>
-        /// The caller can keep a string that this text no longer has, for example after a split. Such a change must not
-        /// replace the content of the owner, because the owner does not get the changed string.
+        /// The caller can keep a string that this text no longer has, for example after <see cref="ClearText"/>. Such a
+        /// change must not replace the content of the owner, because the owner does not get the changed string.
         /// </remarks>
         protected void OnStringChanged(XLRichString changedText)
         {
             // Search from the end, because a caller usually sets the format of the string that it added last.
-            for (var i = _richTexts.Count - 1; i >= 0; --i)
+            var strings = Strings;
+            for (var i = strings.Count - 1; i >= 0; --i)
             {
-                if (ReferenceEquals(_richTexts[i], changedText))
+                if (ReferenceEquals(strings[i], changedText))
                 {
                     OnContentChanged();
                     return;

@@ -75,18 +75,33 @@ namespace ClosedXML.Excel
             _defaultFont = defaultFont;
         }
 
-        protected override void OnContentChanged()
+        protected sealed override void OnContentChanged()
         {
             // The rich text is still being created
             if (_cell is null)
                 return;
 
+            if (_cell.IsInferiorMergedCell())
+            {
+                // The cell does not change, but a content that is not valid throws for each cell.
+                XLCellValue.ThrowIfTooLong(XLImmutableRichText.Create(this).Text);
+                return;
+            }
+
+            WriteContent(_cell);
+        }
+
+        /// <summary>
+        /// Write the changed content to the cell.
+        /// </summary>
+        protected virtual void WriteContent(XLCell cell)
+        {
             // Do not write over the change of a different object of the cell, or over the text that a sort put in the cell.
-            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText || !_cell.RichText!.HasSameContent(_content, _defaultFont))
+            if (cell.DataType != XLDataType.Text || !cell.HasRichText || !cell.RichText!.HasSameContent(_content, _defaultFont))
                 throw new InvalidOperationException("The rich text isn't a content of a cell. The cell changed after the read of the rich text.");
 
             var content = XLImmutableRichText.Create(this);
-            _cell.UpdateRichText(content);
+            cell.UpdateRichText(content);
             _content = content;
         }
 

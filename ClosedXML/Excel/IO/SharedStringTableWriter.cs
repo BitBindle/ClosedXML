@@ -15,7 +15,12 @@ namespace ClosedXML.Excel.IO
             SaveContext context)
         {
             // Call all table headers to make sure their names are filled
-            workbook.Worksheets.ForEach(w => w.Tables.ForEach(t => _ = ((XLTable)t).FieldNames.Count));
+            workbook.Worksheets.ForEach(w => w.Tables.ForEach(t =>
+            {
+                var table = (XLTable)t;
+                _ = table.FieldNames.Count;
+                table.WriteNamesOfEmptyRichTexts();
+            }));
 
             ShareTotalsRowLabels(workbook);
 

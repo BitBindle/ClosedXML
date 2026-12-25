@@ -194,7 +194,9 @@ namespace ClosedXML.Excel
 
         public XLRichText CreateRichText()
         {
-            ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+            if (!IsInferiorMergedCell())
+                ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+
             return CreateRichText(GetFormattedString());
         }
 
@@ -206,7 +208,11 @@ namespace ClosedXML.Excel
             var richText = DataType == XLDataType.Blank
                 ? new XLRichText(this, fontFormat)
                 : new XLRichText(this, fontFormat, text);
-            richText.ReplaceContent();
+
+            // The same as for a value, a merged cell that is not the first cell does not change.
+            if (!IsInferiorMergedCell())
+                richText.ReplaceContent();
+
             return richText;
         }
 
@@ -220,6 +226,7 @@ namespace ClosedXML.Excel
             // The slice accepts a longer text, but each later read of the value throws. So check it before the first write.
             XLCellValue.ThrowIfTooLong(richText.Text);
             ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
+            SetTableHeader(richText.Text);
             SliceRichText = richText;
             if (GetValueFormula() is not null)
                 ReplaceFormula(null);
@@ -232,9 +239,21 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void UpdateRichText(XLImmutableRichText richText)
         {
+            XLCellValue.ThrowIfTooLong(richText.Text);
+            SetTableHeader(richText.Text);
             SetOnlyValue(richText.Text);
             _cellsCollection.ValueSlice.SetRichText(Point, richText);
             SetTotalsRowLabel(richText.Text);
+        }
+
+        /// <summary>
+        /// A text in the header row of a table is the name of its field. Call the method before the change of the cell,
+        /// because it throws for the name of a different field.
+        /// </summary>
+        private void SetTableHeader(string text)
+        {
+            foreach (var table in Worksheet.Tables)
+                table.SetFieldNameFromRichText(Point, text);
         }
 
         /// <summary>

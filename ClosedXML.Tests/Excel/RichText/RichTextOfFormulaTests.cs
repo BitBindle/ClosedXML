@@ -459,7 +459,8 @@ internal class RichTextOfFormulaTests
 
     [Test]
     [Issue("246")]
-    public void Change_of_a_split_string_does_not_change_the_cell([Values] bool isFormula, [Values] bool isSubstring)
+    [Issue("273")]
+    public void Change_of_a_split_string_changes_its_characters([Values] bool isFormula, [Values] bool isSubstring)
     {
         using var wb = new XLWorkbook();
         var cell = CreateTextCell(wb, isFormula);
@@ -467,18 +468,19 @@ internal class RichTextOfFormulaTests
         var old = isSubstring ? richText.Substring(0, 3).First() : richText.First();
         Assert.AreEqual("t", richText.Substring(0, 1).Text);
 
-        old.SetBold();
-        old.Text = "new";
-
-        // The string is no longer a part of the text, so the change must not replace the formula.
+        // The new text has no clear place in the strings that replaced the old string.
+        Assert.Throws<InvalidOperationException>(() => old.Text = "new");
         Assert.AreEqual(isFormula, cell.HasFormula);
         Assert.AreEqual("text", cell.Value);
-        Assert.AreEqual("text", richText.Text);
-        Assert.IsFalse(richText.Any(s => s.Bold));
 
-        richText.SetBold();
+        old.SetBold();
+
         Assert.IsFalse(cell.HasFormula);
-        Assert.IsTrue(cell.GetRichText().All(s => s.Bold));
+        Assert.AreEqual("text", cell.Value);
+        Assert.AreEqual("text", richText.Text);
+        Assert.AreEqual(
+            isSubstring ? "t:True|ex:True|t:False" : "t:True|ext:True",
+            string.Join("|", cell.GetRichText().Select(s => $"{s.Text}:{s.Bold}")));
     }
 
     [Test]

@@ -327,10 +327,20 @@ namespace ClosedXML.Excel
         /// Replaces a value of the cell with a newly created rich text object.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// The rich text has the text of the value. It replaces the formula of the cell, the same as a new value.
-        /// But in a merged range, a rich text also changes a cell that is not the first cell. A new value does not.
+        /// </para>
+        /// <para>
+        /// A merged cell that is not the first cell of its range does not change, the same as for a new value. The method
+        /// returns an object, but a change of the object does not change the cell.
+        /// </para>
+        /// <para>
+        /// In the header row of a table, each new text is the new name of the field. The exceptions of
+        /// <see cref="GetRichText"/> also apply to the returned object.
+        /// </para>
         /// </remarks>
         /// <exception cref="InvalidOperationException">The cell is only a part of an array formula or a data table.</exception>
+        /// <exception cref="ArgumentException">The cell is a header cell of a table, and a different field has the name.</exception>
         IXLRichText CreateRichText();
 
         /// <summary>
@@ -473,6 +483,16 @@ namespace ClosedXML.Excel
         /// <para>
         /// A cell can have 32767 characters. A change that makes a longer text throws <see cref="ArgumentOutOfRangeException"/>
         /// and does not change the cell or the object.
+        /// </para>
+        /// <para>
+        /// A merged cell that is not the first cell of its range does not change, the same as for a new value. The changes
+        /// apply only to the returned object.
+        /// </para>
+        /// <para>
+        /// In the header row of a table, each new text is the new name of the field. If a different field has the name, the
+        /// change throws <see cref="ArgumentException"/> and does not change the cell or the object. This also applies to the
+        /// text after each <c>AddText</c>. An empty text gives the field a name such as <c>Column1</c>. The save writes this
+        /// name to the cell.
         /// </para>
         /// </remarks>
         IXLRichText GetRichText();
