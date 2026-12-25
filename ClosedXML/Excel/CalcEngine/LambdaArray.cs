@@ -32,6 +32,11 @@ internal abstract class LambdaArray : ScalarArray
     internal abstract int MaxArguments { get; }
 
     /// <summary>
+    /// Can a call have this number of arguments?
+    /// </summary>
+    internal virtual bool AcceptsArgumentCount(int count) => count >= MinArguments && count <= MaxArguments;
+
+    /// <summary>
     /// The text that describes the lambda in the result of a function, e.g. <c>SUM</c>.
     /// </summary>
     internal abstract string Label { get; }
@@ -167,6 +172,11 @@ internal sealed class FunctionLambda : LambdaArray
     internal override int MinArguments => _function.MinParams;
 
     internal override int MaxArguments => _function.MaxParams;
+
+    internal override bool AcceptsArgumentCount(int count)
+    {
+        return base.AcceptsArgumentCount(count) && !FunctionNames.HasIncompletePair(Label, count);
+    }
 
     internal override string Label { get; }
 

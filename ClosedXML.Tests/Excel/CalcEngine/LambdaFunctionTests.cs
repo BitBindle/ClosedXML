@@ -43,6 +43,17 @@ public class LambdaFunctionTests
     [TestCase("MAP(A1:A2,LAMBDA(x,LAMBDA(y,y)))", "#CALC!")]
     [TestCase("MAP(A1:A2,LAMBDA(x,y,x))", "#VALUE!")]
     [TestCase("MAP(A1:A2,Z9)", "#VALUE!")]
+    // Each criterion needs a range.
+    [TestCase("MAP(A1:A2,A1:A2,A1:A2,COUNTIFS)", "#VALUE!")]
+    [TestCase("MAP(A1:A2,A1:A2,A1:A2,A1:A2,SUMIFS)", "#VALUE!")]
+    [TestCase("MAP(FALSE,1,TRUE,IFS)", "#VALUE!")]
+    [TestCase("LET(f,_xleta.COUNTIFS,f(A1,1,A2))", "#VALUE!")]
+    [TestCase("LET(f,_xleta.COUNTIFS,f(A1,A1))", "1")]
+    // The parameters of LAMBDA and LET are names, so a call with values is not possible.
+    [TestCase("MAP(A1:A2,LAMBDA)", "#VALUE!")]
+    [TestCase("MAP(1,2,3,LET)", "#VALUE!")]
+    [TestCase("REDUCE(0,A1:A2,LAMBDA)", "#VALUE!")]
+    [TestCase("GROUPBY(A1:A2,A1:A2,LAMBDA)", "#NAME?")]
     [TestCase("MAP((A1,A2),LAMBDA(x,x))", "#VALUE!")]
     [TestCase("MAP(A3:A5,LAMBDA(x,ISBLANK(x)))", "FALSE;FALSE;TRUE")]
     [TestCase("MAP(A3:A5,LAMBDA(x,x))", "3;4;0")]

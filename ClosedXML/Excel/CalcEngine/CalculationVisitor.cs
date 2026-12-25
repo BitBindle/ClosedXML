@@ -161,7 +161,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (node.Prefix is not null || !FunctionLambda.HasPrefix(node.Name))
                 return node.GetValue(context);
 
+            // The parameters of LET and LAMBDA are names, so a call with values is not possible.
             var function = node.Name[FunctionLambda.Prefix.Length..];
+            if (XLHelper.FunctionComparer.Equals(function, "LET") || XLHelper.FunctionComparer.Equals(function, "LAMBDA"))
+                return XLError.NameNotRecognized;
+
             return _functions.TryGetFunc(function, out var definition)
                 ? new FunctionLambda(function, definition)
                 : XLError.NameNotRecognized;
@@ -260,7 +264,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!called.TryPickArray(out var array) || array is not LambdaArray lambda)
                 return XLError.IncompatibleValue;
 
-            if (arguments.Count < lambda.MinArguments || arguments.Count > lambda.MaxArguments)
+            if (!lambda.AcceptsArgumentCount(arguments.Count))
                 return XLError.IncompatibleValue;
 
             var isArrayCalculation = context.IsArrayCalculation;
