@@ -14,6 +14,8 @@ namespace ClosedXML.Excel
         private String _name = String.Empty;
         private XLPivotTableTheme _theme;
         private String? _customStyleName;
+        private String? _title;
+        private String? _description;
 
         /// <summary>
         /// List of all fields in the pivot table, roughly represents <c>pivotTableDefinition.
@@ -39,6 +41,7 @@ namespace ClosedXML.Excel
             RowAxis = new XLPivotTableAxis(this, XLPivotAxis.AxisRow);
             ColumnAxis = new XLPivotTableAxis(this, XLPivotAxis.AxisCol);
             DataFields = new XLPivotDataFields(this);
+            OtherContent = new XLPivotTableOtherContent(this);
             Theme = XLPivotTableTheme.PivotStyleLight16;
             _cache = cache;
 
@@ -139,6 +142,11 @@ namespace ClosedXML.Excel
 
         internal XLPivotDataFields DataFields { get; }
 
+        /// <summary>
+        /// The content of a loaded pivot table that ClosedXML has no model for.
+        /// </summary>
+        internal XLPivotTableOtherContent OtherContent { get; }
+
         internal IReadOnlyList<XLPivotFormat> Formats => _formats;
 
         internal IReadOnlyList<XLPivotConditionalFormat> ConditionalFormats => _conditionalFormats;
@@ -224,7 +232,12 @@ namespace ClosedXML.Excel
 
                 // The number format id is -1 for no format or a custom format. The id setter rejects -1.
                 pivotValue.NumberFormatValue = dataField.NumberFormatValue;
+                pivotValue.NumberFormatIdWithoutFormat = dataField.NumberFormatIdWithoutFormat;
+                pivotValue.Extensions = dataField.Extensions;
             }
+
+            CopyOtherContentOfFields(newPivotTable);
+            OtherContent.CopyTo(newPivotTable);
 
             newPivotTable.Title = Title;
             newPivotTable.Description = Description;
@@ -278,6 +291,28 @@ namespace ClosedXML.Excel
             return newPivotTable;
         }
 
+        private void CopyOtherContentOfFields(XLPivotTable target)
+        {
+            for (var fieldIndex = 0; fieldIndex < _fields.Count; ++fieldIndex)
+            {
+                target._fields[fieldIndex].Extensions = _fields[fieldIndex].Extensions;
+                if (_fields[fieldIndex].AutoSortScope?.CopyTo(target) is { } scope)
+                    target.SetAutoSortScope(fieldIndex, scope);
+            }
+        }
+
+        /// <summary>
+        /// Set the <see cref="XLPivotTableField.AutoSortScope"/> of a field.
+        /// </summary>
+        internal void SetAutoSortScope(int fieldIndex, XLPivotTableElement scope)
+        {
+            // An item of a different field is on the other axis, so the field can't change its axis.
+            if (scope.HasFieldReference)
+                scope.KeepOnlyWithField(fieldIndex);
+
+            _fields[fieldIndex].AutoSortScope = scope;
+        }
+
         public String Name
         {
             get { return _name; }
@@ -314,14 +349,47 @@ namespace ClosedXML.Excel
             Name = value; return this;
         }
 
-        public String? Title { get; set; }
+        /// <summary>
+        /// The title of the alternative text. Excel shows it in the options of the pivot table.
+        /// </summary>
+        public String? Title
+        {
+            get => _title;
+            set => _title = CheckAlternativeText(value);
+        }
 
         public IXLPivotTable SetTitle(String? value)
         {
             Title = value; return this;
         }
 
-        public String? Description { get; set; }
+        /// <summary>
+        /// The description of the alternative text.
+        /// </summary>
+        public String? Description
+        {
+            get => _description;
+            set => _description = CheckAlternativeText(value);
+        }
+
+        /// <summary>
+        /// Set the <see cref="Title"/> and the <see cref="Description"/> from a file.
+        /// </summary>
+        internal void LoadAlternativeText(String? title, String? description)
+        {
+            _title = title;
+            _description = description;
+        }
+
+        private static String? CheckAlternativeText(String? value)
+        {
+            // See [MS-XLSX] CT_PivotTableDefinition, the attributes altText and altTextSummary.
+            const int maxLength = 2000;
+            if (value?.Length > maxLength)
+                throw new ArgumentOutOfRangeException(nameof(value), $"The alternative text of a pivot table can't have more than {maxLength} characters.");
+
+            return value;
+        }
 
         public IXLPivotTable SetDescription(String? value)
         {
@@ -1599,6 +1667,7 @@ namespace ClosedXML.Excel
             DataFields.Clear();
 
             _fields.Clear();
+            OtherContent.OnCacheFieldsChanged();
             foreach (var fieldName in PivotCache.FieldNames)
             {
                 var field = new XLPivotTableField(this)

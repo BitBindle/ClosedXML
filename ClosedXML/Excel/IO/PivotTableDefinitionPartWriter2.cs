@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Xml;
+using System.Xml.Linq;
 using ClosedXML.Extensions;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml.Packaging;
@@ -22,6 +23,9 @@ internal class PivotTableDefinitionPartWriter2
         {
             Encoding = XLHelper.NoBomUTF8
         };
+
+        // The removal of a filter also changes its field.
+        var filters = pt.OtherContent.GetFilters();
 
         using var partStream = pivotTablePart.GetStream(FileMode.Create);
         using var xml = XmlWriter.Create(partStream, settings);
@@ -136,7 +140,7 @@ internal class PivotTableDefinitionPartWriter2
             xml.WriteAttributeOptional("uniqueMemberProperty", EncodeText(pf.UniqueMemberProperty));
             xml.WriteAttributeDefault("compact", pf.Compact, true);
             xml.WriteAttributeDefault("allDrilled", pf.AllDrilled, false);
-            xml.WriteAttributeOptional("numFmtId", context.GetNumberFormatId(pf.NumberFormatValue));
+            xml.WriteAttributeOptional("numFmtId", context.GetNumberFormatId(pf.NumberFormatValue) ?? (int?)pf.NumberFormatIdWithoutFormat);
             xml.WriteAttributeDefault("outline", pf.Outline, true);
             xml.WriteAttributeDefault("subtotalTop", pf.SubtotalTop, true);
             xml.WriteAttributeDefault("dragToRow", pf.DragToRow, true);
@@ -217,19 +221,12 @@ internal class PivotTableDefinitionPartWriter2
                 xml.WriteEndElement(); // items
             }
 
-            // TODO: autoSortScope, but not yet represented.
+            if (pf.Axis is XLPivotAxis.AxisRow or XLPivotAxis.AxisCol || pf.AxisRemovalCount == 0)
+                pf.AutoSortScope?.GetXml()?.WriteTo(xml);
 
-            if (pf.RepeatItemLabels)
-            {
-                xml.WriteStartElement("extLst");
-                xml.WriteStartElement("ext");
-                xml.WriteAttributeString("uri", "{2946ED86-A175-432a-8AC1-64E0C546D7DE}");
-                xml.WriteStartElement("pivotField", X14Main2009SsNs);
-                xml.WriteAttributeDefault("fillDownLabels", pf.RepeatItemLabels, false);
-                xml.WriteEndElement(); // pivotField
-                xml.WriteEndElement(); // ext
-                xml.WriteEndElement(); // extLst
-            }
+            WriteExtensions(xml, pf.RepeatItemLabels
+                ? XLPivotExtensions.SetAttribute(pf.Extensions, XLPivotExtensions.PivotFieldUri, XLPivotExtensions.X14 + "pivotField", "fillDownLabels", TrueValue)
+                : pf.Extensions);
 
             xml.WriteEndElement();
         }
@@ -307,7 +304,8 @@ internal class PivotTableDefinitionPartWriter2
 
                 xml.WriteAttributeDefault("baseField", dataField.BaseField, -1);
                 xml.WriteAttributeDefault("baseItem", dataField.BaseItem, 1048832);
-                xml.WriteAttributeOptional("numFmtId", context.GetNumberFormatId(dataField.NumberFormatValue));
+                xml.WriteAttributeOptional("numFmtId", context.GetNumberFormatId(dataField.NumberFormatValue) ?? (int?)dataField.NumberFormatIdWithoutFormat);
+                WriteExtensions(xml, dataField.Extensions);
 
                 xml.WriteEndElement(); // dataField
             }
@@ -395,6 +393,10 @@ internal class PivotTableDefinitionPartWriter2
             xml.WriteEndElement(); // conditionalFormats
         }
 
+        var otherContent = pt.OtherContent;
+        WriteList(xml, "chartFormats", otherContent.ChartFormats.Select(static chartFormat => chartFormat.GetXml()).OfType<XElement>().ToList());
+        otherContent.PivotHierarchies?.GetXml()?.WriteTo(xml);
+
         var styleName = pt.CustomStyleName ?? (pt.Theme != XLPivotTableTheme.None ? pt.Theme.ToString() : null);
         var hasDefaultTheme =
             styleName is null &&
@@ -417,6 +419,10 @@ internal class PivotTableDefinitionPartWriter2
             xml.WriteEndElement(); // pivotTableStyleInfo
         }
 
+        WriteList(xml, "filters", filters);
+        otherContent.RowHierarchiesUsage?.GetXml()?.WriteTo(xml);
+        otherContent.ColumnHierarchiesUsage?.GetXml()?.WriteTo(xml);
+
         // Because extensions are pretty large, always write them.
         xml.WriteStartElement("extLst");
 
@@ -424,19 +430,94 @@ internal class PivotTableDefinitionPartWriter2
             // See [MS-XLSX] 2.2.4.5 Pivot Table
             xml.WriteStartElement("ext", Main2006SsNs);
             xml.WriteAttributeString("xmlns", "x14", null, X14Main2009SsNs);
-            xml.WriteAttributeString("uri", "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}");
+            xml.WriteAttributeString("uri", XLPivotExtensions.PivotTableUri);
             xml.WriteStartElement("pivotTableDefinition", X14Main2009SsNs);
             xml.WriteAttribute("enableEdit", pt.EnableCellEditing);
             xml.WriteAttribute("hideValuesRow", !pt.ShowValuesRow);
+            xml.WriteAttributeOptional("altText", EncodeText(pt.Title));
+            xml.WriteAttributeOptional("altTextSummary", EncodeText(pt.Description));
+            foreach (var attribute in otherContent.Attributes2010)
+                xml.WriteAttributeString(attribute.Name.LocalName, attribute.Value);
+
+            if (pt.EnableCellEditing)
+                WriteElements(xml, otherContent.EditedValues2010);
+
+            WriteConditionalFormats2010(xml, pt, context);
             xml.WriteEndElement(); // pivotTableDefinition
             xml.WriteEndElement(); // ext
         }
+
+        WriteElements(xml, otherContent.CellExtensions);
+        foreach (var extension in otherContent.Extensions)
+            extension.WriteTo(xml);
 
         xml.WriteEndElement(); // extList
 
         xml.WriteEndElement(); // pivotTableDefinition
 
         xml.Close();
+    }
+
+    private static void WriteElements(XmlWriter xml, IEnumerable<XLPivotTableElement> elements)
+    {
+        foreach (var element in elements)
+            element.GetXml()?.WriteTo(xml);
+    }
+
+    private static void WriteList(XmlWriter xml, string listName, IReadOnlyList<XElement> items)
+    {
+        if (items.Count == 0)
+            return;
+
+        xml.WriteStartElement(listName, Main2006SsNs);
+        xml.WriteAttribute("count", items.Count);
+        foreach (var item in items)
+            item.WriteTo(xml);
+
+        xml.WriteEndElement();
+    }
+
+    private static void WriteExtensions(XmlWriter xml, IReadOnlyList<XElement> extensions)
+    {
+        if (extensions.Count == 0)
+            return;
+
+        xml.WriteStartElement("extLst", Main2006SsNs);
+        foreach (var extension in extensions)
+            extension.WriteTo(xml);
+
+        xml.WriteEndElement();
+    }
+
+    /// <summary>
+    /// Write the conditional formats that have a rule in the extension list of the sheet. The save gives new priorities to the
+    /// rules.
+    /// </summary>
+    private static void WriteConditionalFormats2010(XmlWriter xml, XLPivotTable pt, SaveContext context)
+    {
+        var formats = new List<XElement>();
+        foreach (var element in pt.OtherContent.ConditionalFormats2010)
+        {
+            if (element.GetXml() is not { } format ||
+                format.Attribute("id")?.Value is not { } ruleId ||
+                !context.ExtensionRulePriorities.TryGetValue((pt.Worksheet, ruleId.ToUpperInvariant()), out var priority))
+            {
+                continue;
+            }
+
+            format.SetAttributeValue("priority", priority);
+            formats.Add(format);
+        }
+
+        if (formats.Count == 0)
+            return;
+
+        xml.WriteStartElement("conditionalFormats", X14Main2009SsNs);
+        xml.WriteAttribute("count", formats.Count);
+        foreach (var format in formats)
+            format.WriteTo(xml);
+
+        xml.WriteEndElement();
     }
 
     private static void WriteAxis(XmlWriter xml, XLPivotTableAxis axis, string fieldsElement, string itemsElement)
