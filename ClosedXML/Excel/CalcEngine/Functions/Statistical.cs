@@ -697,7 +697,12 @@ namespace ClosedXML.Excel.CalcEngine
             var halfIndex = allNumbers.Count / 2;
             var hasEvenCount = allNumbers.Count % 2 == 0;
             if (hasEvenCount)
-                return (allNumbers[halfIndex - 1] + allNumbers[halfIndex]) / 2;
+            {
+                // The sum can be infinite, e.g. for 1.7E308 and 1.7E308.
+                var (lower, upper) = (allNumbers[halfIndex - 1], allNumbers[halfIndex]);
+                var sum = lower + upper;
+                return double.IsFinite(sum) ? sum / 2 : lower + (upper - lower) / 2;
+            }
 
             return allNumbers[halfIndex];
         }
@@ -944,7 +949,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the number at a position of sorted numbers. The position starts at 0 and it can be between two numbers.
         /// </summary>
-        private static double Interpolate(List<double> numbers, double position)
+        private static ScalarValue Interpolate(List<double> numbers, double position)
         {
             var index = (int)position;
             var number = numbers[index];
@@ -954,10 +959,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (fraction == 0)
                 return number;
 
-            // The difference can be infinite, e.g. between -1.7E308 and 1.7E308.
-            var next = numbers[index + 1];
-            var difference = next - number;
-            return double.IsFinite(difference) ? number + fraction * difference : number * (1 - fraction) + next * fraction;
+            // The difference can be infinite, e.g. between -1E308 and 1E308. Excel then gives #NUM!.
+            var result = number + fraction * (numbers[index + 1] - number);
+            return double.IsFinite(result) ? result : XLError.NumberInvalid;
         }
 
         private static AnyValue PercentRank(CalcContext ctx, AnyValue arrayParam, double x, double significance)
