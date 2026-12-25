@@ -14,6 +14,7 @@ public class FunctionLimitTests
     // The search divides an interval in half, so the result is not the exact root.
     [TestCase("XIRR({-1,1},{1,366},0.25)", 3.725290298461914e-09)]
     [TestCase("XIRR({-1000,600,600},{1,366,731})", 0.13066238760948182)]
+    [TestCase("XIRR({-2.5,-4,1.5},{40000,40365,40730},0.1)", 2.98023223876953e-09)] // The interval has no root
     [TestCase("XIRR({-1000,600,600},{1,366,731},1)", 0.13066238537430763)]
     [TestCase("XIRR({1000,-600,-600},{1,366,731})", 0.13066238760948182)]
     [TestCase("XIRR({-100,80},{1,366},0)", -0.19999999741140762)]
@@ -149,6 +150,8 @@ public class FunctionLimitTests
     [TestCase("ACOTH(1E+90)", 1e-90)]
     [TestCase("ACOTH(-20000)", -5.0000000041666666e-5)]
     [TestCase("ASINH(-1E+10)", -23.718998110500401)]
+    [TestCase("ASINH(-1E+200)", -461.2101657793691)]
+    [TestCase("ASINH(1E+308)", 709.889355822726)]
     [TestCase("ASINH(-1E-9)", -1e-9)]
     [TestCase("WEIBULL.DIST(0,1,3,FALSE)", 0)]
     [TestCase("CHISQ.DIST(0,2,FALSE)", 0.5)] // Same distribution as GAMMA.DIST(0,1,2,FALSE)
@@ -177,6 +180,8 @@ public class FunctionLimitTests
     [TestCase("PRICEMAT(40000,40100,40000,0.05,0.06)", XLError.NumberInvalid)]
     [TestCase("COMBINA(0,1)", XLError.NumberInvalid)]
     [TestCase("COMBINA(2147483647,1)", XLError.NumberInvalid)]
+    [TestCase("ACCRINT(DATE(1900,1,10),DATE(1900,5,20),DATE(1900,3,1),0.05,1000,2)", XLError.NumberInvalid)] // The coupon date is before 1900
+    [TestCase("COMBINA(2147483646,2)", XLError.NumberInvalid)]
     [TestCase("PERMUT(2147483647,1)", XLError.NumberInvalid)]
     [TestCase("PERMUTATIONA(2147483647,1)", XLError.NumberInvalid)]
     [TestCase("SERIESSUM(0,-1,1,{1,1})", XLError.NumberInvalid)]

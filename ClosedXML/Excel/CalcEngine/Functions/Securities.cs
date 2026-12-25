@@ -75,6 +75,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Excel uses the length of the period before the first interest date also for a later period.
             var lastPeriodStart = schedule.GetDate(lastPeriod);
+            if (lastPeriodStart.Year < MinYear)
+                return XLError.NumberInvalid;
+
             var start = issueDate > lastPeriodStart ? issueDate : lastPeriodStart;
             var periods = dayCount.GetDays(start, settlementDate) / dayCount.GetPeriodLength(schedule.GetDate(-1), firstInterestDate, couponsPerYear);
             if (lastPeriodStart > issueDate)

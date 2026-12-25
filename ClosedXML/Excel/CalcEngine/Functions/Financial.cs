@@ -588,7 +588,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if (double.IsNaN(value))
                     return XLError.NumberInvalid;
 
-                // The present value in a positive interval has no check, because each interval has a root there.
+                // Excel does not check the present value in a positive interval. An interval without a root gives a rate of about 0.
                 const double accuracy = 1e-8;
                 var isShort = half <= accuracy / 2 + accuracy * Math.Abs(middle);
                 if (isShort && (isPositive || Math.Abs(value - target) <= 2 * accuracy * target))
