@@ -391,11 +391,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!foundFunction)
                     return new FunctionNode(prefixNode, functionName, argumentNodes);
 
-                // LET has pairs of a name and a value, and then the result.
                 var isLet = XLHelper.FunctionComparer.Equals(functionName, "LET");
                 var isWrongCount = (minParams != -1 && argumentNodes.Count < minParams) ||
                                    (maxParams != -1 && argumentNodes.Count > maxParams) ||
-                                   (isLet && argumentNodes.Count % 2 == 0);
+                                   HasIncompletePair(functionName, argumentNodes.Count);
                 if (isWrongCount && _argumentCount == ArgumentCount.Signal)
                     throw new WrongArgumentCountException();
 
@@ -411,7 +410,9 @@ namespace ClosedXML.Excel.CalcEngine
                         $"Too many parameters for function '{functionName}'.Expected a minimum of {minParams} and a maximum of {maxParams}.");
 
                 if (isWrongCount)
-                    throw new ExpressionParseException($"Function '{functionName}' needs a value for each name and a result.");
+                    throw new ExpressionParseException(isLet
+                        ? $"Function '{functionName}' needs a value for each name and a result."
+                        : $"Function '{functionName}' has an incomplete pair of arguments.");
 
                 if (isLet)
                     return CreateLet(argumentNodes);
@@ -420,6 +421,22 @@ namespace ClosedXML.Excel.CalcEngine
                     return CreateLambda(argumentNodes);
 
                 return new FunctionNode(prefixNode, functionName, argumentNodes);
+            }
+
+            private static bool HasIncompletePair(string functionName, int argumentCount)
+            {
+                return functionName.ToUpperInvariant() switch
+                {
+                    // Pairs of a condition and a value, or of a range and a criterion.
+                    "IFS" or "COUNTIFS" => argumentCount % 2 != 0,
+
+                    // Pairs of a name and a value, and then the result.
+                    "LET" => argumentCount % 2 == 0,
+
+                    // The range with the values, and then pairs of a range and a criterion.
+                    "SUMIFS" or "AVERAGEIFS" or "MAXIFS" or "MINIFS" => argumentCount % 2 == 0,
+                    _ => false
+                };
             }
 
             private static ValueNode CreateLet(IReadOnlyList<ValueNode> argumentNodes)

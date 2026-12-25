@@ -397,7 +397,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if (sheets is null)
                     return XLError.CellReference;
 
-                return new Reference(sheets.Select(GetNormalAddress).ToList());
+                return new Reference(sheets.Select(GetNormalAddress).ToList()) { IsThreeDimensional = true };
             }
 
             if (!Prefix.GetWorksheet(ctx.Workbook).TryPickT0(out var ws, out var err))
