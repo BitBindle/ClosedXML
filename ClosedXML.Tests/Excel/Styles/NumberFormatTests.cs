@@ -200,7 +200,7 @@ namespace ClosedXML.Tests.Excel.Styles
         [TestCase("0.00", false)]
         [TestCase("[Magenta]yyyy", false)]
         [TestCase("\"[h]\"0", false)]
-        [TestCase("\\[h]", false)]
+        [TestCase("\\[h]", true)]
         [TestCase("hh:mm dd/mm/yyyy", false)]
         [TestCase("h:mm MMM", false)]
         [TestCase("ss D", false)]
@@ -208,6 +208,52 @@ namespace ClosedXML.Tests.Excel.Styles
         public void Format_with_time_and_without_date_is_a_time_format(string format, bool expected)
         {
             Assert.AreEqual(expected, new XLNumberFormat(format).HasTimeWithoutDate());
+        }
+
+        [Issue("343")]
+        // Elapsed time
+        [TestCase("[h]", XLDataType.TimeSpan)]
+        [TestCase("[h]:mm", XLDataType.TimeSpan)]
+        [TestCase("[hh]:mm", XLDataType.TimeSpan)]
+        [TestCase("[HH]:MM", XLDataType.TimeSpan)]
+        [TestCase("[h]:mm:ss", XLDataType.TimeSpan)]
+        [TestCase("[m]", XLDataType.TimeSpan)]
+        [TestCase("[mm]:ss", XLDataType.TimeSpan)]
+        [TestCase("[s]", XLDataType.TimeSpan)]
+        [TestCase("[ss].00", XLDataType.TimeSpan)]
+        [TestCase("[h]\\:mm", XLDataType.TimeSpan)]
+        [TestCase("[h] \"day\"", XLDataType.TimeSpan)]
+        // Other brackets
+        [TestCase("[Red][h]:mm", XLDataType.TimeSpan)]
+        [TestCase("[>1][h]:mm", XLDataType.TimeSpan)]
+        [TestCase("[$-409][h]:mm", XLDataType.TimeSpan)]
+        [TestCase("[$-F400]h:mm:ss", XLDataType.TimeSpan)]
+        [TestCase("[Magenta]0", XLDataType.Number)]
+        [TestCase("[$h]0", XLDataType.Number)]
+        [TestCase("[hm]0", XLDataType.Number)]
+        [TestCase("[h", XLDataType.Number)]
+        // The first section with a value decides.
+        [TestCase("[=0]\"-\";[h]:mm", XLDataType.TimeSpan)]
+        [TestCase("[h]:mm;[Red]-[h]:mm;@", XLDataType.TimeSpan)]
+        [TestCase("0.00;[h]:mm", XLDataType.Number)]
+        // A format with a date
+        [TestCase("[h]:mm dd/mm/yyyy", XLDataType.DateTime)]
+        [TestCase("dd [h]:mm", XLDataType.DateTime)]
+        [TestCase("[h]:mm mmm", XLDataType.DateTime)]
+        [TestCase("[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy", XLDataType.DateTime)]
+        // A text, a width or a fill character has no meaning for the type.
+        [TestCase("\"[h]\"0", XLDataType.Number)]
+        [TestCase("\\[\\h]0", XLDataType.Number)]
+        [TestCase("\\[h]", XLDataType.TimeSpan)]
+        [TestCase("\\d0", XLDataType.Number)]
+        [TestCase("_d*y0", XLDataType.Number)]
+        [TestCase("\\\"0", XLDataType.Number)]
+        [TestCase("\\", XLDataType.Number)]
+        [TestCase("\"0", XLDataType.Number)]
+        [TestCase("_-* #,##0.00\\ _€_-", XLDataType.Number)]
+        public void Format_has_data_type(string format, XLDataType expected)
+        {
+            Assert.AreEqual(expected, new XLNumberFormat(format).GetNumberDataType());
         }
 
         [Test]

@@ -67,13 +67,11 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
     /// </summary>
     internal bool HasTimeWithoutDate()
     {
-        return (GetNumberDataType() == XLDataType.TimeSpan || ElapsedTimeRegex().IsMatch(_format)) && !DateRegex().IsMatch(_format);
+        return GetNumberDataType() == XLDataType.TimeSpan && !DateRegex().IsMatch(_format);
     }
 
-    // Each regex skips a text in quotation marks and the character after a backslash, an underscore or an asterisk.
-    [GeneratedRegex("""\A([^"\\_*\[]|"[^"]*"|[\\_*].|\[(?!(h+|m+|s+)\]))*\[(h+|m+|s+)\]""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
-    private static partial Regex ElapsedTimeRegex();
-
+    // The regex skips a text in quotation marks, a text in brackets and the character after a backslash, an underscore or
+    // an asterisk.
     [GeneratedRegex("""\A((?!mmm)[^"\\_*\[dy]|"[^"]*"|[\\_*].|\[[^\]]*\])*(d|y|mmm)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
     private static partial Regex DateRegex();
 
@@ -106,13 +104,27 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
         {
             var c = f[i];
             if (c == '"')
+            {
                 i = f.IndexOf('"', i + 1);
+                if (i == -1)
+                    return null;
+            }
+            else if (c is '\\' or '_' or '*')
+            {
+                // The next character is a text, a width or a fill character.
+                i++;
+            }
             else if (c == '[')
             {
                 // #1742 We need to skip locale prefixes in DateTime formats [...]
-                i = f.IndexOf(']', i + 1);
+                var start = i + 1;
+                i = f.IndexOf(']', start);
                 if (i == -1)
                     return null;
+
+                // A format with an elapsed time, for example [h]:mm, is a duration, unless it also has a date.
+                if (IsElapsedTime(f.AsSpan(start, i - start)) && !DateRegex().IsMatch(_format))
+                    return XLDataType.TimeSpan;
             }
             else if (c is '0' or '#' or '?')
                 return XLDataType.Number;
@@ -142,5 +154,10 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
             }
         }
         return null;
+
+        static bool IsElapsedTime(ReadOnlySpan<char> text)
+        {
+            return text is ['h' or 'm' or 's', ..] && !text.ContainsAnyExcept(text[0]);
+        }
     }
 }
