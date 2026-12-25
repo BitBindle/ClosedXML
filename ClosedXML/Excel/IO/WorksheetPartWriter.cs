@@ -42,7 +42,8 @@ namespace ClosedXML.Excel.IO
             var worksheetDom = GetWorksheetDom(partIsEmpty, worksheetPart, xlWorksheet, options, context);
             DrawingReferenceWriter.UpdateControls(worksheetDom, worksheetPart, xlWorksheet, context);
             StreamToPart(worksheetDom, worksheetPart, xlWorksheet, context, options);
-            context.SourceActions.Add(() => xlWorksheet.Workbook.DrawingReferences.SetApplied(xlWorksheet));
+            var partUri = worksheetPart.Uri;
+            context.SourceActions.Add(() => xlWorksheet.Workbook.DrawingReferences.SetApplied(partUri));
         }
 
         /// <summary>

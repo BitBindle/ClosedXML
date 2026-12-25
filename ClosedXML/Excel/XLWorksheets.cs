@@ -155,11 +155,11 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Does the workbook have a sheet for the element of a loaded file?
+        /// Does the workbook still have the sheet of an element in the package?
         /// </summary>
         internal bool Contains(DocumentFormat.OpenXml.Spreadsheet.Sheet element)
         {
-            return _worksheets.Values.Any(sheet => sheet.SheetId == element.SheetId?.Value);
+            return _worksheets.Values.Any(sheet => sheet.SheetId == element.SheetId?.Value && sheet.RelId == element.Id?.Value);
         }
 
         public void Delete(Int32 position)

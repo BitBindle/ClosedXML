@@ -16,9 +16,9 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
     private readonly List<Change> _changes = [];
 
     /// <summary>
-    /// The number of changes that the part of a sheet in the source has. The other sheets have no change.
+    /// The number of changes that the part of a sheet in the source has. The other parts have no change. Two sheets can have the same part.
     /// </summary>
-    private readonly Dictionary<XLWorksheet, int> _appliedChanges = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Uri, int> _appliedChanges = [];
 
     /// <summary>
     /// Can the source of the workbook have references in its charts, shapes or controls? If not, the class keeps no changes.
@@ -45,19 +45,21 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
     }
 
     /// <summary>
-    /// Keep that the part of the sheet in the source has the current changes. The save writes the part of a sheet before the parts of its
+    /// Keep that the part of a sheet in the source has the current changes. The save writes the part of a sheet before the parts of its
     /// shapes, and it can fail between them.
     /// </summary>
-    internal void SetApplied(XLWorksheet sheet)
+    internal void SetApplied(Uri sheetPart)
     {
         if (HasChanges)
-            _appliedChanges[sheet] = _changes.Count;
+            _appliedChanges[sheetPart] = _changes.Count;
     }
 
     /// <summary>
     /// Create an updater for the formulas in the part of a sheet.
     /// </summary>
-    internal FormulaUpdater CreateUpdater(XLWorksheet sheet) => new(this, sheet.Name, _appliedChanges.GetValueOrDefault(sheet));
+    /// <param name="sheetName">The current name of the sheet.</param>
+    /// <param name="sheetPart">The name of the part in the package.</param>
+    internal FormulaUpdater CreateUpdater(string sheetName, Uri sheetPart) => new(this, sheetName, _appliedChanges.GetValueOrDefault(sheetPart));
 
     /// <summary>
     /// Create an updater for the formulas in the parts of the charts, shapes and controls.

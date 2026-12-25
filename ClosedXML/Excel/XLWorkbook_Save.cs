@@ -180,18 +180,20 @@ namespace ClosedXML.Excel
             if (wbPart.Workbook is not { } workbook)
                 return;
 
-            //Get the SheetToDelete from workbook.xml
-            Sheet? worksheet = workbook.Descendants<Sheet>().FirstOrDefault(s => s.Id == sheetId && !worksheets.Contains(s));
-            if (worksheet == null)
+            // Two sheets of a loaded file can have the same relationship.
+            var deletedSheets = workbook.Descendants<Sheet>().Where(s => s.Id == sheetId && !worksheets.Contains(s)).ToList();
+            if (deletedSheets.Count == 0)
                 return;
 
             // Remove the sheet reference from the workbook.
-            worksheet.Remove();
+            deletedSheets.ForEach(sheet => sheet.Remove());
 
-            // Delete the relationship of the sheet. The package deletes the part after its last relationship. A different sheet can
-            // have the same part or the same relationship.
-            if (!workbook.Descendants<Sheet>().Any(s => s.Id == sheetId))
-                wbPart.DeletePart(sheetId);
+            // A part can have more than one relationship. Delete each relationship without a sheet. The package deletes the part after
+            // its last relationship.
+            var worksheetPart = wbPart.GetPartById(sheetId);
+            var usedIds = workbook.Descendants<Sheet>().Select(s => s.Id?.Value).ToHashSet();
+            foreach (var part in wbPart.Parts.Where(p => p.OpenXmlPart == worksheetPart && !usedIds.Contains(p.RelationshipId)).ToList())
+                wbPart.DeletePart(part.RelationshipId);
 
             //Get the DefinedNames
             var definedNames = workbook.Descendants<DefinedNames>().FirstOrDefault();
@@ -202,7 +204,7 @@ namespace ClosedXML.Excel
                 foreach (var Item in definedNames.OfType<DefinedName>())
                 {
                     // This condition checks to delete only those names which are part of Sheet in question
-                    if (Item.Text.Contains(worksheet.Name + "!"))
+                    if (deletedSheets.Exists(sheet => Item.Text.Contains(sheet.Name + "!")))
                         defNamesToDelete.Add(Item);
                 }
 

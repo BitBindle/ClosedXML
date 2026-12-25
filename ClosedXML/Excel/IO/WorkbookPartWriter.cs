@@ -103,7 +103,7 @@ namespace ClosedXML.Excel.IO
             var worksheets = xlWorkbook.WorksheetsInternal;
 
             // An element of a loaded file can have no id of a relationship. Its sheet gets an id and a new element below.
-            workbook.Sheets.Elements<Sheet>().Where(s => string.IsNullOrEmpty(s.Id?.Value) || (worksheets.Deleted.Contains(s.Id.Value) && !worksheets.Contains(s))).ToList().ForEach(
+            workbook.Sheets.Elements<Sheet>().Where(s => string.IsNullOrEmpty(s.Id?.Value)).ToList().ForEach(
                 s => s.Remove());
 
             foreach (var sheet in workbook.Sheets.Elements<Sheet>())

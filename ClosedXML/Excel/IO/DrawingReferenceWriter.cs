@@ -83,7 +83,7 @@ internal static class DrawingReferenceWriter
             return;
 
         // The controls are in an alternate content for the programs that don't know the parts of the form controls.
-        var updater = references.CreateUpdater(sheet);
+        var updater = references.CreateUpdater(sheet.Name, worksheetPart.Uri);
         foreach (var element in worksheet.ChildElements.Where(static element => element is AlternateContent or Controls))
             UpdateLinks(element, updater);
     }

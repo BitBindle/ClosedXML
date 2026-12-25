@@ -9,6 +9,7 @@ using ClosedXML.Excel;
 using ClosedXML.Excel.Exceptions;
 using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.Drawings;
@@ -540,6 +541,89 @@ public class DrawingLinkTests
             string[] names = ["Data", "Form", "Form 2", "Other", "Chart"];
             CollectionAssert.AreEqual(names.Where(name => name != deletedSheet), PackageEditor.Read(saved, "xl/workbook.xml").Descendants().Where(element => element.Name.LocalName == "sheet").Select(element => element.Attribute("name")!.Value));
             AssertLinks(saved, "Data!$B$3", "Data!$A$3:$A$5", "$C$5");
+        }
+    }
+
+    /// <summary>
+    /// The sheets of the file have the same part. After each save, the package must have exactly the parts of the sheets that are left. A
+    /// failed save must not change the result.
+    /// </summary>
+    [Test]
+    [Issue("274")]
+    public void Deletion_of_sheets_with_the_same_part_deletes_only_the_parts_without_a_sheet(
+        [Values("sheet part with two relationships", "sheet part in two sheets", "sheet part in two sheets with two relationships")] string kind,
+        [Values("Form", "Form 2", "Form,Form 2", "Form 2,Form")] string deletedSheets,
+        [Values("no save", "save", "save as", "failed save", "failed save as")] string saveBetween)
+    {
+        using var file = DrawingLinkFile.UsePartsAgain(DrawingLinkFile.Create(Links), kind);
+        using var wb = new XLWorkbook(file);
+        var data = wb.Worksheet("Data");
+        var names = new List<string> { "Data", "Form", "Form 2", "Other", "Chart" };
+        if (kind == "sheet part with two relationships")
+            names.Remove("Form 2");
+
+        data.Row(1).InsertRowsAbove(1);
+        SaveBetween();
+        foreach (var name in deletedSheets.Split(',').Where(names.Contains).ToList())
+        {
+            wb.Worksheet(name).Delete();
+            names.Remove(name);
+            SaveBetween();
+        }
+
+        data.Row(1).InsertRowsAbove(1);
+        using var saved = PackageEditor.Save(wb, validate: false);
+        AssertSaved();
+
+        // The saved file is the source now.
+        wb.Save(validate: false);
+        AssertSaved();
+
+        void SaveBetween()
+        {
+            switch (saveBetween)
+            {
+                case "save":
+                    wb.Save(validate: false);
+                    break;
+                case "save as":
+                    PackageEditor.Save(wb, validate: false);
+                    break;
+                case "failed save" or "failed save as":
+                    var failing = wb.AddWorksheet("Failing");
+                    failing.Cell("A1").InsertData(new[] { "h", "1" });
+                    failing.Range("A1:A2").CreateTable();
+                    failing.Row(2).Delete();
+
+                    // The save writes only the first sheet with the part before it fails.
+                    failing.Position = 3;
+                    Assert.Throws<EmptyTableException>(() =>
+                    {
+                        if (saveBetween == "failed save")
+                            wb.Save(validate: false);
+                        else
+                            PackageEditor.Save(wb, validate: false).Dispose();
+                    });
+                    failing.Delete();
+                    break;
+            }
+        }
+
+        void AssertSaved()
+        {
+            using (var document = SpreadsheetDocument.Open(saved, false))
+            {
+                var workbookPart = document.WorkbookPart!;
+                var sheets = workbookPart.Workbook!.Sheets!.Elements<Sheet>().ToList();
+                CollectionAssert.AreEqual(names, sheets.Select(sheet => sheet.Name!.Value));
+
+                // The two sheets have one part.
+                Assert.AreEqual(names.Count(name => name is "Data" or "Other") + (names.Exists(name => name.StartsWith("Form")) ? 1 : 0), workbookPart.WorksheetParts.Distinct().Count());
+            }
+
+            saved.Position = 0;
+            if (names.Exists(name => name.StartsWith("Form")))
+                AssertLinks(saved, "Data!$B$4", "Data!$A$4:$A$6", "$C$5");
         }
     }
 
