@@ -87,7 +87,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         /// <returns>
         /// <c>false</c> if the parser can't read the formula, e.g. <c>YEAR()</c>. Each calculation of the name throws, until
-        /// the name gets a different formula. So a change of a cell doesn't change the result.
+        /// the name gets a different formula. So the name adds no areas. The formula still depends on its other areas.
         /// </returns>
         internal bool TryGetNameNode(string formula, [NotNullWhen(true)] out ValueNode? node)
         {
