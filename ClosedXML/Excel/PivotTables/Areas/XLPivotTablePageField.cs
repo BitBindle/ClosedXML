@@ -199,6 +199,10 @@ internal class XLPivotTablePageField : IXLPivotField
         // But it's complete kludge with no sane semantic that will be nuked ASAP.
         var pivotField = GetField();
 
+        // The selected values are a filter of the field. The other filters can stay only if the pivot table allows several ones.
+        if (!_pivotTable.AllowMultipleFilters)
+            _pivotTable.OtherContent.RemoveFilters(_filterField.Field);
+
         var nothingSelected = _filterField.ItemIndex is null && !pivotField.MultipleItemSelectionAllowed;
         if (nothingSelected)
         {
