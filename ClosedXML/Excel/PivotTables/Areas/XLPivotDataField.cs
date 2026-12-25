@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Xml.Linq;
 
 namespace ClosedXML.Excel;
 
@@ -106,8 +108,22 @@ internal class XLPivotDataField : IXLPivotValue
             _numberFormat = value is not null
                 ? _pivotTable.Worksheet.Workbook.Styles.RegisterNumberFormat(value.Value)
                 : null;
+            NumberFormatIdWithoutFormat = null;
         }
     }
+
+    /// <summary>
+    /// The <c>numFmtId</c> of the file, if the id is not for a user format and the styles have no format for it. A new
+    /// <see cref="NumberFormatValue"/> replaces it.
+    /// </summary>
+    internal uint? NumberFormatIdWithoutFormat { get; set; }
+
+    /// <summary>
+    /// The extensions of the data field. They have no references to the items or the data fields, so they stay as long as the data
+    /// field. The attribute <c>x14:dataField@pivotShowAs</c> is a calculation in place of <see cref="ShowDataAsFormat"/>. A new
+    /// calculation removes it, because the file format doesn't allow both. Most of its values need a base field.
+    /// </summary>
+    internal IReadOnlyList<XElement> Extensions { get; set; } = [];
 
     #region IXLPivotValue
 
@@ -126,6 +142,7 @@ internal class XLPivotDataField : IXLPivotValue
             if (value is null)
             {
                 _baseField = BaseFieldDefaultValue;
+                RemovePivotShowAs();
                 return;
             }
 
@@ -175,7 +192,11 @@ internal class XLPivotDataField : IXLPivotValue
     public XLPivotCalculation Calculation
     {
         get => ShowDataAsFormat;
-        set => _showDataAsFormat = value;
+        set
+        {
+            _showDataAsFormat = value;
+            RemovePivotShowAs();
+        }
     }
 
     public XLPivotCalculationItem CalculationItem
@@ -318,4 +339,9 @@ internal class XLPivotDataField : IXLPivotValue
     }
 
     #endregion IXPivotValue
+
+    private void RemovePivotShowAs()
+    {
+        Extensions = XLPivotExtensions.RemoveAttribute(Extensions, XLPivotExtensions.X14 + "dataField", "pivotShowAs");
+    }
 }

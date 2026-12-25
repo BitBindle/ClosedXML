@@ -824,6 +824,12 @@ namespace ClosedXML.Excel.IO
                 .OrderBy(x => x.Priority)
                 .ToList();
             SetUniquePriorities(xlConditionalFormats, xlWorksheet.ConditionalFormats, extensionRules, context);
+            foreach (var extensionRule in extensionRules)
+            {
+                if (extensionRule.Id?.Value is { } ruleId)
+                    context.ExtensionRulePriorities[(xlWorksheet, ruleId.ToUpperInvariant())] = extensionRule.Priority!.Value;
+            }
+
             RemoveExtensionsOfDeletedDataBars(worksheet, xlConditionalFormats, cm);
 
             if (!xlConditionalFormats.Any())

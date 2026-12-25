@@ -572,6 +572,7 @@ namespace ClosedXML.Excel
                 }
             }
 
+            PivotTablesWithoutWorksheet = PivotTablesWithoutWorksheet.Load(workbookPart, Styles);
             DrawingReferences.HasReferences |= DrawingReferenceWriter.HasParts(workbookPart);
             SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);

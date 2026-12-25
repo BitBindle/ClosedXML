@@ -298,7 +298,12 @@ public class PivotCacheFieldContentTests
         Assert.AreEqual("0.0\"y\"", loaded.Worksheet("P1").PivotTables.Single().Values.Single().NumberFormat.Format);
     }
 
+    /// <summary>
+    /// Excel has formats that depend on the language of the user, for example 57. The save must keep their ids. The save can give an
+    /// id from 164 to a different format, so such an id goes.
+    /// </summary>
     [Test]
+    [Issue("321")]
     public void Pivot_table_can_have_a_format_id_that_the_styles_do_not_have()
     {
         using var file = CreateFile();
@@ -306,13 +311,41 @@ public class PivotCacheFieldContentTests
         {
             var pivotTable = document.WorkbookPart!.WorksheetParts.SelectMany(part => part.PivotTableParts).First().PivotTableDefinition!;
             pivotTable.PivotFields!.Elements<PivotField>().First().NumberFormatId = 57;
+            pivotTable.PivotFields.Elements<PivotField>().Last().NumberFormatId = 999;
             pivotTable.DataFields!.Elements<DataField>().First().NumberFormatId = 58;
         }
 
         using var wb = new XLWorkbook(file);
+        var sheets = wb.Worksheets.Where(ws => ws.PivotTables.Any()).ToList();
+        Assert.AreEqual(2, sheets.Count);
+        for (var i = 0; i < 2; i++)
+        {
+            using var saved = PackageEditor.Save(wb);
+            CollectionAssert.AreEquivalent(new[] { "57 58", string.Empty }, ReadFormatIds(saved));
+        }
 
-        Assert.AreEqual(2, wb.Worksheets.Sum(ws => ws.PivotTables.Count()));
-        PackageEditor.Save(wb).Dispose();
+        // The copy has only the format of the data field.
+        sheets.ForEach(ws => ws.CopyTo("Copy of " + ws.Name));
+        using (var saved = PackageEditor.Save(wb))
+            CollectionAssert.AreEquivalent(new[] { "57 58", string.Empty, "58", string.Empty }, ReadFormatIds(saved));
+
+        // A format from the API replaces the id.
+        foreach (var value in wb.Worksheets.SelectMany(ws => ws.PivotTables).SelectMany(pivotTable => pivotTable.Values))
+            value.NumberFormat.NumberFormatId = 10;
+
+        using (var saved = PackageEditor.Save(wb))
+            CollectionAssert.AreEquivalent(new[] { "57 10", "10", "10", "10" }, ReadFormatIds(saved));
+
+        static List<string> ReadFormatIds(MemoryStream stream)
+        {
+            using var document = SpreadsheetDocument.Open(stream, false);
+            return document.WorkbookPart!.WorksheetParts.SelectMany(part => part.PivotTableParts).Select(part =>
+            {
+                var ids = part.PivotTableDefinition!.PivotFields!.Elements<PivotField>().Select(field => field.NumberFormatId?.Value)
+                    .Concat(part.PivotTableDefinition.DataFields!.Elements<DataField>().Select(field => field.NumberFormatId?.Value));
+                return string.Join(" ", ids.OfType<uint>());
+            }).ToList();
+        }
     }
 
     /// <summary>
