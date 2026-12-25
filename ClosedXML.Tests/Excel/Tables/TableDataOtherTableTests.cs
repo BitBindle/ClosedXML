@@ -102,6 +102,29 @@ internal class TableDataOtherTableTests
         Assert.AreEqual("B1:C4", table.RangeAddress.ToString());
     }
 
+    // The header row of the different table is in the new rows. The last new row is after the last row of the sheet.
+    [TestCase("E1048574:F1048576")]
+    [TestCase("A1048574:B1048576")]
+    [Issue("283")]
+    public void Data_with_too_many_rows_beside_a_different_table_throws_the_documented_exception(string otherRange)
+    {
+        foreach (var append in new[] { true, false })
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            foreach (var cell in ws.Range("A1048570:F1048574").Cells(cell => cell.Address.ColumnNumber is 2 or 3 || cell.Address.RowNumber == 1048574))
+                cell.Value = cell.Address.ToString();
+            var table = ws.Range("B1048570:C1048572").CreateTable("T");
+            ws.Range(otherRange).CreateTable("U");
+            var data = Enumerable.Repeat(new[] { "x", "y" }, append ? 5 : 7).ToList();
+
+            var exception = Assert.Throws<InvalidOperationException>(() => _ = append ? table.AppendData(data) : table.ReplaceData(data));
+
+            Assert.AreEqual("The sheet has no space for 5 new rows of the table 'T'.", exception.Message);
+            Assert.AreEqual("B1048570:C1048572", table.RangeAddress.ToString());
+        }
+    }
+
     [Test]
     [Issue("283")]
     public void Record_without_a_value_does_not_copy_the_first_column()

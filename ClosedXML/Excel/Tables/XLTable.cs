@@ -2318,7 +2318,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The sheet has no space for all new rows. The table did not change.</exception>
         private void AddMissingDataRow(int otherNewRows)
         {
-            var isMissing = IsLoadedWithoutData && ShowHeaderRow;
+            var isMissing = MissesDataRow;
             ThrowIfNoSpaceBelow(isMissing ? otherNewRows + 1 : otherNewRows);
 
             // The caller reads the fields after the change of the rows. The read throws if two header cells have the same text.
@@ -2335,6 +2335,8 @@ namespace ClosedXML.Excel
 
             Fields.ForEach(f => f.InvalidateColumn());
         }
+
+        private bool MissesDataRow => IsLoadedWithoutData && ShowHeaderRow;
 
         /// <summary>
         /// Check that new rows do not move a row of the table or a value below the table out of the sheet.
@@ -2364,12 +2366,17 @@ namespace ClosedXML.Excel
         /// <exception cref="ArgumentException">
         /// The sheet has no space for all columns of the data. Or the data gives two fields of a different table the same name.
         /// </exception>
+        /// <exception cref="InvalidOperationException">The sheet has no space for all new rows.</exception>
         private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose, bool isAppend, bool propagateExtraColumns)
         {
             using var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
             var records = InsertedRows.Read(reader, transpose, data.Length);
             if (Area.LeftColumn + records.ColumnCount - 1 > XLHelper.MaxColumnNumber)
                 throw new ArgumentException("Data would write out of the sheet.");
+
+            // The check of the names needs the area of the new rows, so the rows must fit in the sheet.
+            if (records.Rows.Count > 0)
+                ThrowIfNoSpaceBelow(records.Rows.Count - (isAppend ? 0 : DataRange?.RowCount() ?? 1) + (MissesDataRow ? 1 : 0));
 
             records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend, propagateExtraColumns);
             return (records.Rows, records.PropCount, records.Rows.Count);
