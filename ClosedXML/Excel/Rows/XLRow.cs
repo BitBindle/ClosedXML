@@ -495,11 +495,11 @@ namespace ClosedXML.Excel
             var source = AsRange();
             var target = (XLCell)row.FirstCell();
             var prepared = target.PrepareRangeCopy(source);
-            row.Clear();
             var newRow = (XLRow)row;
+            using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([newRow]);
             CopyPropertiesTo(newRow);
 
-            // The clear keeps the format of the target row, and a row without a format has the formats of its columns.
+            // The copy keeps the format of the target row, and a row without a format has the formats of its columns.
             if (FormatValue is null)
                 newRow.FormatValue = null;
 

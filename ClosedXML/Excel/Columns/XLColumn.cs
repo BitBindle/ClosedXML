@@ -427,8 +427,8 @@ namespace ClosedXML.Excel
             // Check the copy and read its data before the first change, because both steps can throw.
             var target = (XLCell)column.FirstCell();
             var prepared = target.PrepareRangeCopy(this);
-            column.Clear();
             var newColumn = (XLColumn)column;
+            using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([newColumn]);
             CopyPropertiesTo(newColumn);
             target.CopyFrom(this, prepared);
 

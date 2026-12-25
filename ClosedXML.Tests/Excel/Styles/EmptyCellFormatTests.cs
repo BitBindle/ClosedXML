@@ -458,6 +458,75 @@ public class EmptyCellFormatTests
 
     [Test]
     [Issue("262")]
+    public void Style_change_of_row_counts_cells_and_not_columns_before_last_columns()
+    {
+        using var wb = new XLWorkbook();
+        var sheet = wb.AddWorksheet();
+        sheet.Column("B").Style.Font.Bold = true;
+        sheet.Row(1).Height = 30;
+        RemoveCellFormats((XLWorksheet)sheet);
+        using var saved = PackageEditor.Save(wb);
+        using var stream = PackageEditor.Edit(saved, "xl/worksheets/sheet1.xml", text =>
+            Regex.Replace(text, "<x:cols>.*</x:cols>", "<x:cols><x:col min=\"2\" max=\"300\" style=\"1\" /><x:col min=\"301\" max=\"16384\" hidden=\"1\" style=\"1\" /></x:cols>"));
+        using var loaded = new XLWorkbook(stream);
+        var ws = (XLWorksheet)loaded.Worksheet(1);
+        Assert.AreEqual(299, ws.Internals.ColumnsCollection.Count);
+        Assert.AreEqual(301, ws.Internals.ColumnsCollection.Tail.FirstColumn);
+        Assert.IsEmpty(GetCellsWithFormat(ws));
+
+        ws.Row(1).Style.Font.Italic = true;
+
+        Assert.AreEqual(new[] { "A1" }, GetCellsWithFormat(ws));
+        Assert.AreEqual((false, true, 11), ReadFormat(ws, 1, 1));
+        foreach (var column in new[] { 2, 300, 301, XLHelper.MaxColumnNumber })
+            Assert.AreEqual((true, true, 11), ReadFormat(ws, 1, column), $"Column {column}");
+    }
+
+    [TestCase(301, 300, true, Description = "Without the format of the last columns, the row needs the same number of cells.")]
+    [TestCase(302, 300, false, Description = "The column without an object needs one more cell.")]
+    [Issue("262")]
+    public void Style_change_of_row_keeps_format_of_last_columns_without_more_cells(int firstColumn, int cellCount, bool isBold)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Columns(1, 300).Style.Font.FontSize = 20;
+        ws.Internals.ColumnsCollection.Tail = new XLColumnTail(firstColumn, 10) { FormatValue = GetFormat(wb, true, false, 11) };
+
+        ws.Row(1).Style.Font.Italic = true;
+
+        Assert.AreEqual(cellCount, GetCellsWithFormat(ws).Count);
+        Assert.AreEqual((false, true, 20), ReadFormat(ws, 1, 300));
+        Assert.AreEqual((isBold, true, 11), ReadFormat(ws, 1, firstColumn));
+    }
+
+    [Test]
+    [Issue("262")]
+    public void Copy_to_row_or_column_with_part_of_array_formula_changes_nothing([Values] bool isRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("D4:E5").FormulaArrayA1 = "2+5";
+        ws.Row(1).Height = 50;
+        ws.Row(1).Style.Font.Bold = true;
+        ws.Column(1).Width = 50;
+        ws.Column(1).Style.Font.Bold = true;
+
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            if (isRow)
+                ws.Row(1).CopyTo(ws.Row(4));
+            else
+                ws.Column(1).CopyTo(ws.Column(4));
+        });
+
+        Assert.AreNotEqual(50, ws.Row(4).Height);
+        Assert.AreNotEqual(50, ws.Column(4).Width);
+        Assert.False(ws.Cell("D4").Style.Font.Bold);
+        Assert.True(ws.Cell("D4").HasArrayFormula);
+    }
+
+    [Test]
+    [Issue("262")]
     public void Style_change_of_rows_uses_columns_of_each_sheet()
     {
         using var wb = new XLWorkbook();

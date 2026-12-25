@@ -548,49 +548,80 @@ internal partial class XLCellFormat
     /// with a different format.
     /// </summary>
     /// <remarks>
-    /// The last columns of the sheet without an <see cref="XLColumn"/> can have a different format than the other columns
-    /// without an <see cref="XLColumn"/>. The row gets the format of the larger group, and each column of the other group
-    /// needs a cell. If a row needs more than <see cref="MaxColumnGroupCells"/> cells for this group, it gets the format of
-    /// the sheet and no cells. Then it hides the format of the last columns.
+    /// The last columns of the sheet without an <see cref="XLColumn"/> can have a different format than the sheet. The row
+    /// then gets the format of the sheet or the format of the last columns. The method selects the format that needs fewer
+    /// cells. If both need too many cells, the row gets the format of the sheet and hides the format of the last columns.
     /// </remarks>
     private static (XLCellFormatValue RowFormat, List<KeyValuePair<int, XLCellFormatValue>> CrossFormats) GetColumnCrossFormats(XLWorksheet worksheet, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
     {
         var columns = worksheet.Internals.ColumnsCollection;
         var sheetFormat = modifyFormat(worksheet.GetFormat());
-        var rowFormat = sheetFormat;
+        var tailFormat = columns.Tail?.FormatValue is { } originalTailFormat ? modifyFormat(originalTailFormat) : sheetFormat;
+        var modifiedFormats = new Dictionary<XLCellFormatValue, ModifiedColumnFormat>(ReferenceEqualityComparer<XLCellFormatValue>.Instance);
         var crossFormats = new List<KeyValuePair<int, XLCellFormatValue>>();
-        if (columns.Tail is { FormatValue: { } originalTailFormat } tail)
+        var useTailFormat = false;
+        if (columns.Tail is { } tail && !XLCellFormatValue.HaveSameLook(tailFormat, sheetFormat))
         {
-            var tailFormat = modifyFormat(originalTailFormat);
+            // Count the cells first, because the list can have up to 16 384 cells for a format that the row does not get.
             var columnsBeforeTail = tail.FirstColumn - 1;
-            var tailColumns = XLHelper.MaxColumnNumber - columnsBeforeTail;
-            if (!XLCellFormatValue.HaveSameLook(tailFormat, sheetFormat) && Math.Min(columnsBeforeTail, tailColumns) <= MaxColumnGroupCells)
+            var columnsOfTail = XLHelper.MaxColumnNumber - columnsBeforeTail;
+            var objectsUnlikeSheet = 0;
+            var objectsUnlikeTail = 0;
+            foreach (var (columnNumber, column) in columns)
             {
-                if (columnsBeforeTail <= tailColumns)
-                {
-                    rowFormat = tailFormat;
-                    AddColumnsWithoutObject(XLHelper.MinColumnNumber, columnsBeforeTail, sheetFormat);
-                }
+                if (tail.Contains(columnNumber))
+                    --columnsOfTail;
                 else
-                {
-                    AddColumnsWithoutObject(tail.FirstColumn, tailColumns, tailFormat);
-                }
+                    --columnsBeforeTail;
+
+                var format = GetModifiedColumnFormat(column);
+                if (!format.IsLikeSheet)
+                    ++objectsUnlikeSheet;
+
+                if (!format.IsLikeTail)
+                    ++objectsUnlikeTail;
+            }
+
+            var cellsForSheetFormat = objectsUnlikeSheet + columnsOfTail;
+            var cellsForTailFormat = objectsUnlikeTail + columnsBeforeTail;
+
+            // The columns with an object get their cells without a limit, also when the row hides the format of the last columns.
+            if (Math.Min(cellsForSheetFormat, cellsForTailFormat) <= Math.Max(MaxCellsForLastColumns, objectsUnlikeSheet))
+            {
+                useTailFormat = cellsForTailFormat < cellsForSheetFormat;
+                if (useTailFormat)
+                    AddColumnsWithoutObject(XLHelper.MinColumnNumber, tail.FirstColumn - 1, sheetFormat);
+                else
+                    AddColumnsWithoutObject(tail.FirstColumn, XLHelper.MaxColumnNumber, tailFormat);
             }
         }
 
-        var modifiedFormats = new Dictionary<XLCellFormatValue, XLCellFormatValue>(ReferenceEqualityComparer<XLCellFormatValue>.Instance);
         foreach (var (columnNumber, column) in columns)
         {
-            var format = column.FormatValue is { } columnFormat ? GetModifiedFormat(columnFormat, modifyFormat, modifiedFormats) : sheetFormat;
-            if (!XLCellFormatValue.AreSame(format, rowFormat))
-                crossFormats.Add(new(columnNumber, format));
+            var format = GetModifiedColumnFormat(column);
+            if (!(useTailFormat ? format.IsLikeTail : format.IsLikeSheet))
+                crossFormats.Add(new(columnNumber, format.Format));
         }
 
-        return (rowFormat, crossFormats);
+        return (useTailFormat ? tailFormat : sheetFormat, crossFormats);
 
-        void AddColumnsWithoutObject(int firstColumn, int count, XLCellFormatValue format)
+        // Many columns can have the same format, so modify and compare it only one time.
+        ModifiedColumnFormat GetModifiedColumnFormat(XLColumn column)
         {
-            for (var columnNumber = firstColumn; columnNumber < firstColumn + count; ++columnNumber)
+            var originalFormat = column.FormatValue ?? worksheet.GetFormat();
+            if (!modifiedFormats.TryGetValue(originalFormat, out var modifiedFormat))
+            {
+                var format = modifyFormat(originalFormat);
+                modifiedFormat = new ModifiedColumnFormat(format, XLCellFormatValue.HaveSameLook(format, sheetFormat), XLCellFormatValue.HaveSameLook(format, tailFormat));
+                modifiedFormats.Add(originalFormat, modifiedFormat);
+            }
+
+            return modifiedFormat;
+        }
+
+        void AddColumnsWithoutObject(int firstColumn, int lastColumn, XLCellFormatValue format)
+        {
+            for (var columnNumber = firstColumn; columnNumber <= lastColumn; ++columnNumber)
             {
                 if (!columns.ContainsKey(columnNumber))
                     crossFormats.Add(new(columnNumber, format));
@@ -601,7 +632,15 @@ internal partial class XLCellFormat
     /// <summary>
     /// The largest number of cells that a style change makes in a row to keep the format of the last columns of the sheet.
     /// </summary>
-    private const int MaxColumnGroupCells = 256;
+    private const int MaxCellsForLastColumns = 256;
+
+    /// <summary>
+    /// The modified format of a column.
+    /// </summary>
+    /// <param name="Format">The modified format.</param>
+    /// <param name="IsLikeSheet">Does an empty cell look the same with the modified format of the sheet?</param>
+    /// <param name="IsLikeTail">Does an empty cell look the same with the modified format of the last columns?</param>
+    private readonly record struct ModifiedColumnFormat(XLCellFormatValue Format, bool IsLikeSheet, bool IsLikeTail);
 
     /// <summary>
     /// Get the modified format. Many rows or columns can have the same format, so modify it only one time.
