@@ -463,6 +463,8 @@ namespace ClosedXML.Excel.CalcEngine
             return rest.Length >= 3;
         }
 
+        private static readonly string[] DateFormat15DatePatterns = { "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy" };
+
         private static readonly string[] DateFormat15Patterns =
         {
             "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy",
@@ -520,14 +522,15 @@ namespace ClosedXML.Excel.CalcEngine
             // The date patterns and the names of the months depend on the locale.
             CalculationRecorder.Current?.LocaleIfDigit(text);
 
-            return TryParseDate(text, culture, timeProvider, out serialDateTime) ||
+            return TryParseDate(text, culture, timeProvider, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||
                    TryParseDateAndTime(text, culture, timeProvider, out serialDateTime);
         }
 
         /// <summary>
         /// Parse a date and a time that are not in the patterns of a culture. The hour can be 24 or more, or it has no minutes, e.g.
-        /// <c>2026/7/7 6 PM</c>. The time can also be first. The minutes and the seconds are less than 60.
+        /// <c>2026/7/7 6 PM</c>. The time can also be first. The minutes and the seconds are less than 60. The text has only one
+        /// time.
         /// </summary>
         private static bool TryParseDateAndTime(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
         {
@@ -541,8 +544,8 @@ namespace ClosedXML.Excel.CalcEngine
                 // The time is the faster check, and it has no letter before its first digit.
                 var first = text[..i];
                 var second = text[(i + 1)..].TrimStart(' ');
-                if ((char.IsAsciiDigit(second[0]) && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, out var date)) ||
-                    (char.IsAsciiDigit(first[0]) && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, out date)))
+                if ((char.IsAsciiDigit(second[0]) && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, hasTime: false, out var date)) ||
+                    (char.IsAsciiDigit(first[0]) && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, hasTime: false, out date)))
                 {
                     serialDateTime = date + time;
                     return true;
@@ -592,21 +595,28 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse a date, optionally with a time in one of the patterns of the culture.
         /// </summary>
-        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
+        /// <param name="text">The text to parse.</param>
+        /// <param name="culture">The culture of the patterns and of the names of months.</param>
+        /// <param name="timeProvider">The clock that gives the year of a date without a year.</param>
+        /// <param name="hasTime">Can the text have a time after the date?</param>
+        /// <param name="serialDateTime">The parsed date.</param>
+        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, bool hasTime, out double serialDateTime)
         {
             const DateTimeStyles dateStyle = DateTimeStyles.NoCurrentDateDefault | DateTimeStyles.AllowInnerWhite | DateTimeStyles.AllowTrailingWhite;
 
             // This date varies by the culture. Keep first before other standard patterns. Must be for both yy and yyyy.
             // Format 14 : short date (for en 'm/d/yyyy')
             // Format 22 : short date + hours (for en 'm/d/yyyy h:mm')
-            if (DateTimeParser.TryParseCultureDate(text, culture, out var dateFormat14Or22))
+            if (DateTimeParser.TryParseCultureDate(text, culture, hasTime, out var dateFormat14Or22))
             {
                 return ToSerialDate(dateFormat14Or22, out serialDateTime);
             }
 
             // Date with names of months. The names of months differ across cultures.
             // Format 15 'd-mmm-yy', optionally with time (e.g. '15-Jan-2011 3:30 PM' or '15-Jan-2011 15:30:45')
-            var dateFormat15Patterns = DateTimeParser.MayHaveDateWithSeconds(text, culture) ? DateFormat15PatternsWithSeconds : DateFormat15Patterns;
+            var dateFormat15Patterns = !hasTime ? DateFormat15DatePatterns
+                : DateTimeParser.MayHaveDateWithSeconds(text, culture) ? DateFormat15PatternsWithSeconds
+                : DateFormat15Patterns;
             if (DateTime.TryParseExact(text, dateFormat15Patterns, culture, dateStyle, out var dateFormat15))
             {
                 return ToSerialDate(dateFormat15, out serialDateTime);

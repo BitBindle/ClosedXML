@@ -1159,6 +1159,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal static bool TryParseLongDate(string text, CultureInfo culture, out double serialDate)
         {
+            serialDate = default;
+            if (text.Length > ScalarValue.MaxNumberTextLength)
+                return false;
+
             // No idea how Date/Time parsing works, good enough for initial approach
             var cultureFormat = culture.DateTimeFormat;
             var dateFormats = new[]

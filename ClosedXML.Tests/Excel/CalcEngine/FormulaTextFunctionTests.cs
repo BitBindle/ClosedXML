@@ -55,6 +55,8 @@ public class FormulaTextFunctionTests
     [TestCase("SUM(OTHER:sheet1!a2)", "=SUM(Other:Sheet1!A2)")]
     [TestCase("SUM('other:MY sheet'!a2)", "=SUM('Other:My Sheet'!A2)")]
     [TestCase("'it''s'!a1+'IT''S'!A1", "='It''s'!A1+'It''s'!A1")]
+    [TestCase("'TRUE'!a1+'true'!A2", "='TRUE'!A1+'TRUE'!A2")]
+    [TestCase("SUM('sheet1:true'!a1)", "=SUM('Sheet1:TRUE'!A1)")]
     [TestCase("LET(Xy,1,xY+1)", "=LET(Xy,1,Xy+1)")]
     [TestCase("LAMBDA(Ab,aB+1)(2)", "=LAMBDA(Ab,Ab+1)(2)")]
     [TestCase("LAMBDA(Ab,[Cd],AB+cd)(2)", "=LAMBDA(Ab,[Cd],Ab+Cd)(2)")]
@@ -66,6 +68,7 @@ public class FormulaTextFunctionTests
         using var wb = new XLWorkbook();
         var ws = CreateSheet(wb);
         wb.AddWorksheet("It's");
+        wb.AddWorksheet("TRUE");
         ws.Cell("H1").FormulaA1 = formula;
         ws.Cell("J1").FormulaA1 = "FORMULATEXT(H1)";
         Assert.AreEqual(expected, ws.Cell("J1").Value);

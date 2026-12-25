@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
@@ -14,22 +16,26 @@ internal sealed record TextFormatNames(string? General, string ColorPrefix, stri
 {
     internal static readonly TextFormatNames English = new("General", "Color", ["Black", "Blue", "Cyan", "Green", "Magenta", "Red", "White", "Yellow"]);
 
-    internal static TextFormatNames Get(CultureInfo culture) => GetLanguage(culture) switch
+    /// <summary>
+    /// The names by the language. Traditional Chinese has its own names.
+    /// </summary>
+    private static readonly FrozenDictionary<string, TextFormatNames> Languages = new Dictionary<string, TextFormatNames>
     {
-        "de" => new("Standard", "Farbe", ["Schwarz", "Blau", "Zyan", "Grün", "Magenta", "Rot", "Weiß", "Gelb"]),
-        "es" => new("Estándar", "Color", ["Negro", "Azul", "Cian", "Verde", "Magenta", "Rojo", "Blanco", "Amarillo"]),
-        "fr" => new("Standard", "Couleur", ["Noir", "Bleu", "Cyan", "Vert", "Magenta", "Rouge", "Blanc", "Jaune"]),
-        "it" => new("Standard", "Colore", ["Nero", "Blu", "Celeste", "Verde", "Fucsia", "Rosso", "Bianco", "Giallo"]),
-        "nl" => new("Standaard", "Kleur", ["Zwart", "Blauw", "Cyaan", "Groen", "Magenta", "Rood", "Wit", "Geel"]),
-        "pt" => new("Geral", "Cor", ["Preto", "Azul", "Ciano", "Verde", "Magenta", "Vermelho", "Branco", "Amarelo"]),
-        "ru" => new("Основной", "Цвет", ["Черный", "Синий", "Голубой", "Зеленый", "Фиолетовый", "Красный", "Белый", "Желтый"]),
-        "th" => new(null, "สี", ["ดำ", "น้ำเงิน", "ฟ้า", "เขียว", "ม่วงมาเจนต้า", "แดง", "ขาว", "เหลือง"]),
-        "ko" => new("G/표준", "색", ["검정", "파랑", "녹청", "녹색", "자홍", "빨강", "흰색", "노랑"]),
-        "ja" => new("G/標準", "色", ["黒", "青", "水", "緑", "紫", "赤", "白", "黄", "水色"]),
-        "zh" => new("G/通用格式", "颜色", ["黑色", "蓝色", "蓝绿色", "绿色", "洋红", "红色", "白色", "黄色"]),
-        "zh-Hant" => new("G/通用格式", "色彩", ["黑色", "藍色", "青色", "綠色", "洋紅", "紅色", "白色", "黃色"]),
-        _ => English
-    };
+        ["de"] = new("Standard", "Farbe", ["Schwarz", "Blau", "Zyan", "Grün", "Magenta", "Rot", "Weiß", "Gelb"]),
+        ["es"] = new("Estándar", "Color", ["Negro", "Azul", "Cian", "Verde", "Magenta", "Rojo", "Blanco", "Amarillo"]),
+        ["fr"] = new("Standard", "Couleur", ["Noir", "Bleu", "Cyan", "Vert", "Magenta", "Rouge", "Blanc", "Jaune"]),
+        ["it"] = new("Standard", "Colore", ["Nero", "Blu", "Celeste", "Verde", "Fucsia", "Rosso", "Bianco", "Giallo"]),
+        ["nl"] = new("Standaard", "Kleur", ["Zwart", "Blauw", "Cyaan", "Groen", "Magenta", "Rood", "Wit", "Geel"]),
+        ["pt"] = new("Geral", "Cor", ["Preto", "Azul", "Ciano", "Verde", "Magenta", "Vermelho", "Branco", "Amarelo"]),
+        ["ru"] = new("Основной", "Цвет", ["Черный", "Синий", "Голубой", "Зеленый", "Фиолетовый", "Красный", "Белый", "Желтый"]),
+        ["th"] = new(null, "สี", ["ดำ", "น้ำเงิน", "ฟ้า", "เขียว", "ม่วงมาเจนต้า", "แดง", "ขาว", "เหลือง"]),
+        ["ko"] = new("G/표준", "색", ["검정", "파랑", "녹청", "녹색", "자홍", "빨강", "흰색", "노랑"]),
+        ["ja"] = new("G/標準", "色", ["黒", "青", "水", "緑", "紫", "赤", "白", "黄", "水色"]),
+        ["zh"] = new("G/通用格式", "颜色", ["黑色", "蓝色", "蓝绿色", "绿色", "洋红", "红色", "白色", "黄色"]),
+        ["zh-Hant"] = new("G/通用格式", "色彩", ["黑色", "藍色", "青色", "綠色", "洋紅", "紅色", "白色", "黃色"]),
+    }.ToFrozenDictionary();
+
+    internal static TextFormatNames Get(CultureInfo culture) => Languages.GetValueOrDefault(GetLanguage(culture), English);
 
     /// <summary>
     /// Is the text a color, e.g. <c>Red</c> or <c>Color5</c>?

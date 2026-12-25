@@ -338,10 +338,13 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             if (!worksheets.TryGetWorksheet(first.ToString(), out var firstSheet) || !worksheets.TryGetWorksheet(last.ToString(), out var lastSheet))
                 return;
 
-            var isQuoted = NameUtils.ShouldQuote(firstSheet.Name.AsSpan()) || NameUtils.ShouldQuote(lastSheet.Name.AsSpan());
+            var isQuoted = ShouldQuote(firstSheet.Name) || ShouldQuote(lastSheet.Name);
             var names = first == last ? firstSheet.Name : $"{firstSheet.Name}:{lastSheet.Name}";
             var end = Formula.LastIndexOf('!', range.End - 1, range.End - range.Start);
             Replace(range.Start, end - range.Start, isQuoted ? names.AlwaysEscapeSheetName() : names);
+
+            // The parser package does not quote TRUE and FALSE. Excel does, because they are also logical values.
+            static bool ShouldQuote(string name) => NameUtils.ShouldQuote(name.AsSpan()) || bool.TryParse(name, out _);
         }
 
         internal LocalNameUse ReplaceLocalName(int start, string name, string format)

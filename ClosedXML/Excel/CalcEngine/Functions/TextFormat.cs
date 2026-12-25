@@ -26,6 +26,11 @@ internal sealed class TextFormat
     /// </summary>
     private NumberFormat? _fractionFormat;
     private string? _numerator;
+
+    /// <summary>
+    /// The character in both formats for a slash that is not the slash of the fraction, e.g. in <c>0 1/8" km/h"</c>.
+    /// </summary>
+    private char _literalSlash;
     private readonly bool _isLiteral;
     private readonly bool _showsSignOfSmallNumber;
 
@@ -53,13 +58,16 @@ internal sealed class TextFormat
         if (_isLiteral && number < 0)
             return "-" + _format.Format(-number, culture);
 
-        if (Math.Abs(number) >= maxExact)
-            return FormatLargeNumber(number, culture);
+        var text = Math.Abs(number) >= maxExact
+            ? FormatLargeNumber(number, culture)
+            : _format.Format(LimitSmallNumber(number), culture);
+        if (_fractionFormat is null)
+            return text;
 
-        var text = _format.Format(LimitSmallNumber(number), culture);
-        return _fractionFormat is not null && text.Contains('/')
-            ? ReplaceNumerator(_fractionFormat.Format(number, culture))
-            : text;
+        if (text.Contains('/'))
+            text = ReplaceNumerator(_fractionFormat.Format(number, culture));
+
+        return text.Replace(_literalSlash, '/');
     }
 
     private string ReplaceNumerator(string text)
@@ -266,7 +274,13 @@ internal sealed class TextFormat
     /// </summary>
     private TextFormat WithNumerator(string format, Range numerator)
     {
-        var (start, end) = (format[..numerator.Start], format[numerator.End..]);
+        const char firstPrivateCharacter = '\uE000';
+        _literalSlash = firstPrivateCharacter;
+        while (format.Contains(_literalSlash))
+            _literalSlash++;
+
+        var start = format[..numerator.Start].Replace('/', _literalSlash);
+        var end = "/" + format[(numerator.End.Value + 1)..].Replace('/', _literalSlash);
         _numerator = format[numerator];
         _format = new NumberFormat(start + "#" + end);
         _fractionFormat = new NumberFormat(start + "?" + end);

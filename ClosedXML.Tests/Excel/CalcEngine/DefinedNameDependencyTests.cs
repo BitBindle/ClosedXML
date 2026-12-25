@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Tests.Utils;
@@ -465,9 +464,7 @@ internal class DefinedNameDependencyTests
         source.Worksheet(1).Cell("A1").FormulaA1 = "Alias_0";
         source.Worksheet(1).Cell("C1").FormulaA1 = "B9*10";
         XLWorkbook wb = null;
-        var thread = new Thread(() => wb = SaveAndLoad(source), 64 * 1024 * 1024);
-        thread.Start();
-        thread.Join();
+        Assert.IsNull(SmallStack.RunWithLargeStack(() => wb = SaveAndLoad(source)));
         var exception = SmallStack.Run(() =>
         {
             // The result of the file does not change after a change of a different cell.

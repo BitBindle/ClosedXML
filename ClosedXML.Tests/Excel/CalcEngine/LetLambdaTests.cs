@@ -448,9 +448,7 @@ public class LetLambdaTests
 
         // The first evaluation has a large stack. It parses all names.
         XLCellValue result = Blank.Value;
-        var thread = new Thread(() => result = ws.Evaluate("Alias_0"), 64 * 1024 * 1024);
-        thread.Start();
-        thread.Join();
+        Assert.IsNull(SmallStack.RunWithLargeStack(() => result = ws.Evaluate("Alias_0")));
         var exception = SmallStack.Run(() => ws.Evaluate("Alias_0"));
         Assert.AreEqual(7, result);
         Assert.IsInstanceOf<ExpressionParseException>(exception);

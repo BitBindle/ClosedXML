@@ -5,8 +5,8 @@ using System.Threading;
 namespace ClosedXML.Tests.Utils
 {
     /// <summary>
-    /// Runs code with little stack. The stack size of a <see cref="Thread"/> is not sufficient for this. On Linux, a new thread
-    /// can get the memory of an old thread, and its stack can have four times the size.
+    /// Runs code in a new thread with a small or a large stack. The stack size of a <see cref="Thread"/> is not sufficient for a
+    /// small stack. On Linux, a new thread can get the memory of an old thread, and its stack can have four times the size.
     /// </summary>
     internal static class SmallStack
     {
@@ -17,10 +17,21 @@ namespace ClosedXML.Tests.Utils
         private const int RemainingCalls = 3000;
 
         /// <summary>
-        /// Run the <paramref name="action"/> in a new thread.
+        /// Run the <paramref name="action"/> with a stack that is too small for a formula with many levels.
         /// </summary>
         /// <returns>The exception of the <paramref name="action"/>, or null.</returns>
         internal static Exception Run(Action action)
+        {
+            return RunInThread(() => RunAtDepth(GetMaxDepth(0) - RemainingCalls, action), 256 * 1024);
+        }
+
+        /// <summary>
+        /// Run the <paramref name="action"/> with a stack that is sufficient for a formula with many levels.
+        /// </summary>
+        /// <returns>The exception of the <paramref name="action"/>, or null.</returns>
+        internal static Exception RunWithLargeStack(Action action) => RunInThread(action, 64 * 1024 * 1024);
+
+        private static Exception RunInThread(Action action, int maxStackSize)
         {
             Exception exception = null;
             var thread = new Thread(
@@ -28,14 +39,14 @@ namespace ClosedXML.Tests.Utils
                 {
                     try
                     {
-                        RunAtDepth(GetMaxDepth(0) - RemainingCalls, action);
+                        action();
                     }
                     catch (Exception e)
                     {
                         exception = e;
                     }
                 },
-                256 * 1024);
+                maxStackSize);
             thread.Start();
             thread.Join();
             return exception;

@@ -127,9 +127,13 @@ namespace ClosedXML.Excel.CalcEngine
                     num = num * 10 + t[i] - '0';
                     digitCount++;
                     i++;
+
+                    // A longer number does not fit in an integer.
+                    if (num > 9999)
+                        return false;
                 }
 
-                if (digitCount == 0 || num > 9999)
+                if (digitCount == 0)
                     return false;
                 if (t[start] == '0' && digitCount > 2)
                     return false;
@@ -138,12 +142,18 @@ namespace ClosedXML.Excel.CalcEngine
 
             static int ReadFractionInMs(ref int i, string t)
             {
+                // The digits after the first nine have no effect on the milliseconds, and they do not fit in an integer.
+                const int maxDigits = 9;
                 var num = 0;
                 var digitCount = 0;
                 while (i < t.Length && t[i] >= '0' && t[i] <= '9')
                 {
-                    num = num * 10 + t[i] - '0';
-                    digitCount++;
+                    if (digitCount < maxDigits)
+                    {
+                        num = num * 10 + t[i] - '0';
+                        digitCount++;
+                    }
+
                     i++;
                 }
 

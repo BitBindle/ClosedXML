@@ -41,6 +41,15 @@ public class TextRuleTests
     [TestCase("2026/1/1 1:60", null)]
     [TestCase("2026/1/1 2026/1/1", null)]
     [TestCase("1:30 1:30", null)]
+    [TestCase("2026/1/1 1:30 2:30", null)]
+    [TestCase("2:30 2026/1/1 1:30", null)]
+    [TestCase("2026/1/1 0:00 2:30", null)]
+    [TestCase("1-Jan-2026 1:30 2:30", null)]
+    [TestCase("6 PM 1-Jan-2026 1:30 PM", null)]
+    [TestCase("6 PM 1-Jan-2026", 46023.75)]
+    // The digits of a time can be more than an integer has.
+    [TestCase("42949672960:00", null)]
+    [TestCase("1:30.99999999999999", 91 / 86400d)]
     // Excel has a limit for the exponent, and a very small number is zero.
     [TestCase("9.99e307", 9.99e307)]
     [TestCase("1e308", null)]
@@ -90,7 +99,63 @@ public class TextRuleTests
         AssertValue("\u20AC1" + new string(' ', 253), "de-CH", null);
         Assert.AreEqual(1d / 16, wb.Evaluate("TIMEVALUE(\"1:30\"&REPT(\" \",251))"));
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"2026-01-01\"&REPT(\" \",246))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"1/1/2026\"&REPT(\" \",250))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"January 2026\"&REPT(\" \",250))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("VALUE(\"January 2026\"&REPT(\" \",250))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("VALUE(\"(5%)\"&REPT(\" \",252))"));
+        Assert.AreEqual(46023, wb.Evaluate("DATEVALUE(\"1/1/2026\"&REPT(\" \",247))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("NUMBERVALUE(\"1:30\"&REPT(\" \",252))"));
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("NUMBERVALUE(REPT(\" \",255)&\"1\")"));
+    }
+
+    [Test]
+    public void Criterion_longer_than_255_characters_is_not_number()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("B1").FormulaA1 = "COUNTIF(A1,REPT(\" \",254)&\"1\")";
+        ws.Cell("B2").FormulaA1 = "COUNTIF(A1,REPT(\" \",255)&\"1\")";
+        Assert.AreEqual(1, ws.Cell("B1").Value);
+        Assert.AreEqual(0, ws.Cell("B2").Value);
+    }
+
+    [Test]
+    public void Combination_of_parts_has_value_only_if_the_model_accepts_it()
+    {
+        // The model knows the kind and the value of each part, so it does not parse a text.
+        var dates = new (string Text, double Value)[] { ("2026/7/7", 46210), ("2026-01-01", 46023), ("1/2/2006", 38719), ("15-Jan-2011", 40558), ("22-May-11", 40685), ("Aug 1, 2026", 46235) };
+        var times = new (string Text, double Value)[] { ("1:30", 1.5 / 24), ("0:00", 0), ("13:05:10", 47110 / 86400d), ("6 PM", 0.75), ("12 am", 0), ("1:30 PM", 13.5 / 24), ("1:30:15 AM", 5415 / 86400d), ("25:30", 25.5 / 24), ("24:00:00", 1) };
+        var numbers = new (string Text, double Value)[] { ("5", 5), ("1,234.5", 1234.5), ("$5", 5), ("7\u20AC", 7), ("50%", 0.5), ("%5", 0.05), ("-3", -3), ("(4)", -4), ("2e2", 200) };
+        var parts = new[] { ('d', dates), ('t', times), ('n', numbers) };
+        var random = new Random(340);
+        var accepted = 0;
+        for (var i = 0; i < 20_000; i++)
+        {
+            var count = random.Next(1, 4);
+            var kinds = string.Empty;
+            var text = string.Empty;
+            var value = 0d;
+            for (var j = 0; j < count; j++)
+            {
+                var (kind, items) = parts[random.Next(parts.Length)];
+                var item = items[random.Next(items.Length)];
+                kinds += kind;
+                value += item.Value;
+                text += (j > 0 ? new string(' ', random.Next(1, 4)) : string.Empty) + item.Text;
+            }
+
+            // A date or a time can't have a sign, a currency or a percent.
+            var hasSymbol = kinds != "n" && random.Next(4) == 0;
+            if (hasSymbol)
+                text = random.Next(6) switch { 0 => "$" + text, 1 => text + "$", 2 => text + "%", 3 => "%" + text, 4 => "-" + text, _ => $"({text})" };
+
+            double? expected = !hasSymbol && kinds is ("d" or "t" or "n" or "dt" or "td") ? value : null;
+            accepted += expected is null ? 0 : 1;
+            AssertValue(text + new string(' ', random.Next(3)), "en-US", expected);
+        }
+
+        Assert.That(accepted, Is.InRange(5_000, 15_000));
     }
 
     // Japanese and Chinese have both widths of the symbol.
@@ -237,6 +302,17 @@ public class TextRuleTests
     [TestCase(-0.5, "0 1/8 x", "-0 1/8 x")]
     [TestCase(0.5, "# 1/#", " 1/2")]
     [TestCase(0.045, "00 00/00", "00 04/89")]
+    // A slash in a text or after a backslash is not the slash of the fraction.
+    [TestCase(1.5, "\"a/b \"0 1/8", "a/b 1 1/8")]
+    [TestCase(1.5, "\"9/9 \"0 1/8", "9/9 1 1/8")]
+    [TestCase(2, "0 1/8\" km/h\"", "2 km/h")]
+    [TestCase(1.5, "0 1/8\" km/h\"", "1 1/8 km/h")]
+    [TestCase(1.5, "\\/0 1/8\\/", "/1 1/8/")]
+    [TestCase(1.5, "[$a/b] 0 1/8", "a/b 1 1/8")]
+    [TestCase(1.5, "\"\uE000/\"0 1/8", "\uE000/1 1/8")]
+    [TestCase(1E+15, "0 1/8\" km/h\"", "1000000000000000 km/h")]
+    [TestCase(-0.5, "\"a/b \"0 1/8", "-a/b 0 1/8")]
+    [TestCase(1.5, "\"5\"0 1/8", "51 1/8")]
     [TestCase(0.5, "0 ?/16", "0 8/16")]
     // Excel does not accept these formats.
     [TestCase(5, "n", null)]

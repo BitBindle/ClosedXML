@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Threading;
 
 namespace ClosedXML.Tests.Excel.CalcEngine
 {
@@ -605,7 +604,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             using var wb = new XLWorkbook();
             var ws = (XLWorksheet)wb.AddWorksheet();
             Formula formula = null;
-            var parseException = RunOnThread(() => formula = wb.CalcEngine.Parse(DeepFormula(nesting)), 64 * 1024 * 1024);
+            var parseException = SmallStack.RunWithLargeStack(() => formula = wb.CalcEngine.Parse(DeepFormula(nesting)));
             Assert.That(parseException, Is.Null);
 
             var dependencies = SmallStack.Run(
@@ -628,24 +627,5 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             'A' => string.Concat(Enumerable.Repeat("ABS(", 1600)) + "1" + new string(')', 1600),
             _ => throw new ArgumentOutOfRangeException(nameof(nesting))
         };
-
-        private static Exception RunOnThread(Action action, int maxStackSize)
-        {
-            Exception exception = null;
-            var thread = new Thread(() =>
-            {
-                try
-                {
-                    action();
-                }
-                catch (Exception e)
-                {
-                    exception = e;
-                }
-            }, maxStackSize);
-            thread.Start();
-            thread.Join();
-            return exception;
-        }
     }
 }
