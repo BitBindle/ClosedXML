@@ -1759,7 +1759,7 @@ namespace ClosedXML.Excel
         /// Calculate the changed formulas of the workbook, if a cell of the areas needs it. Call it before code that reads the
         /// stored values, for example a sort.
         /// </summary>
-        private protected void CalculateFormulasIn(IEnumerable<Area> areas)
+        internal void CalculateFormulasIn(IEnumerable<Area> areas)
         {
             var needsCalculation = areas
                 .SelectMany(area => Worksheet.Internals.CellsCollection.GetCells(area, cell => cell.Formula is not null))
