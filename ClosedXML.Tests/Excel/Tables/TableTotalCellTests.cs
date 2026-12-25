@@ -162,6 +162,32 @@ public class TableTotalCellTests
 
     [Test]
     [Issue("230")]
+    public void Recalculation_with_collections_uses_the_last_result_of_an_array_formula([Values] bool isReadFirst)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("K1").Value = "A";
+        ws.Cell("A1").FormulaA1 = "K1";
+        if (isReadFirst)
+            ws.Cell("F1").FormulaA1 = "H1";
+
+        // The first pass fails, because the array formula is in a cycle. Then the reference becomes an error.
+        ws.Range("G1:H1").FormulaArrayA1 = "IF(ISNUMBER(SUM(T[A])),INDIRECT(\"H1\"),1)";
+        if (!isReadFirst)
+            ws.Cell("F1").FormulaA1 = "H1";
+
+        wb.RecalculateAllFormulas([]);
+
+        ws.Cell("K1").Value = "x:y";
+        var failed = new List<IXLCell>();
+        wb.RecalculateAllFormulas(failed);
+
+        Assert.AreEqual(((XLCellValue)1, (XLCellValue)1), (ws.Cell("G1").CachedValue, ws.Cell("F1").CachedValue));
+        CollectionAssert.IsEmpty(failed);
+    }
+
+    [Test]
+    [Issue("230")]
     public void Text_of_a_formula_has_the_new_field_name([Values] bool isCalculatedName, [Values] bool recalculatesAll)
     {
         using var wb = new XLWorkbook();
@@ -570,6 +596,34 @@ public class TableTotalCellTests
         Assert.AreEqual((XLCellValue)(range == "A2:B4" ? 2 : 5), cell.Value);
         Assert.AreEqual(hasFunction ? XLTotalsRowFunction.Sum : XLTotalsRowFunction.Custom, table.Field("A").TotalsRowFunction);
         CollectionAssert.AreEqual(Enumerable.Repeat(XLTotalsRowFunction.None, table.Fields.Count() - 1), table.Fields.SkipLast(1).Select(field => field.TotalsRowFunction));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Resize_to_a_header_row_with_a_different_case_keeps_all_totals([Values("A2:B4", "A2:B5", "A2:B7")] string range, [Values] bool hasLabel)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        ws.Cell("A2").InsertData(new object[] { ("b", "A") });
+        var fields = table.Fields.ToList();
+        if (hasLabel)
+            fields[0].TotalsRowLabel = "Total";
+        else
+            fields[0].TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+        fields[1].TotalsRowFunction = XLTotalsRowFunction.Maximum;
+
+        table.Resize(range);
+
+        Assert.AreEqual(("A", "b"), (fields[0].Name, fields[1].Name));
+        Assert.AreEqual("SUBTOTAL(104,[b])", fields[1].TotalsCell!.FormulaA1);
+        Assert.AreEqual(XLTotalsRowFunction.Maximum, fields[1].TotalsRowFunction);
+        Assert.AreEqual(hasLabel ? "" : "SUBTOTAL(109,[A])", fields[0].TotalsCell!.FormulaA1);
+        Assert.AreEqual(hasLabel ? XLTotalsRowFunction.None : XLTotalsRowFunction.Sum, fields[0].TotalsRowFunction);
+        Assert.AreEqual(hasLabel ? "Total" : null, fields[0].TotalsRowLabel);
+        if (hasLabel)
+            Assert.AreEqual("Total", fields[0].TotalsCell!.Value.GetText());
     }
 
     [TestCase("A", "New", "B", "SUM([A])", "SUM(T[A])", 1)]

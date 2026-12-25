@@ -947,7 +947,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the cell that has the formula. An array formula can be calculated through each cell of its range.
         /// </summary>
-        private static SheetPoint GetFormulaCell(XLCellFormula formula, SheetPoint current)
+        internal static SheetPoint GetFormulaCell(XLCellFormula formula, SheetPoint current)
         {
             return formula.Type == FormulaType.Array ? new SheetPoint(current.SheetName, formula.Range.FirstPoint) : current;
         }
@@ -1428,7 +1428,11 @@ namespace ClosedXML.Excel.CalcEngine
                 items!.Remove(item);
         }
 
-        private bool IsCalculated(XLCell cell) => _cells.ContainsKey(new SheetPoint(cell.Worksheet.Name, cell.Point));
+        private bool IsCalculated(XLCell cell)
+        {
+            var point = new SheetPoint(cell.Worksheet.Name, cell.Point);
+            return _cells.ContainsKey(cell.Formula is { } formula ? XLCalcEngine.GetFormulaCell(formula, point) : point);
+        }
     }
 
     internal delegate AnyValue CalcEngineFunction(CalcContext ctx, Span<AnyValue> arg);

@@ -778,11 +778,15 @@ namespace ClosedXML.Excel
 
             _fieldNames = newFieldNames;
             _hasMovedFields = false;
+
+            // A new name writes the total, and the write reads the totals of all fields at that position.
+            for (var i = 0; i < names.Count; ++i)
+                newFieldNames[names[i]].Index = i;
+
             for (var i = 0; i < names.Count; ++i)
             {
                 var name = names[i];
                 var field = newFieldNames[name];
-                field.Index = i;
                 field.CalculatedColumnFormula?.MoveToField();
                 if (field.LastReadName != name && isAfterCalculation)
                     field.SetNameAfterCalculation(name);
