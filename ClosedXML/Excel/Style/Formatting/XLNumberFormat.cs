@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using static ClosedXML.Excel.XLPredefinedFormat.DateTime;
 
 namespace ClosedXML.Excel;
@@ -6,7 +7,7 @@ namespace ClosedXML.Excel;
 /// <summary>
 /// A strongly typed number format.
 /// </summary>
-internal readonly record struct XLNumberFormat : IEquatable<string>
+internal readonly partial record struct XLNumberFormat : IEquatable<string>
 {
     private readonly string _format;
 
@@ -60,6 +61,21 @@ internal readonly record struct XLNumberFormat : IEquatable<string>
 
         return XLDataType.Number;
     }
+
+    /// <summary>
+    /// Does the format show a time or an elapsed time (for example <c>[h]:mm</c>), but no day, month name or year?
+    /// </summary>
+    internal bool HasTimeWithoutDate()
+    {
+        return (GetNumberDataType() == XLDataType.TimeSpan || ElapsedTimeRegex().IsMatch(_format)) && !DateRegex().IsMatch(_format);
+    }
+
+    // Each regex skips a text in quotation marks and the character after a backslash, an underscore or an asterisk.
+    [GeneratedRegex("""\A([^"\\_*\[]|"[^"]*"|[\\_*].|\[(?!(h+|m+|s+)\]))*\[(h+|m+|s+)\]""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
+    private static partial Regex ElapsedTimeRegex();
+
+    [GeneratedRegex("""\A((?!mmm)[^"\\_*\[dy]|"[^"]*"|[\\_*].|\[[^\]]*\])*(d|y|mmm)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
+    private static partial Regex DateRegex();
 
     private static bool IsDateTimeFormat(int numberFormatId)
     {

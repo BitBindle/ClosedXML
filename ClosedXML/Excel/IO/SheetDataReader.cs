@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Xml;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Extensions;
@@ -22,6 +23,21 @@ internal partial class SheetDataReader
         "yyyy'-'MM'-'dd'T'HH':'mm':'ss.FFFFFFF", // Format of OpenXML SDK and Excel in strict mode. The fraction is optional.
         "yyyy-MM-ddTHH:mm", "yyyy-MM-dd" // Formats accepted by Excel.
     };
+
+    /// <summary>
+    /// The formats of a time without a date, see "Dates and Times" in ECMA-376 Part 1.
+    /// </summary>
+    private static readonly string[] TimeCellFormats = { "HH':'mm':'ss.FFFFFFF", "HH':'mm" };
+
+    /// <summary>
+    /// The first day of the date system that has all ISO 8601 dates. Its serial number is 0.
+    /// </summary>
+    private static readonly DateTime FirstDay = new(1899, 12, 30);
+
+    /// <summary>
+    /// The compatible date system has this day, but the Gregorian calendar does not.
+    /// </summary>
+    private const string LeapDay1900 = "1900-02-29";
 
     private readonly string _ns = OpenXmlConst.Main2006SsNs;
     private readonly XmlTreeReader _reader;
@@ -51,19 +67,16 @@ internal partial class SheetDataReader
     /// </summary>
     private char[] _cellValueBuffer = new char[64];
 
-    /// <summary>
-    /// The values of the <c>cm</c> attribute for a cell with a dynamic array formula.
-    /// </summary>
-    private readonly HashSet<uint> _dynamicArrayMetaIndexes;
+    private readonly LoadContext _context;
 
     /// <summary>
     /// The dynamic array formulas with their spill ranges.
     /// </summary>
     private readonly List<(Point Cell, XLCellFormula Formula, Area SpillRange)> _dynamicFormulas = new();
 
-    internal SheetDataReader(XmlTreeReader reader, XLWorksheet ws, XLWorkbookStyles styles, List<StringItem> sst, HashSet<uint> dynamicArrayMetaIndexes)
+    internal SheetDataReader(XmlTreeReader reader, XLWorksheet ws, XLWorkbookStyles styles, List<StringItem> sst, LoadContext context)
     {
-        _dynamicArrayMetaIndexes = dynamicArrayMetaIndexes;
+        _context = context;
         _reader = reader;
         _ws = ws;
         _styles = styles;
@@ -209,7 +222,7 @@ internal partial class SheetDataReader
             xlCell.ShowPhonetic = true;
 
         // The formula keeps the property of a dynamic array formula. The writer sets the index of the property.
-        var isDynamic = _dynamicArrayMetaIndexes.Contains(cm);
+        var isDynamic = _context.DynamicArrayMetaIndexes.Contains(cm);
         var cellMetaIndex = cm != 0 && !isDynamic ? cm : (uint?)null;
         if (cellMetaIndex is not null)
             xlCell.CellMetaIndex = cellMetaIndex.Value;
@@ -433,25 +446,122 @@ internal partial class SheetDataReader
         }
         else if (dataType == CellValues.Date)
         {
-            // Technically, cell can contain date as ISO8601 string, but not rarely used due
-            // to inconsistencies between ISO and serial date time representation.
-            if (DateTime.TryParseExact(cellValue, DateCellFormats,
-                    XLHelper.ParseCulture,
-                    DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite,
-                    out var date))
-            {
-                xlCell.SetOnlyValue(date);
-            }
-            else if (TryParseNumber(cellValue, out var serialDate))
-            {
-                // Some producers write a serial date number into a date cell.
-                xlCell.SetOnlyValue(GetSerialDateValue(serialDate));
-            }
-            else
-            {
-                throw new FormatException($"The value '{cellValue.ToString()}' of a date cell is not an ISO 8601 date or a serial date.");
-            }
+            xlCell.SetOnlyValue(GetDateCellValue(cellValue, format));
         }
+    }
+
+    private XLCellValue GetDateCellValue(ReadOnlySpan<char> cellValue, XLCellFormatValue format)
+    {
+        // Technically, cell can contain date as ISO8601 string, but not rarely used due
+        // to inconsistencies between ISO and serial date time representation.
+        var text = RemoveTimeZone(cellValue.Trim());
+        if (TryParseDate(text, out var date))
+            return GetIsoDateValue(date, cellValue, format);
+
+        if (!_ws.Workbook.Use1904DateSystem && !_context.HasFullDateRange && text.StartsWith(LeapDay1900) &&
+            TryParseDate(string.Concat("1900-02-28", text[LeapDay1900.Length..]), out var dayBefore))
+        {
+            var serialNumber = dayBefore.ToSerialDateTime() + 1;
+            return format.NumberFormat.HasTimeWithoutDate()
+                ? XLCellValue.FromSerialTimeSpan(serialNumber)
+                : XLCellValue.FromSerialDateTime(serialNumber);
+        }
+
+        if (TimeOnly.TryParseExact(text, TimeCellFormats, XLHelper.ParseCulture, DateTimeStyles.None, out var time))
+            return time.ToTimeSpan();
+
+        if (TryParseDuration(text, out var duration))
+            return duration;
+
+        // Some producers write a serial date number into a date cell.
+        if (TryParseNumber(cellValue, out var serialDate) && IsSerialDate(serialDate))
+            return GetSerialDateValue(serialDate);
+
+        // One cell must not prevent the load of a strict file, where Excel writes each date as a text.
+        if (_context.IsStrict)
+            return cellValue.ToString();
+
+        throw new FormatException($"The value '{cellValue.ToString()}' of a date cell is not an ISO 8601 date or a serial date.");
+    }
+
+    private static bool TryParseDate(ReadOnlySpan<char> text, out DateTime date)
+    {
+        return DateTime.TryParseExact(text, DateCellFormats, XLHelper.ParseCulture, DateTimeStyles.None, out date);
+    }
+
+    /// <summary>
+    /// Remove the <c>Z</c> or the offset, for example <c>+02:00</c>. A workbook has no time zone, so the cell keeps the
+    /// date and the time of the text.
+    /// </summary>
+    private static ReadOnlySpan<char> RemoveTimeZone(ReadOnlySpan<char> text)
+    {
+        return text switch
+        {
+            [.. var local, 'Z'] => local,
+            [.. var local, '+' or '-', >= '0' and <= '9', >= '0' and <= '9', ':', >= '0' and <= '9', >= '0' and <= '9'] => local,
+            _ => text
+        };
+    }
+
+    /// <summary>
+    /// Is the number in the range of <see cref="DateTime"/>? A transitional file with the 1900 date system can have a different
+    /// number in a date cell, as it can have it in a number cell.
+    /// </summary>
+    private bool IsSerialDate(double number)
+    {
+        if (!_context.IsStrict && !_ws.Workbook.Use1904DateSystem)
+            return double.IsFinite(number);
+
+        return number > -657435 && number < 2958466 - (_ws.Workbook.Use1904DateSystem ? XLHelper.Calendar1904Offset : 0);
+    }
+
+    /// <summary>
+    /// ECMA-376 does not define a duration for a cell. According to the source code of openpyxl, Excel writes it to a
+    /// strict file.
+    /// </summary>
+    private static bool TryParseDuration(ReadOnlySpan<char> text, out TimeSpan duration)
+    {
+        duration = default;
+        if (!text.StartsWith("P") && !text.StartsWith("-P"))
+            return false;
+
+        try
+        {
+            duration = XmlConvert.ToTimeSpan(text.ToString());
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Get the value of an ISO 8601 date. The workbook keeps the day of a date, although a different date system can have
+    /// a different serial number for it. A time span has no day, so it keeps the serial number.
+    /// </summary>
+    private XLCellValue GetIsoDateValue(DateTime date, ReadOnlySpan<char> cellValue, XLCellFormatValue format)
+    {
+        // Another program can use this day for a time in each date system.
+        if (date.Date == FirstDay)
+            return date.TimeOfDay;
+
+        var time = date - FirstDay;
+        var is1904 = _ws.Workbook.Use1904DateSystem;
+        if (time < TimeSpan.FromDays(is1904 ? XLHelper.Calendar1904Offset : 0))
+        {
+            // The date system of the workbook does not have the date. Excel also makes a text from such a date that a
+            // user types.
+            return cellValue.Trim().ToString();
+        }
+
+        if (!format.NumberFormat.HasTimeWithoutDate())
+            return date;
+
+        if (is1904)
+            return time - TimeSpan.FromDays(XLHelper.Calendar1904Offset);
+
+        return _context.HasFullDateRange ? time : XLCellValue.FromSerialTimeSpan(date.ToSerialDateTime());
     }
 
     private XLCellValue GetSerialDateValue(double serialDate)
