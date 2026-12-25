@@ -1081,6 +1081,11 @@ namespace ClosedXML.Excel
 
         private XLWorkbookProtection _workbookProtection;
 
+        /// <summary>
+        /// The file of the last load or save, or <c>null</c> if the workbook has no file.
+        /// </summary>
+        internal String? FilePath => _originalFile;
+
         private String OriginalFile => _originalFile ?? throw new InvalidOperationException("The workbook does not have an original file.");
 
         private Stream OriginalStream => _originalStream ?? throw new InvalidOperationException("The workbook does not have an original stream.");

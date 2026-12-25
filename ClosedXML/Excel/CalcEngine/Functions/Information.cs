@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using ClosedXML.Excel.Formatting;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
 namespace ClosedXML.Excel.CalcEngine.Functions
@@ -8,9 +10,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
     {
         public static void Register(FunctionRegistry ce)
         {
-            //ce.RegisterFunction("CELL", 1, 1, Adapt(Cell), FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("CELL", 1, 2, Cell, FunctionFlags.Range, AllowRange.Only, 1);
             ce.RegisterFunction("ERROR.TYPE", 1, 1, ErrorType, FunctionFlags.Scalar);
-            //ce.RegisterFunction("INFO", 1, 1, Adapt(Info), FunctionFlags.Scalar);
+            ce.RegisterFunction("INFO", 1, 1, Adapt(Info), FunctionFlags.Scalar);
             ce.RegisterFunction("ISBLANK", 1, 1, AdaptPredicate(IsBlank), FunctionFlags.Scalar);
             ce.RegisterFunction("ISERR", 1, 1, AdaptPredicate(IsErr), FunctionFlags.Scalar);
             ce.RegisterFunction("ISERROR", 1, 1, AdaptPredicate(IsError), FunctionFlags.Scalar);
@@ -39,6 +41,108 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return (ctx, args) => args[0].IsLambda ? lambdaResult : function(ctx, args);
         }
 
+        private static AnyValue Cell(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!ToText(args[0], ctx).TryPickT0(out var infoType, out var infoTypeError))
+                return infoTypeError;
+
+            // Without a reference, Excel uses the cell that the user selects in the window.
+            if (args.Length == 1 || args[1].IsBlank)
+                return XLError.NoValueAvailable;
+
+            if (!args[1].TryPickArea(out var area, out var error))
+                return args[1].IsReference ? XLError.IncompatibleValue : error;
+
+            var sheet = area.Worksheet;
+            var point = Area.FromRangeAddress(area).FirstPoint;
+            switch (infoType.ToLowerInvariant())
+            {
+                case "address":
+                    var address = $"${XLHelper.GetColumnLetterFromNumber(point.Column)}${point.Row}";
+                    return sheet is null || (ctx.HasWorksheet && sheet == ctx.Worksheet) ? address : $"{sheet.Name.EscapeSheetName()}!{address}";
+                case "col":
+                    return point.Column;
+                case "color":
+                    return GetFormatCode().HasNegativeColor ? 1 : 0;
+                case "contents":
+                    return GetValue().ToAnyValue();
+                case "coord":
+                    return $"$A:${XLHelper.GetColumnLetterFromNumber(point.Column)}${point.Row}";
+                case "filename":
+                    return GetFileName(sheet ?? ctx.Worksheet);
+                case "format":
+                    return GetFormatCode().Code;
+                case "parentheses":
+                    return GetFormatCode().HasParentheses ? 1 : 0;
+                case "prefix":
+                    return GetValue().IsText ? GetPrefix(GetFormat().Alignment.Horizontal) : string.Empty;
+                case "protect":
+                    return GetFormat().Protection.Locked ? 1 : 0;
+                case "row":
+                    return point.Row;
+                case "sheet":
+                    return 1;
+                case "type":
+                    var value = GetValue();
+                    return value.IsBlank ? "b" : value.IsText ? "l" : "v";
+                case "width":
+                    return GetWidth(ctx, sheet ?? ctx.Worksheet, point.Column);
+                default:
+                    return XLError.IncompatibleValue;
+            }
+
+            ScalarValue GetValue() => ctx.GetCellValue(sheet, point.Row, point.Column);
+
+            XLCellFormatValue GetFormat() => (sheet ?? ctx.Worksheet).GetStyleValue(point);
+
+            CellFormatCode GetFormatCode() => CellFormatCode.Parse(GetFormat().NumberFormat.Format);
+        }
+
+        /// <summary>
+        /// Get the path, the name of the file in brackets and the name of the sheet. It is empty if the workbook has no file.
+        /// </summary>
+        private static string GetFileName(XLWorksheet sheet)
+        {
+            if (sheet.Workbook.FilePath is not { } file)
+                return string.Empty;
+
+            var path = Path.GetFullPath(file);
+            var name = Path.GetFileName(path);
+            return $"{path[..^name.Length]}[{name}]{sheet.Name}";
+        }
+
+        private static string GetPrefix(XLAlignmentHorizontalValues alignment)
+        {
+            return alignment switch
+            {
+                XLAlignmentHorizontalValues.General or XLAlignmentHorizontalValues.Left => "'",
+                XLAlignmentHorizontalValues.Right => "\"",
+                XLAlignmentHorizontalValues.Center => "^",
+                XLAlignmentHorizontalValues.Fill => "\\",
+                _ => string.Empty,
+            };
+        }
+
+        /// <summary>
+        /// Get an array with the width of a column in characters, and a logical value if it is the default width.
+        /// </summary>
+        private static ConstArray GetWidth(CalcContext ctx, XLWorksheet sheet, int columnNumber)
+        {
+            var width = sheet.ColumnWidth;
+            var isDefault = true;
+            if (sheet.Internals.ColumnsCollection.TryGetValue(columnNumber, out var column))
+            {
+                // A hidden column has no width.
+                width = column.IsHidden ? 0 : column.Width;
+                isDefault = width == sheet.ColumnWidth;
+            }
+
+            var result = ctx.AllocateArray<ScalarValue>(1, 2);
+            result[0, 0] = Math.Round(width, MidpointRounding.AwayFromZero);
+            result[0, 1] = isDefault;
+            return new ConstArray(result);
+        }
+
         private static AnyValue ErrorType(CalcContext ctx, Span<AnyValue> args)
         {
             if (args[0].IsLambda)
@@ -51,6 +155,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NoValueAvailable;
 
             return (int)error + 1;
+        }
+
+        private static ScalarValue Info(CalcContext ctx, string infoType)
+        {
+            switch (infoType.ToLowerInvariant())
+            {
+                case "numfile":
+                    // The calculation knows no other open workbook.
+                    return ctx.Workbook.WorksheetsInternal.Count + ctx.Workbook.UnsupportedSheets.Count;
+                case "recalc":
+                    return ctx.Workbook.CalculateMode == XLCalculateMode.Manual ? "Manual" : "Automatic";
+                case "mode":
+                    // [MS-OI29500] 2.1.975
+                    return 1;
+                case "osreturncode":
+                    return 0;
+                case "memavail" or "memused" or "totmem":
+                    // Excel does not support these values any more.
+                    return XLError.NoValueAvailable;
+                case "directory" or "origin" or "osversion" or "release" or "setlang" or "system":
+                    // These values describe the application, its window or its computer.
+                    return XLError.NoValueAvailable;
+                default:
+                    return XLError.IncompatibleValue;
+            }
         }
 
         private static bool IsBlank(ScalarValue value)

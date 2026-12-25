@@ -491,7 +491,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
-        private static Area GetResultArea(XLCellFormula formula, Point point)
+        internal static Area GetResultArea(XLCellFormula formula, Point point)
         {
             return formula switch
             {

@@ -1,3 +1,5 @@
+using System.IO;
+using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -108,6 +110,116 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Convert_changes_unit(string formula, double expected)
         {
             Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(1E-9));
+        }
+
+        [Issue("20")]
+        [TestCase("BITAND(1,5)", 1)]
+        [TestCase("BITAND(13,25)", 9)]
+        [TestCase("BITAND(2^48-1,2^47)", 140737488355328)]
+        [TestCase("BITOR(23,10)", 31)]
+        [TestCase("BITOR(\"23\",10)", 31)]
+        [TestCase("BITXOR(5,3)", 6)]
+        [TestCase("BITXOR(2^48-1,2^48-1)", 0)]
+        [TestCase("BITLSHIFT(4,2)", 16)]
+        [TestCase("BITLSHIFT(4,-2)", 1)] // A negative shift has the other direction
+        [TestCase("BITLSHIFT(5,-53)", 0)]
+        [TestCase("BITLSHIFT(1,53)", 9007199254740992)]
+        [TestCase("BITRSHIFT(13,2)", 3)]
+        [TestCase("BITRSHIFT(13,-2)", 52)]
+        [TestCase("BITRSHIFT(2^48-1,47)", 1)]
+        [TestCase("DELTA(5,4)", 0)]
+        [TestCase("DELTA(5,5)", 1)]
+        [TestCase("DELTA(0.5,0)", 0)]
+        [TestCase("DELTA(0)", 1)]
+        [TestCase("DELTA(2)", 0)]
+        [TestCase("DELTA(Z1,Z1)", 1)] // Z1 is a blank cell
+        [TestCase("DELTA(\"5\",5)", 1)]
+        [TestCase("GESTEP(5,4)", 1)]
+        [TestCase("GESTEP(5,5)", 1)]
+        [TestCase("GESTEP(-4,-5)", 1)]
+        [TestCase("GESTEP(-1)", 0)]
+        [TestCase("GESTEP(0)", 1)]
+        [TestCase("GESTEP(4,5)", 0)]
+        [TestCase("SUM(GESTEP({1,2,3},2))", 2)]
+        public void Bits_and_comparison_functions(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetDynamicFormulaA1(formula);
+            Assert.That(ws.Cell("A1").Value, Is.EqualTo((XLCellValue)expected));
+        }
+
+        [Issue("20")]
+        [TestCase("BITAND(-1,1)", XLError.NumberInvalid)]
+        [TestCase("BITAND(1.5,1)", XLError.NumberInvalid)]
+        [TestCase("BITAND(2^48,1)", XLError.NumberInvalid)]
+        [TestCase("BITAND(1,-1)", XLError.NumberInvalid)]
+        [TestCase("BITOR(1E300,1)", XLError.NumberInvalid)]
+        [TestCase("BITXOR(\"text\",1)", XLError.IncompatibleValue)]
+        [TestCase("BITXOR(1,#N/A)", XLError.NoValueAvailable)]
+        [TestCase("BITLSHIFT(1,54)", XLError.NumberInvalid)]
+        [TestCase("BITLSHIFT(1,-54)", XLError.NumberInvalid)]
+        [TestCase("BITLSHIFT(-1,1)", XLError.NumberInvalid)]
+        [TestCase("BITLSHIFT(1,1E300)", XLError.NumberInvalid)]
+        [TestCase("BITLSHIFT(1,0.5)", XLError.NumberInvalid)]
+        [TestCase("BITRSHIFT(1,54)", XLError.NumberInvalid)]
+        [TestCase("BITRSHIFT(2^48,1)", XLError.NumberInvalid)]
+        [TestCase("BITRSHIFT(\"text\",1)", XLError.IncompatibleValue)]
+        [TestCase("DELTA(\"text\")", XLError.IncompatibleValue)]
+        [TestCase("DELTA(TRUE,1)", XLError.IncompatibleValue)]
+        [TestCase("DELTA(1,#DIV/0!)", XLError.DivisionByZero)]
+        [TestCase("GESTEP(\"text\")", XLError.IncompatibleValue)]
+        [TestCase("GESTEP(1,\"text\")", XLError.IncompatibleValue)]
+        [TestCase("GESTEP(TRUE)", XLError.IncompatibleValue)]
+        public void Bits_and_comparison_functions_return_error(string formula, XLError expected)
+        {
+            Assert.That(XLWorkbook.EvaluateExpr(formula), Is.EqualTo((XLCellValue)expected));
+        }
+
+        [Issue("20")]
+        [Test]
+        public void Only_functions_of_excel_2013_have_prefix_in_file()
+        {
+            // Excel 2010 has the precise functions, and Excel 2013 has the others.
+            string[] futureFormulas =
+            [
+                "BITAND(1,5)", "BITLSHIFT(4,2)", "BITOR(23,10)", "BITRSHIFT(13,2)", "BITXOR(5,3)", "ERF.PRECISE(1)", "ERFC.PRECISE(1)",
+                "IMCOSH(\"i\")", "IMCOT(\"i\")", "IMCSC(\"i\")", "IMCSCH(\"i\")", "IMSEC(\"i\")", "IMSECH(\"i\")", "IMSINH(\"i\")",
+                "IMTAN(\"i\")",
+            ];
+            string[] formulas =
+            [
+                "AREAS(Z1)", "BAHTTEXT(1)", "BESSELI(1,1)", "BESSELJ(1,1)", "BESSELK(1,1)", "BESSELY(1,1)", "CELL(\"row\",Z1)", "COMPLEX(1,1)",
+                "DELTA(1)", "ECMA.CEILING(1.5,1)", "ERF(1)", "ERFC(1)", "FINDB(\"a\",\"a\")", "GESTEP(1)", "IMABS(\"i\")", "IMAGINARY(\"i\")",
+                "IMARGUMENT(\"i\")", "IMCONJUGATE(\"i\")", "IMCOS(\"i\")", "IMDIV(\"i\",2)", "IMEXP(\"i\")", "IMLN(\"i\")",
+                "IMLOG10(\"i\")", "IMLOG2(\"i\")", "IMPOWER(\"i\",2)", "IMPRODUCT(\"i\",2)", "IMREAL(\"i\")", "IMSIN(\"i\")",
+                "IMSQRT(\"i\")", "IMSUB(\"i\",2)", "IMSUM(\"i\",2)", "INFO(\"recalc\")", "ISO.CEILING(1.5)", "LEFTB(\"a\")", "LENB(\"a\")",
+                "MIDB(\"a\",1,1)", "REPLACEB(\"a\",1,1,\"b\")", "RIGHTB(\"a\")", "SEARCHB(\"a\",\"a\")",
+            ];
+            var allFormulas = futureFormulas.Concat(formulas).ToArray();
+            var expected = futureFormulas.Select(formula => "_xlfn." + formula).Concat(formulas).ToArray();
+            using var stream = new MemoryStream();
+            var values = new XLCellValue[allFormulas.Length];
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                for (var i = 0; i < allFormulas.Length; ++i)
+                {
+                    var cell = ws.Cell(i + 1, 1);
+                    cell.FormulaA1 = allFormulas[i];
+                    Assert.AreEqual(expected[i], cell.FormulaA1);
+                    values[i] = cell.Value;
+                    Assert.IsFalse(values[i].IsError, allFormulas[i]);
+                }
+
+                wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+            }
+
+            using var loaded = new XLWorkbook(stream);
+            loaded.RecalculateAllFormulas();
+            var cells = loaded.Worksheet(1).Column(1).CellsUsed().ToArray();
+            CollectionAssert.AreEqual(expected, cells.Select(cell => cell.FormulaA1));
+            CollectionAssert.AreEqual(values, cells.Select(cell => cell.Value));
         }
 
         [TestCase("CONVERT(2.5,\"ft\",\"sec\")", XLError.NoValueAvailable)] // Different quantities

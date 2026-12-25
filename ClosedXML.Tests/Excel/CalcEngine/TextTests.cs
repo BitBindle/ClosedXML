@@ -1,6 +1,7 @@
 using ClosedXML.Excel;
 using NUnit.Framework;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace ClosedXML.Tests.Excel.CalcEngine
@@ -19,6 +20,102 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Asc_converts_fullwidth_characters_to_halfwidth_characters(string input, string expected)
         {
             Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"ASC(\"{input}\")"));
+        }
+
+        [Issue("20")]
+        [TestCase("BAHTTEXT(1234)", "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน")] // The example of the documentation
+        [TestCase("BAHTTEXT(\"1234\")", "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน")]
+        [TestCase("BAHTTEXT(0)", "ศูนย์บาทถ้วน")]
+        [TestCase("BAHTTEXT(0.004)", "ศูนย์บาทถ้วน")]
+        [TestCase("BAHTTEXT(-0.001)", "ศูนย์บาทถ้วน")]
+        [TestCase("BAHTTEXT(1)", "หนึ่งบาทถ้วน")]
+        [TestCase("BAHTTEXT(10)", "สิบบาทถ้วน")]
+        [TestCase("BAHTTEXT(11)", "สิบเอ็ดบาทถ้วน")]
+        [TestCase("BAHTTEXT(21)", "ยี่สิบเอ็ดบาทถ้วน")]
+        [TestCase("BAHTTEXT(101)", "หนึ่งร้อยหนึ่งบาทถ้วน")]
+        [TestCase("BAHTTEXT(0.5)", "ห้าสิบสตางค์")]
+        [TestCase("BAHTTEXT(0.01)", "หนึ่งสตางค์")]
+        [TestCase("BAHTTEXT(-1.21)", "ลบหนึ่งบาทยี่สิบเอ็ดสตางค์")]
+        [TestCase("BAHTTEXT(1.005)", "หนึ่งบาทหนึ่งสตางค์")]
+        [TestCase("BAHTTEXT(1000000)", "หนึ่งล้านบาทถ้วน")]
+        [TestCase("BAHTTEXT(11000001)", "สิบเอ็ดล้านหนึ่งบาทถ้วน")]
+        [TestCase("BAHTTEXT(1E12)", "หนึ่งล้านล้านบาทถ้วน")]
+        [TestCase("BAHTTEXT(1E14)", "หนึ่งร้อยล้านล้านบาทถ้วน")]
+        [TestCase("BAHTTEXT(123456)", "หนึ่งแสนสองหมื่นสามพันสี่ร้อยห้าสิบหกบาทถ้วน")]
+        [TestCase("BAHTTEXT(TRUE)", "หนึ่งบาทถ้วน")]
+        public void BahtText_converts_amount_to_thai_words(string formula, string expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Issue("20")]
+        [Test]
+        public void BahtText_of_text_is_error()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("BAHTTEXT(\"text\")"));
+        }
+
+        // Each character is one byte, also in a culture with a double-byte character set.
+        [Issue("20")]
+        [TestCase("FINDB(\"b\",\"東京b\")", 3)]
+        [TestCase("FINDB(\"M\",\"Miriam McGovern\",3)", 8)]
+        [TestCase("LEFTB(\"東京都\",2)", "東京")]
+        [TestCase("LEFTB(\"Sale Price\",4)", "Sale")]
+        [TestCase("LEFTB(\"Sweden\")", "S")]
+        [TestCase("LENB(\"東京都\")", 3)]
+        [TestCase("LENB(\"Phoenix, AZ\")", 11)]
+        [TestCase("LENB(\"\")", 0)]
+        [TestCase("MIDB(\"東京都\",2,1)", "京")]
+        [TestCase("MIDB(\"Fluid Flow\",7,20)", "Flow")]
+        [TestCase("REPLACEB(\"東京都\",1,2,\"x\")", "x都")]
+        [TestCase("REPLACEB(\"abcdefghijk\",6,5,\"*\")", "abcde*k")]
+        [TestCase("RIGHTB(\"東京都\",2)", "京都")]
+        [TestCase("RIGHTB(\"Stock Number\")", "r")]
+        [TestCase("SEARCHB(\"B\",\"東京b\")", 3)]
+        [TestCase("SEARCHB(\"e\",\"Statements\",6)", 7)]
+        public void Function_for_bytes_counts_characters(string formula, object expected)
+        {
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                foreach (var culture in new[] { "en-US", "ja-JP" })
+                {
+                    CultureInfo.CurrentCulture = new CultureInfo(culture);
+                    Assert.AreEqual(XLCellValue.FromObject(expected), XLWorkbook.EvaluateExpr(formula));
+                }
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        [Issue("20")]
+        [TestCase("FINDB(\"x\",\"abc\")", XLError.IncompatibleValue)]
+        [TestCase("LEFTB(\"abc\",-1)", XLError.IncompatibleValue)]
+        [TestCase("LENB(#N/A)", XLError.NoValueAvailable)]
+        [TestCase("MIDB(\"abc\",0,1)", XLError.IncompatibleValue)]
+        [TestCase("REPLACEB(\"abc\",0,1,\"x\")", XLError.IncompatibleValue)]
+        [TestCase("RIGHTB(\"abc\",-1)", XLError.IncompatibleValue)]
+        [TestCase("SEARCHB(\"x\",\"abc\")", XLError.IncompatibleValue)]
+        public void Function_for_bytes_returns_error(string formula, XLError expected)
+        {
+            Assert.AreEqual((XLCellValue)expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        // Excel counts some characters as two bytes, if its default language is Japanese, Chinese or Korean.
+        [Issue("20")]
+        [TestCase("LENB(\"東京都\")", true)]
+        [TestCase("LENB(\"abc\")", false)]
+        [TestCase("LENB(1.5)", false)]
+        [TestCase("LEN(\"東京都\")", false)]
+        public void Bytes_that_can_be_different_in_excel_are_recorded(string formula, bool isRecorded)
+        {
+            using var wb = new XLWorkbook();
+            wb.AddWorksheet().Cell("A1").FormulaA1 = formula;
+            var records = new List<XLCalculationRecord>();
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+            Assert.AreEqual(isRecorded, records.Exists(x => x.Kind == XLCalculationRecordKind.EngineDifference));
         }
 
         [Test]

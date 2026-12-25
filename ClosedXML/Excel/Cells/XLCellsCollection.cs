@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Utils;
@@ -580,6 +581,22 @@ namespace ClosedXML.Excel
             {
                 if (formula.A1.Contains(nameInFormula, StringComparison.OrdinalIgnoreCase))
                     formula.DeleteSheet(origin, _ws.Name, visitor);
+            });
+        }
+
+        /// <summary>
+        /// Mark the formulas with the function <c>CELL</c> as dirty. Call it after a sheet has a new name. The result of the
+        /// function can have the name of a sheet, also if the text of the formula does not have it.
+        /// </summary>
+        internal void MarkCellFunctionsDirty()
+        {
+            ChangeFormulas((formula, origin) =>
+            {
+                if (!formula.A1.Contains("CELL(", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                formula.IsDirty = true;
+                _ws.Workbook.CalcEngine.MarkDirty(_ws, XLCalcEngine.GetResultArea(formula, origin));
             });
         }
 

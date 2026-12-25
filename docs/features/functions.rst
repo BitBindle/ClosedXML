@@ -59,6 +59,34 @@ ClosedXML can evaluate formula functions.
    The second argument of ``ROMAN`` can be a logical value. ``TRUE`` gives the classic form
    and ``FALSE`` gives the simplified form.
 
+.. note::
+   The functions for bytes are ``FINDB``, ``LEFTB``, ``LENB``, ``MIDB``, ``REPLACEB``, ``RIGHTB`` and ``SEARCHB``.
+   They count each character as one byte, for each culture. So they have the same result as ``FIND``, ``LEFT``,
+   ``LEN``, ``MID``, ``REPLACE``, ``RIGHT`` and ``SEARCH``. Excel does the same, unless its default language is
+   Japanese, Chinese or Korean. In these languages, Excel counts some characters as two bytes.
+
+.. note::
+   The engineering functions for complex numbers, for example ``IMSUM``, use the decimal separator of the
+   current culture. The text of a complex number must not have spaces.
+
+.. note::
+   The order of a Bessel function, for example ``BESSELJ``, can't be more than 1 000 000. The result is then
+   ``#NUM!``.
+
+.. note::
+   ``CELL`` accepts only the English names of the information types. The function has these limits:
+
+   * Without the second argument, the result is ``#N/A``. Excel uses the selected cell of its window.
+   * ``"filename"`` gives the path that the workbook was loaded from or saved to. It is an empty text for a new
+     workbook and for a workbook from a stream.
+   * A change of a format, of a column width or of the file name does not calculate the formula again. Call
+     ``XLWorkbook.RecalculateAllFormulas``.
+
+.. note::
+   ``INFO`` supports ``"numfile"``, ``"recalc"``, ``"mode"`` and ``"osreturncode"``. The value of ``"numfile"`` is
+   the number of sheets in the workbook. The other types describe the Excel application or its computer, for
+   example ``"directory"`` and ``"release"``. Their result is ``#N/A``.
+
 Standard functions
 ##################
 
@@ -200,16 +228,16 @@ Standard functions
 
    * - :rspan:`38` Engineering
      - BESSELI
-     - No
+     - **Yes**
 
    * - BESSELJ
-     - No
+     - **Yes**
 
    * - BESSELK
-     - No
+     - **Yes**
 
    * - BESSELY
-     - No
+     - **Yes**
 
    * - BIN2DEC
      - **Yes**
@@ -221,7 +249,7 @@ Standard functions
      - **Yes**
 
    * - COMPLEX
-     - No
+     - **Yes**
 
    * - CONVERT
      - **Yes**
@@ -236,16 +264,16 @@ Standard functions
      - **Yes**
 
    * - DELTA
-     - No
+     - **Yes**
 
    * - ERF
-     - No
+     - **Yes**
 
    * - ERFC
-     - No
+     - **Yes**
 
    * - GESTEP
-     - No
+     - **Yes**
 
    * - HEX2BIN
      - **Yes**
@@ -257,55 +285,55 @@ Standard functions
      - **Yes**
 
    * - IMABS
-     - No
+     - **Yes**
 
    * - IMAGINARY
-     - No
+     - **Yes**
 
    * - IMARGUMENT
-     - No
+     - **Yes**
 
    * - IMCONJUGATE
-     - No
+     - **Yes**
 
    * - IMCOS
-     - No
+     - **Yes**
 
    * - IMDIV
-     - No
+     - **Yes**
 
    * - IMEXP
-     - No
+     - **Yes**
 
    * - IMLN
-     - No
+     - **Yes**
 
    * - IMLOG10
-     - No
+     - **Yes**
 
    * - IMLOG2
-     - No
+     - **Yes**
 
    * - IMPOWER
-     - No
+     - **Yes**
 
    * - IMPRODUCT
-     - No
+     - **Yes**
 
    * - IMREAL
-     - No
+     - **Yes**
 
    * - IMSIN
-     - No
+     - **Yes**
 
    * - IMSQRT
-     - No
+     - **Yes**
 
    * - IMSUB
-     - No
+     - **Yes**
 
    * - IMSUM
-     - No
+     - **Yes**
 
    * - OCT2BIN
      - **Yes**
@@ -478,13 +506,13 @@ Standard functions
 
    * - :rspan:`16` Information
      - CELL
-     - No
+     - **Yes**
 
    * - ERROR.TYPE
      - **YES**
 
    * - INFO
-     - No
+     - **Yes**
 
    * - ISBLANK
      - **YES**
@@ -555,7 +583,7 @@ Standard functions
      - **YES**
 
    * - AREAS
-     - No
+     - **Yes**
 
    * - CHOOSE
      - **YES**
@@ -646,7 +674,7 @@ Standard functions
      - **YES**
 
    * - ECMA.CEILING
-     - No
+     - **Yes**
 
    * - EVEN
      - **YES**
@@ -670,7 +698,7 @@ Standard functions
      - **YES**
 
    * - ISO.CEILING
-     - No
+     - **Yes**
 
    * - LCM
      - **YES**
@@ -1047,7 +1075,7 @@ Standard functions
      - **YES**
 
    * - BAHTTEXT
-     - No
+     - **Yes**
 
    * - CHAR
      - **YES**
@@ -1071,7 +1099,7 @@ Standard functions
      - **YES**
 
    * - FINDB
-     - No
+     - **Yes**
 
    * - FIXED
      - **YES**
@@ -1083,13 +1111,13 @@ Standard functions
      - **YES**
 
    * - LEFTB
-     - No
+     - **Yes**
 
    * - LEN
      - **YES**
 
    * - LENB
-     - No
+     - **Yes**
 
    * - LOWER
      - **YES**
@@ -1098,7 +1126,7 @@ Standard functions
      - **YES**
 
    * - MIDB
-     - No
+     - **Yes**
 
    * - PHONETIC
      - No
@@ -1110,7 +1138,7 @@ Standard functions
      - **YES**
 
    * - REPLACEB
-     - No
+     - **Yes**
 
    * - REPT
      - **YES**
@@ -1119,13 +1147,13 @@ Standard functions
      - **YES**
 
    * - RIGHTB
-     - No
+     - **Yes**
 
    * - SEARCH
      - **YES**
 
    * - SEARCHB
-     - No
+     - **Yes**
 
    * - SUBSTITUTE
      - **YES**
@@ -1161,6 +1189,52 @@ Future functions
      - **Yes**
 
    * - _xlfn.ISOWEEKNUM
+     - **Yes**
+
+   * - :rspan:`14` Engineering
+     - _xlfn.BITAND
+     - **Yes**
+
+   * - _xlfn.BITLSHIFT
+     - **Yes**
+
+   * - _xlfn.BITOR
+     - **Yes**
+
+   * - _xlfn.BITRSHIFT
+     - **Yes**
+
+   * - _xlfn.BITXOR
+     - **Yes**
+
+   * - _xlfn.ERF.PRECISE
+     - **Yes**
+
+   * - _xlfn.ERFC.PRECISE
+     - **Yes**
+
+   * - _xlfn.IMCOSH
+     - **Yes**
+
+   * - _xlfn.IMCOT
+     - **Yes**
+
+   * - _xlfn.IMCSC
+     - **Yes**
+
+   * - _xlfn.IMCSCH
+     - **Yes**
+
+   * - _xlfn.IMSEC
+     - **Yes**
+
+   * - _xlfn.IMSECH
+     - **Yes**
+
+   * - _xlfn.IMSINH
+     - **Yes**
+
+   * - _xlfn.IMTAN
      - **Yes**
 
    * - :rspan:`2` Information

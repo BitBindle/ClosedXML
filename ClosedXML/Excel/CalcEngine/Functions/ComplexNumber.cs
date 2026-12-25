@@ -1,0 +1,399 @@
+using System;
+using System.Globalization;
+
+namespace ClosedXML.Excel.CalcEngine.Functions;
+
+/// <summary>
+/// A complex number of the engineering functions. A cell has it as a text, for example <c>3+4i</c>.
+/// </summary>
+/// <remarks>
+/// A part of a result can be infinite or not a number if it is out of the range of a <see cref="double"/>.
+/// </remarks>
+internal readonly struct ComplexNumber
+{
+    /// <summary>
+    /// For a larger number, the hyperbolic sine and cosine are half of the exponential function, and the exponential
+    /// function is near its limit.
+    /// </summary>
+    private const double LargeExponent = 700;
+
+    /// <summary>
+    /// For a larger number, <c>exp(-2x)</c> is less than the last digit of 1.
+    /// </summary>
+    private const double AsymptoticLimit = 20;
+
+    /// <param name="real">The real part.</param>
+    /// <param name="imaginary">The imaginary part.</param>
+    /// <param name="suffix">The letter after the imaginary part, <c>i</c> or <c>j</c>. A real number has none.</param>
+    internal ComplexNumber(double real, double imaginary, char? suffix = null)
+    {
+        // The angle of a number depends on the sign of a zero, but Excel has no negative zero.
+        Real = real == 0 ? 0 : real;
+        Imaginary = imaginary == 0 ? 0 : imaginary;
+        Suffix = suffix;
+    }
+
+    internal double Real { get; }
+
+    internal double Imaginary { get; }
+
+    internal char? Suffix { get; }
+
+    internal bool IsZero => Real == 0 && Imaginary == 0;
+
+    internal bool IsFinite => double.IsFinite(Real) && double.IsFinite(Imaginary);
+
+    /// <summary>
+    /// The distance from zero.
+    /// </summary>
+    internal double Modulus => double.Hypot(Real, Imaginary);
+
+    /// <summary>
+    /// The angle in radians.
+    /// </summary>
+    internal double Argument => Math.Atan2(Imaginary, Real);
+
+    #region Text
+
+    /// <summary>
+    /// Convert a text to a complex number.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="culture">The culture with the decimal separator.</param>
+    /// <param name="number">The number.</param>
+    /// <param name="error"><c>#VALUE!</c> for a suffix with an upper case, or else <c>#NUM!</c>.</param>
+    internal static bool TryParse(ReadOnlySpan<char> text, CultureInfo culture, out ComplexNumber number, out XLError error)
+    {
+        number = default;
+        error = XLError.NumberInvalid;
+        if (text.IsEmpty)
+            return false;
+
+        var position = 0;
+        var hasFirst = TryReadNumber(text, culture, ref position, out var first);
+        if (hasFirst && position == text.Length)
+        {
+            number = new ComplexNumber(first, 0);
+            return double.IsFinite(first);
+        }
+
+        // The first number is the imaginary part, if only the suffix is after it.
+        var (real, imaginary) = (0d, first);
+        if (position < text.Length - 1)
+        {
+            if (!hasFirst || text[position] is not ('+' or '-') || !TryReadNumber(text, culture, ref position, out imaginary))
+                return false;
+
+            real = first;
+        }
+
+        if (position != text.Length - 1 || text[position] is not ('i' or 'j' or 'I' or 'J') || !double.IsFinite(real) || !double.IsFinite(imaginary))
+            return false;
+
+        if (text[position] is 'I' or 'J')
+        {
+            error = XLError.IncompatibleValue;
+            return false;
+        }
+
+        number = new ComplexNumber(real, imaginary, text[position]);
+        return true;
+    }
+
+    /// <summary>
+    /// Read a number with an optional sign. Without digits before the suffix, the number is 1 or -1.
+    /// </summary>
+    private static bool TryReadNumber(ReadOnlySpan<char> text, CultureInfo culture, ref int position, out double number)
+    {
+        var start = position;
+        if (position < text.Length && text[position] is '+' or '-')
+            position++;
+
+        var isNegative = position > start && text[start] == '-';
+        var digitsStart = position;
+        SkipDigits(text, ref position);
+        var digitCount = position - digitsStart;
+
+        var separator = culture.NumberFormat.NumberDecimalSeparator;
+        if (text[position..].StartsWith(separator, StringComparison.Ordinal))
+        {
+            var fraction = position + separator.Length;
+            var end = fraction;
+            SkipDigits(text, ref end);
+            digitCount += end - fraction;
+            if (digitCount > 0)
+                position = end;
+        }
+
+        if (digitCount == 0)
+        {
+            number = isNegative ? -1 : 1;
+            return position == text.Length - 1;
+        }
+
+        if (position < text.Length && text[position] is 'E' or 'e')
+        {
+            var exponent = position + 1;
+            if (exponent < text.Length && text[exponent] is '+' or '-')
+                exponent++;
+
+            var end = exponent;
+            SkipDigits(text, ref end);
+            if (end > exponent)
+                position = end;
+        }
+
+        // The sign is always an ASCII character, but a culture can have a different sign.
+        var digits = text[digitsStart..position];
+        number = separator == "."
+            ? double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture)
+            : double.Parse(digits.ToString().Replace(separator, "."), NumberStyles.Float, CultureInfo.InvariantCulture);
+        if (isNegative)
+            number = -number;
+
+        return true;
+    }
+
+    private static void SkipDigits(ReadOnlySpan<char> text, ref int position)
+    {
+        while (position < text.Length && char.IsAsciiDigit(text[position]))
+            position++;
+    }
+
+    /// <summary>
+    /// Convert the number to a text. A part that is 0 is not in the text.
+    /// </summary>
+    internal string ToText(CultureInfo culture)
+    {
+        if (Imaginary == 0)
+            return ToText(Real, culture);
+
+        var real = Real == 0 ? string.Empty : ToText(Real, culture);
+        var sign = Imaginary < 0 ? "-" : Real == 0 ? string.Empty : "+";
+        var imaginary = ToText(Math.Abs(Imaginary), culture);
+        if (imaginary == "1")
+            imaginary = string.Empty;
+
+        return $"{real}{sign}{imaginary}{Suffix ?? 'i'}";
+    }
+
+    private static string ToText(double number, CultureInfo culture)
+    {
+        var text = ((ScalarValue)number).ToText(culture).Match(static x => x, static _ => string.Empty);
+        return culture.NumberFormat.NegativeSign == "-" ? text : text.Replace(culture.NumberFormat.NegativeSign, "-");
+    }
+
+    #endregion
+
+    #region Arithmetic
+
+    internal ComplexNumber Conjugate() => With(Real, -Imaginary);
+
+    internal ComplexNumber Add(ComplexNumber other, char? suffix)
+    {
+        return new ComplexNumber(Real + other.Real, Imaginary + other.Imaginary, suffix);
+    }
+
+    internal ComplexNumber Subtract(ComplexNumber other, char? suffix)
+    {
+        return new ComplexNumber(Real - other.Real, Imaginary - other.Imaginary, suffix);
+    }
+
+    internal ComplexNumber Multiply(ComplexNumber other, char? suffix)
+    {
+        return new ComplexNumber(
+            Real * other.Real - Imaginary * other.Imaginary,
+            Real * other.Imaginary + Imaginary * other.Real,
+            suffix);
+    }
+
+    /// <summary>
+    /// Divide by a number that is not zero.
+    /// </summary>
+    internal ComplexNumber Divide(ComplexNumber divisor, char? suffix)
+    {
+        if (IsZero)
+            return new ComplexNumber(0, 0, suffix);
+
+        // The squares of the parts can be out of the range, although the quotient is not. A scale by a power of 2 is exact.
+        var (a, b, exponent) = Scale();
+        var (c, d, divisorExponent) = divisor.Scale();
+        var square = c * c + d * d;
+        return new ComplexNumber(
+            Math.ScaleB((a * c + b * d) / square, exponent - divisorExponent),
+            Math.ScaleB((b * c - a * d) / square, exponent - divisorExponent),
+            suffix);
+    }
+
+    private ComplexNumber Reciprocal() => new ComplexNumber(1, 0).Divide(this, Suffix);
+
+    /// <summary>
+    /// Get the parts with a scale, so that the larger part is between 1 and 2.
+    /// </summary>
+    private (double Real, double Imaginary, int Exponent) Scale()
+    {
+        var exponent = Math.ILogB(Math.Max(Math.Abs(Real), Math.Abs(Imaginary)));
+        return (Math.ScaleB(Real, -exponent), Math.ScaleB(Imaginary, -exponent), exponent);
+    }
+
+    internal ComplexNumber Sqrt()
+    {
+        if (IsZero)
+            return this;
+
+        // The sum has no difference of similar numbers. An even exponent has an exact square root.
+        var (real, imaginary, exponent) = Scale();
+        if (exponent % 2 != 0)
+        {
+            (real, imaginary) = (real * 2, imaginary * 2);
+            exponent--;
+        }
+
+        var larger = Math.Sqrt((Math.Abs(real) + double.Hypot(real, imaginary)) / 2);
+        var smaller = Math.Abs(imaginary) / (2 * larger);
+        var (rootReal, rootImaginary) = real >= 0 ? (larger, smaller) : (smaller, larger);
+        return With(
+            Math.ScaleB(rootReal, exponent / 2),
+            Math.ScaleB(imaginary < 0 ? -rootImaginary : rootImaginary, exponent / 2));
+    }
+
+    /// <summary>
+    /// Raise a number that is not zero to a power.
+    /// </summary>
+    internal ComplexNumber Power(double power)
+    {
+        // The formula of Excel, with its rounding errors.
+        var modulus = Modulus;
+        var powerModulus = double.IsNormal(modulus) ? Math.Pow(modulus, power) : Math.Exp(power * LogModulus());
+        var (sin, cos) = Math.SinCos(power * Argument);
+        return With(powerModulus * cos, powerModulus * sin);
+    }
+
+    internal ComplexNumber Exp()
+    {
+        var (sin, cos) = Math.SinCos(Imaginary);
+        return With(MultiplyExp(cos, Real), MultiplyExp(sin, Real));
+    }
+
+    /// <summary>
+    /// The natural logarithm of a number that is not zero, divided by the logarithm of the base.
+    /// </summary>
+    internal ComplexNumber Log(double logarithmOfBase)
+    {
+        return With(LogModulus() / logarithmOfBase, Argument / logarithmOfBase);
+    }
+
+    private double LogModulus()
+    {
+        var modulus = Modulus;
+        if (double.IsNormal(modulus))
+            return Math.Log(modulus);
+
+        // The modulus is out of the range or has few digits, but its logarithm is not.
+        var (real, imaginary, exponent) = Scale();
+        return Math.Log(double.Hypot(real, imaginary)) + exponent * Math.Log(2);
+    }
+
+    #endregion
+
+    #region Trigonometry
+
+    internal ComplexNumber Sin()
+    {
+        var (sin, cos) = Math.SinCos(Real);
+        return With(MultiplyCosh(sin, Imaginary), MultiplySinh(cos, Imaginary));
+    }
+
+    internal ComplexNumber Cos()
+    {
+        var (sin, cos) = Math.SinCos(Real);
+        return With(MultiplyCosh(cos, Imaginary), -MultiplySinh(sin, Imaginary));
+    }
+
+    internal ComplexNumber Tan()
+    {
+        // The formula with the squares does not subtract similar numbers, unlike the quotient of the sine and the cosine.
+        var (sin, cos) = Math.SinCos(Real);
+        if (Math.Abs(Imaginary) > AsymptoticLimit)
+            return With(4 * sin * cos * Math.Exp(-2 * Math.Abs(Imaginary)), Math.Sign(Imaginary));
+
+        var (sinh, cosh) = (Math.Sinh(Imaginary), Math.Cosh(Imaginary));
+        var square = cos * cos + sinh * sinh;
+        return With(sin * cos / square, sinh * cosh / square);
+    }
+
+    internal ComplexNumber Cot()
+    {
+        var (sin, cos) = Math.SinCos(Real);
+        if (Math.Abs(Imaginary) > AsymptoticLimit)
+            return With(4 * sin * cos * Math.Exp(-2 * Math.Abs(Imaginary)), -Math.Sign(Imaginary));
+
+        // The squares of very small numbers lose digits. The cotangent of such a number is its reciprocal.
+        if (Math.Abs(Real) < 1e-100 && Math.Abs(Imaginary) < 1e-100)
+            return Reciprocal();
+
+        var (sinh, cosh) = (Math.Sinh(Imaginary), Math.Cosh(Imaginary));
+        var square = sin * sin + sinh * sinh;
+        return With(sin * cos / square, -sinh * cosh / square);
+    }
+
+    internal ComplexNumber Csc()
+    {
+        if (Math.Abs(Imaginary) <= AsymptoticLimit)
+            return Sin().Reciprocal();
+
+        var (sin, cos) = Math.SinCos(Real);
+        var factor = 2 * Math.Exp(-Math.Abs(Imaginary));
+        return With(factor * sin, -Math.Sign(Imaginary) * factor * cos);
+    }
+
+    internal ComplexNumber Sec()
+    {
+        if (Math.Abs(Imaginary) <= AsymptoticLimit)
+            return Cos().Reciprocal();
+
+        var (sin, cos) = Math.SinCos(Real);
+        var factor = 2 * Math.Exp(-Math.Abs(Imaginary));
+        return With(factor * cos, Math.Sign(Imaginary) * factor * sin);
+    }
+
+    // sinh(z) = -i*sin(iz)
+    internal ComplexNumber Sinh() => MultiplyI().Sin().DivideI();
+
+    internal ComplexNumber Cosh() => MultiplyI().Cos();
+
+    // csch(z) = i*csc(iz)
+    internal ComplexNumber Csch() => MultiplyI().Csc().MultiplyI();
+
+    internal ComplexNumber Sech() => MultiplyI().Sec();
+
+    private ComplexNumber MultiplyI() => With(-Imaginary, Real);
+
+    private ComplexNumber DivideI() => With(Imaginary, -Real);
+
+    private static double MultiplyCosh(double factor, double x)
+    {
+        return Math.Abs(x) > LargeExponent ? MultiplyExp(factor / 2, Math.Abs(x)) : factor * Math.Cosh(x);
+    }
+
+    private static double MultiplySinh(double factor, double x)
+    {
+        return Math.Abs(x) > LargeExponent ? MultiplyExp(Math.Sign(x) * factor / 2, Math.Abs(x)) : factor * Math.Sinh(x);
+    }
+
+    /// <summary>
+    /// Multiply by the exponential function. The function can be out of the range, although the product is not.
+    /// </summary>
+    private static double MultiplyExp(double factor, double x)
+    {
+        if (Math.Abs(x) <= LargeExponent)
+            return factor * Math.Exp(x);
+
+        var root = Math.Exp(x / 2);
+        return factor * root * root;
+    }
+
+    #endregion
+
+    private ComplexNumber With(double real, double imaginary) => new(real, imaginary, Suffix);
+}
