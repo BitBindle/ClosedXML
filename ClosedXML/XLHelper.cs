@@ -360,6 +360,7 @@ namespace ClosedXML.Excel
             var firstAddress = table.RangeAddress.FirstAddress;
             var oldArea = table.RangeAddress.IsValid ? table.Area : (Area?)null;
             var rows = new XLTableRows(ws);
+            using var filterChange = ws.BeginFilterChange();
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 
