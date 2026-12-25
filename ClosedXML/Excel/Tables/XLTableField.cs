@@ -142,7 +142,7 @@ namespace ClosedXML.Excel
         /// <param name="hasTotalsCell">Does the totals cell have the total? If not, the field keeps its total.</param>
         internal void SetNameFromCell(string newName, bool hasTotalsCell = true)
         {
-            // A method can write the totals cell and not change the field. Do not write the old function over that cell.
+            // Do not write the old function over a cell that a removed table does not know.
             if (table.ShowTotalsRow && hasTotalsCell)
                 ReadTotalFromCell();
 
@@ -153,9 +153,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Sets the name from a new result of a header formula. The change of all formulas also puts the name in the total.
+        /// Sets the name from a new result of a header formula. The change of all formulas also puts the name in the total. If a
+        /// reference cannot have the old or the new name, only the function gives the formula of the total.
         /// </summary>
-        internal void SetNameAfterCalculation(string newName) => name = newName;
+        internal void SetNameAfterCalculation(string newName)
+        {
+            var keepsReferences = ColumnReferenceVisitor.CanReferTo(name) && ColumnReferenceVisitor.CanReferTo(newName);
+            name = newName;
+            if (!keepsReferences)
+                UpdateTableFieldTotalsRowFormula();
+        }
 
         public IXLTable Table { get { return table; } }
 
@@ -323,6 +330,11 @@ namespace ClosedXML.Excel
             var cell = table.ShownTotalsRow().Cell(Index + 1);
             return !cell.HasFormula && cell.CachedValue.Equals(cellText) ? cellText : null;
         }
+
+        /// <summary>
+        /// Is the total the formula of a function? The formula always uses the column of the field.
+        /// </summary>
+        internal bool HasTotalWithFunction => totalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom);
 
         /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
@@ -530,26 +542,33 @@ namespace ClosedXML.Excel
             return distinctStyles.Count() == 1;
         }
 
-        private (string FunctionCode, string ColumnReference) GetTotalsRowFunctionArguments()
-        {
-            var functionCode = totalsRowFunction switch
-            {
-                XLTotalsRowFunction.Sum => "109",
-                XLTotalsRowFunction.Minimum => "105",
-                XLTotalsRowFunction.Maximum => "104",
-                XLTotalsRowFunction.Average => "101",
-                XLTotalsRowFunction.Count => "103",
-                XLTotalsRowFunction.CountNumbers => "102",
-                XLTotalsRowFunction.StandardDeviation => "107",
-                XLTotalsRowFunction.Variance => "110",
-                _ => string.Empty,
-            };
+        /// <summary>
+        /// The first arguments of <c>SUBTOTAL</c> for the functions of a total.
+        /// </summary>
+        private static readonly (XLTotalsRowFunction Function, string Code)[] _functionCodes =
+        [
+            (XLTotalsRowFunction.Sum, "109"),
+            (XLTotalsRowFunction.Minimum, "105"),
+            (XLTotalsRowFunction.Maximum, "104"),
+            (XLTotalsRowFunction.Average, "101"),
+            (XLTotalsRowFunction.Count, "103"),
+            (XLTotalsRowFunction.CountNumbers, "102"),
+            (XLTotalsRowFunction.StandardDeviation, "107"),
+            (XLTotalsRowFunction.Variance, "110"),
+        ];
 
-            return (functionCode, ColumnReferenceVisitor.GetColumnReference(LastReadName));
+        /// <summary>
+        /// Get the reference to the column in the formula of a function.
+        /// </summary>
+        private string GetReferenceInTotal()
+        {
+            // The parser does not accept a reference with only white space, and the calculation of the workbook would throw. The
+            // next name gives the total a reference again.
+            return string.IsNullOrWhiteSpace(LastReadName) ? XLHelper.RefError : ColumnReferenceVisitor.GetColumnReference(LastReadName);
         }
 
         /// <summary>
-        /// Changes the total to the content of the totals cell, after a method wrote the cell and not the field.
+        /// Changes the total to the content of the totals cell. See <see cref="XLTable.ReadTotals()"/>.
         /// </summary>
         internal void ReadTotalFromCell()
         {
@@ -557,10 +576,7 @@ namespace ClosedXML.Excel
             if (cell.HasFormula)
             {
                 // Excel always writes the name of the table.
-                if (IsFormulaOfFunction(cell.FormulaA1, string.Empty) || IsFormulaOfFunction(cell.FormulaA1, table.NameInTotals))
-                    return;
-
-                totalsRowFunction = XLTotalsRowFunction.Custom;
+                totalsRowFunction = GetFunctionOfFormula(cell.FormulaA1, string.Empty, table.NameInTotals);
                 totalsRowLabel = null;
             }
             else if (GetLabelOfTotalsCell() is null)
@@ -571,28 +587,38 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Does the total have a function and not a formula or a label of the user?
+        /// Get the function that has the formula. The user can also write the formula of a function in the cell.
         /// </summary>
-        internal bool HasTotalFunction => totalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom);
+        /// <param name="formula">The formula of the totals cell.</param>
+        /// <param name="tableNames">The possible names of the table. A name is empty if the formula omits the name.</param>
+        private XLTotalsRowFunction GetFunctionOfFormula(string formula, params string[] tableNames)
+        {
+            const string start = "SUBTOTAL(";
+            const int codeLength = 3;
+            if (!formula.StartsWith(start, StringComparison.OrdinalIgnoreCase) || formula.Length < start.Length + codeLength)
+                return XLTotalsRowFunction.Custom;
+
+            var code = formula.Substring(start.Length, codeLength);
+            var rest = formula[(start.Length + codeLength)..];
+            var columnReference = GetReferenceInTotal();
+            var hasColumn = tableNames.Any(tableName => rest.Equals($",{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase));
+            var functions = _functionCodes.Where(x => hasColumn && x.Code == code).Select(x => x.Function);
+            return functions.FirstOrDefault(XLTotalsRowFunction.Custom);
+        }
 
         /// <summary>
         /// Is the formula the one that Excel writes for the function of the total?
         /// </summary>
-        /// <param name="formula">The formula of the totals cell.</param>
-        /// <param name="tableName">The name of the table in the formula. It is empty if the formula omits the name.</param>
-        internal bool IsFormulaOfFunction(string formula, string tableName)
-        {
-            var (functionCode, columnReference) = GetTotalsRowFunctionArguments();
-            return formula.Equals($"SUBTOTAL({functionCode},{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase);
-        }
+        internal bool IsFormulaOfFunction(string formula, string tableName) => GetFunctionOfFormula(formula, tableName) == totalsRowFunction;
 
         internal void UpdateTableFieldTotalsRowFormula()
         {
             // A table that does not show the totals row keeps the function, but has no cell for the formula.
-            if (TotalsRowFunction != XLTotalsRowFunction.None && TotalsRowFunction != XLTotalsRowFunction.Custom && table.ShowTotalsRow)
+            if (HasTotalWithFunction && table.ShowTotalsRow)
             {
                 var cell = table.ShownTotalsRow().Cell(Index + 1);
-                var (formulaCode, columnReference) = GetTotalsRowFunctionArguments();
+                var formulaCode = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
+                var columnReference = GetReferenceInTotal();
                 var prependTableName = columnReference.Contains(" ");
 
                 ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({formulaCode},{(prependTableName ? table.NameInTotals : string.Empty)}{columnReference})");

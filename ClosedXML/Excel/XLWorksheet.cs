@@ -789,12 +789,31 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Call after the area gets a new formula. A new formula does not change the fields. The calculation can change them.
+        /// Call after the area gets a new formula. A new formula does not change the names of the fields. The calculation can
+        /// change them.
         /// </summary>
         internal void OnFormulaSet(Area changedArea)
         {
             foreach (var table in Tables)
                 table.OnFormulaSet(changedArea);
+        }
+
+        /// <summary>
+        /// Call after the area loses a formula. The formula can be the total of a field.
+        /// </summary>
+        internal void OnFormulaRemoved(Area changedArea)
+        {
+            foreach (var table in Tables)
+                table.ReadTotals(changedArea);
+        }
+
+        /// <summary>
+        /// Get the tables that a shift does not move, but that can get different header cells or totals cells. Call the method
+        /// before the tables move.
+        /// </summary>
+        private List<XLTable> GetTablesWithChangedCells(XLCellShift shift)
+        {
+            return Tables.Where<XLTable>(table => table.RangeAddress.IsValid && !table.IsMovedBy(shift) && table.Area.Intersects(shift.MovedArea)).ToList();
         }
 
         /// <summary>
@@ -2001,6 +2020,8 @@ namespace ClosedXML.Excel
             var lostArea = isDelete ? area : GetLostArea(area, rowsShifted, rows: true);
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : BeforeInsertOfRange(area, lostArea, rows: true);
             var tablesWithoutTotalsRow = GetTablesWithTotalsRowIn(lostArea);
+            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: true);
+            var changedTables = GetTablesWithChangedCells(shift);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2017,6 +2038,9 @@ namespace ClosedXML.Excel
             foreach (var table in tablesWithoutTotalsRow)
                 table.OnLostTotalsRow();
 
+            foreach (var table in changedTables)
+                table.ReadFieldsAfterChange(shift.MovedArea);
+
             MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
             if (!isDelete)
                 KeepOrderOfMarkers(rows: true);
@@ -2030,6 +2054,8 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
+            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: false);
+            var changedTables = GetTablesWithChangedCells(shift);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2049,6 +2075,9 @@ namespace ClosedXML.Excel
 
             foreach (var table in Tables)
                 table.RenameRemovedFields();
+
+            foreach (var table in changedTables)
+                table.ReadFieldsAfterChange(shift.MovedArea);
         }
 
         /// <summary>

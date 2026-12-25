@@ -940,10 +940,13 @@ namespace ClosedXML.Excel
             if (formula is not null)
                 Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
 
+            var hadFormula = Formula is not null;
             Worksheet.RemoveFormulaOfRange(Point, formula);
             Formula = formula;
             if (formula is not null)
                 Worksheet.OnFormulaSet(new Area(Point));
+            else if (hadFormula)
+                Worksheet.OnFormulaRemoved(new Area(Point));
 
             InvalidateFormula();
         }

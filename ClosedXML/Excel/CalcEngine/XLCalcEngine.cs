@@ -702,6 +702,33 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal void Recalculate(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed = null, ICollection<XLCalculationRecord>? records = null)
         {
+            RecalculateOneTime(wb, recalculateSheetName, failed, records);
+
+            // A new result of a header formula can be a name that a reference cannot have. Then the formulas of the column have
+            // new results, and they can change a header of a different table. Two names can replace each other without an end.
+            for (var i = GetTableCount(wb); i > 0 && !_isRecalculating && _changedTables.Count > 0; --i)
+            {
+                var newFailed = failed is null ? null : new List<IXLCell>();
+                var newRecords = records is null ? null : new List<XLCalculationRecord>();
+                RecalculateOneTime(wb, recalculateSheetName, newFailed, newRecords);
+                AddMissing(failed, newFailed);
+                AddMissing(records, newRecords);
+            }
+
+            static int GetTableCount(XLWorkbook wb) => wb.WorksheetsInternal.Sum<XLWorksheet>(sheet => sheet.Tables.Count<XLTable>());
+
+            static void AddMissing<T>(ICollection<T>? target, List<T>? items)
+            {
+                foreach (var item in items ?? [])
+                {
+                    if (!target!.Contains(item))
+                        target.Add(item);
+                }
+            }
+        }
+
+        private void RecalculateOneTime(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records)
+        {
             ReadFieldNamesBeforeCalculation(wb);
 
             // An exception can stop the recalculation when some spills are not calculated.

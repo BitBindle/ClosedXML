@@ -8,7 +8,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// <summary>
 /// A factory to rename named reference object (sheets, tables ect.).
 /// </summary>
-internal class RenameRefModVisitor : RefModVisitor
+internal class RenameRefModVisitor : ColumnKeepingRefModVisitor
 {
     private readonly Dictionary<string, string>? _sheets;
     private readonly Dictionary<string, string>? _tables;

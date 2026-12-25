@@ -422,6 +422,57 @@ public class TableRenameTests
 
     [Test]
     [Issue("317")]
+    public void Total_of_a_removed_table_with_a_new_name_uses_a_new_result_of_a_header_formula([Values("Last Name", "Q1: Sales", " ")] string result)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("K1").Value = "First Name";
+        ws.Cell("B1").FormulaA1 = "K1";
+        wb.RecalculateAllFormulas();
+        ws.Tables.Remove("T");
+        table.Name = "Other";
+
+        ws.Cell("K1").Value = result;
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual((result, XLTotalsRowFunction.Sum), (table.Field(1).Name, table.Field(1).TotalsRowFunction));
+        if (result == "Last Name")
+            Assert.AreEqual("SUBTOTAL(109,T[Last Name])", ws.Cell("B5").FormulaA1);
+
+        ws.Cell("K1").Value = "New Name";
+        wb.RecalculateAllFormulas();
+        ws.Tables.Add(table);
+
+        Assert.AreEqual((XLTotalsRowFunction.Sum, "SUBTOTAL(109,Other[New Name])"), (table.Field(1).TotalsRowFunction, ws.Cell("B5").FormulaA1));
+        Assert.AreEqual((XLCellValue)60, ws.Cell("B5").Value);
+    }
+
+    [TestCase("A1:B7", 7, 60)]
+    [TestCase("A1:B4", 4, 30)]
+    [TestCase("B1:B5", 5, 60)]
+    [Issue("317")]
+    public void Resize_of_a_removed_table_with_a_new_name_keeps_its_totals(string range, int totalsRow, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Tables.Remove("T");
+        table.Name = "Other";
+        ws.Cell("A5").FormulaA1 = "MAX(B2:B3)";
+
+        table.Resize(range);
+
+        Assert.AreEqual("SUBTOTAL(109,T[First Name])", ws.Cell(totalsRow, 2).FormulaA1);
+        StringAssert.StartsWith("MAX(B2:B", ws.Cell(totalsRow, 1).FormulaA1);
+        ws.Tables.Add(table);
+        Assert.AreEqual((XLTotalsRowFunction.Sum, "SUBTOTAL(109,Other[First Name])"), (table.Field("First Name").TotalsRowFunction, ws.Cell(totalsRow, 2).FormulaA1));
+        Assert.AreEqual((XLCellValue)expected, ws.Cell(totalsRow, 2).Value);
+    }
+
+    [Test]
+    [Issue("317")]
     public void New_total_of_a_removed_table_uses_its_own_table_after_an_add()
     {
         using var wb = new XLWorkbook();

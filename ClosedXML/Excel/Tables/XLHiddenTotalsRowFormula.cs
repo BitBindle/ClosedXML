@@ -95,7 +95,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Changes the references to the sheet of the table when the totals row moves.
         /// </summary>
-        private sealed class MoveVisitor : CopyVisitor
+        private sealed class MoveVisitor : ColumnKeepingVisitor
         {
             private readonly Area _tableArea;
             private readonly int _newTotalsRow;
