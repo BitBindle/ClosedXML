@@ -1101,7 +1101,8 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// True when <see cref="_originalStream"/> is a copy in memory that only the workbook uses.
-        /// The copy is of a stream that cannot seek, or of the package from the last save to a stream.
+        /// The copy is of a stream that cannot seek, or of the package from the last save to a stream. For a file or a
+        /// stream in the strict format, it is the transitional copy.
         /// </summary>
         private Boolean _originalStreamIsCopy;
 
@@ -1150,6 +1151,11 @@ namespace ClosedXML.Excel
         /// <summary>
         ///   Opens an existing workbook from a file.
         /// </summary>
+        /// <remarks>
+        /// The file can be in the strict format ("Strict Open XML Spreadsheet"). The load makes a copy of the file in
+        /// memory, which is in the transitional format ("Excel Workbook"). The load does not change the file. A save
+        /// always writes the transitional format, also to the same file.
+        /// </remarks>
         /// <param name = "file">The file to open.</param>
         public XLWorkbook(String file)
             : this(file, new LoadOptions())
@@ -1173,6 +1179,9 @@ namespace ClosedXML.Excel
         /// <summary>
         ///   Opens an existing workbook from a stream.
         /// </summary>
+        /// <remarks>
+        /// <inheritdoc cref="XLWorkbook(String)" path="/remarks/node()"/>
+        /// </remarks>
         /// <param name = "stream">The stream to open.</param>
         public XLWorkbook(Stream stream)
             : this(stream, new LoadOptions())
@@ -1777,7 +1786,7 @@ namespace ClosedXML.Excel
                     return String.Format("XLWorkbook({0})", OriginalFile);
 
                 case XLLoadSource.Stream:
-                    return String.Format("XLWorkbook({0})", OriginalStream.ToString());
+                    return String.Format("XLWorkbook({0})", _originalFile ?? OriginalStream.ToString());
 
                 default:
                     throw new NotImplementedException();

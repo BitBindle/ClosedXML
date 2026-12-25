@@ -479,6 +479,11 @@ internal class SheetDataReaderTests
     [TestCase("2006-02-03T09:30", "2006-02-03T09:30:00")]
     [TestCase("2006-02-03", "2006-02-03T00:00:00")]
     [TestCase(" 2006-02-03 ", "2006-02-03T00:00:00")]
+    // A workbook has no time zone.
+    [TestCase("2006-02-03T09:30:15Z", "2006-02-03T09:30:15")]
+    [TestCase("2006-02-03T09:30:15.5+02:00", "2006-02-03T09:30:15.5")]
+    [TestCase("2006-02-03T09:30-11:30", "2006-02-03T09:30:00")]
+    [TestCase("2006-02-03Z ", "2006-02-03T00:00:00")]
     public void Reads_iso_date(string xmlValue, string expectedIso)
     {
         AssertSheetData(
@@ -490,6 +495,27 @@ internal class SheetDataReaderTests
              </sheetData>
              """,
             (ws, _) => Assert.AreEqual(DateTime.Parse(expectedIso), ws.Cell("A1").GetDateTime()));
+    }
+
+    [Issue("330")]
+    [TestCase("18:30:15.25", "18:30:15.25")]
+    [TestCase("18:30:15Z", "18:30:15")]
+    [TestCase("18:30:15", "18:30:15")]
+    [TestCase(" 06:30 ", "06:30:00")]
+    [TestCase("PT18H30M15.25S", "18:30:15.25")]
+    [TestCase(" P1DT1H ", "1.01:00:00")]
+    [TestCase("-PT1H", "-01:00:00")]
+    public void Reads_iso_time(string xmlValue, string expectedTime)
+    {
+        AssertSheetData(
+            $"""
+             <sheetData>
+               <row r="1">
+                 <c r="A1" t="d"><v>{xmlValue}</v></c>
+               </row>
+             </sheetData>
+             """,
+            (ws, _) => Assert.AreEqual(TimeSpan.Parse(expectedTime, CultureInfo.InvariantCulture), ws.Cell("A1").GetTimeSpan()));
     }
 
     [Issue("ClosedXML/ClosedXML#1378")]
@@ -513,20 +539,38 @@ internal class SheetDataReaderTests
             });
     }
 
+    [Issue("330")]
+    [TestCase("99999999")]
+    [TestCase("60.25")]
+    public void Date_cell_can_have_a_number_that_is_not_a_date(string number)
+    {
+        AssertSheetData(
+            $"""
+             <sheetData>
+               <row r="1">
+                 <c r="A1" t="d"><v>{number}</v></c>
+               </row>
+             </sheetData>
+             """,
+            (ws, _) => Assert.AreEqual(double.Parse(number, CultureInfo.InvariantCulture), ws.Cell("A1").Value.GetUnifiedNumber()));
+    }
+
     [Issue("ClosedXML/ClosedXML#1378")]
-    [Test]
-    public void Date_cell_without_date_or_number_throws()
+    [TestCase("yesterday")]
+    [TestCase("PT")]
+    [TestCase("1E+999")]
+    public void Date_cell_without_date_or_number_throws(string text)
     {
         var ex = Assert.Throws<FormatException>(() => AssertSheetData(
-            """
+            $"""
             <sheetData>
               <row r="1">
-                <c r="A1" t="d"><v>yesterday</v></c>
+                <c r="A1" t="d"><v>{text}</v></c>
               </row>
             </sheetData>
             """,
             (_, _) => { }));
-        StringAssert.Contains("yesterday", ex.Message);
+        StringAssert.Contains(text, ex.Message);
     }
 
     [Test]
@@ -993,7 +1037,7 @@ internal class SheetDataReaderTests
         IReadOnlyList<StringItem> sst = null)
     {
         using var xmlReader = OpenWorksheet(sheetDataXml);
-        var parsed = new SheetDataReader(xmlReader, (XLWorksheet)ws, wb.Styles, [.. sst ?? []], [])
+        var parsed = new SheetDataReader(xmlReader, (XLWorksheet)ws, wb.Styles, [.. sst ?? []], new LoadContext())
             .ParseCtSheetData("sheetData", Ns);
         Assert.True(parsed.IsSuccess);
     }
