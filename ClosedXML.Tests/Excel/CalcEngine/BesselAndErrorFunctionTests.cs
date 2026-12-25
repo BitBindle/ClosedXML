@@ -45,6 +45,8 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELJ(-2.5,0.9)", -0.04838377646819794)] // The order is truncated to 0
     [TestCase("BESSELJ(1E10,2)", -2.175591751782193e-6)]
     [TestCase("BESSELJ(0.00001,5)", 2.604166666655817e-29)]
+    [TestCase("BESSELJ(1E-310,1)", 5e-311)]
+    [TestCase("BESSELJ(-1E-310,1)", -5e-311)]
     [TestCase("BESSELJ(50,1000)", 0)] // The result is smaller than the smallest number
     [TestCase("BESSELI(0,0)", 1)]
     [TestCase("BESSELI(0,2)", 0)]

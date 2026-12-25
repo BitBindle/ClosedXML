@@ -187,7 +187,9 @@ internal static class BesselFunctions
     private static double GetOscillatingExponent(double x, int order)
     {
         var length = Math.Sqrt((order - x) * (order + x));
-        return length - order * Math.Log((order + length) / x);
+
+        // The quotient (order + length) / x can be infinite.
+        return length - order * (Math.Log(order + length) - Math.Log(x));
     }
 
     private static bool IsAsymptotic(double x, int order)
