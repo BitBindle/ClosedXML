@@ -261,9 +261,23 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static double ToWholeNumber(double value)
         {
+            return IsNearlyWhole(value, out var nearest) ? nearest : Math.Truncate(value);
+        }
+
+        /// <summary>
+        /// Round an argument down to a whole number, e.g. <c>-2</c> for <c>-1.5</c>. As in <see cref="ToWholeNumber"/>,
+        /// Excel uses the next whole number if the value is nearly this number.
+        /// </summary>
+        internal static double ToLowerWholeNumber(double value)
+        {
+            return IsNearlyWhole(value, out var nearest) ? nearest : Math.Floor(value);
+        }
+
+        private static bool IsNearlyWhole(double value, out double nearest)
+        {
             const double maxDifference = 1d / (1 << 22);
-            var nearest = Math.Round(value);
-            return Math.Abs(value - nearest) <= maxDifference ? nearest : Math.Truncate(value);
+            nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= maxDifference;
         }
 
         /// <summary>

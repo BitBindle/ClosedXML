@@ -63,8 +63,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Address(CalcContext ctx, double rowNumber, double columnNumber, double absNumber, bool a1, string? sheetText)
         {
-            var row = (int)Math.Truncate(rowNumber);
-            var column = (int)Math.Truncate(columnNumber);
+            var row = (int)XLMath.ToWholeNumber(rowNumber);
+            var column = (int)XLMath.ToWholeNumber(columnNumber);
             var absKind = (int)Math.Truncate(absNumber);
             if (row < 1 || row > XLHelper.MaxRowNumber || column < 1 || column > XLHelper.MaxColumnNumber || absKind is < 1 or > 4)
                 return XLError.IncompatibleValue;
@@ -144,7 +144,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 array = new ReferenceArray(reference.Areas.Single(), ctx);
             }
 
-            var rowIndex = (int)Math.Truncate(rowNumber) - 1;
+            var rowIndex = (int)XLMath.ToWholeNumber(rowNumber) - 1;
             if (rowIndex < 0)
                 return XLError.IncompatibleValue;
             if (rowIndex >= array.Height)
@@ -618,7 +618,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 array = new ReferenceArray(reference.Areas.Single(), ctx);
             }
 
-            var columnIdx = (int)Math.Truncate(columnNumber) - 1;
+            var columnIdx = (int)XLMath.ToWholeNumber(columnNumber) - 1;
             if (columnIdx < 0)
                 return XLError.IncompatibleValue;
             if (columnIdx >= array.Width)

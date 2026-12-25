@@ -417,7 +417,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Find(CalcContext ctx, String findText, String withinText, OneOf<double, Blank> startNum)
         {
-            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)Math.Truncate(startNumber) - 1 : 0;
+            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToWholeNumber(startNumber) - 1 : 0;
             if (startIndex < 0 || startIndex > withinText.Length)
                 return XLError.IncompatibleValue;
 
@@ -430,7 +430,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Fixed(CalcContext ctx, double number, double numDecimals, bool suppressComma)
         {
-            numDecimals = Math.Truncate(numDecimals);
+            numDecimals = XLMath.ToWholeNumber(numDecimals);
 
             // Excel allows up to 127 decimal digits. The .NET Core 8+ allows it, but older Core and
             // Fx are more limited. To keep code sane, use 99, so N99 formatting string works everywhere.
@@ -459,7 +459,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (numChars < 0)
                 return XLError.IncompatibleValue;
 
-            numChars = Math.Truncate(numChars);
+            numChars = XLMath.ToWholeNumber(numChars);
             if (numChars >= text.Length)
                 return text;
 
@@ -564,6 +564,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Replace(CalcContext ctx, string oldText, double startPos, double numChars, string replacement)
         {
+            startPos = XLMath.ToWholeNumber(startPos);
             if (startPos is < 1 or >= XLHelper.CellTextLimit + 1)
                 return XLError.IncompatibleValue;
 
@@ -622,7 +623,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (numChars < 0)
                 return XLError.IncompatibleValue;
 
-            numChars = Math.Truncate(numChars);
+            numChars = XLMath.ToWholeNumber(numChars);
             if (numChars >= text.Length)
                 return text;
 
@@ -642,7 +643,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (withinText.Length == 0)
                 return XLError.IncompatibleValue;
 
-            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)Math.Truncate(startNumber) : 1;
+            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToWholeNumber(startNumber) : 1;
             startIndex -= 1;
             if (startIndex < 0 || startIndex >= withinText.Length)
                 return XLError.IncompatibleValue;
@@ -658,6 +659,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Substitute(CalcContext ctx, string text, string oldText, string newText, double? occurrenceOrMissing)
         {
+            if (occurrenceOrMissing is not null)
+                occurrenceOrMissing = XLMath.ToWholeNumber(occurrenceOrMissing.Value);
+
             // Replace is case sensitive
             if (occurrenceOrMissing is < 1 or >= 2147483647)
                 return XLError.IncompatibleValue;
@@ -1185,7 +1189,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static ScalarValue Dollar(CalcContext ctx, double number, double decimals)
         {
             // Excel has limit of 127 decimal places, but C# has limit of 99.
-            decimals = Math.Truncate(decimals);
+            decimals = XLMath.ToWholeNumber(decimals);
             if (decimals > 99)
                 return XLError.IncompatibleValue;
 

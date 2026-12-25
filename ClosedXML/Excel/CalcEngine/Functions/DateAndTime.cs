@@ -79,9 +79,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         private static ScalarValue Date(CalcContext ctx, double year, double month, double day)
         {
             // Unlike most functions, values are floored - not truncated.
-            year = Math.Floor(year);
-            month = Math.Floor(month);
-            day = Math.Floor(day);
+            year = XLMath.ToLowerWholeNumber(year);
+            month = XLMath.ToLowerWholeNumber(month);
+            day = XLMath.ToLowerWholeNumber(day);
 
             if (month is < -short.MaxValue or >= short.MaxValue)
                 return XLError.NumberInvalid;
@@ -415,7 +415,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             static bool TryGetComponent(double value, out int truncated)
             {
-                value = Math.Floor(value);
+                value = XLMath.ToLowerWholeNumber(value);
                 if (value is < 0 or > 32767)
                 {
                     truncated = default;
@@ -452,7 +452,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!flag.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var flagValue, out var flagError))
                 return flagError;
 
-            var result = Weekday(serialDate, (int)Math.Truncate(flagValue));
+            var result = Weekday(serialDate, (int)XLMath.ToWholeNumber(flagValue));
 
             if (!result.TryPickT0(out var weekday, out var weekdayError))
                 return weekdayError;
@@ -503,7 +503,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, serialDateTime, out var serialDate))
                 return XLError.NumberInvalid;
 
-            var flag = (int)weekStartFlag;
+            var flag = (int)XLMath.ToWholeNumber(weekStartFlag);
             var firstDayOfWeek = flag switch
             {
                 1 => DayOfWeek.Sunday,

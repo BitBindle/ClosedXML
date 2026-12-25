@@ -470,10 +470,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Fact(double n)
         {
-            if (n is < 0 or >= 171)
+            if (n < 0)
                 return XLError.NumberInvalid;
 
-            return XLMath.Factorial((int)Math.Floor(n));
+            n = XLMath.ToWholeNumber(n);
+            return n >= 171 ? XLError.NumberInvalid : XLMath.Factorial((int)n);
         }
 
         private static ScalarValue FactDouble(double n)
@@ -955,7 +956,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Round(CalcContext ctx, double value, double digits)
         {
-            return XLMath.Round(value, digits);
+            return XLMath.Round(value, XLMath.ToWholeNumber(digits));
         }
 
         private static ScalarValue RoundDown(CalcContext ctx, double value, double digits)

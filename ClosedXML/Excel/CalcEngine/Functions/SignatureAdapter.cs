@@ -973,7 +973,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     if (!ToNumber(args[i], ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    numbers.Add((int)number);
+                    numbers.Add((int)XLMath.ToWholeNumber(number));
                 }
 
                 return f(ctx, arg0, numbers);

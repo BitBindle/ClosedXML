@@ -237,6 +237,17 @@ They add the numbers in the order of the arguments, and the cells of a range row
 ``SUM(0.1,0.2,-0.3)`` gives ``0``. ``PERCENTOF`` divides two results of ``SUM``. The other functions, for example
 ``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the exact result of the last addition.
 
+Arguments of functions
+======================
+
+The functions read their arguments as Excel does:
+
+* A few functions use the next whole number, if a number is at most 2\ :sup:`-22` below it. For example,
+  ``INDEX({4,5,6},2.9999999)`` gives ``6``. The other functions remove the fraction. These are the functions with the
+  rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``REPLACE``,
+  ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM`` and the
+  database functions.
+
 Local names and lambdas
 =======================
 
