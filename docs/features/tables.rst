@@ -257,10 +257,11 @@ is shown. Cell value is converted to string though.
 
 A new name also goes to all structured references of the workbook. This applies to cells, defined names, conditional
 formats, data validations and totals. Each reference stays at its column, also if two fields swap their names. For
-example, `InsertData` can write the names *B* and *A* over the names *A* and *B*. A load does not change a formula. If
-the parser cannot read a reference with the new name, the formula keeps the old name and gets the error `#REF!`. This
-applies to a name with a colon and to a name that has only white space. If a different field gets the old name in the
-same change, the text of the reference becomes `#REF!`.
+example, `InsertData` can write the names *B* and *A* over the names *A* and *B*. A load does not change a formula.
+
+If the table loses a field, the references to it become `#REF!` in the text of the formulas. Examples are a delete of the
+column and a `Resize`. This also applies if a reference can't have the new name. Such a name has a colon or has only
+white space. So a reference does not use a different field that gets the old name later.
 
 A field can't have the name of another field. If a header cell, `IXLTableField.Name`, `IXLCell.InsertData`
 or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
@@ -272,7 +273,8 @@ renames the field and keeps the formats. If another field has the new text, the 
 cell get a name such as *Column1*. The next `AddText` of the same object replaces this name.
 
 A copy over a header cell does not throw. If another field has the copied text, the cell and the field get the text with
-a number, for example *Sales2*.
+a number, for example *Sales2*. This also applies if the other field has the name from a header formula. A cleared
+header cell gets a name that no other field has.
 
 A `'` at the start of a set name is a quote prefix, as in the value of a cell. The cell and the field have the name
 without it.
@@ -280,10 +282,13 @@ without it.
 A new table can have equal names in its header row. The fields get their names when all names are unique.
 
 A header cell can have a formula. The name of the field is then the text of the last result. If the result is
-equal to the text of a different header cell, the name gets a number, for example *Sales2*. The formula of a
-`TotalsRowFunction` follows the new name. Other formulas keep the old name and get the error `#REF!`, because a
-calculation does not change formulas. If you replace the formula with a text, the references to its last result get
-the text.
+equal to the text of a different header cell, the name gets a number, for example *Sales2*.
+
+During a calculation, a reference means the column that had the name before the calculation. After the calculation, all
+formulas get the new names, and they keep their results. For example, the formula of the header cell of column *A* has
+the result *Sales* and then the result *Costs*. The formula `SUM(Data[Sales])` becomes `SUM(Data[Costs])` and still
+uses column *A*, also if a different header formula now has the result *Sales*. A name in a text, for example for
+`INDIRECT`, does not change. It means the column that has the name after the calculation.
 
 In Excel, a header cell of a table has a text and no formula. So a save writes the name of the field into the
 cell of the file. If a header cell needs a calculation, the save first calculates the changed formulas of the

@@ -805,9 +805,11 @@ internal class TableHeaderFormulaTests
             wb.RecalculateAllFormulas();
 
         Assert.AreEqual(1, table.Field("first").Index);
-        Assert.AreEqual("Column1,first,c", GetNames(table));
-        ws.Cell("H1").Value = "Column1";
-        Assert.AreEqual(1, table.Field("Column12").Index);
+
+        // The formulas of the workbook can use Column1 for the second column at the time of the clear.
+        Assert.AreEqual("Column2,first,c", GetNames(table));
+        ws.Cell("H1").Value = "Column2";
+        Assert.AreEqual(1, table.Field("Column22").Index);
     }
 
     [Test]

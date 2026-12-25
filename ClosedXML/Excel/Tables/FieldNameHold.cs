@@ -21,6 +21,22 @@ namespace ClosedXML.Excel
             _tables = tables.Where(table => table.TryHoldFieldNames()).ToList();
         }
 
+        private FieldNameHold(List<XLTable> tables)
+        {
+            _tables = tables;
+        }
+
+        /// <summary>
+        /// Hold the names of the tables while an operation changes their header cells one after the other. The formulas of the
+        /// workbook use the names from before the operation.
+        /// </summary>
+        internal static FieldNameHold ForChange(IEnumerable<XLTable> tables)
+        {
+            var changedTables = tables.ToList();
+            changedTables.ForEach(table => table.HoldLastFieldNames());
+            return new FieldNameHold(changedTables);
+        }
+
         public void Dispose() => _tables.ForEach(table => table.ReleaseFieldNames());
     }
 }

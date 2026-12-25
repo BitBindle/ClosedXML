@@ -177,7 +177,8 @@ internal class StructuredReferenceDependencyTests
 
         ws.Cell("D1").Value = "Other";
         Assert.True(ws.Cell("G6").NeedsRecalculation);
-        Assert.AreEqual(XLError.CellReference, ws.Cell("G6").Value);
+        Assert.AreEqual(2, ws.Cell("G6").Value);
+        Assert.AreEqual("SUM(Data[Other])", ws.Cell("G6").FormulaA1);
     }
 
     [TestCase("SUM(Data[Second])")]
@@ -350,7 +351,8 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(60, formulas.Cell("A1").Value);
 
         table.Resize(table.AsRange());
-        Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
+        Assert.AreEqual("SUM(Data[Other])", formulas.Cell("A1").FormulaA1);
+        Assert.AreEqual(60, formulas.Cell("A1").Value);
     }
 
     [Test]
@@ -631,12 +633,17 @@ internal class StructuredReferenceDependencyTests
         ws.Range("A1:B2").CreateTable("Data");
         Assert.AreEqual(2, formulas.Cell("A1").Value);
 
+        // The reference stays at its column. A formula with the new name also finds the column.
+        formulas.Cell("A2").FormulaA1 = "SUM(Data[Other])";
         ws.Cell("D1").Value = "Other";
-        Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
+        Assert.AreEqual(2, formulas.Cell("A1").Value);
+        Assert.AreEqual(2, formulas.Cell("A2").Value);
+        Assert.AreEqual("SUM(Data[Other])", formulas.Cell("A1").FormulaA1);
         Assert.False(formulas.Cell("A1").NeedsRecalculation);
 
         ws.Cell("D1").Value = "Second";
         Assert.AreEqual(2, formulas.Cell("A1").Value);
+        Assert.AreEqual(2, formulas.Cell("A2").Value);
     }
 
     [Test]
@@ -649,12 +656,12 @@ internal class StructuredReferenceDependencyTests
         ws.Cell("D1").Value = "First";
         wb.RecalculateAllFormulas();
         ws.Range("A1:A2").CreateTable("Data");
-        ws.Cell("F9").FormulaA1 = "Data[[#This Row],[First]]";
-        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("F9").Value);
+        ws.Cell("F9").FormulaA1 = "Data[[#This Row],[Other]]";
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F9").Value);
 
         ws.Cell("D1").Value = "Other";
 
-        Assert.AreEqual(XLError.CellReference, ws.Cell("F9").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("F9").Value);
     }
 
     [Test]
@@ -666,12 +673,12 @@ internal class StructuredReferenceDependencyTests
         ws.Cell("A1").FormulaA1 = "G1";
         ws.Cell("A2").Value = 1;
         ws.Range("A1:A2").CreateTable("Data");
-        ws.Cell("C9").FormulaA1 = "SUM(Data[[#This Row],[First]] E1:E9)";
-        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C9").Value);
+        ws.Cell("C9").FormulaA1 = "SUM(Data[[#This Row],[Other]] E1:E9)";
+        Assert.AreEqual(XLError.CellReference, ws.Cell("C9").Value);
 
         ws.Cell("G1").Value = "Other";
 
-        Assert.AreEqual(XLError.CellReference, ws.Cell("C9").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C9").Value);
     }
 
     [Test]

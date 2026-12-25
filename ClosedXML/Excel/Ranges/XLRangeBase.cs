@@ -279,13 +279,16 @@ namespace ClosedXML.Excel
                     Worksheet.Internals.MergedRanges.Remove(intersectedMergedRange);
                 }
 
-                Worksheet.ReadTableFieldsBeforeChange(SheetRange);
                 var firstCell = FirstCell();
-                var cellsUsed =
-                    CellsUsedInternal(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c.Point != firstCell.Point).ToList<XLCell>();
-                cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
-                                               & ~XLClearOptions.MergedRanges
-                                               & ~XLClearOptions.NormalFormats, calledFromRange: true, readTableFields: false));
+                using (Worksheet.HoldTableFields(SheetRange))
+                {
+                    var cellsUsed =
+                        CellsUsedInternal(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c.Point != firstCell.Point).ToList<XLCell>();
+                    cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
+                                                   & ~XLClearOptions.MergedRanges
+                                                   & ~XLClearOptions.NormalFormats, calledFromRange: true, readTableFields: false));
+                }
+
                 Worksheet.ReadTableFields(SheetRange);
 
                 // When a range is merged, remaining cells of the area take on the format of the first cell
@@ -362,13 +365,16 @@ namespace ClosedXML.Excel
 
         public IXLRangeBase Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
-            var clearsContents = clearOptions.HasFlag(XLClearOptions.Contents);
-            if (clearsContents)
-                Worksheet.ReadTableFieldsBeforeChange(SheetRange);
+            if (!clearOptions.HasFlag(XLClearOptions.Contents))
+            {
+                ClearCells(clearOptions);
+                return this;
+            }
 
-            ClearCells(clearOptions);
-            if (clearsContents)
-                Worksheet.ReadTableFields(SheetRange);
+            using (Worksheet.HoldTableFields(SheetRange))
+                ClearCells(clearOptions);
+
+            Worksheet.ReadTableFields(SheetRange);
 
             return this;
         }
@@ -1720,9 +1726,12 @@ namespace ClosedXML.Excel
                 table.ThrowIfHeaderValuesRepeatName(area.FirstPoint, values);
             }
 
-            Worksheet.ReadTableFieldsBeforeChange(sortRange);
-            cellsCollection.RemapRows(rows, sortRange);
-            Worksheet.OnSorted(sortRange);
+            using (Worksheet.HoldTableFields(sortRange))
+            {
+                cellsCollection.RemapRows(rows, sortRange);
+                Worksheet.OnSorted(sortRange);
+            }
+
             Worksheet.ReadTableFields(sortRange);
         }
 

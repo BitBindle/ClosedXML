@@ -182,7 +182,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
         _references = FormulaReferences.ForFormula(renamedFormula);
         _formula = renamedFormula;
-        if (IsInContainer)
+        if (IsInContainer && !rename.KeepsResults)
             _container.OnChanged(_name);
     }
 

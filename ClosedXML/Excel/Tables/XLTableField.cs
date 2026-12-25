@@ -152,6 +152,11 @@ namespace ClosedXML.Excel
             UpdateTableFieldTotalsRowFormula();
         }
 
+        /// <summary>
+        /// Sets the name from a new result of a header formula. The change of all formulas also puts the name in the total.
+        /// </summary>
+        internal void SetNameAfterCalculation(string newName) => name = newName;
+
         public IXLTable Table { get { return table; } }
 
         internal XLTable OwnerTable => table;

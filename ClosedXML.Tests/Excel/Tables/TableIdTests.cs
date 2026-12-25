@@ -592,7 +592,8 @@ internal class TableIdTests
 
         ws.Cell("B4").Value = "total";
 
-        Assert.AreEqual((4, XLError.CellReference), ((double)ws.Cell("E9").Value, ws.Cell("E10").Value.GetError()));
+        // The reference stays at the column that had the name before.
+        Assert.AreEqual((6, XLError.CellReference), ((double)ws.Cell("E9").Value, ws.Cell("E10").Value.GetError()));
         ws.Cell("B1").Value = "c";
         Assert.AreEqual("total", ws.Table("T").Field("c").TotalsRowLabel);
     }
