@@ -1465,7 +1465,7 @@ namespace ClosedXML.Excel
             if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
                 ShiftFilter(AutoFilter, filterRange.RangeAddress);
 
-            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
+            foreach (var table in GetTablesToShift())
             {
                 if (table.ExistingAutoFilter is { } tableFilter)
                     ShiftFilter(tableFilter, table.RangeAddress);
@@ -1489,7 +1489,7 @@ namespace ClosedXML.Excel
             if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
                 AutoFilter.ShiftSortState(Excel.Area.FromRangeAddress(filterRange.RangeAddress), shift, hasHeaderRow: true);
 
-            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
+            foreach (var table in GetTablesToShift())
                 table.ExistingAutoFilter?.ShiftSortState(table.FilterArea, shift, table.ShowHeaderRow, table.Area);
         }
 
@@ -1499,8 +1499,20 @@ namespace ClosedXML.Excel
         internal void OnSorted(Area sortedArea)
         {
             AutoFilter.OnSorted(sortedArea);
-            foreach (var table in Tables.Cast<XLTable>())
+            foreach (var table in GetTablesToShift())
                 table.ExistingAutoFilter?.OnSorted(sortedArea);
+        }
+
+        /// <summary>
+        /// Get the tables that move with their cells. A removed table is one of them, because it can come back to the sheet.
+        /// </summary>
+        private List<XLTable> GetTablesToShift()
+        {
+            return Tables
+                .Union(_rangesWithoutEntry.Select(pair => pair.Key).OfType<XLTable>(), ReferenceEqualityComparer.Instance)
+                .Cast<XLTable>()
+                .Where(table => table.RangeAddress.IsValid)
+                .ToList();
         }
 
         private List<ISheetListener> GetSheetListeners()

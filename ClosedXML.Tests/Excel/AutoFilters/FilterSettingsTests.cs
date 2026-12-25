@@ -739,6 +739,43 @@ public class FilterSettingsTests
         AssertSortState(sortState, wb, place);
     }
 
+    [TestCase("insert of rows", """<sortState ref="A4:C7"><sortCondition ref="C4:C7" /></sortState>""", "2")]
+    [TestCase("delete of a column", """<sortState ref="A2:B5"><sortCondition ref="B2:B5" /></sortState>""", "1")]
+    [TestCase("sort", null, "2")]
+    [TestCase("sort of other cells", """<sortState ref="A2:C5"><sortCondition ref="C2:C5" /></sortState>""", "2")]
+    [Issue("248")]
+    public void Removed_table_that_comes_back_has_the_settings_of_its_cells(string change, string expected, string expectedColumn)
+    {
+        const string settings = """<filterColumn colId="2" hiddenButton="1" /><sortState ref="A2:C5"><sortCondition ref="C2:C5" /></sortState>""";
+        using var file = CreateSortedFile(SortPlace.TableFilter, settings, range: "A1:C5");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("T");
+        ws.Tables.Remove("T");
+
+        switch (change)
+        {
+            case "insert of rows":
+                ws.Row(1).InsertRowsAbove(2);
+                break;
+            case "delete of a column":
+                ws.Column(1).Delete();
+                break;
+            case "sort":
+                ws.Range("A2:C5").Sort(1);
+                break;
+            default:
+                ws.Range("E2:F5").Sort(1);
+                break;
+        }
+
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(expected is not null, table.AutoFilter.Sorted);
+        AssertSortState(expected, wb, SortPlace.TableFilter);
+        AssertColumns($"""<filterColumn colId="{expectedColumn}" hiddenButton="1" />""", wb, SortPlace.TableFilter);
+    }
+
     private static IXLRange GetRange(XLWorkbook wb, SortPlace place)
     {
         return place == SortPlace.Sheet ? wb.Worksheet(1).AutoFilter.Range : wb.Worksheet(1).Table("T");
@@ -1007,6 +1044,18 @@ public class FilterSettingsTests
         var sheetPart = isOtherWorkbook ? "xl/worksheets/sheet2.xml" : SheetPart;
         var filter = PackageEditor.ReadElements(saved, place == SortPlace.Sheet ? sheetPart : TablePart, "colorFilter").Single();
         AssertColor(saved, filter, XLColor.Blue);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Filter_of_Excel_2010_without_alternate_content_is_not_kept()
+    {
+        // The schema does not permit this position.
+        const string column = """<filterColumn colId="0"><x14:iconFilter iconSet="3Stars" iconId="1" /></filterColumn>""";
+        using var file = CreateSortedFile(SortPlace.Sheet, column, $"xmlns:x14=\"{Excel2010}\"");
+        using var wb = new XLWorkbook(file);
+
+        AssertColumns("", wb, SortPlace.Sheet);
     }
 
     [Test]

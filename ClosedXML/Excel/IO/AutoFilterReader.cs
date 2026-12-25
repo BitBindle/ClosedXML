@@ -6,7 +6,6 @@ using DocumentFormat.OpenXml.Spreadsheet;
 using System;
 using System.Globalization;
 using System.Linq;
-using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Excel.IO;
 
@@ -205,7 +204,7 @@ internal class AutoFilterReader
     {
         return filterColumn.ChildElements.FirstOrDefault(static filter => filter switch
         {
-            AlternateContent or X14.IconFilter or X14.CustomFilters or ColorFilter or IconFilter => true,
+            AlternateContent or ColorFilter or IconFilter => true,
             Filters filters => filters.Elements<AlternateContent>().Any(),
 
             // A type without a value has a text that the specification does not have.
