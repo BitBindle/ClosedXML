@@ -436,6 +436,7 @@ namespace ClosedXML.Excel
             }
 
             TableSlicerWriter.DeleteCaches(workbookPart, context);
+            ChartPartWriter.UpdateReferences(workbookPart, ChartReferences, context);
 
             if (options.GenerateCalculationChain)
             {
