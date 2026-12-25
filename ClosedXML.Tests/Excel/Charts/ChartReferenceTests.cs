@@ -121,7 +121,7 @@ public class ChartReferenceTests
     [Issue("274")]
     public void Each_reference_of_a_formula_changes()
     {
-        using var file = CreateFile(formulas: ["(Data!$A$1,Other!$A$1,Data!$A$3)", "Data:Other!$A$2", "Data!$A$1 + (", ""]);
+        using var file = CreateFile(formulas: ["(Data!$A$1,Other!$A$1,Data!$A$3)", "Data:Other!$A$2", "Data!$A$1 + (", " = Data!$A$3"]);
         using var wb = new XLWorkbook(file);
 
         wb.Worksheet("Data").Row(1).Delete();
@@ -129,7 +129,7 @@ public class ChartReferenceTests
 
         using var saved = PackageEditor.Save(wb);
         foreach (var chart in ReadCharts(saved))
-            CollectionAssert.AreEqual(new[] { "(#REF!,Other!$A$1,New!$A$2)", "New:Other!$A$2", "Data!$A$1 + (", "" }, ReadFormulas(chart));
+            CollectionAssert.AreEqual(new[] { "(#REF!,Other!$A$1,New!$A$2)", "New:Other!$A$2", "Data!$A$1 + (", "=New!$A$2" }, ReadFormulas(chart));
     }
 
     [TestCase("rename of the sheet", "[Book 1.xlsx]P!Pivot", "[Book 1.xlsx]It's new!Pivot")]
@@ -192,6 +192,60 @@ public class ChartReferenceTests
             foreach (var chart in ReadCharts(saved).Where(chart => chart.Name.NamespaceName == Chart))
                 Assert.AreEqual(expected, chart.Element(XName.Get("pivotSource", Chart))?.Element(XName.Get("name", Chart))!.Value);
         }
+    }
+
+    /// <summary>
+    /// The name of a pivot table and the name of a sheet can have an exclamation mark. After a save, the file has the new name.
+    /// </summary>
+    [TestCase("[Book 1.xlsx]P!Pivot", "Sales!2024", "X", "[Book 1.xlsx]X!Sales!2024")]
+    [TestCase("'[Book 1.xlsx]P'!Pivot", "Sales!2024", "It's", "'[Book 1.xlsx]It''s'!Sales!2024")]
+    [TestCase("[Book 1.xlsx]P!Pivot", "Sales", "A!B", "[Book 1.xlsx]A!B!Sales")]
+    [TestCase("[Book 1.xlsx]'P'!Pivot", "Sales!2024", "A!B", "[Book 1.xlsx]'A!B'!Sales!2024")]
+    [Issue("274")]
+    public void Pivot_chart_follows_a_name_with_an_exclamation_mark(string source, string pivotTableName, string sheetName, string expected)
+    {
+        using var file = CreateFile(pivotSource: source);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("P");
+
+        ws.PivotTables.PivotTable("Pivot").Name = pivotTableName;
+        ws.Name = "First";
+        wb.Save();
+        ws.Name = sheetName;
+        wb.Save();
+        AssertSource(expected);
+
+        ws.PivotTables.PivotTable(pivotTableName).Name = "New";
+        wb.Save();
+        AssertSource(expected[..^pivotTableName.Length] + "New");
+
+        ws.PivotTables.Delete("New");
+        wb.Save();
+        AssertSource(null);
+
+        void AssertSource(string name)
+        {
+            foreach (var chart in ReadCharts(file).Where(chart => chart.Name.NamespaceName == Chart))
+                Assert.AreEqual(name, chart.Element(XName.Get("pivotSource", Chart))?.Element(XName.Get("name", Chart))!.Value);
+        }
+    }
+
+    /// <summary>
+    /// A new name that differs only in its case must not change the collection of the pivot tables, because a loop over it can set the
+    /// name.
+    /// </summary>
+    [Test]
+    public void Loop_over_the_pivot_tables_can_change_the_case_of_their_names()
+    {
+        using var file = CreateFile(pivotSource: "[Book 1.xlsx]P!Pivot");
+        using var wb = new XLWorkbook(file);
+        var pivotTables = wb.Worksheet("P").PivotTables;
+
+        foreach (var pivotTable in pivotTables)
+            pivotTable.Name = pivotTable.Name.ToUpperInvariant();
+
+        CollectionAssert.AreEqual(new[] { "PIVOT", "SECOND" }, pivotTables.Select(pivotTable => pivotTable.Name));
+        Assert.AreEqual("PIVOT", pivotTables.PivotTable("Pivot").Name);
     }
 
     [Test]

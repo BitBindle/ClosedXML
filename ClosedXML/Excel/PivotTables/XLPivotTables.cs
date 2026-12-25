@@ -83,8 +83,13 @@ namespace ClosedXML.Excel
             if (!_pivotTables.TryGetValue(oldName, out var current) || current != pivotTable)
                 return;
 
-            _pivotTables.Remove(oldName);
-            _pivotTables.Add(pivotTable.Name, pivotTable);
+            // The keys ignore the case. A loop over the collection can change the case of a name, so don't change the collection.
+            if (!_pivotTables.Comparer.Equals(oldName, pivotTable.Name))
+            {
+                _pivotTables.Remove(oldName);
+                _pivotTables.Add(pivotTable.Name, pivotTable);
+            }
+
             Worksheet.Workbook.ChartReferences.OnPivotTableRenamed(Worksheet.Name, oldName, pivotTable.Name);
         }
 

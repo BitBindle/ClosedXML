@@ -35,6 +35,17 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
     /// </summary>
     internal string UpdateFormula(string formula)
     {
+        // The parser refuses an equals sign at the start, but the text of a chart can have it.
+        var oldFormula = formula.TrimFormulaEqual();
+        var newFormula = ApplyChanges(oldFormula);
+        if (newFormula == oldFormula)
+            return formula;
+
+        return oldFormula.Length < formula.Length ? "=" + newFormula : newFormula;
+    }
+
+    private string ApplyChanges(string formula)
+    {
         try
         {
             var references = FormulaReferences.ForFormula(formula);
@@ -70,12 +81,12 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
         if (!match.Success)
             return name;
 
-        var isQuoted = match.Groups["end"].Length > 0;
-        var sheet = match.Groups["sheet"].Value;
-        if (isQuoted)
-            sheet = sheet.Replace("''", "'");
-
-        PivotSource? oldSource = new PivotSource(sheet, match.Groups["pivot"].Value);
+        // Without quotes, an exclamation mark can also be a character of the sheet or of the pivot table.
+        var isQuoted = match.Groups["sheet"].Success;
+        var sheet = match.Groups["sheet"].Value.Replace("''", "'");
+        PivotSource? oldSource = isQuoted
+            ? new PivotSource($"{sheet}!{match.Groups["pivot"].Value}", sheet.Length)
+            : new PivotSource(match.Groups["name"].Value, null);
         var source = oldSource;
         foreach (var change in _changes)
         {
@@ -87,18 +98,21 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
                 return null;
         }
 
-        if (source == oldSource)
+        if (source.Value.Name == oldSource.Value.Name)
             return name;
 
-        var newSheet = isQuoted ? source.Value.Sheet.Replace("'", "''") : source.Value.Sheet;
-        return $"{match.Groups["start"].Value}{newSheet}{match.Groups["end"].Value}!{source.Value.PivotTable}";
+        var newName = source.Value.Name;
+        if (isQuoted && source.Value.SheetLength is { } length)
+            newName = $"{newName[..length].Replace("'", "''")}'{newName[length..]}";
+
+        return match.Groups["start"].Value + newName;
     }
 
     internal void OnPivotTableRenamed(string sheetName, string oldName, string newName)
     {
         Add(new Change(sheetName)
         {
-            UpdatePivotSource = source => source.IsPivotTable(sheetName, oldName) ? source with { PivotTable = newName } : source
+            UpdatePivotSource = source => source.IsPivotTable(sheetName, oldName) ? PivotSource.Create(sheetName, newName) : source
         });
     }
 
@@ -117,7 +131,7 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
         {
             IsForSheetRange = true,
             UpdateFormula = formula => FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, visitor),
-            UpdatePivotSource = source => source.IsOnSheet(oldSheetName) ? source with { Sheet = newSheetName } : source
+            UpdatePivotSource = source => source.IsOnSheet(oldSheetName) ? PivotSource.Create(newSheetName, source.Name[(oldSheetName.Length + 1)..]) : source
         });
     }
 
@@ -163,10 +177,9 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
     }
 
     /// <summary>
-    /// The quotes can be before or after the name of the file. Excel doesn't allow a quote at the start or at the end of the name of a
-    /// sheet.
+    /// The quotes can be before or after the name of the file. In quotes, the name of the sheet has two quotes for each quote.
     /// </summary>
-    [GeneratedRegex(@"^(?<start>'?(?:\[[^\]]*\])?'?)(?<sheet>.*?)(?<end>'?)!(?<pivot>[^!]*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(?:(?<start>'(?:\[[^\]]*\])?|\[[^\]]*\]')(?<sheet>(?:[^']|'')+)'!(?<pivot>.*)|(?<start>(?:\[[^\]]*\])?)(?<name>.*))$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex PivotSourceRegex();
 
     /// <summary>
@@ -193,13 +206,23 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
         }
     }
 
-    private readonly record struct PivotSource(string Sheet, string PivotTable)
+    /// <param name="Name">The text <c>sheet!pivot table</c> without quotes.</param>
+    /// <param name="SheetLength">The length of the name of the sheet, or null if it is not known.</param>
+    private readonly record struct PivotSource(string Name, int? SheetLength)
     {
-        internal bool IsOnSheet(string sheetName) => XLHelper.SheetComparer.Equals(Sheet, sheetName);
+        internal static PivotSource Create(string sheetName, string pivotTableName) => new($"{sheetName}!{pivotTableName}", sheetName.Length);
+
+        internal bool IsOnSheet(string sheetName)
+        {
+            return (SheetLength is null || SheetLength == sheetName.Length) &&
+                   Name.Length > sheetName.Length &&
+                   Name[sheetName.Length] == '!' &&
+                   XLHelper.SheetComparer.Equals(Name[..sheetName.Length], sheetName);
+        }
 
         internal bool IsPivotTable(string sheetName, string name)
         {
-            return IsOnSheet(sheetName) && string.Equals(PivotTable, name, StringComparison.OrdinalIgnoreCase);
+            return IsOnSheet(sheetName) && string.Equals(Name[(sheetName.Length + 1)..], name, StringComparison.OrdinalIgnoreCase);
         }
     }
 }
