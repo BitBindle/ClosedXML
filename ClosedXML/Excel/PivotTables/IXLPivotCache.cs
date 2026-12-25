@@ -49,6 +49,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Refresh data in the pivot source from the source reference data.
         /// </summary>
+        /// <remarks>
+        /// The pivot tables of the cache lose the filters of their fields. A field with a slicer keeps the selected values, and a
+        /// field with a timeline keeps its date filter.
+        /// </remarks>
         /// <exception cref="InvalidReferenceException">The data source for the pivot table can't be found.</exception>
         IXLPivotCache Refresh();
 
