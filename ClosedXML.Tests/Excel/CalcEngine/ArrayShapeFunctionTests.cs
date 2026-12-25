@@ -187,6 +187,8 @@ public class ArrayShapeFunctionTests
     [TestCase("TOCOL('S1:S3'!A1:B1,1)", "1;2;3")]
     [TestCase("TOROW('S1:S3'!A1:B1,,TRUE)", "1,0,2,0,3,0")]
     [TestCase("TAKE('S1:S3'!A1:B1,1)", "#VALUE!")]
+    [TestCase("HSTACK((B5,Result!C6),9)", "#VALUE!,9")]
+    [TestCase("HSTACK((B5,'S1'!C6),9)", "#VALUE!,9")]
     public void Function_accepts_reference_to_many_sheets(string formula, string expected)
     {
         using var wb = new XLWorkbook();

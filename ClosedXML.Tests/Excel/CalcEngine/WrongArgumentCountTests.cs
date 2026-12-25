@@ -25,6 +25,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DATE(2020,1)")]
         [TestCase("_xlfn.DAYS(1)")]
         [TestCase("_xlfn.IFS(TRUE,1,TRUE)")]
+        [TestCase("SUMIFS(B1:B2,C1:C2,1,D1:D2)")]
+        [TestCase("AVERAGEIFS(B1:B2,C1:C2,1,D1:D2)")]
+        [TestCase("COUNTIFS(C1:C2,1,D1:D2)")]
+        [TestCase("_xlfn.MAXIFS(B1:B2,C1:C2,1,D1:D2)")]
+        [TestCase("_xlfn.MINIFS(B1:B2,C1:C2,1,D1:D2)")]
+        [TestCase("_xlfn.LET(x,1)")]
         [TestCase("1+YEAR()")]
         [TestCase("IFERROR(YEAR(),1)")] // The whole formula is the error, as in LibreOffice.
         [TestCase("ISERROR(NOW(1))")]
