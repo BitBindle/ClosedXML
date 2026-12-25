@@ -1827,6 +1827,7 @@ namespace ClosedXML.Excel
                 return;
 
             var filteredRows = GetFilteredRows();
+            var isRowShown = false;
             foreach (var (oldRowNumber, row) in Internals.RowsCollection)
             {
                 if (!row.IsHidden || !IsInRows(oldFilteredRows, oldRowNumber))
@@ -1843,8 +1844,15 @@ namespace ClosedXML.Excel
                 }
 
                 if (!IsInRows(filteredRows, rowNumber))
+                {
                     row.Unhide();
+                    isRowShown = true;
+                }
             }
+
+            // A change with several steps can calculate a formula before the last step.
+            if (isRowShown)
+                Workbook.CalcEngine.OnFilterChanged();
         }
 
         /// <param name="range">The deleted cells. For an insert, the range gives only the first new row and the columns.</param>

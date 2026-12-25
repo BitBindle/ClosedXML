@@ -378,6 +378,34 @@ public class FilterRowShiftTests
         Assert.IsEmpty(GetHiddenRows(ws));
     }
 
+    [Test]
+    public void New_rows_above_the_first_data_row_keep_the_state_of_the_rows([Values] bool hasHeaderRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, true);
+        var table = ws.Table("T");
+        table.ShowHeaderRow = hasHeaderRow;
+
+        table.DataRange.InsertRowsAbove(1);
+
+        Assert.AreEqual(hasHeaderRow ? "B2:B6" : "B3:B6", table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(new[] { 3, 5 }, GetHiddenRows(ws));
+    }
+
+    [Test]
+    public void Formula_uses_a_row_that_becomes_visible()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, true);
+        ws.Cell("D1").FormulaA1 = "SUBTOTAL(103,B2:B6)";
+        Assert.AreEqual(3, ws.Cell("D1").Value);
+
+        ws.Table("T").Resize(ws.Range("B2:B4"));
+
+        CollectionAssert.AreEqual(new[] { 3 }, GetHiddenRows(ws));
+        Assert.AreEqual(4, ws.Cell("D1").Value);
+    }
+
     private static IXLWorksheet AddFilter(XLWorkbook wb, bool isTable)
     {
         var ws = wb.AddWorksheet();
