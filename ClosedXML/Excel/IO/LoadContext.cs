@@ -23,6 +23,11 @@ internal class LoadContext
     /// </summary>
     internal bool HasFullDateRange { get; init; }
 
+    /// <summary>
+    /// Is the workbook from a package in the strict format?
+    /// </summary>
+    internal bool IsStrict { get; init; }
+
     internal void AddPivotTableCf(string sheetName, XLConditionalFormat conditionalFormat)
     {
         if (!_pivotCfs.TryGetValue(sheetName, out var list))

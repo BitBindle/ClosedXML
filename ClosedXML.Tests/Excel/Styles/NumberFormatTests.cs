@@ -192,15 +192,22 @@ namespace ClosedXML.Tests.Excel.Styles
         [TestCase("[HH]", true)]
         [TestCase("[Red][mm]:ss", true)]
         [TestCase("\"a[\"[ss]", true)]
+        [TestCase("h:mm", true)]
+        [TestCase("[$-409]h:mm AM/PM;@", true)]
+        [TestCase("hh:mm \"day\"", true)]
+        [TestCase("hh:mm\\d_y*d", true)]
         [TestCase("", false)]
-        [TestCase("h:mm", false)]
+        [TestCase("0.00", false)]
         [TestCase("[Magenta]yyyy", false)]
         [TestCase("\"[h]\"0", false)]
         [TestCase("\\[h]", false)]
-        [TestCase("[$-409]h:mm", false)]
-        public void Format_with_unit_in_brackets_has_elapsed_time(string format, bool expected)
+        [TestCase("hh:mm dd/mm/yyyy", false)]
+        [TestCase("h:mm MMM", false)]
+        [TestCase("ss D", false)]
+        [TestCase("[h]:mm yy", false)]
+        public void Format_with_time_and_without_date_is_a_time_format(string format, bool expected)
         {
-            Assert.AreEqual(expected, new XLNumberFormat(format).HasElapsedTime());
+            Assert.AreEqual(expected, new XLNumberFormat(format).HasTimeWithoutDate());
         }
 
         [Test]

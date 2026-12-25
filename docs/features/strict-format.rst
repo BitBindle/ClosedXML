@@ -22,9 +22,17 @@ transitional file. Excel can save that file in the strict format again.
    // The file is in the transitional format.
    wb.SaveAs("Transitional.xlsx");
 
-A strict file can store a date, a time or a duration as ISO 8601 text. A date
-keeps its day. A time or a duration becomes a ``TimeSpan`` if the number format
-of the cell shows a time. A date before the first day of the date system
-becomes a text.
+A strict file can store a date, a time or a duration as ISO 8601 text:
+
+* A time or a duration without a date becomes a ``TimeSpan``.
+* A value with a date becomes a ``DateTime``. If the number format of the cell
+  shows a time but no day, month name or year, it becomes a ``TimeSpan``.
+* A time on the date 1899-12-30 becomes a ``TimeSpan`` with that time.
+* A different date before the first day of the date system becomes a text. The
+  first day of the 1904 date system is 1904-01-01.
+* A value that is not a date, a time, a duration or a number becomes a text.
+
+A workbook has no time zone. The load ignores the ``Z`` or the offset of a
+value and keeps its date and time.
 
 The load of a strict file makes a transitional copy of the file in memory.

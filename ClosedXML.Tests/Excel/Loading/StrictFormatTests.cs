@@ -122,6 +122,12 @@ internal class StrictFormatTests
     [TestCase("1", "yyyy-mm-dd", "1900-02-28", 59)]
     [TestCase("1", "yyyy-mm-dd", "1900-03-01", 61)]
     [TestCase("0", "yyyy-mm-dd", "2024-02-29T12:00:00", 45351.5)]
+    // The compatible date range has the day 1900-02-29.
+    [TestCase("1", "yyyy-mm-dd", "1900-02-29", 60)]
+    [TestCase("1", "yyyy-mm-dd", "1900-02-29T12:00:00Z", 60.5)]
+    [TestCase("1", "[h]:mm", "1900-02-29T12:00:00", 60.5)]
+    // A format with a day or a year shows a date.
+    [TestCase("0", "hh:mm dd/mm/yyyy", "1900-01-01T12:00:00", 1.5)]
     // Excel writes a duration, although ECMA-376 does not define it.
     [TestCase("0", "[h]:mm", "PT30H", 1.25)]
     public void Iso_date_has_the_serial_number_of_the_date_range(string dateCompatibility, string numberFormat, string isoDate, double serialNumber)
@@ -132,6 +138,7 @@ internal class StrictFormatTests
     [TestCase("[h]:mm:ss", "1904-01-01T18:00:00", 0.75, 0.75)]
     [TestCase("[h]:mm:ss", "1904-01-02T06:00:00", 1.25, 1.25)]
     [TestCase("h:mm", "1899-12-30T18:00:00", 0.75, 0.75)]
+    [TestCase("[h]:mm:ss", "1899-12-30T18:00:00", 0.75, 0.75)]
     [TestCase("yyyy-mm-dd", "1904-01-01", 1462, 0)]
     [TestCase("yyyy-mm-dd", "2024-02-29T12:00:00", 45351.5, 43889.5)]
     public void Iso_date_has_the_serial_number_of_the_1904_date_system(string numberFormat, string isoDate, double serialNumber, double savedNumber)
@@ -139,14 +146,54 @@ internal class StrictFormatTests
         AssertIsoDate("0", true, numberFormat, isoDate, serialNumber, savedNumber);
     }
 
-    [TestCase(false, "1899-12-29")]
-    [TestCase(false, "0001-01-01T06:00:00")]
-    [TestCase(true, "1903-12-31")]
-    public void Iso_date_before_the_date_system_is_text(bool use1904DateSystem, string isoDate)
+    [Test]
+    public void Iso_date_before_the_date_system_is_text(
+        [Values("yyyy-mm-dd", "h:mm", "[h]:mm")] string numberFormat,
+        [Values("1899-12-29", "0001-01-01T06:00:00", "1903-12-31T18:00:00", "1899-12-31T06:00:00")] string isoDate)
     {
-        using var strict = CreateFileWithIsoDate("0", use1904DateSystem, "yyyy-mm-dd", isoDate);
+        AssertText("0", isoDate.StartsWith("1903") || isoDate.StartsWith("1899-12-31"), numberFormat, isoDate);
+    }
+
+    [TestCase("0", false, "1900-02-29")]
+    [TestCase("1", true, "1900-02-29")]
+    [TestCase("1", false, "1900-02-29x")]
+    [TestCase("0", false, "2023-02-29")]
+    [TestCase("0", false, "yesterday")]
+    [TestCase("0", false, "+02:00")]
+    [TestCase("0", false, "Z")]
+    [TestCase("0", false, "1E+999")]
+    [TestCase("0", true, "99999999")]
+    public void Date_cell_of_strict_file_without_a_date_is_text(string dateCompatibility, bool use1904DateSystem, string text)
+    {
+        AssertText(dateCompatibility, use1904DateSystem, "yyyy-mm-dd", text);
+    }
+
+    [TestCase("hh:mm dd/mm/yyyy")]
+    [TestCase("yyyy")]
+    [TestCase("0.00")]
+    public void Iso_date_is_date_if_the_format_is_not_only_a_time(string numberFormat)
+    {
+        using var strict = CreateFileWithIsoDate("0", false, numberFormat, "2024-02-29T13:30");
         using var wb = new XLWorkbook(strict);
-        Assert.AreEqual(isoDate, wb.Worksheet(1).Cell("A1").Value);
+        Assert.AreEqual(new DateTime(2024, 2, 29, 13, 30, 0), wb.Worksheet(1).Cell("A1").Value);
+    }
+
+    [Test]
+    public void Leap_day_of_1900_keeps_its_serial_number([Values(60, 60.25)] double serialNumber)
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.Value = serialNumber;
+        cell.Style.NumberFormat.Format = "yyyy-mm-dd";
+        using var first = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(first);
+        Assert.AreEqual(XLDataType.DateTime, loaded.Worksheet(1).Cell("A1").DataType);
+
+        using var second = PackageEditor.Save(loaded);
+
+        Assert.AreEqual(
+            FormattableString.Invariant($"<v>{serialNumber}</v>"),
+            PackageEditor.ReadElements(second, "xl/worksheets/sheet1.xml", "v").Single());
     }
 
     [Test]
@@ -253,13 +300,17 @@ internal class StrictFormatTests
     public void Parts_that_the_converter_cannot_convert_keep_their_bytes_and_other_encodings_are_converted()
     {
         // The first part has no valid XML, and the second part has only a URL in the text of a file that is not XML.
-        // The converter cannot read the parts with a DTD and with an element that is not closed.
+        // The converter cannot read the parts with a DTD and with an element that is not closed. The content of a choice
+        // at the root can have two elements, a text or no element, so it is not a document.
         var parts = new Dictionary<string, byte[]>
         {
             ["custom.xml"] = Encoding.UTF8.GetBytes("<a><b></a>"),
             ["data.bin"] = Encoding.UTF8.GetBytes(DrawingNs),
             ["dtd.xml"] = Encoding.UTF8.GetBytes($"<!DOCTYPE a><a xmlns=\"{DrawingNs}\"/>"),
             ["open.xml"] = Encoding.UTF8.GetBytes($"<a xmlns=\"{DrawingNs}\"><b/>"),
+            ["two.xml"] = GetRootChoice("<a/><b/>"),
+            ["text.xml"] = GetRootChoice("a"),
+            ["empty.xml"] = GetRootChoice(""),
             ["little.xml"] = GetUtf16(Encoding.Unicode),
             ["big.xml"] = GetUtf16(Encoding.BigEndianUnicode),
         };
@@ -277,11 +328,14 @@ internal class StrictFormatTests
         StrictPackageConverter.WriteTransitional(strict, transitional);
 
         using var converted = new ZipArchive(transitional);
-        foreach (var name in new[] { "custom.xml", "data.bin", "dtd.xml", "open.xml" })
+        foreach (var name in new[] { "custom.xml", "data.bin", "dtd.xml", "open.xml", "two.xml", "text.xml", "empty.xml" })
             Assert.AreEqual(parts[name], Read(name), name);
 
         foreach (var name in new[] { "little.xml", "big.xml" })
             Assert.AreEqual("http://schemas.openxmlformats.org/drawingml/2006/main", XElement.Load(new MemoryStream(Read(name))).Name.NamespaceName);
+
+        static byte[] GetRootChoice(string content) => Encoding.UTF8.GetBytes(
+            $"<mc:AlternateContent xmlns:mc=\"{CompatibilityNs}\" xmlns:v=\"{VmlNs}\" xmlns:s=\"{MainNs}\"><mc:Choice Requires=\"v\">{content}</mc:Choice></mc:AlternateContent>");
 
         static byte[] GetUtf16(Encoding encoding) => [.. encoding.GetPreamble(), .. encoding.GetBytes($"<a xmlns=\"{DrawingNs}\"/>")];
 
@@ -413,6 +467,16 @@ internal class StrictFormatTests
         var actual = XDocument.Load(target, System.Xml.Linq.LoadOptions.PreserveWhitespace);
         var expected = XDocument.Parse(transitional, System.Xml.Linq.LoadOptions.PreserveWhitespace);
         Assert.AreEqual(expected.ToString(System.Xml.Linq.SaveOptions.DisableFormatting), actual.ToString(System.Xml.Linq.SaveOptions.DisableFormatting));
+    }
+
+    private static void AssertText(string dateCompatibility, bool use1904DateSystem, string numberFormat, string text)
+    {
+        using var strict = CreateFileWithIsoDate(dateCompatibility, use1904DateSystem, numberFormat, text);
+        using var wb = new XLWorkbook(strict);
+        Assert.AreEqual(text, wb.Worksheet(1).Cell("A1").Value);
+        using var saved = PackageEditor.Save(wb);
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual(text, reloaded.Worksheet(1).Cell("A1").Value);
     }
 
     private static void AssertIsoDate(string dateCompatibility, bool use1904DateSystem, string numberFormat, string isoDate, double serialNumber, double savedNumber)

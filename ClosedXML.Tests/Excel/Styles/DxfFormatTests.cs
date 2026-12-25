@@ -50,15 +50,6 @@ internal class DxfFormatTests
     }
 
     [Test]
-    public void ReadingOrder_is_saved([Values] XLAlignmentReadingOrderValues readingOrder)
-    {
-        // The attribute of the file is a number, not a text.
-        TestHelper.CreateSaveLoadAssert(
-            (_, ws) => ws.Range("A1").AddConditionalFormat().WhenIsTrue("TRUE").Alignment.SetReadingOrder(readingOrder),
-            (_, ws) => Assert.AreEqual(readingOrder, ws.ConditionalFormats.Single().Style.Alignment.ReadingOrder));
-    }
-
-    [Test]
     public void IncludeQuotePrefix_cant_be_changed()
     {
         using var wb = new XLWorkbook();

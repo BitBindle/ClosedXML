@@ -87,7 +87,7 @@ namespace ClosedXML.Excel
             if (dSpreadsheet.StrictRelationshipFound)
                 return false;
 
-            LoadSpreadsheetDocument(dSpreadsheet);
+            LoadSpreadsheetDocument(dSpreadsheet, isStrict: false);
             return true;
         }
 
@@ -102,7 +102,7 @@ namespace ClosedXML.Excel
             {
                 StrictPackageConverter.WriteTransitional(stream, copy);
                 using var dSpreadsheet = SpreadsheetDocument.Open(copy, false);
-                LoadSpreadsheetDocument(dSpreadsheet);
+                LoadSpreadsheetDocument(dSpreadsheet, isStrict: true);
                 return copy;
             }
             catch
@@ -178,7 +178,7 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet)
+        private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet, Boolean isStrict)
         {
             CalcEngine.OnLoading();
             ShapeIdManager = new XLIdManager();
@@ -189,7 +189,8 @@ namespace ClosedXML.Excel
             var context = new LoadContext
             {
                 DynamicArrayMetaIndexes = DynamicArrayMetadata.GetIndexes(workbookPart),
-                HasFullDateRange = HasFullDateRange(workbook.WorkbookProperties)
+                HasFullDateRange = HasFullDateRange(workbook.WorkbookProperties),
+                IsStrict = isStrict
             };
 
             LoadWorkbookTheme(workbookPart.ThemePart, this);

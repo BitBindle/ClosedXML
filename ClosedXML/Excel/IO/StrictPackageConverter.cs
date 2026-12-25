@@ -35,19 +35,24 @@ internal static class StrictPackageConverter
         using var converted = new MemoryStream();
         foreach (var sourceEntry in source.Entries)
         {
-            content.SetLength(0);
-            using (var sourceStream = sourceEntry.Open())
-                sourceStream.CopyTo(content);
-
+            using var sourceStream = sourceEntry.Open();
             using var targetStream = target.CreateEntry(sourceEntry.FullName).Open();
-            var isStrict = IsXml(sourceEntry.Name) && HasStrictNamespace(content.GetBuffer().AsSpan(0, (int)content.Length));
+            if (!IsXml(sourceEntry.Name))
+            {
+                sourceStream.CopyTo(targetStream);
+                continue;
+            }
+
+            content.SetLength(0);
+            sourceStream.CopyTo(content);
+            var isStrict = HasStrictNamespace(content.GetBuffer().AsSpan(0, (int)content.Length));
             (isStrict && TryConvert(content, converted) ? converted : content).WriteTo(targetStream);
         }
     }
 
     /// <summary>
     /// A part can have a DTD or XML that is not valid. The load does not need each part. If the load needs the part, the
-    /// reader of the part throws.
+    /// reader of the part throws. The content of a VML choice is not always a document, if the choice is at the root.
     /// </summary>
     private static bool TryConvert(MemoryStream content, MemoryStream converted)
     {
@@ -56,9 +61,9 @@ internal static class StrictPackageConverter
         try
         {
             StrictPartConverter.Convert(content, converted);
-            return true;
+            return converted.Length > 0;
         }
-        catch (XmlException)
+        catch (Exception ex) when (ex is XmlException or InvalidOperationException)
         {
             return false;
         }
