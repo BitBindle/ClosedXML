@@ -271,11 +271,36 @@ Local names and lambdas
   argument, so it can stop the calls. The other functions calculate all their arguments, also
   ``IFS`` and ``SWITCH``. A call is
   ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
-* An optional parameter, e.g. ``LAMBDA(x,[y],x)``, is not supported.
+* A parameter in brackets is optional, e.g. ``LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))``. It must be after the other
+  parameters. A file has the prefix ``_xlop.`` for it, e.g. ``_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.x)``. If a column
+  of the table that contains the cell has the same name, the brackets are still a parameter.
 * A call can be directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. It can also be after another
   function that returns a lambda, or after another call. The function or a name can be in braces, e.g.
   ``(LAMBDA(x,x+1))(5)`` and ``(Factorial)(5)``. A call directly after ``IFERROR`` or ``IFNA`` is not
   a valid formula.
+
+Functions that call a lambda
+============================
+
+``MAP``, ``REDUCE``, ``SCAN``, ``BYROW``, ``BYCOL`` and ``MAKEARRAY`` call the lambda in their last argument for each
+item, row or column.
+
+.. code-block:: csharp
+
+   ws.Cell("D1").SetDynamicFormulaA1("MAP(A1:A9,B1:B9,LAMBDA(a,b,a*b))");
+   ws.Cell("F1").SetDynamicFormulaA1("BYROW(A1:C9,SUM)");
+   ws.Cell("G1").SetDynamicFormulaA1("SCAN(0,A1:A9,LAMBDA(total,x,total+x))");
+
+* The name of a function can replace the lambda. A file has the prefix ``_xleta.`` for it. A set of a cell formula or
+  of a defined name adds the prefix. It does this only for the name as the last argument. In ``LET`` or ``IF``, write
+  the prefix, e.g. ``LET(f,_xleta.SUM,BYROW(A1:C9,f))``.
+* The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
+* If the lambda gives an array with more than one item, the result is ``#CALC!``. Only ``REDUCE`` accepts such a
+  result.
+* The functions call the lambda at most 16,777,216 times. A larger array is ``#NUM!``. If the result of the lambda can't
+  depend on the position of a cell, the functions calculate one of the blank cells after the used cells. So
+  ``MAP(A:A,LAMBDA(x,x*2))`` is fast.
+* A cancellation stops the calculation between two calls.
 
 GROUPBY and PIVOTBY
 ===================
@@ -294,6 +319,25 @@ The argument ``function`` accepts the name of a function or a lambda.
 * ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
   texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
 * The texts of the totals and of the generated headers are always English, e.g. ``Total`` and ``Row Field 1``.
+
+The text of a formula
+=====================
+
+``FORMULATEXT`` gives the formula of a cell as Excel shows it. The text has no prefix of a file, e.g. ``=SORT(A1:A9)``
+for ``_xlfn._xlws.SORT(A1:A9)``. An array formula is in braces, e.g. ``{=A1:A3*2}``.
+
+* A change of the formula, a new name of a sheet and an insert of cells mark ``FORMULATEXT`` as dirty, although the
+  value of the cell can be the same. A protection of the sheet does not.
+* The result is ``#N/A`` for a cell without a formula, for a formula with more than 8,192 characters and for a hidden
+  formula on a protected sheet.
+* A structured reference to this row has the short form, e.g. ``=T[@a]`` for ``T[[#This Row],[a]]`` and
+  ``=T[@[a b]:[c]]`` for ``T[[#This Row],[a b]:[c]]``. In the table ``T``, the text is ``=[@a]``. A change of a table
+  marks ``FORMULATEXT`` as dirty. The text for a reference to the full table is ``=ROWS(T)`` and not ``=ROWS(T[])``.
+* The names of functions, the references, the logical values and the errors are in upper case. A number has at most 15
+  digits, but a number that needs an exponent keeps its text. The names of sheets and of parameters keep the case of
+  the formula.
+* A reference to a different workbook keeps the index of the file, e.g. ``=[1]Sheet1!A1``. Excel shows the name of the
+  workbook.
 
 Regular expressions
 ===================

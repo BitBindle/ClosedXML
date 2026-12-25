@@ -46,6 +46,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("ACOSH", 1, 1, Adapt(Acosh), FunctionFlags.Scalar);
             ce.RegisterFunction("ACOT", 1, 1, Adapt(Acot), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("ACOTH", 1, 1, Adapt(Acoth), FunctionFlags.Scalar | FunctionFlags.Future);
+            ce.RegisterFunction("AGGREGATE", 3, 255, Aggregate, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Except, 0, 1); // Returns an aggregate of values, and can ignore hidden rows and errors
             ce.RegisterFunction("ARABIC", 1, 1, Adapt(Arabic), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("ASIN", 1, 1, Adapt(Asin), FunctionFlags.Scalar);
             ce.RegisterFunction("ASINH", 1, 1, Adapt(Asinh), FunctionFlags.Scalar);
@@ -54,6 +55,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("ATANH", 1, 1, Adapt(Atanh), FunctionFlags.Scalar);
             ce.RegisterFunction("BASE", 2, 3, AdaptLastOptional(Base, 1), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("CEILING", 2, 2, Adapt(Ceiling), FunctionFlags.Scalar);
+            ce.RegisterFunction("CEILING.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number up, also a negative number
             ce.RegisterFunction("CEILING.MATH", 1, 3, AdaptLastTwoOptional(CeilingMath, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("COMBIN", 2, 2, Adapt(Combin), FunctionFlags.Scalar);
             ce.RegisterFunction("COMBINA", 2, 2, Adapt(CombinA), FunctionFlags.Scalar | FunctionFlags.Future);
@@ -71,6 +73,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("FACT", 1, 1, Adapt(Fact), FunctionFlags.Scalar);
             ce.RegisterFunction("FACTDOUBLE", 1, 1, Adapt(FactDouble), FunctionFlags.Scalar);
             ce.RegisterFunction("FLOOR", 2, 2, Adapt(Floor), FunctionFlags.Scalar);
+            ce.RegisterFunction("FLOOR.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => FloorMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number down, also a negative number
             ce.RegisterFunction("FLOOR.MATH", 1, 3, AdaptLastTwoOptional(FloorMath, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("GCD", 1, 255, Adapt(Gcd), FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("INT", 1, 1, Adapt(Int), FunctionFlags.Scalar);
@@ -85,6 +88,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MOD", 2, 2, Adapt(Mod), FunctionFlags.Scalar);
             ce.RegisterFunction("MROUND", 2, 2, Adapt(MRound), FunctionFlags.Scalar);
             ce.RegisterFunction("MULTINOMIAL", 1, 255, AdaptMultinomial(Multinomial), FunctionFlags.Scalar, AllowRange.All);
+            ce.RegisterFunction("MUNIT", 1, 1, MUnit, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.Future); // Returns the unit matrix
             ce.RegisterFunction("ODD", 1, 1, Adapt(Odd), FunctionFlags.Scalar);
             ce.RegisterFunction("PERCENTOF", 2, 2, PercentOf, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("PI", 0, 0, Adapt(Pi), FunctionFlags.Scalar);
@@ -93,6 +97,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("QUOTIENT", 2, 2, Adapt(Quotient), FunctionFlags.Scalar);
             ce.RegisterFunction("RADIANS", 1, 1, Adapt(Radians), FunctionFlags.Scalar);
             ce.RegisterFunction("RAND", 0, 0, Adapt(Rand), FunctionFlags.Scalar | FunctionFlags.Volatile);
+            ce.RegisterFunction("RANDARRAY", 0, 5, RandArray, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.KeepsSingleValue | FunctionFlags.Future | FunctionFlags.Volatile); // Returns an array of random numbers
             ce.RegisterFunction("RANDBETWEEN", 2, 2, Adapt(RandBetween), FunctionFlags.Scalar | FunctionFlags.Volatile);
             ce.RegisterFunction("ROMAN", 1, 2, AdaptLastOptional(Roman, (ScalarValue)0), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUND", 2, 2, Adapt(Round), FunctionFlags.Scalar);
@@ -733,6 +738,18 @@ namespace ClosedXML.Excel.CalcEngine
             return Math.Round(number / multiple, MidpointRounding.AwayFromZero) * multiple;
         }
 
+        private static AnyValue MUnit(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!ToNumber(args[0], ctx).TryPickT0(out var dimension, out var error))
+                return error;
+
+            dimension = XLMath.ToWholeNumber(dimension);
+            if (dimension < 1 || !ArrayShape.IsValidSize(dimension, dimension))
+                return XLError.IncompatibleValue;
+
+            return new UnitMatrix((int)dimension);
+        }
+
         private static ScalarValue Multinomial(CalcContext ctx, List<IEnumerable<ScalarValue>> numberCollections)
         {
             var numbersSum = 0.0;
@@ -846,12 +863,59 @@ namespace ClosedXML.Excel.CalcEngine
             if (lowerBound > upperBound)
                 return XLError.NumberInvalid;
 
-            lowerBound = Math.Ceiling(lowerBound);
-            upperBound = Math.Ceiling(upperBound);
+            return GetRandomWholeNumber(Math.Ceiling(lowerBound), Math.Ceiling(upperBound));
+        }
+
+        private static double GetRandomWholeNumber(double lowerBound, double upperBound)
+        {
+            var random = _rnd.NextDouble();
+            var count = upperBound - lowerBound + 1;
+            if (!double.IsFinite(count))
+                return Math.Round(Interpolate(lowerBound, upperBound, random));
 
             // Each whole number has the same probability. The sum of large numbers can round up past the limit.
-            var count = upperBound - lowerBound + 1;
-            return Math.Min(lowerBound + Math.Floor(_rnd.NextDouble() * count), upperBound);
+            return Math.Min(lowerBound + Math.Floor(random * count), upperBound);
+        }
+
+        /// <summary>
+        /// Get a number between two numbers. Their difference can be infinite. The sum can round past a limit.
+        /// </summary>
+        private static double Interpolate(double lowerBound, double upperBound, double fraction)
+        {
+            return Math.Clamp(lowerBound * (1 - fraction) + upperBound * fraction, lowerBound, upperBound);
+        }
+
+        private static AnyValue RandArray(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!DynamicArrays.TryGetNumber(args, 0, 1, ctx, out var rows, out var error) ||
+                !DynamicArrays.TryGetNumber(args, 1, 1, ctx, out var columns, out error) ||
+                !DynamicArrays.TryGetNumber(args, 2, 0, ctx, out var min, out error) ||
+                !DynamicArrays.TryGetNumber(args, 3, 1, ctx, out var max, out error) ||
+                !DynamicArrays.TryGetLogical(args, 4, ctx, out var isWhole, out error))
+                return error;
+
+            rows = XLMath.ToWholeNumber(rows);
+            columns = XLMath.ToWholeNumber(columns);
+            if (rows < 0 || columns < 0 || min > max)
+                return XLError.IncompatibleValue;
+
+            // Excel has no empty array.
+            if (rows == 0 || columns == 0)
+                return XLError.Calculation;
+
+            // Excel accepts only whole limits for whole numbers.
+            if (!ArrayShape.IsValidSize(rows, columns) || (isWhole && (min != Math.Floor(min) || max != Math.Floor(max))))
+                return XLError.IncompatibleValue;
+
+            var numbers = ctx.AllocateArray<double>((int)rows, (int)columns);
+            for (var row = 0; row < rows; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                for (var column = 0; column < columns; ++column)
+                    numbers[row, column] = isWhole ? GetRandomWholeNumber(min, max) : Interpolate(min, max, _rnd.NextDouble());
+            }
+
+            return new NumberArray(numbers);
         }
 
         private static ScalarValue Roman(CalcContext ctx, ScalarValue numberValue, ScalarValue formValue)
@@ -1012,6 +1076,87 @@ namespace ClosedXML.Excel.CalcEngine
                 111 => Statistical.VarP(ctx, args, TallyNumbers.Subtotal100),
                 _ => throw new UnreachableException(),
             };
+        }
+
+        private static AnyValue Aggregate(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!ToNumber(args[0], ctx).TryPickT0(out var functionNumber, out var error) || !ToNumber(args[1], ctx).TryPickT0(out var optionNumber, out error))
+                return error;
+
+            var function = Math.Truncate(functionNumber);
+            var option = Math.Truncate(optionNumber);
+            if (function is < 1 or > 19 || option is < 0 or > 7)
+                return XLError.IncompatibleValue;
+
+            var skipHiddenRows = option is 1 or 3 or 5 or 7;
+            var skipErrors = option is 2 or 3 or 6 or 7;
+            var skipSubtotals = option < 4;
+            var tally = TallyNumbers.Create(GetValues, skipErrors || function == 2);
+            if (function >= 14)
+            {
+                if (args.Length != 4)
+                    return XLError.IncompatibleValue;
+
+                var last = ctx.UseImplicitIntersection ? args[3].ImplicitIntersection(ctx) : args[3];
+                var isSingle = last.TryPickSingleOrMultiValue(out var single, out var k, ctx);
+                if (!Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
+                    return isSingle ? error : new ScalarArray(error, k!.Width, k.Height);
+
+                var result = Statistical.Aggregate(ctx, (int)function, numbers, isSingle ? new ScalarArray(single, 1, 1) : k);
+                return isSingle && result.TryPickArray(out var array) ? array[0, 0].ToAnyValue() : result;
+            }
+
+            // The other functions accept only references. A 3D reference is not such a reference.
+            var references = args[2..];
+            foreach (var argument in references)
+            {
+                if (argument.TryPickError(out error))
+                    return error;
+
+                if (!argument.TryPickReference(out var reference, out _) || reference.IsThreeDimensional)
+                    return XLError.IncompatibleValue;
+            }
+
+            switch (function)
+            {
+                case 1:
+                    return Statistical.Average(ctx, references, tally);
+                case 2:
+                    return Statistical.Count(ctx, references, tally);
+                case 3:
+                    return Statistical.Count(ctx, references, TallyAll.CreateCount(skipErrors ? GetValuesWithoutErrors : GetValues));
+                case 4:
+                    return Statistical.Max(ctx, references, tally);
+                case 5:
+                    return Statistical.Min(ctx, references, tally);
+                case 6:
+                    return Product(ctx, references, tally);
+                case 7:
+                    return Statistical.StDev(ctx, references, tally);
+                case 8:
+                    return Statistical.StDevP(ctx, references, tally);
+                case 9:
+                    return Sum(ctx, references, tally);
+                case 10:
+                    return Statistical.Var(ctx, references, tally);
+                case 11:
+                    return Statistical.VarP(ctx, references, tally);
+                default:
+                    return Statistical.GetNumbers(ctx, references, tally).TryPickT0(out var values, out error)
+                        ? Statistical.Aggregate(ctx, (int)function, values, null)
+                        : error;
+            }
+
+            IEnumerable<ScalarValue> GetValues(CalcContext context, Reference reference)
+            {
+                // Without an option for hidden rows, the rows that a filter hides also have a value.
+                return context.GetFilteredNonBlankValues(reference, skipHiddenRows, skipFilteredRows: false, skipSubtotals);
+            }
+
+            IEnumerable<ScalarValue> GetValuesWithoutErrors(CalcContext context, Reference reference)
+            {
+                return GetValues(context, reference).Where(static x => !x.IsError);
+            }
         }
 
         private static AnyValue PercentOf(CalcContext ctx, Span<AnyValue> args)

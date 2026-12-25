@@ -338,6 +338,36 @@ internal class RepeatedRowArray : Array
 }
 
 /// <summary>
+/// An array from rows with a different number of items. The items after the end of a row have the value of the padding.
+/// </summary>
+internal sealed class RowsArray : Array
+{
+    private readonly IReadOnlyList<ScalarValue[]> _rows;
+    private readonly ScalarValue _padding;
+
+    public RowsArray(IReadOnlyList<ScalarValue[]> rows, int width, ScalarValue padding)
+    {
+        _rows = rows;
+        _padding = padding;
+        Width = width;
+    }
+
+    public override int Width { get; }
+
+    public override int Height => _rows.Count;
+
+    public override ScalarValue this[int y, int x]
+    {
+        get
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(x, Width);
+            var row = _rows[y];
+            return x < row.Length ? row[x] : _padding;
+        }
+    }
+}
+
+/// <summary>
 /// A resize array from another array. Extra items have the value of the padding.
 /// </summary>
 internal class ResizedArray : Array
@@ -377,6 +407,25 @@ internal class ResizedArray : Array
                 : _padding;
         }
     }
+}
+
+/// <summary>
+/// The unit matrix. The items on the diagonal are <c>1</c> and the other items are <c>0</c>, so it needs no memory.
+/// </summary>
+internal class UnitMatrix : Array
+{
+    private readonly int _size;
+
+    public UnitMatrix(int size)
+    {
+        _size = size;
+    }
+
+    public override int Width => _size;
+
+    public override int Height => _size;
+
+    public override ScalarValue this[int y, int x] => y == x ? 1 : 0;
 }
 
 /// <summary>

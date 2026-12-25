@@ -684,11 +684,11 @@ namespace ClosedXML.Excel.CalcEngine
         {
             // There is a better median algorithm that uses two heaps, but NetFx
             // doesn't have heap structure.
-            var result = TallyNumbers.Default.Tally(ctx, args, new ValuesState(new List<double>()));
-            if (!result.TryPickT0(out var state, out var error))
-                return error;
+            return GetNumbers(ctx, args).TryPickT0(out var numbers, out var error) ? Median(numbers) : error;
+        }
 
-            var allNumbers = state.Values;
+        private static AnyValue Median(List<double> allNumbers)
+        {
             if (allNumbers.Count == 0)
                 return XLError.NumberInvalid;
 
@@ -697,7 +697,12 @@ namespace ClosedXML.Excel.CalcEngine
             var halfIndex = allNumbers.Count / 2;
             var hasEvenCount = allNumbers.Count % 2 == 0;
             if (hasEvenCount)
-                return (allNumbers[halfIndex - 1] + allNumbers[halfIndex]) / 2;
+            {
+                // The sum can be infinite, e.g. for 1.7E308 and 1.7E308.
+                var (lower, upper) = (allNumbers[halfIndex - 1], allNumbers[halfIndex]);
+                var sum = lower + upper;
+                return double.IsFinite(sum) ? sum / 2 : lower + (upper - lower) / 2;
+            }
 
             return allNumbers[halfIndex];
         }
@@ -798,6 +803,11 @@ namespace ClosedXML.Excel.CalcEngine
                 }
             }
 
+            return GetModes(numbers);
+        }
+
+        private static OneOf<List<double>, XLError> GetModes(List<double> numbers)
+        {
             var counts = new Dictionary<double, int>();
             foreach (var number in numbers)
                 counts[number] = counts.TryGetValue(number, out var count) ? count + 1 : 1;
@@ -865,10 +875,16 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
                 return error;
 
-            if (numbers.Count == 0)
+            numbers.Sort();
+            return Percentile(numbers, k).ToAnyValue();
+        }
+
+        private static ScalarValue Percentile(List<double> sortedNumbers, double k)
+        {
+            if (k is < 0 or > 1 || sortedNumbers.Count == 0)
                 return XLError.NumberInvalid;
 
-            return Interpolate(numbers, k * (numbers.Count - 1));
+            return Interpolate(sortedNumbers, k * (sortedNumbers.Count - 1));
         }
 
         private static AnyValue PercentileExc(CalcContext ctx, AnyValue arrayParam, double k)
@@ -879,27 +895,73 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
                 return error;
 
-            // There is no number to interpolate before the first and after the last number.
-            var position = XLMath.SnapToInteger(k * (numbers.Count + 1d)) - 1;
-            if (numbers.Count == 0 || position < 0 || position > numbers.Count - 1)
+            numbers.Sort();
+            return PercentileExc(numbers, k).ToAnyValue();
+        }
+
+        private static ScalarValue PercentileExc(List<double> sortedNumbers, double k)
+        {
+            if (k is <= 0 or >= 1)
                 return XLError.NumberInvalid;
 
-            return Interpolate(numbers, position);
+            // There is no number to interpolate before the first and after the last number.
+            var position = XLMath.SnapToInteger(k * (sortedNumbers.Count + 1d)) - 1;
+            if (sortedNumbers.Count == 0 || position < 0 || position > sortedNumbers.Count - 1)
+                return XLError.NumberInvalid;
+
+            return Interpolate(sortedNumbers, position);
         }
 
         /// <summary>
-        /// Sort the numbers and get the one at a position. The position starts at 0 and it can be between two numbers.
+        /// Calculate the functions 12 to 19 of <c>AGGREGATE</c> from the numbers of its array.
         /// </summary>
-        private static double Interpolate(List<double> numbers, double position)
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="function">The number of the function.</param>
+        /// <param name="numbers">The numbers. The method can sort them.</param>
+        /// <param name="k">The last argument of the functions 14 to 19, or null.</param>
+        internal static AnyValue Aggregate(CalcContext ctx, int function, List<double> numbers, Array? k)
         {
-            numbers.Sort();
+            if (function == 12)
+                return Median(numbers);
 
+            if (function == 13)
+                return GetModes(numbers).TryPickT0(out var modes, out var error) ? modes[0] : error;
+
+            numbers.Sort();
+            return k!.Apply(item =>
+            {
+                ctx.ThrowIfCancelled();
+                if (!item.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var itemError))
+                    return itemError;
+
+                return function switch
+                {
+                    14 => number < 1 || Math.Ceiling(number) > numbers.Count ? XLError.NumberInvalid : numbers[numbers.Count - (int)Math.Ceiling(number)],
+                    15 => number < 1 || number > numbers.Count ? XLError.NumberInvalid : numbers[(int)Math.Floor(number) - 1],
+                    16 => Percentile(numbers, number),
+                    17 => Percentile(numbers, Math.Truncate(number) / 4),
+                    18 => PercentileExc(numbers, number),
+                    _ => PercentileExc(numbers, Math.Truncate(number) / 4)
+                };
+            }, ctx);
+        }
+
+        /// <summary>
+        /// Get the number at a position of sorted numbers. The position starts at 0 and it can be between two numbers.
+        /// </summary>
+        private static ScalarValue Interpolate(List<double> numbers, double position)
+        {
             var index = (int)position;
             var number = numbers[index];
 
             // Don't interpolate at an exact position. The last number has no next number.
             var fraction = position - index;
-            return fraction == 0 ? number : number + fraction * (numbers[index + 1] - number);
+            if (fraction == 0)
+                return number;
+
+            // The difference can be infinite, e.g. between -1E308 and 1E308. Excel then gives #NUM!.
+            var result = number + fraction * (numbers[index + 1] - number);
+            return double.IsFinite(result) ? result : XLError.NumberInvalid;
         }
 
         private static AnyValue PercentRank(CalcContext ctx, AnyValue arrayParam, double x, double significance)
@@ -1386,7 +1448,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (kParam < 1)
                 return XLError.NumberInvalid;
 
-            var k = (int)Math.Ceiling(kParam);
+            // Excel rounds the position up only for the largest numbers.
+            var k = (int)Math.Min(largest ? Math.Ceiling(kParam) : Math.Truncate(kParam), int.MaxValue);
 
             IEnumerable<ScalarValue> values;
             long size;
@@ -1432,7 +1495,7 @@ namespace ClosedXML.Excel.CalcEngine
                 total[count++] = value.GetNumber();
             }
 
-            if (k > count)
+            if (kParam > count)
                 return XLError.NumberInvalid;
 
             System.Array.Sort(total, 0, count);
@@ -1473,7 +1536,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args)
         {
-            if (!TallyNumbers.Default.Tally(ctx, args, new ValuesState(new List<double>())).TryPickT0(out var state, out var error))
+            return GetNumbers(ctx, args, TallyNumbers.Default);
+        }
+
+        internal static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args, TallyNumbers tally)
+        {
+            if (!tally.Tally(ctx, args, new ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
 
             return state.Values;
@@ -1723,7 +1791,7 @@ namespace ClosedXML.Excel.CalcEngine
             public InverseSumState Tally(double number) => new(InverseSum + 1 / number, Count + 1, IsPositive && number > 0);
         }
 
-        private readonly record struct CountState(int Count) : ITallyState<CountState>
+        private readonly record struct CountState(long Count) : ITallyState<CountState>
         {
             public CountState Tally(double number) => new(Count + 1);
         }

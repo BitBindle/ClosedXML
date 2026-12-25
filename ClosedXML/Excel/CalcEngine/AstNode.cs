@@ -162,9 +162,10 @@ namespace ClosedXML.Excel.CalcEngine
     /// </summary>
     internal class LambdaNode : ValueNode
     {
-        public LambdaNode(IReadOnlyList<string> parameters, ValueNode result)
+        public LambdaNode(IReadOnlyList<string> parameters, int requiredCount, ValueNode result)
         {
             Parameters = parameters;
+            RequiredCount = requiredCount;
             Result = result;
         }
 
@@ -172,6 +173,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// The names of the parameters without the prefix.
         /// </summary>
         public IReadOnlyList<string> Parameters { get; }
+
+        /// <summary>
+        /// The number of parameters that a call must have. The parameters after them are optional.
+        /// </summary>
+        public int RequiredCount { get; }
 
         public ValueNode Result { get; }
 

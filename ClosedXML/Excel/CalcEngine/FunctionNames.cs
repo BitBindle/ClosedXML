@@ -14,7 +14,7 @@ internal static class FunctionNames
     private static readonly string[] MissingFunctions =
     [
         "CUBEKPIMEMBER", "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
-        "GETPIVOTDATA", "JIS", "PHONETIC", "RTD",
+        "GETPIVOTDATA", "PHONETIC", "RTD",
     ];
 
     /// <summary>
@@ -22,7 +22,7 @@ internal static class FunctionNames
     /// </summary>
     private static readonly string[] OtherFutureFunctions =
     [
-        "CALL", "CHOOSE", "COPILOT", "DATESTRING", "DAVERAGE", "DBCS", "DETECTLANGUAGE", "DGET",
+        "CALL", "CHOOSE", "COPILOT", "DATESTRING", "DAVERAGE", "DETECTLANGUAGE", "DGET",
         "DMAX", "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EUROCONVERT",
         "IMAGE", "ISTHAIDIGIT", "NUMBERSTRING",
         "REGISTER.ID", "ROUNDBAHTDOWN", "ROUNDBAHTUP", "STOCKHISTORY", "THAIDAYOFWEEK", "THAIDIGIT",
@@ -39,4 +39,23 @@ internal static class FunctionNames
     });
 
     internal static bool IsFunction(string name) => Names.Value.Contains(name);
+
+    /// <summary>
+    /// Does a call with this number of arguments miss an argument of a pair?
+    /// </summary>
+    internal static bool HasIncompletePair(string functionName, int argumentCount)
+    {
+        return functionName.ToUpperInvariant() switch
+        {
+            // Pairs of a condition and a value, or of a range and a criterion.
+            "IFS" or "COUNTIFS" => argumentCount % 2 != 0,
+
+            // Pairs of a name and a value, and then the result.
+            "LET" => argumentCount % 2 == 0,
+
+            // The range with the values, and then pairs of a range and a criterion.
+            "SUMIFS" or "AVERAGEIFS" or "MAXIFS" or "MINIFS" => argumentCount % 2 == 0,
+            _ => false
+        };
+    }
 }

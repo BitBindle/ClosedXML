@@ -65,8 +65,19 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// The index of the parameter that accepts one or more functions, e.g. <c>GROUPBY(A1:A9,B1:B9,HSTACK(SUM,COUNT))</c>.
+        /// It is <see cref="LastParameter"/>, if the last argument is the function, e.g. <c>MAP(A1:A9,B1:B9,LAMBDA(x,y,x*y))</c>.
         /// </summary>
         public int? LambdaParameter { get; init; }
+
+        /// <summary>
+        /// The value of <see cref="LambdaParameter"/> for the last argument.
+        /// </summary>
+        internal const int LastParameter = -1;
+
+        /// <summary>
+        /// Is the argument the function that this function calls?
+        /// </summary>
+        public bool IsLambdaParameter(int paramIndex, int argCount) => paramIndex == (LambdaParameter == LastParameter ? argCount - 1 : LambdaParameter);
 
         /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
