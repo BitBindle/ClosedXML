@@ -551,6 +551,7 @@ internal partial class XLCellFormat
     /// The last columns of the sheet without an <see cref="XLColumn"/> can have a different format than the sheet. The row
     /// then gets the format of the sheet or the format of the last columns. The method selects the format that needs fewer
     /// cells. If both need too many cells, the row gets the format of the sheet and hides the format of the last columns.
+    /// The number also includes the columns in which a row already has a cell, because it applies to all modified rows.
     /// </remarks>
     private static (XLCellFormatValue RowFormat, List<KeyValuePair<int, XLCellFormatValue>> CrossFormats) GetColumnCrossFormats(XLWorksheet worksheet, Func<XLCellFormatValue, XLCellFormatValue> modifyFormat)
     {
