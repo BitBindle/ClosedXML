@@ -36,12 +36,21 @@ namespace ClosedXML.Excel
         {
             get
             {
-                if (_column == null)
+                // An insert or a delete of cells in only a part of the table changes the address of the column, but not the table.
+                if (_column == null || (table.RangeAddress.IsValid && Index < table.ColumnCount() && !IsColumnOfField(_column)))
                 {
                     _column = table.AsRange().Column(this.Index + 1);
                 }
                 return _column;
             }
+        }
+
+        private bool IsColumnOfField(IXLRangeColumn column)
+        {
+            var area = table.Area;
+            var columnNumber = area.LeftColumn + Index;
+            return column.RangeAddress.IsValid &&
+                   Area.FromRangeAddress(column.RangeAddress).Equals(new Area(area.TopRow, columnNumber, area.BottomRow, columnNumber));
         }
 
         /// <summary>
@@ -244,10 +253,13 @@ namespace ClosedXML.Excel
 
                 // The formula of the total refers to the name.
                 table.ReadChangedFieldNames();
+
+                // A table that lost all its cells has no totals cell. This read throws before the change.
+                var cell = table.ShowTotalsRow ? (XLCell)table.ShownTotalsRow().Cell(Index + 1) : null;
                 LoadTotalsRowFunction(value);
 
                 // In Excel, a totals cell without a function also has no formula.
-                if (value == XLTotalsRowFunction.None && table.ShowTotalsRow && (XLCell)table.ShownTotalsRow().Cell(Index + 1) is { HasFormula: true } cell)
+                if (value == XLTotalsRowFunction.None && cell is { HasFormula: true })
                     cell.SetValue(Blank.Value, setTableHeader: false, checkMergedRanges: true);
             }
         }
@@ -290,7 +302,7 @@ namespace ClosedXML.Excel
             if (TotalsCell is { HasFormula: false } cell && cell.CachedValue.Equals(label))
                 SetTotalsRowLabelFromCell(label);
             else
-                TotalsRowLabel = label;
+                TotalsRowLabel = GetLabelOfText(label);
         }
 
         /// <summary>
@@ -304,9 +316,13 @@ namespace ClosedXML.Excel
             if (text == GetTextWithoutPrefix(totalsRowLabel ?? string.Empty))
                 return;
 
-            // A label has a quote prefix, if its text starts with a quote.
-            totalsRowLabel = text.StartsWith('\'') ? "'" + text : text;
+            totalsRowLabel = GetLabelOfText(text);
         }
+
+        /// <summary>
+        /// Get the label for the text of a cell. A label has a quote prefix, if its text starts with a quote.
+        /// </summary>
+        private static string GetLabelOfText(string text) => text.StartsWith('\'') ? "'" + text : text;
 
         /// <summary>
         /// The text of the label in the cell, or <c>null</c> without a label. The value of a cell does not have the quote
@@ -588,7 +604,7 @@ namespace ClosedXML.Excel
             else if (GetLabelOfTotalsCell() is null)
             {
                 totalsRowFunction = XLTotalsRowFunction.None;
-                totalsRowLabel = cell.CachedValue.IsBlank ? null : cell.CachedValue.ToString(CultureInfo.CurrentCulture);
+                totalsRowLabel = cell.CachedValue.IsBlank ? null : GetLabelOfText(cell.CachedValue.ToString(CultureInfo.CurrentCulture));
             }
         }
 

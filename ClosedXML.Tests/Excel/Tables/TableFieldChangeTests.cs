@@ -1133,6 +1133,36 @@ public class TableFieldChangeTests
         CollectionAssert.AreEqual(new[] { "B" }, table.Fields.Select(f => f.Name));
     }
 
+    [Test]
+    [Issue("230")]
+    public void New_row_keeps_a_quote_at_the_start_of_the_text_of_an_extra_column()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        table.Worksheet.Cell("B4").Value = "''text";
+
+        table.AppendData(new[] { new object[] { 1 } }, propagateExtraColumns: true);
+
+        Assert.AreEqual(("'text", "'text"), (table.Worksheet.Cell("B4").GetText(), table.Worksheet.Cell("B5").GetText()));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Column_of_a_field_stays_in_the_table_after_a_delete_of_a_part_of_its_cells()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("B").TotalsRowLabel = "label";
+        Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
+
+        ws.Range("B2:B2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
+        ws.Range("B1:B4").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+        Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
+        Assert.DoesNotThrow(() => wb.SaveAs(new MemoryStream()));
+    }
+
     private static IXLTable CreateUnlistedTable(XLWorkbook wb, bool isRemoved)
     {
         var table = CreateTable(wb);

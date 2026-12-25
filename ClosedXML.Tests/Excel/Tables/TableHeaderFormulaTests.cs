@@ -1219,6 +1219,25 @@ internal class TableHeaderFormulaTests
         return wb;
     }
 
+    [Test]
+    [Issue("230")]
+    public void Copy_and_new_table_keep_a_quote_at_the_start_of_the_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("F1").Value = "''name";
+        ws.Cell("A1").InsertData(new object[] { ("a", "b"), (1, 2) });
+        ws.Cell("A1").SetDynamicFormulaA1("F1");
+        ws.Cell("B1").FormulaA1 = "F1&\"2\"";
+        var table = ws.Range("A1:B2").CreateTable("Data");
+
+        // The new table replaces the dynamic formula. The formula of the copy has an empty cell in its sheet.
+        Assert.AreEqual("'name,'name2", GetNames((XLTable)table));
+        var copy = table.CopyTo(wb.AddWorksheet());
+        Assert.AreEqual("'name,'name2", GetNames((XLTable)copy));
+        Assert.AreEqual("'name,'name2", string.Join(",", copy.HeadersRow()!.Cells().Select(cell => cell.Value)));
+    }
+
     /// <summary>
     /// The table part, the header cell and the total of the second column must have the same name.
     /// </summary>

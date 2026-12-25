@@ -2206,7 +2206,7 @@ namespace ClosedXML.Excel
                 if (checkExcelNameRules)
                 {
                     foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
-                        cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
+                        cell.SetValue(XLCell.GetValueToWrite(cell.Value), setTableHeader: false, checkMergedRanges: false);
                 }
 
                 Tables.Add(table, readCells: !hasOwnFields);

@@ -107,6 +107,20 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
+    public void Field_of_a_table_without_cells_keeps_its_function([Values] XLTotalsRowFunction function)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var field = table.Field("A");
+        field.TotalsRowFunction = XLTotalsRowFunction.Sum;
+        table.Worksheet.Columns(1, 3).Delete();
+
+        Assert.Catch(() => field.TotalsRowFunction = function);
+        Assert.AreEqual(XLTotalsRowFunction.Sum, field.TotalsRowFunction);
+    }
+
+    [Test]
+    [Issue("230")]
     public void Resize_calculates_the_new_header_row_only_before_its_first_change()
     {
         using var wb = new XLWorkbook();
