@@ -14,8 +14,9 @@ The values are sorted same way as Excel, first by type, then by value.
 
 * *Logical* - ``false`` is less than ``true``.
 * *Number* - numbers are sorted according to their value.
-* *Text* - text is sorted by current culture. Note that empty string is generally smallest possible
-  text and thus is first element (blank is different from empty string).
+* *Text* - text is sorted by current culture and the rules in :ref:`order-of-texts`. Note that empty
+  string is generally smallest possible text and thus is first element (blank is different from empty
+  string).
 * *Error* - individual error values never change relative order during sorting.
 * *Blank* - blanks are always last, regardless of sorting order.
 
@@ -29,6 +30,28 @@ fails, the sort uses the stored value of its cell.
 
 .. note::
    Sorting can only be done on cell values, not cell or font colors.
+
+.. _order-of-texts:
+
+Order of texts
+--------------
+
+The current culture gives the order of the letters. The other rules are the same in each culture. They do
+not depend on the operating system:
+
+* A hyphen, a dash and an apostrophe matter only if the texts are otherwise the same. The text without
+  them is first, e.g. *coop*, *co-op*, *coops*.
+* The spaces and the symbols are before the digits, and the digits are before the letters. The symbols
+  have the order of Excel.
+* *ß* is the same as *ss*, *œ* is the same as *oe*, and *þ* is the same as *th*. *æ* is the same as
+  *ae*. A culture can have such a letter in its alphabet, e.g. *æ* in Danish. Then it is a different
+  letter.
+* A soft hyphen does not matter.
+
+The operators ``=``, ``<`` and ``>`` in formulas use the same rules.
+
+Sorting flags
+-------------
 
 Sorting methods may contain two flags that modify how are values sorted.
 

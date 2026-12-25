@@ -220,7 +220,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     continue;
 
                 CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, labelText);
-                if (ctx.Culture.CompareInfo.Compare(text, labelText, System.Globalization.CompareOptions.IgnoreCase) == 0)
+                if (XLTextComparer.Equals(text, labelText, ctx.Culture))
                     return column;
             }
 

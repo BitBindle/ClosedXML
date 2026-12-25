@@ -1,0 +1,298 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// Tests of the order and the equality of texts. The expected results are from Excel 16 for Windows with the language en-US.
+/// </summary>
+[TestFixture]
+[SetCulture("en-US")]
+internal class TextOrderTests
+{
+    /// <summary>
+    /// Texts in the order of the function <c>SORT</c>. The operator <c>=</c> gives <c>TRUE</c> for the texts of one group.
+    /// The list does not have <c>å</c>, <c>½</c>, fullwidth letters and Japanese texts, because their order is different from Excel.
+    /// </summary>
+    private static readonly string[][] Groups =
+    [
+        ["'"], ["-"], ["\u2013"], ["\u2014"], ["!"], ["\""], ["#"], ["$"], ["%"], ["&"], ["("], [")"], ["*"], [","],
+        ["."], ["/"], [":"], [";"], ["?"], ["@"], ["["], ["\\"], ["]"], ["^"], ["_"], ["`"], ["{"], ["|"], ["}"],
+        ["~"], ["‘"], ["’"], ["“"], ["”"], ["£"], ["€"], ["+"], ["<"], ["="], [">"], ["×"], ["÷"], ["§"], ["©"],
+        ["®"], ["°"], ["µ"], ["·"], ["…"], ["•"], ["0"], ["01"], ["1"], ["-1"], ["1,5"], ["1.5"], ["10"], ["11"],
+        ["1-1"], ["1a"], ["2"], ["²"], ["3"], ["³"], ["4"], ["5"], ["6"], ["7"], ["8"], ["9"], ["A", "a"], ["a'"],
+        ["a-"], ["'a"], ["-a"], ["--a"], ["ä"], ["a b"], ["a\u00A0b"], ["a\u200Bb"], ["a!b"], ["a\"b"],
+        ["a#b"], ["a$b"], ["a%b"], ["a&b"], ["a(b"], ["a)b"], ["a*b"], ["a,b"], ["a.b"], ["a/b"], ["a:b"], ["a;b"],
+        ["a?b"], ["a@b"], ["a[b"], ["a\\b"], ["a]b"], ["a^b"], ["a_b"], ["a`b"], ["a{b"], ["a|b"], ["a}b"], ["a~b"],
+        ["a’b"], ["a+b"], ["a<b"], ["a=b"], ["a>b"], ["a…b"], ["a0b"], ["a1"], ["a-1"], ["a10"], ["a2"], ["a9b"],
+        ["aa"], ["aab"], ["aa-b"], ["a-ab"], ["Ab", "a\u00ADb", "aB", "ab", "AB"], ["ab'"], ["ab-"], ["a'b"],
+        ["a'-b"], ["a-b"], ["a-b-"], ["a-'b"], ["a--b"], ["a\u2013b"], ["a\u2014b"], ["abc"], ["ab-c"], ["a-bc"],
+        ["ac"], ["a-c"], ["ad"], ["ae", "æ"], ["af"], ["az"], ["b"], ["c"], ["č"], ["ch"], ["co op"],
+        ["coop", "Coop"], ["co-op", "CO-OP"], ["coops"], ["co-ops"], ["cz"], ["d"], ["đ"], ["ð"], ["e"], ["É", "é"],
+        ["ea"], ["éa"], ["eb"], ["f"], ["\uFB01", "fi"], ["fj"], ["g"], ["h"], ["I", "i"], ["j"], ["k"], ["l"],
+        ["ł"], ["lz"], ["m"], ["n"], ["ñ"], ["nz"], ["o"], ["ö"], ["ø"], ["oe", "œ"], ["oz"], ["p"], ["q"], ["r"],
+        ["s"], ["ß", "ss"], ["st"], ["Straße", "strasse", "Strasse"], ["sz"], ["t"], ["þ", "th"], ["™"], ["u"],
+        ["ü"], ["ue"], ["v"], ["w"], ["x"], ["y"], ["z"], ["ž"], ["zz"], ["α"], ["β"], ["Ω"], ["ж"], ["я"],
+    ];
+
+    [Test]
+    [Issue("253")]
+    public void Sort_gives_the_order_of_Excel([Values("SORT", "SORTBY", "range", "descending")] string kind)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var texts = Groups.SelectMany(group => group).ToArray();
+        var random = new Random(253);
+        var shuffled = texts.OrderBy(_ => random.Next()).ToArray();
+        for (var i = 0; i < shuffled.Length; ++i)
+            ws.Cell(i + 1, 1).Value = ToCellText(shuffled[i]);
+
+        var range = $"A1:A{texts.Length}";
+        var column = 1;
+        switch (kind)
+        {
+            case "SORT":
+                ws.Cell("B1").SetDynamicFormulaA1($"SORT({range})");
+                column = 2;
+                break;
+            case "SORTBY":
+                ws.Cell("B1").SetDynamicFormulaA1($"SORTBY({range},{range})");
+                column = 2;
+                break;
+            case "descending":
+                ws.Range(range).Sort("1 DESC");
+                System.Array.Reverse(texts);
+                break;
+            default:
+                ws.Range(range).Sort();
+                break;
+        }
+
+        wb.RecalculateAllFormulas();
+        var sorted = Enumerable.Range(1, texts.Length).Select(row => ws.Cell(row, column).GetText()).ToArray();
+        CollectionAssert.AreEqual(texts.Select(GetGroup), sorted.Select(GetGroup));
+
+        static int GetGroup(string text) => System.Array.FindIndex(Groups, group => group.Contains(text));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Sort_with_case_compares_the_case_before_the_hyphens()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { "co-op", "Coop", "a_b", "coop", "Co-op", "a!b", "coops" });
+
+        ws.Range("A1:A7").Sort(1, XLSortOrder.Ascending, matchCase: true);
+
+        Assert.AreEqual("a!b,a_b,coop,co-op,Coop,Co-op,coops", string.Join(",", ws.Cells("A1:A7").Select(cell => cell.Value)));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Operators_and_exact_search_have_the_equality_of_Excel()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var row = 0;
+        for (var group = 0; group < Groups.Length; ++group)
+        {
+            foreach (var text in Groups[group])
+            {
+                ++row;
+                ws.Cell(row, 1).Value = ToCellText(text);
+                ws.Cell(row, 2).Value = group;
+            }
+        }
+
+        for (var i = 1; i <= row; ++i)
+        {
+            ws.Cell(i, 3).FormulaA1 = $"(A{i}=A{i + 1})=(B{i}=B{i + 1})";
+            ws.Cell(i, 4).FormulaA1 = $"(A{i}<A{i + 1})=(B{i}<B{i + 1})";
+            ws.Cell(i, 5).FormulaA1 = $"XMATCH(A{i},A$1:A${row})=MATCH(B{i},B$1:B${row},0)";
+        }
+
+        Assert.IsEmpty(ws.Range(1, 3, row - 1, 5).Cells().Where(cell => !cell.Value.Equals(true)).Select(cell => $"{cell.Address}: {ws.Cell(cell.Address.RowNumber, 1).Value}"));
+        Assert.AreEqual(Groups.Length, ws.Evaluate($"ROWS(UNIQUE(A1:A{row}))"));
+    }
+
+    // E2:E5 has the texts ß, ss, co-op and coop.
+    [TestCase("E2=E3", true)]
+    [TestCase("E2<>E3", false)]
+    [TestCase("MATCH(\"ss\",E2:E5,0)", 2)]
+    [TestCase("MATCH(\"coop\",E2:E5,0)", 4)]
+    [TestCase("XMATCH(\"ss\",E2:E5)", 1)]
+    [TestCase("XMATCH(\"coop\",E2:E5)", 4)]
+    [TestCase("XLOOKUP(\"ss\",E2:E5,F2:F5)", 10)]
+    [TestCase("COUNTIF(E2:E5,\"ss\")", 2)]
+    [TestCase("COUNTIF(E2:E5,\"\u00DF\")", 2)]
+    [TestCase("COUNTIF(E2:E5,\">=coop\")", 4)]
+    [TestCase("COUNTIF(E2:E5,\">coop\")", 3)]
+    [TestCase("COUNTIF(E2:E5,\"<ss\")", 2)]
+    [TestCase("COUNTIF(E2:E5,\"<=ss\")", 4)]
+    [TestCase("ROWS(UNIQUE(E2:E5))", 3)]
+    [TestCase("EXACT(E2,E3)", false)]
+    [TestCase("ISERROR(SEARCH(\"ss\",\"Stra\u00DFe\"))", true)]
+    [TestCase("ISERROR(SEARCH(\"\u00DF\",\"Strasse\"))", true)]
+    [TestCase("SUBSTITUTE(\"Stra\u00DFe\",\"ss\",\"x\")", "Stra\u00DFe")]
+    [TestCase("\"co-op\"=\"coop\"", false)]
+    [TestCase("\"co-op\">\"coop\"", true)]
+    [TestCase("\"co-oq\">\"coop\"", true)]
+    [TestCase("\"co-oo\">\"coop\"", false)]
+    [TestCase("\"a-ab\">\"aa-b\"", true)]
+    [TestCase("\"a-b\">\"a'b\"", true)]
+    [TestCase("\"-\"<\"'\"", false)]
+    [TestCase("\"--\">\"-\"", true)]
+    [TestCase("\"-1\">\"1\"", true)]
+    [TestCase("\"\u0131\"=\"I\"", false)]
+    [TestCase("\"\u00C5\"=\"A\u030A\"", true)]
+    [TestCase("\"\u00BD\"=\"1/2\"", false)]
+    [TestCase("\"\u00B2\"=\"2\"", false)]
+    [TestCase("\"a\"=\"\uFF41\"", false)]
+    [TestCase("\"\u30A2\"=\"\uFF71\"", false)]
+    [TestCase("\"\u3042\"=\"\u30A2\"", false)]
+    [TestCase("\"a\u00A0b\"=\"a b\"", false)]
+    [TestCase("MATCH(\"co-op\",{\"apple\",\"coop\",\"co-op\",\"zebra\"},1)", 3)]
+    [TestCase("LOOKUP(\"ss\",{\"s\",\"\u00DF\",\"st\"},{1,2,3})", 2)]
+    [TestCase("LOOKUP(\"a-b\",{\"a\",\"ab\",\"b\"},{1,2,3})", 2)]
+    [Issue("253")]
+    public void Function_gives_the_result_of_Excel(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E2").InsertData(new[] { "\u00DF", "ss", "co-op", "coop" });
+        ws.Cell("F2").InsertData(new[] { 10, 20, 30, 40 });
+
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Evaluate(formula));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Criterion_without_a_wildcard_has_the_equality_of_the_operator()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { "stra\u00DFe", "Strasse", "strasse*", new string('s', 256) });
+
+        Assert.AreEqual(2, ws.Evaluate("COUNTIF(A1:A3,\"=STRASSE\")"));
+        Assert.AreEqual(1, ws.Evaluate("COUNTIF(A1:A3,\"<>strasse\")"));
+        Assert.AreEqual(1, ws.Evaluate("COUNTIF(A1:A3,\"strasse~*\")"));
+        Assert.AreEqual(2, ws.Evaluate("COUNTIF(A1:A3,\"strasse*\")"));
+
+        // Excel does not accept a criterion with more than 255 characters.
+        Assert.AreEqual(0, ws.Evaluate("COUNTIF(A4,A4)"));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Database_function_finds_a_label_with_the_equality_of_the_operator()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { "Stra\u00DFe", "a", "b" });
+        ws.Cell("B1").InsertData(new[] { "STRASSE", "a" });
+
+        Assert.AreEqual(1, ws.Evaluate("DCOUNTA(A1:A3,\"strasse\",B1:B2)"));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Custom_filter_has_the_order_of_the_operator()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { "header", "coo", "coop", "co-op", "co-oq" });
+
+        ws.Range("A1:A5").SetAutoFilter().Column(1).GreaterThan("coop");
+
+        Assert.AreEqual("A1,A4,A5", string.Join(",", ws.Cells("A1:A5").Where(cell => !cell.WorksheetRow().IsHidden).Select(cell => cell.Address)));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Comparer_gives_one_order_for_all_texts([Values("en-US", "de-DE", "cs-CZ", "")] string culture)
+    {
+        // The comparer does not have the order of ≤, but the order must stay the same with each other text.
+        var texts = Groups.SelectMany(group => group)
+            .Concat(["\u22645", "\u2264 5", "x\u2264", "x!", "a\u2009b", "a\nb", "m\u00B2", "m2", "m\u00B2a", "m2b", "\u00E9-a", "e\u0301-a", "\u00E9a-", "Ma\u00DF", "MASS", "\u1E9E", ""])
+            .ToArray();
+        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture));
+        System.Array.Sort(texts, comparer);
+
+        for (var i = 0; i < texts.Length; ++i)
+        {
+            for (var j = i; j < texts.Length; ++j)
+            {
+                var result = comparer.Compare(texts[i], texts[j]);
+                Assert.LessOrEqual(result, 0, $"{texts[i]} {texts[j]}");
+                Assert.AreEqual(Math.Sign(result), -Math.Sign(comparer.Compare(texts[j], texts[i])), $"{texts[i]} {texts[j]}");
+                Assert.AreEqual(result == 0, comparer.Equals(texts[i], texts[j]), $"{texts[i]} {texts[j]}");
+                if (result == 0)
+                    Assert.AreEqual(comparer.GetHashCode(texts[i]), comparer.GetHashCode(texts[j]), $"{texts[i]} {texts[j]}");
+            }
+        }
+    }
+
+    [TestCase("en-US", "\u00E6", "ae", 0)]
+    [TestCase("en-US", "\u0152", "oe", 0)]
+    [TestCase("en-US", "\u00DE", "th", 0)]
+    [TestCase("da-DK", "\u00E6", "z", 1)]
+    [TestCase("da-DK", "\u00C6", "\u00E6", 0)]
+    [TestCase("is-IS", "\u00FE", "z", 1)]
+    [TestCase("sv-SE", "a-\u00E4", "az", 1)]
+    [TestCase("cs-CZ", "c-h", "h", 1)]
+    [TestCase("en-US", "2\u2082", "2\u00B2", -1)]
+    [TestCase("en-US", "\uFB00\uFB01\uFB02", "fffifl", 0)]
+    [TestCase("en-US", "\u00E9-a", "e\u0301-a", 0)]
+    [Issue("253")]
+    public void Letters_have_the_order_of_the_language(string culture, string left, string right, int expected)
+    {
+        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture));
+
+        Assert.AreEqual(expected, Math.Sign(comparer.Compare(left, right)));
+        Assert.AreEqual(-expected, Math.Sign(comparer.Compare(right, left)));
+        Assert.AreEqual(expected == 0, comparer.Equals(left, right));
+        if (expected == 0)
+            Assert.AreEqual(comparer.GetHashCode(left), comparer.GetHashCode(right));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Texts_of_letters_and_digits_have_the_order_of_the_language([Values("en-US", "", "cs-CZ", "da-DK")] string culture)
+    {
+        const string characters = " 0129abcdhzABCDHZ";
+        var compareInfo = CultureInfo.GetCultureInfo(culture).CompareInfo;
+        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture));
+        var random = new Random(253);
+        for (var i = 0; i < 2000; ++i)
+        {
+            var left = GetText();
+            var right = GetText();
+            Assert.AreEqual(Math.Sign(compareInfo.Compare(left, right, CompareOptions.IgnoreCase)), Math.Sign(comparer.Compare(left, right)), $"{left}|{right}");
+        }
+
+        string GetText() => new(Enumerable.Range(0, random.Next(5)).Select(_ => characters[random.Next(characters.Length)]).ToArray());
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Long_texts_have_the_same_rules()
+    {
+        var comparer = new XLTextComparer(CultureInfo.CurrentCulture);
+        var sharp = string.Concat(Enumerable.Repeat("a\u00DF b", 1000));
+        var letters = string.Concat(Enumerable.Repeat("ASS B", 1000));
+
+        Assert.AreEqual(0, comparer.Compare(sharp, letters));
+        Assert.IsTrue(comparer.Equals(sharp, letters));
+        Assert.AreEqual(comparer.GetHashCode(sharp), comparer.GetHashCode(letters));
+        Assert.Less(comparer.Compare(sharp, letters + "-"), 0);
+    }
+    /// <summary>
+    /// A cell removes the first apostrophe of a text, because it is the quote prefix.
+    /// </summary>
+    private static string ToCellText(string text) => text.StartsWith('\'') ? "'" + text : text;
+}

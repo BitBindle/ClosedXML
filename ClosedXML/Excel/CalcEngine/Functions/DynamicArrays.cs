@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
@@ -184,7 +185,7 @@ internal static class DynamicArrays
             return error;
 
         var lines = byColumn ? new TransposedArray(array) : array;
-        var comparer = new LineComparer(lines);
+        var comparer = new LineComparer(lines, ctx.Culture);
 
         // A hash table of the first line of each group of equal lines. The arrays use the memory limit of the
         // calculation, but a dictionary does not. The table has the line number + 1, so 0 is the end of a chain.
@@ -358,7 +359,7 @@ internal static class DynamicArrays
             {
                 // The equality of two texts depends on the language less often than their order.
                 CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, targetText);
-                if (StringComparer.OrdinalIgnoreCase.Equals(text, targetText))
+                if (XLTextComparer.Equals(text, targetText, ctx.Culture))
                     return index;
 
                 continue;
@@ -545,10 +546,12 @@ internal static class DynamicArrays
     private sealed class LineComparer
     {
         private readonly Array _lines;
+        private readonly XLTextComparer _textComparer;
 
-        internal LineComparer(Array lines)
+        internal LineComparer(Array lines, CultureInfo culture)
         {
             _lines = lines;
+            _textComparer = new XLTextComparer(culture);
         }
 
         public bool Equals(int x, int y)
@@ -567,7 +570,7 @@ internal static class DynamicArrays
                 }
                 else if (left.TryPickText(out var leftText, out _) && right.TryPickText(out var rightText, out _))
                 {
-                    if (!StringComparer.OrdinalIgnoreCase.Equals(leftText, rightText))
+                    if (!_textComparer.Equals(leftText, rightText))
                         return false;
                 }
                 else if (ScalarValueComparer.SortIgnoreCase.Compare(left, right) != 0)
@@ -589,7 +592,7 @@ internal static class DynamicArrays
                 {
                     // The equality of texts with this letter depends on the language.
                     CalculationRecorder.Current?.LocaleIfLetterI(text);
-                    hash.Add(text, StringComparer.OrdinalIgnoreCase);
+                    hash.Add(text, _textComparer);
                 }
                 else if (value.IsNumber)
                     hash.Add(value.GetNumber());

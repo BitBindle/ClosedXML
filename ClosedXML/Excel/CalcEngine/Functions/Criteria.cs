@@ -211,8 +211,8 @@ internal class Criteria
 
         return _comparison switch
         {
-            Comparison.Equal or Comparison.None => new Wildcard(actual).Matches(value.GetText().AsSpan()),
-            Comparison.NotEqual => !new Wildcard(actual).Matches(value.GetText().AsSpan()),
+            Comparison.Equal or Comparison.None => EqualsText(value.GetText(), actual),
+            Comparison.NotEqual => !EqualsText(value.GetText(), actual),
             Comparison.LessThan => CompareOrder(value.GetText(), actual) < 0,
             Comparison.LessOrEqualTo => CompareOrder(value.GetText(), actual) <= 0,
             Comparison.GreaterThan => CompareOrder(value.GetText(), actual) > 0,
@@ -221,10 +221,20 @@ internal class Criteria
         };
     }
 
+    private bool EqualsText(string text, string actual)
+    {
+        if (new Wildcard(actual).Matches(text))
+            return true;
+
+        // A criterion without a wildcard also matches the texts that the operator = matches, for example ß and ss. A
+        // longer criterion never matches.
+        return actual.Length <= 255 && !actual.AsSpan().ContainsAny('*', '?', '~') && XLTextComparer.Equals(text, actual, _culture);
+    }
+
     private int CompareOrder(string text, string actual)
     {
         // The order of two texts ignores the case, as the operators < and > do.
-        return _culture.CompareInfo.Compare(text, actual, CompareOptions.IgnoreCase);
+        return XLTextComparer.Compare(text, actual, _culture);
     }
 
     private bool CompareError(ScalarValue value, XLError actual)

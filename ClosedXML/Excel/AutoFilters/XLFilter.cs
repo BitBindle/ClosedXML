@@ -44,7 +44,7 @@ namespace ClosedXML.Excel
         internal static XLFilter CreateCustomFilter(XLCellValue value, XLFilterOperator op, XLConnector connector)
         {
             // Keep in closure, so it doesn't have to be checked for every cell.
-            var comparer = StringComparer.CurrentCultureIgnoreCase;
+            var comparer = new XLTextComparer(CultureInfo.CurrentCulture);
             return new XLFilter
             {
                 CustomValue = value,
@@ -72,7 +72,7 @@ namespace ClosedXML.Excel
             }
 
             // Keep in closure, so it doesn't have to be checked for every cell.
-            var comparer = StringComparer.CurrentCultureIgnoreCase;
+            var comparer = new XLTextComparer(CultureInfo.CurrentCulture);
             return new XLFilter
             {
                 CustomValue = filterValue,
