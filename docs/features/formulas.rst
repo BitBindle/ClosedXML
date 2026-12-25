@@ -276,8 +276,28 @@ The functions read their arguments as Excel does:
 
   For example, ``"2,500"*1`` gives ``2500`` in the culture ``en-US``. But ``"3,7"*1``, ``"0,750"*1`` and
   ``"1,23,456"*1`` give ``#VALUE!``.
+* A text with more than 255 characters is not a number. A formula uses the first 15 digits of a text, and the other
+  digits are zeros.
+* A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
+  zero. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
+* A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
+* A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
+  the next day.
+* The euro is a currency symbol in each culture, e.g. ``"12€"*1``.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
+
+The number format of ``TEXT`` has these rules:
+
+* A character outside of ASCII and a letter without a meaning are a part of the text, e.g. ``TEXT(123,"0円")``.
+* The names of the colors and the name ``General`` can be in English or in the language of the culture, e.g.
+  ``[Rot]`` in the culture ``de-DE``.
+* The function does not write the fill character after ``*``.
+* These formats give ``#VALUE!``: the letter ``n`` without quotes, an unknown name in brackets, more than 127 decimal
+  places, a slash without digits or a part of a date, and a fraction with a decimal point.
+* A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
+* ``bb`` and ``bbbb`` (the Buddhist year), the names of the Japanese eras and the digits of ``[DBNum1]`` are not
+  supported.
 
 Local names and lambdas
 =======================

@@ -23,6 +23,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static readonly string[] TimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t" };
 
+        // The hour can be without minutes, e.g. "6 PM" or "6 P". The comparison with Excel has it only for the English letters.
+        private static readonly string[] InvariantTimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t", "h tt", "h t" };
+
         public static bool TryParseCultureDate(string s, CultureInfo culture, out DateTime date)
         {
             var (datePatterns, datePatternsWithSeconds) = CultureSpecificPatterns.GetOrAdd(culture, static ci =>
@@ -87,15 +90,35 @@ namespace ClosedXML.Excel.CalcEngine
             return false;
         }
 
+        /// <summary>
+        /// Is a letter or a sign directly after the last digit, e.g. in <c>1:30PM</c>? Excel does not read this text as a time.
+        /// </summary>
+        public static bool HasTextAfterLastDigit(string s)
+        {
+            var end = s.AsSpan().LastIndexOfAnyInRange('0', '9') + 1;
+            return end < s.Length && !char.IsWhiteSpace(s[end]);
+        }
+
+        /// <summary>
+        /// Parse a time with <c>AM</c> or <c>PM</c>. A space must be before these letters. A decimal separator can be after them,
+        /// e.g. <c>6 pm.</c>
+        /// </summary>
         public static bool TryParseTimeOfDay(string s, CultureInfo c, out DateTime timeOfDay)
         {
-            if (DateTime.TryParseExact(s, TimeOfDayPatterns, c, Style, out timeOfDay))
+            timeOfDay = default;
+            if (HasTextAfterLastDigit(s))
+                return false;
+
+            var text = s.AsSpan().TrimEnd();
+            if (DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
                 return true;
 
-            if (DateTime.TryParseExact(s, TimeOfDayPatterns, CultureInfo.InvariantCulture, Style, out timeOfDay))
-                return true;
+            // Some languages have a point in their own letters, e.g. "p. m.".
+            var decimalSeparator = c.NumberFormat.NumberDecimalSeparator;
+            if (text.EndsWith(decimalSeparator))
+                text = text[..^decimalSeparator.Length].TrimEnd();
 
-            return false;
+            return DateTime.TryParseExact(text, InvariantTimeOfDayPatterns, CultureInfo.InvariantCulture, Style, out timeOfDay);
         }
     }
 }

@@ -1,0 +1,352 @@
+using System;
+using System.Globalization;
+using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Functions;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+[TestFixture]
+[SetCulture("en-US")]
+[Issue("340")]
+public class TextRuleTests
+{
+    private const double Tolerance = 1e-10;
+
+    // An hour without minutes needs a space before the letters. AM and PM have the hours 0 to 12.
+    [TestCase("6 PM", 0.75)]
+    [TestCase("0 PM", 0.5)]
+    [TestCase("12 AM", 0)]
+    [TestCase("12 PM", 0.5)]
+    [TestCase("6 P", 0.75)]
+    [TestCase(" 4 pm ", 16 / 24d)]
+    [TestCase("6 pm.", 0.75)]
+    [TestCase("6 pm .", 0.75)]
+    [TestCase("1:30 PM.", 13.5 / 24)]
+    [TestCase("18 PM", null)]
+    [TestCase("6PM", null)]
+    [TestCase("1:30PM", null)]
+    [TestCase("6 pmx", null)]
+    [TestCase("6 p.m.", null)]
+    [TestCase("PM", null)]
+    // A date and a time have a space between them. An hour of 24 or more is in the next day.
+    [TestCase("2026/7/7 6 PM", 46210.75)]
+    [TestCase("6 PM 2026/7/7", 46210.75)]
+    [TestCase("1:30 2026/7/7", 46210.0625)]
+    [TestCase("2026/7/7  1:30", 46210.0625)]
+    [TestCase("2026-01-01 24:00:00", 46024)]
+    [TestCase("2026-01-01 25:30:00", 46024.0625)]
+    [TestCase("2026/1/1 1:30:60", null)]
+    [TestCase("2026/1/1 1:60", null)]
+    [TestCase("2026/1/1 2026/1/1", null)]
+    [TestCase("1:30 1:30", null)]
+    // Excel has a limit for the exponent, and a very small number is zero.
+    [TestCase("9.99e307", 9.99e307)]
+    [TestCase("1e308", null)]
+    [TestCase("-1000e305", null)]
+    [TestCase("1e-309", 0)]
+    [TestCase("10e-310", 0)]
+    [TestCase("1e-310", null)]
+    [TestCase("0e308", 0)]
+    [TestCase("0e-308", 0)]
+    [TestCase("0e309", null)]
+    [TestCase("0E-309", null)]
+    [TestCase("0.0e309", 0)]
+    [TestCase("0.1e-999", null)]
+    [TestCase("1e-999", null)]
+    [TestCase("1e-99999999999", null)]
+    [TestCase("1e-308%", null)]
+    [TestCase("-1.5e-9%", -1.5e-11)]
+    public void Text_is_number_as_in_Excel(string text, double? expected)
+    {
+        AssertValue(text, "en-US", expected);
+    }
+
+    // Excel keeps 15 digits and does not round the last one.
+    [TestCase("9999999999999999", 9999999999999990)]
+    [TestCase("0.99999999999999999", 0.999999999999999)]
+    [TestCase("-1,234,567,890,123,456,789", -1234567890123450000)]
+    [TestCase("1234567890123456789e2", 123456789012345000000d)]
+    [TestCase("0.0001234567890123456789", 0.000123456789012345)]
+    [TestCase("123456789012345", 123456789012345)]
+    [TestCase("12345678901234500000", 12345678901234500000)]
+    public void Text_has_15_digits(string text, double expected)
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(expected, wb.Evaluate($"VALUE(\"{text}\")"));
+        Assert.AreEqual(expected, wb.Evaluate($"NUMBERVALUE(\"{text}\")"));
+        Assert.AreEqual(expected, wb.Evaluate($"\"{text}\"*1"));
+    }
+
+    [Test]
+    public void Text_longer_than_255_characters_is_not_number()
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(1, wb.Evaluate("VALUE(REPT(\" \",254)&\"1\")"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("VALUE(REPT(\" \",255)&\"1\")"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("(REPT(\" \",255)&\"1\")+1"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("TIMEVALUE(\"1:30\"&REPT(\" \",252))"));
+        AssertValue("\u20AC1" + new string(' ', 253), "de-CH", null);
+        Assert.AreEqual(1d / 16, wb.Evaluate("TIMEVALUE(\"1:30\"&REPT(\" \",251))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"2026-01-01\"&REPT(\" \",246))"));
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("NUMBERVALUE(REPT(\" \",255)&\"1\")"));
+    }
+
+    // Japanese and Chinese have both widths of the symbol.
+    [TestCase("ja-JP", "\u00A51,234,567", 1234567)]
+    [TestCase("ja-JP", "\uFFE51,234,567", 1234567)]
+    [TestCase("ja-JP", "-\u00A51234", -1234)]
+    [TestCase("ja-JP", "(\u00A51234)", -1234)]
+    [TestCase("ja-JP", "\u00A51%", null)]
+    [TestCase("en-US", "\u00A51,234,567", null)]
+    [TestCase("de-DE", "\u00A51234", null)]
+    public void Yen_symbol_has_two_widths_in_Japanese(string culture, string text, double? expected)
+    {
+        AssertValue(text, culture, expected);
+    }
+
+    // Excel accepts the euro in each culture.
+    [TestCase("en-US", "\u20AC1,234.5", 1234.5)]
+    [TestCase("en-US", "12\u20AC", 12)]
+    [TestCase("ja-JP", "\u20AC23", 23)]
+    [TestCase("de-DE", "23 \u20AC", 23)]
+    [TestCase("en-US", "$\u20AC23", null)]
+    [TestCase("de-CH", "\u20AC23", 23)]
+    [TestCase("en-US", "\u00A323", null)]
+    public void Euro_is_symbol_of_each_culture(string culture, string text, double? expected)
+    {
+        AssertValue(text, culture, expected);
+    }
+
+    // The names of AM and PM have the letters of the language or the English letters.
+    [TestCase("de-DE", "1:30 PM,", 13.5 / 24)]
+    [TestCase("de-DE", "1:30 PM.", null)]
+    [TestCase("de-DE", "6 PM", 0.75)]
+    [TestCase("ja-JP", "6:30 \u5348\u5F8C", 18.5 / 24)]
+    [TestCase("nl-NL", "6 p.m.", null)]
+    public void Time_uses_letters_of_language(string culture, string text, double? expected)
+    {
+        AssertValue(text, culture, expected);
+    }
+
+    [TestCase("DATEVALUE(\"2026-01-01 24:00:00\")", 46024)]
+    [TestCase("DATEVALUE(\"6 PM 2026/7/7\")", 46210)]
+    [TestCase("TIMEVALUE(\"2026/7/7 6 PM\")", 0.75)]
+    [TestCase("HOUR(\"6 PM\")", 18)]
+    [TestCase("DECIMAL(\"0x1F\",16)", 31)]
+    [TestCase("DECIMAL(\" 0X1f\",16.5)", 31)]
+    [TestCase("DECIMAL(\"0x1F\",36)", 42819)]
+    [TestCase("NUMBERVALUE(\"\")", 0)]
+    [TestCase("NUMBERVALUE(\"   \")", 0)]
+    [TestCase("NUMBERVALUE(\"%\")", 0)]
+    [TestCase("NUMBERVALUE(\",,\")", 0)]
+    [TestCase("NUMBERVALUE(\"%5%%\")", 5e-6)]
+    [TestCase("NUMBERVALUE(\"(5%)\")", -0.05)]
+    [TestCase("NUMBERVALUE(\"1:30%\")", 0.000625)]
+    [TestCase("NUMBERVALUE(\"1,:30\")", 0.0625)]
+    [TestCase("NUMBERVALUE(\"2024-03-15\")", 45366)]
+    [TestCase("NUMBERVALUE(\"3,14\",\",\")", 3.14)]
+    [TestCase("NUMBERVALUE(\"1.234.567,5\",\",\")", 1234567.5)]
+    [TestCase("NUMBERVALUE(\".5\")", 0.5)]
+    [TestCase("NUMBERVALUE(\"1 2\t3\")", 123)]
+    public void Function_reads_number_in_text(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        Assert.That((double)wb.Evaluate(formula), Is.EqualTo(expected).Within(1e-13));
+    }
+
+    [TestCase("NUMBERVALUE(\"%%5\")")]
+    [TestCase("NUMBERVALUE(\"1:30 PM\")")]
+    [TestCase("NUMBERVALUE(\"1\u00A0234\")")]
+    [TestCase("NUMBERVALUE(\"1\u3000234\")")]
+    [TestCase("NUMBERVALUE(\"1E999\")")]
+    [TestCase("TIMEVALUE(\"1:30PM\")")]
+    [TestCase("VALUE(\"1:30:10PM\")")]
+    [TestCase("FIXED(1E+250,0)")]
+    [TestCase("DOLLAR(1E+250,0)")]
+    [TestCase("FIXED(-1E+254,0,TRUE)")]
+    [TestCase("TEXT(1E+250,\"#,##0\")")]
+    [TestCase("TEXT(1E+255,\"0\")")]
+    [TestCase("TEXT(\"abc\",\"text is @\")")]
+    [TestCase("TEXT(1,\"0.\"&REPT(\"0\",128))")]
+    public void Function_gives_error_for_text(string formula)
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate(formula));
+    }
+
+    // The other digits of a number are zeros.
+    [TestCase("FIXED(1E+60,0,TRUE)", "1000000000000000000000000000000000000000000000000000000000000")]
+    [TestCase("LEN(FIXED(1E+254,0,TRUE))", "255")]
+    [TestCase("DOLLAR(-1E+30,0)", "($1,000,000,000,000,000,000,000,000,000,000)")]
+    [TestCase("DOLLAR(1.25E+20,1)", "$125,000,000,000,000,000,000.0")]
+    [TestCase("FIXED(-1.5E-20,22)", "-0.0000000000000000000150")]
+    [TestCase("FIXED(1234.5,20)", "1,234.50000000000000000000")]
+    [TestCase("LEN(TEXT(1E+254,\"0\"))", "255")]
+    [TestCase("TEXT(1E+60,\"0\")", "1000000000000000000000000000000000000000000000000000000000000")]
+    [TestCase("TEXT(-1E+60,\"\"\"x1 \"\"0\"\" m2\"\"\")", "-x1 1000000000000000000000000000000000000000000000000000000000000 m2")]
+    [TestCase("TEXT(2^70,\"#,##0.0\")", "1,180,591,620,717,410,000,000.0")]
+    [TestCase("TEXT(9.999999999999999E+20,\"0\")", "1000000000000000000000")]
+    [TestCase("TEXT(1E+21,\"0%\")", "100000000000000000000000%")]
+    public void Function_writes_number_with_15_digits(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(expected, wb.Evaluate(formula).ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public void Currency_symbol_can_have_decimal_separator()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.NumberFormat.CurrencySymbol = "Rs.";
+        CultureInfo.CurrentCulture = culture;
+        using var wb = new XLWorkbook();
+        Assert.AreEqual("Rs.0.0000000000000000000015", wb.Evaluate("DOLLAR(1.5E-21,22)"));
+    }
+
+    // A letter without a meaning and a character outside of ASCII are a part of the text.
+    [TestCase(123, "0\u5186", "123\u5186")]
+    [TestCase(45366, "yyyy\u5E74m\u6708d\u65E5", "2024\u5E743\u670815\u65E5")]
+    [TestCase(1234.5, "x0.0", "x1234.5")]
+    [TestCase(1234.5, "t", "t")]
+    [TestCase(-1234.5, "r", "-r")]
+    [TestCase(0.25, "u:mm", "u:01")]
+    [TestCase(-5, "\"items\"", "-items")]
+    [TestCase(-5, "0;x", "x")]
+    [TestCase(5, "aa", "aa")]
+    [TestCase(1234.5, "\uFF03\uFF0C\uFF03\uFF03\uFF10\uFF0E\uFF10\uFF10", "1,234.50")]
+    [TestCase(45366, "\uFF59\uFF59\uFF0F\uFF4D", "24\uFF0F3")]
+    [TestCase(5, "\\x0\\n", "x5n")]
+    [TestCase(5, "0_n", "5 ")]
+    // In most languages, aaa is the name of the day. The era of a year is only in Japanese.
+    [TestCase(45383, "yyyy/m/d (aaa)", "2024/4/1 (Mon)")]
+    [TestCase(45383, "aaaa", "Monday")]
+    [TestCase(45383, "ggge\u5E74m\u6708d\u65E5", "2024\u5E744\u67081\u65E5")]
+    // The function does not repeat the character after * to the width of a cell.
+    [TestCase(42, "#,##0*-", "42")]
+    [TestCase(42, "* 0", "42")]
+    [TestCase(42, "0*", "42")]
+    // Excel shows the numerator of the format if the value has a fraction.
+    [TestCase(1.5, "0 1/8", "1 1/8")]
+    [TestCase(1.005, "0 1/8", "1")]
+    [TestCase(0.5, "0 2/4", "0 2/4")]
+    [TestCase(0.5, "# 1/2", " 1/2")]
+    [TestCase(2.9999, "# 1/2", "3")]
+    [TestCase(-2.5, "0 12/34", "-2 12/34")]
+    [TestCase(-0.5, "0 1/8 x", "-0 1/8 x")]
+    [TestCase(0.5, "# 1/#", " 1/2")]
+    [TestCase(0.045, "00 00/00", "00 04/89")]
+    [TestCase(0.5, "0 ?/16", "0 8/16")]
+    // Excel does not accept these formats.
+    [TestCase(5, "n", null)]
+    [TestCase(5, "Standard", null)]
+    [TestCase(0.5, "h:nn", null)]
+    [TestCase(5, "[Rouge]0", null)]
+    [TestCase(5, "[Color57]0", null)]
+    [TestCase(5, "[DBNum5]0", null)]
+    [TestCase(5, "[]0", null)]
+    [TestCase(5, "[0", null)]
+    [TestCase(5, "/", null)]
+    [TestCase(5, "0/", null)]
+    [TestCase(5, "x/x;0", null)]
+    [TestCase(0.5, "0.0 ?/?", null)]
+    [TestCase(5, "0*\u3042", null)]
+    // Excel shows the English colors and the other kinds of brackets.
+    [TestCase(5, "[Red]0.0", "5.0")]
+    [TestCase(5, "[Color 5]0", "5")]
+    [TestCase(5, "[DBNum1]0", "5")]
+    [TestCase(5, "[>1]0;0.0", "5")]
+    [TestCase(1.5, "[hh]:mm", "36:00")]
+    [TestCase(0.5, "h:mm AM/PM", "12:00 PM")]
+    [TestCase(1.5, "# ?/?", "1 1/2")]
+    [TestCase(45366, "yyyy/m/d", "2024/3/15")]
+    public void Format_has_characters_as_in_Excel(double number, string format, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = number;
+        ws.Cell("A2").Value = format;
+        ws.Cell("A3").FormulaA1 = "TEXT(A1,A2)";
+        Assert.AreEqual(expected ?? (XLCellValue)XLError.IncompatibleValue, ws.Cell("A3").Value);
+    }
+
+    [TestCase("TEXT(\"abc\",\"@*-\")", "abc")]
+    [TestCase("TEXT(\"abc\",\"*x@\")", "abc")]
+    public void Format_of_text_uses_the_same_rules(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(expected, wb.Evaluate(formula));
+    }
+
+    // Excel has the names of the formats and of the colors in its language.
+    [TestCase("de-DE", "Standard", "-5")]
+    [TestCase("de-DE", "General", "-5")]
+    [TestCase("de-DE", "0;[Rot]0", "5")]
+    [TestCase("de-DE", "0;[Red]0", "5")]
+    [TestCase("de-DE", "0;[Farbe5]0", "5")]
+    [TestCase("de-DE", "0;[Rouge]0", null)]
+    [TestCase("ja-JP", "G/\u6A19\u6E96", "-5")]
+    [TestCase("ja-JP", "0;[\u8D64]0", "5")]
+    [TestCase("ja-JP", "0;[\u6C34\u8272]0", "5")]
+    [TestCase("zh-CN", "0;[\u7EA2\u8272]0", "5")]
+    [TestCase("zh-CN", "0;[\u7D05\u8272]0", null)]
+    [TestCase("zh-TW", "0;[\u7D05\u8272]0", "5")]
+    [TestCase("en-US", "0;[Rot]0", null)]
+    public void Names_in_format_depend_on_language(string culture, string format, string expected)
+    {
+        var cultureInfo = CultureInfo.GetCultureInfo(culture);
+        Assert.AreEqual(expected, TextFormat.TryCreate(format, cultureInfo)?.Format(-5d, cultureInfo));
+    }
+
+    // Excel has fewer digits for an exponent of 99 or more, and it does not write a very small number.
+    [TestCase(1.23456789012345E+98, "1.23456789012345E+98")]
+    [TestCase(1.23456789012345E+99, "1.2345678901235E+99")]
+    [TestCase(1.23456789012345E-98, "1.23456789012345E-98")]
+    [TestCase(1.23456789012345E-99, "1.2345678901235E-99")]
+    [TestCase(1.23456789012345E+200, "1.2345678901235E+200")]
+    [TestCase(9.99999999999999E+99, "1E+100")]
+    [TestCase(2E-313, "0")]
+    [TestCase(-2E-313, "-0")]
+    public void Text_of_number_has_exponent_as_in_Excel(double number, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = number;
+        ws.Cell("A2").FormulaA1 = "A1&\"\"";
+        Assert.AreEqual(expected, ws.Cell("A2").Value);
+    }
+
+    // In French, a is the letter of the year.
+    [TestCase("fr-FR", "aa", "24")]
+    [TestCase("es-ES", "aaaa", "2024")]
+    [TestCase("de-DE", "aaaa", "Montag")]
+    public void Letter_of_year_depends_on_language(string culture, string format, string expected)
+    {
+        Assert.AreEqual(expected, TextFormat.TryCreate(format, CultureInfo.GetCultureInfo(culture)).Format(45383d, CultureInfo.GetCultureInfo(culture)));
+    }
+
+    // A number below 2.2250738585072014E-308 is zero, but it selects the section of the format.
+    [TestCase(2E-309, "0.00", "0.00")]
+    [TestCase(-2E-309, "0.00", "0.00")]
+    [TestCase(2E-309, "0.00E+00", "0.00E+00")]
+    [TestCase(2E-309, "0;(0);\"z\"", "0")]
+    [TestCase(-2E-309, "0;(0);\"z\"", "(0)")]
+    [TestCase(9E-310, "0;(0);\"z\"", "z")]
+    [TestCase(-9E-310, "0E+0;(0E+0)", "0E+0")]
+    [TestCase(1.7976931348623157E+308, "0.00E+00", "1.80E+308")]
+    public void Format_shows_zero_for_very_small_number(double number, string format, string expected)
+    {
+        var culture = CultureInfo.GetCultureInfo("en-US");
+        Assert.AreEqual(expected, TextFormat.TryCreate(format, culture).Format(number, culture));
+    }
+
+    private static void AssertValue(string text, string culture, double? expected)
+    {
+        var actual = ScalarValue.TextToNumber(text, CultureInfo.GetCultureInfo(culture), TimeProvider.System);
+        var isNumber = actual.TryPickT0(out var number, out _);
+        Assert.AreEqual(expected is not null, isNumber, text);
+        if (expected is not null)
+            Assert.That(number, Is.EqualTo(expected.Value).Within(Math.Max(Tolerance, Math.Abs(expected.Value) * 1e-14)), text);
+    }
+}

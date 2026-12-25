@@ -200,6 +200,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (number == 0)
                 return "0";
 
+            // Excel does not write a number below this one, but it writes the sign.
+            const double minNormal = 2.2250738585072014e-308;
+            if (Math.Abs(number) < minNormal)
+                return number < 0 ? culture.NumberFormat.NegativeSign + "0" : "0";
+
             const int maxTextLength = 20;
             if (Math.Abs(number) is >= 1e-19 and < 1e20)
             {
@@ -211,7 +216,9 @@ namespace ClosedXML.Excel.CalcEngine
                     return text;
             }
 
-            return number.ToString("0.##############E+00", culture);
+            // An exponent with three digits leaves less space for the other digits. Excel already does it for the exponent 99.
+            var hasLongExponent = Math.Abs(number) is < 1e-98 or >= 1e99;
+            return number.ToString(hasLongExponent ? "0.#############E+00" : "0.##############E+00", culture);
         }
 
         /// <summary>
@@ -267,9 +274,14 @@ namespace ClosedXML.Excel.CalcEngine
             return text;
         }
 
+        /// <summary>
+        /// The length of the longest text that can be a number, a date or a time.
+        /// </summary>
+        internal const int MaxNumberTextLength = 255;
+
         public static OneOf<double, XLError> TextToNumber(string text, CultureInfo culture, TimeProvider timeProvider)
         {
-            if (string.IsNullOrWhiteSpace(text))
+            if (string.IsNullOrWhiteSpace(text) || text.Length > MaxNumberTextLength)
                 return XLError.IncompatibleValue;
 
             // Each number, percent, fraction, date and time has an ASCII digit. A text without a
@@ -287,9 +299,8 @@ namespace ClosedXML.Excel.CalcEngine
             //        4 '#,##0.00'
             //       11 '0.00E+00'
             //       48 '##0.0E+0'
-            // A number that is too large for a double is not a number, for example '1E999'.
-            if (double.TryParse(text, NumberStyles.Any, culture, out var number) && HasValidGroups(text, culture.NumberFormat))
-                return double.IsFinite(number) ? number : XLError.IncompatibleValue;
+            if (TryParseNumber(text, NumberStyles.Any, culture, out var number) || TryParseOtherCurrency(text, culture, out number))
+                return LimitNumber(number, text);
 
             // Percents. Percent sign can be at both sides.
             // Format 9 '0%'
@@ -319,15 +330,96 @@ namespace ClosedXML.Excel.CalcEngine
 
             static OneOf<double, XLError> ParsePercent(ReadOnlySpan<char> text, CultureInfo c)
             {
-                if (double.TryParse(text, NumberStyles.Float
-                                          | NumberStyles.AllowThousands
-                                          | NumberStyles.AllowParentheses, c, out var percents)
-                    && double.IsFinite(percents)
-                    && HasValidGroups(text, c.NumberFormat))
-                    return percents / 100;
+                if (TryParseNumber(text, NumberStyles.Float
+                                         | NumberStyles.AllowThousands
+                                         | NumberStyles.AllowParentheses, c, out var percents))
+                    return LimitNumber(percents / 100, text);
 
                 // other formats don't use '%' sign, but text has it, so just stop for invalid inputs like 'hundred%'
                 return XLError.IncompatibleValue;
+            }
+        }
+
+        /// <summary>
+        /// Parse a number. As for a number that a user writes in a cell, Excel replaces the digits after the first 15 with zeros.
+        /// </summary>
+        private static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number)
+        {
+            // The symbol of a currency in the text can be replaced by a longer one.
+            number = default;
+            if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, culture, out number) || !HasValidGroups(text, culture.NumberFormat))
+                return false;
+
+            const int maxDigits = 15;
+            if (text.Length <= maxDigits)
+                return true;
+
+            Span<char> cutText = stackalloc char[MaxNumberTextLength];
+            cutText = cutText[..text.Length];
+            text.CopyTo(cutText);
+            var digits = 0;
+            var isCut = false;
+            foreach (ref var c in cutText)
+            {
+                if (digits > 0 && c is 'e' or 'E')
+                    break;
+
+                if (!char.IsAsciiDigit(c) || (digits == 0 && c == '0') || ++digits <= maxDigits)
+                    continue;
+
+                isCut |= c != '0';
+                c = '0';
+            }
+
+            return !isCut || double.TryParse(cutText, styles, culture, out number);
+        }
+
+        /// <summary>
+        /// Parse a number with a currency symbol that is not in the culture. Excel accepts the euro in each culture. Japanese and
+        /// Chinese have the full-width symbol of the yen and the yuan in .NET, but Excel also accepts the half-width one.
+        /// </summary>
+        private static bool TryParseOtherCurrency(string text, CultureInfo culture, out double number)
+        {
+            const string euro = "\u20AC";
+            const string yen = "\u00A5";
+            const string fullWidthYen = "\uFFE5";
+            number = default;
+            var symbol = culture.NumberFormat.CurrencySymbol;
+            var otherSymbol = symbol == fullWidthYen && text.Contains(yen) ? yen : euro;
+            return symbol.Length > 0 && symbol != otherSymbol && text.Contains(otherSymbol) &&
+                   TryParseNumber(text.Replace(otherSymbol, symbol), NumberStyles.Any, culture, out number);
+        }
+
+        /// <summary>
+        /// Get the value of a number that a text has. Excel has a limit for the exponent. It does not keep a number below
+        /// 2.2250738585072014E-308.
+        /// </summary>
+        /// <param name="number">The parsed number.</param>
+        /// <param name="text">The text of the number.</param>
+        internal static OneOf<double, XLError> LimitNumber(double number, ReadOnlySpan<char> text)
+        {
+            const double maxNumber = 1e308;
+            const double minNumber = 1e-309;
+            const double minNormal = 2.2250738585072014e-308;
+            const int maxExponent = 308;
+
+            var size = Math.Abs(number);
+            if (size > minNormal)
+                return size < maxNumber ? number : XLError.IncompatibleValue;
+
+            if (size < minNumber && (size > 0 || HasLargeExponent(text)))
+                return XLError.IncompatibleValue;
+
+            // The constant 0 would be the first error value.
+            return OneOf<double, XLError>.FromT0(0);
+
+            // The parsed number is zero also for a small number such as 1E-999. Excel refuses the text 0E-309, but not 0.0E-309.
+            static bool HasLargeExponent(ReadOnlySpan<char> text)
+            {
+                var index = text.LastIndexOfAny('e', 'E');
+                return index >= 0 &&
+                       (text[..index].IndexOfAnyInRange('1', '9') >= 0 || text[..index].IndexOfAny('.', ',') < 0) &&
+                       double.TryParse(text[(index + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var exponent) && Math.Abs(exponent) > maxExponent;
             }
         }
 
@@ -421,9 +513,87 @@ namespace ClosedXML.Excel.CalcEngine
 
         public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
         {
+            serialDateTime = default;
+            if (text.Length > MaxNumberTextLength)
+                return false;
+
             // The date patterns and the names of the months depend on the locale.
             CalculationRecorder.Current?.LocaleIfDigit(text);
 
+            return TryParseDate(text, culture, timeProvider, out serialDateTime) ||
+                   TryParseTime(text, culture, out serialDateTime) ||
+                   TryParseDateAndTime(text, culture, timeProvider, out serialDateTime);
+        }
+
+        /// <summary>
+        /// Parse a date and a time that are not in the patterns of a culture. The hour can be 24 or more, or it has no minutes, e.g.
+        /// <c>2026/7/7 6 PM</c>. The time can also be first. The minutes and the seconds are less than 60.
+        /// </summary>
+        private static bool TryParseDateAndTime(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
+        {
+            serialDateTime = default;
+            if (HasLargeMinutesOrSeconds(text))
+                return false;
+
+            text = text.Trim(' ');
+            for (var i = text.IndexOf(' '); i >= 0; i = text.IndexOf(' ', i + 1))
+            {
+                // The time is the faster check, and it has no letter before its first digit.
+                var first = text[..i];
+                var second = text[(i + 1)..].TrimStart(' ');
+                if ((char.IsAsciiDigit(second[0]) && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, out var date)) ||
+                    (char.IsAsciiDigit(first[0]) && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, out date)))
+                {
+                    serialDateTime = date + time;
+                    return true;
+                }
+            }
+
+            return false;
+
+            static bool HasLargeMinutesOrSeconds(string text)
+            {
+                for (var i = text.IndexOf(':'); i >= 0; i = text.IndexOf(':', i + 1))
+                {
+                    var number = text.AsSpan(i + 1).TrimStart(' ');
+                    var length = number.IndexOfAnyExceptInRange('0', '9');
+                    if (int.TryParse(length < 0 ? number : number[..length], NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value >= 60)
+                        return true;
+                }
+
+                return false;
+            }
+        }
+
+        private static bool TryParseTime(string text, CultureInfo culture, out double serialTime)
+        {
+            // Format 18 'h:mm AM/PM', works for both localized and AM/PM literal
+            // Format 19 'h:mm:ss AM/PM'
+            if (DateTimeParser.TryParseTimeOfDay(text, culture, out var timeOfDay))
+            {
+                serialTime = timeOfDay.ToOADate();
+                return true;
+            }
+
+            // Time span uses a different parser from time of a day.
+            // Format 20 'h:mm'
+            //        21 'h:mm:ss'
+            //        47 'mm:ss.0'
+            if (TimeSpanParser.TryParseTime(text, culture, out var timeSpan))
+            {
+                serialTime = timeSpan.ToSerialDateTime();
+                return true;
+            }
+
+            serialTime = default;
+            return false;
+        }
+
+        /// <summary>
+        /// Parse a date, optionally with a time in one of the patterns of the culture.
+        /// </summary>
+        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
+        {
             const DateTimeStyles dateStyle = DateTimeStyles.NoCurrentDateDefault | DateTimeStyles.AllowInnerWhite | DateTimeStyles.AllowTrailingWhite;
 
             // This date varies by the culture. Keep first before other standard patterns. Must be for both yy and yyyy.
@@ -466,24 +636,6 @@ namespace ClosedXML.Excel.CalcEngine
             if (text.Length > 0 && char.IsLetter(text[0]) && TryParseWithClockYear(text, MonthDayPatterns, culture, dateStyle, timeProvider, out var monthDay))
             {
                 return ToSerialDate(monthDay, out serialDateTime);
-            }
-
-            // Format 18 'h:mm AM/PM', works for both localized and AM/PM literal
-            // Format 19 'h:mm:ss AM/PM'
-            if (DateTimeParser.TryParseTimeOfDay(text, culture, out var dateFormat18Or19))
-            {
-                serialDateTime = dateFormat18Or19.ToOADate();
-                return true;
-            }
-
-            // Time span uses a different parser from time of a day.
-            // Format 20 'h:mm'
-            //        21 'h:mm:ss'
-            //        47 'mm:ss.0'
-            if (TimeSpanParser.TryParseTime(text, culture, out var timeSpan))
-            {
-                serialDateTime = timeSpan.ToSerialDateTime();
-                return true;
             }
 
             serialDateTime = default;

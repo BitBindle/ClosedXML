@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using ClosedXML.Excel.CalcEngine.Functions;
 using ClosedXML.Extensions;
-using ExcelNumberFormat;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
 namespace ClosedXML.Excel.CalcEngine
@@ -478,8 +478,56 @@ namespace ClosedXML.Excel.CalcEngine
             var rounded = XLMath.Round(number, numDecimals);
 
             // Number rounded to tens, hundreds... should be displayed without any decimal places
-            var digits = Math.Max(numDecimals, 0);
-            return rounded.ToString("N" + digits, culture);
+            return LimitLength(ToTextAt15Digits(rounded, 'N', (int)Math.Max(numDecimals, 0), culture.NumberFormat));
+        }
+
+        /// <summary>
+        /// The text of a number with a format has at most 255 characters.
+        /// </summary>
+        private static ScalarValue LimitLength(string numberText)
+        {
+            return numberText.Length <= ScalarValue.MaxNumberTextLength ? numberText : XLError.IncompatibleValue;
+        }
+
+        /// <summary>
+        /// Format a number with the first 15 digits. The other digits are zeros. .NET writes all digits of the binary
+        /// fraction, e.g. <c>999999999999999949387135297074018866963645011013410073083904</c> for <c>1E60</c>.
+        /// </summary>
+        private static string ToTextAt15Digits(double number, char format, int decimals, NumberFormatInfo numberFormat)
+        {
+            const double maxDecimal = 1e15;
+            const double minDecimal = 1e-13; // A decimal has 28 decimal places.
+            var formatText = format + decimals.ToString(CultureInfo.InvariantCulture);
+            var size = Math.Abs(number);
+            if (size is >= minDecimal and < maxDecimal)
+                return ((decimal)number).ToString(formatText, numberFormat);
+
+            if (size == 0 || !double.IsFinite(number))
+                return number.ToString(formatText, numberFormat);
+
+            // The text is e.g. 1.23456789012345E-020.
+            var digits = number.ToString("E14", CultureInfo.InvariantCulture);
+            if (size >= maxDecimal)
+                return BigInteger.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture).ToString(formatText, numberFormat);
+
+            var firstPlace = -int.Parse(digits.AsSpan(digits.IndexOf('E') + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            digits = digits[..digits.IndexOf('E')].TrimStart('-').Remove(1, 1);
+            var text = number.ToString(formatText, numberFormat).ToCharArray();
+            var separator = format == 'C' ? numberFormat.CurrencyDecimalSeparator : numberFormat.NumberDecimalSeparator;
+
+            // The symbol of a currency can also have a point, but not between two digits.
+            var start = text.AsSpan().IndexOf(separator);
+            while (start == 0 || !char.IsAsciiDigit(text[start - 1]))
+                start += 1 + text.AsSpan(start + 1).IndexOf(separator);
+
+            start += separator.Length - 1;
+            for (var place = 1; place <= decimals; ++place)
+            {
+                var index = place - firstPlace;
+                text[start + place] = index >= 0 && index < digits.Length ? digits[index] : '0';
+            }
+
+            return new string(text);
         }
 
         private static ScalarValue Left(CalcContext ctx, string text, double numChars)
@@ -797,7 +845,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // The format of a text is the last section of the format, e.g. ">@<".
                 if (value.IsText && !string.IsNullOrWhiteSpace(format))
-                    return FormatValue(new NumberFormat(format), value.GetText());
+                    return FormatValue(TextFormat.TryCreate(format, ctx.Culture), value.GetText());
 
                 return value
                     .ToText(ctx.Culture)
@@ -811,17 +859,20 @@ namespace ClosedXML.Excel.CalcEngine
             if (string.IsNullOrWhiteSpace(format))
                 return format;
 
-            var nf = new NumberFormat(format);
+            var numberFormat = TextFormat.TryCreate(format, ctx.Culture);
 
             // Values formated as date/time must be in the limit for dates. Other formats accept each number.
-            var isDateFormat = nf.IsDateTimeFormat || nf.IsTimeSpanFormat;
-            if (isDateFormat && (number < 0 || number >= ctx.DateSystemUpperLimit))
+            if (numberFormat is { IsDate: true } && (number < 0 || number >= ctx.DateSystemUpperLimit))
                 return XLError.IncompatibleValue;
 
-            return FormatValue(nf, number);
+            var result = FormatValue(numberFormat, number);
+            return result.TryPickText(out var numberText, out _) ? LimitLength(numberText) : result;
 
-            ScalarValue FormatValue(NumberFormat numberFormat, object formattedValue)
+            ScalarValue FormatValue(TextFormat? numberFormat, object formattedValue)
             {
+                if (numberFormat is null)
+                    return XLError.IncompatibleValue;
+
                 try
                 {
                     return numberFormat.Format(formattedValue, ctx.Culture);
@@ -1067,6 +1118,14 @@ namespace ClosedXML.Excel.CalcEngine
             if (!arg.TryPickText(out var text, out var error))
                 return error;
 
+            return TextToValue(ctx, text).Match<AnyValue>(static x => x, static x => x);
+        }
+
+        private static OneOf<double, XLError> TextToValue(CalcContext ctx, string text)
+        {
+            if (text.Length > ScalarValue.MaxNumberTextLength)
+                return XLError.IncompatibleValue;
+
             // VALUE accepts each text that a formula reads as a number, for example "2011/02/23" or "1 1/2".
             // The parse below stays for the other texts.
             if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider).TryPickT0(out var coercedNumber, out _))
@@ -1086,7 +1145,7 @@ namespace ClosedXML.Excel.CalcEngine
                        double.TryParse(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
                        ScalarValue.HasValidGroups(text, ctx.Culture.NumberFormat) &&
                        double.IsFinite(percents)
-                    ? percents / 100d
+                    ? ScalarValue.LimitNumber(percents / 100d, text)
                     : XLError.IncompatibleValue;
             }
 
@@ -1128,7 +1187,9 @@ namespace ClosedXML.Excel.CalcEngine
                 @"H:mm", // format 20
                 @"H:mm:ss" // format 21
             };
-            var hasTime = DateTime.TryParseExact(text, timeFormats, culture, dateTimeStyle, out var time);
+            var time = default(DateTime);
+            var hasTime = !DateTimeParser.HasTextAfterLastDigit(text) &&
+                          DateTime.TryParseExact(text, timeFormats, culture, dateTimeStyle, out time);
             serialDate = time.TimeOfDay.ToSerialDateTime();
             return hasTime;
         }
@@ -1150,11 +1211,12 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             // Protect against taking up too much stack in stackalloc
-            if (text.Length >= 256)
+            if (text.Length > ScalarValue.MaxNumberTextLength)
                 return XLError.IncompatibleValue;
 
-            // Process by ODF specification. Add one character for optional 0 before decimal.
-            Span<char> textSpan = stackalloc char[text.Length + 1];
+            // VALUE reads the text without the spaces and the group separators, e.g. also a time or a date.
+            var cultureDecimalSeparator = ctx.Culture.NumberFormat.NumberDecimalSeparator[0];
+            Span<char> textSpan = stackalloc char[text.Length];
             var newLength = 0;
             var decimalSeen = false;
             foreach (var c in text)
@@ -1162,25 +1224,19 @@ namespace ClosedXML.Excel.CalcEngine
                 ctx.ThrowIfCancelled();
                 if (c == decimalSep)
                 {
-                    // Only first decimal separator should be replaced by '.'
-                    textSpan[newLength++] = !decimalSeen ? '.' : c;
+                    // Only the first decimal separator is the separator of the culture
+                    textSpan[newLength++] = !decimalSeen ? cultureDecimalSeparator : c;
                     decimalSeen = true;
                 }
                 else if (c == groupSep && !decimalSeen)
                 {
                     // Do nothing. Skip all group separators before first encounter of decimal one
                 }
-                else if (!char.IsWhiteSpace(c))
+                else if (c is not (' ' or '\t' or '\n' or '\r'))
                 {
+                    // Excel does not ignore the other spaces, e.g. a no-break space.
                     textSpan[newLength++] = c;
                 }
-            }
-
-            if (textSpan.Length > 0 && textSpan[0] == '.')
-            {
-                textSpan[..newLength].CopyTo(textSpan[1..]);
-                textSpan[0] = '0';
-                newLength++;
             }
 
             textSpan = textSpan[..newLength];
@@ -1193,26 +1249,20 @@ namespace ClosedXML.Excel.CalcEngine
                 percentCount++;
             }
 
-            if (!double.TryParse(textSpan.ToString(), NumberStyles.Float | NumberStyles.AllowParentheses, CultureInfo.InvariantCulture, out var number))
-                return XLError.IncompatibleValue;
+            if (textSpan.IsEmpty)
+                return 0;
 
-            // Too large exponent can return infinity
-            if (double.IsInfinity(number))
-                return XLError.NumberInvalid;
+            var numberText = textSpan.ToString();
+            if (!TextToValue(ctx, numberText).TryPickT0(out var number, out var error))
+                return error;
 
             for (var i = 0; i < percentCount; ++i)
                 number /= 100.0;
 
-            if (number is <= -1e308 or >= 1e308)
-                return XLError.IncompatibleValue;
-
-            if (number is >= -1e-309 and <= 1e-309 && number != 0)
-                return XLError.IncompatibleValue;
-
-            if (number is >= -1e-308 and <= 1e-308)
-                number = 0d;
-
-            return number;
+            // A zero already has the correct limit.
+            return percentCount == 0 || number == 0
+                ? number
+                : ScalarValue.LimitNumber(number, numberText).Match<ScalarValue>(static x => x, static x => x);
         }
 
         private static ScalarValue Dollar(CalcContext ctx, double number, double decimals)
@@ -1240,7 +1290,7 @@ namespace ClosedXML.Excel.CalcEngine
                 format.CurrencyNegativePattern = 0;
             }
 
-            return rounded.ToString("C" + Math.Max(decimals, 0), format);
+            return LimitLength(ToTextAt15Digits(rounded, 'C', (int)Math.Max(decimals, 0), format));
         }
 
         private static ScalarValue EncodeUrl(CalcContext ctx, string text)

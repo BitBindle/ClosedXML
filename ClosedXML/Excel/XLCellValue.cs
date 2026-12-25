@@ -287,6 +287,10 @@ namespace ClosedXML.Excel
                 return true;
             if (StringComparer.OrdinalIgnoreCase.Equals("FALSE", text))
                 return false;
+
+            // A file can have 17 digits of a number. A formula uses only the first 15 digits of a text.
+            if (double.TryParse(text, NumberStyles.Float, culture, out var fileNumber) && double.IsFinite(fileNumber))
+                return fileNumber;
             if (ScalarValue.TextToNumber(text, culture, TimeProvider.System).TryPickT0(out var number, out _))
                 return number;
             if (XLErrorParser.TryParseError(text, out var error))
