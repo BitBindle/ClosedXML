@@ -224,6 +224,55 @@ public class TableCopyTests
         Assert.AreEqual(8, copy.Worksheet.Cell("C3").Value);
     }
 
+    /// <summary>
+    /// The rules that are not a copy can use the source table.
+    /// </summary>
+    [Test]
+    [Issue("342")]
+    public void Copied_rules_refer_to_the_copy()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { "A", 1, 2 }).CreateTable("T");
+        ws.Range("A2:A3").AddConditionalFormat().WhenIsTrue("SUM(INDIRECT(\"T[A]\"))>T[[#This Row],[A]]").Fill.SetBackgroundColor(XLColor.Red);
+        ws.Range("A2:A3").CreateDataValidation().Custom("T[[#This Row],[A]]>0");
+
+        // A part of the other data validation is in the area of the copy.
+        var target = wb.AddWorksheet();
+        target.Range("A2:B3").AddConditionalFormat().WhenIsTrue("B2>MAX(T[A])").Fill.SetBackgroundColor(XLColor.Blue);
+        target.Range("A3:A9").CreateDataValidation().Custom("A3<MAX(T[A])");
+
+        var copy = table.CopyTo(target);
+
+        Assert.AreEqual("T_1", copy.Name);
+        CollectionAssert.AreEqual(
+            new[] { "C2>MAX(T[A])", "SUM(INDIRECT(\"T[A]\"))>T_1[[#This Row],[A]]" },
+            target.ConditionalFormats.Select(rule => rule.Values[1].Value));
+        CollectionAssert.AreEqual(
+            new[] { ("A4:A9", "A4<MAX(T[A])"), ("A2:A3", "T_1[[#This Row],[A]]>0") },
+            target.DataValidations.Select(rule => (rule.Ranges.Single().RangeAddress.ToString(), rule.MinValue)));
+
+        // The rules of the source do not change.
+        Assert.AreEqual("T[[#This Row],[A]]>0", ws.DataValidations.Single().MinValue);
+        StringAssert.EndsWith(">T[[#This Row],[A]]", ws.ConditionalFormats.Single().Values[1].Value);
+    }
+
+    [Test]
+    [Issue("342")]
+    public void Copied_rules_keep_the_name_in_a_different_workbook()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { "A", 1, 2 }).CreateTable("T");
+        ws.Range("A2:A3").CreateDataValidation().Custom("T[[#This Row],[A]]>0");
+        using var target = new XLWorkbook();
+
+        var copy = table.CopyTo(target.AddWorksheet());
+
+        Assert.AreEqual("T", copy.Name);
+        Assert.AreEqual("T[[#This Row],[A]]>0", copy.Worksheet.DataValidations.Single().MinValue);
+    }
+
     [Test]
     [Issue("256")]
     public void New_table_cannot_overlap_blank_cells_of_a_table()
