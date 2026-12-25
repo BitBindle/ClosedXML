@@ -30,9 +30,10 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Does the shift change all columns of the area in a shift of rows, or all its rows in a shift of columns?
+        /// Does the change move or remove cells in each column of the area, or in each row for a shift to the right or to the
+        /// left? If not, it moves only a part of the area.
         /// </summary>
-        internal bool ChangesAllLinesOf(Area area)
+        internal bool MovesFullWidthOf(Area area)
         {
             return IsRowShift
                 ? Area.LeftColumn <= area.LeftColumn && Area.RightColumn >= area.RightColumn

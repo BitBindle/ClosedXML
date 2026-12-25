@@ -144,6 +144,14 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of texts of Excel,
   as ``IXLRange.Sort`` does. An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and
   ``LOOKUP`` also uses this order. See :ref:`order-of-texts`.
+* ``TAKE`` and ``DROP`` of a range give a reference, e.g. ``SUM(DROP(A1:A9,1):A4)``. The other
+  functions that change the shape of an array give values, e.g. ``VSTACK`` and ``CHOOSECOLS``.
+* ``HSTACK``, ``VSTACK``, ``TOCOL`` and ``TOROW`` accept a reference to the cells of more than one sheet,
+  e.g. ``VSTACK('Jan:Mar'!A2:C9)``.
+* An array without items is ``#CALC!``, e.g. ``TAKE(A1:A3,0)``.
+* The result of ``CHOOSECOLS``, ``CHOOSEROWS``, ``EXPAND``, ``HSTACK``, ``VSTACK``, ``WRAPCOLS`` and
+  ``WRAPROWS`` is ``#NUM!`` if it does not fit in the sheet or has more than 16,777,216 items. The
+  result of ``TOCOL`` and ``TOROW`` is ``#NUM!`` if it does not fit in one column or one row.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.
@@ -257,7 +265,8 @@ Local names and lambdas
   ``SUM(LAMBDA(x,x))``.
 * A call with a wrong number of arguments is ``#VALUE!``. A call of a cell is ``#REF!``, e.g. ``(A1)(5)``.
 * A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used
-  argument, so it can stop the calls. The other functions calculate all their arguments. A call is
+  argument, so it can stop the calls. The other functions calculate all their arguments, also
+  ``IFS`` and ``SWITCH``. A call is
   ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
 * An optional parameter, e.g. ``LAMBDA(x,[y],x)``, is not supported.
 * A call can be directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. It can also be after another

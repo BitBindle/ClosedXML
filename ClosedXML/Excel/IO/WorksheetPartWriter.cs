@@ -80,13 +80,18 @@ namespace ClosedXML.Excel.IO
         /// <summary>
         /// Give the rules of a sheet the priorities 1, 2, 3 and so on. The rules keep their order.
         /// </summary>
-        /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables, sorted by the priority.</param>
+        /// <param name="conditionalFormats">The rules for the file: the consolidated rules of the sheet and the rules of its pivot tables, sorted by the priority.</param>
+        /// <param name="sheetFormats">The rules of the sheet. The file does not have each of them.</param>
         /// <param name="extensionRules">The rules from <see cref="GetExtensionRules"/>. They share the priorities with the other rules.</param>
         /// <param name="context">The method adds the priorities of the <paramref name="conditionalFormats"/> to it.</param>
-        private static void SetUniquePriorities(List<XLConditionalFormat> conditionalFormats, List<X14.ConditionalFormattingRule> extensionRules, SaveContext context)
+        private static void SetUniquePriorities(List<XLConditionalFormat> conditionalFormats, XLConditionalFormats sheetFormats, List<X14.ConditionalFormattingRule> extensionRules, SaveContext context)
         {
             var priority = 0;
             var extensionIndex = 0;
+            var oldPriorities = conditionalFormats.Select(cf => cf.Priority)
+                .Concat(extensionRules.Select(rule => rule.Priority!.Value))
+                .Order()
+                .ToList();
             foreach (var conditionalFormat in conditionalFormats)
             {
                 while (extensionIndex < extensionRules.Count && extensionRules[extensionIndex].Priority!.Value < conditionalFormat.Priority)
@@ -98,9 +103,25 @@ namespace ClosedXML.Excel.IO
             while (extensionIndex < extensionRules.Count)
                 extensionRules[extensionIndex++].Priority = ++priority;
 
+            // A rule of the sheet gets the new priority of the first written rule with the same or a higher old priority. At
+            // an equal priority, the rules of the sheet keep their order, and the other rules are after them.
+            var newPriorities = new List<(XLConditionalFormat Format, int Priority)>();
+            var oldIndex = 0;
+            foreach (XLConditionalFormat sheetFormat in sheetFormats)
+            {
+                while (oldIndex < oldPriorities.Count && oldPriorities[oldIndex] < sheetFormat.Priority)
+                    oldIndex++;
+
+                newPriorities.Add((sheetFormat, oldIndex + 1));
+            }
+
             // After a failed save, the source still has the old priorities of the extension list. The next save compares
             // them with the priorities of the formats.
-            context.SourceActions.Add(() => conditionalFormats.ForEach(cf => cf.Priority = context.ConditionalFormatPriorities[cf]));
+            context.SourceActions.Add(() =>
+            {
+                conditionalFormats.ForEach(cf => cf.Priority = context.ConditionalFormatPriorities[cf]);
+                newPriorities.ForEach(item => item.Format.Priority = item.Priority);
+            });
         }
 
         /// <summary>
@@ -721,6 +742,17 @@ namespace ClosedXML.Excel.IO
 
             #endregion AutoFilter
 
+            #region SortState
+
+            worksheet.RemoveAllChildren<SortState>();
+            var sheetSortState = xlWorksheet.SortState?.ToElement(context);
+            if (sheetSortState is not null)
+                worksheet.InsertAfter(sheetSortState, cm.GetPreviousElementFor(XLWorksheetContents.SortState));
+
+            cm.SetElement(XLWorksheetContents.SortState, sheetSortState);
+
+            #endregion SortState
+
             #region MergeCells
 
             if (xlWorksheet.Internals.MergedRanges.Count > 0)
@@ -773,22 +805,23 @@ namespace ClosedXML.Excel.IO
             }
 
             var extensionRules = GetExtensionRules(worksheet, xlWorksheet.ConditionalFormats.Concat<XLConditionalFormat>(xlSheetPivotCfs));
+            var sheetFormats = xlWorksheet.ConditionalFormats;
             if (options.ConsolidateConditionalFormatRanges)
             {
                 var otherRules = xlSheetPivotCfs.Select(cf => (cf.Priority, cf.Areas))
                     .Concat(extensionRules.Select(rule => (Priority: rule.Priority!.Value, Areas: GetAreas(rule))))
                     .OrderBy(rule => rule.Priority)
                     .ToList();
-                xlWorksheet.ConditionalFormats.Consolidate(otherRules);
+                sheetFormats = sheetFormats.GetConsolidated(otherRules);
             }
 
             // Pivot CFs are also interleaved with sheet CF. To deal with this situation, set
             // correct unique priority (also required for pivot CF).
-            var xlConditionalFormats = xlWorksheet.ConditionalFormats.Cast<XLConditionalFormat>()
+            var xlConditionalFormats = sheetFormats.Cast<XLConditionalFormat>()
                 .Concat(xlSheetPivotCfs)
                 .OrderBy(x => x.Priority)
                 .ToList();
-            SetUniquePriorities(xlConditionalFormats, extensionRules, context);
+            SetUniquePriorities(xlConditionalFormats, xlWorksheet.ConditionalFormats, extensionRules, context);
             RemoveExtensionsOfDeletedDataBars(worksheet, xlConditionalFormats, cm);
 
             if (!xlConditionalFormats.Any())
@@ -839,7 +872,7 @@ namespace ClosedXML.Excel.IO
                 }
             }
 
-            var exlst = xlWorksheet.ConditionalFormats.Where<XLConditionalFormat>(c => c.ConditionalFormatType == XLConditionalFormatType.DataBar).ToArray();
+            var exlst = sheetFormats.Where<XLConditionalFormat>(c => c.ConditionalFormatType == XLConditionalFormatType.DataBar).ToArray();
             if (exlst.Any())
             {
                 if (!worksheet.Elements<WorksheetExtensionList>().Any())
@@ -1019,12 +1052,10 @@ namespace ClosedXML.Excel.IO
             // the standard data validations section.
             var dataValidationsStandard = new List<(XLDataValidation DataValidation, string MinValue, string MaxValue)>();
             var dataValidationsExtension = new List<(XLDataValidation DataValidation, string MinValue, string MaxValue)>();
-            if (options.ConsolidateDataValidationRanges)
-            {
-                xlWorksheet.DataValidations.Consolidate();
-            }
-
-            foreach (var dv in xlWorksheet.DataValidations)
+            var sheetValidations = options.ConsolidateDataValidationRanges
+                ? xlWorksheet.DataValidations.GetConsolidated()
+                : xlWorksheet.DataValidations;
+            foreach (var dv in sheetValidations)
             {
                 // The user can remove all areas of a data validation, but a rule in the file must have one.
                 if (dv.Areas.Count == 0)
@@ -1784,7 +1815,8 @@ namespace ClosedXML.Excel.IO
                 var hasButtonSetting = xlFilterColumn.HiddenButton || !xlFilterColumn.ShowButton;
 
                 // A smaller range can have fewer columns. ClosedXML has no data to save for a column without settings.
-                if (columnNumber > filterRange.ColumnCount() || (xlFilterColumn.FilterType == XLFilterType.None && !hasButtonSetting))
+                var hasSettings = xlFilterColumn.FilterType != XLFilterType.None || hasButtonSetting || xlFilterColumn.Extensions is not null;
+                if (columnNumber > filterRange.ColumnCount() || !hasSettings)
                     continue;
 
                 var filterColumn = new FilterColumn
@@ -1794,15 +1826,12 @@ namespace ClosedXML.Excel.IO
                     ShowButton = OpenXmlHelper.GetBooleanValue(xlFilterColumn.ShowButton, true)
                 };
 
-                if (xlFilterColumn.OtherFilter is { } otherFilter)
-                {
-                    filterColumn.Append(otherFilter.ToElement(context));
-                    autoFilter.Append(filterColumn);
-                    continue;
-                }
-
                 switch (xlFilterColumn.FilterType)
                 {
+                    case var _ when xlFilterColumn.OtherFilter is { } otherFilter:
+                        filterColumn.Append(otherFilter.ToElement(context));
+                        break;
+
                     case XLFilterType.Custom:
                         var customFilters = new CustomFilters();
                         foreach (var xlFilter in xlFilterColumn)
@@ -1827,30 +1856,34 @@ namespace ClosedXML.Excel.IO
                         break;
 
                     case XLFilterType.TopBottom:
-                        // Although there is FilterValue attribute, populating it seems like more
-                        // trouble than it's worth due to consistency issues. It's optional, so we
-                        // can't rely on it during load anyway.
+                        // The filter value is optional, so the load can't rely on it. Write only a value of
+                        // the file, and only if it is still correct for the cells.
                         var top101 = new Top10
                         {
                             Val = xlFilterColumn.TopBottomValue,
                             Percent = OpenXmlHelper.GetBooleanValue(xlFilterColumn.TopBottomType == XLTopBottomType.Percent, false),
-                            Top = OpenXmlHelper.GetBooleanValue(xlFilterColumn.TopBottomPart == XLTopBottomPart.Top, true)
+                            Top = OpenXmlHelper.GetBooleanValue(xlFilterColumn.TopBottomPart == XLTopBottomPart.Top, true),
+                            FilterValue = xlFilterColumn.OptionalValue is { } filterVal && xlFilterColumn.HasCurrentValues() ? filterVal : null
                         };
                         filterColumn.Append(top101);
                         break;
 
                     case XLFilterType.Dynamic:
-                        var dynamicFilter = new DynamicFilter
+                        var dynamicFilter = new DynamicFilter { Type = xlFilterColumn.DynamicType.ToOpenXml() };
+
+                        // The values are optional. After a change of the cells, they are not correct.
+                        if (xlFilterColumn.HasCurrentValues())
                         {
-                            Type = xlFilterColumn.DynamicType.ToOpenXml(),
-                            // The value is optional. NaN is an average that is not calculated.
-                            Val = Double.IsNaN(xlFilterColumn.DynamicValue) ? null : xlFilterColumn.DynamicValue
-                        };
+                            // NaN is an average that the file does not have.
+                            dynamicFilter.Val = Double.IsNaN(xlFilterColumn.DynamicValue) ? null : xlFilterColumn.DynamicValue;
+                            dynamicFilter.MaxVal = xlFilterColumn.OptionalValue is { } maxVal ? maxVal : null;
+                        }
+
                         filterColumn.Append(dynamicFilter);
                         break;
 
                     case XLFilterType.Regular:
-                        var filters = new Filters();
+                        var filters = new Filters { CalendarType = xlFilterColumn.CalendarType is { } calendarType ? calendarType : null };
                         foreach (var filter in xlFilterColumn)
                         {
                             // The file has an attribute for blank cells and empty texts.
@@ -1885,11 +1918,15 @@ namespace ClosedXML.Excel.IO
                         break;
 
                     case XLFilterType.None:
+                        if (xlFilterColumn.Extensions is { } columnExtensions)
+                            filterColumn.Append(columnExtensions.ToElement(context));
+
                         break;
 
                     default:
                         throw new NotSupportedException();
                 }
+
                 autoFilter.Append(filterColumn);
             }
 
@@ -1925,6 +1962,9 @@ namespace ClosedXML.Excel.IO
                 sortState.Append(sortCondition);
                 autoFilter.Append(sortState);
             }
+
+            if (xlAutoFilter.Extensions is { } extensions)
+                autoFilter.Append(extensions.ToElement(context));
         }
 
         private static void CollapseColumns(Columns columns, Dictionary<uint, Column> sheetColumns)

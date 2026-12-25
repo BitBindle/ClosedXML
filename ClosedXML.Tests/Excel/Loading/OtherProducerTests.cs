@@ -63,6 +63,19 @@ internal class OtherProducerTests
     }
 
     [Test]
+    [Issue("20")]
+    public void Sheet_functions_count_chart_sheet()
+    {
+        using var file = CreateFileWithChartSheet(position: 0);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual(2, ws.Evaluate("SHEET()"));
+        Assert.AreEqual(2, ws.Evaluate("SHEET(A1)"));
+        Assert.AreEqual(1, ws.Evaluate("SHEET(\"chart1\")"));
+        Assert.AreEqual(2, ws.Evaluate("SHEETS()"));
+    }
+
+    [Test]
     public void File_with_same_name_of_worksheet_and_chart_sheet_loads()
     {
         using var file = CreateFileWithChartSheet(position: 1, chartSheetName: "S1");
@@ -762,6 +775,8 @@ internal class OtherProducerTests
         ws.Cell(below).Value = 5;
 
         Assert.AreEqual(area, table.Sort("A").RangeAddress.ToString());
+        Assert.AreEqual(area, table.Sort(1).RangeAddress.ToString());
+        Assert.AreEqual(area, table.Sort().RangeAddress.ToString());
         table.AutoFilter.Sort(1);
         table.AutoFilter.Column(1).AboveAverage();
         Assert.True(double.IsNaN(table.AutoFilter.Column(1).DynamicValue));

@@ -220,6 +220,18 @@ Sort data
 `IXLTable.Sort(String)` accepts a list of field names or column numbers with commas between them. Each one
 can have the order *ASC* or *DESC* after it, for example *First Name DESC, Age*. A field name can have spaces.
 
+If a field has the name *2024*, the text *2024* means this field and not a column number.
+
+A field name can have commas, for example *Name, First DESC, Age*. If a text has more than one meaning, the first
+names or numbers are as short as possible. For example, a table has the fields *A*, *B* and *A, B*. The text *A, B*
+then means the fields *A* and *B*. To sort by the third field, use its column number:
+
+.. code-block:: csharp
+
+   table.Sort(table.Field("A, B").Index + 1);
+
+A sort of a table does not move the header row and the totals row.
+
 Header & Fields
 ===============
 
@@ -238,6 +250,11 @@ is shown. Cell value is converted to string though.
 A field can't have the name of another field. If a header cell, `IXLTableField.Name`, `IXLCell.InsertData`
 or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
 header cell gets a blank value or an empty text, the field gets a name such as *Column1*.
+
+The text of a rich text in a header cell is also the name of the field. Each change of the rich text
+renames the field and keeps the formats. If another field has the new text, the change throws
+`ArgumentException`. This includes the text after each `AddText`. After `ClearText`, the field and the
+cell get a name such as *Column1*. The next `AddText` of the same object replaces this name.
 
 A new table can have equal names in its header row. The fields get their names when all names are unique.
 

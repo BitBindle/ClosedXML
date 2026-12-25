@@ -14,7 +14,17 @@ namespace ClosedXML.Excel
 #endif
         }
 
+        /// <summary>
+        /// Write equal conditional formats as one conditional format with the ranges of all of them, if this does not
+        /// change the priorities. The option changes only the file. The workbook keeps its conditional formats. The default
+        /// is <c>true</c>.
+        /// </summary>
         public Boolean ConsolidateConditionalFormatRanges { get; set; } = true;
+
+        /// <summary>
+        /// Write equal data validations as one data validation with the ranges of all of them. The option changes only the
+        /// file. The workbook keeps its data validations. The default is <c>true</c>.
+        /// </summary>
         public Boolean ConsolidateDataValidationRanges { get; set; } = true;
 
         /// <summary>

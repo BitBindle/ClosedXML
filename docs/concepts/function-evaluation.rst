@@ -24,7 +24,7 @@ Example: Function ``LARGE(array, number)`` has two parameters, the first is mult
 
 This distinction is crucial for different behavior during evaluation and type coercion. Type coercion for single-value is relatively standardized across functions, while for type coercion for multi-value is generally function specific.
 
-Function never returns a reference, unless it's a ref function (``CHOOSE``, ``IF``, ``IFS``, ``INDEX``, ``INDIRECT``, ``OFFSET``). All other functions return array or a scalar value.
+Function never returns a reference, unless it's a ref function (``CHOOSE``, ``DROP``, ``IF``, ``IFS``, ``INDEX``, ``INDIRECT``, ``OFFSET``, ``SWITCH``, ``TAKE``, ``XLOOKUP``). All other functions return array or a scalar value.
 
 Information about single/multi value is not specificed and has to be guessed and researched.
 
@@ -130,7 +130,7 @@ Error handling
 
 When function arguments contains an error, the result of function call is an error. It doesn't matter if error is in referenced cells, array values or just plain scalar value.
 
-The only exception are functions dealing with errors: ``IFERROR``, ``ERROR.TYPE``, ``ISERROR``, ``ISERR``.
+The only exception are functions dealing with errors: ``IFERROR``, ``IFNA``, ``ERROR.TYPE``, ``ISERROR``, ``ISERR``. ``HSTACK``, ``VSTACK``, ``TOCOL`` and ``TOROW`` keep an error as an item of the result.
 
 Thanks to this property, it doesn't really make sense to deal with error values in type coercion.
 

@@ -340,8 +340,9 @@ internal class StructuredReferenceDependencyTests
         formulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
         Assert.AreEqual(60, formulas.Cell("A1").Value);
 
-        // The rich text does not change the field. The resize reads the header cells again.
-        wb.Worksheet("Table").Cell("D4").GetRichText().ClearText().AddText("Other");
+        // A direct write does not change the field. The resize reads the header cells again.
+        var sheet = (XLWorksheet)wb.Worksheet("Table");
+        sheet.Internals.CellsCollection.ValueSlice.SetCellValue(sheet.Cell("D4").Point, "Other");
         Assert.AreEqual(60, formulas.Cell("A1").Value);
 
         table.Resize(table.AsRange());

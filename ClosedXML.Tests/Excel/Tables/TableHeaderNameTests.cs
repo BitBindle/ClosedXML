@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Exceptions;
 using ClosedXML.Tests.Utils;
@@ -257,11 +258,17 @@ internal class TableHeaderNameTests
     public void Names_replace_an_array_formula_if_the_file_can_not_have_its_results()
     {
         // The array formula also has cells below the header row. So the file can't have only the texts of the header cells.
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet();
-        ws.Range("A1:C2").FormulaArrayA1 = "{1,2,3}";
-        wb.RecalculateAllFormulas();
-        ws.Range("A1:C4").CreateTable("Data");
+        using var original = new XLWorkbook();
+        AddTable(original);
+        using var file = PackageEditor.Edit(PackageEditor.Save(original), "xl/worksheets/sheet1.xml", xml =>
+        {
+            foreach (var (cell, content) in new[] { ("A1", "<x:f t=\"array\" ref=\"A1:C2\">{1,2,3}</x:f><x:v>1</x:v>"), ("B1", "<x:v>2</x:v>"), ("C1", "<x:v>3</x:v>"), ("B2", "<x:v>2</x:v>") })
+                xml = Regex.Replace(xml, $"<x:c r=\"{cell}\"[^>]*>.*?</x:c>", $"<x:c r=\"{cell}\">{content}</x:c>", RegexOptions.Singleline);
+
+            return xml;
+        });
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
 
         AssertSavedNames(wb, "1,2,3");
         Assert.IsFalse(ws.Range("A1:C2").Cells().Any(cell => cell.HasFormula));
@@ -325,6 +332,44 @@ internal class TableHeaderNameTests
         Assert.IsFalse(ws.Cell("B1").HasFormula);
         Assert.AreEqual("m", ws.Cell("B1").Value);
         AssertSavedNames(wb, "a,m,c");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Rich_text_changes_the_name_of_a_field_beside_an_equal_formula_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddTable(wb);
+        ws.Cell("B1").FormulaA1 = "A1";
+        _ = ws.Cell("B1").Value;
+        var table = ws.Table("Data");
+        var field = table.Field("c");
+
+        ws.Cell("C1").CreateRichText().AddText("d").SetBold();
+
+        Assert.AreEqual("a,a2,cd", GetNames(table));
+        Assert.AreSame(field, table.Field("cd"));
+        var exception = Assert.Throws<ArgumentException>(() => ws.Cell("C1").GetRichText().ClearText().AddText("a2"));
+        StringAssert.Contains("a2", exception.Message);
+        Assert.AreEqual("A1", ws.Cell("B1").FormulaA1);
+        ws.Cell("C1").Value = "d";
+        AssertSavedNames(wb, "a,a2,d");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Rich_text_replaces_the_formula_of_the_header_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddTable(wb);
+        ws.Cell("B1").FormulaA1 = "\"m\"";
+        _ = ws.Cell("B1").Value;
+
+        ws.Cell("B1").CreateRichText().ClearText().AddText("n").SetBold();
+
+        Assert.IsFalse(ws.Cell("B1").HasFormula);
+        Assert.IsTrue(ws.Cell("B1").HasRichText);
+        AssertSavedNames(wb, "a,n,c");
     }
 
     [Test]

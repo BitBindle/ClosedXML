@@ -43,7 +43,7 @@ namespace ClosedXML.Excel
             return Shift(area, _insert) is { } shifted ? Shift(shifted, _delete) : null;
 
             // A table keeps its area if only a part of it moves.
-            static Area? Shift(Area area, XLCellShift? shift) => shift is { } change && change.ChangesAllLinesOf(area) ? change.Apply(area) : area;
+            static Area? Shift(Area area, XLCellShift? shift) => shift is { } change && change.MovesFullWidthOf(area) ? change.Apply(area) : area;
         }
 
         /// <summary>
