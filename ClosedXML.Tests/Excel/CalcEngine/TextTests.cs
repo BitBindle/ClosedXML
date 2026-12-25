@@ -1399,11 +1399,33 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         // Excel has no NaN or infinity. A number text outside the range of a double is not a number.
         [TestCase("1E999")]
         [TestCase("NaN")]
+        [TestCase("NaN%")]
+        [TestCase("%\u221E")]
         [TestCase("-Infinity")]
         public void Value_returns_error_for_text_that_is_not_a_finite_number(string text)
         {
             using var wb = new XLWorkbook();
             Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate($"VALUE(\"{text}\")"));
+        }
+
+        // A culture can have no separator of thousands.
+        [Test]
+        public void Value_reads_number_in_culture_without_group_separator()
+        {
+            var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+            culture.NumberFormat.NumberGroupSeparator = string.Empty;
+            var previous = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = culture;
+            try
+            {
+                using var wb = new XLWorkbook();
+                Assert.AreEqual(5, wb.Evaluate("VALUE(\"5\")"));
+                Assert.AreEqual(10, wb.Evaluate("\"5\"*2"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
         }
 
         [Test]
