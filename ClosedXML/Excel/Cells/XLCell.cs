@@ -794,10 +794,13 @@ namespace ClosedXML.Excel
 
         public IXLCell Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
-            return Clear(clearOptions, false);
+            return Clear(clearOptions, calledFromRange: false, readTableFields: true);
         }
 
-        internal IXLCell Clear(XLClearOptions clearOptions, bool calledFromRange)
+        /// <param name="clearOptions">What to clear.</param>
+        /// <param name="calledFromRange">Does the caller clear all cells of a merged range and check the array formulas?</param>
+        /// <param name="readTableFields">Change the tables to the new contents? If not, the caller does it after all cells.</param>
+        internal IXLCell Clear(XLClearOptions clearOptions, bool calledFromRange, bool readTableFields)
         {
             //Note: We have to check if the cell is part of a merged range. If so we have to clear the whole range
             //Checking if called from range to avoid stack overflow
@@ -817,6 +820,9 @@ namespace ClosedXML.Excel
                     SetHyperlink(null);
                     SliceCellValue = Blank.Value;
                     WriteFormulaA1(null);
+
+                    if (readTableFields)
+                        Worksheet.ReadTableFields(new Area(Point));
                 }
 
                 if (clearOptions.HasFlag(XLClearOptions.NormalFormats))
@@ -1529,7 +1535,7 @@ namespace ClosedXML.Excel
 
             // Check the array formulas of the full target one time. The copy writes the cells one by one.
             using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
-            targetRange.Clear();
+            targetRange.ClearCells();
 
             foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
             {
@@ -1555,7 +1561,7 @@ namespace ClosedXML.Excel
 
             EmptyCellFormatCopy.Copy(asRange.Worksheet, asRange.SheetRange, Worksheet, targetRange.SheetRange);
 
-            ReadTableFieldsAfterCopy(targetRange.SheetRange);
+            Worksheet.ReadTableFields(targetRange.SheetRange);
             return this;
         }
 
@@ -1752,14 +1758,8 @@ namespace ClosedXML.Excel
             if (arrayFormulaCopy is not null)
                 Worksheet.SetArrayFormula(arrayFormulaCopy);
 
-            ReadTableFieldsAfterCopy(new Area(Point));
+            Worksheet.ReadTableFields(new Area(Point));
             return this;
-        }
-
-        private void ReadTableFieldsAfterCopy(Area copiedArea)
-        {
-            foreach (var table in Worksheet.Tables)
-                table.ReadFieldsAfterCopy(copiedArea);
         }
 
         private void CopyDataValidationFrom(XLCell otherCell)
