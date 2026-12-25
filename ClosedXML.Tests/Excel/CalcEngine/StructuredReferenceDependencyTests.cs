@@ -203,7 +203,6 @@ internal class StructuredReferenceDependencyTests
         get
         {
             yield return Change("Resize", (_, table) => table.Resize(table.Worksheet.Range("C4:E6")), 10);
-            yield return Change("Rename", (_, table) => table.Name = "Other", XLError.CellReference);
             yield return Change("Remove", (_, table) => table.Worksheet.Tables.Remove("Data"), XLError.CellReference);
             yield return Change("Header cell", (_, table) =>
             {
@@ -499,7 +498,10 @@ internal class StructuredReferenceDependencyTests
 
         table.Name = "Other";
         Assert.False(copy.Cell("G5").NeedsRecalculation);
-        Assert.AreEqual(XLError.CellReference, ws.Cell("G5").Value);
+        Assert.False(ws.Cell("G5").NeedsRecalculation);
+        ws.Cell("D5").Value = 11;
+        Assert.False(copy.Cell("G5").NeedsRecalculation);
+        Assert.AreEqual(183, ws.Cell("G5").Value);
     }
 
     [Test]

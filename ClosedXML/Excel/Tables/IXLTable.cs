@@ -18,7 +18,9 @@ namespace ClosedXML.Excel
         IEnumerable<IXLTableField> Fields { get; }
 
         /// <summary>
-        /// Change the name of a table. Structural references to the table are not updated.
+        /// Change the name of a table. The structured references in the formulas of the workbook get the new name. A text in a
+        /// formula stays the same, for example the text of <c>INDIRECT</c>. If the sheet does not list the table object, for
+        /// example after a remove of the table, no formula changes.
         /// </summary>
         /// <exception cref="ArgumentException">
         /// The new name breaks a name rule:
@@ -26,6 +28,7 @@ namespace ClosedXML.Excel
         /// <item>The name is empty or has more than 255 characters.</item>
         /// <item>The first character is not a letter, an underscore or a backslash.</item>
         /// <item>The name is "C" or "R" in upper or lower case.</item>
+        /// <item>The name is "TRUE" or "FALSE" in upper or lower case.</item>
         /// <item>The name is the name of another table in the sheet.</item>
         /// <item>The name contains whitespace.</item>
         /// <item>After the first character, the name has a character that is not a letter, a digit, a period or an underscore.</item>

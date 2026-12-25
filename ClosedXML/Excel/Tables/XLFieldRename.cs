@@ -14,7 +14,7 @@ namespace ClosedXML.Excel
     /// the old name and gets the error <c>#REF!</c>. The text with the new name can mean a different column. If a different field
     /// gets the old name in the same change, the reference becomes <c>#REF!</c>.
     /// </summary>
-    internal sealed class XLFieldRename
+    internal sealed class XLFieldRename : XLReferenceRename
     {
         private readonly XLTable _table;
 
@@ -38,17 +38,12 @@ namespace ClosedXML.Excel
         /// </summary>
         private readonly HashSet<int> _columnsWithNewTotal;
 
-        /// <summary>
-        /// The new texts of the parsed formulas. The cells of a column often have the same text.
-        /// </summary>
-        private readonly Dictionary<(string Formula, bool IsInTable), string> _renamedFormulas = new();
-
         /// <param name="table">The table of the fields. The fields already have their new names.</param>
         /// <param name="renamedFields">The renamed fields and their old names.</param>
         internal XLFieldRename(XLTable table, IReadOnlyCollection<(XLTableField Field, string OldName)> renamedFields)
         {
             _table = table;
-            _tableName = table.Worksheet.Workbook.TryGetTable(table.Name, out var tableOfName) && tableOfName == table ? table.Name : null;
+            _tableName = table.IsTableOfName() ? table.Name : null;
             _newNames = renamedFields
                 .Select(x => (x.OldName, NewName: ColumnReferenceVisitor.CanReferTo(x.Field.LastReadName) ? x.Field.LastReadName : null))
                 .Where(x => x.NewName is not null || table.HasFieldName(x.OldName))
@@ -64,50 +59,30 @@ namespace ClosedXML.Excel
                     .ToHashSet();
         }
 
-        /// <summary>
-        /// Is the cell a total whose formula already has the new names?
-        /// </summary>
-        internal bool HasNewTotal(XLWorksheet sheet, Point point) => IsInTable(sheet, point) && point.Row == _table.Area.BottomRow && _columnsWithNewTotal.Contains(point.Column);
-
-        /// <summary>
-        /// Get the formula of a cell or of a rule with the new names.
-        /// </summary>
-        /// <param name="formula">The A1 formula.</param>
-        /// <param name="sheet">The sheet of the formula.</param>
-        /// <param name="point">The cell of the formula.</param>
-        internal string Rename(string formula, XLWorksheet sheet, Point point) => Rename(formula, IsInTable(sheet, point));
-
-        /// <summary>
-        /// Get the formula that a table keeps for its cells with the new names.
-        /// </summary>
-        internal string Rename(string formula, XLTable table) => Rename(formula, table == _table);
-
-        /// <summary>
-        /// Get the formula without a cell with the new names, for example the formula of a defined name.
-        /// </summary>
-        internal string Rename(string formula) => Rename(formula, false);
-
-        private bool IsInTable(XLWorksheet sheet, Point point) => sheet == _table.Worksheet && _table.RangeAddress.IsValid && _table.Area.Contains(point);
-
-        private string Rename(string formula, bool isInTable)
+        /// <inheritdoc/>
+        internal override bool HasNewTotal(XLWorksheet sheet, Point point)
         {
-            // Most formulas do not use the table, so do not parse them. Only a cell of the table can omit its name.
-            if (!formula.Contains('[') || (!isInTable && (_tableName is null || !formula.Contains(_tableName, StringComparison.OrdinalIgnoreCase))))
-                return formula;
+            return IsInTable(sheet, point) && point.Row == _table.Area.BottomRow && _columnsWithNewTotal.Contains(point.Column);
+        }
+
+        protected override bool IsInTable(XLWorksheet sheet, Point point)
+        {
+            return sheet == _table.Worksheet && _table.RangeAddress.IsValid && _table.Area.Contains(point);
+        }
+
+        protected override bool IsTable(XLTable table) => table == _table;
+
+        protected override bool CanHaveOldName(string formula, bool isInTable)
+        {
+            // Only a cell of the table can omit its name.
+            if (!isInTable && (_tableName is null || !formula.Contains(_tableName, StringComparison.OrdinalIgnoreCase)))
+                return false;
 
             // Different characters can mean the same name in the language of the user, but not in a text with only ASCII characters.
-            if (_oldNames is not null && Ascii.IsValid(formula) && !formula.AsSpan().ContainsAny(_oldNames))
-                return formula;
-
-            if (!_renamedFormulas.TryGetValue((formula, isInTable), out var renamedFormula))
-            {
-                // The visitor does not use the cell of the formula.
-                renamedFormula = XLCellFormula.ShiftText(formula, string.Empty, new Point(1, 1), new RenameVisitor(this, isInTable));
-                _renamedFormulas.Add((formula, isInTable), renamedFormula);
-            }
-
-            return renamedFormula;
+            return _oldNames is null || !Ascii.IsValid(formula) || formula.AsSpan().ContainsAny(_oldNames);
         }
+
+        protected override CopyVisitor CreateVisitor(bool isInTable) => new RenameVisitor(this, isInTable);
 
         private sealed class RenameVisitor(XLFieldRename rename, bool isInTable) : ColumnReferenceVisitor
         {

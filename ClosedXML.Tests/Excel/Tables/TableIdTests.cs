@@ -38,6 +38,20 @@ internal class TableIdTests
     }
 
     [Test]
+    [Issue("317")]
+    public void New_name_of_a_table_keeps_the_ids_that_a_slicer_uses()
+    {
+        using var file = CreateWorkbook();
+
+        using var saved = LoadAndSave(file, wb => wb.Table("T").Name = "V");
+
+        AssertTable(saved, "V", 7, ("a", 5), ("b", 9));
+        using var document = SpreadsheetDocument.Open(saved, false);
+        var slicer = document.WorkbookPart!.GetPartsOfType<SlicerCachePart>().Single().SlicerCacheDefinition!.Descendants<X15.TableSlicerCache>().Single();
+        Assert.AreEqual((7, 5), ((int)slicer.TableId!.Value, (int)slicer.Column!.Value));
+    }
+
+    [Test]
     [Issue("192")]
     public void New_table_does_not_get_the_id_of_a_table_on_a_later_sheet()
     {

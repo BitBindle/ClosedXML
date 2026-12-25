@@ -236,12 +236,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the structured references of all formulas in the workbook to the new names of the fields.
+        /// Change the structured references of all formulas in the workbook to the new names of a table or of its fields.
         /// </summary>
-        internal void OnFieldsRenamed(XLFieldRename rename)
+        internal void OnReferencesRenamed(XLReferenceRename rename)
         {
             foreach (var listener in GetWorkbookListeners(_worksheets.Values))
-                listener.OnFieldsRenamed(rename);
+                listener.OnReferencesRenamed(rename);
         }
 
         #region Private members

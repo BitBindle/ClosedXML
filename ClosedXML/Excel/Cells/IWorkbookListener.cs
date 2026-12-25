@@ -24,8 +24,8 @@ internal interface IWorkbookListener
     void OnSheetDeleted(string sheetName);
 
     /// <summary>
-    /// The user gave new names to fields of a table. Each component changes the structured references of its formulas.
+    /// The user gave a new name to a table or to its fields. Each component changes the structured references of its formulas.
     /// </summary>
-    /// <param name="rename">The table and all new names of the change.</param>
-    void OnFieldsRenamed(XLFieldRename rename);
+    /// <param name="rename">All new names of the change.</param>
+    void OnReferencesRenamed(XLReferenceRename rename);
 }

@@ -116,9 +116,27 @@ internal sealed class ObjectDependents
     }
 
     /// <summary>
+    /// Use the new name for the formulas that have the old name of a table.
+    /// </summary>
+    /// <returns>The changed formulas.</returns>
+    internal IReadOnlyCollection<XLCellFormula> RenameTable(string oldName, string newName)
+    {
+        if (!_tableFormulas.Remove(oldName, out var renamedFormulas))
+            return [];
+
+        // A formula can have the new name of the table before the table gets it.
+        if (_tableFormulas.TryGetValue(newName, out var otherFormulas))
+            otherFormulas.UnionWith(renamedFormulas);
+        else
+            _tableFormulas.Add(newName, renamedFormulas);
+
+        return renamedFormulas;
+    }
+
+    /// <summary>
     /// Find the formulas that a change of the tables affects.
     /// </summary>
-    /// <param name="tableNames">The names of the changed tables. A renamed table has the old name and the new name.</param>
+    /// <param name="tableNames">The names of the changed tables.</param>
     /// <param name="sheets">
     /// The sheets of the changed tables. The result has each formula of these sheets that uses the table of its cell.
     /// A change can put a cell in a table or remove it from a table.

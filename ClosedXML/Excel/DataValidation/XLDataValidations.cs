@@ -340,10 +340,10 @@ namespace ClosedXML.Excel
             ChangeFormulas(new DeletedSheetVisitor(sheetName));
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             foreach (var dataValidation in _dataValidations)
-                dataValidation.RenameFields(rename);
+                dataValidation.RenameReferences(rename);
         }
 
         private void ChangeFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)

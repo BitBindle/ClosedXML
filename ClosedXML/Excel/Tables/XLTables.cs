@@ -148,8 +148,6 @@ namespace ClosedXML.Excel
         {
             _tables.Remove(oldName);
             _tables.Add(table.Name, table);
-            OnChanged(table, oldName);
-            OnChanged(table, table.Name);
         }
 
         /// <summary>
@@ -247,14 +245,14 @@ namespace ClosedXML.Excel
             ChangeNames(new DeletedSheetVisitor(sheetName));
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             var tables = GetAllTables();
             foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
-                formula.RenameFields(rename);
+                formula.RenameReferences(rename);
 
             foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
-                formula.RenameFields(rename);
+                formula.RenameReferences(rename);
         }
 
         private void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)

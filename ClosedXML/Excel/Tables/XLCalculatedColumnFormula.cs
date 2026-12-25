@@ -158,10 +158,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the formula of the cells after a rename of fields. The formula of the column gets the names from its fields.
+        /// Change the names in both texts. The formula of the column gets the other names from its tables and fields. Its text
+        /// has only the names that no table or field had when the formula was created.
         /// </summary>
-        internal void RenameFields(XLFieldRename rename)
+        internal void RenameReferences(XLReferenceRename rename)
         {
+            _text = rename.Rename(_text, Table);
             if (_cellText is not null)
                 _cellText = rename.Rename(_cellText, Table);
         }

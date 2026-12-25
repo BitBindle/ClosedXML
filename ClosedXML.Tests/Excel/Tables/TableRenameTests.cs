@@ -1,0 +1,512 @@
+using System;
+using System.IO;
+using System.Linq;
+using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
+using DocumentFormat.OpenXml.Packaging;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.Tables;
+
+/// <summary>
+/// Tests for a new name of a table in the formulas of the workbook.
+/// </summary>
+[TestFixture]
+public class TableRenameTests
+{
+    [TestCase("SUM(T[A])", "SUM(V.2[A])")]
+    [TestCase("SUM( t[ [#Data] , [A]:[B] ] )", "SUM( V.2[ [#Data] , [A]:[B] ] )")]
+    [TestCase("SUM(T[])+ROWS(T[#All])", "SUM(V.2[])+ROWS(V.2[#All])")]
+    [TestCase("SUM(T[A])&\"T[A]\"", "SUM(V.2[A])&\"T[A]\"")]
+    [TestCase("INDIRECT(\"T[A]\")", "INDIRECT(\"T[A]\")")]
+    [TestCase("SUM(TT[A])+T(S!T1)", "SUM(TT[A])+T(S!T1)")]
+    [TestCase("SUM(T[Missing])", "SUM(V.2[Missing])")]
+    [TestCase("[1]!T[A]", "[1]!T[A]", Description = "The table is in a different workbook.")]
+    [Issue("317")]
+    public void Only_the_name_of_the_table_changes(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        table.Worksheet.Cell("F1").FormulaA1 = formula;
+
+        table.Name = "V.2";
+
+        Assert.AreEqual(expected, table.Worksheet.Cell("F1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void All_formulas_of_the_workbook_use_the_new_name()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        table.ShowTotalsRow = true;
+        table.Field("A").TotalsRowFormulaA1 = "SUM(T[A])+SUM([A])";
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        var ws = wb.AddWorksheet("Other");
+        ws.Cell("A1").FormulaA1 = "SUM(T[A])";
+        ws.Range("B1:B3").FormulaArrayA1 = "T[A]*2";
+        ws.Cell("C1").SetDynamicFormulaA1("T[A]");
+        ws.Cell("D1").FormulaA1 = "SUM(WorkbookName)+SUM(SheetName)";
+        wb.DefinedNames.Add("WorkbookName", "T[A]");
+        ws.DefinedNames.Add("SheetName", "T[A]");
+        ws.Range("F1:F2").AddConditionalFormat().WhenIsTrue("F1>SUM(T[A])").Fill.SetBackgroundColor(XLColor.Red);
+        ws.Range("F1:F2").CreateDataValidation().WholeNumber.Between("=MIN(T[A])", "MAX(T[A])");
+        var otherTable = ws.Cell("H1").InsertData(new object[] { ("X", "Y"), (1, 2) }).CreateTable("Other");
+        otherTable.ShowTotalsRow = true;
+        otherTable.Field("X").TotalsRowFormulaA1 = "SUM(T[A])";
+        otherTable.ShowTotalsRow = false;
+
+        table.Name = "V";
+
+        Assert.AreEqual("SUM(V[A])+SUM([A])", table.Field("A").TotalsRowFormulaA1);
+        Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("First Name").TotalsRowFunction);
+        Assert.AreEqual(("SUBTOTAL(109,V[First Name])", (XLCellValue)60), (table.Worksheet.Cell("B5").FormulaA1, table.Worksheet.Cell("B5").Value));
+        CollectionAssert.AreEqual(
+            new[] { "SUM(V[A])", "V[A]*2", "V[A]", "SUM(WorkbookName)+SUM(SheetName)" },
+            ws.Cells("A1:D1").Select(cell => cell.FormulaA1));
+        CollectionAssert.AreEqual(new XLCellValue[] { 6, 2, 1, 12 }, ws.Cells("A1:D1").Select(cell => cell.Value));
+        Assert.AreEqual("V[A]", wb.DefinedName("WorkbookName")!.RefersTo);
+        Assert.AreEqual("V[A]", ws.DefinedName("SheetName")!.RefersTo);
+        Assert.AreEqual("F1>SUM(V[A])", ws.ConditionalFormats.Single().Values.Single().Value.Value);
+        Assert.AreEqual(("MIN(V[A])", "MAX(V[A])"), (ws.DataValidations.Single().MinValue, ws.DataValidations.Single().MaxValue));
+        otherTable.ShowTotalsRow = true;
+        Assert.AreEqual(("SUM(V[A])", (XLCellValue)6), (ws.Cell("H3").FormulaA1, ws.Cell("H3").Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Formula_of_a_column_uses_the_new_name()
+    {
+        using var file = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateTable(wb).Worksheet;
+            ws.Range("B2:B4").FormulaA1 = "SUM(T[A])+SUM(T[Missing])";
+            wb.SaveAs(file);
+        }
+
+        Assert.AreEqual("SUM(T[A])+SUM(T[Missing])", ReadColumnFormula(file));
+        using var loaded = new XLWorkbook(file);
+
+        loaded.Table("T").Name = "V";
+
+        Assert.AreEqual("SUM(V[A])+SUM(V[Missing])", loaded.Worksheet("S").Cell("B3").FormulaA1);
+        using var saved = PackageEditor.Save(loaded);
+        Assert.AreEqual("SUM(V[A])+SUM(V[Missing])", ReadColumnFormula(saved));
+
+        static string ReadColumnFormula(MemoryStream stream)
+        {
+            return PackageEditor.Read(stream, "xl/tables/table1.xml").Descendants().Single(x => x.Name.LocalName == "calculatedColumnFormula").Value;
+        }
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Sparkline_uses_the_new_name()
+    {
+        using var file = CreateFileWithSparkline();
+        using var loaded = new XLWorkbook(file);
+
+        loaded.Table("T").Name = "V";
+
+        using var saved = PackageEditor.Save(loaded);
+        Assert.AreEqual("V[A]", ReadSparklineFormula(saved, "sheet1"));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Formulas_keep_their_results_after_a_new_name([Values] bool isLoaded, [Values("V", "t")] string newName)
+    {
+        using var file = new MemoryStream();
+        using var source = new XLWorkbook();
+        var sourceSheet = CreateTable(source).Worksheet;
+        sourceSheet.Cell("F1").FormulaA1 = "SUM(T[A])";
+        sourceSheet.Cell("F2").FormulaA1 = "F1*2";
+        sourceSheet.Cell("F3").FormulaA1 = "SUM(Name)";
+        source.DefinedNames.Add("Name", "T[A]");
+        source.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(file);
+        var wb = isLoaded ? loaded : source;
+        var ws = wb.Worksheet("S");
+
+        wb.Table("T").Name = newName;
+
+        Assert.False(ws.Cells("F1:F3").Any(cell => cell.NeedsRecalculation));
+        CollectionAssert.AreEqual(new XLCellValue[] { 6, 12, 6 }, ws.Cells("F1:F3").Select(cell => cell.Value));
+        ws.Cell("A2").Value = 11;
+        Assert.True(ws.Cells("F1:F3").All(cell => cell.NeedsRecalculation));
+        CollectionAssert.AreEqual(new XLCellValue[] { 16, 32, 16 }, ws.Cells("F1:F3").Select(cell => cell.Value));
+        wb.Table(newName).Resize("A1:B3");
+        CollectionAssert.AreEqual(new XLCellValue[] { 13, 26, 13 }, ws.Cells("F1:F3").Select(cell => cell.Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Text_with_a_name_of_the_table_gets_a_new_result([Values] bool isLoaded)
+    {
+        using var file = new MemoryStream();
+        using var source = new XLWorkbook();
+        var sourceSheet = CreateTable(source).Worksheet;
+        sourceSheet.Cell("F1").FormulaA1 = "SUM(INDIRECT(\"T[A]\"))";
+        sourceSheet.Cell("F2").FormulaA1 = "SUM(INDIRECT(\"V[A]\"))";
+        source.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(file);
+        var wb = isLoaded ? loaded : source;
+        var ws = wb.Worksheet("S");
+        CollectionAssert.AreEqual(new XLCellValue[] { 6, XLError.CellReference }, ws.Cells("F1:F2").Select(cell => cell.Value));
+
+        wb.Table("T").Name = "V";
+
+        CollectionAssert.AreEqual(new XLCellValue[] { XLError.CellReference, 6 }, ws.Cells("F1:F2").Select(cell => cell.Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Change_before_the_new_name_reaches_the_formulas([Values] bool isNewNameUsed)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("F2").FormulaA1 = "IFERROR(SUM(V[A]),-1)";
+        if (!isNewNameUsed)
+            ws.Cell("F2").Clear();
+
+        wb.RecalculateAllFormulas();
+
+        table.Resize("A1:B3");
+        table.Name = "V";
+
+        Assert.AreEqual(3, ws.Cell("F1").Value);
+        Assert.AreEqual(isNewNameUsed ? 3 : Blank.Value, ws.Cell("F2").Value);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Formula_with_the_new_name_gets_a_result([Values] bool isLoaded)
+    {
+        using var file = new MemoryStream();
+        using var source = new XLWorkbook();
+        var sourceSheet = CreateTable(source).Worksheet;
+        sourceSheet.Cell("F1").FormulaA1 = "SUM(T[A])";
+        sourceSheet.Cell("F2").FormulaA1 = "SUM(V[A])";
+        source.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(file);
+        var wb = isLoaded ? loaded : source;
+        var ws = wb.Worksheet("S");
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F2").CachedValue);
+
+        wb.Table("T").Name = "V";
+
+        CollectionAssert.AreEqual(new XLCellValue[] { 6, 6 }, ws.Cells("F1:F2").Select(cell => cell.Value));
+        ws.Cell("A2").Value = 11;
+        CollectionAssert.AreEqual(new XLCellValue[] { 16, 16 }, ws.Cells("F1:F2").Select(cell => cell.Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Two_tables_can_exchange_their_names([Values] bool readBetween)
+    {
+        using var wb = new XLWorkbook();
+        var first = CreateTable(wb);
+        var second = CreateTable(wb, "S2", "Second");
+        second.Worksheet.Cell("A2").Value = 101;
+        var ws = wb.AddWorksheet("Other");
+        ws.Cell("A1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("A2").FormulaA1 = "SUM(Second[A])";
+        wb.RecalculateAllFormulas();
+
+        first.Name = "Temporary";
+        Read();
+        second.Name = "T";
+        Read();
+        first.Name = "Second";
+
+        Assert.False(ws.Cells("A1:A2").Any(cell => cell.NeedsRecalculation));
+        CollectionAssert.AreEqual(new[] { "SUM(Second[A])", "SUM(T[A])" }, ws.Cells("A1:A2").Select(cell => cell.FormulaA1));
+        first.Worksheet.Cell("A2").Value = 11;
+        CollectionAssert.AreEqual(new XLCellValue[] { 16, 106 }, ws.Cells("A1:A2").Select(cell => cell.Value));
+
+        void Read()
+        {
+            if (readBetween)
+                wb.RecalculateAllFormulas();
+        }
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Table_can_get_the_name_of_a_deleted_table()
+    {
+        using var wb = new XLWorkbook();
+        var deleted = CreateTable(wb);
+        var table = CreateTable(wb, "S2", "Second");
+        var ws = wb.AddWorksheet("Other");
+        ws.Cell("A1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("A2").FormulaA1 = "SUM(Second[A])";
+        deleted.Worksheet.Tables.Remove("T");
+        Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value);
+
+        table.Name = "T";
+
+        CollectionAssert.AreEqual(new[] { "SUM(T[A])", "SUM(T[A])" }, ws.Cells("A1:A2").Select(cell => cell.FormulaA1));
+        CollectionAssert.AreEqual(new XLCellValue[] { 6, 6 }, ws.Cells("A1:A2").Select(cell => cell.Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Name_belongs_to_the_first_sheet_that_has_it()
+    {
+        // The API gives each new table a unique name, but a file can have two tables with the same name.
+        using var wb = new XLWorkbook();
+        var first = CreateTable(wb);
+        var second = CreateTable(wb, "S2", "Second");
+        second.Name = "T";
+        second.ShowTotalsRow = true;
+        second.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        var ws = wb.AddWorksheet("Other");
+        ws.Cell("A1").FormulaA1 = "SUM(T[A])";
+
+        second.Name = "V";
+        Assert.AreEqual("SUM(T[A])", ws.Cell("A1").FormulaA1);
+        Assert.AreEqual("SUBTOTAL(109,V[First Name])", second.Worksheet.Cell("B5").FormulaA1);
+
+        second.Name = "T";
+        first.Name = "V";
+        Assert.AreEqual("SUM(V[A])", ws.Cell("A1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Formulas_do_not_use_a_different_table_with_the_new_name()
+    {
+        using var wb = new XLWorkbook();
+        CreateTable(wb);
+        var second = CreateTable(wb, "S2", "Second");
+        var ws = wb.AddWorksheet("Other");
+        ws.Cell("A1").FormulaA1 = "SUM(Second[A])";
+        Assert.AreEqual(6, ws.Cell("A1").Value);
+
+        second.Name = "T";
+
+        Assert.AreEqual("SUM(Second[A])", ws.Cell("A1").FormulaA1);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Object_that_the_sheet_does_not_list_does_not_change_formulas([Values] bool isRemoved)
+    {
+        using var wb = new XLWorkbook();
+        var listed = CreateTable(wb);
+        var ws = listed.Worksheet;
+        listed.ShowTotalsRow = true;
+        listed.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("F2").FormulaA1 = "SUM(Unlisted[X])";
+        var table = isRemoved ? listed : ws.Range("H1:I4").AsTable("Unlisted");
+        if (isRemoved)
+            ws.Tables.Remove("T");
+
+        table.Name = "V";
+
+        Assert.AreEqual("SUM(T[A])", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual("SUM(Unlisted[X])", ws.Cell("F2").FormulaA1);
+        Assert.AreEqual("SUBTOTAL(109,T[First Name])", ws.Cell("B5").FormulaA1);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Totals_of_a_removed_table_get_the_new_name_after_an_add()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field("A").TotalsRowFormulaA1 = "SUM(T[A])";
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Tables.Remove("T");
+        table.Name = "Temporary";
+        table.Name = "V";
+
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("First Name").TotalsRowFunction);
+        Assert.AreEqual(("SUBTOTAL(109,V[First Name])", (XLCellValue)60), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
+        Assert.AreEqual("SUM(T[A])", ws.Cell("A5").FormulaA1);
+    }
+
+    [TestCase("")]
+    [TestCase("a b")]
+    [TestCase("A1")]
+    [TestCase("true", Description = "The parser reads the text as a logical value.")]
+    [TestCase("Taken")]
+    [TestCase("Other")]
+    [Issue("317")]
+    public void Invalid_name_changes_nothing(string name)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("H1").InsertData(new[] { "X", "Y" }).CreateTable("Other");
+        wb.DefinedNames.Add("Taken", "T[A]");
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        wb.RecalculateAllFormulas();
+
+        Assert.Throws<ArgumentException>(() => table.Name = name);
+
+        Assert.AreEqual("T", table.Name);
+        Assert.AreSame(table, wb.Table("T"));
+        Assert.AreEqual("SUM(T[A])", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual("T[A]", wb.DefinedName("Taken")!.RefersTo);
+        Assert.False(ws.Cell("F1").NeedsRecalculation);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Table_with_equal_header_texts_can_get_a_new_name()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S");
+        ws.Cell("A1").InsertData(new object[] { ("A", "A"), (1, 10) });
+        var table = ws.Range("A1:B2").CreateTable("T");
+        ws.Cell("F1").FormulaA1 = "SUM(T[])";
+
+        table.Name = "V";
+
+        Assert.AreSame(table, wb.Table("V"));
+        Assert.AreEqual(("SUM(V[])", (XLCellValue)11), (ws.Cell("F1").FormulaA1, ws.Cell("F1").Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Copy_of_a_sheet_uses_its_own_table()
+    {
+        using var file = CreateFileWithSparkline();
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+        ws.Cell("G1").FormulaA1 = "SUM(T[A])";
+        ws.Range("I1:I2").AddConditionalFormat().WhenIsTrue("I1>SUM(T[A])").Fill.SetBackgroundColor(XLColor.Red);
+        ws.Range("I1:I2").CreateDataValidation().WholeNumber.Between("MIN(T[A])", "MAX(T[A])");
+        ws.DefinedNames.Add("Name", "T[A]");
+
+        var copy = ws.CopyTo("Copy");
+
+        var copiedName = copy.Tables.Single().Name;
+        Assert.AreNotEqual("T", copiedName);
+        AssertNames(ws, "T");
+        AssertNames(copy, copiedName);
+        copy.Tables.Single().Name = "V";
+        AssertNames(ws, "T");
+        AssertNames(copy, "V");
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(("T[A]", "V[A]"), (ReadSparklineFormula(saved, "sheet1"), ReadSparklineFormula(saved, "sheet2")));
+
+        static void AssertNames(IXLWorksheet sheet, string name)
+        {
+            Assert.AreEqual($"SUM({name}[A])", sheet.Cell("G1").FormulaA1);
+            Assert.AreEqual($"I1>SUM({name}[A])", sheet.ConditionalFormats.Single().Values.Single().Value.Value);
+            Assert.AreEqual(($"MIN({name}[A])", $"MAX({name}[A])"), (sheet.DataValidations.Single().MinValue, sheet.DataValidations.Single().MaxValue));
+            Assert.AreEqual($"{name}[A]", sheet.DefinedName("Name")!.RefersTo);
+        }
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Load_of_two_tables_with_the_same_name_does_not_change_a_formula()
+    {
+        using var file = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            CreateTable(wb);
+            CreateTable(wb, "S2", "Second").Worksheet.Cell("F1").FormulaA1 = "SUM(T[A])";
+            wb.SaveAs(file);
+        }
+
+        PackageEditor.Edit(file, "xl/tables/table2.xml", xml => xml.Replace("\"Second\"", "\"T\""));
+        using var loaded = new XLWorkbook(file);
+        loaded.Worksheet("S").Cell("A2").Value = 11;
+        Assert.AreEqual(16, loaded.Worksheet("S2").Cell("F1").Value);
+
+        // The save gives the second table a different name, so the formula still means the first table.
+        using var saved = PackageEditor.Save(loaded);
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual("T", reloaded.Worksheet("S").Tables.Single().Name);
+        Assert.AreNotEqual("T", reloaded.Worksheet("S2").Tables.Single().Name);
+        Assert.AreEqual(("SUM(T[A])", (XLCellValue)16), (reloaded.Worksheet("S2").Cell("F1").FormulaA1, reloaded.Worksheet("S2").Cell("F1").Value));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Pivot_table_uses_the_renamed_table_after_a_save_and_a_load()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var pivotSheet = wb.AddWorksheet("P");
+        var pivotTable = pivotSheet.PivotTables.Add("pt", pivotSheet.Cell("A1"), table);
+        pivotTable.RowLabels.Add("A");
+        pivotTable.Values.Add("First Name");
+
+        table.Name = "V";
+
+        using var file = PackageEditor.Save(wb);
+        using (var document = SpreadsheetDocument.Open(file, false))
+        {
+            var source = document.WorkbookPart!.GetPartsOfType<PivotTableCacheDefinitionPart>().Single().PivotCacheDefinition!.CacheSource!.WorksheetSource!;
+            Assert.AreEqual("V", source.Name!.Value);
+        }
+
+        using var loaded = new XLWorkbook(file);
+        loaded.Worksheet("S").Cell("A1").Value = "Z";
+        var cache = loaded.Worksheet("P").PivotTables.Single().PivotCache;
+        cache.Refresh();
+        CollectionAssert.AreEqual(new[] { "Z", "First Name" }, cache.FieldNames);
+        loaded.Table("V").Name = "W";
+        Assert.DoesNotThrow(() => cache.Refresh());
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Calculation_name_filter_gets_the_new_name()
+    {
+        using var file = new MemoryStream();
+        using (var source = new XLWorkbook())
+        {
+            CreateTable(source).Worksheet.Cell("F1").FormulaA1 = "SUM(T[A])";
+            source.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        using var wb = new XLWorkbook(file, new LoadOptions { CalculationNameFilter = (_, name) => name != "V" });
+        var cell = wb.Worksheet("S").Cell("F1");
+        Assert.AreEqual(6, cell.Value);
+
+        wb.Table("T").Name = "V";
+
+        Assert.Throws<InvalidOperationException>(() => _ = cell.Value);
+    }
+
+    private static MemoryStream CreateFileWithSparkline()
+    {
+        var file = new MemoryStream();
+        using var wb = new XLWorkbook();
+        CreateTable(wb).Worksheet.SparklineGroups.Add("F1", "A2:A4");
+        wb.SaveAs(file);
+
+        // SparklineGroups accepts only a range, but a file can have a different formula.
+        PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml => xml.Replace("S!A2:A4", "T[A]"));
+        return file;
+    }
+
+    private static string ReadSparklineFormula(MemoryStream file, string sheetPart)
+    {
+        return PackageEditor.Read(file, $"xl/worksheets/{sheetPart}.xml").Descendants().Single(x => x.Name.LocalName == "f" && x.Parent!.Name.LocalName == "sparkline").Value;
+    }
+
+    private static IXLTable CreateTable(XLWorkbook wb, string sheetName = "S", string tableName = "T")
+    {
+        var ws = wb.AddWorksheet(sheetName);
+        ws.Cell("A1").InsertData(new object[] { ("A", "First Name"), (1, 10), (2, 20), (3, 30) });
+        return ws.Range("A1:B4").CreateTable(tableName);
+    }
+}

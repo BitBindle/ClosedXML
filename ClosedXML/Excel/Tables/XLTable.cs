@@ -221,7 +221,7 @@ namespace ClosedXML.Excel
 
             // Formulas do not use the object from IXLRange.AsTable.
             if (renamedFields.Count > 0 && IsInTables)
-                Worksheet.Workbook.WorksheetsInternal.OnFieldsRenamed(new XLFieldRename(this, renamedFields));
+                Worksheet.Workbook.WorksheetsInternal.OnReferencesRenamed(new XLFieldRename(this, renamedFields));
         }
 
         /// <summary>
@@ -1239,22 +1239,67 @@ namespace ClosedXML.Excel
                              Worksheet.Tables.TryGetTable(oldname, out var listedTable) &&
                              ReferenceEquals(listedTable, this);
 
-            // Two sheets can have tables with the same name. A pivot table uses only the table that the lookup finds.
-            var isPivotSource = isInTables &&
-                                Worksheet.Workbook.TryGetTable(oldname, out var sourceTable) &&
-                                ReferenceEquals(sourceTable, this);
+            if (!isInTables)
+            {
+                // The formulas mean a table of the workbook, so they stay the same.
+                if (oldname.Length > 0)
+                    _nameInTotals ??= oldname;
 
+                _name = value;
+                return;
+            }
+
+            // Two sheets can have tables with the same name. A pivot table and a formula use only the table that the lookup finds.
+            var hasReferences = IsTableOfName();
             _name = value;
-
-            // Some totals row formula depend on the table name. Update them.
-            if (_fieldNames.Any())
-                this.Fields.ForEach(f => (f as XLTableField).UpdateTableFieldTotalsRowFormula());
-
-            if (isInTables)
-                Worksheet.Tables.Rename(oldname, this);
-
-            if (isPivotSource)
+            Worksheet.Tables.Rename(oldname, this);
+            if (hasReferences)
                 Worksheet.Workbook.PivotCachesInternal.OnTableRenamed(oldname, value);
+
+            if (hasReferences && IsTableOfName())
+            {
+                var rename = new XLTableRename(new Dictionary<string, string> { { oldname, value } });
+                Worksheet.Workbook.WorksheetsInternal.OnReferencesRenamed(rename);
+                Worksheet.Workbook.CalcEngine.OnTableRenamed(oldname, this, rename.HasFormulaWithNewName);
+            }
+            else
+            {
+                RenameInTotals(oldname);
+                XLTables.OnChanged(this, oldname);
+                OnChanged();
+            }
+        }
+
+        /// <summary>
+        /// The name that the formulas of the totals have, if the table got a new name while the sheet did not have the table.
+        /// </summary>
+        private string? _nameInTotals;
+
+        /// <summary>
+        /// Does the name of the table mean this table in a formula?
+        /// </summary>
+        internal bool IsTableOfName() => Worksheet.Workbook.TryGetTable(Name, out var table) && ReferenceEquals(table, this);
+
+        /// <summary>
+        /// Change the name in the formulas of the totals with a function. The other formulas stay the same.
+        /// </summary>
+        private void RenameInTotals(string oldName)
+        {
+            if (!ShowTotalsRow || !RangeAddress.IsValid)
+                return;
+
+            var rename = new XLTableRename(new Dictionary<string, string> { { oldName, Name } });
+            foreach (var field in _fieldNames.Values)
+            {
+                if (field.TotalsRowFunction is XLTotalsRowFunction.None or XLTotalsRowFunction.Custom || field.Index >= ColumnCount())
+                    continue;
+
+                var cell = (XLCell)ShownTotalsRow().Cell(field.Index + 1);
+                var formula = cell.FormulaA1;
+                var renamedFormula = rename.Rename(formula);
+                if (renamedFormula != formula)
+                    cell.WriteFormulaA1(renamedFormula);
+            }
         }
 
         /// <summary>
@@ -1309,6 +1354,12 @@ namespace ClosedXML.Excel
             if (XLHelper.IsValidA1Address(name) || XLHelper.IsValidRCAddress(name))
             {
                 message = $"The table name '{name}' is a cell reference.";
+                return false;
+            }
+
+            if (bool.TryParse(name, out _))
+            {
+                message = $"The table name '{name}' is a logical value.";
                 return false;
             }
 
@@ -1829,6 +1880,12 @@ namespace ClosedXML.Excel
             // An insert can move a removed table out of the sheet.
             if (!RangeAddress.IsValid)
                 return;
+
+            if (_nameInTotals is { } nameInTotals)
+            {
+                _nameInTotals = null;
+                RenameInTotals(nameInTotals);
+            }
 
             // The header cells of a removed table can change.
             ForgetFieldNames();

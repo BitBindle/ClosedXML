@@ -63,6 +63,12 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<XLWorksheet> _changedTableSheets = new();
 
         /// <summary>
+        /// Did a table get a new name after the last update of the dependency tree? The text of <c>INDIRECT</c> can have the
+        /// old name or the new name.
+        /// </summary>
+        private bool _hasRenamedTable;
+
+        /// <summary>
         /// The defined names that changed after the last update of the dependency tree. As for a table, a change only adds the
         /// name here. The scope is <c>null</c> for a name with the scope of the workbook.
         /// </summary>
@@ -297,10 +303,11 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Call after a change of the area, the rows, the fields or the name of a table, and after an add or a remove.
+        /// Call after a change of the area, the rows or the fields of a table, and after an add or a remove. Also call it for the
+        /// old name and the new name of a table, if the formulas do not get the new name.
         /// </summary>
         /// <param name="sheet">The sheet of the table.</param>
-        /// <param name="tableName">The name of the table. For a rename, call the method for the old name and the new name.</param>
+        /// <param name="tableName">The name of the table.</param>
         internal void OnTableChanged(XLWorksheet sheet, string tableName)
         {
             OnContentChanged();
@@ -309,6 +316,30 @@ namespace ClosedXML.Excel.CalcEngine
 
             _changedTables.Add(tableName);
             _changedTableSheets.Add(sheet);
+        }
+
+        /// <summary>
+        /// Call after a rename of a table. The formulas already have the new name. They keep their results, so they do not
+        /// become dirty.
+        /// </summary>
+        /// <param name="oldName">The old name of the table.</param>
+        /// <param name="table">The table with its new name.</param>
+        /// <param name="isNewNameUsed">Did a formula have the new name before the rename? It now gets a different result.</param>
+        internal void OnTableRenamed(string oldName, XLTable table, bool isNewNameUsed)
+        {
+            OnContentChanged();
+
+            // INDIRECT also ignores the case of a name.
+            if (!HasCleanFormulas || XLTables.NameComparer.Equals(oldName, table.Name))
+                return;
+
+            _hasRenamedTable = true;
+            _dependencyTree?.RenameTable(oldName, table.Name);
+
+            // The filter gets the name of the table, so it can give a different answer.
+            var isChanged = _changedTables.Remove(oldName);
+            if (isChanged || isNewNameUsed || table.Worksheet.Workbook.CalculationNameFilter is not null)
+                OnTableChanged(table.Worksheet, table.Name);
         }
 
         /// <summary>
@@ -419,10 +450,12 @@ namespace ClosedXML.Excel.CalcEngine
             _formulasCalculatedInLoad = null;
         }
 
+        private bool HasChangedTables => _changedTables.Count > 0 || _hasRenamedTable;
+
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _changedTables.Count > 0 || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
 
         /// <summary>
         /// Mark the formulas that depend on a change after the load, or on a change of a table or a defined name, as dirty. Call
@@ -510,6 +543,7 @@ namespace ClosedXML.Excel.CalcEngine
         private void ForgetChangedObjects()
         {
             _changedTables.Clear();
+            _hasRenamedTable = false;
             _changedTableSheets.Clear();
             _changedNames.Clear();
         }
@@ -615,7 +649,7 @@ namespace ClosedXML.Excel.CalcEngine
                 foreach (var (sheet, area) in _pendingChanges)
                     tree.MarkDirty(new SheetArea(sheet.Name, area));
 
-                if (_changedTables.Count > 0)
+                if (HasChangedTables)
                     tree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
 
                 if (_changedNames.Count > 0)
@@ -629,9 +663,9 @@ namespace ClosedXML.Excel.CalcEngine
                 _dependencyTree = tree;
                 ForgetPendingChanges();
             }
-            else if (_changedTables.Count > 0 || _changedNames.Count > 0)
+            else if (HasChangedTables || _changedNames.Count > 0)
             {
-                if (_changedTables.Count > 0)
+                if (HasChangedTables)
                     _dependencyTree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
 
                 if (_changedNames.Count > 0)
@@ -1237,9 +1271,9 @@ namespace ClosedXML.Excel.CalcEngine
             // The method OnDeletingSheet already makes all formulas dirty.
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
-            // The table already calls OnTableChanged for each change of its fields.
+            // The table already calls OnTableChanged for each change of its fields, and OnTableRenamed for its new name.
         }
     }
 

@@ -197,7 +197,13 @@ that breaks a rule.
 .. image:: img/tables-table-name-structured-reference.png
   :alt: Excel with a formula referencing the table name.
 
-You can change table name through `IXLTable.Name` property.
+You can change table name through `IXLTable.Name` property. The structured references of the workbook then get the new
+name. This applies to cells, defined names, conditional formats, data validations, sparklines and totals. The formulas keep
+their results. A pivot table that uses the table also gets the new name. A text in a formula stays the same, for example
+the text of `INDIRECT`.
+
+A removed table and the object from `IXLRange.AsTable` are not in the list of the sheet. A new name of such an object does
+not change the formulas.
 
 The formula with the structured reference calculates again after a change of the
 table or of its cells.

@@ -721,7 +721,7 @@ namespace ClosedXML.Excel
             foreach (var picture in Pictures)
                 picture.CopyToSheetCopy(targetSheet);
 
-            CopyTablesTo(targetSheet);
+            var newTableNames = CopyTablesTo(targetSheet);
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
             // Pivot tables that share a cache also share its copy in another workbook.
             var pivotCaches = new Dictionary<XLPivotCache, XLPivotCache>();
@@ -740,6 +740,9 @@ namespace ClosedXML.Excel
 
             // The copy of the cells does not copy the sparklines, so copy all sparkline groups here.
             SparklineGroups.CopyTo(targetSheet);
+            if (newTableNames.Count > 0)
+                targetSheet.RenameTablesInRules(new XLTableRename(newTableNames));
+
             // The merge keeps the copied cells. A merge with the check clears all cells except the first cell.
             MergedRanges.ForEach(mr => targetSheet.Range(((XLRangeAddress)mr.RangeAddress).WithoutWorksheet()).Merge(false));
             SelectedRanges.ForEach(sr => targetSheet.SelectedRanges.Add(targetSheet.Range(((XLRangeAddress)sr.RangeAddress).WithoutWorksheet())));
@@ -792,7 +795,8 @@ namespace ClosedXML.Excel
         /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
         /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
         /// </summary>
-        private void CopyTablesTo(XLWorksheet targetSheet)
+        /// <returns>The new names of the tables. The key is the name of the source.</returns>
+        private Dictionary<string, string> CopyTablesTo(XLWorksheet targetSheet)
         {
             var newNames = new Dictionary<string, string>();
             var usedNames = TableNameGenerator.GetTableNames(targetSheet.Workbook);
@@ -809,10 +813,19 @@ namespace ClosedXML.Excel
             }
 
             copies.CopyCalculatedColumnFormulas();
-            if (newNames.Count == 0)
-                return;
+            if (newNames.Count > 0)
+                targetSheet.RenameTablesInFormulas(targetSheet.Tables, Excel.Area.Full, newNames);
 
-            targetSheet.RenameTablesInFormulas(targetSheet.Tables, Excel.Area.Full, newNames);
+            return newNames;
+        }
+
+        /// <summary>
+        /// Change the names of tables in the conditional formats, the data validations and the sparklines of a copied sheet.
+        /// </summary>
+        private void RenameTablesInRules(XLTableRename rename)
+        {
+            foreach (var listener in new IWorkbookListener[] { DataValidations, ConditionalFormats }.Concat(SparklineGroupsInternal))
+                listener.OnReferencesRenamed(rename);
         }
 
         /// <summary>
