@@ -369,6 +369,15 @@ namespace ClosedXML.Excel
             return this;
         }
 
+        /// <summary>
+        /// Get the value that gives a cell the content. A written text loses a <c>'</c> at its start, so a text with this
+        /// character needs a second one.
+        /// </summary>
+        internal static XLCellValue GetValueToWrite(XLCellValue content)
+        {
+            return content.IsText && content.GetText().StartsWith('\'') ? "'" + content.GetText() : content;
+        }
+
         public Boolean GetBoolean() => Value.GetBoolean();
 
         public Double GetDouble() => Value.GetNumber();

@@ -41,25 +41,96 @@ namespace ClosedXML.Excel
 
         private void LoadSheets(String fileName)
         {
-            using (var dSpreadsheet = SpreadsheetDocument.Open(fileName, false))
-                LoadSpreadsheetDocument(dSpreadsheet);
+            if (LoadPackage(fileName) is { } copy)
+                UseTransitionalSource(copy);
         }
 
         private void LoadSheets(Stream stream)
         {
             using (var dSpreadsheet = SpreadsheetDocument.Open(stream, false))
-                LoadSpreadsheetDocument(dSpreadsheet);
+            {
+                if (TryLoadTransitional(dSpreadsheet))
+                    return;
+            }
+
+            UseTransitionalSource(LoadStrictPackage(stream));
         }
 
         private void LoadSheetsFromTemplate(String fileName)
         {
-            using (var dSpreadsheet = SpreadsheetDocument.CreateFromTemplate(fileName))
-                LoadSpreadsheetDocument(dSpreadsheet);
+            LoadPackage(fileName)?.Dispose();
 
             // If we load a workbook as a template, we have to treat it as a "new" workbook.
             // The original file will NOT be copied into place before changes are applied
             // Hence all loaded RelIds have to be cleared
             ResetAllRelIds();
+        }
+
+        /// <summary>
+        /// Load a package in the strict format or in the transitional format.
+        /// </summary>
+        /// <returns>The transitional copy of a strict package, or <c>null</c> for a transitional package.</returns>
+        private MemoryStream? LoadPackage(String fileName)
+        {
+            using (var dSpreadsheet = SpreadsheetDocument.Open(fileName, false))
+            {
+                if (TryLoadTransitional(dSpreadsheet))
+                    return null;
+            }
+
+            using var stream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return LoadStrictPackage(stream);
+        }
+
+        private Boolean TryLoadTransitional(SpreadsheetDocument dSpreadsheet)
+        {
+            if (dSpreadsheet.StrictRelationshipFound)
+                return false;
+
+            LoadSpreadsheetDocument(dSpreadsheet, isStrict: false);
+            return true;
+        }
+
+        /// <summary>
+        /// Load a package in the strict format through a transitional copy in memory.
+        /// </summary>
+        /// <returns>The transitional copy.</returns>
+        private MemoryStream LoadStrictPackage(Stream stream)
+        {
+            var copy = new MemoryStream();
+            try
+            {
+                StrictPackageConverter.WriteTransitional(stream, copy);
+                using var dSpreadsheet = SpreadsheetDocument.Open(copy, false);
+                LoadSpreadsheetDocument(dSpreadsheet, isStrict: true);
+                return copy;
+            }
+            catch
+            {
+                copy.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Use the transitional copy as the source of the next save. A save writes transitional parts, and a package
+        /// must not have parts in both formats. The file or the stream of the user stays the target of the save.
+        /// </summary>
+        private void UseTransitionalSource(MemoryStream copy)
+        {
+            _loadSource = XLLoadSource.Stream;
+            _originalStream = copy;
+            _originalStreamIsCopy = true;
+        }
+
+        /// <summary>
+        /// Does the workbook use the date system of the strict format that has all ISO 8601 dates? The OpenXML SDK does
+        /// not know the attribute. Excel always writes <c>0</c> to a strict file.
+        /// </summary>
+        private static Boolean HasFullDateRange(WorkbookProperties? properties)
+        {
+            return properties is not null &&
+                   properties.GetAttributes().Any(attribute => attribute is { LocalName: OpenXmlConst.DateCompatibility, Value: "0" or "false" });
         }
 
         private void ResetAllRelIds()
@@ -107,15 +178,20 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet)
+        private void LoadSpreadsheetDocument(SpreadsheetDocument dSpreadsheet, Boolean isStrict)
         {
             CalcEngine.OnLoading();
             ShapeIdManager = new XLIdManager();
             SetProperties(dSpreadsheet);
 
             var workbookPart = dSpreadsheet.WorkbookPart ?? throw PartStructureException.RequiredElementIsMissing("workbook");
-            var context = new LoadContext { DynamicArrayMetaIndexes = DynamicArrayMetadata.GetIndexes(workbookPart) };
             var workbook = workbookPart.Workbook ?? throw PartStructureException.RequiredElementIsMissing("workbook");
+            var context = new LoadContext
+            {
+                DynamicArrayMetaIndexes = DynamicArrayMetadata.GetIndexes(workbookPart),
+                HasFullDateRange = HasFullDateRange(workbook.WorkbookProperties),
+                IsStrict = isStrict
+            };
 
             LoadWorkbookTheme(workbookPart.ThemePart, this);
             SavedTheme = (XLTheme)Theme with { };

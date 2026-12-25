@@ -1317,7 +1317,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Read the names and the new formulas of the table columns before the shift moves the cells.
+        /// Read the names and the new formulas of the table columns before the shift moves the cells. A total that leaves its
+        /// table gets the name of the table.
         /// </summary>
         private void ReadTableColumns(XLCellShift shift)
         {
@@ -1326,6 +1327,10 @@ namespace ClosedXML.Excel
                 table.ReadFieldNames(shift);
                 table.ReadColumnFormulas(shift);
             }
+
+            // The user can add a removed table again.
+            foreach (var table in Worksheet.Tables.GetAllTables())
+                table.WriteTableNameInTotals(shift);
         }
 
         /// <summary>

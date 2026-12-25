@@ -152,6 +152,10 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * The result of ``CHOOSECOLS``, ``CHOOSEROWS``, ``EXPAND``, ``HSTACK``, ``VSTACK``, ``WRAPCOLS`` and
   ``WRAPROWS`` is ``#NUM!`` if it does not fit in the sheet or has more than 16,777,216 items. The
   result of ``TOCOL`` and ``TOROW`` is ``#NUM!`` if it does not fit in one column or one row.
+* An array that the calculation creates can have at most 67,108,864 items. This is the number of cells in
+  64 full columns. A formula that needs a larger array gives ``#NUM!``, e.g. ``SUM(1:1048576*2)`` or
+  ``MDETERM(1:1048576)``. The limit also applies to the array that ``IXLWorksheet.EvaluateFormula``
+  returns. Without this limit, one formula needs hundreds of gigabytes of memory.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.
@@ -236,6 +240,39 @@ lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.
 They add the numbers in the order of the arguments, and the cells of a range row by row. For example,
 ``SUM(0.1,0.2,-0.3)`` gives ``0``. ``PERCENTOF`` divides two results of ``SUM``. The other functions, for example
 ``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the exact result of the last addition.
+
+Arguments of functions
+======================
+
+The functions read their arguments as Excel does:
+
+* A few functions use the next whole number, if a number is at most 2\ :sup:`-22` below it. For example,
+  ``INDEX({4,5,6},2.9999999)`` gives ``6``. The other functions remove the fraction. These are the functions with the
+  rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``MAKEARRAY``,
+  ``MUNIT``, ``RANDARRAY``, ``REPLACE``, ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TEXTAFTER``,
+  ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM`` and the database functions.
+* ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
+  nearest second.
+* Some functions use the default value of an optional argument that has a comma but no value. For example,
+  ``FIXED(2.344,)`` gives ``2.34``. A blank cell is ``0``. These are the functions with the rule: ``ACCRINT``,
+  ``ACCRINTM``, ``ADDRESS``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``, ``DEC2OCT``,
+  ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``,
+  ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
+* A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
+  ``EDATE(,3)``.
+* ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
+  ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
+  value. The result is ``#VALUE!``.
+* A text with separators of thousands is a number only if the separators are at correct positions:
+
+  * A digit that is not zero is before the first separator.
+  * Three digits are between two separators. A culture with groups of a different size also accepts this size.
+  * Three digits or more are after the last separator.
+
+  For example, ``"2,500"*1`` gives ``2500`` in the culture ``en-US``. But ``"3,7"*1``, ``"0,750"*1`` and
+  ``"1,23,456"*1`` give ``#VALUE!``.
+
+The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 
 Local names and lambdas
 =======================

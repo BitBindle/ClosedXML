@@ -1,3 +1,4 @@
+using System;
 using ClosedXML.Excel.CalcEngine.Functions;
 using NUnit.Framework;
 
@@ -18,6 +19,34 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             Assert.IsTrue(XLMath.IsOdd(3));
             Assert.IsFalse(XLMath.IsOdd(2));
+        }
+
+        // The limit 2^-22 is between 2.39E-7 and 2.384E-7. Excel gives FACT(10.99999976) as FACT(10), and
+        // FACT(10.9999997616) as FACT(11).
+        [TestCase(10.99999976, 10, 10)]
+        [TestCase(10.9999997616, 11, 11)]
+        [TestCase(10.00000024, 10, 10)]
+        [TestCase(-10.99999976, -10, -11)]
+        [TestCase(-10.9999997616, -11, -11)]
+        [TestCase(-10.0000002, -10, -10)]
+        [Issue("20")]
+        public void Nearly_whole_number_is_whole_number(double value, double whole, double lowerWhole)
+        {
+            Assert.AreEqual(whole, XLMath.ToWholeNumber(value));
+            Assert.AreEqual(lowerWhole, XLMath.ToLowerWholeNumber(value));
+        }
+
+        [Test]
+        [Issue("20")]
+        public void Number_with_fraction_loses_fraction()
+        {
+            // The step is 1E-6, and no fraction is nearer to a whole number.
+            for (var millionths = -2_000_000; millionths <= 2_000_000; millionths++)
+            {
+                var value = millionths / 1E6;
+                if (Math.Truncate(value) != XLMath.ToWholeNumber(value) || Math.Floor(value) != XLMath.ToLowerWholeNumber(value))
+                    Assert.Fail($"{value} has a different whole number.");
+            }
         }
 
         [Test]

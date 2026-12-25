@@ -575,6 +575,90 @@ public class TableTotalCellTests
         CollectionAssert.AreEqual(Enumerable.Repeat(XLTotalsRowFunction.None, table.Fields.Count() - 1), table.Fields.SkipLast(1).Select(field => field.TotalsRowFunction));
     }
 
+    [TestCase("A", "New", "B", "SUM([A])", "SUM(T[A])", 1)]
+    [TestCase("A", "New", "B", "SUM([@A],[#Data],[[A]:[A]])", "SUM(T[@A],T[#Data],T[[A]:[A]])", null)]
+    [TestCase("A", "New", "B", "ROWS([#Data])+SUM(T[A])", "ROWS(T[#Data])+SUM(T[A])", 2)]
+    [TestCase("New", "B", "A", "SUM([[A]:[B]])+MAX([B])", "SUM(#REF!)+MAX(T[B])", null)]
+    [TestCase("3", "1", "A", "SUM([A])", "SUM(#REF!)", null)]
+    [Issue("230")]
+    public void Total_of_the_user_has_its_table_when_a_new_header_row_removes_its_field(string firstName, string secondName, string totalsColumn, string formula, string expectedFormula, double? expectedValue)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        ws.Cell("A2").InsertData(new object[] { (firstName, secondName) });
+        table.Field(totalsColumn).TotalsRowFormulaA1 = formula;
+
+        // The new totals row moves the old one below the table.
+        table.Resize("A2:B4");
+
+        var cell = ws.Cell(totalsColumn + "6");
+        Assert.AreEqual(expectedFormula, cell.FormulaA1);
+        Assert.AreEqual(expectedValue is { } value ? (XLCellValue)value : cell.Value, cell.Value);
+        Assert.AreEqual(expectedValue is null, cell.Value.IsError);
+    }
+
+    [TestCase("B2:B2", true, "B6")]
+    [TestCase("B4:B5", true, "B6")]
+    [TestCase("B5:B5", false, "C5")]
+    [Issue("230")]
+    public void Total_of_the_user_has_its_table_when_an_insert_moves_only_its_cell_out_of_the_table(string range, bool insertRows, string totalsCell)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("A").TotalsRowFormulaA1 = "MAX([A])";
+        table.Field("B").TotalsRowFormulaA1 = "SUM([A])";
+
+        if (insertRows)
+            ws.Range(range).InsertRowsAbove(1);
+        else
+            ws.Range(range).InsertColumnsBefore(1);
+
+        Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
+        Assert.AreEqual(("SUM(T[A])", (XLCellValue)6), (ws.Cell(totalsCell).FormulaA1, ws.Cell(totalsCell).Value));
+        Assert.AreEqual("MAX([A])", ws.Cell("A5").FormulaA1);
+    }
+
+    [TestCase(null, "SUM(T[A])")]
+    [TestCase("F1:G2", "SUM([A])")]
+    [TestCase("B1:B5", "SUM([A])")]
+    [Issue("230")]
+    public void Total_that_leaves_a_removed_table_has_the_name_only_if_no_other_table_has_the_reference(string otherRange, string expectedFormula)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("B").TotalsRowFormulaA1 = "SUM([A])";
+        ws.Tables.Remove("T");
+
+        // The first table has the name of the removed table. The second one has its cells.
+        if (otherRange is not null)
+            ws.Range(otherRange).CreateTable(otherRange == "F1:G2" ? "T" : "Other");
+
+        table.Resize("A1:A5");
+        Assert.AreEqual(expectedFormula, ws.Cell("B5").FormulaA1);
+
+        if (otherRange is null)
+        {
+            ws.Tables.Add(table);
+            Assert.AreEqual((XLCellValue)6, ws.Cell("B5").Value);
+        }
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Text_of_a_label_keeps_its_quote_when_the_totals_row_comes_back()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        table.Worksheet.Tables.Remove("T");
+        table.Worksheet.Cell("A5").Value = "''total";
+
+        table.SetShowTotalsRow(false).SetShowTotalsRow();
+        Assert.AreEqual("'total", table.Worksheet.Cell("A5").GetText());
+    }
+
     /// <summary>
     /// Create the table A1:B5 with a sum in each totals cell.
     /// </summary>
