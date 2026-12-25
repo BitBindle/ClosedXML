@@ -1287,6 +1287,11 @@ namespace ClosedXML.Excel
 
         public XLColumn Column(Int32 columnNumber)
         {
+            return Column(columnNumber, true);
+        }
+
+        internal XLColumn Column(Int32 columnNumber, Boolean pingCells)
+        {
             if (columnNumber <= 0 || columnNumber > XLHelper.MaxColumnNumber)
                 throw new ArgumentOutOfRangeException(nameof(columnNumber), $"Column number must be between 1 and {XLHelper.MaxColumnNumber}");
 
@@ -1294,9 +1299,12 @@ namespace ClosedXML.Excel
                 return column;
             else
             {
-                // This is a new column so we're going to reference all
-                // cells in this column to preserve their formatting
-                Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
+                if (pingCells)
+                {
+                    // This is a new column so we're going to reference all
+                    // cells in this column to preserve their formatting
+                    Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
+                }
 
                 column = RangeFactory.CreateColumn(columnNumber);
                 if (Internals.ColumnsCollection.Tail is { } tail && tail.Contains(columnNumber))
