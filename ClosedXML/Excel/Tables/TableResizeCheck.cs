@@ -11,8 +11,8 @@ internal static class TableResizeCheck
     /// <param name="newRange">The new range of the table.</param>
     /// <param name="totalsRowChange">The number of rows that the totals row moves down. It is negative if the row moves up.</param>
     /// <exception cref="InvalidOperationException">
-    /// The new range has no place for the header row, a data row and the totals row. Or it overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some of
-    /// their cells, or it moves the new header row.
+    /// The new range has no place for the header row, a data row and the totals row. Or it overlaps a different table or the
+    /// autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it moves the new header row.
     /// </exception>
     internal static void ThrowIfOtherRangeChanges(XLTable table, XLRange newRange, int totalsRowChange)
     {

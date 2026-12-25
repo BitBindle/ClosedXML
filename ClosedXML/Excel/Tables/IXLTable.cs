@@ -300,8 +300,8 @@ namespace ClosedXML.Excel
         /// <param name="range">The new table range.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLRange range);
@@ -312,8 +312,8 @@ namespace ClosedXML.Excel
         /// <param name="rangeAddress">The range boundaries.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLRangeAddress rangeAddress);
@@ -324,8 +324,8 @@ namespace ClosedXML.Excel
         /// <param name="rangeAddress">The range boundaries.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(string rangeAddress);
@@ -337,8 +337,8 @@ namespace ClosedXML.Excel
         /// <param name="lastCell">The last cell in the range.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLCell firstCell, IXLCell lastCell);
@@ -350,8 +350,8 @@ namespace ClosedXML.Excel
         /// <param name="lastCellAddress">The last cell address in the worksheet.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(string firstCellAddress, string lastCellAddress);
@@ -363,8 +363,8 @@ namespace ClosedXML.Excel
         /// <param name="lastCellAddress">The last cell address in the worksheet.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLAddress firstCellAddress, IXLAddress lastCellAddress);
@@ -378,8 +378,8 @@ namespace ClosedXML.Excel
         /// <param name="lastCellColumn">The last cell's column of the range to return.</param>
         /// <exception cref="InvalidOperationException">
         /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some
-        /// of their cells, or it moves the header cells of the new range. The table does not change.
+        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn);
