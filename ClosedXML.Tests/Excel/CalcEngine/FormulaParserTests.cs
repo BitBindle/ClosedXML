@@ -154,7 +154,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [TestCase("=2^3", 8)]
-        [TestCase("=4^1.5", 8)]
+        [TestCase("=4^0.5", 2)]
         [TestCase("=3*2", 6)]
         [TestCase("=6/2", 3)]
         [TestCase("=3/2", 1.5)]

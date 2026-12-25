@@ -17,7 +17,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         public static double ATanh(double x)
         {
-            return (Math.Log((1.0 + x) / (1.0 - x)) / 2.0);
+            // The logarithm has few digits for a small number. The limit is between two recorded results of Excel.
+            const double maxSmallNumber = 0.00010285;
+            return Math.Abs(x) < maxSmallNumber
+                ? x + x * x * x / 3
+                : Math.Log((1.0 + x) / (1.0 - x)) / 2.0;
         }
 
         public static double Csch(double x)
@@ -169,7 +173,43 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (Math.Abs(left - right) > 1e-13 * Math.Max(Math.Abs(left), Math.Abs(right)))
                 return left.CompareTo(right);
 
-            return RoundToDigits(left, "G15").CompareTo(RoundToDigits(right, "G15"));
+            return RoundHalfUpAt15Digits(left).CompareTo(RoundHalfUpAt15Digits(right));
+        }
+
+        /// <summary>
+        /// Round a number to 15 significant digits. The format <c>G15</c> of .NET rounds 1000000000000005 down to the even digit,
+        /// but Excel rounds it up.
+        /// </summary>
+        private static double RoundHalfUpAt15Digits(double value)
+        {
+            // The text has 21 digits, e.g. -1.00000000000000500000E+015.
+            Span<char> text = stackalloc char[MaxDoubleTextLength];
+            value.TryFormat(text, out var length, "E20", CultureInfo.InvariantCulture);
+            var digits = text[..length];
+            var point = digits.IndexOf('.');
+            const int decimalPlaces = 14;
+            var isTie = digits.Slice(point + 1 + decimalPlaces, 20 - decimalPlaces) is "500000";
+            if (!isTie)
+                return RoundToDigits(value, "G15");
+
+            // A 6 rounds up in each case.
+            digits[point + 1 + decimalPlaces] = '6';
+            return RoundToDigits(double.Parse(digits, CultureInfo.InvariantCulture), "G15");
+        }
+
+        /// <summary>
+        /// Get zero for the result of a multiplication or a division that has less than the 53 bits of a double. Excel does this
+        /// for each such result, but not for an addition or a subtraction.
+        /// </summary>
+        internal static double ToZeroIfSubnormal(double result) => double.IsSubnormal(result) ? 0 : result;
+
+        /// <summary>
+        /// Is the number zero as a logical value and for <c>SIGN</c>? Excel uses zero also for a very small positive number.
+        /// </summary>
+        internal static bool IsZeroAsLogical(double number)
+        {
+            const double minPositive = 1e-309;
+            return number is >= 0 and < minPositive;
         }
 
         /// <summary>
@@ -177,14 +217,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// last operation of a formula, e.g. <c>0.1+0.2-0.3</c>.
         /// </summary>
         /// <remarks>
-        /// The operands of an almost zero result differ by less than 8 units in the last place. The rule comes from the
-        /// results of Excel 16 for 406 pairs of numbers.
+        /// The operands of an almost zero result differ by less than 8 units in the last place of the left operand. The rule comes
+        /// from the results of Excel 16 for 406 pairs of numbers.
         /// </remarks>
-        public static double ToZeroIfAlmostZero(double result, double left, double right)
+        public static double ToZeroIfAlmostZero(double result, double left)
         {
             // A number has 53 significant bits. The difference of 8 units in the last place uses the last four bits.
             const int maxExponentDifference = 49;
-            return Math.ILogB(result) < Math.ILogB(Math.Max(Math.Abs(left), Math.Abs(right))) - maxExponentDifference
+            return left != 0 && Math.ILogB(result) < Math.ILogB(left) - maxExponentDifference
                 ? 0
                 : result;
         }
@@ -257,17 +297,58 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// Raise a number to a power. A negative number has a real power also for the reciprocal of an odd whole number, e.g.
-        /// <c>(-8)^(1/3)</c> is <c>-2</c>.
+        /// <c>(-8)^(1/3)</c>.
         /// </summary>
-        /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
-        internal static double Pow(double value, double power)
+        /// <remarks>
+        /// The result has the rounding errors of Excel, e.g. <c>27^(1/3)</c> is <c>2.9999999999999996</c>. Recorded results of Excel
+        /// agree with these steps to the last digit.
+        /// </remarks>
+        internal static OneOf<double, XLError> Pow(double value, double power)
         {
-            if (value >= 0 || power == Math.Truncate(power))
-                return Math.Pow(value, power);
+            if (value == 0 && power <= 0)
+                return power == 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
 
-            // The reciprocal has the 15 digits of a number in a formula, e.g. it is 3 for 0.333333333333333.
-            var root = RoundToDigits(1 / power, "G15");
-            return Math.Abs(root % 2) == 1 ? -Math.Pow(-value, power) : double.NaN;
+            // The powers of 10 have no rounding error.
+            if (value == 10 && power == Math.Truncate(power))
+                return ToFinite(ToZeroIfSubnormal(Math.Pow(value, power)));
+
+            var positivePower = PowPositive(value, Math.Abs(power));
+            if (power > 0)
+                return ToFinite(positivePower);
+
+            return positivePower == 0 ? XLError.DivisionByZero : ToFinite(ToZeroIfSubnormal(1 / positivePower));
+
+            static OneOf<double, XLError> ToFinite(double number) => double.IsFinite(number) ? number : XLError.NumberInvalid;
+        }
+
+        /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
+        private static double PowPositive(double value, double power)
+        {
+            if (power == Math.Truncate(power))
+                return power < uint.MaxValue ? PowBySquares(value, (uint)power) : Math.Pow(value, power);
+
+            if (value < 0)
+            {
+                // The reciprocal has the 15 digits of a number in a formula, e.g. it is 3 for 0.333333333333333.
+                var root = RoundToDigits(1 / power, "G15");
+                return root % 2 == 1 ? -PowPositive(-value, power) : double.NaN;
+            }
+
+            return power == 0.5 ? Math.Sqrt(value) : Math.Exp(power * Math.Log(value));
+        }
+
+        private static double PowBySquares(double value, uint power)
+        {
+            var result = 1.0;
+            for (var square = value; ; square = ToZeroIfSubnormal(square * square))
+            {
+                if ((power & 1) == 1)
+                    result = ToZeroIfSubnormal(result * square);
+
+                power >>= 1;
+                if (power == 0)
+                    return result;
+            }
         }
 
         /// <summary>

@@ -240,7 +240,7 @@ Last addition or subtraction
 
 The last operation of a formula can be an addition or a subtraction. If its result is almost zero, the formula gives
 ``0``, as in Excel. For example, ``0.1+0.2-0.3`` gives ``0`` and not ``5.55E-17``. The limit is a difference of less
-than 8 units in the last place of the operands.
+than 8 units in the last place of the left operand.
 
 An operation in braces or in a function gives the exact result, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
 lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.2,0.3)`` gives ``0``.
@@ -249,6 +249,17 @@ lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.
 They add the numbers in the order of the arguments, and the cells of a range row by row. For example,
 ``SUM(0.1,0.2,-0.3)`` gives ``0``. ``PERCENTOF`` divides two results of ``SUM``. The other functions, for example
 ``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the exact result of the last addition.
+
+Powers and very small numbers
+=============================
+
+The operator ``^`` and ``POWER`` calculate with the steps of Excel, so the result has the same last digit. A whole power
+uses repeated squares, a different power uses a logarithm, and a negative power is a reciprocal. For example,
+``8^(1/3)`` is ``1.9999999999999998``. A text and a comparison have 15 digits, so ``8^(1/3)=2`` is ``TRUE``. But
+``INT(8^(1/3))`` is ``1``.
+
+A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference and ``EXP`` can be smaller.
+``IF``, ``NOT`` and ``SIGN`` read a positive number below 1E-309 as ``0``.
 
 Arguments of functions
 ======================

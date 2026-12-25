@@ -330,6 +330,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("1E-300-1E-300*(1+0.000000000000001)", 0)]
         [TestCase("LAMBDA(a,b,a-b)(A1,B1)", 0)]
         [TestCase("0-0", 0)]
+        // The rule uses the size of the left operand.
+        [TestCase("(2+5*2^-51)-(2-2^-51)", 0)]
+        [TestCase("(2-2^-51)-(2+5*2^-51)", -2.6645352591003757E-15)]
+        [TestCase("SUM(2-2^-51,-(2+5*2^-51))", -2.6645352591003757E-15)]
         [TestCase("(A1-B1)", 5.5511151231257827E-17)]
         [TestCase("1*(A1-B1)", 5.5511151231257827E-17)]
         [TestCase("-(A1-B1)", -5.5511151231257827E-17)]

@@ -431,7 +431,7 @@ internal static class Distributions
 
     private static ScalarValue Phi(CalcContext ctx, double x)
     {
-        return NormalDistribution.Density(x);
+        return XLMath.ToZeroIfSubnormal(NormalDistribution.Density(x));
     }
 
     private static ScalarValue TTails(CalcContext ctx, double x, double degreesOfFreedom, double tails)

@@ -615,7 +615,7 @@ namespace ClosedXML.Excel.CalcEngine
                     error = default;
                     return true;
                 case NumberValue:
-                    value = _number != 0;
+                    value = !Functions.XLMath.IsZeroAsLogical(_number);
                     error = default;
                     return true;
                 case TextValue when (StringComparer.OrdinalIgnoreCase.Equals(TextOrThrow, "TRUE")):

@@ -137,7 +137,7 @@ internal static class UnitConverter
         Add(new Unit(Quantity.Distance, Angstrom, Prefixes.Decimal), "ang");
         Add(new Unit(Quantity.Distance, 45 * Inch), "ell");
         Add(new Unit(Quantity.Distance, LightYear, Prefixes.Decimal), "ly");
-        Add(new Unit(Quantity.Distance, 3.08567758149137e16, Prefixes.Decimal), "parsec", "pc");
+        Add(new Unit(Quantity.Distance, 3.0856775812815532e16, Prefixes.Decimal), "parsec", "pc");
         Add(new Unit(Quantity.Distance, Pica), "Picapt", "Pica");
         Add(new Unit(Quantity.Distance, Inch / 6), "pica");
         Add(new Unit(Quantity.Distance, SurveyMile), "survey_mi");
