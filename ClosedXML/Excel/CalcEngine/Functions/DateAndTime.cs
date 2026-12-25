@@ -41,7 +41,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("WORKDAY", 2, 3, AdaptLastOptional(Workday), FunctionFlags.Range, AllowRange.Only, 2); // Returns the serial number of the date before or after a specified number of workdays
             ce.RegisterFunction("WORKDAY.INTL", 2, 4, AdaptLastTwoOptional(WorkdayIntl), FunctionFlags.Range, AllowRange.Only, 3); // Returns the serial number of the date before or after a specified number of workdays with custom weekend days
             ce.RegisterFunction("YEAR", 1, 1, Adapt(Year), FunctionFlags.Scalar); // Converts a serial number to a year
-            ce.RegisterFunction("YEARFRAC", 2, 3, AdaptLastOptional(YearFrac, 0), FunctionFlags.Scalar); // Returns the year fraction representing the number of whole days between start_date and end_date
+            ce.RegisterFunction("YEARFRAC", 2, 3, AdaptWithoutLogical(3, static (ctx, x) => YearFrac(ctx, x[0], x[1], x[2])), FunctionFlags.Scalar); // Returns the year fraction representing the number of whole days between start_date and end_date
         }
 
         private static int BusinessDaysUntil(CalcContext ctx, int firstDay, int lastDay, ICollection<int> distinctHolidays, WeekendDays weekend)
@@ -687,7 +687,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return DateParts.From(ctx, serialDate).Year;
         }
 
-        private static ScalarValue YearFrac(CalcContext ctx, double startDateTime, double endDateTime, double basis = 0)
+        private static ScalarValue YearFrac(CalcContext ctx, double startDateTime, double endDateTime, double basis)
         {
             if (!TryGetDate(ctx, startDateTime, out var startDate))
                 return XLError.NumberInvalid;
@@ -695,58 +695,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, endDateTime, out var endDate))
                 return XLError.NumberInvalid;
 
-            if (basis is < 0 or >= 5)
+            if (!DayCount.TryCreate(basis, out var dayCount))
                 return XLError.NumberInvalid;
 
             // The order of the dates has no effect.
             if (startDate > endDate)
                 (startDate, endDate) = (endDate, startDate);
 
-            var option = checked((int)Math.Truncate(basis));
-            var yearFrac = option switch
-            {
-                0 => Days360(ctx, startDate, endDate, false) / 360.0,                 // US 30/360
-                1 => (endDate - startDate) / GetYearLength(ctx, startDate, endDate),  // Actual/Actual
-                2 => (endDate - startDate) / 360.0,                                   // Actual/360
-                3 => (endDate - startDate) / 365.0,                                   // Actual/365
-                _ => Days360(ctx, startDate, endDate, true) / 360.0,                  // EU 30/360
-            };
-
-            return Math.Abs(yearFrac);
-
-            static double GetYearLength(CalcContext ctx, int startDate, int endDate)
-            {
-                var start = DateParts.From(ctx, startDate);
-                var end = DateParts.From(ctx, endDate);
-                var startYear = start.Year;
-                var endYear = end.Year;
-
-                // A period of one year or less uses the length of one year. It is a leap year only if the period has
-                // February 29 or if the period is in one leap year.
-                if (startYear == endYear)
-                    return DateTime.IsLeapYear(startYear) ? 366 : 365;
-
-                var startsBeforeMarch = start.Month < 3;
-                var endsAfterFebruary28 = end.Month > 2 || end is { Month: 2, Day: 29 };
-                var isYearOrLess = startYear + 1 == endYear && (start.Month > end.Month || (start.Month == end.Month && start.Day >= end.Day));
-                if (isYearOrLess)
-                {
-                    var hasLeapDay = (DateTime.IsLeapYear(startYear) && startsBeforeMarch) ||
-                                     (DateTime.IsLeapYear(endYear) && endsAfterFebruary28);
-                    return hasLeapDay ? 366 : 365;
-                }
-
-                var totalDays = 0;
-                for (var year = startYear; year <= endYear; year++)
-                {
-                    ctx.ThrowIfCancelled();
-
-                    // For purposes of average year, 1900 is not counted as a leap year
-                    totalDays += DateTime.IsLeapYear(year) ? 366 : 365;
-                }
-
-                return totalDays / (double)(endYear - startYear + 1);
-            }
+            var start = DateParts.From(ctx, startDate);
+            var end = DateParts.From(ctx, endDate);
+            return dayCount.GetDays(start, end) / dayCount.GetYearLength(ctx, start, end);
         }
 
         private static bool TryGetDate(CalcContext ctx, ScalarValue value, out int serialDate, out XLError error, bool acceptLogical = false)
@@ -791,7 +749,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return true;
         }
 
-        private static bool TryGetDate(CalcContext ctx, double serialDateTime, out int serialDate)
+        internal static bool TryGetDate(CalcContext ctx, double serialDateTime, out int serialDate)
         {
             if (serialDateTime < 0 || serialDateTime >= ctx.DateSystemUpperLimit)
             {
@@ -815,8 +773,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// A date type unconstrained by DateTime limitations (1900-01-00 or 1900-02-29).
         /// Has some similar methods as DateTime, but without limit checks.
         /// </summary>
-        private readonly record struct DateParts(int Year, int Month, int Day)
+        internal readonly record struct DateParts(int Year, int Month, int Day)
         {
+            private const int DaysPer400Years = 146097;
+
             private static readonly int[] DaysToMonth365 = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
 
             private static readonly int[] DaysToMonth366 = { 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366 };
@@ -825,7 +785,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             private static readonly DateParts Feb29 = new(1900, 2, 29);
 
-            internal int SerialDate => (int)(new DateTime(Year, Month, 1).ToSerialDateTime()) + Day - 1;
+            /// <summary>
+            /// The serial date of the 1900 date system. A coupon period can also start before 1900 or end after 9999. Such
+            /// a date uses the same day of a different year, because 400 years always have the same number of days.
+            /// </summary>
+            internal int SerialDate => Year switch
+            {
+                < 1900 => (this with { Year = Year + 400 }).SerialDate - DaysPer400Years - 1, // Don't count 1900-02-29.
+                > 9999 => (this with { Year = Year - 400 }).SerialDate + DaysPer400Years,
+                _ => (int)(new DateTime(Year, Month, 1).ToSerialDateTime()) + Day - 1,
+            };
 
             public DayOfWeek DayOfWeek => (DayOfWeek)((WeekdayCalc(SerialDate) + 7 - 1) % 7);
 
@@ -840,6 +809,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return SerialDate - startOfYear.SerialDate + 1;
                 }
             }
+
+            public static bool operator >(DateParts left, DateParts right) => left.CompareTo(right) > 0;
+
+            public static bool operator <(DateParts left, DateParts right) => left.CompareTo(right) < 0;
+
+            private int CompareTo(DateParts other) => (Year, Month, Day).CompareTo((other.Year, other.Month, other.Day));
 
             internal static DateParts From(CalcContext ctx, int serialDate)
             {
@@ -892,7 +867,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (Year == 1900 && Month == 2 && Day == 28)
                     return false;
 
-                return Day == DateTime.DaysInMonth(Year, Month);
+                return Day == DaysInMonth(Year, Month);
             }
 
             internal DateParts AddMonths(int months)
