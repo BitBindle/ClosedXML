@@ -417,9 +417,13 @@ namespace ClosedXML.Excel.CalcEngine
             static bool HasLargeExponent(ReadOnlySpan<char> text)
             {
                 var index = text.LastIndexOfAny('e', 'E');
-                return index >= 0 &&
-                       (text[..index].IndexOfAnyInRange('1', '9') >= 0 || text[..index].IndexOfAny('.', ',') < 0) &&
-                       double.TryParse(text[(index + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var exponent) && Math.Abs(exponent) > maxExponent;
+                if (index < 0 || (text[..index].IndexOfAnyInRange('1', '9') < 0 && text[..index].IndexOfAny('.', ',') >= 0))
+                    return false;
+
+                // A parenthesis or the symbol of a currency can be after the digits.
+                var exponentText = text[(index + 1)..];
+                exponentText = exponentText[..(exponentText.LastIndexOfAnyInRange('0', '9') + 1)];
+                return double.TryParse(exponentText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var exponent) && Math.Abs(exponent) > maxExponent;
             }
         }
 

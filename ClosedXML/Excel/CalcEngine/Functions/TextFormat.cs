@@ -258,6 +258,10 @@ internal sealed class TextFormat
         if (!section.IsValid)
             return null;
 
+        // An empty format shows the number, but Excel shows nothing for a format without a visible part, e.g. "ggg".
+        if (result.Length == 0)
+            result.Append("\"\"");
+
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
         var format = new TextFormat(new NumberFormat(result.ToString()), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, showsSignOfSmallNumber);
         var isFixedFraction = !hasSections && !section.HasDate && section.HasOneSlash && !numerator.Equals(default);
