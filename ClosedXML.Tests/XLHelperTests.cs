@@ -285,5 +285,19 @@ namespace ClosedXML.Tests
             var rangeAddress = new XLRangeAddress(ws, text);
             Assert.AreEqual(expected, rangeAddress.FirstAddress + ":" + rangeAddress.LastAddress);
         }
+
+        // The conversion rounds to milliseconds, so the largest number of the year 9999 has no date.
+        [TestCase(-657435, false)]
+        [TestCase(-657434.999, true)]
+        [TestCase(0, true)]
+        [TestCase(2958465.99999999, true)]
+        [TestCase(2958465.999999999, false)]
+        [TestCase(2958466, false)]
+        public void Valid_serial_date_has_a_date(double serialDate, bool isValid)
+        {
+            Assert.AreEqual(isValid, serialDate.IsValidOADateNumber());
+            Assert.That(() => DateTime.FromOADate(serialDate), isValid ? Throws.Nothing : Throws.ArgumentException);
+            Assert.AreEqual(isValid, ((XLCellValue)serialDate).TryConvert(out DateTime _));
+        }
     }
 }

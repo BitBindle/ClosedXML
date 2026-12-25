@@ -34,29 +34,36 @@ namespace ClosedXML.Excel
 
         public void Clear(bool reapply)
         {
-            _filters.Clear();
-            _regularValues.Clear();
-            FilterType = XLFilterType.None;
-            OtherFilter = null;
-            CalendarType = null;
-            OptionalValue = null;
-            Extensions = null;
-            _autoFilter.Extensions = null;
-            if (reapply)
-                _autoFilter.Reapply();
+            Change(() =>
+            {
+                _filters.Clear();
+                _regularValues.Clear();
+                FilterType = XLFilterType.None;
+                OtherFilter = null;
+                CalendarType = null;
+                OptionalValue = null;
+                Extensions = null;
+                _autoFilter.Extensions = null;
+            }, reapply);
         }
 
         public IXLFilteredColumn AddFilter(XLCellValue value, bool reapply)
         {
-            SwitchFilter(XLFilterType.Regular);
-            AddFilter(XLFilter.CreateRegularFilter(value.ToString()), reapply);
+            Change(() =>
+            {
+                SwitchFilter(XLFilterType.Regular);
+                AddFilter(XLFilter.CreateRegularFilter(value.ToString()));
+            }, reapply);
             return this;
         }
 
         public IXLFilteredColumn AddDateGroupFilter(DateTime date, XLDateTimeGrouping dateTimeGrouping, bool reapply)
         {
-            SwitchFilter(XLFilterType.Regular);
-            AddFilter(XLFilter.CreateDateGroupFilter(date, dateTimeGrouping), reapply);
+            Change(() =>
+            {
+                SwitchFilter(XLFilterType.Regular);
+                AddFilter(XLFilter.CreateDateGroupFilter(date, dateTimeGrouping));
+            }, reapply);
             return this;
         }
 
@@ -112,12 +119,12 @@ namespace ClosedXML.Excel
 
         public void Between(XLCellValue minValue, XLCellValue maxValue, Boolean reapply)
         {
-            EqualOrGreaterThan(minValue, false).And.EqualOrLessThan(maxValue, reapply);
+            Change(() => EqualOrGreaterThan(minValue, false).And.EqualOrLessThan(maxValue, false), reapply);
         }
 
         public void NotBetween(XLCellValue minValue, XLCellValue maxValue, Boolean reapply)
         {
-            LessThan(minValue, false).Or.GreaterThan(maxValue, reapply);
+            Change(() => LessThan(minValue, false).Or.GreaterThan(maxValue, false), reapply);
         }
 
         public IXLFilterConnector BeginsWith(String value, Boolean reapply)
@@ -176,6 +183,11 @@ namespace ClosedXML.Excel
         public Double DynamicValue { get; set; } = double.NaN;
 
         #endregion IXLFilterColumn Members
+
+        /// <summary>
+        /// Does the column have a condition that ClosedXML applies? It does not apply the <see cref="OtherFilter"/>.
+        /// </summary>
+        internal Boolean HasFilters => _filters.Count > 0;
 
         /// <summary>
         /// Is the button of the column hidden?
@@ -268,12 +280,15 @@ namespace ClosedXML.Excel
             if (percentOrItemCount is < 1 or > 500)
                 throw new ArgumentOutOfRangeException(nameof(percentOrItemCount), "Value must be between 1 and 500.");
 
-            ResetFilter(XLFilterType.TopBottom);
-            TopBottomValue = percentOrItemCount;
-            TopBottomType = type;
-            TopBottomPart = takeTop ? XLTopBottomPart.Top : XLTopBottomPart.Bottom;
+            Change(() =>
+            {
+                ResetFilter(XLFilterType.TopBottom);
+                TopBottomValue = percentOrItemCount;
+                TopBottomType = type;
+                TopBottomPart = takeTop ? XLTopBottomPart.Top : XLTopBottomPart.Bottom;
 
-            AddFilter(XLFilter.CreateTopBottom(takeTop, percentOrItemCount), reapply);
+                AddFilter(XLFilter.CreateTopBottom(takeTop, percentOrItemCount));
+            }, reapply);
         }
 
         /// <summary>
@@ -282,6 +297,16 @@ namespace ClosedXML.Excel
         private IEnumerable<double> GetColumnNumbers()
         {
             return GetColumnCells().Where(static c => c.CachedValue.IsUnifiedNumber).Select(static c => c.CachedValue.GetUnifiedNumber());
+        }
+
+        /// <summary>
+        /// Get the area of the column below the header cell.
+        /// </summary>
+        /// <param name="filterArea">The area of the autofilter. It has at least one row below the header row.</param>
+        internal Area GetDataArea(Area filterArea)
+        {
+            var column = filterArea.LeftColumn + _column - 1;
+            return new Area(filterArea.TopRow + 1, column, filterArea.BottomRow, column);
         }
 
         /// <summary>
@@ -333,15 +358,25 @@ namespace ClosedXML.Excel
 
         private void SetAverage(Boolean aboveAverage, Boolean reapply)
         {
-            ResetFilter(XLFilterType.Dynamic);
-            DynamicType = aboveAverage
-                ? XLFilterDynamicType.AboveAverage
-                : XLFilterDynamicType.BelowAverage;
-
             // `Average` is recalculated during reapply, so no need to calculate it twice.
-            DynamicValue = reapply ? double.NaN : GetAverageFilterValue();
-            _filterValue = DynamicValue;
-            AddFilter(XLFilter.CreateAverage(DynamicValue, aboveAverage), reapply);
+            var average = double.NaN;
+            if (!reapply)
+            {
+                // A cancellation can stop the calculation. The column then keeps its filter.
+                _autoFilter.CalculateFormulas([this]);
+                average = GetAverageFilterValue();
+            }
+
+            Change(() =>
+            {
+                ResetFilter(XLFilterType.Dynamic);
+                DynamicType = aboveAverage
+                    ? XLFilterDynamicType.AboveAverage
+                    : XLFilterDynamicType.BelowAverage;
+                DynamicValue = average;
+                _filterValue = DynamicValue;
+                AddFilter(XLFilter.CreateAverage(DynamicValue, aboveAverage));
+            }, reapply);
         }
 
         private double GetAverageFilterValue()
@@ -351,15 +386,21 @@ namespace ClosedXML.Excel
 
         private IXLFilterConnector AddCustomFilter(XLCellValue value, XLFilterOperator op, Boolean reapply)
         {
-            ResetFilter(XLFilterType.Custom);
-            AddFilter(XLFilter.CreateCustomFilter(value, op, XLConnector.Or), reapply);
+            Change(() =>
+            {
+                ResetFilter(XLFilterType.Custom);
+                AddFilter(XLFilter.CreateCustomFilter(value, op, XLConnector.Or));
+            }, reapply);
             return new XLFilterConnector(this);
         }
 
         private IXLFilterConnector AddCustomFilter(string pattern, bool match, bool reapply)
         {
-            ResetFilter(XLFilterType.Custom);
-            AddFilter(XLFilter.CreateCustomPatternFilter(pattern, match, XLConnector.Or), reapply);
+            Change(() =>
+            {
+                ResetFilter(XLFilterType.Custom);
+                AddFilter(XLFilter.CreateCustomPatternFilter(pattern, match, XLConnector.Or));
+            }, reapply);
             return new XLFilterConnector(this);
         }
 
@@ -408,7 +449,59 @@ namespace ClosedXML.Excel
             _filterValue = other._filterValue;
         }
 
-        internal void AddFilter(XLFilter filter, bool reapply = false)
+        /// <summary>
+        /// Change the condition and apply the filter. If the filter can't be applied, for example because of a cancellation of the
+        /// calculation, the rows show the old condition. So the column gets the old condition back.
+        /// </summary>
+        private void Change(Action change, bool reapply)
+        {
+            if (!reapply)
+            {
+                change();
+                return;
+            }
+
+            var restore = GetRestoreAction();
+            try
+            {
+                change();
+                _autoFilter.Reapply();
+            }
+            catch
+            {
+                restore();
+                throw;
+            }
+        }
+
+        private Action GetRestoreAction()
+        {
+            var filters = _filters.ToArray();
+            var (filterType, dynamicType, dynamicValue) = (FilterType, DynamicType, DynamicValue);
+            var (topBottomValue, topBottomType, topBottomPart, topBottomFilterValue) = (TopBottomValue, TopBottomType, TopBottomPart, TopBottomFilterValue);
+            var (otherFilter, calendarType, extensions) = (OtherFilter, CalendarType, Extensions);
+            var (optionalValue, filterValue) = (OptionalValue, _filterValue);
+            var (isEnabled, filterExtensions) = (_autoFilter.IsEnabled, _autoFilter.Extensions);
+            return () =>
+            {
+                _filters.Clear();
+                _filters.AddRange(filters);
+                _regularValues.Clear();
+                _filters.ForEach(_regularValues.Add);
+                (FilterType, DynamicType, DynamicValue) = (filterType, dynamicType, dynamicValue);
+                (TopBottomValue, TopBottomType, TopBottomPart, TopBottomFilterValue) = (topBottomValue, topBottomType, topBottomPart, topBottomFilterValue);
+                (OtherFilter, CalendarType, Extensions) = (otherFilter, calendarType, extensions);
+                (OptionalValue, _filterValue) = (optionalValue, filterValue);
+                (_autoFilter.IsEnabled, _autoFilter.Extensions) = (isEnabled, filterExtensions);
+            };
+        }
+
+        internal void AddFilter(XLFilter filter, bool reapply)
+        {
+            Change(() => AddFilter(filter), reapply);
+        }
+
+        internal void AddFilter(XLFilter filter)
         {
             var maxFilters = FilterType switch
             {
@@ -425,8 +518,6 @@ namespace ClosedXML.Excel
 
             _filters.Add(filter);
             _regularValues.Add(filter);
-            if (reapply)
-                _autoFilter.Reapply();
         }
 
         internal void Refresh()

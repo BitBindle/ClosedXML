@@ -449,9 +449,14 @@ namespace ClosedXML.Excel
             return (DateTime)Convert.ChangeType(v, typeof(DateTime));
         }
 
+        /// <summary>
+        /// Can <see cref="DateTime.FromOADate"/> convert the number? The method rounds to milliseconds, so it throws for a number
+        /// that is less than half a millisecond before the year 10000.
+        /// </summary>
         internal static bool IsValidOADateNumber(this double d)
         {
-            return -657435 <= d && d < 2958466;
+            const double msPerDay = 24 * 60 * 60 * 1000;
+            return d > -657435 && d * msPerDay + 0.5 < 2958466 * msPerDay;
         }
 
         /// <summary>

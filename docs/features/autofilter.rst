@@ -47,6 +47,21 @@ Reapply filters
 cases, the reapplication is done automatically, but this method may come handy, if cell values or
 workbook structure changes. In such case, the filter may be stale.
 
+A reapply calculates the changed formulas of the workbook first, if a cell of a column with a condition needs it.
+A changed dynamic array formula in a different column of the sheet also starts the calculation, because it can fill
+the cells of the column. If a formula fails, the filter uses the stored value of its cell.
+
+* A change of a filter that applies the filter also calculates.
+* A change with ``reapply: false`` does not calculate. The exceptions are ``AboveAverage(false)`` and
+  ``BelowAverage(false)``, because they set ``IXLFilterColumn.DynamicValue``.
+* A calculation, e.g. ``IXLWorkbook.RecalculateAllFormulas()``, a load and a save do not apply the filter.
+* A formula with ``SUBTOTAL`` gets the result for the rows that are visible before the filter changes them.
+  The filter does not apply itself again after it hides rows. Call ``Reapply`` to use the new results.
+* If a cancellation stops the calculation, the rows and the condition of the column stay as they were.
+* ``IXLAutoFilter.Sort()`` applies the filter after the sort. The sort changes the formulas that it moves, so the
+  filter can calculate them again. If a cancellation stops this second calculation, the cells are sorted, but the
+  filter is not applied.
+
 Removing autofilter
 -------------------
 
@@ -186,7 +201,8 @@ Examples of ``IXLColumnFilter.AddDateGroupFilter()``:
 * `AddDateGroupFilter(new DateTime(2020, ignored, ignored), XLDateTimeGrouping.Year)` - all dates in year 2020.
 * `AddDateGroupFilter(new DateTime(2020, 7, 14), XLDateTimeGrouping.Day)` - all dates in day 2020-07-14.
 
-Values that are not numbers, dates or timestamps never satisfy the filter. 
+Values that are not numbers, dates or timestamps never satisfy the filter. A number is a date only if the cell
+has a date format, e.g. the result of the formula ``=DATE(2020,1,5)``.
 
 .. code-block:: csharp
 
