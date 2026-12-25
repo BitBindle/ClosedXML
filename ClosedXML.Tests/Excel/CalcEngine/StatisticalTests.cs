@@ -1317,8 +1317,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(2, ws.Evaluate("SMALL(C1:C4,1)"));
             Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate("SMALL(C1:C4,2)"));
 
-            // k is rounded up
-            Assert.AreEqual(2, ws.Evaluate("SMALL({ 1, 2 }, 1.1)"));
+            // k is truncated, but it can't be more than the count
+            Assert.AreEqual(1, ws.Evaluate("SMALL({ 1, 2 }, 1.1)"));
+            Assert.AreEqual(1, ws.Evaluate("SMALL({ 1, 2, 3 }, 1.9999999)"));
+            Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate("SMALL({ 1, 2 }, 2.0001)"));
             Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate("SMALL({ 1, 2 }, 0)"));
 
             // Errors are returned

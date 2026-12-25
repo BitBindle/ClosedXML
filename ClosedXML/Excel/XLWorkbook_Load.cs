@@ -67,7 +67,8 @@ namespace ClosedXML.Excel
             foreach (var pc in PivotCachesInternal)
                 pc.WorkbookCacheRelId = null;
 
-            // The new package does not have the parts of the other sheets, for example of a chart sheet.
+            // The new package does not have the parts of the charts and of the other sheets, for example of a chart sheet.
+            ChartReferences.HasCharts = false;
             UnsupportedSheets.Clear();
             var position = 1;
             var orderedSheets = WorksheetsInternal.OrderBy<XLWorksheet, Int32>(ws => ws.Position).ToList();
@@ -570,6 +571,7 @@ namespace ClosedXML.Excel
             }
 
             PivotTablesWithoutWorksheet = PivotTablesWithoutWorksheet.Load(workbookPart, Styles);
+            ChartReferences.HasCharts = ChartPartWriter.HasCharts(workbookPart);
             SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);
         }

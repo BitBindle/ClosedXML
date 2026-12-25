@@ -256,6 +256,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// Remove the fraction of an argument that is a whole number, e.g. a count. Excel uses the next whole number if the
+        /// value is nearly this number, e.g. <c>3</c> for <c>2.9999999</c>.
+        /// </summary>
+        internal static double ToWholeNumber(double value)
+        {
+            const double maxDifference = 1d / (1 << 22);
+            var nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= maxDifference ? nearest : Math.Truncate(value);
+        }
+
+        /// <summary>
         /// Get the integer that a quotient or a product is without the errors of binary fractions. For example,
         /// <c>0.7/0.1</c> is <c>6.999999999999999</c>, but the result is <c>7</c>. Another value doesn't change.
         /// </summary>
