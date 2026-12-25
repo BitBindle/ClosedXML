@@ -561,6 +561,7 @@ namespace ClosedXML.Excel
                 }
             }
 
+            SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);
         }
 

@@ -195,6 +195,176 @@ internal class SlicerCacheTests
         AssertPivotTables(file, isDeleted ? "" : "Pivot2!New");
     }
 
+    /// <summary>
+    /// The pivot tables <c>PT</c> and <c>PT2</c> are on the same sheet. The slicer and the timeline refer only to the pivot tables
+    /// in <c>References</c>.
+    /// </summary>
+    private static readonly TestCaseData[] PivotTableNameChanges = new (string Name, string References, Action<XLWorkbook> Change, string Result)[]
+    {
+        ("free name", "PT,PT2", wb => UseNameOfDeletedPivotTable(wb), "Pivot!PT2"),
+        ("free name without a reference", "PT2", wb => UseNameOfDeletedPivotTable(wb), ""),
+        ("free name of a pivot table without a reference", "PT", wb => UseNameOfDeletedPivotTable(wb), "Pivot!PT2"),
+        ("exchange", "PT,PT2", wb => ExchangeNames(wb), "Pivot!PT,Pivot!PT2"),
+        ("exchange with one reference", "PT2", wb => ExchangeNames(wb), "Pivot!PT"),
+        ("exchange before a delete", "PT,PT2", wb =>
+        {
+            ExchangeNames(wb);
+            wb.Worksheet("Pivot").PivotTables.Delete("PT");
+        }, "Pivot!PT2"),
+        ("different case", "PT", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "pt", "Pivot!pt"),
+        ("name with an escape sequence", "PT", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "P_x0041_", "Pivot!P_x005F_x0041_")
+    }.Select(data => new TestCaseData(data.References, data.Change, data.Result).SetArgDisplayNames(data.Name)).ToArray();
+
+    [TestCaseSource(nameof(PivotTableNameChanges))]
+    [Issue("298")]
+    public void Reference_follows_its_pivot_table_and_not_the_name(string references, Action<XLWorkbook> change, string result)
+    {
+        using var file = CreateFile(hasTwoPivotTables: true, hasOnePivotSheet: true, references);
+        using var wb = new XLWorkbook(file);
+        change(wb);
+
+        using var saved = PackageEditor.Save(wb);
+        AssertPivotTables(saved, result);
+        using var savedAgain = PackageEditor.Save(wb);
+        AssertPivotTables(savedAgain, result);
+        using var loaded = new XLWorkbook(saved);
+        using var savedAfterLoad = PackageEditor.Save(loaded);
+        AssertPivotTables(savedAfterLoad, result);
+    }
+
+    private static readonly TestCaseData[] ChangesAroundFailedSave = new (string Name, string References, Action<XLWorkbook> Before, Action<XLWorkbook> After, string Result)[]
+    {
+        ("old name", "PT", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "New", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("New").Name = "PT", "Pivot!PT"),
+        ("third name", "PT", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "New", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("New").Name = "Third", "Pivot!Third"),
+        ("delete after a new name", "PT,PT2", wb => wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "New", wb => wb.Worksheet("Pivot").PivotTables.Delete("New"), "Pivot!PT2"),
+        ("exchange", "PT", wb => ExchangeNames(wb), _ => { }, "Pivot!PT2"),
+        ("exchange and back", "PT", wb => ExchangeNames(wb), wb => ExchangeNames(wb), "Pivot!PT"),
+        ("free name", "PT2", wb => UseNameOfDeletedPivotTable(wb), _ => { }, ""),
+        ("free name after the failed save", "PT,PT2", wb => wb.Worksheet("Pivot").PivotTables.Delete("PT2"), wb => wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "PT2", "Pivot!PT2"),
+        ("new pivot table with the name of a deleted one", "PT", wb =>
+        {
+            var pivotTables = wb.Worksheet("Pivot").PivotTables;
+            var cache = pivotTables.PivotTable("PT").PivotCache;
+            pivotTables.Delete("PT");
+            pivotTables.Add("PT", wb.Worksheet("Pivot").Cell("A1"), cache).RowLabels.Add("p");
+        }, _ => { }, "")
+    }.SelectMany(data => new[] { 1, 2 }.SelectMany(position => new[] { true, false }.Select(isInPlace =>
+        new TestCaseData(data.References, data.Before, data.After, data.Result, position, isInPlace).SetArgDisplayNames(data.Name, position.ToString(), isInPlace.ToString())))).ToArray();
+
+    /// <summary>
+    /// The save fails before the sheet with the pivot tables, or between this sheet and the sheet with the slicers.
+    /// </summary>
+    [TestCaseSource(nameof(ChangesAroundFailedSave))]
+    [Issue("298")]
+    public void Reference_follows_its_pivot_table_after_a_failed_save(string references, Action<XLWorkbook> before, Action<XLWorkbook> after, string result, int failingPosition, bool isInPlace)
+    {
+        using var file = CreateFile(hasTwoPivotTables: true, hasOnePivotSheet: true, references);
+        using (var wb = new XLWorkbook(file))
+        {
+            before(wb);
+            wb.Worksheet("Pivot").Position = 1;
+            AddTableWithoutData(wb);
+            wb.Worksheet("Failing").Position = failingPosition;
+            Assert.Throws<EmptyTableException>(() => SaveWorkbook());
+            Assert.Throws<EmptyTableException>(() => SaveWorkbook());
+            wb.Worksheet("Failing").Delete();
+            after(wb);
+
+            wb.Save(validate: true);
+
+            void SaveWorkbook()
+            {
+                if (isInPlace)
+                    wb.Save();
+                else
+                    PackageEditor.Save(wb).Dispose();
+            }
+        }
+
+        AssertPivotTables(file, result);
+    }
+
+    [Test]
+    [Issue("298")]
+    public void Save_does_not_change_the_text_of_a_reference_without_a_new_name()
+    {
+        // The pivot table has the name PT.
+        using var file = CreateFile(hasTwoPivotTables: true, hasOnePivotSheet: true, "P_x0054_");
+        using var wb = new XLWorkbook(file);
+
+        using var saved = PackageEditor.Save(wb);
+
+        CollectionAssert.AreEqual(new[] { "P_x0054_", "P_x0054_" }, GetReferences(saved).Select(reference => reference.Name));
+        wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "New";
+        AssertPivotTables(PackageEditor.Save(wb), "Pivot!New");
+    }
+
+    /// <summary>
+    /// A chart of the data model has a pivot table that is not on a worksheet. A slicer cache has the references to these pivot
+    /// tables in its extension list, and their sheet ids have no meaning. A timeline cache uses the sheet id 0xFFFFFFFF.
+    /// </summary>
+    [Test]
+    [Issue("298")]
+    public void References_to_pivot_tables_without_a_worksheet_stay([Values] bool isDeleted, [Values(uint.MaxValue, 4u)] uint sheetId)
+    {
+        using var file = CreateFile(hasTwoPivotTables: true, hasOnePivotSheet: true, "PT");
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            Assert.AreEqual("Pivot", workbookPart.Workbook!.Sheets!.Elements<Sheet>().Single(sheet => sheet.SheetId == 4u).Name!.Value);
+            var slicerCache = workbookPart.GetPartsOfType<SlicerCachePart>().Select(part => part.SlicerCacheDefinition!).Single(cache => cache.Elements<X14.SlicerCachePivotTables>().Any());
+            slicerCache.AppendChild(new X14.SlicerCacheDefinitionExtensionList(new SlicerCacheDefinitionExtension(
+                new X15.SlicerCachePivotTables(new X14.SlicerCachePivotTable { TabId = sheetId, Name = "PT" })) { Uri = "{03082B11-2C62-411c-B77F-237D8FCFBE4C}" }));
+            workbookPart.GetPartsOfType<TimeLineCachePart>().Single().TimelineCacheDefinition!.TimelineCachePivotTables!.AppendChild(
+                new X15.TimelineCachePivotTable { TabId = uint.MaxValue, Name = "PT" });
+        }
+
+        using var wb = new XLWorkbook(file);
+        if (isDeleted)
+            wb.Worksheet("Pivot").PivotTables.Delete("PT");
+        else
+            wb.Worksheet("Pivot").PivotTables.PivotTable("PT").Name = "New";
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var saved = PackageEditor.Save(wb);
+            AssertCaches(saved, ["a", "x", "pivot", "time"], ["a", "pivot", "a2", "x"]);
+            CollectionAssert.AreEquivalent(isDeleted
+                ? new[] { (sheetId, "PT"), (uint.MaxValue, "PT") }
+                : new[] { (4u, "New"), (sheetId, "PT"), (4u, "New"), (uint.MaxValue, "PT") }, GetReferences(saved));
+        }
+    }
+
+    private static void UseNameOfDeletedPivotTable(XLWorkbook wb)
+    {
+        var pivotTables = wb.Worksheet("Pivot").PivotTables;
+        pivotTables.Delete("PT2");
+        pivotTables.PivotTable("PT").Name = "PT2";
+    }
+
+    private static void ExchangeNames(XLWorkbook wb)
+    {
+        var pivotTables = wb.Worksheet("Pivot").PivotTables;
+        var first = pivotTables.PivotTable("PT");
+        var second = pivotTables.PivotTable("PT2");
+        first.Name = "Free";
+        second.Name = "PT";
+        first.Name = "PT2";
+    }
+
+    private static List<(uint SheetId, string Name)> GetReferences(MemoryStream file)
+    {
+        using var document = SpreadsheetDocument.Open(file, false);
+        var workbookPart = document.WorkbookPart!;
+        return workbookPart.GetPartsOfType<SlicerCachePart>()
+            .SelectMany(part => part.SlicerCacheDefinition!.Descendants<X14.SlicerCachePivotTable>())
+            .Select(reference => (reference.TabId!.Value, reference.Name!.Value))
+            .Concat(workbookPart.GetPartsOfType<TimeLineCachePart>()
+                .SelectMany(part => part.TimelineCacheDefinition!.Descendants<X15.TimelineCachePivotTable>())
+                .Select(reference => (reference.TabId!.Value, reference.Name!.Value)))
+            .ToList();
+    }
+
     [Test]
     [Issue("298")]
     public void Cache_without_a_pivot_table_in_the_file_stays()
@@ -262,7 +432,9 @@ internal class SlicerCacheTests
     /// <param name="hasTwoPivotTables">
     /// If <c>true</c>, the slicer and the timeline use two pivot tables on different sheets with the same cache.
     /// </param>
-    private static MemoryStream CreateFile(bool hasTwoPivotTables = false)
+    /// <param name="hasOnePivotSheet">Are both pivot tables on the sheet <c>Pivot</c>?</param>
+    /// <param name="references">The names of the pivot tables on the sheet <c>Pivot</c> that the slicer and the timeline use.</param>
+    private static MemoryStream CreateFile(bool hasTwoPivotTables = false, bool hasOnePivotSheet = false, string references = "PT")
     {
         var file = new MemoryStream();
         using (var wb = new XLWorkbook())
@@ -283,7 +455,10 @@ internal class SlicerCacheTests
             var pivotTable = pivotSheet.PivotTables.Add("PT", pivotSheet.Cell("A1"), source);
             pivotTable.RowLabels.Add("p");
             if (hasTwoPivotTables)
-                wb.AddWorksheet("Pivot2").PivotTables.Add("PT2", wb.Worksheet("Pivot2").Cell("A1"), pivotTable.PivotCache).RowLabels.Add("p");
+            {
+                var secondCell = hasOnePivotSheet ? pivotSheet.Cell("K1") : wb.AddWorksheet("Pivot2").Cell("A1");
+                secondCell.Worksheet.PivotTables.Add("PT2", secondCell, pivotTable.PivotCache).RowLabels.Add("p");
+            }
 
             wb.SaveAs(file, validate: true);
         }
@@ -294,10 +469,12 @@ internal class SlicerCacheTests
             var workbook = workbookPart.Workbook!;
             workbook.DefinedNames ??= new DefinedNames();
             var pivotCacheId = workbook.PivotCaches!.Elements<PivotCache>().Single().CacheId!.Value;
-            var pivotTables = new List<(uint SheetId, string Name)> { (GetSheetId("Pivot"), "PT") };
+            var pivotTables = references.Split(',').Select(name => (SheetId: GetSheetId("Pivot"), Name: name)).ToList();
             if (hasTwoPivotTables)
             {
-                pivotTables.Add((GetSheetId("Pivot2"), "PT2"));
+                if (!hasOnePivotSheet)
+                    pivotTables.Add((GetSheetId("Pivot2"), "PT2"));
+
                 pivotCacheId = PivotCacheId;
                 workbookPart.PivotTableCacheDefinitionParts.Single().PivotCacheDefinition!.AppendChild(new PivotCacheDefinitionExtensionList(
                     new PivotCacheDefinitionExtension(new X14.PivotCacheDefinition { PivotCacheId = PivotCacheId }) { Uri = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}" }));

@@ -35,19 +35,22 @@ namespace ClosedXML.Excel.IO
             if (slicerCaches.Count == 0 && timelineCaches.Count == 0)
                 return;
 
-            var pivotTables = new SavedPivotTables(workbookPart, workbook);
+            // A save to the source changes the caches of the source also if it fails later.
+            var links = workbook.SlicerPivotTables.Copy();
+            context.SourceActions.Add(() => workbook.SlicerPivotTables = links);
+            var pivotTables = workbook.WorksheetsInternal.SelectMany<XLWorksheet, XLPivotTable>(sheet => sheet.PivotTables).ToHashSet();
             var columns = workbook.WorksheetsInternal
                 .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
                 .SelectMany(table => table.Fields.Select(field => (TableId: table.Id, ColumnId: field.Id)))
                 .ToHashSet();
             var usedNames = GetCacheNames(workbookPart.WorksheetParts.SelectMany(GetCachesOfSlicers));
             context.SlicerCachesToDelete = slicerCaches
-                .Where(part => !IsUsed(part.SlicerCacheDefinition?.Name, usedNames) || !HasColumn(part) || !pivotTables.UpdateReferences(part.SlicerCacheDefinition))
+                .Where(part => !IsUsed(part.SlicerCacheDefinition?.Name, usedNames) || !HasColumn(part) || !UpdateReferences(part, part.SlicerCacheDefinition))
                 .ToList();
 
             usedNames = GetCacheNames(workbookPart.WorksheetParts.SelectMany(GetCachesOfTimelines));
             context.TimelineCachesToDelete = timelineCaches
-                .Where(part => !IsUsed(part.TimelineCacheDefinition?.Name, usedNames) || !pivotTables.UpdateReferences(part.TimelineCacheDefinition))
+                .Where(part => !IsUsed(part.TimelineCacheDefinition?.Name, usedNames) || !UpdateReferences(part, part.TimelineCacheDefinition))
                 .ToList();
 
             var definedNames = context.SlicerCachesToDelete
@@ -55,6 +58,8 @@ namespace ClosedXML.Excel.IO
                 .Concat(context.TimelineCachesToDelete.Select(part => part.TimelineCacheDefinition?.Name?.Value));
             foreach (var definedName in definedNames.OfType<string>())
                 DeleteDefinedName(workbook, definedName, context);
+
+            bool UpdateReferences(OpenXmlPart part, OpenXmlElement? definition) => links.UpdateReferences(workbookPart.GetIdOfPart(part), definition, pivotTables);
 
             static bool IsUsed(StringValue? cacheName, IReadOnlySet<string> usedNames)
             {
