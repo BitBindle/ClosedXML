@@ -147,9 +147,10 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the name of a sheet or a table. A structured reference gets its names from its table.
+        /// Change the references after a rename of a sheet or a table, or after a delete of a sheet. A structured reference
+        /// gets its names from its table.
         /// </summary>
-        internal void Rename(RenameRefModVisitor visitor)
+        internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
             _text = Modify(_text, _field, _origin, visitor);
             if (_cellText is not null)

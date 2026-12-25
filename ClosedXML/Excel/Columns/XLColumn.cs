@@ -101,6 +101,7 @@ namespace ClosedXML.Excel
             int columnNum = ColumnNumber();
 
             // Check before the columns collection changes.
+            XLWorksheet.ThrowIfInsertDoesNotFit(columnNum + 1, numberOfColumns, rows: false);
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: false, columnNum + 1, numberOfColumns))
             {
                 Worksheet.Internals.ColumnsCollection.ShiftColumnsRight(columnNum + 1, numberOfColumns);
@@ -134,6 +135,7 @@ namespace ClosedXML.Excel
                 return Worksheet.Column(columnNum - 1).InsertColumnsAfter(numberOfColumns);
             }
 
+            XLWorksheet.ThrowIfInsertDoesNotFit(columnNum, numberOfColumns, rows: false);
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: false, columnNum, numberOfColumns))
             {
                 Worksheet.Internals.ColumnsCollection.ShiftColumnsRight(columnNum, numberOfColumns);

@@ -598,6 +598,178 @@ namespace ClosedXML.Tests.Excel
             }
         }
 
+        [TestCase(true, 3)]
+        [TestCase(true, 2)]
+        [TestCase(false, 3)]
+        [TestCase(false, 2)]
+        [Issue("205")]
+        public void New_data_rows_expand_a_table_without_a_totals_row_one_time(bool insertAbove, int rowNumber)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
+            ws.Cell("A4").Value = "Below";
+            var row = table.DataRange.Row(rowNumber - 1);
+            _ = table.Field(0).Column;
+
+            var newRows = insertAbove ? row.InsertRowsAbove(2) : row.InsertRowsBelow(2);
+
+            Assert.AreEqual(2, newRows.Count());
+            Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
+            Assert.AreEqual("A1:A5", table.Field(0).Column.RangeAddress.ToString());
+            Assert.AreEqual("Below", ws.Cell("A6").Value);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Issue("205")]
+        public void New_rows_of_the_data_range_expand_a_table_without_a_totals_row_one_time(bool insertAbove)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
+
+            var newRows = insertAbove ? table.DataRange.InsertRowsAbove(2) : table.DataRange.InsertRowsBelow(2);
+
+            Assert.AreEqual(2, newRows.Count());
+            Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
+        }
+
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [Issue("205")]
+        public void New_rows_above_the_first_row_are_in_a_table_without_a_header_row(bool insertAboveRow, bool showTotalsRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.FirstCell().InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowTotalsRow = showTotalsRow;
+            table.ShowHeaderRow = false;
+            var lastRow = showTotalsRow ? 4 : 3;
+            ws.Cell(lastRow + 1, 1).Value = "Below";
+            _ = table.Field(0).Column;
+
+            var newRows = insertAboveRow ? table.DataRange.FirstRow().InsertRowsAbove(2) : table.DataRange.InsertRowsAbove(2);
+            newRows.First().Field(0).Value = "New";
+
+            Assert.AreEqual($"A2:B{lastRow + 2}", table.RangeAddress.ToString());
+            Assert.AreEqual($"A2:A{lastRow + 2}", table.Field(0).Column.RangeAddress.ToString());
+            CollectionAssert.AreEqual(new XLCellValue[] { "New", Blank.Value, 1, 3 }, table.DataRange.Column(1).Cells().Select(cell => cell.Value));
+            Assert.AreEqual("Below", ws.Cell(lastRow + 3, 1).Value);
+        }
+
+        // The held row is row 11. The table has the data rows 11 and 12 before it moves. Only new rows in the table expand it.
+        [TestCase(true, true, 5, true, "A16:B19")]
+        [TestCase(true, true, 5, false, "A16:B19")]
+        [TestCase(true, false, 5, true, "A16:B18")]
+        [TestCase(false, true, 5, true, "A17:B19")]
+        [TestCase(false, false, 5, true, "A17:B18")]
+        [TestCase(false, false, 5, false, "A17:B18")]
+
+        // The held row is above, in or below the table.
+        [TestCase(true, true, 1, true, "A12:B15")]
+        [TestCase(true, false, 1, true, "A12:B14")]
+        [TestCase(true, false, 1, false, "A11:B14")]
+        [TestCase(false, false, 1, true, "A13:B14")]
+        [TestCase(true, false, -1, false, "A9:B12")]
+        [TestCase(true, false, -2, true, "A8:B11")]
+        [TestCase(true, false, -2, false, "A8:B10")]
+        [TestCase(true, true, -3, true, "A7:B10")]
+        [TestCase(true, true, -5, true, "A5:B8")]
+        [TestCase(true, false, -5, true, "A5:B7")]
+        [TestCase(true, false, -5, false, "A5:B7")]
+        [TestCase(false, true, -5, true, "A6:B8")]
+        [TestCase(false, false, -5, true, "A6:B7")]
+        [Issue("205")]
+        public void New_rows_at_a_held_row_expand_a_moved_table_only_in_the_table(bool showHeaderRow, bool showTotalsRow, int movedRows, bool insertAbove, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A10").InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowTotalsRow = showTotalsRow;
+            table.ShowHeaderRow = showHeaderRow;
+            var row = table.DataRange.FirstRow();
+            if (movedRows > 0)
+                ws.Row(1).InsertRowsAbove(movedRows);
+            else
+                ws.Rows(1, -movedRows).Delete();
+
+            Assert.AreEqual(11, row.RowNumber());
+            _ = insertAbove ? row.InsertRowsAbove(1) : row.InsertRowsBelow(1);
+
+            Assert.AreEqual(expected, table.RangeAddress.ToString());
+        }
+
+        [TestCase(true, true, 5, "A16:B19")]
+        [TestCase(false, true, 5, "A17:B19")]
+        [TestCase(true, false, -5, "A5:B7")]
+        [Issue("205")]
+        public void New_rows_of_a_held_data_range_expand_a_moved_table_only_in_the_table(bool showHeaderRow, bool showTotalsRow, int movedRows, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A10").InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowTotalsRow = showTotalsRow;
+            table.ShowHeaderRow = showHeaderRow;
+            var dataRange = table.DataRange;
+            if (movedRows > 0)
+                ws.Row(1).InsertRowsAbove(movedRows);
+            else
+                ws.Rows(1, -movedRows).Delete();
+
+            dataRange.InsertRowsAbove(1);
+
+            Assert.AreEqual(expected, table.RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("205")]
+        public void New_rows_at_a_held_row_do_not_expand_a_table_that_moved_to_other_columns([Values] bool showHeaderRow)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A10").InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowHeaderRow = showHeaderRow;
+            var row = table.DataRange.FirstRow();
+            ws.Column(1).InsertColumnsBefore(2);
+
+            row.InsertRowsAbove(1);
+
+            Assert.AreEqual(showHeaderRow ? "C10:D12" : "C11:D12", table.RangeAddress.ToString());
+        }
+
+        [Test]
+        [Issue("205")]
+        public void New_rows_at_a_held_row_of_a_deleted_table_change_no_table()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var row = ws.Cell("A10").InsertTable(new[] { (1, 2), (3, 4) }).DataRange.FirstRow();
+            ws.Rows(10, 12).Delete();
+            ws.Cell("A11").Value = "Below";
+
+            Assert.DoesNotThrow(() => row.InsertRowsAbove(1));
+
+            Assert.AreEqual("Below", ws.Cell("A12").Value);
+            Assert.IsFalse(ws.Tables.Any());
+        }
+
+        [Test]
+        [Issue("205")]
+        public void Table_without_a_header_row_goes_away_if_an_insert_moves_all_its_rows_out_of_the_sheet()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A1048574").InsertTable(new[] { (1, 2), (3, 4) });
+            table.ShowHeaderRow = false;
+
+            table.DataRange.InsertRowsAbove(2);
+
+            Assert.IsFalse(ws.Tables.Any());
+        }
+
         [Test]
         public void TableInsertBelowFromData()
         {

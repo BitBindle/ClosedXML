@@ -234,11 +234,19 @@ internal static partial class FormulaTransformation
             if (function is null)
                 return base.Unary(ctx, range, operation, arg);
 
-            // The range can include the spaces after the operator. A space can be the intersection operator.
-            var text = ctx.Formula.AsSpan(range.Start, range.End - range.Start);
-            var spaces = text[text.TrimEnd().Length..];
-            return TransformedSymbol.ToText(ctx.Formula, range, $"{function}({arg.AsSpan().TrimEnd()}){spaces}");
+            return ReplaceUnary(ctx, range, $"{function}({arg.AsSpan().TrimEnd()})");
         }
+    }
+
+    /// <summary>
+    /// Replace a unary operator and its operand with a text. The range can include the spaces after the operator. The
+    /// method keeps them, because a space can be the intersection operator.
+    /// </summary>
+    internal static TransformedSymbol ReplaceUnary(ModContext ctx, SymbolRange range, string replacement)
+    {
+        var text = ctx.Formula.AsSpan(range.Start, range.End - range.Start);
+        var spaces = text[text.TrimEnd().Length..];
+        return TransformedSymbol.ToText(ctx.Formula, range, $"{replacement}{spaces}");
     }
 
     /// <summary>
