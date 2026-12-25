@@ -18,6 +18,11 @@ internal class LoadContext
     /// </summary>
     internal HashSet<uint> DynamicArrayMetaIndexes { get; init; } = new();
 
+    /// <summary>
+    /// Is <c>1899-12-30</c> the ISO 8601 date with the serial number 0? Otherwise, it is <c>1899-12-31</c>.
+    /// </summary>
+    internal bool HasFullDateRange { get; init; }
+
     internal void AddPivotTableCf(string sheetName, XLConditionalFormat conditionalFormat)
     {
         if (!_pivotCfs.TryGetValue(sheetName, out var list))

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Xml;
 
 namespace ClosedXML.Excel.IO;
 
@@ -22,34 +23,45 @@ internal static class StrictPackageConverter
     private static readonly byte[] Utf16NamespaceStart = Encoding.Unicode.GetBytes(NamespaceStart)[..^1];
 
     /// <summary>
-    /// Make a transitional copy of the package. The method does not change the source.
+    /// Write a transitional copy of the package. The method does not change the source, and it closes no stream.
     /// </summary>
-    /// <param name="strictPackage">A stream that can seek. The method does not close it.</param>
-    /// <returns>The transitional package. The position of the stream is 0.</returns>
-    internal static MemoryStream ToTransitional(Stream strictPackage)
+    /// <param name="strictPackage">A stream that can seek.</param>
+    /// <param name="transitionalPackage">The stream for the copy.</param>
+    internal static void WriteTransitional(Stream strictPackage, Stream transitionalPackage)
     {
-        var package = new MemoryStream();
-        using (var source = new ZipArchive(strictPackage, ZipArchiveMode.Read, leaveOpen: true))
-        using (var target = new ZipArchive(package, ZipArchiveMode.Create, leaveOpen: true))
-        using (var content = new MemoryStream())
+        using var source = new ZipArchive(strictPackage, ZipArchiveMode.Read, leaveOpen: true);
+        using var target = new ZipArchive(transitionalPackage, ZipArchiveMode.Create, leaveOpen: true);
+        using var content = new MemoryStream();
+        using var converted = new MemoryStream();
+        foreach (var sourceEntry in source.Entries)
         {
-            foreach (var sourceEntry in source.Entries)
-            {
-                content.SetLength(0);
-                using (var sourceStream = sourceEntry.Open())
-                    sourceStream.CopyTo(content);
+            content.SetLength(0);
+            using (var sourceStream = sourceEntry.Open())
+                sourceStream.CopyTo(content);
 
-                content.Position = 0;
-                using var targetStream = target.CreateEntry(sourceEntry.FullName).Open();
-                if (IsXml(sourceEntry.Name) && HasStrictNamespace(content.GetBuffer().AsSpan(0, (int)content.Length)))
-                    StrictPartConverter.Convert(content, targetStream);
-                else
-                    content.CopyTo(targetStream);
-            }
+            using var targetStream = target.CreateEntry(sourceEntry.FullName).Open();
+            var isStrict = IsXml(sourceEntry.Name) && HasStrictNamespace(content.GetBuffer().AsSpan(0, (int)content.Length));
+            (isStrict && TryConvert(content, converted) ? converted : content).WriteTo(targetStream);
         }
+    }
 
-        package.Position = 0;
-        return package;
+    /// <summary>
+    /// A part can have a DTD or XML that is not valid. The load does not need each part. If the load needs the part, the
+    /// reader of the part throws.
+    /// </summary>
+    private static bool TryConvert(MemoryStream content, MemoryStream converted)
+    {
+        content.Position = 0;
+        converted.SetLength(0);
+        try
+        {
+            StrictPartConverter.Convert(content, converted);
+            return true;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

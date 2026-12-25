@@ -99,6 +99,72 @@ internal class StrictFormatTests
         CollectionAssert.Contains(PackageEditor.ReadElements(saved, "xl/worksheets/sheet1.xml", "v"), "<v>32874</v>");
     }
 
+    // ECMA-376 Part 1, 18.17.4.1: the first day of the full date range is 1899-12-30, and 1900 is not a leap year.
+    [TestCase("0", "[h]:mm", "1899-12-30T18:00:00", 0.75)]
+    [TestCase("0", "h:mm", "1899-12-30T18:00:00", 0.75)]
+    [TestCase("false", "[h]:mm", "1899-12-31T06:00:00", 1.25)]
+    [TestCase("0", "[h]:mm", "1900-01-01", 2)]
+    [TestCase("0", "[h]:mm", "1900-02-28T12:00:00", 60.5)]
+    [TestCase("0", "[h]:mm", "1900-03-01", 61)]
+    // The compatible date range starts one day later, and it has the day 1900-02-29.
+    [TestCase("1", "[h]:mm", "1899-12-30T18:00:00", 0.75)]
+    [TestCase("1", "[h]:mm", "1899-12-31T06:00:00", 0.25)]
+    [TestCase("1", "[h]:mm", "1900-01-01", 1)]
+    [TestCase("1", "[h]:mm", "1900-02-28T12:00:00", 59.5)]
+    [TestCase("1", "[h]:mm", "1900-03-01", 61)]
+    // A date keeps its day in each date range. A saved serial number is always in the compatible date range.
+    [TestCase("0", "yyyy-mm-dd", "1899-12-30T18:00:00", 0.75)]
+    [TestCase("0", "yyyy-mm-dd", "1899-12-31T06:00:00", 0.25)]
+    [TestCase("0", "yyyy-mm-dd", "1900-01-01", 1)]
+    [TestCase("0", "yyyy-mm-dd", "1900-02-28", 59)]
+    [TestCase("0", "yyyy-mm-dd", "1900-03-01", 61)]
+    [TestCase("1", "yyyy-mm-dd", "1900-01-01", 1)]
+    [TestCase("1", "yyyy-mm-dd", "1900-02-28", 59)]
+    [TestCase("1", "yyyy-mm-dd", "1900-03-01", 61)]
+    [TestCase("0", "yyyy-mm-dd", "2024-02-29T12:00:00", 45351.5)]
+    // Excel writes a duration, although ECMA-376 does not define it.
+    [TestCase("0", "[h]:mm", "PT30H", 1.25)]
+    public void Iso_date_has_the_serial_number_of_the_date_range(string dateCompatibility, string numberFormat, string isoDate, double serialNumber)
+    {
+        AssertIsoDate(dateCompatibility, false, numberFormat, isoDate, serialNumber, serialNumber);
+    }
+
+    [TestCase("[h]:mm:ss", "1904-01-01T18:00:00", 0.75, 0.75)]
+    [TestCase("[h]:mm:ss", "1904-01-02T06:00:00", 1.25, 1.25)]
+    [TestCase("h:mm", "1899-12-30T18:00:00", 0.75, 0.75)]
+    [TestCase("yyyy-mm-dd", "1904-01-01", 1462, 0)]
+    [TestCase("yyyy-mm-dd", "2024-02-29T12:00:00", 45351.5, 43889.5)]
+    public void Iso_date_has_the_serial_number_of_the_1904_date_system(string numberFormat, string isoDate, double serialNumber, double savedNumber)
+    {
+        AssertIsoDate("0", true, numberFormat, isoDate, serialNumber, savedNumber);
+    }
+
+    [TestCase(false, "1899-12-29")]
+    [TestCase(false, "0001-01-01T06:00:00")]
+    [TestCase(true, "1903-12-31")]
+    public void Iso_date_before_the_date_system_is_text(bool use1904DateSystem, string isoDate)
+    {
+        using var strict = CreateFileWithIsoDate("0", use1904DateSystem, "yyyy-mm-dd", isoDate);
+        using var wb = new XLWorkbook(strict);
+        Assert.AreEqual(isoDate, wb.Worksheet(1).Cell("A1").Value);
+    }
+
+    [Test]
+    public void Failed_load_does_not_close_strict_stream_and_file()
+    {
+        using var strict = CreateStrictFile();
+        PackageEditor.Edit(strict, "xl/workbook.xml", xml => "<!DOCTYPE a>" + xml[(xml.IndexOf("?>") + 2)..]);
+        Assert.Catch(() => new XLWorkbook(strict));
+        Assert.True(strict.CanRead);
+
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, strict.ToArray());
+        Assert.Catch(() => new XLWorkbook(file.Path));
+        Assert.Catch(() => XLWorkbook.OpenFromTemplate(file.Path));
+        using var exclusive = new FileStream(file.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.AreEqual(strict.Length, exclusive.Length);
+    }
+
     [Test]
     public void Load_does_not_change_strict_file_and_save_writes_transitional_file()
     {
@@ -184,13 +250,16 @@ internal class StrictFormatTests
     }
 
     [Test]
-    public void Parts_without_strict_namespace_keep_their_bytes_and_other_encodings_are_converted()
+    public void Parts_that_the_converter_cannot_convert_keep_their_bytes_and_other_encodings_are_converted()
     {
         // The first part has no valid XML, and the second part has only a URL in the text of a file that is not XML.
+        // The converter cannot read the parts with a DTD and with an element that is not closed.
         var parts = new Dictionary<string, byte[]>
         {
             ["custom.xml"] = Encoding.UTF8.GetBytes("<a><b></a>"),
             ["data.bin"] = Encoding.UTF8.GetBytes(DrawingNs),
+            ["dtd.xml"] = Encoding.UTF8.GetBytes($"<!DOCTYPE a><a xmlns=\"{DrawingNs}\"/>"),
+            ["open.xml"] = Encoding.UTF8.GetBytes($"<a xmlns=\"{DrawingNs}\"><b/>"),
             ["little.xml"] = GetUtf16(Encoding.Unicode),
             ["big.xml"] = GetUtf16(Encoding.BigEndianUnicode),
         };
@@ -204,11 +273,13 @@ internal class StrictFormatTests
             }
         }
 
-        using var transitional = StrictPackageConverter.ToTransitional(strict);
+        using var transitional = new MemoryStream();
+        StrictPackageConverter.WriteTransitional(strict, transitional);
 
         using var converted = new ZipArchive(transitional);
-        Assert.AreEqual(parts["custom.xml"], Read("custom.xml"));
-        Assert.AreEqual(parts["data.bin"], Read("data.bin"));
+        foreach (var name in new[] { "custom.xml", "data.bin", "dtd.xml", "open.xml" })
+            Assert.AreEqual(parts[name], Read(name), name);
+
         foreach (var name in new[] { "little.xml", "big.xml" })
             Assert.AreEqual("http://schemas.openxmlformats.org/drawingml/2006/main", XElement.Load(new MemoryStream(Read(name))).Name.NamespaceName);
 
@@ -303,11 +374,32 @@ internal class StrictFormatTests
     }
 
     [Test]
-    public void Attributes_of_strict_workbook_are_removed()
+    public void Conformance_of_strict_workbook_is_removed()
     {
         AssertPart(
             $"<workbook xmlns='{MainNs}' conformance='strict'><workbookPr dateCompatibility='0' date1904='1'/></workbook>",
-            $"<workbook xmlns='{PackageEditor.Main}'><workbookPr date1904='1'/></workbook>");
+            $"<workbook xmlns='{PackageEditor.Main}'><workbookPr dateCompatibility='0' date1904='1'/></workbook>");
+    }
+
+    // A value of the content uses the prefix, so the declaration must stay. The inner declaration applies.
+    [TestCase("xmlns:x='urn:x'", "", "", "xmlns:x='urn:x'")]
+    [TestCase("", "xmlns:x='urn:x'", "", "xmlns:x='urn:x'")]
+    [TestCase("xmlns:x='urn:1'", "xmlns:x='urn:2'", "", "xmlns:x='urn:2'")]
+    [TestCase("xmlns:x='urn:1'", "xmlns:x='urn:2'", "xmlns:x='urn:3'", "xmlns:x='urn:3'")]
+    [TestCase("xmlns:x='http://purl.oclc.org/ooxml/drawingml/main'", "", "", "xmlns:x='http://schemas.openxmlformats.org/drawingml/2006/main'")]
+    public void Content_of_vml_choice_keeps_the_namespaces_of_the_replaced_elements(string alternateContent, string choice, string content, string expected)
+    {
+        AssertPart(
+            $"<r xmlns:mc='{CompatibilityNs}' xmlns:v='{VmlNs}'><mc:AlternateContent {alternateContent}><mc:Choice Requires='v' {choice}><a {content} mc:Ignorable='x'><b/></a><mc:AlternateContent {content}><mc:Choice Requires='x'><c/></mc:Choice></mc:AlternateContent></mc:Choice></mc:AlternateContent><d/></r>",
+            $"<r xmlns:mc='{CompatibilityNs}' xmlns:v='{VmlNs}'><a {expected} mc:Ignorable='x'><b/></a><mc:AlternateContent {expected}><mc:Choice Requires='x'><c/></mc:Choice></mc:AlternateContent><d/></r>");
+    }
+
+    [Test]
+    public void Content_of_vml_choice_keeps_the_default_namespace()
+    {
+        AssertPart(
+            $"<x:r xmlns:x='{MainNs}' xmlns:mc='{CompatibilityNs}' xmlns:v='{VmlNs}'><mc:AlternateContent xmlns='{MainNs}'><mc:Choice Requires='v'><a/></mc:Choice></mc:AlternateContent></x:r>",
+            $"<x:r xmlns:x='{PackageEditor.Main}' xmlns:mc='{CompatibilityNs}' xmlns:v='{VmlNs}'><a xmlns='{PackageEditor.Main}'/></x:r>");
     }
 
     private static void AssertPart(string strict, string transitional)
@@ -321,6 +413,34 @@ internal class StrictFormatTests
         var actual = XDocument.Load(target, System.Xml.Linq.LoadOptions.PreserveWhitespace);
         var expected = XDocument.Parse(transitional, System.Xml.Linq.LoadOptions.PreserveWhitespace);
         Assert.AreEqual(expected.ToString(System.Xml.Linq.SaveOptions.DisableFormatting), actual.ToString(System.Xml.Linq.SaveOptions.DisableFormatting));
+    }
+
+    private static void AssertIsoDate(string dateCompatibility, bool use1904DateSystem, string numberFormat, string isoDate, double serialNumber, double savedNumber)
+    {
+        using var strict = CreateFileWithIsoDate(dateCompatibility, use1904DateSystem, numberFormat, isoDate);
+        using var wb = new XLWorkbook(strict);
+        Assert.AreEqual(serialNumber, wb.Worksheet(1).Cell("A1").Value.GetUnifiedNumber());
+
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(PackageEditor.Read(saved, "xl/workbook.xml").Descendants().Attributes("dateCompatibility"));
+        CollectionAssert.AreEqual(
+            new[] { FormattableString.Invariant($"<v>{savedNumber}</v>") },
+            PackageEditor.ReadElements(saved, "xl/worksheets/sheet1.xml", "v"));
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual(serialNumber, reloaded.Worksheet(1).Cell("A1").Value.GetUnifiedNumber());
+    }
+
+    private static MemoryStream CreateFileWithIsoDate(string dateCompatibility, bool use1904DateSystem, string numberFormat, string isoDate)
+    {
+        using var wb = new XLWorkbook { Use1904DateSystem = use1904DateSystem };
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.Value = "text";
+        cell.Style.NumberFormat.Format = numberFormat;
+        using var transitional = PackageEditor.Save(wb);
+        var strict = StrictPackage.FromTransitional(transitional);
+        PackageEditor.Edit(strict, "xl/workbook.xml", xml => xml.Replace("dateCompatibility=\"0\"", $"dateCompatibility=\"{dateCompatibility}\""));
+        PackageEditor.Edit(strict, "xl/worksheets/sheet1.xml", xml => xml.Replace("t=\"s\"><x:v>0<", $"t=\"d\"><x:v>{isoDate}<"));
+        return strict;
     }
 
     private static MemoryStream CreateStrictFile()

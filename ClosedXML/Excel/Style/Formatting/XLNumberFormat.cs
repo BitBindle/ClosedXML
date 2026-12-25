@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using static ClosedXML.Excel.XLPredefinedFormat.DateTime;
 
 namespace ClosedXML.Excel;
@@ -6,7 +7,7 @@ namespace ClosedXML.Excel;
 /// <summary>
 /// A strongly typed number format.
 /// </summary>
-internal readonly record struct XLNumberFormat : IEquatable<string>
+internal readonly partial record struct XLNumberFormat : IEquatable<string>
 {
     private readonly string _format;
 
@@ -60,6 +61,18 @@ internal readonly record struct XLNumberFormat : IEquatable<string>
 
         return XLDataType.Number;
     }
+
+    /// <summary>
+    /// Does the format show an elapsed time, for example <c>[h]:mm</c>? Such a value is a duration and not a date.
+    /// </summary>
+    internal bool HasElapsedTime()
+    {
+        return ElapsedTimeRegex().IsMatch(_format);
+    }
+
+    // The regex skips a text in quotation marks and an escaped character.
+    [GeneratedRegex(@"\A([^""\\\[]|""[^""]*""|\\.|\[(?!(h+|m+|s+)\]))*\[(h+|m+|s+)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
+    private static partial Regex ElapsedTimeRegex();
 
     private static bool IsDateTimeFormat(int numberFormatId)
     {

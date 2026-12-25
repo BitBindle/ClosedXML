@@ -1090,7 +1090,8 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// True when <see cref="_originalStream"/> is a copy in memory that only the workbook uses.
-        /// The copy is of a stream that cannot seek, or of the package from the last save to a stream.
+        /// The copy is of a stream that cannot seek, or of the package from the last save to a stream. For a file or a
+        /// stream in the strict format, it is the transitional copy.
         /// </summary>
         private Boolean _originalStreamIsCopy;
 

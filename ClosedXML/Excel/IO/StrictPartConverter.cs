@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Xml;
 
@@ -71,9 +72,10 @@ internal sealed class StrictPartConverter
     private readonly Dictionary<string, string> _uris = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The depths of the open <c>AlternateContent</c> elements that the converter replaces with their VML choice.
+    /// The open <c>AlternateContent</c> elements that the converter replaces with their VML choice. The content of the
+    /// choice can use the prefixes that the replaced elements declare, also in a value.
     /// </summary>
-    private readonly Stack<int> _replacedElements = new();
+    private readonly Stack<(int Depth, List<Attribute> Namespaces)> _replacedElements = new();
 
     /// <summary>
     /// The start of an <c>AlternateContent</c> element that the converter has not written. The first choice is not known.
@@ -167,7 +169,10 @@ internal sealed class StrictPartConverter
             _alternateContent = null;
             if (IsVmlChoice())
             {
-                _replacedElements.Push(_reader.Depth - 1);
+                var namespaces = ReadAttributes();
+                namespaces.AddRange(alternateContent.Attributes.Where(outer => !namespaces.Exists(inner => HasSameName(inner, outer))));
+                namespaces.RemoveAll(attribute => attribute.Ns != OpenXmlConst.XmlnsNs);
+                _replacedElements.Push((_reader.Depth - 1, namespaces));
                 return;
             }
 
@@ -176,7 +181,7 @@ internal sealed class StrictPartConverter
                 WriteAttribute(attribute);
         }
 
-        if (_replacedElements.TryPeek(out var replacedDepth) && _reader.Depth == replacedDepth + 1)
+        if (_replacedElements.TryPeek(out var replaced) && _reader.Depth == replaced.Depth + 1)
         {
             // The converter has already written the content of the VML choice.
             SkipElement();
@@ -191,9 +196,9 @@ internal sealed class StrictPartConverter
 
     private void ConvertEndElement()
     {
-        if (_replacedElements.TryPeek(out var replacedDepth) && _reader.Depth <= replacedDepth + 1)
+        if (_replacedElements.TryPeek(out var replaced) && _reader.Depth <= replaced.Depth + 1)
         {
-            if (_reader.Depth == replacedDepth)
+            if (_reader.Depth == replaced.Depth)
                 _replacedElements.Pop();
 
             return;
@@ -253,6 +258,9 @@ internal sealed class StrictPartConverter
         }
 
         _writer.WriteStartElement(_reader.Prefix, localName, ns);
+        foreach (var attribute in GetNamespacesOfReplacedElement())
+            WriteAttribute(attribute);
+
         while (_reader.MoveToNextAttribute())
         {
             var attribute = ReadAttribute();
@@ -267,9 +275,24 @@ internal sealed class StrictPartConverter
             _writer.WriteEndElement();
     }
 
+    /// <summary>
+    /// Get the namespaces that the current element needs, because the converter does not write its parent elements.
+    /// </summary>
+    private IEnumerable<Attribute> GetNamespacesOfReplacedElement()
+    {
+        return _replacedElements.TryPeek(out var replaced) && _reader.Depth == replaced.Depth + 2
+            ? replaced.Namespaces.Where(attribute => _reader.GetAttribute(attribute.LocalName, attribute.Ns) is null)
+            : [];
+    }
+
+    private static bool HasSameName(Attribute left, Attribute right)
+    {
+        return left.LocalName == right.LocalName && left.Ns == right.Ns;
+    }
+
     private List<Attribute> ReadAttributes()
     {
-        var attributes = new List<Attribute>();
+        var attributes = GetNamespacesOfReplacedElement().ToList();
         while (_reader.MoveToNextAttribute())
             attributes.Add(ReadAttribute());
 
@@ -292,12 +315,12 @@ internal sealed class StrictPartConverter
     }
 
     /// <summary>
-    /// These attributes say that the workbook is strict. A transitional workbook does not have them.
+    /// This attribute says that the workbook is strict. A transitional workbook does not need it.
     /// </summary>
     private static bool IsStrictAttribute(string ns, string elementName, string attributeName)
     {
         return ns == OpenXmlConst.Main2006SsNs &&
-               (elementName, attributeName) is ("workbook", "conformance") or ("workbookPr", "dateCompatibility");
+               elementName == "workbook" && attributeName == "conformance";
     }
 
     private string ConvertValue(string ns, string attributeName, string value)

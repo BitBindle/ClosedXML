@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Xml;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Extensions;
@@ -27,6 +28,11 @@ internal partial class SheetDataReader
     /// The formats of a time without a date, see "Dates and Times" in ECMA-376 Part 1.
     /// </summary>
     private static readonly string[] TimeCellFormats = { "HH':'mm':'ss.FFFFFFF", "HH':'mm" };
+
+    /// <summary>
+    /// The first day of the date system that has all ISO 8601 dates. Its serial number is 0.
+    /// </summary>
+    private static readonly DateTime FirstDay = new(1899, 12, 30);
 
     private readonly string _ns = OpenXmlConst.Main2006SsNs;
     private readonly XmlTreeReader _reader;
@@ -61,14 +67,18 @@ internal partial class SheetDataReader
     /// </summary>
     private readonly HashSet<uint> _dynamicArrayMetaIndexes;
 
+    /// <inheritdoc cref="LoadContext.HasFullDateRange"/>
+    private readonly bool _hasFullDateRange;
+
     /// <summary>
     /// The dynamic array formulas with their spill ranges.
     /// </summary>
     private readonly List<(Point Cell, XLCellFormula Formula, Area SpillRange)> _dynamicFormulas = new();
 
-    internal SheetDataReader(XmlTreeReader reader, XLWorksheet ws, XLWorkbookStyles styles, List<StringItem> sst, HashSet<uint> dynamicArrayMetaIndexes)
+    internal SheetDataReader(XmlTreeReader reader, XLWorksheet ws, XLWorkbookStyles styles, List<StringItem> sst, HashSet<uint> dynamicArrayMetaIndexes, bool hasFullDateRange)
     {
         _dynamicArrayMetaIndexes = dynamicArrayMetaIndexes;
+        _hasFullDateRange = hasFullDateRange;
         _reader = reader;
         _ws = ws;
         _styles = styles;
@@ -438,32 +448,84 @@ internal partial class SheetDataReader
         }
         else if (dataType == CellValues.Date)
         {
-            // Technically, cell can contain date as ISO8601 string, but not rarely used due
-            // to inconsistencies between ISO and serial date time representation.
-            if (DateTime.TryParseExact(cellValue, DateCellFormats,
-                    XLHelper.ParseCulture,
-                    DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite,
-                    out var date))
-            {
-                xlCell.SetOnlyValue(date);
-            }
-            else if (TimeOnly.TryParseExact(cellValue, TimeCellFormats,
-                         XLHelper.ParseCulture,
-                         DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite,
-                         out var time))
-            {
-                xlCell.SetOnlyValue(time.ToTimeSpan());
-            }
-            else if (TryParseNumber(cellValue, out var serialDate))
-            {
-                // Some producers write a serial date number into a date cell.
-                xlCell.SetOnlyValue(GetSerialDateValue(serialDate));
-            }
-            else
-            {
-                throw new FormatException($"The value '{cellValue.ToString()}' of a date cell is not an ISO 8601 date or a serial date.");
-            }
+            xlCell.SetOnlyValue(GetDateCellValue(cellValue, format));
         }
+    }
+
+    private XLCellValue GetDateCellValue(ReadOnlySpan<char> cellValue, XLCellFormatValue format)
+    {
+        // Technically, cell can contain date as ISO8601 string, but not rarely used due
+        // to inconsistencies between ISO and serial date time representation.
+        const DateTimeStyles styles = DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite;
+        if (DateTime.TryParseExact(cellValue, DateCellFormats, XLHelper.ParseCulture, styles, out var date))
+            return GetIsoDateValue(date, cellValue, format);
+
+        if (TimeOnly.TryParseExact(cellValue, TimeCellFormats, XLHelper.ParseCulture, styles, out var time))
+            return time.ToTimeSpan();
+
+        if (TryParseDuration(cellValue, out var duration))
+            return duration;
+
+        // Some producers write a serial date number into a date cell.
+        if (TryParseNumber(cellValue, out var serialDate))
+            return GetSerialDateValue(serialDate);
+
+        throw new FormatException($"The value '{cellValue.ToString()}' of a date cell is not an ISO 8601 date or a serial date.");
+    }
+
+    /// <summary>
+    /// Excel writes a duration to a strict file, although ECMA-376 does not define it for a cell.
+    /// </summary>
+    private static bool TryParseDuration(ReadOnlySpan<char> text, out TimeSpan duration)
+    {
+        duration = default;
+        text = text.Trim();
+        if (!text.StartsWith("P") && !text.StartsWith("-P"))
+            return false;
+
+        try
+        {
+            duration = XmlConvert.ToTimeSpan(text.ToString());
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Get the value of an ISO 8601 date. The workbook keeps the day of a date, although a different date system can have
+    /// a different serial number for it. A time span has no day, so it keeps the serial number.
+    /// </summary>
+    private XLCellValue GetIsoDateValue(DateTime date, ReadOnlySpan<char> text, XLCellFormatValue format)
+    {
+        var is1904 = _ws.Workbook.Use1904DateSystem;
+        var time = date - FirstDay;
+        if (format.NumberFormat.GetNumberDataType() == XLDataType.TimeSpan || format.NumberFormat.HasElapsedTime())
+        {
+            var timeSpan = is1904
+                ? time - TimeSpan.FromDays(XLHelper.Calendar1904Offset)
+                : time - TimeSpan.FromDays(_hasFullDateRange || date >= new DateTime(1900, 3, 1) ? 0 : 1);
+
+            // Another program can use the first day for a time in each date system.
+            if (timeSpan < TimeSpan.Zero)
+                timeSpan = time;
+
+            if (timeSpan >= TimeSpan.Zero)
+                return timeSpan;
+        }
+        else if (time >= TimeSpan.Zero)
+        {
+            if (time < TimeSpan.FromDays(1))
+                return time;
+
+            if (!is1904 || time.Days >= XLHelper.Calendar1904Offset)
+                return date;
+        }
+
+        // The date system of the workbook does not have the date. Excel also makes a text from such a date that a user types.
+        return text.Trim().ToString();
     }
 
     private XLCellValue GetSerialDateValue(double serialDate)

@@ -495,6 +495,9 @@ internal class SheetDataReaderTests
     [TestCase("18:30:15.25", "18:30:15.25")]
     [TestCase("18:30:15", "18:30:15")]
     [TestCase(" 06:30 ", "06:30:00")]
+    [TestCase("PT18H30M15.25S", "18:30:15.25")]
+    [TestCase(" P1DT1H ", "1.01:00:00")]
+    [TestCase("-PT1H", "-01:00:00")]
     public void Reads_iso_time(string xmlValue, string expectedTime)
     {
         AssertSheetData(
@@ -1009,7 +1012,7 @@ internal class SheetDataReaderTests
         IReadOnlyList<StringItem> sst = null)
     {
         using var xmlReader = OpenWorksheet(sheetDataXml);
-        var parsed = new SheetDataReader(xmlReader, (XLWorksheet)ws, wb.Styles, [.. sst ?? []], [])
+        var parsed = new SheetDataReader(xmlReader, (XLWorksheet)ws, wb.Styles, [.. sst ?? []], [], hasFullDateRange: false)
             .ParseCtSheetData("sheetData", Ns);
         Assert.True(parsed.IsSuccess);
     }

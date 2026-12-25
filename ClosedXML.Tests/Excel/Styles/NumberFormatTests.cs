@@ -187,6 +187,22 @@ namespace ClosedXML.Tests.Excel.Styles
             Assert.AreEqual("0.000", ws.Cell("A2").Style.NumberFormat.Format);
         }
 
+        [Issue("330")]
+        [TestCase("[h]:mm", true)]
+        [TestCase("[HH]", true)]
+        [TestCase("[Red][mm]:ss", true)]
+        [TestCase("\"a[\"[ss]", true)]
+        [TestCase("", false)]
+        [TestCase("h:mm", false)]
+        [TestCase("[Magenta]yyyy", false)]
+        [TestCase("\"[h]\"0", false)]
+        [TestCase("\\[h]", false)]
+        [TestCase("[$-409]h:mm", false)]
+        public void Format_with_unit_in_brackets_has_elapsed_time(string format, bool expected)
+        {
+            Assert.AreEqual(expected, new XLNumberFormat(format).HasElapsedTime());
+        }
+
         [Test]
         public void Equal_compares_formats()
         {
