@@ -12,15 +12,15 @@ namespace ClosedXML.Excel;
 internal class XLPivotTablePageField : IXLPivotField
 {
     private readonly XLPivotTable _pivotTable;
-    private readonly XLPivotPageField _filterField;
+    private readonly XLPivotFieldLink _link;
 
     internal XLPivotTablePageField(XLPivotTable pivotTable, XLPivotPageField filterField)
     {
         _pivotTable = pivotTable;
-        _filterField = filterField;
+        _link = new XLPivotFieldLink(pivotTable, filterField.Field);
     }
 
-    public string SourceName => _pivotTable.PivotCache.FieldNames[_filterField.Field];
+    public string SourceName => _link.SourceName;
 
     public string? CustomName
     {
@@ -172,8 +172,11 @@ internal class XLPivotTablePageField : IXLPivotField
     {
         get
         {
+            if (!TryGetFilterField(out var filterField))
+                return [];
+
             // The page field holds a single selected item. The items of the pivot field are not hidden then.
-            if (TryGetSingleSelectedItem(out var singleItem))
+            if (TryGetSingleSelectedItem(filterField, out var singleItem))
             {
                 var singleValue = singleItem.GetValue();
                 if (singleValue is not null)
@@ -198,24 +201,26 @@ internal class XLPivotTablePageField : IXLPivotField
         // Try to keep the original behavior of ClosedXML - it always allows multiple selected items for added values.
         // But it's complete kludge with no sane semantic that will be nuked ASAP.
         var pivotField = GetField();
+        if (!TryGetFilterField(out var filterField))
+            throw new InvalidOperationException($"The field '{SourceName}' is not in the filters of the pivot table.");
 
         // The selected values are a filter of the field. The other filters can stay only if the pivot table allows several ones.
         if (!_pivotTable.AllowMultipleFilters)
-            _pivotTable.OtherContent.RemoveFilters(_filterField.Field);
+            _pivotTable.OtherContent.RemoveFilters(filterField.Field);
 
-        var nothingSelected = _filterField.ItemIndex is null && !pivotField.MultipleItemSelectionAllowed;
+        var nothingSelected = filterField.ItemIndex is null && !pivotField.MultipleItemSelectionAllowed;
         if (nothingSelected)
         {
             var fieldItem = pivotField.GetOrAddItem(value);
-            _filterField.ItemIndex = pivotField.IndexOfItem(fieldItem);
+            filterField.ItemIndex = pivotField.IndexOfItem(fieldItem);
             return this;
         }
 
-        var oneItemSelected = _filterField.ItemIndex is not null && !pivotField.MultipleItemSelectionAllowed;
+        var oneItemSelected = filterField.ItemIndex is not null && !pivotField.MultipleItemSelectionAllowed;
         if (oneItemSelected)
         {
             // Get the single item before the switch, because the single item exists only without multiple selection.
-            var selectedItem = TryGetSingleSelectedItem(out var singleItem) ? singleItem : null;
+            var selectedItem = TryGetSingleSelectedItem(filterField, out var singleItem) ? singleItem : null;
 
             // Switch to multiple
             pivotField.MultipleItemSelectionAllowed = true;
@@ -225,7 +230,7 @@ internal class XLPivotTablePageField : IXLPivotField
             if (selectedItem is not null)
                 selectedItem.Hidden = false;
 
-            _filterField.ItemIndex = null;
+            filterField.ItemIndex = null;
             var fieldItem = pivotField.GetOrAddItem(value);
             fieldItem.Hidden = false;
             return this;
@@ -251,11 +256,21 @@ internal class XLPivotTablePageField : IXLPivotField
     public bool IsOnRowAxis => false;
     public bool IsOnColumnAxis => false;
     public bool IsInFilterList => true;
-    public int Offset => _filterField.Field;
+    public int Offset => _link.Index;
 
     private XLPivotTableField GetField()
     {
-        return _pivotTable.PivotFields[_filterField.Field];
+        return _pivotTable.PivotFields[_link.Index];
+    }
+
+    /// <summary>
+    /// Get the current filter of the field. A refresh of the cache makes a new one.
+    /// </summary>
+    private bool TryGetFilterField([NotNullWhen(true)] out XLPivotPageField? filterField)
+    {
+        int fieldIndex = _link.Index;
+        filterField = _pivotTable.Filters.Fields.FirstOrDefault(field => field.Field == fieldIndex);
+        return filterField is not null;
     }
 
     /// <summary>
@@ -265,10 +280,10 @@ internal class XLPivotTablePageField : IXLPivotField
     /// ECMA-376 defines <c>pageField@item</c> as an index into the items of the pivot field.
     /// It is not an index into the shared items of the cache field.
     /// </remarks>
-    private bool TryGetSingleSelectedItem([NotNullWhen(true)] out XLPivotFieldItem? item)
+    private bool TryGetSingleSelectedItem(XLPivotPageField filterField, [NotNullWhen(true)] out XLPivotFieldItem? item)
     {
         var pivotField = GetField();
-        var itemIndex = _filterField.ItemIndex;
+        var itemIndex = filterField.ItemIndex;
         if (pivotField.MultipleItemSelectionAllowed || itemIndex is null || itemIndex < 0 || itemIndex >= pivotField.Items.Count)
         {
             item = null;

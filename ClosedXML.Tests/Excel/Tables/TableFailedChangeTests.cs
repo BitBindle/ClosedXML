@@ -123,7 +123,7 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
-    public void Empty_formula_removes_the_total([Values("", null)] string? formula, [Values] bool isR1C1)
+    public void Empty_formula_removes_the_total([Values("", null)] string formula, [Values] bool isR1C1)
     {
         using var wb = new XLWorkbook();
         var field = CreateTable(wb).Field("A");

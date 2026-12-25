@@ -19,5 +19,8 @@ public interface IXLPivotStyleFormat
     /// <remarks>
     /// The final displayed style is done by composing all differential styles that overlap the element.
     /// </remarks>
+    /// <exception cref="System.InvalidOperationException">
+    /// The pivot table no longer has the field, the item or the value field of the part.
+    /// </exception>
     IXLStyle Style { get; set; }
 }
