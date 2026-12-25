@@ -50,7 +50,11 @@ internal static class ArrayShape
             if (!TryGetArray(args[i + 1], ctx, out numbers[i], out error))
                 return error;
 
-            count += (long)numbers[i].Width * numbers[i].Height;
+            // The numbers of one argument are a row or a column.
+            if (numbers[i].Width > 1 && numbers[i].Height > 1)
+                return XLError.IncompatibleValue;
+
+            count += numbers[i].Width * numbers[i].Height;
         }
 
         if (!IsValidSize(chooseRows ? count : array.Height, chooseRows ? array.Width : count))

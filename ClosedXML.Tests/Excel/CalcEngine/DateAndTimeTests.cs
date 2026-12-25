@@ -765,6 +765,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(7, XLWorkbook.EvaluateExpr("WEEKDAY(0)"));
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("WEEKDAY(-1)"));
 
+            // The conversion of the arguments to numbers is before the check of the date.
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("WEEKDAY(-1,\"abc\")"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("WEEKDAY(#NUM!,\"abc\")"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("WEEKDAY(1,\"abc\")"));
+
             // Year 10k
             Assert.AreEqual(6, XLWorkbook.EvaluateExpr("WEEKDAY(2958465)"));
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("WEEKDAY(2958466)"));
@@ -1127,6 +1132,18 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Intl_functions_error(string formula, XLError expected)
         {
             Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Issue("337")]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,Z1)", XLError.NumberInvalid)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),1,,DATE(2012,1,2))", 40911)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2012,1,1),DATE(2012,1,31),Z1)", XLError.NumberInvalid)]
+        [TestCase("NETWORKDAYS.INTL(DATE(2012,1,1),DATE(2012,1,31),)", 22)]
+        [TestCase("SUMPRODUCT(NETWORKDAYS.INTL(DATE(2012,1,1),DATE(2012,1,31),{1;11}))", 48)]
+        public void Blank_weekend_cell_is_number_zero(string formula, object expected)
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(XLCellValue.FromObject(expected), wb.AddWorksheet().Evaluate(formula));
         }
 
         [Test]

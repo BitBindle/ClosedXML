@@ -55,6 +55,22 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Register a function with <see cref="FunctionDefinition.ResultParameters"/> and <see cref="FunctionDefinition.HasSingleResults"/>.
+        /// </summary>
+        public void RegisterSingleResultFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, (int First, int Last) resultParameters, AllowRange allowRanges, params int[] markedParams)
+        {
+            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { ResultParameters = resultParameters, HasSingleResults = true });
+        }
+
+        /// <summary>
+        /// Register a function with a <see cref="FunctionDefinition.CellParameter"/>.
+        /// </summary>
+        public void RegisterCellFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, int cellParameter, AllowRange allowRanges, params int[] markedParams)
+        {
+            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { CellParameter = cellParameter });
+        }
+
+        /// <summary>
         /// Register a function with <see cref="FunctionDefinition.ResultParameters"/> and <see cref="FunctionDefinition.HasDefaultResult"/>.
         /// </summary>
         public void RegisterDefaultResultFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, (int First, int Last) resultParameters, AllowRange allowRanges, params int[] markedParams)

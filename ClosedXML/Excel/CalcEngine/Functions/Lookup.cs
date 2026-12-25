@@ -29,11 +29,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             //ce.RegisterFunction("GETPIVOTDATA", , Getpivotdata); // Returns data stored in a PivotTable report
             ce.RegisterFunction("HLOOKUP", 3, 4, AdaptLastOptional(Hlookup, true), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the top row of an array and returns the value of the indicated cell
             ce.RegisterFunction("HYPERLINK", 1, 2, Adapt(Hyperlink), FunctionFlags.Scalar | FunctionFlags.SideEffect); // Creates a shortcut or jump that opens a document stored on a network server, an intranet, or the Internet
-            ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
+            ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
             ce.RegisterFunction("INDIRECT", 1, 2, AdaptLastOptional(Indirect, true), FunctionFlags.Scalar | FunctionFlags.Volatile); // Returns a reference indicated by a text value
-            ce.RegisterFunction("LOOKUP", 2, 3, AdaptLastOptional(LookupFunction), FunctionFlags.Range, AllowRange.Except, 0); // Looks up values in a vector or array
-            ce.RegisterFunction("MATCH", 2, 3, AdaptMatch(Match), FunctionFlags.Range, AllowRange.Only, 1); // Looks up values in a reference or array
-            ce.RegisterFunction("OFFSET", 3, 5, AdaptOffset(Offset), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.Volatile, AllowRange.Only, 0); // Returns a reference offset from a given reference
+            ce.RegisterFunction("LOOKUP", 2, 3, AdaptLastOptional(LookupFunction), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0); // Looks up values in a vector or array
+            ce.RegisterFunction("MATCH", 2, 3, AdaptMatch(Match), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks up values in a reference or array
+            ce.RegisterFunction("OFFSET", 3, 5, AdaptOffset(Offset), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Returns a reference offset from a given reference
             ce.RegisterFunction("ROW", 0, 1, Row, FunctionFlags.Range | FunctionFlags.ReturnsArray, AllowRange.All); // Returns the row number of a reference
             ce.RegisterFunction("ROWS", 1, 1, Adapt(Rows), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the number of rows in a reference
             //ce.RegisterFunction("RTD", , Rtd); // Retrieves real-time data from a program that supports COM automation
@@ -180,10 +180,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // There must be two paths, one for array and one for reference. Reference path
             // must return reference, so it behaves correctly with implicit intersection.
             OneOf<XLRangeAddress, Array> data;
+            if (value.IsBlank || FunctionDefinition.IsBlankResult(value))
+                return XLError.IncompatibleValue;
+
             if (value.TryPickScalar(out var scalar, out var collection))
             {
-                if (scalar.IsBlank)
-                    return XLError.IncompatibleValue;
+                // An error value has no position. An error in a cell or in an array has one.
+                if (scalar.IsError)
+                    return scalar.ToAnyValue();
 
                 if (scalar.TryPickError(out var argumentError))
                     return argumentError;
@@ -326,8 +330,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
 
+            // An error value is the result also for an item that the search does not find. An error in a cell is not.
+            if (resultValues is { IsError: true })
+                return resultValues.Value;
+
+            // Only the lookup value is converted to 0, not the values in the array.
             if (lookupValue.IsBlank)
-                return XLError.NoValueAvailable;
+                lookupValue = 0;
 
             var lookupArray = lookupValues.TryPickSingleOrMultiValue(out var lookupScalar, out var lookupMulti, ctx)
                 ? new ScalarArray(lookupScalar, 1, 1)
@@ -389,8 +398,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (target.TryPickText(out var targetText, out _) && targetText.Length > 255)
                 CalculationRecorder.Current?.EngineDifference();
 
+            // A single value is not an array, so there is no search. Excel gives a different error for a text.
             if (!lookupArray.TryPickCollectionArray(out var array, ctx))
-                return XLError.NoValueAvailable;
+                return lookupArray.TryPickScalar(out var single, out _) && single.IsText ? XLError.IncompatibleValue : XLError.NoValueAvailable;
 
             // Match only supports arrays with one row or one column.
             // Normalize to an array with one column in both cases.
@@ -542,8 +552,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!reference.TryPickArea(out var area, out var error))
                 return reference.IsReference ? XLError.IncompatibleValue : error;
 
-            var heightCells = (int)Math.Truncate(height ?? area.RowSpan);
-            var widthCells = (int)Math.Truncate(width ?? area.ColumnSpan);
+            var heightCells = GetSize(height ?? area.RowSpan);
+            var widthCells = GetSize(width ?? area.ColumnSpan);
             if (heightCells == 0 || widthCells == 0)
                 return XLError.CellReference;
 
@@ -560,6 +570,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.CellReference;
 
             return new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, new Area(top, left, bottom, right)));
+
+            // Only the size zero has no cells. A part of a row or of a column is one row or one column.
+            static int GetSize(double size) => size is > 0 and < 1 ? 1 : (int)Math.Truncate(size);
         }
 
         private static AnyValue Row(CalcContext ctx, Span<AnyValue> p)
