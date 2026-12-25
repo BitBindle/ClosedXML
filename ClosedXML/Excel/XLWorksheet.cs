@@ -1515,6 +1515,11 @@ namespace ClosedXML.Excel
                 ShiftPageBreaks(PageSetup.RowBreaks, range.RangeAddress.FirstAddress.RowNumber, rowsShifted, XLHelper.MaxRowNumber);
         }
 
+        private List<XLTable> GetTablesWithTotalsRowIn(Area area)
+        {
+            return Enumerable.Where<XLTable>(Tables, table => table.ShowTotalsRow && table.RangeAddress.IsValid && area.Covers(table.Area.SliceFromBottom(1))).ToList();
+        }
+
         /// <summary>
         /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
         /// lose their cell.
@@ -1622,6 +1627,7 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = rowsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : [];
+            var tablesWithoutTotalsRow = isDelete ? GetTablesWithTotalsRowIn(area) : [];
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1634,6 +1640,9 @@ namespace ClosedXML.Excel
                 if (!storedRange.IsEntireColumn() || (isDelete && area.HasFullColumnHeight))
                     storedRange.WorksheetRangeShiftedRows(shiftedRange, rowsShifted);
             }
+
+            foreach (var table in tablesWithoutTotalsRow)
+                table.OnDeletedTotalsRow();
 
             if (isDelete)
                 AfterDeleteOfRange(area, rows: true, markers);

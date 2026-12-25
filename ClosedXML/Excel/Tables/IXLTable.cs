@@ -58,10 +58,22 @@ namespace ClosedXML.Excel
         /// Gets or sets whether the table shows the totals row.
         /// </summary>
         /// <remarks>
-        /// The table keeps the labels and the formulas of the totals row, and writes them again when the row appears again.
+        /// <para>
+        /// The table keeps the labels and the formulas of the hidden totals row, and writes them again when the row appears again.
         /// This applies to the labels and formulas from <see cref="IXLTableField"/>, not to a formula that you set in a cell.
         /// A save with a hidden totals row does not write its labels and formulas to the file.
+        /// </para>
+        /// <para>
+        /// A custom formula changes like the formula of a cell. Thus a cell reference to the hidden totals row becomes
+        /// <c>#REF!</c>. A structured reference, for example <c>Sales[[#Totals],[Amount]]</c>, stays.
+        /// </para>
+        /// <para>
+        /// If you delete the full totals row, for example with its sheet row, the value becomes <c>false</c>. The table then
+        /// does not keep the labels and the formulas.
+        /// </para>
+        /// <para>
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
+        /// </para>
         /// </remarks>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         Boolean ShowTotalsRow { get; set; }

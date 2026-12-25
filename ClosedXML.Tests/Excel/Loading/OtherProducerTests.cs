@@ -1194,19 +1194,39 @@ internal class OtherProducerTests
         Assert.AreEqual(savedRange, PackageEditor.Read(saved, TablePart).Attribute("ref")!.Value);
     }
 
-    [TestCase(1)]
-    [TestCase(2)]
+    [Test]
     [Issue("220")]
-    public void Table_without_data_rows_can_not_be_saved_after_the_delete_of_a_shown_row(int row)
+    public void Table_without_data_rows_can_not_be_saved_after_the_delete_of_its_header_row()
     {
         using var file = CreateFileWithoutDataRow(hasTotalsRow: true);
         using var wb = new XLWorkbook(file);
         var table = wb.Worksheet(1).Table("T");
 
-        wb.Worksheet(1).Row(row).Delete();
+        wb.Worksheet(1).Row(1).Delete();
 
         Assert.AreEqual("A1:B1", table.RangeAddress.ToString());
         Assert.Throws<EmptyTableException>(() => wb.SaveAs(new MemoryStream()));
+    }
+
+    [Test]
+    [Issue("209")]
+    public void Table_without_data_rows_can_be_saved_after_the_delete_of_its_totals_row([Values] bool isSheetRow)
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow: true);
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Table("T");
+
+        if (isSheetRow)
+            wb.Worksheet(1).Row(2).Delete();
+        else
+            table.TotalsRow().Delete();
+
+        Assert.IsFalse(table.ShowTotalsRow);
+        using var saved = PackageEditor.Save(wb);
+        var part = PackageEditor.Read(saved, TablePart);
+        Assert.AreEqual(("A1:B1", "0"), (part.Attribute("ref")!.Value, part.Attribute("totalsRowCount")?.Value ?? "0"));
+        table.ShowTotalsRow = true;
+        Assert.AreEqual(("A1:B3", "A2:B2"), (table.RangeAddress.ToString(), table.DataRange.RangeAddress.ToString()));
     }
 
     [Test]
