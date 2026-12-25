@@ -380,6 +380,12 @@ namespace ClosedXML.Excel
             throw new InvalidCastException("Value is not a number.");
         }
 
+        /// <summary>
+        /// Get the serial number of a date with the precision of <see cref="GetDateTime"/>, which is a millisecond. The day
+        /// 1900-02-29 is not a <see cref="DateTime"/>, so its serial number stays as it is.
+        /// </summary>
+        internal double GetSerialDateTime() => IsDateTime && _value is >= 60 and < 61 ? _value : GetDateTime().ToSerialDateTime();
+
         internal Object? ToObject()
         {
             return Type switch

@@ -20,7 +20,7 @@ internal class XLPivotArea
     /// <summary>
     /// Index of the field that this selection rule refers to.
     /// </summary>
-    internal FieldIndex? Field { get; init; }
+    internal FieldIndex? Field { get; set; }
 
     /// <summary>
     /// An area of aspect of pivot table that is part of the pivot area.
@@ -81,10 +81,48 @@ internal class XLPivotArea
     /// <summary>
     /// Position of the field within the axis to which this rule applies.
     /// </summary>
-    internal uint? FieldPosition { get; init; }
+    internal uint? FieldPosition { get; set; }
 
     internal void AddReference(XLPivotReference reference)
     {
         _references.Add(reference);
+    }
+
+    /// <summary>
+    /// Update the indexes after a change of the pivot table. The rules are the same as for <see cref="XLPivotTableElement"/>.
+    /// </summary>
+    /// <returns><c>false</c>, if the area refers to an object that is gone. The area is not valid then.</returns>
+    internal bool TryUpdateIndexes(XLPivotIndexMap map)
+    {
+        if (Field is { } field)
+        {
+            if (map.Field(field) is not { } newField)
+                return false;
+
+            Field = newField;
+        }
+
+        if (FieldPosition is { } position && Axis is { } axis)
+        {
+            var newPosition = axis == XLPivotAxis.AxisValues ? map.DataField((int)position) : map.AxisPosition(axis, (int)position);
+
+            // The compact form has one common header at the first position for all fields of the axis. The field is still there, so
+            // it still has the header.
+            if (newPosition is null && Field is not null && axis != XLPivotAxis.AxisValues)
+                newPosition = 0;
+
+            if (newPosition is null)
+                return false;
+
+            FieldPosition = (uint)newPosition.Value;
+        }
+
+        foreach (var reference in _references)
+        {
+            if (!reference.TryUpdateIndexes(map, CacheIndex))
+                return false;
+        }
+
+        return true;
     }
 }

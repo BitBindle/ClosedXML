@@ -126,6 +126,8 @@ public class ValueConversionFunctionTests
     [TestCase("TRIMRANGE(IF({1},Z1:Z9))", "#REF!")]
     [TestCase("TRIMRANGE(HSTACK(\"\",1,\"\"))", ",1,")] // An empty text is not a blank value
     [TestCase("ROWS(TRIMRANGE(D:D))", "2")]
+    [TestCase("TRIMRANGE(TRANSPOSE(D:E))", "1,3;0,4")] // The array has more columns than a sheet
+    [TestCase("COLUMNS(TRIMRANGE(TRANSPOSE(D:E),3,1))", "1048575")]
     [TestCase("ROW(TRIMRANGE(D:D))", "2;3")]
     [TestCase("SUM(D1:TRIMRANGE(D2:E9))", "8")]
     [TestCase("SUM(TRIMRANGE(D1:E9):F9)", "8")]

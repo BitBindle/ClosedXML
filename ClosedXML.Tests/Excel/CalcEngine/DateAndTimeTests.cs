@@ -1223,5 +1223,24 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             using var wb = new XLWorkbook();
             Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate($"DATEVALUE(\"{text}\")"));
         }
+
+        [Test]
+        [Issue("330")]
+        public void Formula_reads_the_serial_number_of_a_date_cell([Values(0, 6, 18.25)] double hours)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            for (var date = new DateTime(1899, 12, 30).AddHours(hours); date < new DateTime(1900, 3, 6); date = date.AddDays(1))
+            {
+                ws.Cell("A1").Value = date;
+                var oDate = date.ToOADate();
+                Assert.AreEqual(oDate < 61 ? oDate - 1 : oDate, ws.Evaluate("SUM(A1)"), date.ToString("s"));
+            }
+
+            // The day 1900-02-29 is not a DateTime.
+            ws.Cell("A1").Value = XLCellValue.FromSerialDateTime(60 + hours / 24);
+            Assert.AreEqual(60 + hours / 24, ws.Evaluate("SUM(A1)"));
+            Assert.AreEqual(60 + hours / 24, ws.Evaluate("A1"));
+        }
     }
 }
