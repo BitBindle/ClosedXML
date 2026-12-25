@@ -82,7 +82,7 @@ public class TableFieldChangeTests
     }
 
     [TestCase("SUM(T[A])", "SUM(T[Z])")]
-    [TestCase("SUM( t[a] )", "SUM( t[Z])")]
+    [TestCase("SUM( t[a] )", "SUM( t[Z] )")]
     [TestCase("SUM(T[[A]:[B]])", "SUM(T[[Z]:[B]])")]
     [TestCase("SUM(T[[B]:[A]])", "SUM(T[[B]:[Z]])")]
     [TestCase("T[[#Headers],[A]]", "T[[#Headers],[Z]]")]
@@ -224,6 +224,89 @@ public class TableFieldChangeTests
         CollectionAssert.AreEqual(new XLCellValue[] { 6, 105 }, new[] { ws.Cell("F1").Value, ws.Cell("F2").Value });
         CollectionAssert.AreEqual(new[] { "SUBTOTAL(109,[B])", "SUM([B])" }, table.Fields.Select(f => f.TotalsRowFormulaA1));
         CollectionAssert.AreEqual(new[] { XLTotalsRowFunction.Sum, XLTotalsRowFunction.Custom }, table.Fields.Select(f => f.TotalsRowFunction));
+    }
+
+    [TestCase("SUM(T[[ a]])")]
+    [TestCase("SUM(T[[#Data],[ a]] T[#Data])")]
+    [TestCase("SUM([1]!T[[ a]] [1]!T[#Data])")]
+    [TestCase("ROWS([[ a]])+ROWS([B] [#Data])")]
+    [Issue("230")]
+    public void Changes_of_the_sheets_keep_the_text_of_structured_references(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Table("T").Field("A").Name = " a";
+        var deleted = wb.AddWorksheet("Deleted");
+        ws.Cell("B2").FormulaA1 = $"{formula}+S!H1+Deleted!A1";
+
+        ws.Row(1).InsertRowsAbove(1);
+        ws.Column(8).InsertColumnsBefore(1);
+        Assert.AreEqual($"{formula}+S!I2+Deleted!A1", ws.Cell("B3").FormulaA1);
+
+        ws.Row(1).Delete();
+        ws.Cell("H1").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+        ws.Name = "New";
+        deleted.Delete();
+        Assert.AreEqual($"{formula}+New!H1+#REF!", ws.Cell("B2").FormulaA1);
+    }
+
+    [TestCase("SUM(T[A] T[#Data])", "SUM(T[New] T[#Data])", 6)]
+    [TestCase("SUM(T[[#Data],[A]]  A3:B3)", "SUM(T[[#Data],[New]]  A3:B3)", 1)]
+    [TestCase("SUM(A4:B4 T[A] )", "SUM(A4:B4 T[New] )", 2)]
+    [Issue("230")]
+    public void New_name_keeps_the_intersection_operator(string formula, string expected, double result)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var cell = table.Worksheet.Cell("F1");
+        cell.FormulaA1 = formula;
+
+        table.Field("A").Name = "New";
+
+        Assert.AreEqual(expected, cell.FormulaA1);
+        Assert.AreEqual((XLCellValue)result, cell.Value);
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Lost_name_keeps_the_intersection_operator()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var cell = table.Worksheet.Cell("F1");
+        cell.FormulaA1 = "SUM(T[B] T[#Data])";
+
+        table.Resize("A1:A4");
+
+        Assert.AreEqual("SUM(#REF! T[#Data])", cell.FormulaA1);
+    }
+
+    [Test]
+    [Issue("230")]
+    public void New_name_keeps_the_intersection_operator_before_a_reference_without_a_table()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var cell = table.Worksheet.Cell("B5");
+        cell.FormulaA1 = "SUM(A3:B3 [A] )";
+
+        table.Field("A").Name = "New";
+
+        Assert.AreEqual("SUM(A3:B3 [New] )", cell.FormulaA1);
+        Assert.AreEqual((XLCellValue)1, cell.Value);
+    }
+
+    [Test]
+    [Issue("230")]
+    public void New_name_does_not_change_a_reference_to_a_table_of_a_different_workbook()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        table.Worksheet.Cell("F1").FormulaA1 = "SUM(T[A])+SUM([1]!T[[ a]])+SUM([1]!T[A])";
+
+        table.Field("A").Name = "New";
+
+        Assert.AreEqual("SUM(T[New])+SUM([1]!T[[ a]])+SUM([1]!T[A])", table.Worksheet.Cell("F1").FormulaA1);
     }
 
     [TestCase("a]b", "SUM(T[a']b])")]

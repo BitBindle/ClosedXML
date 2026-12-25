@@ -43,16 +43,32 @@ internal abstract class ColumnReferenceVisitor : CopyVisitor
 
     public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
-        return NeedsInnerBrackets(area, firstColumn, lastColumn)
-            ? TransformedSymbol.ToText(ctx.Formula, range, GetColumnReference(firstColumn.ToString()))
-            : base.StructureReference(ctx, range, area, firstColumn, lastColumn);
+        return KeepOuterSpaces(ctx, range, NeedsInnerBrackets(area, firstColumn, lastColumn)
+            ? GetColumnReference(firstColumn.ToString())
+            : base.StructureReference(ctx, range, area, firstColumn, lastColumn).ToString());
     }
 
     public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
-        return NeedsInnerBrackets(area, firstColumn, lastColumn)
-            ? TransformedSymbol.ToText(ctx.Formula, range, $"{table}{GetColumnReference(firstColumn.ToString())}")
-            : base.StructureReference(ctx, range, table, area, firstColumn, lastColumn);
+        return KeepOuterSpaces(ctx, range, NeedsInnerBrackets(area, firstColumn, lastColumn)
+            ? $"{table}{GetColumnReference(firstColumn.ToString())}"
+            : base.StructureReference(ctx, range, table, area, firstColumn, lastColumn).ToString());
+    }
+
+    public override TransformedSymbol ExternalStructureReference(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+    }
+
+    /// <summary>
+    /// Replace a structured reference. Its range can have the spaces around it, and a space can be the intersection operator.
+    /// </summary>
+    protected static TransformedSymbol KeepOuterSpaces(ModContext ctx, SymbolRange range, string reference)
+    {
+        var text = ctx.Formula.AsSpan(range.Start, range.End - range.Start);
+        var start = text[..^text.TrimStart().Length];
+        var end = text[text.TrimEnd().Length..];
+        return TransformedSymbol.ToText(ctx.Formula, range, string.Concat(start, reference, end));
     }
 
     private static bool NeedsInnerBrackets(StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
