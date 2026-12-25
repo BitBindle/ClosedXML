@@ -1162,6 +1162,33 @@ internal class OtherProducerTests
         return hasTotalsRow ? PackageEditor.Edit(file, TablePart, xml => xml.Replace("A1:B3", "A1:B2")) : file;
     }
 
+    private static readonly TestCaseData[] ChangesWithTwoInserts = new (string Name, Action<IXLTable> Change, string Filter)[]
+    {
+        ("append", table => table.AppendData(Enumerable.Range(1, 5)), "A12:A13"),
+        ("append without a type", table => table.AppendData((System.Collections.IEnumerable)Enumerable.Range(1, 5)), "A12:A13"),
+        ("replace", table => table.ReplaceData(Enumerable.Range(1, 5)), "A11:A12"),
+        ("replace without a type", table => table.ReplaceData((System.Collections.IEnumerable)Enumerable.Range(1, 5)), "A11:A12"),
+        ("totals row", table => table.ShowTotalsRow = true, "A8:A9")
+    }.Select(x => new TestCaseData(x.Change, x.Filter).SetArgDisplayNames(x.Name)).ToArray();
+
+    [TestCaseSource(nameof(ChangesWithTwoInserts))]
+    [Issue("198")]
+    public void Row_that_a_filter_only_crosses_stays_hidden_when_a_table_without_data_rows_gets_rows(Action<IXLTable> change, string expectedFilter)
+    {
+        using var file = CreateFileWithoutDataRow(hasTotalsRow: false);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        ws.Cell("A6").Value = "Name";
+        ws.Cell("A7").Value = "b";
+        ws.Range("A6:A7").SetAutoFilter().Column(1).EqualTo("a");
+        ws.Row(8).Hide();
+
+        change(ws.Table("T"));
+
+        Assert.AreEqual(expectedFilter, ws.AutoFilter.Range.RangeAddress.ToString());
+        CollectionAssert.AreEqual(new[] { 8 }, Enumerable.Range(1, 15).Where(row => ws.Row(row).IsHidden).ToArray());
+    }
+
     [TestCase("merge")]
     [TestCase("table")]
     [TestCase("filter")]
