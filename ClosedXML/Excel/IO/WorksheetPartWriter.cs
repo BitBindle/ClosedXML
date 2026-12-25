@@ -1685,12 +1685,10 @@ namespace ClosedXML.Excel.IO
             else if (dataType == XLDataType.DateTime)
             {
                 // OpenXML SDK validator requires a specific format, in addition to the spec, but can reads many more
-                var date = xlCell.GetDateTime();
-
                 // The 1904 date system has no day 1900-02-29, so its serial date needs no correction.
                 WriteNumberValue(w, xlCell.Worksheet.Workbook.Use1904DateSystem
-                    ? date.AddDays(-XLHelper.Calendar1904Offset).ToOADate()
-                    : date.ToSerialDateTime());
+                    ? xlCell.GetDateTime().AddDays(-XLHelper.Calendar1904Offset).ToOADate()
+                    : xlCell.Value.GetSerialDateTime());
             }
             else if (dataType == XLDataType.Boolean)
             {

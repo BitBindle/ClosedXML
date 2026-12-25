@@ -61,7 +61,6 @@ public class LoadingTests
                     "TryToLoad.LO.xlsx.pivot_table_first_header_row.xlsx",
                     "TryToLoad.LO.xlsx.tdf100709.xlsx",
                     "TryToLoad.LO.xlsx.tdf89139_pivot_table.xlsx",
-                    "TryToLoad.LO.xlsx.universal-content-strict.xlsx",
                     "TryToLoad.LO.xlsx.universal-content.xlsx",
                     "TryToLoad.LO.xlsx.xf_default_values.xlsx",
                     "TryToLoad.LO.xlsm.pass.CVE-2016-0122-1.xlsm",

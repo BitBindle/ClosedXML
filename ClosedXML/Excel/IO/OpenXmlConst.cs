@@ -27,6 +27,11 @@ namespace ClosedXML.Excel.IO
         public const string X15Main2010SsNs = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
         /// <summary>
+        /// The attribute of <c>workbookPr</c> that selects the date system. Only the strict format has it.
+        /// </summary>
+        public const string DateCompatibility = "dateCompatibility";
+
+        /// <summary>
         /// Valid and shorter than normal true.
         /// </summary>
         public static readonly String TrueValue = "1";
