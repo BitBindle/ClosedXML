@@ -749,7 +749,7 @@ public class TableRenameTests
     [TestCase("Taken")]
     [TestCase("Other")]
     [Issue("317")]
-    public void Invalid_name_changes_nothing(string? name)
+    public void Invalid_name_changes_nothing(string name)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
@@ -897,7 +897,7 @@ public class TableRenameTests
     /// </summary>
     /// <param name="columnSheet">The sheet of the table that gets a formula in its second column.</param>
     /// <param name="columnFormula">The formula of the column. It uses the name <c>T</c>.</param>
-    private static MemoryStream CreateFileWithEqualNames(string? columnSheet = null, string? columnFormula = null)
+    private static MemoryStream CreateFileWithEqualNames(string columnSheet = null, string columnFormula = null)
     {
         var file = new MemoryStream();
         using (var wb = new XLWorkbook())
