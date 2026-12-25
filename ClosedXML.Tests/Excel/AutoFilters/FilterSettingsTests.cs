@@ -1176,6 +1176,7 @@ public class FilterSettingsTests
             yield return Create<object>("a list and an object", new object[] { new[] { 1 }, new { A = 1, B = 2 } });
             yield return Create<object>("an empty record and an object", new object[] { null, new { A = 1, B = 2 } });
             yield return Create<object>("records with different columns", ReadRecords());
+            yield return Create<object>("rows of two data tables", new[] { CreateDataTable(1).Rows[0], CreateDataTable(2).Rows[0] });
 
             static TestCaseData Create<T>(string name, IEnumerable data) => new TestCaseData(data).SetArgDisplayNames(name);
         }
@@ -1186,16 +1187,21 @@ public class FilterSettingsTests
         var records = new List<IDataRecord>();
         foreach (var columnCount in new[] { 1, 2 })
         {
-            var data = new DataTable();
-            for (var i = 0; i < columnCount; i++)
-                data.Columns.Add($"Column{i}", typeof(int));
-
-            data.Rows.Add(Enumerable.Range(0, columnCount).Cast<object>().ToArray());
-            using var reader = data.CreateDataReader();
+            using var reader = CreateDataTable(columnCount).CreateDataReader();
             records.AddRange(reader.Cast<IDataRecord>());
         }
 
         return records;
+    }
+
+    private static DataTable CreateDataTable(int columnCount)
+    {
+        var data = new DataTable();
+        for (var i = 0; i < columnCount; i++)
+            data.Columns.Add($"Column{i}", typeof(int));
+
+        data.Rows.Add(Enumerable.Range(0, columnCount).Cast<object>().ToArray());
+        return data;
     }
 
     [TestCaseSource(nameof(WideData))]
@@ -1224,6 +1230,19 @@ public class FilterSettingsTests
 
     [Test]
     [Issue("248")]
+    public void Data_with_a_record_that_is_null_does_not_change_the_table()
+    {
+        var lists = new[] { new[] { 1 }, null };
+        AssertThrowsWithoutChange<ArgumentNullException>(table => table.AppendData(lists));
+        AssertThrowsWithoutChange<ArgumentNullException>(table => table.ReplaceData(lists));
+
+        var rows = new[] { CreateDataTable(1).Rows[0], null };
+        AssertThrowsWithoutChange<NullReferenceException>(table => table.AppendData(rows));
+        AssertThrowsWithoutChange<NullReferenceException>(table => table.ReplaceData(rows));
+    }
+
+    [Test]
+    [Issue("248")]
     public void Data_can_have_the_last_column_of_the_sheet()
     {
         using var wb = new XLWorkbook();
@@ -1242,10 +1261,16 @@ public class FilterSettingsTests
 
     private static void AssertThrowsWithoutChange(Action<IXLTable> change)
     {
+        AssertThrowsWithoutChange<ArgumentException>(change);
+    }
+
+    private static void AssertThrowsWithoutChange<TException>(Action<IXLTable> change)
+        where TException : Exception
+    {
         using var wb = new XLWorkbook();
         var table = CreateTableInLastColumn(wb);
 
-        Assert.Throws<ArgumentException>(() => change(table));
+        Assert.Throws<TException>(() => change(table));
 
         Assert.AreEqual("XFD1:XFD2", table.RangeAddress.ToString());
         Assert.AreEqual("Data", wb.Worksheet(1).Cell("XFD2").Value);

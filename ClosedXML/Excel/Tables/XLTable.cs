@@ -1878,14 +1878,28 @@ namespace ClosedXML.Excel
 
             // A record can have more values than the first record, unless all records are objects of the same type.
             var columnCount = propCount;
-            if (!transpose && data.All(static record => record is null or ICollection))
+            if (!transpose && data.All(static record => record is ICollection))
             {
-                columnCount = data.OfType<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
+                columnCount = data.Cast<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
             }
             else if (!transpose && !HaveSameWidth(data))
             {
-                var rowList = rows.Select(static row => row.ToList()).ToList();
-                columnCount = rowList.Aggregate(columnCount, static (max, row) => Math.Max(max, row.Count));
+                // This also throws for a record that the insert cannot read, e.g. null, before the table changes.
+                var rowList = new List<IEnumerable<XLCellValue>>(data.Length);
+                foreach (var row in rows)
+                {
+                    var readRow = row;
+                    if (!readRow.TryGetNonEnumeratedCount(out var valueCount))
+                    {
+                        var values = readRow.ToList();
+                        valueCount = values.Count;
+                        readRow = values;
+                    }
+
+                    columnCount = Math.Max(columnCount, valueCount);
+                    rowList.Add(readRow);
+                }
+
                 rows = rowList;
             }
 
@@ -1902,7 +1916,7 @@ namespace ClosedXML.Excel
                     if (record is null)
                         continue;
 
-                    if (record is IDataRecord or (IEnumerable and not String))
+                    if (record is IDataRecord or DataRow or (IEnumerable and not String))
                         return false;
 
                     firstType ??= record.GetType();
