@@ -359,6 +359,19 @@ namespace ClosedXML.Excel
 
         public IXLRangeBase Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
+            ClearCells(clearOptions);
+            if (clearOptions.HasFlag(XLClearOptions.Contents))
+                Worksheet.ReadTableFields(SheetRange);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Clear the range, but do not change the fields of its tables. For example, a copy to the range can write the same
+        /// names again.
+        /// </summary>
+        internal void ClearCells(XLClearOptions clearOptions = XLClearOptions.All)
+        {
             using var resumer = ArrayFormulaShiftCheck.BeginClear([this], clearOptions);
             var cellClearOptions = clearOptions
                     & ~XLClearOptions.ConditionalFormats
@@ -395,7 +408,6 @@ namespace ClosedXML.Excel
                 Worksheet.Internals.CellsCollection.Clear(area);
                 Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, area);
             }
-            return this;
         }
 
         public IXLRangeBase Relative(IXLRangeBase sourceBaseRange, IXLRangeBase targetBaseRange)
@@ -1734,6 +1746,7 @@ namespace ClosedXML.Excel
             Array.Sort(rows, comparer);
 
             cellsCollection.RemapRows(rows, sortRange);
+            Worksheet.ReadTableFields(sortRange);
         }
 
         private void SortRangeColumns()

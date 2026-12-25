@@ -291,6 +291,8 @@ namespace ClosedXML.Excel
             // The next save must not delete the sheets again. A failed save to a different package does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);
 
+            TableSlicerWriter.DeleteSlicersWithoutColumn(workbookPart, this, context);
+
             // Ensure all RelId's have been added to the context
             context.RelIdGenerator.AddExistingValues(workbookPart, this);
 

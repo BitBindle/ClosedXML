@@ -244,6 +244,7 @@ namespace ClosedXML.Excel
 
             var commentsWithoutShapeId = new List<XLComment>();
             var readVmlParts = new HashSet<VmlDrawingPart>();
+            var calculatedColumnFormulas = new List<(XLTableField Field, CalculatedColumnFormula Formula)>();
             foreach (var dSheet in sheets.OfType<Sheet>())
             {
                 var sheetName = dSheet.Name?.Value ?? throw PartStructureException.MissingAttribute("name");
@@ -310,6 +311,12 @@ namespace ClosedXML.Excel
                         GetDifferentialFormat(dTable.HeaderRowBorderFormatId),
                         GetDifferentialFormat(dTable.BorderFormatId),
                         GetDifferentialFormat(dTable.TotalsRowBorderFormatId));
+                    xlTable.CellStyles = new XLTableCellStyles(
+                        GetStyleName(dTable.HeaderRowCellStyle),
+                        GetStyleName(dTable.DataCellStyle),
+                        GetStyleName(dTable.TotalsRowCellStyle));
+                    xlTable.Comment = dTable.Comment?.Value;
+                    xlTable.Extensions = (TableExtensionList?)dTable.GetFirstChild<TableExtensionList>()?.CloneNode(true);
 
                     // Add columns to the table
                     var xlFields = GetTableColumnNames(tableColumns, xlTable, hasHeaderRow)
@@ -335,6 +342,14 @@ namespace ClosedXML.Excel
 
                         if (tableColumn.TotalsRowDifferentialFormattingId is { } totalsDxfId)
                             xlField.TotalFormatValue = Styles.DifferentialFormats[checked((int)totalsDxfId.Value)];
+
+                        xlField.CellStyles = new XLTableCellStyles(
+                            GetStyleName(tableColumn.HeaderRowCellStyle),
+                            GetStyleName(tableColumn.DataCellStyle),
+                            GetStyleName(tableColumn.TotalsRowCellStyle));
+
+                        if (tableColumn.CalculatedColumnFormula is { } columnFormula && !String.IsNullOrWhiteSpace(columnFormula.Text))
+                            calculatedColumnFormulas.Add((xlField, columnFormula));
                     }
 
                     xlTable._showTotalsRow = hasTotalsRow;
@@ -497,6 +512,13 @@ namespace ClosedXML.Excel
                 }
             }
             LoadDefinedNames(workbook);
+
+            // A formula can refer to a table of a different sheet, so all tables must have their columns.
+            foreach (var (field, formula) in calculatedColumnFormulas)
+            {
+                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(formula.Text.Trim()));
+                field.CalculatedColumnFormula = XLCalculatedColumnFormula.Create(field, text, formula.Array?.Value ?? false);
+            }
 
             // Read cache definition before table definition
             foreach (var pivotTableCacheDefinitionPart in workbookPart.GetPartsOfType<PivotTableCacheDefinitionPart>())
@@ -835,6 +857,8 @@ namespace ClosedXML.Excel
         {
             return id is { HasValue: true, Value: > 0 } ? id.Value : null;
         }
+
+        private static String? GetStyleName(StringValue? name) => name?.Value is { } value ? XStringConvert.Decode(value) : null;
 
         /// <summary>
         /// Gets a format of a table. An index that is not valid gives no format.

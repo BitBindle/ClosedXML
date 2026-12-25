@@ -133,6 +133,25 @@ namespace ClosedXML.Excel
 
         public IXLTable Table { get { return table; } }
 
+        internal XLTable OwnerTable => table;
+
+        /// <summary>
+        /// The first data cell of the column. If the table has no data row, it is the cell of the first new row.
+        /// </summary>
+        internal Point FirstDataPoint
+        {
+            get
+            {
+                var area = table.Area;
+                return new Point(table.ShowHeaderRow ? area.TopRow + 1 : area.TopRow, area.LeftColumn + Index);
+            }
+        }
+
+        /// <summary>
+        /// The formula of the column in the loaded file.
+        /// </summary>
+        internal XLCalculatedColumnFormula? CalculatedColumnFormula { get; set; }
+
         public IXLCell? TotalsCell
         {
             get
@@ -296,6 +315,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLDxfValue? TotalFormatValue { get; set; }
 
+        /// <summary>
+        /// The cell styles of the column. The load sets them, and the save writes them without a change.
+        /// </summary>
+        internal XLTableCellStyles CellStyles { get; set; } = XLTableCellStyles.None;
+
         public void Delete()
         {
             Delete(() => table.AsRange().ColumnQuick(Index + 1).Delete());
@@ -350,6 +374,22 @@ namespace ClosedXML.Excel
                 .Select(g => new { Key = g.Key, Count = g.Count() });
 
             return distinctFormulas.Count() == 1;
+        }
+
+        /// <summary>
+        /// Get the formula for the new rows of the column. The formula of the file stays, until the user gives all data cells
+        /// a different formula or removes the formulas of all cells.
+        /// </summary>
+        internal (string Text, bool IsArray)? GetCalculatedColumnFormula()
+        {
+            if (IsConsistentFormula())
+            {
+                var firstCell = (XLCell)Column.Cells().Skip(table.ShowHeaderRow ? 1 : 0).First();
+                if (CalculatedColumnFormula?.IsFormulaOfCells(firstCell.FormulaR1C1) != true)
+                    return firstCell.HasFormula ? (firstCell.FormulaA1, firstCell.HasDynamicFormula || firstCell.HasArrayFormula) : null;
+            }
+
+            return CalculatedColumnFormula?.GetFormula();
         }
 
         public bool IsConsistentStyle()

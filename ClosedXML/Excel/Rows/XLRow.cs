@@ -495,8 +495,8 @@ namespace ClosedXML.Excel
             var source = AsRange();
             var target = (XLCell)row.FirstCell();
             var prepared = target.PrepareRangeCopy(source);
-            row.Clear();
             var newRow = (XLRow)row;
+            newRow.ClearCells();
             CopyPropertiesTo(newRow);
 
             // The clear keeps the format of the target row, and a row without a format has the formats of its own sheet.

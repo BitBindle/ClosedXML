@@ -714,6 +714,10 @@ namespace ClosedXML.Excel
                     SetHyperlink(null);
                     SliceCellValue = Blank.Value;
                     WriteFormulaA1(null);
+
+                    // The clear of a range changes the tables one time for all cells.
+                    if (!calledFromRange)
+                        Worksheet.ReadTableFields(new Area(Point));
                 }
 
                 if (clearOptions.HasFlag(XLClearOptions.NormalFormats))
@@ -1428,7 +1432,7 @@ namespace ClosedXML.Excel
             using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
             if (!(asRange is XLRow || asRange is XLColumn))
             {
-                targetRange.Clear();
+                targetRange.ClearCells();
             }
 
             foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
@@ -1453,7 +1457,7 @@ namespace ClosedXML.Excel
             foreach (var conditionalFormat in prepared.ConditionalFormats)
                 Worksheet.ConditionalFormats.Add(conditionalFormat);
 
-            ReadTableFieldsAfterCopy(targetRange.SheetRange);
+            Worksheet.ReadTableFields(targetRange.SheetRange);
             return this;
         }
 
@@ -1649,14 +1653,8 @@ namespace ClosedXML.Excel
             if (arrayFormulaCopy is not null)
                 Worksheet.SetArrayFormula(arrayFormulaCopy);
 
-            ReadTableFieldsAfterCopy(new Area(Point));
+            Worksheet.ReadTableFields(new Area(Point));
             return this;
-        }
-
-        private void ReadTableFieldsAfterCopy(Area copiedArea)
-        {
-            foreach (var table in Worksheet.Tables)
-                table.ReadFieldsAfterCopy(copiedArea);
         }
 
         private void CopyDataValidationFrom(XLCell otherCell)

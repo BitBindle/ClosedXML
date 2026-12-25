@@ -11,6 +11,7 @@ using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using ClosedXML.Parser;
 using CalcContext = ClosedXML.Excel.CalcEngine.CalcContext;
+using TableExtensionList = DocumentFormat.OpenXml.Spreadsheet.TableExtensionList;
 
 namespace ClosedXML.Excel
 {
@@ -76,31 +77,31 @@ namespace ClosedXML.Excel
         private bool HasFieldPositions => !ShowHeaderRow || !_hasMovedFields;
 
         /// <summary>
-        /// Read the header row and the totals row after a copy to their cells. After a change of the columns, a read cannot
-        /// find the field of a new name.
+        /// Read the header row and the totals row after a copy, a clear or a sort of their cells. After a change of the
+        /// columns, a read cannot find the field of a new name.
         /// </summary>
-        internal void ReadFieldsAfterCopy(Area writtenArea)
+        internal void ReadFieldsAfterChange(Area changedArea)
         {
             if (!RangeAddress.IsValid)
                 return;
 
             // The next read finds each field by its position.
-            var isHeaderRowWritten = IsHeaderRowIn(writtenArea);
-            if (isHeaderRowWritten)
+            var isHeaderRowChanged = IsHeaderRowIn(changedArea);
+            if (isHeaderRowChanged)
             {
                 _lastRangeAddress = null;
                 OnChanged();
             }
 
-            var isTotalsRowWritten = ShowTotalsRow && Area.SliceFromBottom(1).Intersect(writtenArea) is not null;
-            if (isHeaderRowWritten || (isTotalsRowWritten && !HasFieldPositions))
+            var isTotalsRowChanged = ShowTotalsRow && Area.SliceFromBottom(1).Intersect(changedArea) is not null;
+            if (isHeaderRowChanged || (isTotalsRowChanged && !HasFieldPositions))
             {
                 var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
                 if (HasUniqueNames(headerCells))
                     ReadFieldNamesWithoutCellChange(headerCells);
             }
 
-            ReadTotals(writtenArea);
+            ReadTotals(changedArea);
         }
 
         /// <summary>
@@ -574,6 +575,21 @@ namespace ClosedXML.Excel
         /// Formats of the table elements. The load sets them, and the save writes them without a change.
         /// </summary>
         internal XLTableFormats Formats { get; set; } = XLTableFormats.None;
+
+        /// <summary>
+        /// The cell styles of the table elements. The load sets them, and the save writes them without a change.
+        /// </summary>
+        internal XLTableCellStyles CellStyles { get; set; } = XLTableCellStyles.None;
+
+        /// <summary>
+        /// The comment of the loaded table.
+        /// </summary>
+        internal String? Comment { get; set; }
+
+        /// <summary>
+        /// The extensions of the loaded table, for example the alternative text. The element is not in a document.
+        /// </summary>
+        internal TableExtensionList? Extensions { get; set; }
 
         public IXLTableRange? DataRange
         {
@@ -1353,7 +1369,7 @@ namespace ClosedXML.Excel
                         co++;
                     }
 
-                    headersRow.Clear();
+                    headersRow.ClearCells();
                     RangeAddress = new XLRangeAddress(
                         new XLAddress(Worksheet, RangeAddress.FirstAddress.RowNumber + 1,
                                       RangeAddress.FirstAddress.ColumnNumber,
@@ -1584,6 +1600,39 @@ namespace ClosedXML.Excel
             return CopyTo(sheet, copyData: true);
         }
 
+        internal IEnumerable<XLCalculatedColumnFormula> CalculatedColumnFormulas => _fieldNames.Values.Select(f => f.CalculatedColumnFormula).OfType<XLCalculatedColumnFormula>();
+
+        /// <summary>
+        /// Get the fields from the first name to the last name. The method does not read the header row.
+        /// </summary>
+        /// <returns>
+        /// The fields in the order of the columns, or <c>null</c> if the table does not have a field with one of the names.
+        /// The list is empty if the names are empty.
+        /// </returns>
+        internal IReadOnlyList<XLTableField>? GetFieldsBetween(string firstName, string lastName)
+        {
+            if (firstName.Length == 0)
+                return [];
+
+            if (!_fieldNames.TryGetValue(firstName, out var first) || !_fieldNames.TryGetValue(lastName, out var last))
+                return null;
+
+            var firstIndex = Math.Min(first.Index, last.Index);
+            var lastIndex = Math.Max(first.Index, last.Index);
+            return _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index <= lastIndex).OrderBy(f => f.Index).ToList();
+        }
+
+        /// <summary>
+        /// Copy the formulas of the columns to a copy of the table.
+        /// </summary>
+        /// <param name="copy">The copy of the table.</param>
+        /// <param name="copiedTables">The tables of the sheet and their copies.</param>
+        internal void CopyCalculatedColumnFormulasTo(XLTable copy, IReadOnlyDictionary<XLTable, XLTable> copiedTables)
+        {
+            foreach (var (field, copiedField) in Fields.Zip(copy.Fields))
+                copiedField.CalculatedColumnFormula = field.CalculatedColumnFormula?.CopyTo(copiedField, copiedTables);
+        }
+
         /// <summary>
         /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
         /// </summary>
@@ -1622,6 +1671,10 @@ namespace ClosedXML.Excel
             newTable.Theme = Theme;
             newTable._showTotalsRow = ShowTotalsRow;
             newTable.IsLoadedWithoutData = IsLoadedWithoutData;
+            newTable.Formats = Formats.CopyTo(targetSheet.Workbook);
+            newTable.CellStyles = CellStyles;
+            newTable.Comment = Comment;
+            newTable.Extensions = Extensions;
 
             // The cells do not have the names of a table without a header row.
             if (!ShowHeaderRow)
@@ -1645,7 +1698,10 @@ namespace ClosedXML.Excel
                 tableField.HeaderFormatValue = GetTargetFormat(tField.HeaderFormatValue);
                 tableField.DataFormatValue = GetTargetFormat(tField.DataFormatValue);
                 tableField.TotalFormatValue = GetTargetFormat(tField.TotalFormatValue);
+                tableField.CellStyles = tField.CellStyles;
             }
+
+            CopyCalculatedColumnFormulasTo(newTable, new Dictionary<XLTable, XLTable>(ReferenceEqualityComparer.Instance) { { this, newTable } });
 
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);

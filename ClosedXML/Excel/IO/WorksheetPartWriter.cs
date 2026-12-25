@@ -157,6 +157,8 @@ namespace ClosedXML.Excel.IO
             #region Worksheet
 
             var worksheet = partIsEmpty ? new Worksheet() : LoadWorksheetWithoutCells(worksheetPart);
+            if (context.DeletedSlicers.TryGetValue(worksheetPart, out var deletedSlicers))
+                TableSlicerWriter.DeleteSlicerReferences(worksheet, deletedSlicers.PartIds);
 
             if (worksheet.NamespaceDeclarations.All(ns => ns.Value != RelationshipsNs))
                 worksheet.AddNamespaceDeclaration("r", RelationshipsNs);
@@ -2060,7 +2062,8 @@ namespace ClosedXML.Excel.IO
         private static void WritePictures(WorksheetPart worksheetPart, Drawings.XLPictures pictures, SaveContext context)
         {
             // Do not load the DOM of the drawing part without a need. A loaded DOM makes the save write the part again.
-            if (pictures.Count == 0 && pictures.Deleted.Count == 0)
+            var deletedSlicers = context.DeletedSlicers.GetValueOrDefault(worksheetPart);
+            if (pictures.Count == 0 && pictures.Deleted.Count == 0 && deletedSlicers is null)
                 return;
 
             // Find the anchors before the first change, because a change of the part can change the index of an anchor.
@@ -2070,7 +2073,11 @@ namespace ClosedXML.Excel.IO
             try
             {
                 if (worksheetPart.DrawingsPart is { } drawingsPart)
+                {
                     DeletePictures(drawingsPart, pictures.Deleted, anchors);
+                    if (deletedSlicers is not null)
+                        TableSlicerWriter.DeleteShapes(drawingsPart, deletedSlicers.Names);
+                }
 
                 foreach (var picture in pictures)
                 {

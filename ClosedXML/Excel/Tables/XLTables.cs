@@ -199,6 +199,9 @@ namespace ClosedXML.Excel
 
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.Shift(shift);
+
+            foreach (var formula in _tables.Values.SelectMany(table => table.CalculatedColumnFormulas))
+                formula.Shift(shift);
         }
 
         #endregion ISheetListener
@@ -207,6 +210,9 @@ namespace ClosedXML.Excel
         {
             var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.Rename(visitor);
+
+            foreach (var formula in _tables.Values.SelectMany(table => table.CalculatedColumnFormulas))
                 formula.Rename(visitor);
         }
     }
