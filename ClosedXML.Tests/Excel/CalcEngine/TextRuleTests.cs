@@ -27,6 +27,9 @@ public class TextRuleTests
     [TestCase("18 PM", null)]
     [TestCase("6PM", null)]
     [TestCase("1:30PM", null)]
+    [TestCase("7/7/2026 1:30PM", null)]
+    [TestCase("7/7/2026 1:30:10PM", null)]
+    [TestCase("15-Jan-2011 1:30PM", null)]
     [TestCase("6 pmx", null)]
     [TestCase("6 p.m.", null)]
     [TestCase("PM", null)]
@@ -292,6 +295,9 @@ public class TextRuleTests
     [TestCase(42, "#,##0*-", "42")]
     [TestCase(42, "* 0", "42")]
     [TestCase(42, "0*", "42")]
+    [TestCase(42, "0*\U0001F600", "42")]
+    [TestCase(42, "0_\U0001F600", "42 ")]
+    [TestCase(42, "0\\\U0001F600", "42\U0001F600")]
     // Excel shows the numerator of the format if the value has a fraction.
     [TestCase(1.5, "0 1/8", "1 1/8")]
     [TestCase(1.005, "0 1/8", "1")]
@@ -349,10 +355,16 @@ public class TextRuleTests
 
     [TestCase("TEXT(\"abc\",\"@*-\")", "abc")]
     [TestCase("TEXT(\"abc\",\"*x@\")", "abc")]
+    [TestCase("TEXT(\"abc\",\"\"\"1/8 \"\"@\")", "1/8 abc")]
+    [TestCase("TEXT(\"abc\",\"0 1/8;0;0;@!\")", "abc!")]
+    // Excel does not accept a digit in the section of the text.
+    [TestCase("TEXT(\"abc\",\"@ 9\")", null)]
+    [TestCase("TEXT(\"abc\",\"@ 0\")", null)]
+    [TestCase("TEXT(\"abc\",\"@ 1/8\")", null)]
     public void Format_of_text_uses_the_same_rules(string formula, string expected)
     {
         using var wb = new XLWorkbook();
-        Assert.AreEqual(expected, wb.Evaluate(formula));
+        Assert.AreEqual(expected ?? (XLCellValue)XLError.IncompatibleValue, wb.Evaluate(formula));
     }
 
     // Excel has the names of the formats and of the colors in its language.

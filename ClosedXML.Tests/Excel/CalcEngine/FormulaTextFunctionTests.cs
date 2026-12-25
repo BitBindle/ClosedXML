@@ -62,6 +62,8 @@ public class FormulaTextFunctionTests
     [TestCase("LAMBDA(Ab,[Cd],AB+cd)(2)", "=LAMBDA(Ab,[Cd],Ab+Cd)(2)")]
     [TestCase("LET(x,1,LET(X,2,x)+X)+LET(X,1,x)", "=LET(x,1,LET(X,2,X)+x)+LET(X,1,X)")]
     [TestCase("LET(Fn,LAMBDA(x,X),fN(1))", "=LET(Fn,LAMBDA(x,x),Fn(1))")]
+    [TestCase("LET(x,1,LET(X,x+1,x))", "=LET(x,1,LET(X,x+1,X))")]
+    [TestCase("LET(x,1,LET( X , SUM(X,{1,2})&\",)\"&'my sheet'!a1&Tab[[#All],[a']b(]], y,x,x))", "=LET(x,1,LET( X , SUM(x,{1,2})&\",)\"&'My Sheet'!A1&Tab[[#All],[a']b(]], y,X,X))")]
     [Issue("340")]
     public void Names_have_case_of_definition(string formula, string expected)
     {

@@ -196,6 +196,15 @@ internal sealed class TextFormat
 
                     break;
 
+                // The library reads only one UTF-16 code unit after these signs.
+                case '\\' when length > 2:
+                    result.Append('"').Append(token[1..]).Append('"');
+                    break;
+
+                case '_' when length > 2:
+                    result.Append("\" \"");
+                    break;
+
                 case '[':
                     if (!IsValidBracket(token, names))
                         return null;
@@ -317,8 +326,9 @@ internal sealed class TextFormat
                 var bracket = text.IndexOf(']');
                 return bracket < 0 ? text.Length : bracket + 1;
 
+            // The character after the sign can have two UTF-16 code units.
             case '\\' or '_' or '*':
-                return Math.Min(text.Length, 2);
+                return text.Length > 2 && char.IsSurrogatePair(text[1], text[2]) ? 3 : Math.Min(text.Length, 2);
 
             case 'E' or 'e' when text.Length > 1 && text[1] is '+' or '-':
                 return 2;
@@ -383,6 +393,7 @@ internal sealed class TextFormat
         private bool _hasFraction;
         private bool _hasOtherSlash;
         private bool _hasPlaceholder;
+        private bool _hasDigit;
         private int _slashes;
         private bool _hasText;
 
@@ -396,12 +407,14 @@ internal sealed class TextFormat
         internal readonly bool IsLiteral => !_hasPlaceholder && !_hasText && !HasDate;
 
         /// <summary>
-        /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a date has no text.
+        /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit.
         /// </summary>
-        internal readonly bool IsValid => (HasDate ? !_hasText : (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
+        internal readonly bool IsValid => !(_hasText && (HasDate || _hasDigit)) &&
+            (HasDate || (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
 
         internal void Add(ReadOnlySpan<char> token)
         {
+            _hasDigit |= token[0] is '#' or '?' or (>= '0' and <= '9');
             _hasPlaceholder |= token[0] is '0' or '#' or '?' or '.' || IsGeneral(token);
             switch (token[0])
             {

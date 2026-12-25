@@ -283,7 +283,7 @@ The functions read their arguments as Excel does:
 * A text with more than 255 characters is not a number. A formula uses the first 15 digits of a text, and the other
   digits are zeros.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
-  zero. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
+  zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.

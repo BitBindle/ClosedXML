@@ -213,9 +213,9 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
 
             // LET has a value after each name.
             if (name.Equals(LetFunction, StringComparison.OrdinalIgnoreCase))
-                context.UseDefinedNames(arguments, 2, range.End);
+                context.UseDefinedNames(arguments, hasValues: true, range.End);
             else if (name.Equals(LambdaFunction, StringComparison.OrdinalIgnoreCase))
-                context.UseDefinedNames(arguments, 1, range.End);
+                context.UseDefinedNames(arguments, hasValues: false, range.End);
         }
 
         return null;
@@ -359,19 +359,26 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         /// Excel shows a name in the case of its definition, e.g. <c>LET(Xy,1,Xy+1)</c> for <c>LET(Xy,1,xY+1)</c>.
         /// </summary>
         /// <param name="arguments">The arguments of the function that defines the names. The last one is the calculation.</param>
-        /// <param name="step">The distance between two names in the arguments.</param>
+        /// <param name="hasValues">Is a value after each name? The names in this value do not refer to the new name.</param>
         /// <param name="end">The end of the function.</param>
-        internal void UseDefinedNames(IReadOnlyList<object?> arguments, int step, int end)
+        internal void UseDefinedNames(IReadOnlyList<object?> arguments, bool hasValues, int end)
         {
+            var step = hasValues ? 2 : 1;
             for (var i = 0; i < arguments.Count - 1; i += step)
             {
                 if (arguments[i] is not LocalNameUse definition)
                     continue;
 
+                var definitionEnd = definition.Start + definition.Length;
+                var valueEnd = hasValues ? GetArgumentEnd(Formula.IndexOf(',', definitionEnd) + 1) : definitionEnd;
+
                 // The visitor visits an inner function first, so its names are no longer in the list.
                 _localNames.RemoveAll(use =>
                 {
-                    if (use.Start < definition.Start || use.Start >= end || !XLHelper.NameComparer.Equals(use.Name, definition.Name))
+                    if (use != definition && (use.Start < valueEnd || use.Start >= end))
+                        return false;
+
+                    if (!XLHelper.NameComparer.Equals(use.Name, definition.Name))
                         return false;
 
                     if (use != definition)
@@ -380,6 +387,55 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
                     return true;
                 });
             }
+        }
+
+        /// <summary>
+        /// Get the position of the comma after an argument.
+        /// </summary>
+        private int GetArgumentEnd(int start)
+        {
+            var depth = 0;
+            var brackets = 0;
+            for (var i = start; i < Formula.Length; ++i)
+            {
+                switch (Formula[i])
+                {
+                    case '[':
+                        ++brackets;
+                        break;
+
+                    case ']':
+                        --brackets;
+                        break;
+
+                    // An apostrophe is before a special character in the name of a column.
+                    case '\'' when brackets > 0:
+                        ++i;
+                        break;
+
+                    // The other characters have no meaning in the name of a column.
+                    case var _ when brackets > 0:
+                        break;
+
+                    case ',' when depth == 0:
+                        return i;
+
+                    case '(' or '{':
+                        ++depth;
+                        break;
+
+                    case ')' or '}':
+                        --depth;
+                        break;
+
+                    // The visitor visits only a valid formula, so each text and each sheet name has its end.
+                    case '"' or '\'':
+                        i = Formula.IndexOf(Formula[i], i + 1);
+                        break;
+                }
+            }
+
+            return Formula.Length;
         }
 
         internal object? ToUpper(SymbolRange range)

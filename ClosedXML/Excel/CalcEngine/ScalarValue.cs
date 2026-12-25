@@ -604,6 +604,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             const DateTimeStyles dateStyle = DateTimeStyles.NoCurrentDateDefault | DateTimeStyles.AllowInnerWhite | DateTimeStyles.AllowTrailingWhite;
 
+            // The patterns accept "1:30PM" after a date, but Excel needs a space before the letters. Only a date can end with such a text.
+            hasTime = hasTime && !DateTimeParser.HasTextAfterLastDigit(text);
+
             // This date varies by the culture. Keep first before other standard patterns. Must be for both yy and yyyy.
             // Format 14 : short date (for en 'm/d/yyyy')
             // Format 22 : short date + hours (for en 'm/d/yyyy h:mm')
