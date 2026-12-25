@@ -33,7 +33,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             void RegisterDatabaseFunction(string name, CalcEngineFunction function)
             {
-                ce.RegisterFunction(name, 3, 3, function, FunctionFlags.Range, AllowRange.Except, 1);
+                ce.RegisterCellFunction(name, 3, 3, function, FunctionFlags.Range | FunctionFlags.KeepsSingleValue, 1, AllowRange.Except, 1);
             }
         }
 
@@ -105,7 +105,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!GetFieldColumn(ctx, args[1], database).TryPickT0(out var fieldColumn, out var fieldError))
                 return fieldError;
 
-            if (!GetCriteriaRows(ctx, criteria, database).TryPickT0(out var criteriaRows, out var rowsError))
+            if (!GetCriteriaRows(ctx, args[2], criteria, database).TryPickT0(out var criteriaRows, out var rowsError))
                 return rowsError;
 
             var values = new List<ScalarValue>();
@@ -127,8 +127,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!field.TryPickSingleOrMultiValue(out var fieldValue, out _, ctx))
                 return XLError.IncompatibleValue;
 
+            // An error in a cell is not a label. An error value is the result.
             if (fieldValue.TryPickError(out var error))
-                return error;
+                return field.IsReference ? XLError.IncompatibleValue : error;
 
             if (fieldValue.IsText)
                 return FindColumn(ctx, database, fieldValue) is { } labelColumn ? labelColumn : XLError.IncompatibleValue;
@@ -145,9 +146,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Get the criteria of each row of the criteria range. A blank cell has no criterion.
+        /// Get the criteria of each row of the criteria range. A blank cell has no criterion. The list does not have a row that
+        /// can't match a record.
         /// </summary>
-        private static OneOf<List<List<(int Column, Criteria Criteria)>>, XLError> GetCriteriaRows(CalcContext ctx, Array criteria, Array database)
+        private static OneOf<List<List<(int Column, Criteria Criteria)>>, XLError> GetCriteriaRows(CalcContext ctx, AnyValue criteriaArgument, Array criteria, Array database)
         {
             // There must be a row below the labels.
             if (criteria.Height < 2)
@@ -162,6 +164,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 ctx.ThrowIfCancelled();
                 var rowCriteria = new List<(int Column, Criteria Criteria)>();
+                var canMatch = true;
                 for (var column = 0; column < criteria.Width; ++column)
                 {
                     var criterion = criteria[row, column];
@@ -170,6 +173,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                     if (databaseColumns[column] is not { } databaseColumn)
                     {
+                        // The criterion is a condition, not a value of a column. A constant text is not a true condition.
+                        if (criterion.IsText && IsConstantCell(ctx, criteriaArgument, row, column))
+                        {
+                            canMatch = false;
+                            continue;
+                        }
+
                         // A criterion without a label of the database is a formula that Excel calculates for each
                         // record. The engine can't do that, so an error is better than a wrong selection.
                         CalculationRecorder.Current?.EngineDifference();
@@ -179,10 +189,28 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     rowCriteria.Add((databaseColumn, Criteria.CreateForDatabase(criterion, ctx.Culture, ctx.TimeProvider)));
                 }
 
-                rows.Add(rowCriteria);
+                if (canMatch)
+                    rows.Add(rowCriteria);
             }
 
             return rows;
+        }
+
+        /// <summary>
+        /// Is the item of the argument a cell without a formula?
+        /// </summary>
+        private static bool IsConstantCell(CalcContext ctx, AnyValue argument, int row, int column)
+        {
+            if (!argument.TryPickArea(out var area, out _))
+                return false;
+
+            var sheet = area.Worksheet ?? ctx.Worksheet;
+            var first = area.FirstAddress;
+            var point = new Point(first.RowNumber + row, first.ColumnNumber + column);
+
+            // The values of a dynamic array formula are in cells without a formula.
+            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+            return formulas.Get(point) is null && formulas.Spills.GetOwner(point) is null;
         }
 
         private static bool IsSelected(Array database, int row, List<List<(int Column, Criteria Criteria)>> criteriaRows)
