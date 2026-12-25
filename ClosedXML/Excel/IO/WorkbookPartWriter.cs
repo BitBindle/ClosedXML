@@ -101,7 +101,9 @@ namespace ClosedXML.Excel.IO
                 workbook.Sheets = new Sheets();
 
             var worksheets = xlWorkbook.WorksheetsInternal;
-            workbook.Sheets.Elements<Sheet>().Where(s => s.Id?.Value is { } relId && worksheets.Deleted.Contains(relId)).ToList().ForEach(
+
+            // An element of a loaded file can have no id of a relationship. Its sheet gets an id and a new element below.
+            workbook.Sheets.Elements<Sheet>().Where(s => string.IsNullOrEmpty(s.Id?.Value) || worksheets.Deleted.Contains(s.Id.Value)).ToList().ForEach(
                 s => s.Remove());
 
             foreach (var sheet in workbook.Sheets.Elements<Sheet>())

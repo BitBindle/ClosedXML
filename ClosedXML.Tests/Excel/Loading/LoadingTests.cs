@@ -810,6 +810,25 @@ public class LoadingTests
     }
 
     [Test]
+    public void Save_writes_each_sheet_without_a_relationship_one_time([Values] bool deleteSheet)
+    {
+        TestHelper.LoadAndAssert(wb =>
+        {
+            if (deleteSheet)
+                wb.Worksheet("Sheet without relId").Delete();
+
+            var names = wb.Worksheets.Select(ws => ws.Name).ToArray();
+
+            // The parts of the sheets stay in the file without an element in the workbook part. The validator checks them too, but their
+            // formats are not in the new styles.
+            using var saved = PackageEditor.Save(wb, validate: false);
+            using var loaded = new XLWorkbook(saved);
+
+            CollectionAssert.AreEqual(names, loaded.Worksheets.Select(ws => ws.Name));
+        }, @"TryToLoad\SheetsWithoutRelId.xlsx");
+    }
+
+    [Test]
     public void CanLoadDialogSheet()
     {
         // Workbook can reference multiple different types of sheet, most common is worksheet,

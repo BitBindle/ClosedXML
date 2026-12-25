@@ -197,5 +197,39 @@ namespace ClosedXML.Tests.Excel.Styles
 
             Assert.AreEqual(ws.Cell("A2").Style.NumberFormat, ws.Cell("A1").Style.NumberFormat);
         }
+
+        /// <summary>
+        /// Excel accepts a different format code for a predefined id, for example the code of a language. Other programs write their own
+        /// formats from the id 0.
+        /// </summary>
+        [Test]
+        public void File_can_replace_predefined_number_formats()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            string[] formats = [@"dd\.mm\.yyyy", "0.0000", "0", "@"];
+            for (var i = 0; i < formats.Length; i++)
+                ws.Cell(1, i + 1).SetValue(1).Style.NumberFormat.Format = formats[i];
+
+            using var saved = PackageEditor.Save(wb);
+
+            // The own formats get the ids 0 and 1, and the predefined format with the id 1 gets the id 164.
+            using var file = PackageEditor.Edit(saved, "xl/styles.xml", xml =>
+            {
+                xml = xml.Replace("numFmtId=\"0\"", "numFmtId=\"general\"").Replace("numFmtId=\"1\"", "numFmtId=\"integer\"");
+                xml = xml.Replace("numFmtId=\"164\"", "numFmtId=\"0\"").Replace("numFmtId=\"165\"", "numFmtId=\"1\"");
+                return xml.Replace("numFmtId=\"general\"", "numFmtId=\"2\"").Replace("numFmtId=\"integer\"", "numFmtId=\"164\"")
+                    .Replace("</numFmts>", "<numFmt numFmtId=\"164\" formatCode=\"0\"/></numFmts>").Replace("<numFmts count=\"2\"", "<numFmts count=\"3\"");
+            });
+            using var loaded = new XLWorkbook(file);
+            using var savedAgain = PackageEditor.Save(loaded);
+            using var loadedAgain = new XLWorkbook(savedAgain);
+
+            foreach (var workbook in new[] { loaded, loadedAgain })
+            {
+                var cells = workbook.Worksheets.Single().Row(1);
+                CollectionAssert.AreEqual(formats, Enumerable.Range(1, formats.Length).Select(column => cells.Cell(column).Style.NumberFormat.Format));
+            }
+        }
     }
 }
