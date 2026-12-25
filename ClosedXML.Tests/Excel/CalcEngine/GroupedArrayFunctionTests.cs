@@ -1,0 +1,464 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using ClosedXML.Excel;
+using ClosedXML.Excel.Exceptions;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+[TestFixture]
+[SetCulture("en-US")]
+[Issue("20")]
+public class GroupedArrayFunctionTests
+{
+    // The expected values are recorded results of Excel.
+    [TestCase("GROUPBY({\"A\";\"B\";\"A\"},{10;20;30},SUM,0,0)", "A|40;B|20")]
+    [TestCase("GROUPBY({\"A\";\"B\";\"A\";\"C\"},{10;20;30;40},LAMBDA(v,SUM(v)),0,0)", "A|40;B|20;C|40")]
+    [TestCase("GROUPBY({\"A\";\"B\";\"A\"},{10;20;30},SUM,0,0,0)", "#VALUE!")]
+    [TestCase("GROUPBY({\"A\";\"B\"},{1;2},NOPE_THIS_IS_NOT_A_FUNCTION,0,0,0)", "#NAME?")]
+    [TestCase("GROUPBY({\"A\";\"B\"},{1;2},SUM,5,0,0)", "#VALUE!")]
+    [TestCase("GROUPBY({\"A\";\"B\";\"A\"},{1;2;3},SUM,0,0,0,{TRUE;FALSE;TRUE;TRUE})", "#VALUE!")]
+    [TestCase("GROUPBY({\"A\";\"B\"},{1;2},SUM,0,0,0,{FALSE;FALSE})", "#VALUE!")]
+    [TestCase("GROUPBY({\"A\",\"x\";\"A\",\"y\";\"B\",\"x\"},{10;20;30},SUM,0,2)", "A|x|10;A|y|20;A||30;B|x|30;B||30;Grand Total||60")]
+    [TestCase("GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},SUM)", "a|3;b|3;Total|6")]
+    [TestCase("GROUPBY({\"b\";\"a\";\"c\";\"a\"},{1;2;3;4},SUM,0,0)", "a|6;b|1;c|3")]
+    [TestCase("GROUPBY({3;1;2},{1;2;3},SUM,0,0)", "1|2;2|3;3|1")]
+    [TestCase("GROUPBY({\"b\";2;TRUE;\"a\";1},{1;2;3;4;5},SUM,0,0)", "1|5;2|2;a|4;b|1;TRUE|3")]
+    [TestCase("GROUPBY({\"b\";\"B\";\"a\";\"A\"},{1;2;3;4},SUM,0,0)", "a|7;b|3")]
+    [TestCase("GROUPBY({\"b\",\"y\";\"a\",\"z\";\"a\",\"y\"},{1;2;3},SUM,0)", "a|y|3;a|z|2;b|y|1;Total||6")]
+    [TestCase("GROUPBY({\"b\";\"a\";\"c\";\"a\"},{1;5;3;4},SUM,0,0,1)", "a|9;b|1;c|3")]
+    [TestCase("GROUPBY({\"b\";\"a\";\"c\";\"a\"},{1;5;3;4},SUM,0,0,-1)", "c|3;b|1;a|9")]
+    [TestCase("GROUPBY({\"b\";\"a\";\"c\";\"a\"},{1;5;3;4},SUM,0,0,2)", "b|1;c|3;a|9")]
+    [TestCase("GROUPBY({\"b\";\"a\";\"c\";\"a\"},{1;5;3;4},SUM,0,0,-2)", "a|9;c|3;b|1")]
+    [TestCase("GROUPBY({\"b\";\"a\";\"c\";\"a\"},{1;5;3;4},SUM,0,0,3)", "#VALUE!")]
+    [TestCase("GROUPBY({\"x\",\"b\";\"y\",\"a\";\"x\",\"a\";\"y\",\"b\"},{1;2;3;4},SUM,0,0,{1,-3})", "#VALUE!")]
+    [TestCase("GROUPBY({\"x\",\"b\";\"y\",\"a\";\"x\",\"a\";\"y\",\"b\"},{1;2;3;4},SUM,0,0,{-2})", "x|b|1;x|a|3;y|b|4;y|a|2")]
+    [TestCase("GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},PERCENTOF,0,1)", "a|0.6666666667;b|0.3333333333;Total|1")]
+    [TestCase("GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,y,PERCENTOF(x,y)),0,1)", "a|0.6666666667;b|0.3333333333;Total|1")]
+    [TestCase("GROUPBY({\"x\",\"b\";\"y\",\"a\";\"x\",\"a\";\"y\",\"b\"},{1;2;3;4},PERCENTOF,0,2)", "x|a|0.3;x|b|0.1;x||0.4;y|a|0.2;y|b|0.4;y||0.6;Grand Total||1")]
+    [TestCase("GROUPBY({\"a\";\"b\";\"a\";\"c\"},{1;2;3;4},PERCENTOF,0,1,,{TRUE;TRUE;TRUE;FALSE})", "a|0.6666666667;b|0.3333333333;Total|1")]
+    [TestCase("PIVOTBY({\"A\";\"B\"},{\"X\";\"Y\"},{1;2},SUM,0,0,,0)", "|X|Y;A|1|;B||2")]
+    [TestCase("PIVOTBY({\"A\";\"B\"},{\"X\";\"Y\"},{1;2},LAMBDA(v,SUM(v)),0,0,,0)", "|X|Y;A|1|;B||2")]
+    [TestCase("PIVOTBY({\"A\";\"B\"},{\"X\";\"Y\"},{1;2},SUM,0,0,0,0)", "#VALUE!")]
+    [TestCase("PIVOTBY({\"A\";\"B\"},{\"X\";\"Y\"},{1;2},NOPE_NAME,0,0,0,0,0)", "#NAME?")]
+    [TestCase("PIVOTBY({\"A\"},{\"X\"},{1},SUM,5,0,0,0,0)", "#VALUE!")]
+    [TestCase("PIVOTBY({\"A\";\"B\"},{\"X\";\"Y\"},{1;2},SUM,0,0,0,0,0,{TRUE;FALSE;TRUE})", "#VALUE!")]
+    [TestCase("PIVOTBY({\"A\";\"B\"},{\"X\";\"Y\"},{1;2},SUM,0,0,0,0,0,{FALSE;FALSE})", "#VALUE!")]
+    [TestCase("PIVOTBY({\"A\",\"P\";\"B\",\"Q\";\"A\",\"P\"},{\"X\";\"Y\";\"X\"},{1;2;3},SUM,0)", "||X|Y|Total;A|P|4||4;B|Q||2|2;Total||4|2|6")]
+    [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"X\",\"M\";\"Y\",\"N\";\"X\",\"M\"},{1;2;3},SUM,0)", "|X|Y|Total;|M|N|;A|4||4;B||2|2;Total|4|2|6")]
+    [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"X\";\"Y\";\"X\"},{1,10;2,20;3,30},SUM,0)", "|X|X|Y|Y|Total|Total;A|4|40||||;B|||2|20||;Total|4|40|2|20||")]
+    [TestCase("PIVOTBY({\"A\",\"P\";\"B\",\"Q\";\"A\",\"P\"},{\"X\",\"M\";\"Y\",\"N\";\"X\",\"M\"},{1,10;2,20;3,30},SUM,0)", "||X|X|Y|Y|Total|Total;||M|M|N|N||;A|P|4|40||||;B|Q|||2|20||;Total||4|40|2|20||")]
+    [TestCase("PIVOTBY({\"R1\",\"R2\";\"A\",\"P\";\"B\",\"Q\";\"A\",\"P\"},{\"C\";\"X\";\"Y\";\"X\"},{\"V\";1;2;3},SUM,3)", "||C||;||X|Y|Total;R1|R2|V|V|V;A|P|4||4;B|Q||2|2;Total||4|2|6")]
+    [TestCase("PIVOTBY({\"A\",\"x\";\"A\",\"y\";\"B\",\"x\"},{\"X\";\"Y\";\"X\"},{10;20;30},SUM,0,2)", "||X|Y|Total;A|x|10||10;A|y||20|20;A||10|20|30;B|x|30||30;B||30||30;Grand Total||40|20|60")]
+    [TestCase("PIVOTBY({\"y\";\"x\";\"y\"},{\"q\";\"p\";\"p\"},{1;2;3},SUM,0,0,,0)", "|p|q;x|2|;y|3|1")]
+    [TestCase("PIVOTBY({\"x\";\"y\";\"x\"},{\"p\";\"q\";\"q\"},{1;2;3},SUM,0)", "|p|q|Total;x|1|3|4;y||2|2;Total|1|5|6")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,1)", "|p|q|Total;a||9|9;b|1||1;c|3||3;Total|4|9|13")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,-1)", "|p|q|Total;c|3||3;b|1||1;a||9|9;Total|4|9|13")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,2)", "|p|q|Total;b|1||1;c|3||3;a||9|9;Total|4|9|13")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,-2)", "|p|q|Total;a||9|9;c|3||3;b|1||1;Total|4|9|13")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,3)", "#VALUE!")]
+    [TestCase("PIVOTBY({\"x\",\"b\";\"y\",\"a\";\"x\",\"a\";\"y\",\"b\"},{\"p\";\"q\";\"p\";\"q\"},{1;2;3;4},SUM,0,1,{1,-2})", "||p|q|Total;x|b|1||1;x|a|3||3;y|b||4|4;y|a||2|2;Total||4|6|10")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,,1,-1)", "|q|p|Total;a|9||9;b||1|1;c||3|3;Total|9|4|13")]
+    [TestCase("PIVOTBY({\"b\";\"a\";\"c\";\"a\"},{\"p\";\"q\";\"p\";\"q\"},{1;5;3;4},SUM,0,1,,1,2)", "|p|q|Total;a||9|9;b|1||1;c|3||3;Total|4|9|13")]
+    [TestCase("PIVOTBY({\"a\";\"b\";\"a\"},{\"p\";\"p\";\"q\"},{1;2;3},PERCENTOF)", "|p|q|Total;a|0.3333333333|1|0.6666666667;b|0.6666666667||0.3333333333;Total|1|1|1")]
+    [TestCase("PIVOTBY({\"a\";\"b\";\"a\"},{\"p\";\"p\";\"q\"},{1;2;3},LAMBDA(x,y,PERCENTOF(x,y)))", "|p|q|Total;a|0.3333333333|1|0.6666666667;b|0.6666666667||0.3333333333;Total|1|1|1")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},PERCENTOF,0,2,,1,,,)", "||c|d|Total;x|p|0.125|0.7142857143|0.4;x|q||0.2857142857|0.1333333333;x||0.125|1|0.5333333333;y|p|0.375||0.2;y|q|0.5||0.2666666667;y||0.875||0.4666666667;Grand Total||1|1|1")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},PERCENTOF,0,2,,1,,,2)", "||c|d|Total;x|p|0.06666666667|0.3333333333|0.4;x|q||0.1333333333|0.1333333333;x||0.06666666667|0.4666666667|0.5333333333;y|p|0.2||0.2;y|q|0.2666666667||0.2666666667;y||0.4666666667||0.4666666667;Grand Total||0.5333333333|0.4666666667|1")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},PERCENTOF,0,2,,1,,,TRUE)", "||c|d|Total;x|p|0.1666666667|0.8333333333|1;x|q||1|1;x||0.125|0.875|1;y|p|1||1;y|q|1||1;y||1||1;Grand Total||0.5333333333|0.4666666667|1")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},LAMBDA(a,b,ROWS(b)),0,2,,1,,,0)", "||c|d|Total;x|p|3|2|5;x|q||2|5;x||3|2|5;y|p|3||5;y|q|3||5;y||3||5;Grand Total||3|2|5")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},LAMBDA(a,b,ROWS(b)),0,2,,1,,,1)", "||c|d|Total;x|p|2|2|2;x|q||1|1;x||3|3|3;y|p|1||1;y|q|1||1;y||2||2;Grand Total||5|5|5")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},LAMBDA(a,b,ROWS(b)),0,2,,1,,,2)", "||c|d|Total;x|p|5|5|5;x|q||5|5;x||5|5|5;y|p|5||5;y|q|5||5;y||5||5;Grand Total||5|5|5")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},LAMBDA(a,b,ROWS(b)),0,2,,1,,,3)", "||c|d|Total;x|p|2|2|2;x|q||1|1;x||3|3|3;y|p|1||1;y|q|1||1;y||2||2;Grand Total||5|5|5")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},LAMBDA(a,b,ROWS(b)),0,2,,1,,,4)", "||c|d|Total;x|p|1|2|3;x|q||2|3;x||3|2|5;y|p|2||2;y|q|2||2;y||3||5;Grand Total||3|2|5")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},SUM,0,2,,1,,,2)", "||c|d|Total;x|p|1|5|6;x|q||2|2;x||1|7|8;y|p|3||3;y|q|4||4;y||7||7;Grand Total||8|7|15")]
+    [TestCase("PIVOTBY({\"b\",\"p\";\"a\",\"q\";\"b\",\"a\";\"a\",\"z\";\"b\",\"q\"},{\"c\";\"d\";\"c\";\"d\";\"c\"},{5;2;3;4;1},SUM,0,1,2,1,,,0)", "||c|d|Total;a|q||2|2;a|z||4|4;b|a|3||3;b|p|5||5;b|q|1||1;Total||9|6|15")]
+    [TestCase("PIVOTBY({\"c\";\"d\";\"c\";\"d\";\"c\"},{\"b\",\"p\";\"a\",\"q\";\"b\",\"a\";\"a\",\"z\";\"b\",\"q\"},{5;2;3;4;1},SUM,0,1,,2,,,0)", "|a|a|a|b|b|b|b|Grand Total;|q|z||a|p|q||;c||||3|5|1|9|9;d|2|4|6|||||6;Total|2|4|6|3|5|1|9|15")]
+    [TestCase("PIVOTBY({\"b\",\"p\";\"a\",\"q\";\"b\",\"a\";\"a\",\"z\";\"b\",\"q\"},{\"c\";\"d\";\"c\";\"d\";\"c\"},{5;2;3;4;1},SUM,0,2,,1,,,1)", "||c|d|Total;a|q||2|2;a|z||4|4;a|||6|6;b|a|3||3;b|p|5||5;b|q|1||1;b||9||9;Grand Total||9|6|15")]
+    [TestCase("PIVOTBY({\"c\";\"d\";\"c\";\"d\";\"c\"},{\"b\",\"p\";\"a\",\"q\";\"b\",\"a\";\"a\",\"z\";\"b\",\"q\"},{5;2;3;4;1},SUM,0,1,,1,2,,1)", "|a|a|b|b|b|Total;|q|z|a|p|q|;c|||3|5|1|9;d|2|4||||6;Total|2|4|3|5|1|15")]
+    [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"x\";\"x\";\"y\"},{1;2;3},SUM,0,0,,0,,,1)", "|x|y;A|1|3;B|2|")]
+    [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"x\";\"x\";\"y\"},{1;2;3},SUM,0,0,,0,,)", "|x|y;A|1|3;B|2|")]
+    [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},SUM,0,2,3,1)", "||c|d|Total;y|p|3||3;y|q|4||4;y||7||7;x|q||2|2;x|p|1|5|6;x||1|7|8;Grand Total||8|7|15")]
+    public void Result_is_same_as_in_Excel(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // The cells: A1:D7 has the headers Year, Category, Sales and Rating, and six rows.
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM)", "Bikes|90;Clothing|120;Total|210")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,3)", "Category|Sales;Bikes|90;Clothing|120;Total|210")]
+    [TestCase("GROUPBY(B2:B7,C2:D7,SUM,2)", "Row Field 1|Value 1|Value 2;Bikes|90|9;Clothing|120|12;Total|210|21")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,-2)", "Clothing|120;Bikes|90")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,2)", "2023|Bikes|40;2023|Clothing|20;2023||60;2024|Bikes|50;2024|Clothing|100;2024||150;Grand Total||210")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,-2)", "Grand Total||210;2023||60;2023|Bikes|40;2023|Clothing|20;2024||150;2024|Bikes|50;2024|Clothing|100")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,,,1)", "2023|Bikes|40;2023|Clothing|20;2024|Bikes|50;2024|Clothing|100")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,-3,,1)", "2024|Clothing|100;2024|Bikes|50;2023|Bikes|40;2023|Clothing|20")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,-3,,0)", "2024|Clothing|100;2024|Bikes|50;2023|Bikes|40;2023|Clothing|20")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,-2,,1)", "2023|Clothing|20;2024|Clothing|100;2023|Bikes|40;2024|Bikes|50")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A1:A7=2024)", "Bikes|50;Clothing|100;Total|150")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,TEXTJOIN(\"+\",TRUE,x)),,0)", "Bikes|10+30+50;Clothing|20+40+60")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,SUM)", "|Bikes|Clothing|Total;2023|40|20|60;2024|50|100|150;Total|90|120|210")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,SUM,3)", "|Category||;|Bikes|Clothing|Total;Year|Sales|Sales|Sales;2023|40|20|60;2024|50|100|150;Total|90|120|210")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,PERCENTOF,,0,,0,,,0)", "|Bikes|Clothing;2023|0.4444444444|0.1666666667;2024|0.5555555556|0.8333333333")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,PERCENTOF,,0,,0,,,1)", "|Bikes|Clothing;2023|0.6666666667|0.3333333333;2024|0.3333333333|0.6666666667")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,PERCENTOF,,0,,0,,,2)", "|Bikes|Clothing;2023|0.1904761905|0.09523809524;2024|0.2380952381|0.4761904762")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,PERCENTOF,,0,,0,,,3)", "|Bikes|Clothing;2023|0.6666666667|0.3333333333;2024|0.3333333333|0.6666666667")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,PERCENTOF,,0,,0,,,4)", "|Bikes|Clothing;2023|0.4444444444|0.1666666667;2024|0.5555555556|0.8333333333")]
+    // Several functions
+    [TestCase("GROUPBY(B1:B7,C1:C7,HSTACK(SUM,LAMBDA(x,MAX(x))))", "|SUM|CUSTOM;Bikes|90|50;Clothing|120|60;Total|210|60")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(HSTACK(sum,max),{\"S\",\"M\"}))", "|S|M;Bikes|90|50;Clothing|120|60;Total|210|60")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,D1),3)", "|Rating;Category|Sales;Bikes|90;Clothing|120;Total|210")]
+    [TestCase("GROUPBY(B1:B7,C1:D7,HSTACK(SUM,AVERAGE),,0)", "|SUM|AVERAGE;Bikes|90|3;Clothing|120|4")]
+    [TestCase("GROUPBY(B1:B7,C1:D7,HSTACK(SUM,AVERAGE,MAX))", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(HSTACK(SUM,MAX),\"S\"))", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(HSTACK(SUM,MAX),A9:B9))", "|0|0;Bikes|90|50;Clothing|120|60;Total|210|60")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,1/0))", "#DIV/0!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX))", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,HSTACK(SUM,1))", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,HSTACK(SUM,NotFunction))", "#NAME?")]
+    [TestCase(
+        "PIVOTBY(A1:A7,B1:B7,C1:C7,HSTACK(SUM,COUNT))",
+        "|Bikes|Bikes|Clothing|Clothing|Total|Total;|SUM|COUNT|SUM|COUNT|SUM|COUNT;2023|40|2|20|1|60|3;2024|50|1|100|2|150|3;Total|90|3|120|3|210|6")]
+    // The argument with the function
+    [TestCase("GROUPBY(B1:B7,C1:C7,NotFunction,9)", "#NAME?")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,5)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,\"SUM\")", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,C1:C7)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,PI)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,DATE)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(1))", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,x),,0)", "Bikes|#VALUE!;Clothing|#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,LAMBDA(y,y)),,0)", "Bikes|#CALC!;Clothing|#CALC!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,A2),,0)", "Bikes|2023;Clothing|2023")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,A2:A3),,0)", "Bikes|#VALUE!;Clothing|#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,1/(SUM(x)-90)),,0)", "Bikes|#DIV/0!;Clothing|0.03333333333")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,LAMBDA(x,9E307*SUM(x)),,0)", "Bikes|#NUM!;Clothing|#NUM!")]
+    [TestCase("LET(sum,LAMBDA(x,7),GROUPBY(B1:B7,C1:C7,sum,,0))", "Bikes|7;Clothing|7")]
+    [TestCase("LET(f,_xleta.SUM,GROUPBY(B1:B7,C1:C7,f,,0))", "Bikes|90;Clothing|120")]
+    [TestCase("LET(f,_xleta.SUM,f(1,2,3))", "6")]
+    [TestCase("LET(f,_xleta.ABS,f(1,2))", "#VALUE!")]
+    [TestCase("TYPE(_xleta.SUM)", "128")]
+    [TestCase("_xleta.SUM", "#CALC!")]
+    [TestCase("_xleta.NotFunction", "#NAME?")]
+    // The error of the values is first, then the error of the function
+    [TestCase("GROUPBY(1/0,NA(),1)", "#N/A")]
+    [TestCase("GROUPBY(1/0,1,NA())", "#N/A")]
+    [TestCase("GROUPBY(1,1/0,NA())", "#DIV/0!")]
+    [TestCase("GROUPBY(1/0,1,1)", "#VALUE!")]
+    [TestCase("GROUPBY(1/0,1,SUM)", "#DIV/0!")]
+    [TestCase("PIVOTBY(1,1/0,1,SUM)", "#DIV/0!")]
+    [TestCase("PIVOTBY(1/0,1,NA(),1)", "#N/A")]
+    // The other arguments
+    [TestCase("GROUPBY(B1:B7,C1:C6,SUM)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,4)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,-1)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,NA())", "#N/A")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,2)", "#VALUE!")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,1.5)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,1/0)", "#DIV/0!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,3)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,0)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,\"x\")", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,1/0)", "#DIV/0!")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,{-1,1,2})", "2024|Bikes|50;2024|Clothing|100;2023|Bikes|40;2023|Clothing|20")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,1/0)", "#DIV/0!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,B1:B7)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A1:B7)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A2:A7)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A11:A17)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,,,2)", "#VALUE!")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,2,,,1)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,,1/0)", "#DIV/0!")]
+    [TestCase("GROUPBY(B1,C1,SUM,3)", "#VALUE!")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,SUM,,,,,,,5)", "#VALUE!")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,SUM,,,,,,,-1)", "#VALUE!")]
+    [TestCase("PIVOTBY(A1:A7,B1:B7,C1:C7,SUM,,,,2)", "#VALUE!")]
+    // The size of a sheet is the limit
+    [TestCase("GROUPBY(SEQUENCE(2,16384),{1;2},SUM)", "#NUM!")]
+    [TestCase("PIVOTBY(SEQUENCE(16384),SEQUENCE(16384),SEQUENCE(16384),SUM)", "#NUM!")]
+    [TestCase("ROWS(PIVOTBY(SEQUENCE(1048576),1,1,SUM))", "#VALUE!")]
+    public void Function_gives_result(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    [Test]
+    public void Keys_have_order_of_sort()
+    {
+        // Numbers, texts, logical values, errors, blank cells. Case does not divide a group.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new XLCellValue[] { true, "b", Blank.Value, 5, "B", XLError.NoValueAvailable, "a", -1, false }.Select(x => new[] { x }));
+        ws.Cell("B1").InsertData(Enumerable.Range(1, 9).Select(x => new[] { x }));
+        ws.Cell("D1").SetDynamicFormulaA1("GROUPBY(A1:A9,B1:B9,SUM,,0)");
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual("-1|8;5|4;a|7;b|7;FALSE|9;TRUE|1;#N/A|6;0|3", GetText(ws, "D1"));
+    }
+
+    [Test]
+    public void Full_columns_are_fast()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        var output = wb.AddWorksheet();
+        output.Cell("A1").SetDynamicFormulaA1("GROUPBY(Sheet1!B:B,Sheet1!C:C,LAMBDA(x,SUM(x)&\"/\"&ROWS(x)),3)");
+        output.Cell("D1").SetDynamicFormulaA1("PIVOTBY(Sheet1!A:A,Sheet1!B:B,Sheet1!C:C,SUM,,,,,,Sheet1!C:C>30)");
+        output.Cell("K1").SetDynamicFormulaA1("GROUPBY(Sheet1!A:XFD,Sheet1!A:A,SUM)");
+        output.Cell("K3").SetDynamicFormulaA1("COLUMNS(GROUPBY(Sheet1!A:ALL,Sheet1!A:A,SUM))");
+        var watch = Stopwatch.StartNew();
+        wb.RecalculateAllFormulas();
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)));
+
+        // The filter includes the row of the headers, because a text is larger than a number.
+        Assert.AreEqual("Category|Sales;Bikes|90/3;Clothing|120/3;0|0/1048569;Total|210/1048575", GetText(output, "A1"));
+        Assert.AreEqual("|Bikes|Clothing|Total;2024|50|100|150;Total|50|100|150", GetText(output, "D1"));
+        Assert.AreEqual(XLError.NumberInvalid, output.Cell("K1").Value);
+        Assert.AreEqual(1001, output.Cell("K3").Value);
+        Assert.AreEqual(XLDataType.Number, ws.Cell("C2").DataType);
+    }
+
+    [Test]
+    public void Percent_of_total_calculates_each_total_once()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("SUM(TAKE(GROUPBY(SEQUENCE(50000),SEQUENCE(50000),PERCENTOF,0,0),,-1))");
+        var watch = Stopwatch.StartNew();
+        ws.RecalculateAllFormulas();
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)));
+        Assert.That((double)ws.Cell("A1").Value, Is.EqualTo(1).Within(1e-9));
+    }
+
+    [TestCase("GROUPBY(SEQUENCE(40000),SEQUENCE(40000),LAMBDA(x,y,SUM(y)))")]
+    [TestCase("GROUPBY(SEQUENCE(1000000),SEQUENCE(1000000),SUM)")]
+    [TestCase("PIVOTBY(SEQUENCE(40000),0*SEQUENCE(40000),SEQUENCE(40000),LAMBDA(x,y,SUM(y)))")]
+    public void Cancellation_stops_function(string formula)
+    {
+        using var cts = new CancellationTokenSource();
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+        wb.AddWorksheet().Cell("A1").SetDynamicFormulaA1(formula);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(200));
+        var watch = Stopwatch.StartNew();
+        Assert.Throws<OperationCanceledException>(() => wb.RecalculateAllFormulas(new List<IXLCell>()));
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)));
+    }
+
+    [Test]
+    public void Memory_of_groups_has_limit()
+    {
+        using var wb = new XLWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 5000 });
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetFormulaA1("SUM(GROUPBY(B1:B2,C1:C2,SUM))");
+        Assert.AreEqual(0, ws.Cell("A1").Value);
+        ws.Cell("A2").SetFormulaA1("SUM(GROUPBY(B1:B2000,C1:C2000,SUM,,,,C1:C2000=0))");
+        Assert.Throws<LimitExceededException>(() => _ = ws.Cell("A2").Value);
+    }
+
+    [Test]
+    public void Result_changes_with_used_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        wb.DefinedNames.Add("Weighted", "LAMBDA(x,SUM(x)*Sheet1!$H$2)");
+        ws.Cell("H1").Value = 1;
+        ws.Cell("H2").Value = 2;
+        ws.Cell("H3").Value = "S";
+        ws.Cell("H4").Value = 0;
+        ws.Cell("J1").SetDynamicFormulaA1("GROUPBY(B1:B7,C1:C7,LAMBDA(x,SUM(x)+H1),,H4)");
+        ws.Cell("M1").SetDynamicFormulaA1("GROUPBY(B1:B7,C1:C7,Weighted,,0)");
+        ws.Cell("P1").SetDynamicFormulaA1("GROUPBY(B1:B7,C1:C7,VSTACK(HSTACK(SUM),H3),,0)");
+        ws.Cell("S1").SetDynamicFormulaA1("LET(f,LAMBDA(x,SUM(x)-H1),GROUPBY(B1:B7,C1:C7,f,,0))");
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual("Bikes|91;Clothing|121", GetText(ws, "J1"));
+        Assert.AreEqual("Bikes|180;Clothing|240", GetText(ws, "M1"));
+        Assert.AreEqual("|S;Bikes|90;Clothing|120", GetText(ws, "P1"));
+        Assert.AreEqual("Bikes|89;Clothing|119", GetText(ws, "S1"));
+
+        ws.Cell("H1").Value = 5;
+        ws.Cell("H2").Value = 3;
+        ws.Cell("H3").Value = "T";
+        ws.Cell("B7").Value = "Helmets";
+        Assert.IsTrue(ws.Cell("J1").NeedsRecalculation);
+        Assert.IsTrue(ws.Cell("M1").NeedsRecalculation);
+        Assert.IsTrue(ws.Cell("P1").NeedsRecalculation);
+        Assert.IsTrue(ws.Cell("S1").NeedsRecalculation);
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual("Bikes|95;Clothing|65;Helmets|65", GetText(ws, "J1"));
+        Assert.AreEqual("Bikes|270;Clothing|180;Helmets|180", GetText(ws, "M1"));
+        Assert.AreEqual("|T;Bikes|90;Clothing|60;Helmets|60", GetText(ws, "P1"));
+        Assert.AreEqual("Bikes|85;Clothing|55;Helmets|55", GetText(ws, "S1"));
+
+        ws.Cell("H4").Value = 1;
+        Assert.IsTrue(ws.Cell("J1").NeedsRecalculation);
+    }
+
+    [Test]
+    public void Lambda_that_calls_itself_too_deep_is_error()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("Endless", "LAMBDA(x,Endless(x)+1)");
+        ws.Cell("A1").SetDynamicFormulaA1("GROUPBY({\"a\";\"b\"},{1;2},Endless,0,0)");
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual("a|#NUM!;b|#NUM!", GetText(ws, "A1"));
+    }
+
+    // A function is an argument only with its prefix, but a local name and a defined name stay as they are
+    [TestCase("GROUPBY(A1:A2,B1:B2,SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM)")]
+    [TestCase("PIVOTBY(A1:A2,B1:B2,C1:C2, percentof )", "_xlfn.PIVOTBY(A1:A2,B1:B2,C1:C2, _xleta.percentof )")]
+    [TestCase("GROUPBY(A1:A2,B1:B2,(STDEV.S))", "_xlfn.GROUPBY(A1:A2,B1:B2,(_xleta.STDEV.S))")]
+    [TestCase("_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM)")]
+    [TestCase("GROUPBY(Sum,Max,Total,Min)", "_xlfn.GROUPBY(Sum,Max,Total,Min)")]
+    [TestCase("GROUPBY(A1:A2,B1:B2,Sheet1!SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,Sheet1!SUM)")]
+    [TestCase("GROUPBY(A1:A2,B1:B2,LAMBDA(max,SUM(max)))", "_xlfn.GROUPBY(A1:A2,B1:B2,_xlfn.LAMBDA(_xlpm.max,SUM(_xlpm.max)))")]
+    [TestCase("LET(sum,LAMBDA(x,1),GROUPBY(A1:A2,B1:B2,sum))", "_xlfn.LET(_xlpm.sum,_xlfn.LAMBDA(_xlpm.x,1),_xlfn.GROUPBY(A1:A2,B1:B2,_xlpm.sum))")]
+    [TestCase(
+        "GROUPBY(A1:A2,B1:B2,VSTACK(HSTACK(SUM,MAX),C1:D1))",
+        "_xlfn.GROUPBY(A1:A2,B1:B2,_xlfn.VSTACK(_xlfn.HSTACK(_xleta.SUM,_xleta.MAX),C1:D1))")]
+    [TestCase("GROUPBY(HSTACK(SUM,A1),B1,MAX)", "_xlfn.GROUPBY(_xlfn.HSTACK(SUM,A1),B1,_xleta.MAX)")]
+    public void Set_of_formula_adds_prefixes(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E1").FormulaA1 = formula;
+        ws.Cell("F1").SetDynamicFormulaA1(formula);
+        wb.DefinedNames.Add("Result", AddSheet(formula));
+        Assert.AreEqual(expected, ws.Cell("E1").FormulaA1);
+        Assert.AreEqual(expected, ws.Cell("F1").FormulaA1);
+        Assert.AreEqual(AddSheet(expected), wb.DefinedNames.Single().RefersTo);
+
+        // A defined name needs the sheet of a reference.
+        static string AddSheet(string text) => Regex.Replace(text, "[A-D]1(:[A-D][12])?", "Sheet1!$0");
+    }
+
+    [TestCase("GROUPBY(A1:A7,C1:C7,SUM,,0)")]
+    [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
+    [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
+    [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX),,0)", XLCalculationRecordKind.EngineDifference)]
+    public void Possible_difference_to_Excel_has_record(string formula, params object[] expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("F1").SetDynamicFormulaA1(formula);
+        var records = new List<XLCalculationRecord>();
+        wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+        CollectionAssert.AreEqual(expected, records.Select(x => x.Kind));
+    }
+
+    [Test]
+    public void Evaluate_uses_function_as_argument()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        Assert.AreEqual(420, ws.Evaluate("SUM(GROUPBY(B1:B7,C1:C7,SUM))"));
+    }
+
+    [Test]
+    public void Function_as_argument_stays_after_change_of_sheet()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("F1").FormulaA1 = "SUM(GROUPBY(B1:B7,C1:C7,HSTACK(SUM,MAX),,0))";
+        ws.Row(1).InsertRowsAbove(1);
+        ws.Column(1).InsertColumnsBefore(1);
+        Assert.AreEqual("SUM(_xlfn.GROUPBY(C2:C8,D2:D8,_xlfn.HSTACK(_xleta.SUM,_xleta.MAX),,0))", ws.Cell("G2").FormulaA1);
+        Assert.AreEqual(320, ws.Cell("G2").Value);
+
+        using var other = new XLWorkbook();
+        var copy = ws.CopyTo(other, "Copy");
+        copy.Cell("D3").Value = 110;
+        Assert.AreEqual(480, copy.Cell("G2").Value);
+        Assert.AreEqual(0, other.DefinedNames.Count());
+    }
+
+    [Test]
+    public void Saved_formula_has_prefixes_and_loads()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb);
+            ws.Cell("F1").FormulaA1 = "SUM(GROUPBY(B1:B7,C1:C7,SUM,,0))";
+            ws.Range("F2:F3").FormulaArrayA1 = "TAKE(GROUPBY(B1:B7,C1:C7,LAMBDA(x,MAX(x)),,0),,-1)";
+            ws.Cell("H1").SetDynamicFormulaA1("GROUPBY(B1:B7,C1:C7,HSTACK(SUM,PERCENTOF))");
+            ws.Cell("H9").SetDynamicFormulaA1("PIVOTBY(A1:A7,B1:B7,C1:C7,SUM)");
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true, ValidatePackage = true });
+        }
+
+        using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+        using (var reader = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open()))
+        {
+            var xml = reader.ReadToEnd();
+            StringAssert.Contains("SUM(_xlfn.GROUPBY(B1:B7,C1:C7,_xleta.SUM,,0))", xml);
+            StringAssert.Contains("_xlfn.TAKE(_xlfn.GROUPBY(B1:B7,C1:C7,_xlfn.LAMBDA(_xlpm.x,MAX(_xlpm.x)),,0),,-1)", xml);
+            StringAssert.Contains("_xlfn.GROUPBY(B1:B7,C1:C7,_xlfn.HSTACK(_xleta.SUM,_xleta.PERCENTOF))", xml);
+            StringAssert.Contains("_xlfn.PIVOTBY(A1:A7,B1:B7,C1:C7,_xleta.SUM)", xml);
+        }
+
+        stream.Position = 0;
+        using (var wb = new XLWorkbook(stream))
+        {
+            var ws = wb.Worksheet(1);
+            ws.Cell("C2").Value = 110;
+            wb.RecalculateAllFormulas();
+            Assert.AreEqual(310, ws.Cell("F1").Value);
+            Assert.AreEqual(110, ws.Cell("F2").Value);
+            Assert.AreEqual(60, ws.Cell("F3").Value);
+            Assert.AreEqual("|SUM|PERCENTOF;Bikes|190|0.6129032258;Clothing|120|0.3870967742;Total|310|1", GetText(ws, "H1"));
+            Assert.AreEqual("|Bikes|Clothing|Total;2023|140|20|160;2024|50|100|150;Total|190|120|310", GetText(ws, "H9"));
+        }
+    }
+
+    private static string Calculate(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("K20").SetDynamicFormulaA1(formula);
+        ws.RecalculateAllFormulas();
+        return GetText(ws, "K20");
+    }
+
+    private static IXLWorksheet CreateSheet(XLWorkbook wb)
+    {
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("A1").InsertData(new[]
+        {
+            new object[] { "Year", "Category", "Sales", "Rating" },
+            new object[] { 2023, "Bikes", 10, 1 },
+            new object[] { 2023, "Clothing", 20, 2 },
+            new object[] { 2023, "Bikes", 30, 3 },
+            new object[] { 2024, "Clothing", 40, 4 },
+            new object[] { 2024, "Bikes", 50, 5 },
+            new object[] { 2024, "Clothing", 60, 6 }
+        });
+        return ws;
+    }
+
+    /// <summary>
+    /// Get the values of a spilled range. The separator of the columns is <c>|</c>, and the separator of the rows is <c>;</c>.
+    /// </summary>
+    private static string GetText(IXLWorksheet ws, string cell)
+    {
+        var first = ws.Cell(cell);
+        var (height, width) = (1, 1);
+        while (!first.CellBelow(height).Value.IsBlank)
+            height++;
+
+        while (Enumerable.Range(0, height).Any(row => !first.CellBelow(row).CellRight(width).Value.IsBlank))
+            width++;
+
+        var rows = Enumerable.Range(0, height).Select(row => string.Join("|", Enumerable.Range(0, width).Select(column => ToText(first.CellBelow(row).CellRight(column).Value))));
+        return string.Join(";", rows);
+    }
+
+    private static string ToText(XLCellValue value)
+    {
+        return value.IsNumber ? value.GetNumber().ToString("G10", CultureInfo.InvariantCulture) : value.ToString(CultureInfo.InvariantCulture);
+    }
+}

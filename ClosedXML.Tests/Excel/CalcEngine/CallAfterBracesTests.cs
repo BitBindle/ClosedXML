@@ -23,6 +23,7 @@ internal class CallAfterBracesTests
     [TestCase("SUM(A3:LAMBDA(x,x)(A2))", 5)]
     [TestCase("SUM(TAKE(A1:A3,1):A2)", 3)]
     [TestCase("SUM(DROP(A1:A3,2):A2)", 5)]
+    [TestCase("SUM(TRIMRANGE(A1:A3):A2)", 6)]
     [TestCase("SUM(IFS(TRUE,A1):A2)", 3)]
     [TestCase("SUM(SWITCH(1,2,A1,A3):A2)", 5)]
     public void Formula_has_result(string formula, double expected)
@@ -46,7 +47,6 @@ internal class CallAfterBracesTests
     [TestCase("LET(x,A1+1,x(5))", XLError.IncompatibleValue)]
     [TestCase("(LAMBDA(x,x+1))(1,2)", XLError.IncompatibleValue)]
     [TestCase("(Unknown)(5)", XLError.NameNotRecognized)]
-    [TestCase("SUM(TRIMRANGE(A1:A3):A2)", XLError.NameNotRecognized)]
     public void Formula_with_an_incorrect_operand_is_an_error(string formula, XLError expected)
     {
         using var wb = CreateWorkbook(out var ws);

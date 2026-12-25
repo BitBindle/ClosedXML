@@ -274,6 +274,46 @@ Local names and lambdas
   ``(LAMBDA(x,x+1))(5)`` and ``(Factorial)(5)``. A call directly after ``IFERROR`` or ``IFNA`` is not
   a valid formula.
 
+GROUPBY and PIVOTBY
+===================
+
+The argument ``function`` accepts the name of a function or a lambda.
+
+.. code-block:: csharp
+
+   ws.Cell("E1").SetDynamicFormulaA1("GROUPBY(A1:A9,B1:B9,SUM)");
+   ws.Cell("H1").SetDynamicFormulaA1("GROUPBY(A1:A9,B1:B9,LAMBDA(x,MAX(x)-MIN(x)))");
+
+* A file has the prefix ``_xleta.`` for the name of a function as an argument, e.g.
+  ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A set of a cell formula or of a defined name adds the prefix. If a
+  defined name has the same name as a function, the formula uses the function.
+* ``LET`` needs the prefix, e.g. ``LET(f,_xleta.SUM,GROUPBY(A1:A9,B1:B9,f))``.
+* ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
+  texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
+* The texts of the totals and of the generated headers are always English, e.g. ``Total`` and ``Row Field 1``.
+
+Regular expressions
+===================
+
+``REGEXTEST``, ``REGEXEXTRACT`` and ``REGEXREPLACE`` use the syntax of PCRE2, as Excel does. The calculation changes
+the pattern to a pattern of .NET.
+
+* These items have no equivalent, so the result is ``#VALUE!``: a call of a group (``(?1)``, ``(?R)``), a condition for
+  such a call (``(?(R)a|b)``, ``(?(DEFINE)a)``), a verb (``(*SKIP)``), a branch reset (``(?|a|b)``), groups with the same
+  name (``(?J)``), ``\X`` and ``\C``. The properties ``\p{…}`` can only be a category, ``Any``, ``L&``, ``Xan``, ``Xps``,
+  ``Xsp`` or ``Xwd``, not a script (``\p{Han}``).
+* The replacement text can have groups (``$1``, ``${name}``, ``\1``) and a change of the case (``\U``, ``\L``,
+  ``\u``, ``\l``, ``\E``). Conditions such as ``${1:+a:b}`` give ``#VALUE!``.
+* A search for one match has a limit of 1 second. The search in one text stops after at most 2 seconds. The result is
+  then ``#VALUE!``. Excel has a limit for the number of steps.
+* The preparation of a pattern has no time limit, and a cancellation does not stop it. A pattern with 32,767 characters
+  needs approximately 1 second or less. The calculation keeps the last patterns of the formulas
+  for the next cells. Their patterns of .NET have at most 2 million characters in total.
+* The pattern of .NET is longer than the pattern of the formula. If it has more than 500,000 characters, the result is
+  ``#VALUE!``. The limit for a usual text is approximately 2,800 times ``\S`` or 12,000 times ``\w``. For a text with an
+  emoji, it is 2,700 times ``\b``.
+* The language of the workbook does not change the result.
+
 Data table
 ==========
 
