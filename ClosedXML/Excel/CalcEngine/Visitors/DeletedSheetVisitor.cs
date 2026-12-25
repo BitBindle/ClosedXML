@@ -34,6 +34,12 @@ internal class DeletedSheetVisitor(string deletedSheet) : CopyVisitor
         return base.Unary(ctx, range, operation, arg);
     }
 
+    public override TransformedSymbol LambdaCall(ModContext ctx, SymbolRange range, TransformedSymbol function, IReadOnlyList<TransformedSymbol> arguments)
+    {
+        // The parser refuses a call directly after an error, e.g. #REF!(1).
+        return function.AsSpan().SequenceEqual(XLHelper.RefError) ? RefError(ctx, range) : base.LambdaCall(ctx, range, function, arguments);
+    }
+
     private bool IsDeleted(ReadOnlySpan<char> sheet) => XLHelper.SheetComparer.Equals(sheet.ToString(), deletedSheet);
 
     private static TransformedSymbol RefError(ModContext ctx, SymbolRange range) => TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);

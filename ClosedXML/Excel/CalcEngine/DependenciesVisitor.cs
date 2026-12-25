@@ -188,8 +188,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (IsLambdaCall(context, node))
                 return VisitLambdaCall(context, node);
 
-            // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY
-            // Only these functions and a call of a lambda are allowed to return references, per grammar.
+            // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY,
+            // LET, LAMBDA, TAKE, DROP, IFS, SWITCH, TRIMRANGE. Only these functions and a call of a lambda are allowed to
+            // return references, per grammar. The calculation does not have TAKE, DROP, IFS, SWITCH and TRIMRANGE.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
             if (XLHelper.FunctionComparer.Equals(node.Name, "INDIRECT") ||

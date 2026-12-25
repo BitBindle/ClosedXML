@@ -250,18 +250,20 @@ Local names and lambdas
   lambda, write the prefix, e.g. ``_xlpm.max(1)``.
 * A defined name with the scope of a sheet can use other names in its formula. The calculation looks for them
   first in the sheet of the name, not in the sheet of the cell.
-* ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't, and it gives
-  ``#NAME?``.
+* ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't.
+  ``Factorial(5)`` is then ``#NAME?``, and ``(Factorial)(5)`` throws an exception.
 * A cell with a lambda that nothing calls is ``#CALC!``. A lambda in a formula is not an error: ``ISERROR`` gives
   ``FALSE`` and ``TYPE`` gives ``128``. An operator or a function that needs a value gives ``#VALUE!``, e.g.
   ``SUM(LAMBDA(x,x))``.
-* A call with a wrong number of arguments is ``#VALUE!``.
+* A call with a wrong number of arguments is ``#VALUE!``. A call of a cell is ``#REF!``, e.g. ``(A1)(5)``.
 * A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used
   argument, so it can stop the calls. The other functions calculate all their arguments. A call is
   ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
 * An optional parameter, e.g. ``LAMBDA(x,[y],x)``, is not supported.
 * A call can be directly after the function, e.g. ``LAMBDA(x,x+1)(5)``. It can also be after another
-  function that returns a lambda, or after another call.
+  function that returns a lambda, or after another call. The function or a name can be in braces, e.g.
+  ``(LAMBDA(x,x+1))(5)`` and ``(Factorial)(5)``. A call directly after ``IFERROR`` or ``IFNA`` is not
+  a valid formula.
 
 Data table
 ==========
