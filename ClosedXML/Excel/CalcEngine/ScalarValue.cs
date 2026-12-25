@@ -334,7 +334,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Does the integer part of a number have valid separators of thousands? .NET accepts them at each position. But
         /// Excel needs three digits or more after the last separator, e.g. <c>1,2345</c>, and a digit that is not zero before
-        /// the first separator, e.g. <c>043,472</c>.
+        /// the first separator, e.g. <c>043,472</c>. Three digits must be between two separators, or the text is a date in
+        /// some languages, e.g. <c>15.3.2024</c>. A culture can also have a different size, e.g. two digits in <c>en-IN</c>.
         /// </summary>
         internal static bool HasValidGroups(ReadOnlySpan<char> text, NumberFormatInfo format)
         {
@@ -353,8 +354,21 @@ namespace ClosedXML.Excel.CalcEngine
             if (first < 0)
                 return true;
 
-            var last = integerPart.LastIndexOf(format.NumberGroupSeparator, StringComparison.Ordinal);
-            return integerPart.Length - last - format.NumberGroupSeparator.Length >= 3 && integerPart[..first].IndexOfAnyInRange('1', '9') >= 0;
+            if (integerPart[..first].IndexOfAnyInRange('1', '9') < 0)
+                return false;
+
+            var separatorLength = format.NumberGroupSeparator.Length;
+            var rest = integerPart[(first + separatorLength)..];
+            int next;
+            while ((next = rest.IndexOf(format.NumberGroupSeparator, StringComparison.Ordinal)) >= 0)
+            {
+                if (next == 0 || (next != 3 && !format.NumberGroupSizes.AsSpan().Contains(next)))
+                    return false;
+
+                rest = rest[(next + separatorLength)..];
+            }
+
+            return rest.Length >= 3;
         }
 
         private static readonly string[] DateFormat15Patterns =
