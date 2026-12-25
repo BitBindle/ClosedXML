@@ -32,6 +32,25 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             }
         }
 
+        // A double from 2^52 has no digits after the decimal point. A smaller one from 1E15 has a multiple of 0.125.
+        [TestCase(8199021833575806, 2, 8199021833575806)]
+        [TestCase(-8199021833575806, 2, -8199021833575806)]
+        [TestCase(8199021833575806, 0, 8199021833575806)]
+        [TestCase(8199021833575806, 27, 8199021833575806)]
+        [TestCase(8199021833575806, 28, 8199021833575806)]
+        [TestCase(9007199254740991, 1, 9007199254740991)]
+        [TestCase(4503599627370495.5, 1, 4503599627370495.5)]
+        [TestCase(4503599627370495.5, 0, 4503599627370496)]
+        [TestCase(-4503599627370495.5, 0, -4503599627370496)]
+        [TestCase(1000000000000000.125, 2, 1000000000000000.125)]
+        [TestCase(1000000000000000.125, 0, 1000000000000000)]
+        [TestCase(1.7E308, 2, 1.7E308)]
+        [Issue("306")]
+        public void Rounding_keeps_the_whole_digits_of_a_large_number(double value, int digits, double expected)
+        {
+            Assert.AreEqual(expected, XLMath.Round(value, digits));
+        }
+
         [Test]
         [Issue("189")]
         public void Rounding_goes_to_the_next_number_with_the_digits()

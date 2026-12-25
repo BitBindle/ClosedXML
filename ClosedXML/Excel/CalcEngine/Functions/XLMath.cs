@@ -333,8 +333,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return shifted * coef;
             }
 
-            // Double can store at most 15 digits and anything below that is float artefact
-            return Math.Round(value, (int)Math.Min(digits, 15), MidpointRounding.AwayFromZero);
+            // Math.Round multiplies the number by a power of 10, so it can change the whole digits of a number from 1E15.
+            var whole = Math.Truncate(value);
+            return whole + Math.Round(value - whole, (int)Math.Min(digits, 15), MidpointRounding.AwayFromZero);
         }
 
         /// <summary>
