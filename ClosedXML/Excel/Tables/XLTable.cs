@@ -3088,7 +3088,7 @@ namespace ClosedXML.Excel
             if (records.Rows.Count > 0)
                 ThrowIfNoSpaceBelow(records.Rows.Count - replacedRows + (MissesDataRow ? 1 : 0));
 
-            records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend, propagateExtraColumns);
+            records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend);
 
             // The new rows get the formulas of the last data row.
             var firstExtraColumn = Area.LeftColumn + Math.Max(records.ColumnCount, 1);

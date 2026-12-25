@@ -13,12 +13,11 @@ namespace ClosedXML.Tests.Excel.Tables;
 [TestFixture]
 internal class TableDataOtherTableTests
 {
-    [TestCase("A4:B6", "A4", "x,1")]
-    [TestCase("C4:E6", "D4", "1,x")]
-    [TestCase("A4:D6", "A4", "1,x")]
-    [TestCase("A4:D6", "D4", "x,1")]
-    [TestCase("C4:F6", "A1", "1,2,x,x")]
-    [TestCase("A5:B7", "A5", "x,1")]
+    [TestCase("D4:F6", "F4", "1,2,x")]
+    [TestCase("D4:F6", "F4", "1,2,3,x")]
+    [TestCase("D4:F6", "A1", "1,2,x,x")]
+    [TestCase("D5:F7", "F5", "1,2,x")]
+    [TestCase("E4:F6", "F4", "1,2,3,x")]
     [Issue("283")]
     public void Data_that_gives_equal_names_does_not_change_the_table(string otherRange, string headerCell, string record)
     {
@@ -34,55 +33,39 @@ internal class TableDataOtherTableTests
         }
     }
 
-    // The new rows get the values of the last data row in the columns without data.
-    [TestCase("C4:E6", "D4", "1")]
-    [TestCase("B4:D6", "A1", "x")]
-    [Issue("283")]
-    public void Copy_of_an_extra_column_that_gives_equal_names_does_not_change_the_table(string otherRange, string headerCell, string value)
+    // The insert of the new rows does not move a table that is only partly below the table.
+    [TestCase("A4:B6")]
+    [TestCase("C4:E6")]
+    [TestCase("A4:D6")]
+    [TestCase("A5:B7")]
+    [Issue("354")]
+    public void Data_does_not_write_a_table_partly_below(string otherRange)
     {
         foreach (var append in new[] { true, false })
         {
             using var wb = CreateTable(out var ws, out var table);
-            ws.Cell(headerCell).Value = "x";
-            ws.Cell("C3").Value = "x";
             ws.Range(otherRange).CreateTable("U");
-            var data = Enumerable.Repeat(new[] { value }, append ? 1 : 3).ToList();
+            var data = Enumerable.Repeat(new[] { "1", "2" }, append ? 2 : 4).ToList();
+            var oldState = GetState(ws);
 
-            AssertThrowsWithoutChange(ws, () => _ = append ? table.AppendData(data) : table.ReplaceData(data, propagateExtraColumns: true));
+            var exception = Assert.Throws<InvalidOperationException>(() => _ = append ? table.AppendData(data) : table.ReplaceData(data));
+
+            Assert.AreEqual("The operation would put the table 'T' on cells of the table 'U'.", exception.Message);
+            CollectionAssert.AreEqual(oldState, GetState(ws));
         }
     }
 
-    // The insert of the row makes B4 blank. The header texts are then different, and the write of the data makes them equal again.
     [Test]
     [Issue("283")]
-    public void Data_that_gives_equal_names_to_a_table_with_equal_header_texts_does_not_change_the_table()
+    public void Data_with_different_names_can_write_the_header_row_of_a_table_to_the_right()
     {
         using var wb = CreateTable(out var ws, out var table);
-        ws.Cell("A4").Value = "x";
-        ws.Cell("B4").Value = "x";
-        ws.Range("A4:B6").CreateTable("U");
+        var other = ws.Range("D4:F6").CreateTable("U");
 
-        AssertThrowsWithoutChange(ws, () => table.AppendData(new[] { new[] { "x", "y" } }));
-    }
-
-    [TestCase("x", "y")]
-    [TestCase("x", "=\"x\"")]
-    [TestCase("4_3", "x")]
-    [Issue("283")]
-    public void Data_with_different_names_can_write_the_header_row_of_a_table_partly_below(string value, string extraValue)
-    {
-        using var wb = CreateTable(out var ws, out var table);
-        ws.Range("C4:E6").CreateTable("U");
-        if (extraValue.StartsWith('='))
-            ws.Cell("C3").FormulaA1 = extraValue;
-        else
-            ws.Cell("C3").Value = extraValue;
-
-        table.AppendData(new[] { new[] { value } });
+        table.AppendData(new[] { new[] { "1", "2", "x", "y" } });
 
         Assert.AreEqual("B1:C4", table.RangeAddress.ToString());
-        Assert.AreEqual(value, ws.Cell("B4").Value);
-        Assert.AreEqual(extraValue.Trim('=', '"'), ws.Cell("C4").Value);
+        CollectionAssert.AreEqual(new[] { "x", "y", "4_6" }, other.Fields.Select(field => field.Name));
     }
 
     // The write of a text removes one quote from its start. The text of a header cell keeps its quote.
@@ -91,14 +74,14 @@ internal class TableDataOtherTableTests
     public void Quote_at_the_start_of_a_header_text_is_a_part_of_the_name()
     {
         using var wb = CreateTable(out var ws, out var table);
-        ws.Cell("A4").Value = "''x";
-        ws.Range("A4:B6").CreateTable("U");
-        Assert.AreEqual("'x", ws.Cell("A4").Value);
+        ws.Cell("E4").Value = "''x";
+        ws.Range("D4:E6").CreateTable("U");
+        Assert.AreEqual("'x", ws.Cell("E4").Value);
 
-        AssertThrowsWithoutChange(ws, () => table.AppendData(new[] { new[] { "''x", "y" } }), "'x");
-        table.AppendData(new[] { new[] { "x", "y" } });
+        AssertThrowsWithoutChange(ws, () => table.AppendData(new[] { new[] { "1", "2", "''x" } }), "'x");
+        table.AppendData(new[] { new[] { "1", "2", "x" } });
 
-        Assert.AreEqual("x", ws.Cell("B4").Value);
+        Assert.AreEqual("x", ws.Cell("D4").Value);
         Assert.AreEqual("B1:C4", table.RangeAddress.ToString());
     }
 
@@ -130,9 +113,8 @@ internal class TableDataOtherTableTests
     public void Record_without_a_value_does_not_copy_the_first_column()
     {
         using var wb = CreateTable(out var ws, out var table);
-        ws.Cell("A4").Value = "x";
         ws.Cell("B3").Value = "x";
-        ws.Range("A4:B6").CreateTable("U");
+        ws.Range("D4:F6").CreateTable("U");
 
         table.AppendData(new[] { new object[0] });
 

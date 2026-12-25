@@ -42,13 +42,12 @@ internal sealed class InsertedRows
     }
 
     /// <summary>
-    /// The new rows can write header cells of a different table. The data can have more columns than its table, or the different
-    /// table is only partly below the table. Throw when the new cells give two fields of a different table the same name.
+    /// The new rows can write header cells of a different table, because the data can have more columns than its table. Throw when
+    /// the new cells give two fields of a different table the same name.
     /// </summary>
     /// <param name="table">The table that gets the rows.</param>
     /// <param name="isAppend">Are the rows below the data rows of the table? If not, they replace the data rows.</param>
-    /// <param name="propagateExtraColumns">Do the new rows get the values of the last data row in the columns without data?</param>
-    internal void ThrowIfHeaderOfOtherTableRepeatsName(XLTable table, bool isAppend, bool propagateExtraColumns)
+    internal void ThrowIfHeaderOfOtherTableRepeatsName(XLTable table, bool isAppend)
     {
         var area = table.Area;
         var firstRow = isAppend
@@ -59,8 +58,8 @@ internal sealed class InsertedRows
             if (!otherTable.ShowHeaderRow || !otherTable.RangeAddress.IsValid)
                 continue;
 
-            // The insert moves all cells of a table that has only columns of this table, so the data does not write them.
-            if (otherTable.Area.LeftColumn >= area.LeftColumn && otherTable.Area.RightColumn <= area.RightColumn)
+            // The insert moves a table below. If it can't move the table, the new rows are not in the sheet.
+            if (otherTable.Area.LeftColumn <= area.RightColumn)
                 continue;
 
             var headerRow = otherTable.Area.TopRow;
@@ -68,30 +67,17 @@ internal sealed class InsertedRows
                 continue;
 
             var preview = new HeaderRowPreview(otherTable, new Area(firstRow, area.LeftColumn, firstRow + Rows.Count - 1, area.RightColumn));
-            WriteRow(preview, Rows[headerRow - firstRow], table, propagateExtraColumns);
+            WriteRow(preview, Rows[headerRow - firstRow], area.LeftColumn);
         }
     }
 
-    private void WriteRow(HeaderRowPreview preview, IReadOnlyList<XLCellValue> row, XLTable table, bool propagateExtraColumns)
+    private void WriteRow(HeaderRowPreview preview, IReadOnlyList<XLCellValue> row, int firstColumn)
     {
         // The insert clears the cells after the last value of a short row.
         var values = row.ToList();
         while (values.Count < PropCount)
             values.Add(Blank.Value);
 
-        preview.Write(table.Area.LeftColumn, values, hasQuotePrefix: true);
-        if (!propagateExtraColumns || table.DataRange?.LastRow() is not { } lastRow)
-            return;
-
-        // The table copies one extra column after the other. The inserted range has at least one column, also for records without
-        // a value.
-        for (var column = Math.Max(ColumnCount, 1) + 1; column <= table.Area.Width; ++column)
-        {
-            var cell = lastRow.Cell(column);
-            if (cell.HasFormula)
-                preview.WriteFormula(cell.Address.ColumnNumber);
-            else
-                preview.Write(cell.Address.ColumnNumber, [cell.Value], hasQuotePrefix: false);
-        }
+        preview.Write(firstColumn, values, hasQuotePrefix: true);
     }
 }
