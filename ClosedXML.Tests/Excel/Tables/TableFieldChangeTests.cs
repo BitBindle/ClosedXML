@@ -1247,9 +1247,10 @@ public class TableFieldChangeTests
         Assert.AreEqual(("SUM(T[A])+SUM(#REF!)", (XLCellValue)XLError.CellReference), (ws.Cell("K1").FormulaA1, ws.Cell("K1").Value));
     }
 
-    [Test]
+    [TestCase(false)]
+    [TestCase(true)]
     [Issue("230")]
-    public void Formula_that_replaces_a_function_of_a_removed_table_gets_the_new_name()
+    public void Formula_that_replaces_a_function_of_a_removed_table_gets_the_new_name(bool isHeaderCellChanged)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
@@ -1259,7 +1260,11 @@ public class TableFieldChangeTests
         ws.Tables.Remove("T");
         ws.Cell("B5").FormulaA1 = "MAX([A])";
 
-        table.Field(0).Name = "New";
+        if (isHeaderCellChanged)
+            ws.Cell("A1").Value = "New";
+        else
+            table.Field(0).Name = "New";
+
         ws.Tables.Add(table);
 
         Assert.AreEqual(("MAX([New])", (XLCellValue)3), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
