@@ -91,7 +91,6 @@ namespace ClosedXML.Excel
         private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action? prepare = null)
         {
             var context = new SaveContext();
-            var isSaved = false;
             try
             {
                 using (package)
@@ -110,12 +109,12 @@ namespace ClosedXML.Excel
                     if (options.ValidatePackage) Validate(package);
                 }
 
-                isSaved = true;
+                context.IsSaved = true;
             }
             finally
             {
                 // The dispose writes the changed parts to the package, also after an exception.
-                var actions = isSaved || isSource ? context.SourceActions : context.UndoActions;
+                var actions = context.IsSaved || isSource ? context.SourceActions : context.UndoActions;
                 actions.ForEach(action => action());
             }
         }

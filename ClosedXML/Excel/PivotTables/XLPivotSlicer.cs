@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using ClosedXML.Excel.Cells;
 
 namespace ClosedXML.Excel;
@@ -13,11 +14,17 @@ namespace ClosedXML.Excel;
 internal sealed class XLPivotSlicer
 {
     /// <summary>
-    /// The values and the hidden items of the field in each pivot table at the time when the slicer and the filter of the pivot table
-    /// last agreed.
+    /// The filter that the field had in each pivot table. A pivot table keeps its last filter here while its cache does not have the
+    /// field. A timeline has no filters of items.
     /// </summary>
-    private readonly Dictionary<XLPivotTable, (XLPivotCacheValues Values, HashSet<int> HiddenItems)> _filters = new();
+    private readonly Dictionary<XLPivotTable, Filter> _filters;
 
+    /// <summary>
+    /// The date filters that the field of a timeline had in each pivot table.
+    /// </summary>
+    private readonly Dictionary<XLPivotTable, List<XElement>> _dateFilters;
+
+    private int _sharedCount;
     private bool _includeNewItems;
 
     /// <param name="fieldName">The name of the field.</param>
@@ -26,19 +33,41 @@ internal sealed class XLPivotSlicer
     /// <param name="hasOwnCache">Does the timeline refer to a pivot cache that its pivot tables do not use?</param>
     internal XLPivotSlicer(string fieldName, IReadOnlyList<XLPivotTable> pivotTables, HashSet<int>? unselectedItems, bool hasOwnCache)
     {
+        _filters = new Dictionary<XLPivotTable, Filter>();
+        _dateFilters = new Dictionary<XLPivotTable, List<XElement>>();
         FieldName = fieldName;
         PivotTables = pivotTables;
         HasOwnCache = hasOwnCache;
         IsTimeline = unselectedItems is null;
-        UnselectedItems = unselectedItems ?? [];
         Cache = pivotTables[0].PivotCache;
         Cache.TryGetFieldIndex(fieldName, out var fieldIndex);
         Values = Cache.GetFieldValues(fieldIndex);
+        _sharedCount = Values.SharedCount;
+
+        // A file can have an item without a shared item.
+        UnselectedItems = unselectedItems?.Where(item => item >= 0 && item < _sharedCount).ToHashSet() ?? [];
         if (!IsTimeline)
         {
             foreach (var pivotTable in pivotTables)
-                _filters[pivotTable] = (Values, pivotTable.GetHiddenSharedItems(fieldIndex));
+                _filters[pivotTable] = CreateFilter(pivotTable, fieldIndex) with { UnselectedItems = UnselectedItems };
         }
+    }
+
+    private XLPivotSlicer(XLPivotSlicer original)
+    {
+        _filters = new Dictionary<XLPivotTable, Filter>(original._filters);
+        _dateFilters = new Dictionary<XLPivotTable, List<XElement>>(original._dateFilters);
+        _sharedCount = original._sharedCount;
+        _includeNewItems = original._includeNewItems;
+        FieldName = original.FieldName;
+        PivotTables = original.PivotTables;
+        HasOwnCache = original.HasOwnCache;
+        IsTimeline = original.IsTimeline;
+        Cache = original.Cache;
+        Values = original.Values;
+        UnselectedItems = original.UnselectedItems;
+        HasNewCache = original.HasNewCache;
+        HasNewValues = original.HasNewValues;
     }
 
     internal string FieldName { get; }
@@ -82,6 +111,20 @@ internal sealed class XLPivotSlicer
     internal bool HasNewValues { get; private set; }
 
     /// <summary>
+    /// Create a copy for the changes of a save.
+    /// </summary>
+    internal XLPivotSlicer Copy() => new(this);
+
+    /// <summary>
+    /// A failed save in place can write the cache and the items of its copy to the source. Thus the next save must write them again.
+    /// </summary>
+    internal void OnFailedSave(XLPivotSlicer copy)
+    {
+        HasNewCache |= copy.HasNewCache;
+        HasNewValues |= copy.HasNewValues;
+    }
+
+    /// <summary>
     /// Does the cache of the pivot table have the field? ClosedXML can't make the items of a slicer from a field with groups.
     /// </summary>
     internal bool HasField(XLPivotTable pivotTable)
@@ -99,6 +142,12 @@ internal sealed class XLPivotSlicer
     internal void Synchronize(IEnumerable<XLPivotTable> pivotTables)
     {
         var connected = pivotTables.Where(HasField).ToList();
+        if (IsTimeline)
+        {
+            foreach (var pivotTable in connected)
+                _dateFilters[pivotTable] = pivotTable.OtherContent.GetFiltersWithoutDataField(GetFieldIndex(pivotTable.PivotCache));
+        }
+
         if (HasOwnCache || connected.Count == 0)
             return;
 
@@ -108,7 +157,7 @@ internal sealed class XLPivotSlicer
             HasNewCache = true;
         }
 
-        Cache.TryGetFieldIndex(FieldName, out var fieldIndex);
+        var fieldIndex = GetFieldIndex(Cache);
         var values = Cache.GetFieldValues(fieldIndex);
         if (IsTimeline)
         {
@@ -117,79 +166,157 @@ internal sealed class XLPivotSlicer
             return;
         }
 
-        if (!values.SupportsItems)
-            return;
+        // A pivot table with a different cache has its own filter.
+        foreach (var pivotTable in connected.Where(pivotTable => pivotTable.PivotCache != Cache))
+            _filters[pivotTable] = CreateFilter(pivotTable, GetFieldIndex(pivotTable.PivotCache));
 
-        connected.RemoveAll(pivotTable => pivotTable.PivotCache != Cache);
-        _includeNewItems = connected[0].PivotFields[fieldIndex].IncludeNewItemsInFilter;
-        var hiddenItems = connected.Select(pivotTable => pivotTable.GetHiddenSharedItems(fieldIndex)).ToList();
+        if (values.SupportsItems)
+            SynchronizeItems(connected.Where(pivotTable => pivotTable.PivotCache == Cache).ToList(), fieldIndex, values);
+    }
 
+    /// <param name="pivotTables">The pivot tables with the cache of the slicer.</param>
+    /// <param name="fieldIndex">The index of the field in the cache.</param>
+    /// <param name="values">The values of the field.</param>
+    private void SynchronizeItems(List<XLPivotTable> pivotTables, int fieldIndex, XLPivotCacheValues values)
+    {
         // The user can change the filter of only one pivot table. The slicer has one selection, so it takes the new one.
-        var changed = Enumerable.Range(0, connected.Count).FirstOrDefault(i => !hiddenItems[i].SetEquals(_filters[connected[i]].HiddenItems), -1);
-        if (changed < 0 && values == Values)
-            return;
+        var filters = pivotTables.Select(pivotTable => CreateFilter(pivotTable, fieldIndex)).ToList();
+        var changed = Enumerable.Range(0, filters.Count).FirstOrDefault(i => filters[i].IsDifferentFrom(_filters[pivotTables[i]]), -1);
+        _includeNewItems = filters[0].IncludeNewItems;
+        if (changed >= 0 || values != Values)
+        {
+            UnselectedItems = filters[Math.Max(changed, 0)].HiddenItems;
+            HasNewValues = true;
+        }
+        else if (values.SharedCount != _sharedCount)
+        {
+            // A pivot table without a slicer can add shared items to the field.
+            UnselectedItems = UnselectedItems.Concat(filters[0].HiddenItems.Where(item => item >= _sharedCount)).ToHashSet();
+            HasNewValues = true;
+        }
 
         Values = values;
-        UnselectedItems = hiddenItems[Math.Max(changed, 0)];
-        HasNewValues = true;
-        for (var i = 0; i < connected.Count; ++i)
-            _filters[connected[i]] = (values, hiddenItems[i]);
+        _sharedCount = values.SharedCount;
+        for (var i = 0; i < pivotTables.Count; ++i)
+            _filters[pivotTables[i]] = filters[i] with { UnselectedItems = UnselectedItems };
     }
 
     /// <summary>
-    /// Filter the field of a pivot table by the selection of the slicer. The pivot table must have the fields of its new cache. If the
-    /// slicer has a different cache and another pivot table of the slicer already uses the new cache, take the filter of that pivot
-    /// table. Then the pivot tables agree.
+    /// Filter the new field of a pivot table. The pivot table must have the fields of its new cache. The filter is:
+    /// <list type="bullet">
+    ///   <item>The selection of the slicer, if the pivot table uses the cache of the slicer.</item>
+    ///   <item>The filter of a different pivot table of the slicer that already uses the new cache.</item>
+    ///   <item>The last filter of the pivot table in all other cases.</item>
+    /// </list>
     /// </summary>
     /// <param name="pivotTable">The pivot table with new fields.</param>
     /// <param name="pivotTables">The pivot tables of the slicer that the workbook still has.</param>
     internal void ApplyTo(XLPivotTable pivotTable, IEnumerable<XLPivotTable> pivotTables)
     {
-        if (IsTimeline || !pivotTable.PivotCache.TryGetFieldIndex(FieldName, out var fieldIndex))
+        var cache = pivotTable.PivotCache;
+        if (!cache.TryGetFieldIndex(FieldName, out var fieldIndex))
             return;
 
-        var values = pivotTable.PivotCache.GetFieldValues(fieldIndex);
+        if (IsTimeline)
+        {
+            ApplyDateFilters(pivotTable, fieldIndex);
+            return;
+        }
+
+        var values = cache.GetFieldValues(fieldIndex);
         if (!values.SupportsItems)
             return;
 
-        if (values.SharedCount == 0)
-            values.AddSharedItemsOfRecords();
+        cache.AddSharedItemsOfRecords(fieldIndex);
+        var filter = _filters[pivotTable];
+        if (cache == Cache)
+            filter = new Filter(cache, Values, _sharedCount, UnselectedItems, UnselectedItems, _includeNewItems);
+        else if (cache != filter.Cache && pivotTables.FirstOrDefault(other => other != pivotTable && other.PivotCache == cache) is { } other)
+            filter = CreateFilter(other, fieldIndex);
 
-        var other = values == Values ? null : pivotTables.FirstOrDefault(other => other != pivotTable && other.PivotCache == pivotTable.PivotCache && _filters[other].Values == values);
-        var unselectedItems = other?.GetHiddenSharedItems(fieldIndex) ?? GetUnselectedItems(values);
-        pivotTable.PivotFields[fieldIndex].IncludeNewItemsInFilter = _includeNewItems;
+        var unselectedItems = GetUnselectedItems(filter, values);
+        pivotTable.PivotFields[fieldIndex].IncludeNewItemsInFilter = filter.IncludeNewItems;
         if (unselectedItems.Count > 0)
             pivotTable.HideSharedItems(fieldIndex, unselectedItems);
 
-        _filters[pivotTable] = (values, unselectedItems);
+        _filters[pivotTable] = CreateFilter(pivotTable, fieldIndex);
+    }
+
+    private void ApplyDateFilters(XLPivotTable pivotTable, int fieldIndex)
+    {
+        // Two timelines can have the same field. The pivot table has the filter only one time.
+        if (!_dateFilters.TryGetValue(pivotTable, out var dateFilters) || pivotTable.OtherContent.GetFiltersWithoutDataField(fieldIndex).Count > 0)
+            return;
+
+        foreach (var dateFilter in dateFilters)
+        {
+            var xml = new XElement(dateFilter);
+            xml.SetAttributeValue("fld", fieldIndex);
+            pivotTable.OtherContent.AddFilter(new XLPivotTableElement(xml, pivotTable));
+        }
     }
 
     /// <summary>
-    /// Find the values of the selection in the shared items of a different cache. As in a filter of Excel, a new value is selected if
+    /// Find the values of a filter in the shared items of a different field. As in a filter of Excel, a new value is selected if
     /// nothing is filtered or if the field includes new items in the filter. At least one item must be selected. If all selected
     /// values are gone, the filter is gone too.
     /// </summary>
-    private HashSet<int> GetUnselectedItems(XLPivotCacheValues values)
+    private static HashSet<int> GetUnselectedItems(Filter filter, XLPivotCacheValues values)
     {
-        if (UnselectedItems.Count == 0 || !Values.SupportsItems)
+        if (filter.UnselectedItems.Count == 0 || !filter.Values.SupportsItems)
             return [];
+
+        if (filter.Values == values && filter.SharedCount == values.SharedCount)
+            return filter.UnselectedItems.Count < values.SharedCount ? filter.UnselectedItems.ToHashSet() : [];
 
         // A file can have two shared items with the same value. The value is selected if one of them is selected.
         var selection = new Dictionary<XLCellValue, bool>(XLCellValueComparer.OrdinalIgnoreCase);
         var oldIndex = 0;
-        foreach (var value in Values.SharedItems.GetCellValues())
-            selection[value] = !UnselectedItems.Contains(oldIndex++) || selection.GetValueOrDefault(value);
+        foreach (var value in filter.Values.SharedItems.GetCellValues().Take(filter.SharedCount))
+            selection[value] = !filter.UnselectedItems.Contains(oldIndex++) || selection.GetValueOrDefault(value);
 
         var result = new HashSet<int>();
         var index = 0;
         foreach (var value in values.SharedItems.GetCellValues())
         {
-            if (!selection.GetValueOrDefault(value, _includeNewItems))
+            if (!selection.GetValueOrDefault(value, filter.IncludeNewItems))
                 result.Add(index);
 
             index++;
         }
 
         return result.Count < values.SharedCount ? result : [];
+    }
+
+    private int GetFieldIndex(XLPivotCache cache)
+    {
+        cache.TryGetFieldIndex(FieldName, out var fieldIndex);
+        return fieldIndex;
+    }
+
+    private static Filter CreateFilter(XLPivotTable pivotTable, int fieldIndex)
+    {
+        var cache = pivotTable.PivotCache;
+        var values = cache.GetFieldValues(fieldIndex);
+        var hiddenItems = pivotTable.GetHiddenSharedItems(fieldIndex);
+        return new Filter(cache, values, values.SharedCount, hiddenItems, hiddenItems, pivotTable.PivotFields[fieldIndex].IncludeNewItemsInFilter);
+    }
+
+    /// <param name="Cache">The cache of the pivot table.</param>
+    /// <param name="Values">The values of the field.</param>
+    /// <param name="SharedCount">The number of the shared items. The field can get more shared items later.</param>
+    /// <param name="HiddenItems">The shared items that the pivot table hides.</param>
+    /// <param name="UnselectedItems">The shared items to hide after a change of the cache. The slicer can have a different selection
+    /// than the pivot table.</param>
+    /// <param name="IncludeNewItems">Does the filter include new items?</param>
+    private sealed record Filter(XLPivotCache Cache, XLPivotCacheValues Values, int SharedCount, IReadOnlySet<int> HiddenItems, IReadOnlySet<int> UnselectedItems, bool IncludeNewItems)
+    {
+        /// <summary>
+        /// Did the user change the filter since the old one? The shared items without an old state do not count.
+        /// </summary>
+        internal bool IsDifferentFrom(Filter old)
+        {
+            return Values == old.Values && !old.HiddenItems.SetEquals(HiddenItems.Where(item => item < old.SharedCount));
+        }
     }
 }

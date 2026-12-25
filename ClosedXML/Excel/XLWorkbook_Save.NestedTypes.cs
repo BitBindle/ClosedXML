@@ -35,6 +35,11 @@ namespace ClosedXML.Excel
             public List<Action> UndoActions { get; } = [];
 
             /// <summary>
+            /// Did the save write the complete package?
+            /// </summary>
+            public bool IsSaved { get; set; }
+
+            /// <summary>
             /// The slicer caches without a slicer, and the slicer caches of the table columns and the pivot tables that the workbook
             /// no longer has.
             /// </summary>

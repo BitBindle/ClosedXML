@@ -122,7 +122,7 @@ namespace ClosedXML.Excel.IO
 
             static uint? GetId(PivotTableCacheDefinitionPart part)
             {
-                return part.PivotCacheDefinition is { } definition ? GetExtension(definition)?.PivotCacheId?.Value : null;
+                return part.PivotCacheDefinition is { } definition ? GetPivotCacheId(definition) : null;
             }
         }
 
@@ -135,11 +135,19 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
+        /// Get the <c>pivotCacheId</c> of a pivot cache. An invalid number in a file has no value.
+        /// </summary>
+        internal static uint? GetPivotCacheId(PivotCacheDefinition definition)
+        {
+            return GetExtension(definition)?.PivotCacheId is { HasValue: true, Value: var id } ? id : null;
+        }
+
+        /// <summary>
         /// Get each <c>pivotCacheId</c> of the package: the ids of the pivot caches, the slicers and the timelines.
         /// </summary>
         internal static HashSet<uint> GetPivotCacheIds(WorkbookPart workbookPart)
         {
-            return workbookPart.PivotTableCacheDefinitionParts.Select(part => part.PivotCacheDefinition is { } definition ? GetExtension(definition)?.PivotCacheId?.Value : null)
+            return workbookPart.PivotTableCacheDefinitionParts.Select(part => part.PivotCacheDefinition is { } definition ? GetPivotCacheId(definition) : null)
                 .Concat(workbookPart.GetPartsOfType<SlicerCachePart>().Select(part => GetPivotCacheId(part.SlicerCacheDefinition)))
                 .Concat(workbookPart.GetPartsOfType<TimeLineCachePart>().Select(part => GetPivotCacheId(part.TimelineCacheDefinition)))
                 .OfType<uint>()
@@ -178,8 +186,8 @@ namespace ClosedXML.Excel.IO
                     X15.TimelineState state => state.PivotCacheId,
                     _ => null
                 };
-                if (id is not null)
-                    return id.Value;
+                if (id is { HasValue: true, Value: var value })
+                    return value;
             }
 
             return null;

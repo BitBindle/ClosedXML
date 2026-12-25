@@ -48,7 +48,7 @@ namespace ClosedXML.Excel.IO
         internal static SlicerPivotTables Load(WorkbookPart workbookPart, XLWorkbook workbook)
         {
             var result = new SlicerPivotTables();
-            var cacheParts = workbookPart.GetPartsOfType<SlicerCachePart>().Concat<OpenXmlPart>(workbookPart.GetPartsOfType<TimeLineCachePart>()).ToList();
+            var cacheParts = workbookPart.GetPartsOfType<SlicerCachePart>().Concat<OpenXmlPart>(workbookPart.GetPartsOfType<TimeLineCachePart>()).Distinct().ToList();
             if (cacheParts.Count == 0)
                 return result;
 
@@ -61,7 +61,7 @@ namespace ClosedXML.Excel.IO
 
             foreach (var cachePart in cacheParts)
             {
-                var cacheRelId = workbookPart.GetIdOfPart(cachePart);
+                var cacheRelId = GetCacheRelId(workbookPart, cachePart);
                 var (fieldName, references, state) = ReadCache(cachePart);
                 var linkedPivotTables = new List<XLPivotTable>();
                 foreach (var reference in references)
@@ -81,6 +81,15 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
+        /// Get the relationship id of a cache part. The workbook part can have two relationships to one part. Then the method always
+        /// gets the same one.
+        /// </summary>
+        internal static string GetCacheRelId(WorkbookPart workbookPart, OpenXmlPart cachePart)
+        {
+            return TableSlicerWriter.GetRelationshipIds(workbookPart, cachePart).Min(StringComparer.Ordinal)!;
+        }
+
+        /// <summary>
         /// Create the state of a slicer or a timeline.
         /// </summary>
         /// <returns>The state, or null if the cache part does not follow the rules for a field of a pivot cache.</returns>
@@ -96,7 +105,7 @@ namespace ClosedXML.Excel.IO
             if (state is X15.TimelineState timeline)
             {
                 var ids = workbook.PivotCachesInternal
-                    .Where<XLPivotCache>(pivotCache => timeline.PivotCacheId is { HasValue: true, Value: var id } && GetPart(workbookPart, pivotCache)?.PivotCacheDefinition is { } definition && PivotCachesWithoutWorksheet.GetExtension(definition)?.PivotCacheId?.Value == id)
+                    .Where<XLPivotCache>(pivotCache => timeline.PivotCacheId is { HasValue: true, Value: var id } && GetPart(workbookPart, pivotCache)?.PivotCacheDefinition is { } definition && PivotCachesWithoutWorksheet.GetPivotCacheId(definition) == id)
                     .ToList();
                 return new XLPivotSlicer(fieldName, pivotTables, null, ids.Count > 0 && !ids.Contains(cache));
             }
@@ -148,14 +157,6 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Get the fields of the timelines of a pivot table.
-        /// </summary>
-        internal IEnumerable<string> GetTimelineFields(XLPivotTable pivotTable)
-        {
-            return GetSlicers(pivotTable).Where(slicer => slicer.Value.IsTimeline).Select(slicer => slicer.Value.FieldName).Distinct(XLHelper.NameComparer);
-        }
-
-        /// <summary>
         /// Get the pivot tables on the worksheets.
         /// </summary>
         internal static HashSet<XLPivotTable> GetPivotTables(XLWorkbook workbook)
@@ -175,9 +176,38 @@ namespace ClosedXML.Excel.IO
 
         /// <summary>
         /// Create a copy for the changes of a save. The package of a failed save can be a copy of the source, and then the
-        /// workbook must keep the old links. The copy has the same slicers, because their state does not depend on the package.
+        /// workbook must keep the old links and the old slicers.
         /// </summary>
-        internal SlicerPivotTables Copy() => new(new Dictionary<Key, Link>(_links), _slicers);
+        internal SlicerPivotTables Copy() => new(new Dictionary<Key, Link>(_links), _slicers.ToDictionary(slicer => slicer.Key, slicer => slicer.Value.Copy()));
+
+        /// <summary>
+        /// Forget the references and the caches that the save deleted.
+        /// </summary>
+        internal SlicerPivotTables OnSaved(IReadOnlySet<string> deletedCacheRelIds)
+        {
+            foreach (var (key, link) in _links)
+            {
+                if (link.DeletedReference is not null || deletedCacheRelIds.Contains(key.CacheRelId))
+                    _links.Remove(key);
+            }
+
+            foreach (var cacheRelId in deletedCacheRelIds)
+                _slicers.Remove(cacheRelId);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Get the state after a failed save in place. The source has the references of this copy. The slicers keep the state from before
+        /// the save, so that the next save has the same result as without the failed save.
+        /// </summary>
+        internal SlicerPivotTables OnFailedSave(SlicerPivotTables original)
+        {
+            foreach (var (cacheRelId, slicer) in original._slicers)
+                slicer.OnFailedSave(_slicers[cacheRelId]);
+
+            return new SlicerPivotTables(_links, original._slicers);
+        }
 
         /// <summary>
         /// Delete the references to the deleted pivot tables, and write the new names to the other references. Also delete the
@@ -195,6 +225,7 @@ namespace ClosedXML.Excel.IO
         /// </returns>
         internal bool UpdateReferences(string cacheRelId, OpenXmlElement? cacheDefinition, IReadOnlySet<XLPivotTable> usedPivotTables, WorkbookPart workbookPart, SaveContext context)
         {
+            RestoreDeletedReferences(cacheRelId, cacheDefinition);
             var slicer = _slicers.GetValueOrDefault(cacheRelId);
             var links = new List<(OpenXmlElement Reference, Key Key, Link Link, bool IsConnected)>();
             foreach (var reference in GetReferences(cacheDefinition))
@@ -230,10 +261,35 @@ namespace ClosedXML.Excel.IO
                     _links[key] = link with { Name = name };
             }
 
+            foreach (var (reference, key, link, _) in deletedLinks)
+                _links.TryAdd(key, link with { DeletedReference = reference });
+
             if (slicer is not null && deletedLinks.Count < links.Count)
                 WriteState(cacheDefinition!, slicer, workbookPart, context);
 
             return true;
+        }
+
+        /// <summary>
+        /// Add the references again that a failed save in place deleted. The pivot table can again have the cache of the slicer.
+        /// </summary>
+        private void RestoreDeletedReferences(string cacheRelId, OpenXmlElement? cacheDefinition)
+        {
+            var deletedLinks = _links.Where(link => link.Key.CacheRelId == cacheRelId && link.Value.DeletedReference is not null).ToList();
+            if (cacheDefinition is null || deletedLinks.Count == 0)
+                return;
+
+            var keys = GetReferences(cacheDefinition).Select(reference => GetKey(cacheRelId, reference)).ToHashSet();
+            var list = cacheDefinition.ChildElements.FirstOrDefault(static element => element is X14.SlicerCachePivotTables or X15.TimelineCachePivotTables);
+            foreach (var (key, link) in deletedLinks)
+            {
+                _links[key] = link with { DeletedReference = null };
+                if (keys.Contains(key))
+                    continue;
+
+                list ??= cacheDefinition.PrependChild<OpenXmlElement>(cacheDefinition is X14.SlicerCacheDefinition ? new X14.SlicerCachePivotTables() : new X15.TimelineCachePivotTables());
+                list.AppendChild(link.DeletedReference!.CloneNode(true));
+            }
         }
 
         /// <summary>
@@ -291,12 +347,12 @@ namespace ClosedXML.Excel.IO
                 return null;
 
             // Only the attribute 'u' of a shared item says that no record has the value.
-            var crossFilter = tabular.CrossFilter?.Value ?? X14.SlicerCacheCrossFilterValues.ShowItemsWithDataAtTop;
+            var crossFilter = tabular.CrossFilter is { HasValue: true, Value: var crossFilterValue } ? crossFilterValue : X14.SlicerCacheCrossFilterValues.ShowItemsWithDataAtTop;
             var hasNoData = Enumerable.Range(0, sharedItems.Count)
                 .Select(index => crossFilter != X14.SlicerCacheCrossFilterValues.None &&
                                  sharedItems.GetElement(index)?.GetAttributes().Any(static attribute => attribute is { LocalName: "u", Value: "1" or "true" }) == true)
                 .ToArray();
-            var isDescending = tabular.SortOrder?.Value == X14.TabularSlicerCacheSortOrderValues.Descending;
+            var isDescending = tabular.SortOrder is { HasValue: true, Value: var sortOrder } && sortOrder == X14.TabularSlicerCacheSortOrderValues.Descending;
             var comparer = new XLCellValueSortComparer(new XLSortElement(1, isDescending ? XLSortOrder.Descending : XLSortOrder.Ascending, true, false));
             var items = sharedItems.GetCellValues()
                 .Select((value, index) => (Value: value, Index: index))
@@ -320,7 +376,7 @@ namespace ClosedXML.Excel.IO
             if (context.PivotCacheIds.TryGetValue(cache, out var newId))
                 return newId;
 
-            if (GetPart(workbookPart, cache)?.PivotCacheDefinition is { } definition && PivotCachesWithoutWorksheet.GetExtension(definition)?.PivotCacheId?.Value is > 0 and var id)
+            if (GetPart(workbookPart, cache)?.PivotCacheDefinition is { } definition && PivotCachesWithoutWorksheet.GetPivotCacheId(definition) is > 0 and var id)
                 return id;
 
             var usedIds = PivotCachesWithoutWorksheet.GetPivotCacheIds(workbookPart);
@@ -402,7 +458,13 @@ namespace ClosedXML.Excel.IO
         /// <param name="PivotTable">The pivot table of the reference.</param>
         /// <param name="Name">The name of the pivot table at the time when the reference got its name.</param>
         /// <param name="LoadedCache">The cache of the pivot table at the load.</param>
-        private sealed record Link(XLPivotTable PivotTable, string Name, XLPivotCache LoadedCache);
+        private sealed record Link(XLPivotTable PivotTable, string Name, XLPivotCache LoadedCache)
+        {
+            /// <summary>
+            /// The reference, if a save deleted it. A successful save deletes the link too.
+            /// </summary>
+            internal OpenXmlElement? DeletedReference { get; init; }
+        }
 
         /// <param name="CacheRelId">The relationship id of the cache part.</param>
         /// <param name="SheetId">The id of the sheet in the reference.</param>

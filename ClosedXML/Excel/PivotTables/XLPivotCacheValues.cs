@@ -47,6 +47,11 @@ namespace ClosedXML.Excel
         /// <inheritdoc cref="XLPivotCacheValuesStats.ContainsNonDate"/>
         private bool _containsNonDate;
 
+        /// <summary>
+        /// The number of the first records that have a shared item for their value. The next records can also have one.
+        /// </summary>
+        private int _recordsWithSharedItem;
+
         /// <param name="valueSlice">The values of the sheet.</param>
         /// <param name="column">The column of the field in the sheet.</param>
         /// <param name="firstRow">The row of the first record.</param>
@@ -85,6 +90,7 @@ namespace ClosedXML.Excel
             : this(original._sharedItems.Copy(), original.Stats)
         {
             _values.AddRange(original._values);
+            _recordsWithSharedItem = original._recordsWithSharedItem;
             _stringStorage.AddRange(original._stringStorage);
             Formula = original.Formula;
             IsDatabaseField = original.IsDatabaseField;
@@ -316,17 +322,29 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Add a shared item for each value of the records. Call it if the field has no shared items. An example is a loaded field with
+        /// Add a shared item for each value of the records that has none. A loaded field can have such values. An example is a field with
         /// numbers that no pivot table has on an axis.
         /// </summary>
-        internal void AddSharedItemsOfRecords()
+        /// <returns>Does the field have new shared items?</returns>
+        internal bool AddSharedItemsOfRecords()
         {
-            var uniqueItems = new HashSet<XLCellValue>(XLCellValueComparer.OrdinalIgnoreCase);
-            foreach (var value in GetCellValues())
+            if (_recordsWithSharedItem == _values.Count)
+                return false;
+
+            var oldCount = _sharedItems.Count;
+            var uniqueItems = new HashSet<XLCellValue>(_sharedItems.GetCellValues(), XLCellValueComparer.OrdinalIgnoreCase);
+            for (; _recordsWithSharedItem < _values.Count; ++_recordsWithSharedItem)
             {
+                var record = _values[_recordsWithSharedItem];
+                if (record.Type == XLPivotCacheValueType.Index)
+                    continue;
+
+                var value = record.GetCellValue(_stringStorage, _sharedItems);
                 if (uniqueItems.Add(value))
                     _sharedItems.Add(value);
             }
+
+            return _sharedItems.Count > oldCount;
         }
 
         /// <summary>
@@ -389,6 +407,8 @@ namespace ClosedXML.Excel
                         throw new UnreachableException();
                 }
             }
+
+            _recordsWithSharedItem = _values.Count;
         }
 
         [SuppressMessage("ReSharper", "CompareOfFloatsByEqualityOperator", Justification = "double.IsInteger() in NET7 uses same method.")]

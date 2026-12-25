@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Exceptions;
 using DocumentFormat.OpenXml;
@@ -166,13 +167,7 @@ internal class PivotTableSlicerTests
     {
         using var file = CreateFile("1", ["1", "2", "3"], axis: axis, hasOtherCache: true);
         using (var document = SpreadsheetDocument.Open(file, true))
-        {
-            var cachePart = document.WorkbookPart!.WorksheetParts.SelectMany(part => part.PivotTableParts).Single(part => part.PivotTableDefinition!.Name == "Other").PivotTableCacheDefinitionPart!;
-            cachePart.PivotCacheDefinition!.CacheFields!.Elements<CacheField>().First().SharedItems = new SharedItems { ContainsSemiMixedTypes = false, ContainsString = false, ContainsNumber = true, ContainsInteger = true, MinValue = 1, MaxValue = 4 };
-            var records = cachePart.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().ToList();
-            for (var i = 0; i < records.Count; i++)
-                records[i].ReplaceChild(new NumberItem { Val = new[] { 4, 1 }[i] }, records[i].FirstChild!);
-        }
+            SetNumbersWithoutSharedItems(document, "Other", 4, 1);
 
         using var wb = new XLWorkbook(file);
         GetPivotTable(wb).PivotCache = wb.Worksheet("Other").PivotTables.Single().PivotCache;
@@ -546,6 +541,405 @@ internal class PivotTableSlicerTests
         AssertAllSaves(wb, saved => AssertSlicer(saved, "k", "j,k,l,n", FirstCacheId, "PT2"));
     }
 
+    /// <summary>
+    /// The workbook part can have two relationships to one part, and the sheet too.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void File_can_have_two_relationships_to_one_cache_part([Values("load", "refresh", "removal")] string change)
+    {
+        using var file = CreateFile("k");
+        string sheetPath;
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var sheetPart = document.WorkbookPart!.WorksheetParts.Single(part => part.SlicersParts.Any());
+            sheetPath = sheetPart.Uri.OriginalString.Replace("/xl/worksheets/", "xl/worksheets/_rels/");
+            document.WorkbookPart.Workbook!.Descendants<X14.SlicerCaches>().Single().AppendChild(new X14.SlicerCache { Id = "Second" + document.WorkbookPart.GetIdOfPart(document.WorkbookPart.GetPartsOfType<SlicerCachePart>().Single()) });
+            sheetPart.Worksheet!.Descendants<X14.SlicerList>().Single().AppendChild(new X14.SlicerRef { Id = "Second" + sheetPart.GetIdOfPart(sheetPart.SlicersParts.Single()) });
+        }
+
+        foreach (var path in new[] { "xl/_rels/workbook.xml.rels", sheetPath + ".rels" })
+        {
+            PackageEditor.Edit(file, path, text =>
+            {
+                var relationships = XElement.Parse(text);
+                foreach (var relationship in relationships.Elements().Where(element => element.Attribute("Target")!.Value.Contains("slicer", StringComparison.OrdinalIgnoreCase) || element.Attribute("Target")!.Value.Contains("timeline", StringComparison.OrdinalIgnoreCase)).ToList())
+                {
+                    var second = new XElement(relationship);
+                    second.SetAttributeValue("Id", "Second" + relationship.Attribute("Id")!.Value);
+                    relationships.Add(second);
+                }
+
+                return relationships.ToString();
+            });
+        }
+
+        using var wb = new XLWorkbook(file);
+        SetValues(wb, "n", "k");
+        if (change == "removal")
+        {
+            wb.Worksheet("Data").Cell("A1").Value = "x";
+            wb.Worksheet("Data").Cell("C1").Value = "y";
+        }
+
+        if (change != "load")
+            GetPivotTable(wb).PivotCache.Refresh();
+
+        AssertAllSaves(wb, saved =>
+        {
+            using var document = SpreadsheetDocument.Open(saved, false);
+            var workbookPart = document.WorkbookPart!;
+            if (change == "removal")
+            {
+                Assert.IsFalse(workbookPart.Parts.Any(part => part.OpenXmlPart is SlicerCachePart or TimeLineCachePart));
+                Assert.IsFalse(workbookPart.Workbook!.Descendants<X14.SlicerCache>().Any());
+                Assert.IsFalse(workbookPart.WorksheetParts.SelectMany(part => part.Parts).Any(part => part.OpenXmlPart is SlicersPart or TimeLinePart));
+                Assert.IsFalse(workbookPart.WorksheetParts.SelectMany(part => part.Worksheet!.Descendants<X14.SlicerRef>()).Any());
+                AssertValid(document);
+                return;
+            }
+
+            var tabular = workbookPart.GetPartsOfType<SlicerCachePart>().Distinct().Single().SlicerCacheDefinition!.Descendants<X14.TabularSlicerCache>().Single();
+            Assert.AreEqual(change == "load" ? 3 : 2, tabular.TabularSlicerCacheItems!.ChildElements.Count);
+            Assert.AreEqual(2, workbookPart.GetPartsOfType<TimeLineCachePart>().Count());
+        });
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Timeline_keeps_its_filter_if_the_field_comes_back([Values] bool hasOwnCache, [Values] bool isNewCache, [Values] bool hasTwoTimelines)
+    {
+        using var file = CreateFile("k", hasOtherCache: true, otherCacheId: 74);
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            if (hasOwnCache)
+                GetTimelineCache(document).TimelineState!.PivotCacheId = 74;
+
+            if (hasTwoTimelines)
+            {
+                var definition = (X15.TimelineCacheDefinition)GetTimelineCache(document).CloneNode(true);
+                document.WorkbookPart!.AddNewPart<TimeLineCachePart>().TimelineCacheDefinition = definition;
+            }
+        }
+
+        using var wb = new XLWorkbook(file);
+        var pivotTable = GetPivotTable(wb);
+        var cache = pivotTable.PivotCache;
+        if (isNewCache)
+        {
+            pivotTable.PivotCache = wb.PivotCaches.Add(wb.AddWorksheet("NewData").Cell("A1").InsertData(new object[] { new object[] { "a", "v" }, new object[] { "k", 1 } }));
+            pivotTable.PivotCache = cache;
+        }
+        else
+        {
+            wb.Worksheet("Data").Cell("C1").Value = "x";
+            cache.Refresh();
+            cache.Refresh();
+            wb.Worksheet("Data").Cell("C1").Value = "d";
+            cache.Refresh();
+        }
+
+        AssertAllSaves(wb, saved =>
+        {
+            using var document = SpreadsheetDocument.Open(saved, false);
+            var filter = GetDefinition(document, "PT").Descendants<PivotFilter>().Single();
+            Assert.AreEqual(2, filter.Field!.Value);
+            Assert.AreEqual(hasOwnCache ? 74 : FirstCacheId, document.WorkbookPart!.GetPartsOfType<TimeLineCachePart>().First().TimelineCacheDefinition!.TimelineState!.PivotCacheId!.Value);
+            AssertValid(document);
+        });
+    }
+
+    /// <summary>
+    /// The slicer keeps the cache of the pivot table <c>PT2</c>, so <c>PT</c> has its own filter.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Pivot_table_with_a_different_cache_keeps_its_own_filter([Values("refresh", "same", "third", "goneField")] string change)
+    {
+        using var file = CreateFile("k", axis: "filter", hasTwoPivotTables: true);
+        using var wb = new XLWorkbook(file);
+        var pivotTable = GetPivotTable(wb);
+        var newData = wb.AddWorksheet("NewData");
+        var range = newData.Cell("A1").InsertData(new object[] { new object[] { "a", "d" }, new object[] { "m", 1 }, new object[] { "k", 2 }, new object[] { "o", 3 } });
+        pivotTable.PivotCache = wb.PivotCaches.Add(range);
+        pivotTable.ReportFilters.Single().AddSelectedValue("m");
+
+        switch (change)
+        {
+            case "refresh":
+                pivotTable.PivotCache.Refresh();
+                break;
+            case "same":
+                pivotTable.PivotCache = pivotTable.PivotCache;
+                break;
+            case "third":
+                pivotTable.PivotCache = wb.PivotCaches.Add(wb.AddWorksheet("Third").Cell("A1").InsertData(new object[] { new object[] { "a", "d" }, new object[] { "o", 1 }, new object[] { "k", 2 }, new object[] { "m", 3 } }));
+                break;
+            default:
+                newData.Cell("A1").Value = "x";
+                pivotTable.PivotCache.Refresh();
+                newData.Cell("A1").Value = "a";
+                pivotTable.PivotCache.Refresh();
+                pivotTable.ReportFilters.Add("a");
+                pivotTable.PivotCache.Refresh();
+                break;
+        }
+
+        if (change != "goneField")
+            CollectionAssert.AreEquivalent(new[] { "k", "m" }, pivotTable.ReportFilters.Single().SelectedValues.Select(value => value.ToString()));
+
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "k", "j,k,l", FirstCacheId, "PT2"));
+
+        // The cache of the slicer gives its selection to the pivot table.
+        pivotTable.PivotCache = wb.Worksheet("P").PivotTables.PivotTable("PT2").PivotCache;
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "k", "j,k,l", FirstCacheId, "PT2"));
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Pivot_table_without_its_field_gets_its_own_filter_back()
+    {
+        using var file = CreateFile("k", axis: "none", hasTwoPivotTables: true);
+        using var wb = new XLWorkbook(file);
+        var newData = wb.AddWorksheet("NewData");
+        var range = newData.Cell("A1").InsertData(new object[] { new object[] { "a", "d" }, new object[] { "m", 1 }, new object[] { "k", 2 }, new object[] { "o", 3 } });
+        var pivotTable = GetPivotTable(wb);
+        pivotTable.PivotCache = wb.PivotCaches.Add(range);
+        newData.Cell("A1").Value = "x";
+        pivotTable.PivotCache.Refresh();
+
+        // The slicer gets a different selection in the meantime.
+        var otherTable = wb.Worksheet("P").PivotTables.PivotTable("PT2");
+        otherTable.ReportFilters.Add("a").AddSelectedValue("l");
+        otherTable.PivotCache.Refresh();
+        newData.Cell("A1").Value = "a";
+        pivotTable.PivotCache.Refresh();
+        wb.Worksheet("P").PivotTables.Delete("PT2");
+
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "k", "k,m,o"));
+    }
+
+    /// <summary>
+    /// A field of a file can have shared items for only some of the values of its records.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Items_have_all_values_of_the_records(
+        [Values("row", "filter", "none")] string axis,
+        [Values("1", "1,2,3")] string selection,
+        [Values("none", "one", "two")] string otherSelection)
+    {
+        using var file = CreateFile(selection, ["1", "2", "3"], axis: axis, hasOtherCache: true);
+        using (var document = SpreadsheetDocument.Open(file, true))
+            SetNumbersWithoutSharedItems(document, "Other", 4, 1);
+
+        using var wb = new XLWorkbook(file);
+        var otherTable = wb.Worksheet("Other").PivotTables.Single();
+        if (otherSelection != "none")
+            otherTable.ReportFilters.Add("a").AddSelectedValue(4);
+
+        if (otherSelection == "two")
+            otherTable.ReportFilters.Single().AddSelectedValue(1);
+
+        GetPivotTable(wb).PivotCache = otherTable.PivotCache;
+
+        // The other pivot table keeps its filter.
+        if (otherSelection != "none")
+            CollectionAssert.AreEquivalent(otherSelection == "one" ? new[] { 4 } : [4, 1], otherTable.ReportFilters.Single().SelectedValues.Select(value => (int)value.GetNumber()));
+
+        AssertAllSaves(wb, saved =>
+        {
+            AssertSlicer(saved, selection == "1" ? "1" : "1,4", "1,4");
+            if (otherSelection == "none")
+                return;
+
+            using var document = SpreadsheetDocument.Open(saved, false);
+            var items = GetDefinition(document, "Other").PivotFields!.Elements<PivotField>().First().Items!.Elements<Item>().Where(item => item.Index is not null);
+            CollectionAssert.AreEquivalent(new[] { 0, 1 }, items.Select(item => (int)item.Index!.Value));
+        });
+    }
+
+    /// <summary>
+    /// The filter of the other pivot table does not have the new values.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void New_shared_items_do_not_change_the_filter_of_a_different_pivot_table([Values] bool includesNewItems)
+    {
+        using var file = CreateFile("1", ["1", "2", "3"], axis: "none", hasOtherCache: true);
+        using (var document = SpreadsheetDocument.Open(file, true))
+            SetNumbersWithoutSharedItems(document, "Other", 4, 1, 7);
+
+        using var wb = new XLWorkbook(file);
+        var otherTable = wb.Worksheet("Other").PivotTables.Single();
+        var filter = otherTable.ReportFilters.Add("a").AddSelectedValue(4).AddSelectedValue(1);
+        filter.IncludeNewItemsInFilter = includesNewItems;
+
+        GetPivotTable(wb).PivotCache = otherTable.PivotCache;
+
+        CollectionAssert.AreEquivalent(includesNewItems ? new[] { 4, 1, 7 } : [4, 1], otherTable.ReportFilters.Single().SelectedValues.Select(value => (int)value.GetNumber()));
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "1", "1,4,7"));
+    }
+
+    /// <summary>
+    /// A pivot table without the slicer uses the same cache and adds a shared item to the field.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void New_shared_item_of_a_different_pivot_table_gets_an_item([Values("1", "1,2,3")] string selection)
+    {
+        using var file = CreateFile(selection, ["1", "2", "3"], axis: "none");
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            // The records have the value of the third item, but the field has no shared item for it.
+            var cache = GetCacheDefinition(document, "PT");
+            var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
+            sharedItems.LastChild!.Remove();
+            sharedItems.Count = 2;
+            var record = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().Last();
+            record.ReplaceChild(new NumberItem { Val = 3 }, record.FirstChild!);
+            GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Last().Remove();
+            GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItems>().Single().Count = 2;
+            foreach (var item in GetDefinition(document, "PT").PivotFields!.Elements<PivotField>().First().Descendants<Item>().Where(item => item.Index?.Value == 2).ToList())
+            {
+                ((Items)item.Parent!).Count = 3;
+                item.Remove();
+            }
+        }
+
+        using var wb = new XLWorkbook(file);
+        var newTable = wb.AddWorksheet("New").PivotTables.Add("New", wb.Worksheet("New").Cell("A5"), GetPivotTable(wb).PivotCache);
+        newTable.ReportFilters.Add("a").AddSelectedValue(3);
+
+        for (var i = 0; i < 2; i++)
+        {
+            CollectionAssert.AreEqual(new[] { 0, 1, 2 }, ReadItems(Save(wb)).Select(item => item.Index));
+            using var document = SpreadsheetDocument.Open(Save(wb), false);
+            var selected = GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Where(item => item.IsSelected?.Value == true).Select(item => (int)item.Atom!.Value);
+            CollectionAssert.AreEqual(selection == "1" ? new[] { 0 } : [0, 1, 2], selected);
+        }
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Failed_save_does_not_change_the_selection_of_the_next_save([Values] bool isFailed, [Values] bool isInPlace, [Values] bool isRefreshed)
+    {
+        using var file = CreateFile("k", axis: "filter", hasTwoPivotTables: true);
+        using var wb = new XLWorkbook(file);
+        GetPivotTable(wb).ReportFilters.Single().AddSelectedValue("l");
+        if (isFailed)
+            FailSave(wb, isInPlace);
+
+        wb.Worksheet("P").PivotTables.PivotTable("PT2").ReportFilters.Single().AddSelectedValue("j");
+        if (isRefreshed)
+            GetPivotTable(wb).PivotCache.Refresh();
+
+        using var document = SpreadsheetDocument.Open(Save(wb), false);
+        var selected = GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Where(item => item.IsSelected?.Value == true).Select(item => (int)item.Atom!.Value);
+        CollectionAssert.AreEquivalent(new[] { 0, 2 }, selected);
+    }
+
+    /// <summary>
+    /// The failed save can write the new state to the source. The next save must write the old state again.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Change_back_after_a_failed_save_gives_the_old_slicer([Values] bool isInPlace, [Values("filter", "cache", "references")] string change)
+    {
+        using var file = CreateFile("k", axis: "filter", hasTwoPivotTables: change == "references");
+        using var wb = new XLWorkbook(file);
+        var pivotTable = GetPivotTable(wb);
+        var cache = pivotTable.PivotCache;
+        if (change == "filter")
+            pivotTable.ReportFilters.Single().AddSelectedValue("l");
+        else
+            pivotTable.PivotCache = wb.PivotCaches.Add(wb.AddWorksheet("NewData").Cell("A1").InsertData(new object[] { new object[] { "a", "d" }, new object[] { "m", 1 }, new object[] { "k", 2 } }));
+
+        FailSave(wb, isInPlace);
+        if (change == "filter")
+        {
+            pivotTable.ReportFilters.Clear();
+            pivotTable.ReportFilters.Add("a").AddSelectedValue("k");
+        }
+        else
+        {
+            pivotTable.PivotCache = cache;
+        }
+
+        AssertAllSaves(wb, saved =>
+        {
+            using var document = SpreadsheetDocument.Open(saved, false);
+            var references = GetSlicerCache(document).Descendants<X14.SlicerCachePivotTable>().Select(reference => reference.Name!.Value!).Order().ToList();
+            CollectionAssert.AreEqual(change == "references" ? new[] { "PT", "PT2" } : ["PT"], references);
+            CollectionAssert.AreEquivalent(references, GetTimelineCache(document).Descendants<X15.TimelineCachePivotTable>().Select(reference => reference.Name!.Value));
+            var definition = GetSlicerCache(document);
+            AssertSlicer(saved, "k", "j,k,l", pivotTables: string.Join(',', definition.Descendants<X14.SlicerCachePivotTable>().Select(reference => reference.Name!.Value)));
+        });
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Invalid_attributes_of_a_file_have_no_value()
+    {
+        using var file = CreateFile("k", hasOtherCache: true, otherCacheId: 74);
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var tabular = GetSlicerCache(document).Descendants<X14.TabularSlicerCache>().Single();
+            tabular.SetAttribute(new OpenXmlAttribute("sortOrder", "", "x"));
+            tabular.SetAttribute(new OpenXmlAttribute("crossFilter", "", "x"));
+            tabular.SetAttribute(new OpenXmlAttribute("pivotCacheId", "", "x"));
+            GetTimelineCache(document).TimelineState!.SetAttribute(new OpenXmlAttribute("pivotCacheId", "", "x"));
+            foreach (var name in new[] { "PT", "Other" })
+                GetCacheDefinition(document, name).Descendants<X14.PivotCacheDefinition>().Single().SetAttribute(new OpenXmlAttribute("pivotCacheId", "", "x"));
+        }
+
+        using var wb = new XLWorkbook(file);
+        GetPivotTable(wb).PivotCache = wb.Worksheet("Other").PivotTables.Single().PivotCache;
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var document = SpreadsheetDocument.Open(Save(wb), false);
+            var id = GetCacheDefinition(document, "PT").Descendants<X14.PivotCacheDefinition>().Single().PivotCacheId!.Value;
+            Assert.AreEqual(id, GetSlicerCache(document).Descendants<X14.TabularSlicerCache>().Single().PivotCacheId!.Value);
+            Assert.AreEqual(id, GetTimelineCache(document).TimelineState!.PivotCacheId!.Value);
+            Assert.AreEqual(2, GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Count());
+        }
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Field_of_a_deleted_slicer_has_no_kept_filter()
+    {
+        using var file = CreateFile("k");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Data").Cell("A1").Value = "x";
+        GetPivotTable(wb).PivotCache.Refresh();
+        Save(wb);
+        wb.Worksheet("Data").Cell("A1").Value = "a";
+
+        GetPivotTable(wb).PivotCache.Refresh();
+
+        using var document = SpreadsheetDocument.Open(Save(wb), false);
+        Assert.IsFalse(GetDefinition(document, "PT").Descendants<Item>().Any(item => item.Hidden?.Value == true));
+    }
+
+    /// <summary>
+    /// Replace the values of the field 'a' by numbers and delete its shared items.
+    /// </summary>
+    private static void SetNumbersWithoutSharedItems(SpreadsheetDocument document, string pivotTable, params int[] numbers)
+    {
+        var cache = GetCacheDefinition(document, pivotTable);
+        cache.CacheFields!.Elements<CacheField>().First().SharedItems = new SharedItems { ContainsSemiMixedTypes = false, ContainsString = false, ContainsNumber = true, ContainsInteger = true, MinValue = numbers.Min(), MaxValue = numbers.Max() };
+        var cacheRecords = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!;
+        while (cacheRecords.ChildElements.Count < numbers.Length)
+            cacheRecords.AppendChild(cacheRecords.LastChild!.CloneNode(true));
+
+        cacheRecords.Count = (uint)numbers.Length;
+        cache.RecordCount = (uint)numbers.Length;
+        foreach (var (record, number) in cacheRecords.Elements<PivotCacheRecord>().Zip(numbers))
+            record.ReplaceChild(new NumberItem { Val = number }, record.FirstChild!);
+    }
+
     private static IXLPivotTable GetPivotTable(XLWorkbook wb) => wb.Worksheet("P").PivotTables.PivotTable("PT");
 
     /// <summary>
@@ -571,18 +965,30 @@ internal class PivotTableSlicerTests
     private static MemoryStream Save(XLWorkbook wb) => PackageEditor.Save(wb, validate: false);
 
     /// <summary>
-    /// Check the result of a save after failed saves to a new stream and in place, of a second save, of a save after a load and of a save in place.
+    /// Do a save that fails, because a table has no data row.
     /// </summary>
-    private static void AssertAllSaves(XLWorkbook wb, Action<MemoryStream> assert)
+    private static void FailSave(XLWorkbook wb, bool isInPlace)
     {
         var failing = wb.AddWorksheet("Failing");
         failing.Cell("A1").InsertData(new[] { "h", "1" });
         failing.Range("A1:A2").CreateTable();
         failing.Row(2).Delete();
-        Assert.Throws<EmptyTableException>(() => Save(wb));
-        Assert.Throws<EmptyTableException>(() => wb.Save(validate: false));
-        failing.Delete();
+        if (isInPlace)
+            Assert.Throws<EmptyTableException>(() => wb.Save(validate: false));
+        else
+            Assert.Throws<EmptyTableException>(() => Save(wb));
 
+        failing.Delete();
+    }
+
+    /// <summary>
+    /// Check a save after failed saves to a new stream and in place. Also check a second save, a save after a load and a save in
+    /// place.
+    /// </summary>
+    private static void AssertAllSaves(XLWorkbook wb, Action<MemoryStream> assert)
+    {
+        FailSave(wb, isInPlace: false);
+        FailSave(wb, isInPlace: true);
         for (var i = 0; i < 2; i++)
         {
             var saved = Save(wb);
@@ -666,6 +1072,9 @@ internal class PivotTableSlicerTests
             var pivotField = pivotTable.PivotFields!.Elements<PivotField>().ElementAt(field);
             var pivotItems = pivotField.Items?.Elements<Item>().ToList() ?? [];
             CollectionAssert.AllItemsAreUnique(pivotItems.Select(item => item.Index?.Value));
+            if (pivotField.Axis is not null)
+                CollectionAssert.AreEquivalent(Enumerable.Range(0, sharedItems.Count), pivotItems.Where(item => item.Index is not null).Select(item => (int)item.Index!.Value));
+
             if (pivotTable.PageFields?.Elements<PageField>().SingleOrDefault(page => page.Field!.Value == field)?.Item?.Value is { } page && pivotField.MultipleItemSelectionAllowed?.Value != true)
             {
                 Assert.IsTrue(pivotItems.All(item => item.Hidden?.Value != true));
