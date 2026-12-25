@@ -598,6 +598,7 @@ namespace ClosedXML.Excel
             });
         }
 
+        /// <inheritdoc/>
         public void Save(SaveOptions options)
         {
             ThrowIfDisposed();
@@ -653,6 +654,7 @@ namespace ClosedXML.Excel
             });
         }
 
+        /// <inheritdoc/>
         public void SaveAs(String file, SaveOptions options)
         {
             ThrowIfDisposed();
@@ -813,6 +815,10 @@ namespace ClosedXML.Excel
         /// package in memory. Then it copies the package to the <paramref name="stream"/> and flushes
         /// the <paramref name="stream"/> with asynchronous calls. The method keeps the full package in
         /// memory before the copy.
+        /// </para>
+        /// <para>
+        /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
+        /// signature of a VBA project stays.
         /// </para>
         /// </remarks>
         /// <param name="stream">The stream to save to.</param>

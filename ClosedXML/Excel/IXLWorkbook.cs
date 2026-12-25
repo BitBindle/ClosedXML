@@ -416,6 +416,14 @@ namespace ClosedXML.Excel
         /// </summary>
         void Save(Boolean validate, Boolean evaluateFormulae = false);
 
+        /// <summary>
+        /// Saves the current workbook with the options.
+        /// </summary>
+        /// <remarks>
+        /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
+        /// signature of a VBA project stays.
+        /// </remarks>
+        /// <param name="options">The options of the save.</param>
         void Save(SaveOptions options);
 
         /// <summary>
@@ -428,6 +436,15 @@ namespace ClosedXML.Excel
         /// </summary>
         void SaveAs(String file, Boolean validate, Boolean evaluateFormulae = false);
 
+        /// <summary>
+        /// Saves the current workbook to a file with the options.
+        /// </summary>
+        /// <remarks>
+        /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
+        /// signature of a VBA project stays.
+        /// </remarks>
+        /// <param name="file">The path of the file.</param>
+        /// <param name="options">The options of the save.</param>
         void SaveAs(String file, SaveOptions options);
 
         /// <summary>
@@ -463,6 +480,10 @@ namespace ClosedXML.Excel
         /// data in the <paramref name="stream"/>. If you dispose the <paramref name="stream"/>, a later
         /// <see cref="Save()"/> throws <see cref="ObjectDisposedException"/>. Then use one of the
         /// <c>SaveAs</c> methods.
+        /// </para>
+        /// <para>
+        /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
+        /// signature of a VBA project stays.
         /// </para>
         /// </remarks>
         void SaveAs(Stream stream, SaveOptions options);
