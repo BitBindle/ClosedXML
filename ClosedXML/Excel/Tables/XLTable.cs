@@ -300,6 +300,37 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Gets the fields whose names are results of formulas, or <c>null</c> if no header cell has a formula.
+        /// </summary>
+        internal IReadOnlyDictionary<String, XLTableField>? GetFieldsFromFormulas()
+        {
+            if (!HasFieldNameFromFormula())
+                return null;
+
+            var fields = CreateFieldNames();
+            foreach (var (name, field) in FieldNames)
+            {
+                if (HasCalculatedHeaderCell(field))
+                    fields.Add(name, field);
+            }
+
+            return fields;
+        }
+
+        /// <summary>
+        /// Does the table have the field, and does its header cell have a formula?
+        /// </summary>
+        internal bool HasNameFromFormula(XLTableField field)
+        {
+            return RangeAddress.IsValid && ShowHeaderRow && HasField(field) && HasCalculatedHeaderCell(field);
+        }
+
+        private bool HasCalculatedHeaderCell(XLTableField field)
+        {
+            return IsCalculated(Worksheet.Cell(Area.TopRow, Area.LeftColumn + field.Index));
+        }
+
+        /// <summary>
         /// Gets the header cells with a formula and the names of their fields. The file has the names and not the formulas,
         /// because a header cell of Excel can have only a constant text. See also <see cref="ReplaceFormulasAcrossHeaderRow"/>.
         /// </summary>
@@ -1706,6 +1737,10 @@ namespace ClosedXML.Excel
             if (FieldNames.TryGetValue(name, out var tableField))
                 return tableField.Index;
 
+            // The name can be the text of a header formula that has no result yet.
+            if (ReadCalculatedFieldNames() && FieldNames.TryGetValue(name, out tableField))
+                return tableField.Index;
+
             throw new ArgumentOutOfRangeException("The header row doesn't contain field name '" + name + "'.");
         }
 
@@ -1743,6 +1778,8 @@ namespace ClosedXML.Excel
                         co++;
                     }
 
+                    // The loop can calculate the header cells. After the clear, no cell has the new results.
+                    ReadCalculatedFieldNames();
                     headersRow.ClearCells();
                     RangeAddress = new XLRangeAddress(
                         new XLAddress(Worksheet, RangeAddress.FirstAddress.RowNumber + 1,
@@ -1847,15 +1884,16 @@ namespace ClosedXML.Excel
             if (DataRange is not { } dataRange)
                 yield break;
 
+            var fieldNames = GetFieldsAfterCalculation().Select(field => field.LastReadName).ToList();
             foreach (var row in dataRange.Rows())
             {
                 var expando = new ExpandoObject();
-                foreach (var f in this.Fields)
+                for (var i = 0; i < fieldNames.Count; ++i)
                 {
-                    var value = row.Cell(f.Index + 1).Value;
+                    var value = row.Cell(i + 1).Value;
                     // ExpandoObject supports IDictionary so we can extend it like this
                     IDictionary<string, object?> expandoDict = expando;
-                    expandoDict[f.Name] = value;
+                    expandoDict[fieldNames[i]] = value;
                 }
 
                 yield return expando;
@@ -1866,7 +1904,8 @@ namespace ClosedXML.Excel
         {
             var table = new DataTable(this.Name);
 
-            foreach (var f in Fields.Cast<XLTableField>())
+            // The types of the columns also need the new results.
+            foreach (var f in GetFieldsAfterCalculation())
             {
                 Type type = typeof(object);
                 if (f.IsConsistentDataType())
@@ -1896,7 +1935,7 @@ namespace ClosedXML.Excel
                     }
                 }
 
-                table.Columns.Add(f.Name, type);
+                table.Columns.Add(f.LastReadName, type);
             }
 
             // A table without data rows gives a data table without rows.
@@ -1907,15 +1946,53 @@ namespace ClosedXML.Excel
             {
                 var dr = table.NewRow();
 
-                foreach (var f in this.Fields)
-                {
-                    dr[f.Name] = row.Cell(f.Index + 1).Value.ToObject();
-                }
+                for (var i = 0; i < table.Columns.Count; ++i)
+                    dr[i] = row.Cell(i + 1).Value.ToObject();
 
                 table.Rows.Add(dr);
             }
 
             return table;
+        }
+
+        /// <summary>
+        /// Gets the fields in the order of the columns, for code that then reads the data cells. The read of a data cell can
+        /// calculate the workbook, and a new result in a header cell changes the name of a field. So calculate before.
+        /// </summary>
+        private List<XLTableField> GetFieldsAfterCalculation()
+        {
+            CalculateCells(Area);
+            return Fields.Cast<XLTableField>().ToList();
+        }
+
+        /// <summary>
+        /// Calculate the header cells with a formula and read the names of the new results. Call it before code that uses the
+        /// names and that can also calculate the workbook.
+        /// </summary>
+        /// <returns><c>false</c> if two header cells have the same constant text. Such a table has no names.</returns>
+        internal bool ReadCalculatedFieldNames()
+        {
+            if (HasFieldNameFromFormula())
+                CalculateCells(Area.SliceFromTop(1));
+
+            if (ShowHeaderRow && !HasCurrentFieldNames && !HasUniqueHeaderNames())
+                return false;
+
+            _ = FieldNames;
+            return true;
+        }
+
+        /// <summary>
+        /// Calculate the changed formulas of the workbook, if a cell of the area needs it. A formula that fails keeps its old
+        /// value. It throws when code reads its value.
+        /// </summary>
+        private void CalculateCells(Area area)
+        {
+            var workbook = Worksheet.Workbook;
+
+            // A formula of a different cell can fill a cell that a header formula reads.
+            workbook.CalcEngine.CalculateSpills(workbook);
+            CalculateFormulasIn([area]);
         }
 
         public IXLTable CopyTo(IXLWorksheet targetSheet)
@@ -2047,6 +2124,9 @@ namespace ClosedXML.Excel
 
             var targetRange = targetSheet.Range(RangeAddress.WithoutWorksheet());
 
+            // The creation of the copy calculates its header cells. So the names and the formulas of the totals must be new.
+            ReadCalculatedFieldNames();
+
             // Copy all cells of the table, because its first row and its first column can be blank. The copy of a
             // sheet copies the cells before the tables, so it does not copy the data.
             if (copyData)
@@ -2076,17 +2156,21 @@ namespace ClosedXML.Excel
                     newTable.AddField(field.Name);
             }
 
+            // A formula can have a different result in the target sheet. The copy keeps the names of the fields, so the name
+            // replaces such a formula. A field of a file can have an empty name. A header cell can't have it.
+            var changedNames = Fields
+                .Zip(newTable.Fields, (field, copiedField) => (Field: copiedField, Name: field.LastReadName))
+                .Where(change => change.Name.Length > 0 && change.Field.LastReadName != change.Name)
+                .ToList();
+            if (changedNames.Count > 0)
+                newTable.RenameFieldsFromCells(changedNames);
+
             Int32 fieldCount = ColumnCount();
             for (Int32 f = 0; f < fieldCount; f++)
             {
                 var tableField = newTable.Field(f) as XLTableField;
                 var tField = Field(f) as XLTableField;
                 tableField.Index = tField.Index;
-
-                // A field of a file can have an empty name. The property does not accept it.
-                if (tField.Name.Length > 0)
-                    tableField.Name = tField.Name;
-
                 tableField.CopyTotalsRowFrom(tField);
                 tableField.HeaderFormatValue = GetTargetFormat(tField.HeaderFormatValue);
                 tableField.DataFormatValue = GetTargetFormat(tField.DataFormatValue);

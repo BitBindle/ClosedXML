@@ -647,6 +647,13 @@ namespace ClosedXML.Excel
             if (this.IsDeleted)
                 throw new InvalidOperationException($"`{this.Name}` has been deleted and cannot be copied.");
 
+            // A new name changes the formula of a total, so read the names before the copy of the cells.
+            foreach (var table in Tables)
+            {
+                if (table.RangeAddress.IsValid)
+                    table.ReadCalculatedFieldNames();
+            }
+
             var targetSheet = (XLWorksheet)workbook.WorksheetsInternal.Add(newSheetName, position);
 
             // A new row or column gets the format and the size of the sheet, so set them first.

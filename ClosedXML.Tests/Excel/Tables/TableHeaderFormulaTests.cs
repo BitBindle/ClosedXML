@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
@@ -348,6 +349,253 @@ internal class TableHeaderFormulaTests
             var start = xml.IndexOf($"<x:c r=\"{address}\"", StringComparison.Ordinal);
             return xml.Substring(start, xml.IndexOf("</x:c>", start, StringComparison.Ordinal) + "</x:c>".Length - start);
         }
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Data_table_has_the_new_name_when_the_first_read_calculates_the_header_cell()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        SetFormulasWithoutResults(table);
+
+        var dataTable = table.AsNativeDataTable();
+
+        CollectionAssert.AreEqual(new[] { "a", "first", "c" }, dataTable.Columns.Cast<DataColumn>().Select(column => column.ColumnName));
+        CollectionAssert.AreEqual(new[] { typeof(string), typeof(double), typeof(double) }, dataTable.Columns.Cast<DataColumn>().Select(column => column.DataType));
+        CollectionAssert.AreEqual(new object[] { "x", 2.0, 2.0 }, dataTable.Rows[0].ItemArray);
+        CollectionAssert.AreEqual(new object[] { "p", 4.0, 4.0 }, dataTable.Rows[2].ItemArray);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Dynamic_objects_have_equal_properties_when_the_first_read_calculates_the_header_cell()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        SetFormulasWithoutResults(table);
+
+        var objects = table.AsDynamicEnumerable().Cast<IDictionary<string, object>>().ToList();
+
+        Assert.AreEqual(3, objects.Count);
+        foreach (var item in objects)
+            CollectionAssert.AreEqual(new[] { "a", "first", "c" }, item.Keys);
+
+        CollectionAssert.AreEqual(new XLCellValue[] { "p", 4, 4 }, objects[2].Values);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Data_table_reads_a_formula_that_gives_a_header_cell_a_result_through_a_spill_range()
+    {
+        using var wb = CreateWorkbook(out var table, "J1&\"!\"");
+        var ws = table.Worksheet;
+        ws.Cell("I1").SetDynamicFormulaA1("\"s\"&{1,2}");
+        ws.Range("C2:C4").FormulaA1 = "J1";
+
+        var dataTable = table.AsNativeDataTable();
+
+        CollectionAssert.AreEqual(new[] { "a", "s2!", "c" }, dataTable.Columns.Cast<DataColumn>().Select(column => column.ColumnName));
+        CollectionAssert.AreEqual(new object[] { "x", 2.0, "s2" }, dataTable.Rows[0].ItemArray);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Save_calculates_a_formula_that_gives_a_header_cell_a_result_through_a_spill_range([Values] bool evaluateFormulas)
+    {
+        using var wb = CreateWorkbook(out var table, "J1&\"!\"");
+        table.Worksheet.Cell("I1").SetDynamicFormulaA1("\"s\"&{1,2}");
+
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, new SaveOptions { ValidatePackage = true, EvaluateFormulasBeforeSaving = evaluateFormulas });
+
+        using var loaded = new XLWorkbook(saved);
+        Assert.AreEqual("a,s2!,c", GetNames((XLTable)loaded.Table("Data")));
+        Assert.AreEqual("s2!", loaded.Worksheet(1).Cell("B1").Value);
+        Assert.AreEqual("a,s2!,c", GetNames(table));
+    }
+
+    [Test]
+    public void Data_table_has_the_column_type_of_the_new_results()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("H2").Value = 5;
+        ws.Range("C2:C4").FormulaA1 = "$H$2";
+        wb.RecalculateAllFormulas();
+        ws.Cell("H2").Value = "text";
+
+        var dataTable = table.AsNativeDataTable();
+
+        Assert.AreEqual(typeof(string), dataTable.Columns["c"]!.DataType);
+        Assert.AreEqual("text", dataTable.Rows[0]["c"]);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Hide_of_the_header_row_keeps_the_new_name_of_a_formula_without_a_result()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        SetFormulasWithoutResults(table);
+
+        table.ShowHeaderRow = false;
+
+        Assert.AreEqual("a,first,c", GetNames(table));
+        table.ShowHeaderRow = true;
+        Assert.AreEqual("first", table.Worksheet.Cell("B1").Value);
+        AssertSavedNames(wb, "a,first,c");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Hide_of_the_header_row_uses_the_name_that_an_empty_result_gives_a_different_formula()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = "B1&\"x\"";
+        ws.Cell("B1").FormulaA1 = "IF(H1=\"first\",\"\",\"\")";
+
+        table.ShowHeaderRow = false;
+
+        Assert.AreEqual("Column2x,Column2,c", GetNames(table));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Copy_has_the_new_name_when_the_copy_calculates_the_header_cell([Values] bool copySheet, [Values] bool otherWorkbook)
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        SetFormulasWithoutResults(table);
+        using var target = new XLWorkbook();
+        var targetWorkbook = otherWorkbook ? target : wb;
+
+        XLTable copy;
+        if (copySheet)
+            copy = (XLTable)table.Worksheet.CopyTo(targetWorkbook, "Copy").Tables.Single();
+        else
+            copy = (XLTable)table.CopyTo(targetWorkbook.AddWorksheet("Copy"));
+
+        Assert.AreEqual("a,first,c", GetNames(table));
+        Assert.AreEqual("a,first,c", GetNames(copy));
+        Assert.AreEqual("first", copy.Worksheet.Cell("B1").Value);
+
+        // Only the copy of the sheet has the text that the formula reads.
+        Assert.AreEqual(copySheet, copy.Worksheet.Cell("B1").HasFormula);
+        Assert.AreEqual("SUBTOTAL(109,[first])", copy.Worksheet.Cell("B5").FormulaA1);
+        Assert.AreEqual(9, copy.Worksheet.Cell("B5").Value);
+        PackageEditor.Save(targetWorkbook).Dispose();
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Copy_keeps_the_names_when_the_formulas_give_the_names_of_other_fields()
+    {
+        using var wb = CreateWorkbook(out var table, "H1");
+        var ws = table.Worksheet;
+        ws.Cell("H2").Value = "second";
+        ws.Cell("A1").FormulaA1 = "H2";
+        var target = wb.AddWorksheet();
+        target.Cell("H1").Value = "second";
+        target.Cell("H2").Value = "first";
+
+        var copy = (XLTable)table.CopyTo(target);
+
+        Assert.AreEqual("second,first,c", GetNames(copy));
+        Assert.AreEqual("second", target.Cell("A1").Value);
+        Assert.AreEqual("first", target.Cell("B1").Value);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Copy_of_a_sheet_with_two_changed_header_formulas_has_the_new_names()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = "\"\"";
+        ws.Cell("B1").FormulaA1 = "\"a\"";
+
+        var copy = (XLTable)ws.CopyTo("Copy").Tables.Single();
+
+        Assert.AreEqual("Column1,a,c", GetNames(copy));
+        Assert.AreEqual("Column1,a,c", GetNames(table));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Pivot_cache_has_the_names_of_the_fields()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = "\"c\"";
+        ws.Cell("B1").FormulaA1 = "\"\"";
+
+        var pivotTable = table.CreatePivotTable(wb.AddWorksheet().Cell("A3"), "Pivot");
+
+        CollectionAssert.AreEqual(new[] { "c2", "Column2", "c" }, pivotTable.PivotCache.FieldNames);
+        Assert.AreEqual("c2,Column2,c", GetNames(table));
+        pivotTable.RowLabels.Add(table.Field(1).Name);
+        AssertSavedNames(wb, "c2,Column2,c");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Row_finds_the_old_and_the_new_name_when_a_read_calculates_the_header_cell([Values("b", "first")] string name)
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        SetFormulasWithoutResults(table);
+        var dataRange = table.DataRange!;
+
+        var values = new List<XLCellValue>();
+        foreach (var row in dataRange.Rows())
+        {
+            values.Add(row.Field(name).Value);
+            _ = row.Field("c").Value;
+        }
+
+        CollectionAssert.AreEqual(new XLCellValue[] { 2, 3, 4 }, values);
+        Assert.AreEqual("a,first,c", GetNames(table));
+        Assert.AreEqual(4, dataRange.Rows(row => row.Field("c").GetDouble() + row.Field(name).GetDouble() > 7).Single().RowNumber());
+        Assert.AreEqual(3, dataRange.FirstRow(row => row.Field(name).GetDouble() > 2)!.RowNumber());
+        Assert.AreEqual("B2:B4", dataRange.Column(name).RangeAddress.ToString());
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Row_does_not_find_the_old_name_after_a_new_constant_text()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var row = table.DataRange!.FirstRow();
+        Assert.AreEqual(2, row.Field("b").Value);
+
+        table.Field(1).Name = "new";
+
+        Assert.AreEqual(2, row.Field("new").Value);
+        Assert.Throws<ArgumentOutOfRangeException>(() => row.Field("b"));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Sort_finds_the_name_of_a_formula_without_a_result()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        SetFormulasWithoutResults(table);
+
+        table.Sort("first DESC");
+
+        Assert.AreEqual("a,first,c", GetNames(table));
+        CollectionAssert.AreEqual(new XLCellValue[] { 4, 3, 2 }, table.Worksheet.Range("B2:B4").Cells().Select(cell => cell.Value));
+    }
+
+    /// <summary>
+    /// The header cell <c>B1</c> has the text <c>b</c> until a calculation gives it the text of <c>H1</c>.
+    /// </summary>
+    private static void SetFormulasWithoutResults(XLTable table)
+    {
+        var ws = table.Worksheet;
+        ws.Cell("B1").Value = "b";
+        ws.Cell("B1").FormulaA1 = "H1";
+        ws.Range("C2:C4").FormulaA1 = "ROW()";
+        Assert.AreEqual("a,b,c", GetNames(table));
     }
 
     /// <summary>

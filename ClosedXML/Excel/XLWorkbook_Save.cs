@@ -263,14 +263,19 @@ namespace ClosedXML.Excel
         /// </summary>
         private void CalculateHeaderCells()
         {
-            var needsCalculation = WorksheetsInternal
+            var tablesWithFormula = WorksheetsInternal
                 .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
-                .SelectMany(table => table.GetHeaderCellsWithFormula())
-                .Any(header => header.Cell.NeedsRecalculation);
-            if (needsCalculation)
+                .Where(table => table.HasFieldNameFromFormula())
+                .ToList();
+            if (tablesWithFormula.Count == 0)
+                return;
+
+            // A formula of a different cell can fill a cell that a header formula reads.
+            CalcEngine.CalculateSpills(this);
+            if (tablesWithFormula.Any(table => table.GetHeaderCellsWithFormula().Any(header => header.Cell.NeedsRecalculation)))
                 CalcEngine.CalculateFormulas(this);
 
-            foreach (var table in WorksheetsInternal.SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables))
+            foreach (var table in tablesWithFormula)
                 table.ReplaceFormulasAcrossHeaderRow();
         }
 

@@ -274,6 +274,14 @@ In Excel, a header cell of a table has a text and no formula. So a save writes t
 cell of the file. If a header cell needs a calculation, the save first calculates the changed formulas of the
 workbook. The workbook in memory keeps its formulas.
 
+A read of `IXLTableField.Name` does not calculate the formula. Some operations first calculate the header cells
+that need it. Examples are `AsNativeDataTable`, `AsDynamicEnumerable`, a hide of the header row, and a copy of
+the table or of its sheet. A pivot table that uses the table also does this. A search for an unknown name has the
+same effect, for example `Field("Sales")` or `Sort("Sales")`.
+
+A copy has the same field names as the table. If a header formula has a different result in the new sheet, the name
+replaces the formula in the copy.
+
 Individual table fields can be accessed through `IXLTable.Field(string name)` method
 or by `IXLTable.Fields` collection. There isn't an indexer.
 

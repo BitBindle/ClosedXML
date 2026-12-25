@@ -1685,7 +1685,7 @@ namespace ClosedXML.Excel
             }
 
             var comparer = new XLRangeRowsSortComparer(Worksheet, sortRange, SortColumns);
-            CalculateSortKeys(SortColumns.Select(sortColumn =>
+            CalculateFormulasIn(SortColumns.Select(sortColumn =>
             {
                 var column = sortRange.LeftColumn + sortColumn.ElementNumber - 1;
                 return new Area(sortRange.TopRow, column, sortRange.BottomRow, column);
@@ -1733,7 +1733,7 @@ namespace ClosedXML.Excel
             }
 
             var comparer = new XLRangeColumnsSortComparer(Worksheet, sortRange, SortRows);
-            CalculateSortKeys(SortRows.Select(sortRow =>
+            CalculateFormulasIn(SortRows.Select(sortRow =>
             {
                 var row = sortRange.TopRow + sortRow.ElementNumber - 1;
                 return new Area(row, sortRange.LeftColumn, row, sortRange.RightColumn);
@@ -1756,15 +1756,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Calculate the formulas of the cells that the sort compares, because the sort reads the stored values.
+        /// Calculate the changed formulas of the workbook, if a cell of the areas needs it. Call it before code that reads the
+        /// stored values, for example a sort.
         /// </summary>
-        private void CalculateSortKeys(IEnumerable<Area> keyAreas)
+        private protected void CalculateFormulasIn(IEnumerable<Area> areas)
         {
-            var needsCalculation = keyAreas
+            var needsCalculation = areas
                 .SelectMany(area => Worksheet.Internals.CellsCollection.GetCells(area, cell => cell.Formula is not null))
                 .Any(cell => cell.NeedsRecalculation);
 
-            // A formula can fail, for example because of a circular reference. The sort then uses its stored value.
+            // A formula can fail, for example because of a circular reference. The cell then keeps its stored value.
             if (needsCalculation)
                 Worksheet.Workbook.CalcEngine.CalculateFormulas(Worksheet.Workbook);
         }

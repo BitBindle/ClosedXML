@@ -21,7 +21,7 @@ namespace ClosedXML.Excel
 
         public IXLCell Field(String name)
         {
-            Int32 fieldIndex = _tableRange.Table.GetFieldIndex(name);
+            Int32 fieldIndex = _tableRange.GetFieldIndex(name);
             return Cell(fieldIndex + 1);
         }
 
