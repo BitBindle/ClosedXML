@@ -102,7 +102,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <returns>An formula that can be evaluated.</returns>
         public Formula Parse(string expression)
         {
-            return _parser.GetAst(expression, isA1: true);
+            var formula = _parser.GetAst(expression, isA1: true);
+            formula.MarkLastOperation();
+            return formula;
         }
 
         /// <summary>
