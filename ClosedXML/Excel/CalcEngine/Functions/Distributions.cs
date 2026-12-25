@@ -88,11 +88,11 @@ internal static class Distributions
     /// </summary>
     internal static (double Lower, double Upper) GetTailsOfF(double f, double degreesOfFreedom1, double degreesOfFreedom2)
     {
+        // If the ratio is infinite, x is 1. Then y is the reciprocal of the ratio.
         var ratio = f * (degreesOfFreedom1 / degreesOfFreedom2);
-        if (double.IsPositiveInfinity(ratio))
-            return (1, 0);
-
-        var (x, y) = SpecialFunctions.SplitRatio(ratio);
+        var (x, y) = double.IsPositiveInfinity(ratio)
+            ? (1, 1 / f * (degreesOfFreedom2 / degreesOfFreedom1))
+            : SpecialFunctions.SplitRatio(ratio);
         return SpecialFunctions.IncompleteBeta(degreesOfFreedom1 / 2, degreesOfFreedom2 / 2, x, y);
     }
 
@@ -107,6 +107,9 @@ internal static class Distributions
             return XLError.NumberInvalid;
 
         var width = upperBound - lowerBound;
+        if (!double.IsFinite(width))
+            return XLError.NumberInvalid;
+
         var z = (x - lowerBound) / width;
         var complement = (upperBound - x) / width;
         if (cumulative)
@@ -266,12 +269,21 @@ internal static class Distributions
         if (x < 0 || alpha <= 0 || beta <= 0)
             return XLError.NumberInvalid;
 
+        if (x == 0)
+            return cumulative ? 0 : GetDensityAtBound(alpha, 1 / beta);
+
         var z = x / beta;
+        if (z < SpecialFunctions.MinNormal)
+        {
+            // The quotient has no digits. The distribution is z^alpha/gamma(alpha+1) for a small z.
+            var logarithm = alpha * (Math.Log(x) - Math.Log(beta));
+            return cumulative
+                ? Math.Exp(logarithm - SpecialFunctions.LogGamma(alpha + 1))
+                : Math.Exp(logarithm - Math.Log(x) - SpecialFunctions.LogGamma(alpha));
+        }
+
         if (cumulative)
             return SpecialFunctions.IncompleteGamma(alpha, z).Lower;
-
-        if (z == 0)
-            return GetDensityAtBound(alpha, 1 / beta);
 
         return double.IsPositiveInfinity(z) ? 0 : alpha * SpecialFunctions.GammaKernel(alpha, z) / z / beta;
     }
@@ -281,7 +293,14 @@ internal static class Distributions
         if (probability is < 0 or > 1 || alpha <= 0 || beta <= 0)
             return XLError.NumberInvalid;
 
-        return beta * SpecialFunctions.InverseIncompleteGamma(alpha, probability, false);
+        var z = SpecialFunctions.InverseIncompleteGamma(alpha, probability, false);
+        if (z < SpecialFunctions.MinNormal && probability > 0)
+        {
+            // The value has no digits without the scale. The distribution is z^alpha/gamma(alpha+1) for a small z.
+            return Math.Exp((Math.Log(probability) + SpecialFunctions.LogGamma(alpha + 1)) / alpha + Math.Log(beta));
+        }
+
+        return beta * z;
     }
 
     private static ScalarValue GammaLn(CalcContext ctx, double x)
@@ -294,6 +313,10 @@ internal static class Distributions
 
     private static ScalarValue Gauss(CalcContext ctx, double z)
     {
+        // The square of a small value has no digits. The function is linear there.
+        if (Math.Abs(z) < 1e-9)
+            return z * NormalDistribution.Density(0);
+
         // The difference between the cumulative distribution and 0.5 loses digits for a small value.
         return Math.CopySign(SpecialFunctions.IncompleteGamma(0.5, z * z / 2).Lower / 2, z);
     }
@@ -500,14 +523,25 @@ internal static class Distributions
         if (x < 0 || alpha <= 0 || beta <= 0)
             return XLError.NumberInvalid;
 
+        if (x == 0)
+            return cumulative ? 0 : GetDensityAtBound(alpha, 1 / beta);
+
+        // If the quotient is out of the range of a double, its logarithm still has digits.
         var z = x / beta;
-        var power = Math.Pow(z, alpha);
+        var isInRange = z >= SpecialFunctions.MinNormal && double.IsFinite(z);
+        var logarithm = alpha * (Math.Log(x) - Math.Log(beta));
+        var power = isInRange ? Math.Pow(z, alpha) : Math.Exp(logarithm);
         if (cumulative)
             return -SpecialFunctions.ExpMinusOne(-power);
 
-        // The first factor can be infinite.
+        // The other factors can be infinite.
         var exponential = Math.Exp(-power);
-        return exponential == 0 ? 0 : alpha / beta * Math.Pow(z, alpha - 1) * exponential;
+        if (exponential == 0)
+            return 0;
+
+        return isInRange
+            ? alpha / beta * Math.Pow(z, alpha - 1) * exponential
+            : alpha * Math.Exp(logarithm - Math.Log(x)) * exponential;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Excel.Exceptions;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -194,6 +195,49 @@ public class RegressionTests
         ws.Range("A1:B1").FormulaArrayA1 = formula;
         Assert.AreEqual(expectedFactor, (double)ws.Cell("A1").Value, expectedFactor * 1e-12);
         Assert.AreEqual(expectedConstant, (double)ws.Cell("B1").Value, expectedConstant * 1e-12);
+    }
+
+    [Test]
+    public void Memory_does_not_grow_with_square_of_number_of_variables()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:B1").FormulaArrayA1 = "TREND({1,2},SEQUENCE(70000,2))";
+        ws.Cell("A2").FormulaA1 = "SUM(LINEST({1,2},SEQUENCE(70000,2),FALSE)*0)";
+        Assert.AreEqual(1, (double)ws.Cell("A1").Value, 1e-12);
+        Assert.AreEqual(2, (double)ws.Cell("B1").Value, 1e-12);
+        Assert.AreEqual(0, ws.Cell("A2").Value);
+    }
+
+    [Test]
+    public void Memory_limit_includes_arrays_of_regression()
+    {
+        const string formula = "SUM(TREND({1,2},SEQUENCE(30000,2)))";
+        using var wb = new XLWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 100_000_000 });
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = formula;
+        Assert.AreEqual(3, (double)ws.Cell("A1").Value, 1e-12);
+
+        // The copy of the arguments is smaller than this limit, but not all arrays together.
+        using var wbWithLimit = new XLWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 2_000_000 });
+        var wsWithLimit = wbWithLimit.AddWorksheet();
+        wsWithLimit.Cell("A1").FormulaA1 = formula;
+        Assert.Throws<LimitExceededException>(() => _ = wsWithLimit.Cell("A1").Value);
+    }
+
+    // The points are not more than the variables, so the function goes through all points.
+    [TestCase("LINEST({1;2;4},{1,0,2,5;0,1,7,2;3,1,1,9},TRUE,TRUE)")]
+    [TestCase("LINEST({1;2;4},{1,0,2,5;0,1,7,2;3,1,1,9},FALSE,TRUE)")]
+    [TestCase("LINEST({5},{1,2,3,4},FALSE,TRUE)")]
+    [TestCase("LINEST({5},{1,2,3,4},TRUE,TRUE)")]
+    public void More_variables_than_points(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:E5").FormulaArrayA1 = formula;
+        Assert.AreEqual(1, ws.Cell("A3").Value);
+        Assert.AreEqual(0, ws.Cell("B4").Value);
+        Assert.AreEqual(0, ws.Cell("B5").Value);
     }
 
     [TestCase("LINEST({3;5;7},,{TRUE;FALSE})", 2, 17 / 7d)]

@@ -25,7 +25,7 @@ internal static class SpecialFunctions
     /// <summary>
     /// The smallest number that has the full number of digits.
     /// </summary>
-    private const double MinNormal = 2.2250738585072014E-308;
+    internal const double MinNormal = 2.2250738585072014E-308;
 
     private static readonly double LogSqrt2Pi = Math.Log(2 * Math.PI) / 2;
 

@@ -480,6 +480,22 @@ public class StatisticalDistributionTests
         Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
     }
 
+    // A quotient or a square in the calculation is out of the range of a double. The expected values have 16 digits.
+    [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,TRUE)", 0.6347464650133335)]
+    [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,FALSE)", 3.678700469954830e-306)]
+    [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,TRUE)", 0.3284099508721993)]
+    [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,FALSE)", 2.673648142301530e196)]
+    [TestCase("GAMMA.DIST(1E-200,0.001,1E200,TRUE)", 0.3983367031222318)]
+    [TestCase("GAMMA.DIST(1E-200,0.001,1E200,FALSE)", 3.983367031222318e196)]
+    [TestCase("GAMMA.INV(0.5,0.0009,1E200)", 1.870108458870937e-135)]
+    [TestCase("F.DIST.RT(1E308,1000,1)", 7.976851146277163e-155)]
+    [TestCase("GAUSS(1E-170)", 3.989422804014327e-171)]
+    [TestCase("GAUSS(-2E-9)", -7.978845608028654e-10)]
+    public void Range_of_double_does_not_change_result(string formula, double expected)
+    {
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), Math.Abs(expected) * 1e-11);
+    }
+
     // The tails have many terms, or the terms are 0. Each calculation needs less than a second.
     [TestCase("HYPGEOM.DIST(400000000,1000000000,1000000000,2000000000,TRUE)", 0)]
     [TestCase("HYPGEOM.DIST(600000000,1000000000,1000000000,2000000000,TRUE)", 1)]
@@ -507,9 +523,11 @@ public class StatisticalDistributionTests
     }
 
     [TestCase("BETA.DIST(0.999,1E-320,1E-320,TRUE)")]
+    [TestCase("BETA.DIST(0,2,2,TRUE,-1E308,1E308)")]
+    [TestCase("BETA.INV(0.5,2,2,-1E308,1E308)")]
     [TestCase("BETA.INV(1E-300,1E300,1E-320)")]
     [TestCase("GAMMA.DIST(1E308,1E-320,1,TRUE)")]
-    public void Calculation_with_smallest_shapes_is_num_error(string formula)
+    public void Calculation_out_of_range_of_double_is_num_error(string formula)
     {
         // The intermediate results are not finite. The result is an error, not a wrong number.
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));

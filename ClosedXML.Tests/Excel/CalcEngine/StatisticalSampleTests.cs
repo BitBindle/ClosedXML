@@ -92,6 +92,10 @@ public class StatisticalSampleTests
     [TestCase("TRIMMEAN({5,1,30},0)", 12)]
     [TestCase("HARMEAN({2,TRUE,\"5\"},6)", 3)]
     [TestCase("FISHERINV(0)", 0)]
+    // The sum of the squares, or the difference of the numbers, is out of the range of a double.
+    [TestCase("T.TEST({0,1.35E154},{0,-1.35E154},2,2)", 0.2928932188134524)]
+    [TestCase("T.TEST({0,1.35E154},{0,-1.35E154},2,3)", 0.2928932188134524)]
+    [TestCase("PERCENTRANK({-1E308,1E308},-5E307)", 0.25)]
     [TestCase("FISHERINV(1000)", 1)]
     [TestCase("Z.TEST({1,2,3},100)", 1)]
     [TestCase("T.TEST({1,2},{1,2,3},2,2)", 0.590801208053989)]
@@ -201,6 +205,14 @@ public class StatisticalSampleTests
     [TestCase("T.TEST({1E200,2,3},{1,5,3},2,2)", XLError.NumberInvalid)]
     [TestCase("F.TEST({1E200,2,3},{1,5,3})", XLError.NumberInvalid)]
     [TestCase("Z.TEST({1E200,2,3},3)", XLError.NumberInvalid)]
+    [TestCase("SLOPE({1,2,4},{1E200,2E200,4E200})", XLError.NumberInvalid)]
+    [TestCase("CORREL({1,2,4},{1E200,2E200,4E200})", XLError.NumberInvalid)]
+    [TestCase("RSQ({1,2,4},{1E200,2E200,4E200})", XLError.NumberInvalid)]
+    [TestCase("FORECAST.LINEAR(3E200,{1,2,4},{1E200,2E200,4E200})", XLError.NumberInvalid)]
+    // The ratio of the variances, or a reciprocal, is out of the range of a double.
+    [TestCase("F.TEST({0,1E150},{0,1E-150})", XLError.NumberInvalid)]
+    [TestCase("F.TEST({0,1E-150},{0,1E150})", XLError.NumberInvalid)]
+    [TestCase("HARMEAN({1E-320,5})", XLError.NumberInvalid)]
     public void Function_of_sample_error(string formula, XLError expected)
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));

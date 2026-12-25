@@ -375,6 +375,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
+            // The quotient is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff1) || !double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
+
             return sample.ProductDiff / Math.Sqrt(sample.SquareDiff1) / Math.Sqrt(sample.SquareDiff2);
         }
 
@@ -530,8 +534,12 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             // The counts have the order of the bins in the argument, but each bin starts at the end of the next smaller bin.
-            var order = Enumerable.Range(0, bins.Count).OrderBy(i => bins[i]).ToArray();
-            var limits = System.Array.ConvertAll(order, i => bins[i]);
+            // The first of equal bins has the smallest index, so it is the first one after the sort.
+            var limits = ctx.AllocateArray<(double Limit, int Index)>(bins.Count);
+            for (var i = 0; i < limits.Length; ++i)
+                limits[i] = (bins[i], i);
+
+            System.Array.Sort(limits);
             var counts = ctx.AllocateArray<double>(bins.Count + 1, 1);
             foreach (var number in data)
             {
@@ -542,14 +550,14 @@ namespace ClosedXML.Excel.CalcEngine
                 while (first < last)
                 {
                     var middle = (first + last) / 2;
-                    if (limits[middle] < number)
+                    if (limits[middle].Limit < number)
                         first = middle + 1;
                     else
                         last = middle;
                 }
 
                 // The last count is for the numbers above all bins.
-                counts[first < order.Length ? order[first] : order.Length, 0]++;
+                counts[first < limits.Length ? limits[first].Index : limits.Length, 0]++;
             }
 
             return new NumberArray(counts);
@@ -566,7 +574,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample1.Count < 2 || sample2.Count < 2 || sample1.SquareDiff == 0 || sample2.SquareDiff == 0)
                 return XLError.DivisionByZero;
 
-            var (lower, upper) = Distributions.GetTailsOfF(sample1.Variance / sample2.Variance, sample1.Count - 1, sample2.Count - 1);
+            // A ratio that is out of the range of a double has no tail.
+            var ratio = sample1.Variance / sample2.Variance;
+            if (ratio == 0 || !double.IsFinite(ratio))
+                return XLError.NumberInvalid;
+
+            var (lower, upper) = Distributions.GetTailsOfF(ratio, sample1.Count - 1, sample2.Count - 1);
             return 2 * Math.Min(lower, upper);
         }
 
@@ -596,6 +609,10 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             if (state.Count == 0 || !state.IsPositive)
+                return XLError.NumberInvalid;
+
+            // The reciprocal of the smallest numbers is infinite.
+            if (!double.IsFinite(state.InverseSum))
                 return XLError.NumberInvalid;
 
             return state.Count / state.InverseSum;
@@ -908,7 +925,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if (double.IsInfinity(previous) || double.IsInfinity(next))
                     return XLError.NoValueAvailable;
 
-                position += (x - previous) / (next - previous) - 1;
+                // The difference of two halves can't be infinite.
+                position += (x / 2 - previous / 2) / (next / 2 - previous / 2) - 1;
             }
 
             double rank;
@@ -1049,6 +1067,10 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
+
+            // The quotient is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff1) || !double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
 
             return sample.ProductDiff / sample.SquareDiff1 * (sample.ProductDiff / sample.SquareDiff2);
         }
@@ -1228,7 +1250,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (type == 2)
                 {
                     degreesOfFreedom = sample1.Count + sample2.Count - 2;
-                    squareError = (sample1.SquareDiff + sample2.SquareDiff) / degreesOfFreedom * (1d / sample1.Count + 1d / sample2.Count);
+
+                    // Divide before the addition, so the sum can't be infinite.
+                    var variance = sample1.SquareDiff / degreesOfFreedom + sample2.SquareDiff / degreesOfFreedom;
+                    squareError = variance * (1d / sample1.Count + 1d / sample2.Count);
                 }
                 else
                 {
@@ -1448,6 +1473,10 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
+
+            // The slope is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
 
             return new RegressionLine(sample.ProductDiff / sample.SquareDiff2, MeanY: sample.Mean1, MeanX: sample.Mean2);
         }
