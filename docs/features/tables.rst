@@ -389,13 +389,20 @@ A field has a label or a formula in the totals row. If you set one, ClosedXML re
 The formula of a `TotalsRowFunction` follows a new name of its field. The function `None` removes the formula from
 the cell.
 
-If you hide the totals row and show it again, ClosedXML writes the labels and the formulas again. This applies
-only to labels and formulas from `IXLTableField`, not to a formula that you set in a cell. A cell reference to
+The content of the totals cell is the total of the field. If you set a formula in the cell, it replaces the function or the
+label. The function is then `Custom`. If the formula is the same as the formula of a function, for example
+`SUBTOTAL(109,[Sold])`, the field gets this function. A value replaces the function with a label. If the table object is not
+in the sheet, it reads the cells before the next operation that uses the totals.
+
+If you hide the totals row and show it again, ClosedXML writes the labels and the formulas again. A cell reference to
 the hidden totals row becomes `#REF!`, as in Excel. A structured reference stays. A save with a hidden totals
 row does not write its labels and formulas.
 
 If you delete the full totals row, for example with its sheet row, the table does not keep its labels and
 formulas. An insert that moves the full totals row out of the sheet has the same result.
+
+If a `Resize` removes a column, the function of its total also goes. A label or a formula of the user stays in the sheet. It
+moves down with the totals row if the table gets more rows.
 
 Auto Filter
 ===========

@@ -629,9 +629,17 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
                 worksheet.Save();
 
-                // The save writes no label for a totals cell with a formula.
+                // The save writes the formula of each totals cell. A different program can write a label or a function.
                 var tablePart = package.WorkbookPart.WorksheetParts.Single().TableDefinitionParts.Single();
-                tablePart.Table!.Descendants<TableColumn>().First().TotalsRowLabel = "Total";
+                var columns = tablePart.Table!.Descendants<TableColumn>().ToList();
+                foreach (var column in columns.Take(2))
+                {
+                    column.TotalsRowFunction = null;
+                    column.TotalsRowFormula = null;
+                }
+
+                columns[0].TotalsRowLabel = "Total";
+                columns[1].TotalsRowFunction = TotalsRowFunctionValues.Sum;
                 tablePart.Table.Save();
             }
 

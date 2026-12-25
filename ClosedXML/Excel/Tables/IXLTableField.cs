@@ -115,7 +115,8 @@ namespace ClosedXML.Excel
         /// The totals row function.
         /// </value>
         /// <remarks>
-        /// The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>.
+        /// The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>. A new formula in
+        /// the <see cref="TotalsCell"/> replaces the function.
         /// <see cref="XLTotalsRowFunction.None"/> removes the formula of the cell, also a formula of the user. A label stays.
         /// </remarks>
         XLTotalsRowFunction TotalsRowFunction { get; set; }

@@ -161,7 +161,7 @@ namespace ClosedXML.Excel
                 OnChanged();
             }
 
-            var isTotalsRowChanged = ShowTotalsRow && Area.SliceFromBottom(1).Intersect(changedArea) is not null;
+            var isTotalsRowChanged = IsTotalsRowIn(changedArea);
             if (isHeaderRowChanged || (isTotalsRowChanged && !HasFieldPositions))
             {
                 var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
@@ -356,8 +356,18 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Read the header row again at the next read of the names, because the cell of a new formula can get a different text.
         /// </summary>
+        /// <remarks>A new formula in a totals cell replaces the total of the field.</remarks>
         internal void OnFormulaSet(Area changedArea)
         {
+            if (IsTotalsRowIn(changedArea))
+            {
+                // After a change of the columns, only the names give the positions of the fields.
+                if (!HasFieldPositions)
+                    ReadFieldNamesWithoutCellChange();
+
+                ReadTotals(changedArea);
+            }
+
             // Each new formula of the sheet calls the method for each table. So compare the row first.
             if (_lastRangeAddress?.FirstAddress.RowNumber is { } headerRow &&
                 headerRow >= changedArea.TopRow &&
@@ -402,7 +412,7 @@ namespace ClosedXML.Excel
         internal void ReadFieldNamesBeforeCalculation()
         {
             ReadFieldNamesAfterCalculation();
-            if (HasCurrentFieldNames || !ShowHeaderRow || !RangeAddress.IsValid || !HasTotalWithFunction())
+            if (HasCurrentFieldNames || !ShowHeaderRow || !RangeAddress.IsValid || !FieldsWithFunction.Any())
                 return;
 
             var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
@@ -433,7 +443,7 @@ namespace ClosedXML.Excel
 
                 var headerTexts = GetHeaderTexts(headerCells);
                 var hasUniqueNames = HasUniqueNames(headerTexts);
-                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || headerTexts.Contains(string.Empty) || HasTotalWithFunction())
+                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || headerTexts.Contains(string.Empty) || FieldsWithFunction.Any())
                     return FindName(name, hasUniqueNames ? GetFieldNames(headerTexts, null) : headerTexts);
             }
 
@@ -547,17 +557,30 @@ namespace ClosedXML.Excel
             return isReplaced;
         }
 
-        private bool HasTotalWithFunction()
+        /// <summary>
+        /// The fields whose totals cells have the formula of a function.
+        /// </summary>
+        internal IEnumerable<XLTableField> FieldsWithFunction => ShowTotalsRow && RangeAddress.IsValid ? _fieldNames.Values.Where(f => f.HasTotalWithFunction) : [];
+
+        /// <summary>
+        /// Change the totals of the fields to the contents of their totals cells. The content of the cell is the source of the
+        /// total. A table of the sheet reads the cell after each change of the cell. See <see cref="ReadFieldsAfterChange"/>,
+        /// <see cref="RefreshFieldsFromCells"/> and <see cref="OnFormulaSet"/>. A removed table does not know these changes, so
+        /// it reads all totals before an operation that uses them.
+        /// </summary>
+        private void ReadTotals()
         {
-            return ShowTotalsRow && _fieldNames.Values.Any(field => field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom));
+            if (RangeAddress.IsValid)
+                ReadTotals(Area);
         }
 
         /// <summary>
         /// Change the totals of the fields to the contents of their totals cells in the area.
         /// </summary>
-        private void ReadTotals(Area changedArea)
+        internal void ReadTotals(Area changedArea)
         {
-            if (!ShowTotalsRow || !HasFieldPositions || Area.SliceFromBottom(1).Intersect(changedArea) is not { } totals)
+            // In a move of the totals row, the cells of the row do not have the totals.
+            if (!ShowTotalsRow || !HasFieldPositions || _isTotalsRowKept || Area.SliceFromBottom(1).Intersect(changedArea) is not { } totals)
                 return;
 
             var firstIndex = totals.LeftColumn - Area.LeftColumn;
@@ -571,8 +594,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ReadFieldNames(XLCellShift shift)
         {
-            if (!shift.IsRowShift && RangeAddress.IsValid && shift.Area.LeftColumn <= Area.RightColumn &&
-                IsHeaderRowIn(new Area(shift.Area.TopRow, Area.LeftColumn, shift.Area.BottomRow, Area.RightColumn)))
+            if (!RangeAddress.IsValid || (shift.IsRowShift && IsMovedBy(shift)))
+                return;
+
+            if (IsHeaderRowIn(shift.MovedArea))
                 ReadUniqueFieldNames();
         }
 
@@ -669,6 +694,17 @@ namespace ClosedXML.Excel
             var headerRow = RangeAddress.FirstAddress.RowNumber;
             return headerRow >= area.TopRow && headerRow <= area.BottomRow &&
                    ShowHeaderRow && RangeAddress.IsValid && Area.SliceFromTop(1).Intersect(area) is not null;
+        }
+
+        /// <summary>
+        /// Does the area have a cell of the totals row?
+        /// </summary>
+        private Boolean IsTotalsRowIn(Area area)
+        {
+            // Each new formula of the sheet calls the method for each table. So compare the row first.
+            var totalsRow = RangeAddress.LastAddress.RowNumber;
+            return totalsRow >= area.TopRow && totalsRow <= area.BottomRow &&
+                   ShowTotalsRow && RangeAddress.IsValid && Area.SliceFromBottom(1).Intersect(area) is not null;
         }
 
         private void RescanFieldNames(bool hasTotalsCells = true)
@@ -1347,6 +1383,7 @@ namespace ClosedXML.Excel
                                 Worksheet.Workbook.TryGetTable(oldname, out var sourceTable) &&
                                 ReferenceEquals(sourceTable, this);
 
+            ReadTotals();
             _name = value;
 
             // Some totals row formula depend on the table name. Update them.
@@ -1432,6 +1469,16 @@ namespace ClosedXML.Excel
             {
                 var isChanged = _showTotalsRow != value;
 
+                // The new totals row does not have the totals, so a later read of a new name would lose them. A removed table
+                // does not know the changes of its header cells.
+                if (value && isChanged)
+                {
+                    if (!IsInTables)
+                        ForgetFieldNames();
+
+                    ReadChangedFieldNames();
+                }
+
                 // The table can insert a data row and the totals row.
                 using var filterChange = value && isChanged ? Worksheet.BeginFilterChange() : null;
                 if (value && isChanged)
@@ -1441,6 +1488,7 @@ namespace ClosedXML.Excel
                 }
                 else if (isChanged)
                 {
+                    ReadTotals();
                     this.Fields.ForEach(f => f.KeepTotalsRowFormula());
                     DeleteTotalsRowAndKeepFields();
                 }
@@ -1602,6 +1650,7 @@ namespace ClosedXML.Excel
             var tempArray = this.Fields.Select(f => f.Column).ToArray();
 
             ReadColumnFormulas(isRemoval: false);
+            ReadTotals();
             var movedFormulas = GetMovedTotalsRowFormulas(range, totalsRowChanged);
             var oldColumns = _fieldNames.Values.ToDictionary(f => f, f => Area.LeftColumn + f.Index);
 
@@ -1682,7 +1731,7 @@ namespace ClosedXML.Excel
                 {
                     var fieldColumn = f.Index + 1;
                     var c = ShownTotalsRow().Cell(fieldColumn);
-                    if (!c.IsEmpty() && hasNewHeaderRow && !oldFields.Contains(f))
+                    if (!c.IsEmpty() && !c.HasFormula && hasNewHeaderRow && !oldFields.Contains(f))
                     {
                         f.TotalsRowLabel = c.GetFormattedString();
                     }
@@ -1703,6 +1752,8 @@ namespace ClosedXML.Excel
                 // With more rows, the table already deleted the old totals row.
                 if (totalsRowChanged <= 0)
                     RemoveOldTotals(oldColumns, oldTotalsRowNumber, insertedColumns);
+                else
+                    RestoreTotalsOfRemovedFields(oldColumns, movedFormulas);
             }
 
             return this;
@@ -1729,6 +1780,23 @@ namespace ClosedXML.Excel
                 var isRemoved = _fieldNames.GetValueOrDefault(field.LastReadName) != field;
                 if (inserted is not null || isRemoved)
                     field.RemoveOldTotal(new Point(row, column), isRemoved);
+            }
+        }
+
+        /// <summary>
+        /// Write the labels and the formulas of the user for the removed columns. The table deleted them with the old totals row,
+        /// so they move to the new totals row.
+        /// </summary>
+        private void RestoreTotalsOfRemovedFields(Dictionary<XLTableField, int> oldColumns, Dictionary<XLTableField, XLHiddenTotalsRowFormula> movedFormulas)
+        {
+            var area = Area;
+            foreach (var (field, column) in oldColumns.Where(x => x.Value < area.LeftColumn || x.Value > area.RightColumn))
+            {
+                var cell = Worksheet.Cell(area.BottomRow, column);
+                if (movedFormulas.TryGetValue(field, out var formula))
+                    formula.WriteTo(cell);
+                else if (field.TotalsRowLabelText is not null)
+                    cell.SetValue(field.TotalsRowLabel, setTableHeader: false, checkMergedRanges: true);
             }
         }
 

@@ -33,7 +33,7 @@ namespace ClosedXML.Excel
         private readonly SearchValues<string>? _oldNames;
 
         /// <summary>
-        /// The columns of the sheet whose total has a function. The rename of the field already wrote its formula.
+        /// The columns of the sheet whose total has a function and the current name of its field. The table wrote the formula.
         /// </summary>
         private readonly HashSet<int> _columnsWithNewTotal;
 
@@ -44,8 +44,11 @@ namespace ClosedXML.Excel
 
         /// <param name="table">The table of the fields. The fields already have their new names.</param>
         /// <param name="renamedFields">The renamed fields and their old names. The field is <c>null</c> if the table lost it.</param>
-        /// <param name="changesTotals">Do the totals with a function still have the old names?</param>
-        internal XLFieldRename(XLTable table, IReadOnlyCollection<(XLTableField? Field, string OldName)> renamedFields, bool changesTotals)
+        /// <param name="isAfterCalculation">
+        /// Do the totals with a function still have the old names? If a reference cannot have the old or the new name, the table
+        /// already wrote the total. See <see cref="XLTableField.SetNameAfterCalculation"/>.
+        /// </param>
+        internal XLFieldRename(XLTable table, IReadOnlyCollection<(XLTableField? Field, string OldName)> renamedFields, bool isAfterCalculation)
         {
             _table = table;
             _tableName = table.Worksheet.Workbook.TryGetTable(table.Name, out var tableOfName) && tableOfName == table ? table.Name : null;
@@ -56,20 +59,18 @@ namespace ClosedXML.Excel
             _oldNames = _newNames.Keys.All(static name => Ascii.IsValid(name))
                 ? SearchValues.Create(_newNames.Keys.Select(ColumnReferenceVisitor.QuoteName).ToArray(), StringComparison.OrdinalIgnoreCase)
                 : null;
-            KeepsResults = changesTotals && !_newNames.ContainsValue(null);
-            _columnsWithNewTotal = changesTotals || !table.ShowTotalsRow || !table.RangeAddress.IsValid
-                ? []
-                : renamedFields
-                    .Select(x => x.Field)
-                    .OfType<XLTableField>()
-                    .Where(field => field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom))
-                    .Select(field => table.Area.LeftColumn + field.Index)
-                    .ToHashSet();
+
+            var fieldsWithoutReferences = renamedFields.Where(x => !ColumnReferenceVisitor.CanReferTo(x.OldName)).Select(x => x.Field).ToHashSet();
+            KeepsResults = isAfterCalculation && fieldsWithoutReferences.Count == 0 && !_newNames.ContainsValue(null);
+            _columnsWithNewTotal = table.FieldsWithFunction
+                .Where(field => !isAfterCalculation || fieldsWithoutReferences.Contains(field) || !ColumnReferenceVisitor.CanReferTo(field.LastReadName))
+                .Select(field => table.Area.LeftColumn + field.Index)
+                .ToHashSet();
         }
 
         /// <summary>
-        /// Do the formulas with the new names have the same results as before? After a calculation, only a reference that becomes
-        /// <c>#REF!</c> changes a result.
+        /// Do the formulas with the new names have the same results as before? After a calculation, only a name that a reference
+        /// cannot have changes a result.
         /// </summary>
         internal bool KeepsResults { get; }
 
