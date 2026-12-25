@@ -161,6 +161,10 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   number, a logical value and a blank cell are texts for the search. An error never matches.
 * With more than one lookup value, the argument ``if_not_found`` of ``XLOOKUP`` must be one value. For a
   range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find.
+* An array that the calculation creates can have at most 67,108,864 items. This is the number of cells in
+  64 full columns. A formula that needs a larger array gives ``#NUM!``, e.g. ``SUM(1:1048576*2)`` or
+  ``MDETERM(1:1048576)``. The limit also applies to the array that ``IXLWorksheet.EvaluateFormula``
+  returns. Without this limit, one formula needs hundreds of gigabytes of memory.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.

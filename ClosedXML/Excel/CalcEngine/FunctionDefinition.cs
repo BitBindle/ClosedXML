@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Exceptions;
 
 namespace ClosedXML.Excel.CalcEngine
 {
@@ -118,13 +119,32 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            return Invoke(ctx, args);
+            try
+            {
+                return Invoke(ctx, args);
+            }
+            catch (ArrayTooLargeException)
+            {
+                return XLError.NumberInvalid;
+            }
         }
 
         /// <summary>
         /// Evaluate the function with array formula semantic.
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
+        {
+            try
+            {
+                return CallItems(ctx, args);
+            }
+            catch (ArrayTooLargeException)
+            {
+                return XLError.NumberInvalid;
+            }
+        }
+
+        private AnyValue CallItems(CalcContext ctx, Span<AnyValue> args)
         {
             if (_flags.HasFlag(FunctionFlags.ReturnsArray) && _allowRanges == AllowRange.All)
             {
@@ -195,6 +215,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 for (var column = 0; column < totalColumns; ++column)
                 {
+                    // One item can need a long time, and an array can have all its items in one row.
+                    ctx.ThrowIfCancelled();
                     var itemArg = new AnyValue[args.Length];
                     for (var i = 0; i < itemArg.Length; ++i)
                     {

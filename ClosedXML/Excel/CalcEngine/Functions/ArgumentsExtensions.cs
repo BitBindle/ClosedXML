@@ -69,8 +69,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 else
                 {
                     var valuesIterator = collection.TryPickT0(out var array, out var reference)
-                        ? array!
-                        : reference!.GetCellsValues(ctx);
+                        ? ctx.GetNonBlankValues(array!)
+                        : ctx.GetNonBlankValues(reference!);
                     foreach (var value in valuesIterator)
                     {
                         ctx.ThrowIfCancelled();

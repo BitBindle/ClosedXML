@@ -68,28 +68,6 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
-        /// <summary>
-        /// An iterator over all nonblank cells of the range. Some cells can be iterated
-        /// over multiple times (e.g. a union of two ranges with overlapping cells).
-        /// </summary>
-        public IEnumerable<ScalarValue> GetCellsValues(CalcContext ctx)
-        {
-            foreach (var area in Areas)
-            {
-                for (var row = area.FirstAddress.RowNumber; row <= area.LastAddress.RowNumber; ++row)
-                {
-                    for (var column = area.FirstAddress.ColumnNumber; column <= area.LastAddress.ColumnNumber; ++column)
-                    {
-                        var cellValue = ctx.GetCellValue(area.Worksheet, row, column);
-                        if (!cellValue.IsBlank)
-                        {
-                            yield return cellValue;
-                        }
-                    }
-                }
-            }
-        }
-
         public static OneOf<Reference, XLError> RangeOp(Reference lhs, Reference rhs, XLWorksheet contextWorksheet)
         {
             var lhsWorksheets = lhs.Areas.Count == 1
