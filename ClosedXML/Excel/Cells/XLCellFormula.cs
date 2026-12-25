@@ -374,6 +374,26 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Change the references to a deleted sheet to <c>#REF!</c>.
+        /// </summary>
+        /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
+        /// <param name="sheetName">The name of the sheet of the formula.</param>
+        /// <param name="visitor">The visitor for the deleted sheet.</param>
+        internal void DeleteSheet(Point origin, string sheetName, DeletedSheetVisitor visitor)
+        {
+            // The input cells of a data table are always in the sheet of the data table.
+            if (Type == FormulaType.DataTable)
+                return;
+
+            var a1 = ShiftText(A1, sheetName, origin, visitor);
+            if (a1 == A1)
+                return;
+
+            A1 = a1;
+            IsDirty = true;
+        }
+
+        /// <summary>
         /// Get a copy of the formula that uses new names of tables.
         /// </summary>
         /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
