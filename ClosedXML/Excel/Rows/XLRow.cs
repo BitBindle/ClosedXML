@@ -142,6 +142,7 @@ namespace ClosedXML.Excel
             int rowNum = RowNumber();
 
             // Check before the rows collection changes.
+            XLWorksheet.ThrowIfInsertDoesNotFit(rowNum + 1, numberOfRows, rows: true);
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: true, rowNum + 1, numberOfRows))
             {
                 Worksheet.Internals.RowsCollection.ShiftRowsDown(rowNum + 1, numberOfRows);
@@ -179,6 +180,7 @@ namespace ClosedXML.Excel
                 return Worksheet.Row(rowNum - 1).InsertRowsBelow(numberOfRows);
             }
 
+            XLWorksheet.ThrowIfInsertDoesNotFit(rowNum, numberOfRows, rows: true);
             using (ArrayFormulaShiftCheck.BeginInsertOfLines(Worksheet, rows: true, rowNum, numberOfRows))
             {
                 Worksheet.Internals.RowsCollection.ShiftRowsDown(rowNum, numberOfRows);

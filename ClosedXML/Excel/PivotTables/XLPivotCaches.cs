@@ -97,6 +97,11 @@ namespace ClosedXML.Excel
             ChangeSourceAreas(oldSheetName, area => new SheetArea(newSheetName, area));
         }
 
+        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        {
+            // A cache can stay without its source, because it has a copy of the data.
+        }
+
         #endregion
 
         #region ISheetListener
