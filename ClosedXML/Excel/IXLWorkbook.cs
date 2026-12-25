@@ -155,8 +155,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// <para>
         /// A cell with a <see cref="DateTime"/> value has the same date in each date system. A formula and the file have
-        /// the serial date of the date system. A number and the result of a formula do not change in a save, so in a
-        /// cell with a date format they are serial dates of the date system.
+        /// the serial date of the date system. A number and the result of a formula do not change in a save. So in a
+        /// cell with a date format, they are serial dates of the date system.
         /// </para>
         /// <para>
         /// <see cref="IXLCell.GetValue{T}"/> converts a number to a <see cref="DateTime"/> with the date system of the

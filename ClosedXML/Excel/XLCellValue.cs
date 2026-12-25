@@ -290,6 +290,11 @@ namespace ClosedXML.Excel
                 return false;
             if (ScalarValue.TextToNumber(text, culture, TimeProvider.System, use1904DateSystem).TryPickT0(out var number, out _))
                 return number;
+
+            // A DateTime of a cell before 1904-01-01 has a negative serial date, but a formula does not accept such a text.
+            if (use1904DateSystem && ScalarValue.TextToNumber(text, culture, TimeProvider.System, use1904DateSystem: false).TryPickT0(out var number1900, out _))
+                return number1900 - XLHelper.Calendar1904Offset;
+
             if (XLErrorParser.TryParseError(text, out var error))
                 return error;
 
@@ -642,7 +647,7 @@ namespace ClosedXML.Excel
                 var number = GetUnifiedNumber();
 
                 // The date 1900-02-29 does not exist, so a DateTime cannot have it. A serial date before it is one day less than
-                // the OLE Automation date, so a value that comes from the first possible DateTime has a smaller number.
+                // the OLE Automation date. So the first possible DateTime has a smaller number.
                 if ((IsDateTime && number < 60 ? number + 1 : number).IsValidOADateNumber() && number is not (>= 60 and < 61))
                 {
                     value = number.ToSerialDateTime();

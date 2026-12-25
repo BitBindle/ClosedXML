@@ -488,7 +488,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var numberOffset = startFlag == 3 ? 0 : 1;
 
-            // Because the date is a serial date of the 1900 date system that is not negative, there is no need to deal with UTC vs Gregorian calendar.
+            // The date is a serial date of the 1900 date system and is not negative. So there is no need to deal with UTC vs Gregorian calendar.
             // It is affected by 1900 bug, so no accurate weekdays before 1900-02-29. It was Wednesday BTW :)
             var weekday = WeekdayCalc(serialDate, weekStartOffset.Value, numberOffset);
             return weekday;

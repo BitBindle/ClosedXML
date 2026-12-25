@@ -519,8 +519,34 @@ public class Date1904SystemTests
         CollectionAssert.AreEqual(new[] { 3 }, GetVisibleRows(ws));
     }
 
+    /// <summary>
+    /// A cell can have a <c>DateTime</c> before the first day of the date system. Its serial date is negative.
+    /// </summary>
+    [Test]
+    [Issue("333")]
+    public void Filter_finds_a_date_before_1904()
+    {
+        using var wb = CreateWorkbook();
+        var ws = CreateDates(wb);
+        ws.Cell("A2").Value = new DateTime(1903, 12, 31, 6, 0, 0);
+        ws.Cell("A3").Value = new DateTime(1900, 1, 1);
+        var column = ws.Range("A1:A5").SetAutoFilter().Column(1);
+
+        column.NotEqualTo("1903-12-31 06:00");
+        CollectionAssert.AreEqual(new[] { 3, 4, 5 }, GetVisibleRows(ws));
+
+        column.GreaterThan(new DateTime(1903, 12, 31));
+        CollectionAssert.AreEqual(new[] { 2, 4, 5 }, GetVisibleRows(ws));
+
+        using var loaded = new XLWorkbook(PackageEditor.Save(wb));
+        loaded.Worksheet(1).AutoFilter.Reapply();
+        CollectionAssert.AreEqual(new[] { 2, 4, 5 }, GetVisibleRows(loaded.Worksheet(1)));
+    }
+
     [TestCase("42370", new[] { 4, 5 })]
     [TestCase("2020-01-02", new[] { 4, 5 })]
+    [TestCase("01/01/1903 00:00:00", new[] { 2, 3, 4, 5 })]
+    [TestCase("text", new int[0])]
     [Issue("333")]
     public void Filter_of_a_file_has_a_serial_date_from_1904(string filterValue, int[] expectedRows)
     {

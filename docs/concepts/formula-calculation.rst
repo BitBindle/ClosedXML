@@ -359,18 +359,23 @@ numbers, defined names and data validations. A copy of a sheet to a workbook wit
 the other date system also keeps the numbers. In both cases, a cell with a
 ``DateTime`` value keeps its date.
 
-The functions have these rules of Excel in the 1904 date system:
+The functions have these rules in the 1904 date system. They agree with recorded
+results of Excel, except for ``DATE``, ``WORKDAY``, ``WORKDAY.INTL`` and
+``COUPPCD``. For a date before 1904-01-01 in these four functions, there is no
+recorded result.
 
 * A text with a date before 1904-01-01 is not a date, e.g.
   ``=DATEVALUE("1903-12-31")`` gives ``#VALUE!``.
 * ``DATE`` doesn't give a date before 1904-01-01. ``=DATE(1903,12,31)`` gives
   ``#NUM!``.
 * ``EDATE``, ``EOMONTH``, ``WORKDAY``, ``WORKDAY.INTL`` and ``COUPPCD`` give a
-  negative serial date for a date from 1900-01-01 to 1903-12-31, e.g.
-  ``=WORKDAY(DATE(1904,1,1),-1)`` gives ``-1``. An earlier date is ``#NUM!``.
+  negative serial date for a date before 1904-01-01, e.g.
+  ``=WORKDAY(DATE(1904,1,1),-1)`` gives ``-1``. The lowest result is ``-1462``.
+  An earlier date is ``#NUM!``.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` also accept these negative serial dates.
-  The other functions with a date argument, e.g. ``YEAR`` and ``WORKDAY``, give
-  ``#NUM!``.
+  The other date functions, e.g. ``YEAR`` and ``WORKDAY``, give ``#NUM!``. The
+  financial functions with a date, e.g. ``COUPPCD`` and ``XIRR``, give
+  ``#VALUE!``.
 * ``TEXT`` formats a negative serial date with a minus sign, e.g.
   ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the
