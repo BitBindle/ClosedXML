@@ -47,16 +47,18 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Does the delete remove the totals row of a table? The last row of the table is then a data row.
+        /// Does the transpose remove the totals row of a table? The last row of the table is then a data row. The insert can move
+        /// the row out of the sheet, or the delete can remove it.
         /// </summary>
         /// <param name="tableArea">The area of the table with the totals row.</param>
-        internal bool DeletesTotalsRowOf(Area tableArea)
+        internal bool RemovesTotalsRowOf(Area tableArea)
         {
-            if (_delete is not { IsRowShift: true } delete)
+            var area = _insert is { } insert && insert.MovesFullWidthOf(tableArea) ? insert.Apply(tableArea) : tableArea;
+            if (area is not { } shiftedArea)
                 return false;
 
-            var area = _insert is { } insert && insert.MovesFullWidthOf(tableArea) ? insert.Apply(tableArea) : tableArea;
-            return area is { } shiftedArea && delete.Area.Covers(shiftedArea.SliceFromBottom(1));
+            return shiftedArea.Height < tableArea.Height ||
+                   (_delete is { IsRowShift: true } delete && delete.Area.Covers(shiftedArea.SliceFromBottom(1)));
         }
 
         /// <summary>

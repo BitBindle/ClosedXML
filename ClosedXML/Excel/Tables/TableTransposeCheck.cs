@@ -84,7 +84,7 @@ internal sealed class TableTransposeCheck
     {
         var newArea = GetNewArea(table);
         var hadDataRow = table.Area.Height > (table.ShowHeaderRow ? 1 : 0) + (table.ShowTotalsRow ? 1 : 0);
-        var hasTotalsRow = table.ShowTotalsRow && (ReferenceEquals(table, _range) || !_transposition.DeletesTotalsRowOf(table.Area));
+        var hasTotalsRow = table.ShowTotalsRow && (ReferenceEquals(table, _range) || !_transposition.RemovesTotalsRowOf(table.Area));
         var otherRows = (table.ShowHeaderRow ? 1 : 0) + (hasTotalsRow ? 1 : 0);
 
         // A table can already be without a data row, for example after a load or a delete of its rows.

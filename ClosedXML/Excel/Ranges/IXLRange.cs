@@ -366,8 +366,9 @@ namespace ClosedXML.Excel
         /// <param name="transposeOption">How to handle the surrounding cells when transposing the range.</param>
         /// <exception cref="ArgumentException">Two fields of a table would get the same name. The method does not change the sheet.</exception>
         /// <exception cref="InvalidOperationException">
-        /// The method would move a table over a different table, over the autofilter of the sheet or over an array formula. Or a
-        /// table would lose its last data row. Or the range has cells of an array formula. The method does not change the sheet.
+        /// The method would move a table over a different table or over the autofilter of the sheet. Or it would move an array
+        /// formula or a data table with more than one cell into a table. Or a table would lose its last data row. Or the range has
+        /// cells of an array formula. The method does not change the sheet.
         /// </exception>
         void Transpose(XLTransposeOptions transposeOption);
 

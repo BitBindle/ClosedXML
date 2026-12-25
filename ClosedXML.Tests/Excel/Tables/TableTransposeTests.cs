@@ -106,6 +106,10 @@ internal class TableTransposeTests
         {
             ws.Range("H8:H9").CreateTable("Second").ShowTotalsRow = true;
         }),
+        ("totals row moves out of the sheet", "H5:I5", "Second H1048575:H1048576", ws =>
+        {
+            ws.Range("H1048574:H1048575").CreateTable("Second").ShowTotalsRow = true;
+        }),
         ("table with two columns", "Second", "Second G9:I10", ws => ws.Range("G9:H11").CreateTable("Second")),
         ("autofilter moves next to a table", "H6:H8", "First F4:G9", ws =>
         {
