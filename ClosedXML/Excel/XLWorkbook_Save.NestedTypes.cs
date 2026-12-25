@@ -71,6 +71,12 @@ namespace ClosedXML.Excel
             internal Dictionary<XLConditionalFormat, int> ConditionalFormatPriorities { get; } = new(ReferenceEqualityComparer.Instance);
 
             /// <summary>
+            /// The priorities of the conditional formats in the extension lists of the sheets. The key has the id of the rule in
+            /// upper case. The extension of a pivot table must have the same priority.
+            /// </summary>
+            internal Dictionary<(IXLWorksheet Sheet, string RuleId), int> ExtensionRulePriorities { get; } = new();
+
+            /// <summary>
             /// The ids of the worksheets with a selected tab.
             /// </summary>
             internal HashSet<uint> SelectedTabs { get; } = new();
