@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,6 +18,59 @@ internal static class RegularExpressions
         ce.RegisterFunction("REGEXEXTRACT", 2, 4, RegexExtract, FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.ReturnsArray); // Returns the parts of a text that match a regular expression
         ce.RegisterFunction("REGEXREPLACE", 3, 5, RegexReplace, FunctionFlags.Scalar | FunctionFlags.Future); // Replaces the parts of a text that match a regular expression
         ce.RegisterFunction("REGEXTEST", 2, 3, RegexTest, FunctionFlags.Scalar | FunctionFlags.Future); // Checks if a part of a text matches a regular expression
+    }
+
+    /// <summary>
+    /// Find the first item with a match of a regular expression, for the match mode 3 of XLOOKUP and XMATCH. A number, a
+    /// logical value and a blank value are texts for the search. The case of the letters matters.
+    /// </summary>
+    /// <param name="ctx">The context of the formula.</param>
+    /// <param name="target">The pattern. It is not an error.</param>
+    /// <param name="items">The items in one column.</param>
+    /// <param name="fromLast">Does the search start at the last item?</param>
+    /// <param name="index">The 0-based index of the found item, or -1.</param>
+    /// <returns>The error, if the pattern is not correct or if a match needs too much time.</returns>
+    internal static XLError? FindItem(CalcContext ctx, ScalarValue target, Array items, bool fromLast, out int index)
+    {
+        index = -1;
+        if (!target.ToText(ctx.Culture).TryPickT0(out var patternText, out var error))
+            return error;
+
+        if (!TryGetPattern(patternText, ignoresCase: false, out var pattern))
+            return XLError.IncompatibleValue;
+
+        // The items after the used height are blank, so one of them is enough.
+        var usedHeight = items.UsedHeight;
+        var hasBlankEnd = usedHeight < items.Height;
+        var foundIndex = -1;
+        var result = Search(() =>
+        {
+            if (hasBlankEnd && fromLast && IsMatch(ScalarValue.Blank))
+            {
+                foundIndex = items.Height - 1;
+                return true;
+            }
+
+            for (var i = fromLast ? usedHeight - 1 : 0; fromLast ? i >= 0 : i < usedHeight; i += fromLast ? -1 : 1)
+            {
+                ctx.ThrowIfCancelled();
+                if (IsMatch(items[i, 0]))
+                {
+                    foundIndex = i;
+                    return true;
+                }
+            }
+
+            if (hasBlankEnd && !fromLast && IsMatch(ScalarValue.Blank))
+                foundIndex = usedHeight;
+
+            return true;
+        });
+
+        index = foundIndex;
+        return result.TryPickError(out error) ? error : null;
+
+        bool IsMatch(ScalarValue item) => item.ToText(ctx.Culture).TryPickT0(out var text, out _) && pattern.GetMatches(ctx, text).Any();
     }
 
     private static AnyValue RegexTest(CalcContext ctx, Span<AnyValue> args)
@@ -167,11 +221,17 @@ internal static class RegularExpressions
         if (ignoresCase is not (0 or 1))
             return false;
 
-        if (PcrePattern.TryGet(text, ignoresCase == 1, out var result))
-        {
-            pattern = result;
+        if (!TryGetPattern(text, ignoresCase == 1, out var result))
+            return false;
+
+        pattern = result;
+        return true;
+    }
+
+    private static bool TryGetPattern(string text, bool ignoresCase, [NotNullWhen(true)] out PcrePattern? pattern)
+    {
+        if (PcrePattern.TryGet(text, ignoresCase, out pattern))
             return true;
-        }
 
         // .NET does not have all items of a pattern of Excel.
         CalculationRecorder.Current?.EngineDifference();

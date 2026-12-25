@@ -123,7 +123,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("COUNTIF(A1:A3,\"a~*~?~~\")")]
         // A label of a database function, when the label and a column both have the letter i. A text criterion with a
         // ~ at the end.
-        [TestCase("DCOUNTA(D1:D2,\"KIWI\",A1:A3)", Locale, Engine)]
+        [TestCase("DCOUNTA(D1:D2,\"KIWI\",A1:A3)", Locale)]
         [TestCase("DCOUNTA({\"pear\";1},\"pear\",{\"pear\";\"a~\"})", Engine)]
         // Each kind once for each cell, in the order of the kinds.
         [TestCase("\"1\"+\"2\"+LEN(1)+COUNTIF(A1:A3,\"a~b\")+COUNTIF(A1:A3,REPT(\"a\",256))", Locale, Engine)]
