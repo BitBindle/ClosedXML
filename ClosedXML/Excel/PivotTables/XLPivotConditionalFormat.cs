@@ -47,4 +47,15 @@ internal class XLPivotConditionalFormat
     {
         _area.Add(pivotArea);
     }
+
+    /// <summary>
+    /// Update the indexes of the areas after a change of the pivot table. The method removes an area that refers to an object that
+    /// is gone.
+    /// </summary>
+    /// <returns><c>false</c>, if the method removed the last area.</returns>
+    internal bool TryUpdateIndexes(XLPivotIndexMap map)
+    {
+        var removedCount = _area.RemoveAll(area => !area.TryUpdateIndexes(map));
+        return removedCount == 0 || _area.Count > 0;
+    }
 }
