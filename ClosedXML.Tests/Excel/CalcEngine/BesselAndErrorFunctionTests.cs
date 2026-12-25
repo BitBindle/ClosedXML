@@ -161,6 +161,18 @@ public class BesselAndErrorFunctionTests
         Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(0).Within(1E-100));
     }
 
+    [TestCase("BESSELI(1E300,0)")]
+    [TestCase("BESSELI(3E307,0)")]
+    [TestCase("BESSELI(3E307,1)")]
+    [TestCase("BESSELI(-3E307,1)")]
+    [TestCase("BESSELI(1.7E308,0)")]
+    [TestCase("BESSELI(-1.7E308,1)")]
+    [TestCase("BESSELI(1.7E308,10000000)")]
+    public void Function_without_limit_is_an_error_for_a_large_number(string formula)
+    {
+        Assert.That(XLWorkbook.EvaluateExpr(formula), Is.EqualTo((XLCellValue)XLError.NumberInvalid));
+    }
+
     [TestCase("BESSELI(NOW()*0+10,50)")]
     [TestCase("BESSELJ(NOW()*0+10,2)")]
     [TestCase("BESSELJ(NOW()*0+100,20)")]

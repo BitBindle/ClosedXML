@@ -164,7 +164,8 @@ internal static class BesselFunctions
             return order == 0 ? 1 : 0;
 
         var length = double.Hypot(order, x);
-        var logarithm = GetModifiedExponent(x, order, length) - Math.Log(2 * Math.PI * length) / 2;
+        // The product 2 * PI * length can be infinite.
+        var logarithm = GetModifiedExponent(x, order, length) - (Math.Log(2 * Math.PI) + Math.Log(length)) / 2;
         if (logarithm > OverflowLogarithm)
             return double.PositiveInfinity;
 
