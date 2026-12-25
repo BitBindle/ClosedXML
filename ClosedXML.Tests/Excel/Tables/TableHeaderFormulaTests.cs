@@ -1029,6 +1029,135 @@ internal class TableHeaderFormulaTests
         Assert.AreEqual("Column1,Column12,Column1!", GetNames(table));
     }
 
+    [Test]
+    [Issue("312")]
+    public void Copy_keeps_a_header_formula_that_reads_the_total_of_its_column([Values] bool copySheet, [Values] bool otherWorkbook, [Values] bool isCalculated)
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, "\"n\"&B5");
+        table.Field(0).TotalsRowLabel = "Total";
+        if (isCalculated)
+            Assert.AreEqual("n9", table.Worksheet.Cell("B1").Value);
+
+        using var target = new XLWorkbook();
+        var targetWorkbook = otherWorkbook ? target : wb;
+        var copy = (XLTable)(copySheet
+            ? table.Worksheet.CopyTo(targetWorkbook, "Copy").Tables.Single()
+            : table.CopyTo(targetWorkbook.AddWorksheet("Copy")));
+
+        foreach (var checkedTable in new[] { copy, table })
+        {
+            var ws = checkedTable.Worksheet;
+            Assert.AreEqual("a,n9,c", GetNames(checkedTable));
+            Assert.AreEqual("\"n\"&B5", ws.Cell("B1").FormulaA1);
+            Assert.AreEqual("n9", ws.Cell("B1").Value);
+            Assert.AreEqual("SUBTOTAL(109,[n9])", ws.Cell("B5").FormulaA1);
+            Assert.AreEqual(9, ws.Cell("B5").Value);
+            Assert.AreEqual("Total", checkedTable.Field(0).TotalsRowLabel);
+        }
+
+        // The copy has its own total.
+        copy.Worksheet.Cell("B2").Value = 12;
+        Assert.AreEqual("n19", copy.Worksheet.Cell("B1").Value);
+        Assert.AreEqual("n9", table.Worksheet.Cell("B1").Value);
+        using var file = PackageEditor.Save(targetWorkbook);
+        AssertFileHasOneName(file, copy.Name);
+    }
+
+    [Test]
+    [Issue("312")]
+    public void Copy_of_a_sheet_keeps_header_formulas_that_read_the_totals_of_other_tables_and_defined_names([Values] bool otherWorkbook)
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("E1").InsertData(new object[] { new object[] { "e", "f" }, new object[] { 1, 10 }, new object[] { 2, 20 }, new object[] { 3, 30 } });
+        var second = ws.Range("E1:F4").CreateTable("Second");
+        second.ShowTotalsRow = true;
+        second.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("B1").FormulaA1 = "\"n\"&F5";
+        ws.Cell("E1").FormulaA1 = "\"m\"&B5";
+        ws.DefinedNames.Add("Suffix", "={\"x\"}");
+        ws.Cell("F1").FormulaA1 = "\"f\"&Suffix";
+        using var target = new XLWorkbook();
+
+        var copy = otherWorkbook ? ws.CopyTo(target, "Copy") : ws.CopyTo("Copy");
+
+        Assert.AreEqual("\"n\"&F5", copy.Cell("B1").FormulaA1);
+        Assert.AreEqual("n60", copy.Cell("B1").Value);
+        Assert.AreEqual("\"m\"&B5", copy.Cell("E1").FormulaA1);
+        Assert.AreEqual("m9", copy.Cell("E1").Value);
+        Assert.AreEqual("\"f\"&Suffix", copy.Cell("F1").FormulaA1);
+        Assert.AreEqual("fx", copy.Cell("F1").Value);
+        CollectionAssert.AreEqual(new[] { "a,n60,c", "m9,fx" }, copy.Tables.OrderBy(t => t.RangeAddress.FirstAddress.ColumnNumber).Select(t => GetNames((XLTable)t)));
+    }
+
+    [Test]
+    [Issue("312")]
+    public void Copy_of_a_sheet_with_equal_header_texts_throws_before_a_change()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:B1").Value = "x";
+        ws.Range("A1:B2").CreateTable();
+
+        Assert.Throws<ArgumentException>(() => ws.CopyTo("Copy"));
+
+        Assert.AreEqual(1, wb.Worksheets.Count);
+    }
+
+    [TestCase("\"n\"&B1", "b")]
+    [TestCase("\"n\"&B4", "b")]
+    [TestCase("\"n\"&SUM(B2:B3)", "n5")]
+    [Issue("312")]
+    public void New_table_with_a_header_formula_that_reads_its_own_column_does_not_throw(string formula, string name)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { new object[] { "a", "b" }, new object[] { 1, 2 }, new object[] { 1, 3 } });
+        ws.Cell("B4").FormulaA1 = "SUBTOTAL(109,Data[b])";
+        ws.Cell("B1").FormulaA1 = formula;
+
+        // The table has no totals row, so B4 is a data cell of the column. Thus "n"&B4 is a circular reference.
+        var table = (XLTable)ws.Range("A1:B4").CreateTable("Data");
+
+        Assert.AreEqual("a," + name, GetNames(table));
+        Assert.AreEqual(formula, ws.Cell("B1").FormulaA1);
+        PackageEditor.Save(wb).Dispose();
+    }
+
+    [Test]
+    [Issue("312")]
+    public void Load_does_not_calculate_a_header_formula_without_a_result([Values("\"n\"&B5", "Other!A1")] string formula, [Values("", " t=\"str\"")] string type)
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, "\"b\"");
+        wb.AddWorksheet("Other").Cell("A1").Value = "n9";
+        table.Worksheet.Cell("H2").FormulaA1 = "Other!A1";
+        table.Worksheet.Cell("H3").FormulaA1 = "B1&1";
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, validate: true, evaluateFormulae: true);
+        using var file = PackageEditor.Edit(saved, "xl/worksheets/sheet1.xml", sheet =>
+        {
+            sheet = System.Text.RegularExpressions.Regex.Replace(sheet, "<x:c r=\"B1\"[^>]*>.*?</x:c>", "<x:c r=\"B1\"" + type + "><x:f>" + System.Security.SecurityElement.Escape(formula) + "</x:f></x:c>");
+            return System.Text.RegularExpressions.Regex.Replace(sheet, "(<x:c r=\"(?:B5|H2)\")[^>]*>(<x:f>.*?</x:f>)<x:v>.*?</x:v></x:c>", "$1>$2</x:c>");
+        });
+
+        using var loaded = new XLWorkbook(file);
+
+        // The field has the name of the table part until the calculation.
+        var loadedTable = (XLTable)loaded.Table("Data");
+        var ws = loadedTable.Worksheet;
+        Assert.AreEqual(formula, ws.Cell("B1").FormulaA1);
+        Assert.IsTrue(((XLCell)ws.Cell("B1")).NeedsRecalculation);
+        Assert.AreEqual("a,b,c", GetNames(loadedTable));
+
+        // The file has the result b1 for this formula.
+        Assert.AreEqual("b1", ((XLCell)ws.Cell("H3")).CachedValue);
+        Assert.AreEqual("n91", ws.Cell("H3").Value);
+        Assert.AreEqual("n9", ws.Cell("H2").Value);
+        Assert.AreEqual("n9", ws.Cell("B1").Value);
+        Assert.AreEqual("a,n9,c", GetNames(loadedTable));
+        Assert.AreEqual(9, ws.Cell("B5").Value);
+    }
+
     /// <summary>
     /// The header cell <c>B1</c> has the text <c>b</c> until a calculation gives it the text of <c>H1</c>.
     /// </summary>

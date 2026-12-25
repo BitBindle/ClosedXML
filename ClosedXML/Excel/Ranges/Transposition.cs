@@ -47,6 +47,21 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Does the transpose remove the totals row of a table? The last row of the table is then a data row. The insert can move
+        /// the row out of the sheet, or the delete can remove it.
+        /// </summary>
+        /// <param name="tableArea">The area of the table with the totals row.</param>
+        internal bool RemovesTotalsRowOf(Area tableArea)
+        {
+            var area = _insert is { } insert && insert.MovesFullWidthOf(tableArea) ? insert.Apply(tableArea) : tableArea;
+            if (area is not { } shiftedArea)
+                return false;
+
+            return shiftedArea.Height < tableArea.Height ||
+                   (_delete is { IsRowShift: true } delete && delete.Area.Covers(shiftedArea.SliceFromBottom(1)));
+        }
+
+        /// <summary>
         /// Get the old place of the content of a cell.
         /// </summary>
         /// <returns>The old place, or <c>null</c> if the cell is empty after the transpose.</returns>
