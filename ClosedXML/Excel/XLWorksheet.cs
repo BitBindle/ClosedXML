@@ -647,14 +647,16 @@ namespace ClosedXML.Excel
             if (this.IsDeleted)
                 throw new InvalidOperationException($"`{this.Name}` has been deleted and cannot be copied.");
 
-            // A new name changes the formula of a total, so read the names before the copy of the cells.
+            // A new name changes the formula of a total, so read the names before the copy of the cells. A table with two equal
+            // header texts has no fields. The read throws before the first change.
             foreach (var table in Tables)
             {
                 if (table.RangeAddress.IsValid)
-                    table.ReadCalculatedFieldNames();
+                    _ = table.GetCalculatedFieldNames();
             }
 
             using var heldNames = new FieldNameHold(Tables);
+            using var copiedNames = new FieldNameHold();
 
             var targetSheet = (XLWorksheet)workbook.WorksheetsInternal.Add(newSheetName, position);
 
@@ -721,8 +723,9 @@ namespace ClosedXML.Excel
             foreach (var picture in Pictures)
                 picture.CopyToSheetCopy(targetSheet);
 
-            CopyTablesTo(targetSheet);
+            CopyTablesTo(targetSheet, copiedNames);
             DefinedNames.ForEach<XLDefinedName>(nr => nr.CopyTo(targetSheet)); // Names must modify table references, so keep the order.
+            copiedNames.ReplaceChangedHeaderFormulas();
             // Pivot tables that share a cache also share its copy in another workbook.
             var pivotCaches = new Dictionary<XLPivotCache, XLPivotCache>();
             foreach (var pivotTable in PivotTables)
@@ -778,7 +781,9 @@ namespace ClosedXML.Excel
         /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
         /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
         /// </summary>
-        private void CopyTablesTo(XLWorksheet targetSheet)
+        /// <param name="targetSheet">The copy of the sheet.</param>
+        /// <param name="copiedNames">The copies keep the names of their fields until the dispose of the object.</param>
+        private void CopyTablesTo(XLWorksheet targetSheet, FieldNameHold copiedNames)
         {
             var newNames = new Dictionary<string, string>();
             var usedNames = TableNameGenerator.GetTableNames(targetSheet.Workbook);
@@ -789,7 +794,7 @@ namespace ClosedXML.Excel
             foreach (var table in Tables)
             {
                 var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);
-                copies.Add(table, table.CopyTo(targetSheet, copyData: false, newName));
+                copies.Add(table, table.CopyTo(targetSheet, copyData: false, newName, copiedNames));
                 if (newName != table.Name)
                     newNames.Add(table.Name, newName);
             }
@@ -2105,7 +2110,17 @@ namespace ClosedXML.Excel
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
         }
 
-        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean keepArea = false)
+        /// <param name="range">The range of the table.</param>
+        /// <param name="name">The name of the table.</param>
+        /// <param name="addToTables">Is the table a table of the sheet?</param>
+        /// <param name="setAutofilter">Does the table show its autofilter?</param>
+        /// <param name="checkExcelNameRules">Throw if the name breaks a rule of Excel?</param>
+        /// <param name="hasHeaderRow">Is the first row of the range the header row?</param>
+        /// <param name="hasOwnFields">
+        /// Does the caller set the fields from a file or from the source of a copy? The table then keeps the range and does not
+        /// read its cells.
+        /// </param>
+        internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean hasOwnFields = false)
         {
             // The other callers already checked all cells. A file can have tables whose blank cells overlap, so the load permits them.
             CheckRangeNotOverlappingOtherEntities(range, onlyCellsWithContent: true);
@@ -2114,7 +2129,7 @@ namespace ClosedXML.Excel
             // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
             // has the area of its source, which has only the header row after the delete of all data rows. The insert of a
             // row would move the cells below the copy.
-            if (range.RowCount() == 1 && hasHeaderRow && !keepArea)
+            if (range.RowCount() == 1 && hasHeaderRow && !hasOwnFields)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
@@ -2142,7 +2157,7 @@ namespace ClosedXML.Excel
                         cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
                 }
 
-                Tables.Add(table);
+                Tables.Add(table, readCells: !hasOwnFields);
             }
 
             if (setAutofilter && !table.ShowAutoFilter)

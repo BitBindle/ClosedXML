@@ -568,7 +568,7 @@ internal class StructuredReferenceDependencyTests
         using var saved = new MemoryStream();
         source.SaveAs(saved, new SaveOptions { EvaluateFormulasBeforeSaving = true });
 
-        // Without a value, the load of the table calculates the header cell.
+        // Without a value, the load of the table sets the result of the header cell.
         using var file = AddFormulaToHeaderCell(saved, "D1");
         using var wb = new XLWorkbook(file);
         var loaded = wb.Worksheet(1);

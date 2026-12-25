@@ -335,7 +335,10 @@ for ``_xlfn._xlws.SORT(A1:A9)``. An array formula is in braces, e.g. ``{=A1:A3*2
   ``=T[@[a b]:[c]]`` for ``T[[#This Row],[a b]:[c]]``. In the table ``T``, the text is ``=[@a]``. A change of a table
   marks ``FORMULATEXT`` as dirty. The text for a reference to the full table is ``=ROWS(T)`` and not ``=ROWS(T[])``.
 * The names of functions, the references, the logical values and the errors are in upper case. A number has at most 15
-  digits. The names of sheets and of parameters keep the case of the formula.
+  digits, but a number that needs an exponent keeps its text. The names of sheets and of parameters keep the case of
+  the formula.
+* A reference to a different workbook keeps the index of the file, e.g. ``=[1]Sheet1!A1``. Excel shows the name of the
+  workbook.
 
 Regular expressions
 ===================
