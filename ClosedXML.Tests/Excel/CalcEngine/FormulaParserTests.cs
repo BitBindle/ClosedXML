@@ -589,7 +589,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var ws = wb.AddWorksheet();
             ws.Cell("A1").FormulaA1 = DeepFormula(nesting);
 
-            var exception = RunOnThread(() => _ = ws.Cell("A1").Value, 256 * 1024);
+            var exception = RunOnThread(() => _ = ws.Cell("A1").Value, SmallStackSize);
 
             Assert.That(exception, Is.TypeOf<ExpressionParseException>());
         }
@@ -609,12 +609,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             var dependencies = RunOnThread(
                 () => formula.AstRoot.Accept(new DependenciesContext(new SheetArea(ws.Name, Area.Parse("A1")), wb), new DependenciesVisitor()),
-                256 * 1024);
+                SmallStackSize);
             var functions = new FunctionRegistry();
             MathTrig.Register(functions);
             var calculation = RunOnThread(
                 () => formula.AstRoot.Accept(new CalcContext(wb.CalcEngine, CultureInfo.InvariantCulture, wb, ws, null), new CalculationVisitor(functions)),
-                256 * 1024);
+                SmallStackSize);
 
             Assert.That(dependencies, Is.TypeOf<ExpressionParseException>());
             Assert.That(calculation, Is.TypeOf<ExpressionParseException>());
@@ -629,6 +629,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             'A' => string.Concat(Enumerable.Repeat("ABS(", 1600)) + "1" + new string(')', 1600),
             _ => throw new ArgumentOutOfRangeException(nameof(nesting))
         };
+
+        /// <summary>
+        /// The size of a stack that is too small for a deep formula. On Linux, a new thread can get the stack of an ended thread
+        /// that is at most four times larger. A different test has a stack of 1 MB, so this size is less than 256 KB.
+        /// </summary>
+        private const int SmallStackSize = 240 * 1024;
 
         private static Exception RunOnThread(Action action, int maxStackSize)
         {
