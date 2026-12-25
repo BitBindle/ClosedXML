@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClosedXML.Parser;
 
@@ -19,9 +20,15 @@ namespace ClosedXML.Excel
         /// </summary>
         private readonly SearchValues<string> _allNames;
 
+        private readonly IReadOnlyCollection<XLTable> _otherTables;
+
         /// <param name="newNames">The new names. The key is the old name. The formulas get all names in one pass.</param>
-        internal XLTableRename(IReadOnlyDictionary<string, string> newNames)
+        /// <param name="otherTables">
+        /// The other tables with an old name. A file can have equal names. The totals of these tables keep the name.
+        /// </param>
+        internal XLTableRename(IReadOnlyDictionary<string, string> newNames, IReadOnlyCollection<XLTable>? otherTables = null)
         {
+            _otherTables = otherTables ?? [];
             _newNames = new Dictionary<string, string>(newNames, XLTables.NameComparer);
             _usedNames = new HashSet<string>(newNames.Values, XLTables.NameComparer);
             _allNames = SearchValues.Create(newNames.Keys.Concat(newNames.Values).ToArray(), StringComparison.OrdinalIgnoreCase);
@@ -33,6 +40,13 @@ namespace ClosedXML.Excel
         internal bool HasFormulaWithNewName { get; private set; }
 
         internal override bool KeepsResults => true;
+
+        internal override bool KeepsFormula(XLWorksheet sheet, Point point) => _otherTables.Any(table => table.IsTotalWithFunction(sheet, point));
+
+        /// <summary>
+        /// Get the new name of a table. The method gives <c>false</c> if the name does not change.
+        /// </summary>
+        internal bool TryGetNewName(string name, [NotNullWhen(true)] out string? newName) => _newNames.TryGetValue(name, out newName);
 
         protected override bool CanHaveOldName(string formula, bool isInTable) => formula.AsSpan().ContainsAny(_allNames);
 

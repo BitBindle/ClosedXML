@@ -557,10 +557,7 @@ namespace ClosedXML.Excel
             if (cell.HasFormula)
             {
                 // Excel always writes the name of the table.
-                var (functionCode, columnReference) = GetTotalsRowFunctionArguments();
-                var isFormulaOfFunction = new[] { string.Empty, table.Name }.Any(tableName =>
-                    cell.FormulaA1.Equals($"SUBTOTAL({functionCode},{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase));
-                if (isFormulaOfFunction)
+                if (IsFormulaOfFunction(cell.FormulaA1, string.Empty) || IsFormulaOfFunction(cell.FormulaA1, table.Name))
                     return;
 
                 totalsRowFunction = XLTotalsRowFunction.Custom;
@@ -571,6 +568,22 @@ namespace ClosedXML.Excel
                 totalsRowFunction = XLTotalsRowFunction.None;
                 totalsRowLabel = cell.CachedValue.IsBlank ? null : cell.CachedValue.ToString(CultureInfo.CurrentCulture);
             }
+        }
+
+        /// <summary>
+        /// Does the total have a function and not a formula or a label of the user?
+        /// </summary>
+        internal bool HasTotalFunction => totalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom);
+
+        /// <summary>
+        /// Is the formula the one that Excel writes for the function of the total?
+        /// </summary>
+        /// <param name="formula">The formula of the totals cell.</param>
+        /// <param name="tableName">The name of the table in the formula. It is empty if the formula omits the name.</param>
+        internal bool IsFormulaOfFunction(string formula, string tableName)
+        {
+            var (functionCode, columnReference) = GetTotalsRowFunctionArguments();
+            return formula.Equals($"SUBTOTAL({functionCode},{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase);
         }
 
         internal void UpdateTableFieldTotalsRowFormula()

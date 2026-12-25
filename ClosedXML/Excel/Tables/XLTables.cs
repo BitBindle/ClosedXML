@@ -253,6 +253,12 @@ namespace ClosedXML.Excel
 
             foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
                 formula.RenameReferences(rename);
+
+            if (rename is XLTableRename tableRename)
+            {
+                foreach (var table in tables.Where(table => !IsListed(table)))
+                    table.OnOtherTableRenamed(tableRename);
+            }
         }
 
         private void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)

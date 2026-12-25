@@ -57,7 +57,7 @@ namespace ClosedXML.Excel
                 : renamedFields
                     .Select(x => x.Field)
                     .OfType<XLTableField>()
-                    .Where(field => field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom))
+                    .Where(field => field.HasTotalFunction)
                     .Select(field => table.Area.LeftColumn + field.Index)
                     .ToHashSet();
         }
@@ -68,7 +68,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal override bool KeepsResults { get; }
 
-        internal override bool HasNewTotal(XLWorksheet sheet, Point point)
+        internal override bool KeepsFormula(XLWorksheet sheet, Point point)
         {
             return IsInTable(sheet, point) && point.Row == _table.Area.BottomRow && _columnsWithNewTotal.Contains(point.Column);
         }

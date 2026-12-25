@@ -402,7 +402,7 @@ namespace ClosedXML.Excel
         internal void RenameReferences(XLReferenceRename rename, XLWorksheet sheet, Point origin)
         {
             // The input cells of a data table are not structured references.
-            if (Type != FormulaType.DataTable && !rename.HasNewTotal(sheet, origin))
+            if (Type != FormulaType.DataTable && !rename.KeepsFormula(sheet, origin))
                 A1 = rename.Rename(A1, sheet, origin);
         }
 

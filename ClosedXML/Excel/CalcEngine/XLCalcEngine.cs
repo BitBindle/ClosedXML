@@ -329,16 +329,22 @@ namespace ClosedXML.Excel.CalcEngine
         {
             OnContentChanged();
 
+            if (!HasCleanFormulas)
+                return;
+
+            // The filter gets the name of the table, so it can give a different answer, also for a different case.
+            if (table.Worksheet.Workbook.CalculationNameFilter is not null)
+                OnTableChanged(table.Worksheet, table.Name);
+
             // INDIRECT also ignores the case of a name.
-            if (!HasCleanFormulas || XLTables.NameComparer.Equals(oldName, table.Name))
+            if (XLTables.NameComparer.Equals(oldName, table.Name))
                 return;
 
             _hasRenamedTable = true;
             _dependencyTree?.RenameTable(oldName, table.Name);
 
-            // The filter gets the name of the table, so it can give a different answer.
             var isChanged = _changedTables.Remove(oldName);
-            if (isChanged || isNewNameUsed || table.Worksheet.Workbook.CalculationNameFilter is not null)
+            if (isChanged || isNewNameUsed)
                 OnTableChanged(table.Worksheet, table.Name);
         }
 

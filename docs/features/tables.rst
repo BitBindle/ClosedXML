@@ -165,7 +165,7 @@ one for comparison.
 Table name
 ==========
 
-Table has a name. Name of the table must be unique across a worksheet. The table name
+Table has a name. Name of the table must be unique across a workbook. The table name
 can be used in formulas through structured references, e.g. `=SUM(PastryTable[Sales])`
 instead of referencing column cells directly.
 

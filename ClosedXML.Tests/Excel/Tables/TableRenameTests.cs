@@ -254,44 +254,78 @@ public class TableRenameTests
         CollectionAssert.AreEqual(new XLCellValue[] { 6, 6 }, ws.Cells("A1:A2").Select(cell => cell.Value));
     }
 
-    [Test]
+    [TestCase("Second")]
+    [TestCase("SECOND")]
     [Issue("317")]
-    public void Name_belongs_to_the_first_sheet_that_has_it()
+    public void Name_of_a_table_of_a_different_sheet_changes_nothing(string name)
     {
-        // The API gives each new table a unique name, but a file can have two tables with the same name.
         using var wb = new XLWorkbook();
         var first = CreateTable(wb);
         var second = CreateTable(wb, "S2", "Second");
-        second.Name = "T";
         second.ShowTotalsRow = true;
         second.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        second.Worksheet.Cell("A2").Value = 11;
         var ws = wb.AddWorksheet("Other");
         ws.Cell("A1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("A2").FormulaA1 = "SUM(Second[A])";
+        wb.RecalculateAllFormulas();
 
-        second.Name = "V";
-        Assert.AreEqual("SUM(T[A])", ws.Cell("A1").FormulaA1);
-        Assert.AreEqual("SUBTOTAL(109,V[First Name])", second.Worksheet.Cell("B5").FormulaA1);
+        Assert.Throws<ArgumentException>(() => first.Name = name);
+        Assert.Throws<ArgumentException>(() => second.Name = "T");
 
-        second.Name = "T";
-        first.Name = "V";
-        Assert.AreEqual("SUM(V[A])", ws.Cell("A1").FormulaA1);
+        Assert.AreEqual(("T", "Second"), (first.Name, second.Name));
+        Assert.AreEqual(("SUM(T[A])", "SUM(Second[A])"), (ws.Cell("A1").FormulaA1, ws.Cell("A2").FormulaA1));
+        Assert.AreEqual("SUBTOTAL(109,Second[First Name])", second.Worksheet.Cell("B5").FormulaA1);
+        Assert.False(ws.Cells("A1:A2").Any(cell => cell.NeedsRecalculation));
+        Assert.AreEqual((6, 16), ((double)ws.Cell("A1").Value, (double)ws.Cell("A2").Value));
+
+        // The sheet does not list a removed table, but the user can add it again.
+        first.Worksheet.Tables.Remove("T");
+        Assert.Throws<ArgumentException>(() => first.Name = name);
+        Assert.DoesNotThrow(() => second.Name = "T");
     }
 
     [Test]
     [Issue("317")]
-    public void Formulas_do_not_use_a_different_table_with_the_new_name()
+    public void New_name_of_one_of_two_equal_names_changes_only_its_references([Values] bool isFirstRenamed, [Values] bool readBefore)
     {
-        using var wb = new XLWorkbook();
-        CreateTable(wb);
-        var second = CreateTable(wb, "S2", "Second");
-        var ws = wb.AddWorksheet("Other");
-        ws.Cell("A1").FormulaA1 = "SUM(Second[A])";
-        Assert.AreEqual(6, ws.Cell("A1").Value);
+        using var file = CreateFileWithEqualNames();
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("Other");
+        var firstTotal = wb.Worksheet("S").Cell("B5");
+        var secondTotal = wb.Worksheet("S2").Cell("B5");
+        if (readBefore)
+            wb.RecalculateAllFormulas();
 
-        second.Name = "T";
+        // The formulas mean the table of the first sheet with the name. A total with a function always belongs to its table.
+        var table = wb.Worksheet(isFirstRenamed ? "S" : "S2").Tables.Single();
+        table.Name = "V";
 
-        Assert.AreEqual("SUM(Second[A])", ws.Cell("A1").FormulaA1);
-        Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value);
+        var (firstName, secondName) = isFirstRenamed ? ("V", "T") : ("T", "V");
+        Assert.AreEqual(($"SUM({firstName}[A])", $"{firstName}[A]"), (ws.Cell("A1").FormulaA1, wb.DefinedName("Name")!.RefersTo));
+        Assert.AreEqual($"SUBTOTAL(109,{firstName}[First Name])", firstTotal.FormulaA1);
+        Assert.AreEqual($"SUBTOTAL(109,{secondName}[First Name])", secondTotal.FormulaA1);
+        Assert.AreEqual((6, 6), ((double)ws.Cell("A1").Value, (double)ws.Cell("A2").Value));
+        Assert.AreEqual((60, 150), ((double)firstTotal.Value, (double)secondTotal.Value));
+
+        table.Name = "W";
+        Assert.AreEqual($"SUM({(isFirstRenamed ? "W" : "T")}[A])", ws.Cell("A1").FormulaA1);
+        wb.Worksheet("S").Cell("A2").Value = 101;
+        wb.Worksheet("S2").Cell("B2").Value = 200;
+        Assert.AreEqual((106, 106, 250), ((double)ws.Cell("A1").Value, (double)ws.Cell("A2").Value, (double)secondTotal.Value));
+        Assert.True(wb.Worksheets.SelectMany(sheet => sheet.Tables).All(t => t.Field("First Name").TotalsRowFunction == XLTotalsRowFunction.Sum));
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Table_cannot_get_the_name_of_two_equal_names([Values("T", "t")] string name)
+    {
+        using var file = CreateFileWithEqualNames();
+        using var wb = new XLWorkbook(file);
+        var third = CreateTable(wb, "S3", "Third");
+
+        Assert.Throws<ArgumentException>(() => third.Name = name);
+        Assert.AreEqual("Third", third.Name);
     }
 
     [Test]
@@ -335,6 +369,51 @@ public class TableRenameTests
         Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("First Name").TotalsRowFunction);
         Assert.AreEqual(("SUBTOTAL(109,V[First Name])", (XLCellValue)60), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
         Assert.AreEqual("SUM(T[A])", ws.Cell("A5").FormulaA1);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Total_of_a_removed_table_does_not_follow_a_different_table([Values] bool isRenamed)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        var other = CreateTable(wb, "S2", "Other");
+        other.Worksheet.Cell("B2").Value = 100;
+        ws.Tables.Remove("T");
+
+        other.Name = "T";
+        other.Name = "Z";
+        if (isRenamed)
+            table.Name = "V";
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("First Name").TotalsRowFunction);
+        Assert.AreEqual(($"SUBTOTAL(109,{(isRenamed ? "V" : "T")}[First Name])", (XLCellValue)60), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
+    }
+
+    [TestCase("SUM(T[A])")]
+    [TestCase("SUBTOTAL(109,Other[First Name])")]
+    [TestCase("SUBTOTAL(109,T[First Name])+1")]
+    [Issue("317")]
+    public void New_formula_in_the_total_of_a_removed_table_stays(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        CreateTable(wb, "S2", "Other");
+        ws.Tables.Remove("T");
+        ws.Cell("B5").FormulaA1 = formula;
+
+        table.Name = "V";
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(XLTotalsRowFunction.Custom, table.Field("First Name").TotalsRowFunction);
+        Assert.AreEqual(formula, ws.Cell("B5").FormulaA1);
     }
 
     [TestCase("")]
@@ -466,9 +545,10 @@ public class TableRenameTests
         Assert.DoesNotThrow(() => cache.Refresh());
     }
 
-    [Test]
+    [TestCase("V")]
+    [TestCase("t")]
     [Issue("317")]
-    public void Calculation_name_filter_gets_the_new_name()
+    public void Calculation_name_filter_gets_the_new_name(string newName)
     {
         using var file = new MemoryStream();
         using (var source = new XLWorkbook())
@@ -477,13 +557,40 @@ public class TableRenameTests
             source.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = true });
         }
 
-        using var wb = new XLWorkbook(file, new LoadOptions { CalculationNameFilter = (_, name) => name != "V" });
+        using var wb = new XLWorkbook(file, new LoadOptions { CalculationNameFilter = (_, name) => name != newName });
         var cell = wb.Worksheet("S").Cell("F1");
         Assert.AreEqual(6, cell.Value);
 
-        wb.Table("T").Name = "V";
+        wb.Table("T").Name = newName;
 
         Assert.Throws<InvalidOperationException>(() => _ = cell.Value);
+    }
+
+    /// <summary>
+    /// Creates a file whose sheets <c>S</c> and <c>S2</c> have a table with the name <c>T</c>. The API does not permit equal names.
+    /// </summary>
+    private static MemoryStream CreateFileWithEqualNames()
+    {
+        var file = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            foreach (var table in new[] { CreateTable(wb), CreateTable(wb, "S2", "Second") })
+            {
+                table.ShowTotalsRow = true;
+                table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+            }
+
+            wb.Worksheet("S2").Cell("B2").Value = 100;
+            wb.DefinedNames.Add("Name", "T[A]");
+            var ws = wb.AddWorksheet("Other");
+            ws.Cell("A1").FormulaA1 = "SUM(T[A])";
+            ws.Cell("A2").FormulaA1 = "SUM(Name)";
+            wb.SaveAs(file);
+        }
+
+        PackageEditor.Edit(file, "xl/tables/table2.xml", xml => xml.Replace("\"Second\"", "\"T\""));
+        PackageEditor.Edit(file, "xl/worksheets/sheet2.xml", xml => xml.Replace("Second[", "T["));
+        return file;
     }
 
     private static MemoryStream CreateFileWithSparkline()

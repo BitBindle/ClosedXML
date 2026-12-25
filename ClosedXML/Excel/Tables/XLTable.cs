@@ -549,7 +549,7 @@ namespace ClosedXML.Excel
 
         private bool HasTotalWithFunction()
         {
-            return ShowTotalsRow && _fieldNames.Values.Any(field => field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom));
+            return ShowTotalsRow && _fieldNames.Values.Any(field => field.HasTotalFunction);
         }
 
         /// <summary>
@@ -1306,7 +1306,16 @@ namespace ClosedXML.Excel
         public String Name
         {
             get { return _name ?? throw new InvalidOperationException("The table has no name."); }
-            set { SetName(value, checkExcelRules: true); }
+            set
+            {
+                if (_name == value) return;
+
+                // Else the formulas of the other table would use this table. A load can give two tables the same name.
+                if (Worksheet.Workbook.WorksheetsInternal.Any<XLWorksheet>(sheet => sheet.Tables.TryGetTable(value, out var table) && !ReferenceEquals(table, this)))
+                    throw new ArgumentException($"There is already a table named '{value}' in the workbook.", nameof(value));
+
+                SetName(value, checkExcelRules: true);
+            }
         }
 
         /// <summary>
@@ -1359,24 +1368,54 @@ namespace ClosedXML.Excel
             if (hasReferences)
                 Worksheet.Workbook.PivotCachesInternal.OnTableRenamed(oldname, value);
 
-            if (hasReferences && IsTableOfName())
+            // The totals of a different table with the old name stay. After the rename, their name means their own table.
+            var otherTables = Worksheet.Workbook.WorksheetsInternal
+                .Select<XLWorksheet, XLTable?>(sheet => sheet.Tables.TryGetTable(oldname, out var table) && !ReferenceEquals(table, this) ? table : null)
+                .OfType<XLTable>()
+                .ToList();
+
+            if (hasReferences)
             {
-                var rename = new XLTableRename(new Dictionary<string, string> { { oldname, value } });
+                var rename = new XLTableRename(new Dictionary<string, string> { { oldname, value } }, otherTables);
                 Worksheet.Workbook.WorksheetsInternal.OnReferencesRenamed(rename);
-                Worksheet.Workbook.CalcEngine.OnTableRenamed(oldname, this, rename.HasFormulaWithNewName);
+                if (otherTables.Count == 0)
+                {
+                    Worksheet.Workbook.CalcEngine.OnTableRenamed(oldname, this, rename.HasFormulaWithNewName);
+                    return;
+                }
             }
             else
             {
                 RenameInTotals(oldname);
-                XLTables.OnChanged(this, oldname);
-                OnChanged();
             }
+
+            XLTables.OnChanged(this, oldname);
+            OnChanged();
         }
 
         /// <summary>
-        /// The name that the formulas of the totals have, if the table got a new name while the sheet did not have the table.
+        /// The name that the formulas of the totals have, if it is not the name of the table. The name of a removed table can change,
+        /// and a different table can get the name and change it in all formulas.
         /// </summary>
         private string? _nameInTotals;
+
+        /// <summary>
+        /// Call after a rename of a different table, if the sheet does not have this table.
+        /// </summary>
+        internal void OnOtherTableRenamed(XLTableRename rename)
+        {
+            if (_name is not null && rename.TryGetNewName(_nameInTotals ?? _name, out var newName))
+                _nameInTotals = newName;
+        }
+
+        /// <summary>
+        /// Is the cell a total with a function?
+        /// </summary>
+        internal bool IsTotalWithFunction(XLWorksheet sheet, Point point)
+        {
+            return sheet == Worksheet && ShowTotalsRow && RangeAddress.IsValid && point.Row == Area.BottomRow && Area.Contains(point) &&
+                   _fieldNames.Values.Any(field => field.HasTotalFunction && field.Index == point.Column - Area.LeftColumn);
+        }
 
         /// <summary>
         /// Does the name of the table mean this table in a formula?
@@ -1386,7 +1425,9 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Change the name in the formulas of the totals with a function. The other formulas stay the same.
         /// </summary>
-        private void RenameInTotals(string oldName)
+        /// <param name="oldName">The name of the table in the formulas.</param>
+        /// <param name="keepsOtherFormulas">Does a total stay if it does not have the formula of its function?</param>
+        private void RenameInTotals(string oldName, bool keepsOtherFormulas = false)
         {
             if (!ShowTotalsRow || !RangeAddress.IsValid)
                 return;
@@ -1394,11 +1435,14 @@ namespace ClosedXML.Excel
             var rename = new XLTableRename(new Dictionary<string, string> { { oldName, Name } });
             foreach (var field in _fieldNames.Values)
             {
-                if (field.TotalsRowFunction is XLTotalsRowFunction.None or XLTotalsRowFunction.Custom || field.Index >= ColumnCount())
+                if (!field.HasTotalFunction || field.Index >= ColumnCount())
                     continue;
 
                 var cell = (XLCell)ShownTotalsRow().Cell(field.Index + 1);
                 var formula = cell.FormulaA1;
+                if (keepsOtherFormulas && !field.IsFormulaOfFunction(formula, oldName))
+                    continue;
+
                 var renamedFormula = rename.Rename(formula);
                 if (renamedFormula != formula)
                     cell.WriteFormulaA1(renamedFormula);
@@ -1986,8 +2030,9 @@ namespace ClosedXML.Excel
 
             if (_nameInTotals is { } nameInTotals)
             {
+                // The user can write a different formula in the totals row of a removed table.
                 _nameInTotals = null;
-                RenameInTotals(nameInTotals);
+                RenameInTotals(nameInTotals, keepsOtherFormulas: true);
             }
 
             // The header cells of a removed table can change.

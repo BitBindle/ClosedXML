@@ -19,9 +19,9 @@ namespace ClosedXML.Excel
         internal virtual bool KeepsResults => false;
 
         /// <summary>
-        /// Is the cell a total whose formula already has the new names?
+        /// Does the formula of the cell stay the same? A total can already have the new names.
         /// </summary>
-        internal virtual bool HasNewTotal(XLWorksheet sheet, Point point) => false;
+        internal virtual bool KeepsFormula(XLWorksheet sheet, Point point) => false;
 
         /// <summary>
         /// Get the formula of a cell or of a rule with the new names.
