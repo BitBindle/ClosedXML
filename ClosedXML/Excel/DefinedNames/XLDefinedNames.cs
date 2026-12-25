@@ -114,9 +114,7 @@ namespace ClosedXML.Excel
                 }
             }
 
-            var namedRange = new XLDefinedName(this, name, validateName, rangeAddress, comment);
-            _namedRanges.Add(name, namedRange);
-            return namedRange;
+            return Add(name, new XLDefinedName(this, name, validateName, rangeAddress, comment));
         }
 
         public IXLDefinedName Add(String name, IXLRange range, String? comment)
@@ -128,31 +126,38 @@ namespace ClosedXML.Excel
         public IXLDefinedName Add(String name, IXLRanges ranges, String? comment)
         {
             var formula = string.Join(",", ranges.Select(r => r.RangeAddress.ToStringFixed(XLReferenceStyle.A1, true)));
-            var namedRange = new XLDefinedName(this, name, true, formula, comment);
-            _namedRanges.Add(name, namedRange);
-            return namedRange;
+            return Add(name, new XLDefinedName(this, name, true, formula, comment));
         }
 
         internal XLDefinedName Add(String name, XLDefinedName namedRange)
         {
             _namedRanges.Add(name, namedRange);
+            OnChanged(name);
             return namedRange;
         }
 
         public void Delete(String rangeName)
         {
-            _namedRanges.Remove(rangeName);
+            if (_namedRanges.Remove(rangeName))
+                OnChanged(rangeName);
         }
 
         public void Delete(Int32 rangeIndex)
         {
-            _namedRanges.Remove(_namedRanges.ElementAt(rangeIndex).Key);
+            Delete(_namedRanges.ElementAt(rangeIndex).Key);
         }
 
         public void DeleteAll()
         {
+            var names = _namedRanges.Keys.ToList();
             _namedRanges.Clear();
+            names.ForEach(OnChanged);
         }
+
+        /// <summary>
+        /// Call after a change of a name or of its formula. The formulas that use the name become dirty.
+        /// </summary>
+        internal void OnChanged(String name) => Workbook.CalcEngine.OnNameChanged(Worksheet, name);
 
         /// <summary>
         /// Returns a subset of named ranges that do not have invalid references.

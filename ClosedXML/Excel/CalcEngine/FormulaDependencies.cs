@@ -25,7 +25,8 @@ namespace ClosedXML.Excel.CalcEngine
         public IReadOnlyCollection<SheetArea> Areas => _areas;
 
         /// <summary>
-        /// A collection of names in the formula. If a name changes (added, deleted),
+        /// A collection of names in the formula and in the formulas of these names. A name without
+        /// a sheet uses the sheet of the formula. If a name changes (added, deleted, redefined),
         /// the formula dependencies should be refreshed, because new name might refer to
         /// different references (e.g. a name previously referred to <c>A5</c> and is redefined
         /// to <c>B7</c> or just value <c>7</c> =&gt; formula no longer depends on <c>A5</c>).
