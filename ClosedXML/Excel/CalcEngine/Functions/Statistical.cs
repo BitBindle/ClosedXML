@@ -15,14 +15,12 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("AVERAGEA", 1, 255, AverageA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("AVERAGEIF", 2, 3, AdaptLastOptional(AverageIf), FunctionFlags.Range, AllowRange.Only, 0, 2); // Returns the average of the cells that meet a criterion
             ce.RegisterFunction("AVERAGEIFS", 3, 255, AdaptIfs(AverageIfs), FunctionFlags.Range, AllowRange.Only, new[] { 0 }.Concat(Enumerable.Range(0, 128).Select(x => x * 2 + 1)).ToArray()); // Returns the average of the cells that meet all criteria
-            //BETADIST	Returns the beta cumulative distribution function
-            //BETAINV   Returns the inverse of the cumulative distribution function for a specified beta distribution
             ce.RegisterFunction("BINOMDIST", 4, 4, Adapt(BinomDist), FunctionFlags.Scalar); //BINOMDIST	Returns the individual term binomial distribution probability
             ce.RegisterFunction("BINOM.DIST", 4, 4, Adapt(BinomDist), FunctionFlags.Scalar); // In theory more precise BINOMDIST.
-            //CHIDIST	Returns the one-tailed probability of the chi-squared distribution
-            //CHIINV	Returns the inverse of the one-tailed probability of the chi-squared distribution
-            //CHITEST	Returns the test for independence
-            //CONFIDENCE	Returns the confidence interval for a population mean
+            ce.RegisterFunction("BINOM.DIST.RANGE", 3, 4, AdaptLastOptional(BinomDistRange), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the probability of a number of successes in a range
+            ce.RegisterFunction("BINOM.INV", 3, 3, Adapt(BinomInv), FunctionFlags.Scalar | FunctionFlags.Future);
+            ce.RegisterFunction("CHISQ.TEST", 2, 2, Adapt(ChiSquareTest), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.All); // Returns the test for independence
+            ce.RegisterFunction("CHITEST", 2, 2, Adapt(ChiSquareTest), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("CORREL", 2, 2, Adapt(Correl), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the correlation coefficient between two data sets
             ce.RegisterFunction("COUNT", 1, 255, Count, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("COUNTA", 1, 255, CountA, FunctionFlags.Range, AllowRange.All);
@@ -30,31 +28,22 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("COUNTIF", 2, 2, Adapt((Func<CalcContext, AnyValue, ScalarValue, AnyValue>)CountIf), FunctionFlags.Range, AllowRange.Only, 0);
             ce.RegisterFunction("COUNTIFS", 2, 255, AdaptIfs(CountIfs), FunctionFlags.Range, AllowRange.Only, Enumerable.Range(0, 128).Select(x => x * 2).ToArray());
             ce.RegisterFunction("COVAR", 2, 2, Adapt(Covar), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns covariance, the average of the products of paired deviations
-            //CRITBINOM	Returns the smallest value for which the cumulative binomial distribution is less than or equal to a criterion value
+            ce.RegisterFunction("COVARIANCE.P", 2, 2, Adapt(Covar), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.All);
+            ce.RegisterFunction("COVARIANCE.S", 2, 2, Adapt(CovarianceS), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.All); // Returns the sample covariance
+            ce.RegisterFunction("CRITBINOM", 3, 3, Adapt(BinomInv), FunctionFlags.Scalar); // Returns the smallest value for which the cumulative binomial distribution is not less than a criterion value
             ce.RegisterFunction("DEVSQ", 1, 255, DevSq, FunctionFlags.Range, AllowRange.All); // Returns the sum of squares of deviations
-            //EXPONDIST	Returns the exponential distribution
-            //FDIST	Returns the F probability distribution
-            //FINV	Returns the inverse of the F probability distribution
             ce.RegisterFunction("FISHER", 1, 1, Adapt(Fisher), FunctionFlags.Scalar); // Returns the Fisher transformation
-            //FISHERINV	Returns the inverse of the Fisher transformation
+            ce.RegisterFunction("FISHERINV", 1, 1, Adapt(FisherInv), FunctionFlags.Scalar); // Returns the inverse of the Fisher transformation
             ce.RegisterFunction("FORECAST", 3, 3, Adapt(Forecast), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Except, 0); // Returns a value along a linear trend
-            //FREQUENCY	Returns a frequency distribution as a vertical array
-            //FTEST	Returns the result of an F-test
-            //GAMMADIST	Returns the gamma distribution
-            //GAMMAINV	Returns the inverse of the gamma cumulative distribution
-            //GAMMALN	Returns the natural logarithm of the gamma function, Γ(x)
+            ce.RegisterFunction("FORECAST.LINEAR", 3, 3, Adapt(Forecast), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Except, 0);
+            ce.RegisterFunction("FREQUENCY", 2, 2, Frequency, FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All); // Returns a frequency distribution as a vertical array
+            ce.RegisterFunction("F.TEST", 2, 2, FTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.All); // Returns the result of an F-test
+            ce.RegisterFunction("FTEST", 2, 2, FTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("GEOMEAN", 1, 255, GeoMean, FunctionFlags.Range, AllowRange.All); // Returns the geometric mean
-            //GROWTH	Returns values along an exponential trend
-            //HARMEAN	Returns the harmonic mean
-            //HYPGEOMDIST	Returns the hypergeometric distribution
+            ce.RegisterFunction("HARMEAN", 1, 255, HarMean, FunctionFlags.Range, AllowRange.All); // Returns the harmonic mean
             ce.RegisterFunction("INTERCEPT", 2, 2, Adapt(Intercept), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the intercept of the linear regression line
-            //KURT	Returns the kurtosis of a data set
-            //LARGE	Returns the k-th largest value in a data set
+            ce.RegisterFunction("KURT", 1, 255, Kurt, FunctionFlags.Range, AllowRange.All); // Returns the kurtosis of a data set
             ce.RegisterFunction("LARGE", 2, 2, Adapt(Large), FunctionFlags.Range, AllowRange.Only, 0);
-            //LINEST	Returns the parameters of a linear trend
-            //LOGEST	Returns the parameters of an exponential trend
-            //LOGINV	Returns the inverse of the lognormal distribution
-            //LOGNORMDIST	Returns the cumulative lognormal distribution
             ce.RegisterFunction("MAX", 1, 255, Max, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("MAXA", 1, 255, MaxA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("MAXIFS", 3, 253, AdaptIfs(MaxIfs), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, new[] { 0 }.Concat(Enumerable.Range(0, 126).Select(x => x * 2 + 1)).ToArray()); // Returns the largest number of the cells that meet all criteria
@@ -63,44 +52,58 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MINA", 1, 255, MinA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("MINIFS", 3, 253, AdaptIfs(MinIfs), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, new[] { 0 }.Concat(Enumerable.Range(0, 126).Select(x => x * 2 + 1)).ToArray()); // Returns the smallest number of the cells that meet all criteria
             ce.RegisterFunction("MODE", 1, 255, Mode, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the most common value in a data set
-            //NEGBINOMDIST	Returns the negative binomial distribution
+            ce.RegisterFunction("MODE.MULT", 1, 255, ModeMult, FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.All); // Returns the most common values in a data set as a vertical array
+            ce.RegisterFunction("MODE.SNGL", 1, 255, Mode, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("NORMDIST", 4, 4, Adapt(NormDist), FunctionFlags.Scalar); // Returns the normal cumulative distribution
+            ce.RegisterFunction("NORM.DIST", 4, 4, Adapt(NormDist), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("NORMINV", 3, 3, Adapt(NormInv), FunctionFlags.Scalar); // Returns the inverse of the normal cumulative distribution
+            ce.RegisterFunction("NORM.INV", 3, 3, Adapt(NormInv), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("NORMSDIST", 1, 1, Adapt(NormSDist), FunctionFlags.Scalar); // Returns the standard normal cumulative distribution
+            ce.RegisterFunction("NORM.S.DIST", 2, 2, Adapt(StandardNormalDist), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the standard normal distribution
             ce.RegisterFunction("NORMSINV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar); // Returns the inverse of the standard normal cumulative distribution
+            ce.RegisterFunction("NORM.S.INV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("PEARSON", 2, 2, Adapt(Pearson), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
             ce.RegisterFunction("PERCENTILE", 2, 2, Adapt(Percentile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the k-th percentile of values in a range
-            //PERCENTRANK	Returns the percentage rank of a value in a data set
-            //PERMUT	Returns the number of permutations for a given number of objects
+            ce.RegisterFunction("PERCENTILE.EXC", 2, 2, Adapt(PercentileExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the k-th percentile of values in a range, without the first and the last percentile
+            ce.RegisterFunction("PERCENTILE.INC", 2, 2, Adapt(Percentile), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
+            ce.RegisterFunction("PERCENTRANK", 2, 3, AdaptPercentRank(PercentRank), FunctionFlags.Range, AllowRange.Only, 0); // Returns the percentage rank of a value in a data set
+            ce.RegisterFunction("PERCENTRANK.EXC", 2, 3, AdaptPercentRank(PercentRankExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the percentage rank of a value in a data set, without 0 and 1
+            ce.RegisterFunction("PERCENTRANK.INC", 2, 3, AdaptPercentRank(PercentRank), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
+            ce.RegisterFunction("PERMUT", 2, 2, Adapt(Permut), FunctionFlags.Scalar); // Returns the number of permutations for a given number of objects
+            ce.RegisterFunction("PERMUTATIONA", 2, 2, Adapt(PermutationA), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of permutations with repetitions for a given number of objects
             ce.RegisterFunction("POISSON", 3, 3, Adapt(Poisson), FunctionFlags.Scalar); // Returns the Poisson distribution
-            //PROB	Returns the probability that values in a range are between two limits
+            ce.RegisterFunction("POISSON.DIST", 3, 3, Adapt(Poisson), FunctionFlags.Scalar | FunctionFlags.Future);
+            ce.RegisterFunction("PROB", 3, 4, Prob, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1); // Returns the probability that values in a range are between two limits
             ce.RegisterFunction("QUARTILE", 2, 2, Adapt(Quartile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the quartile of a data set
+            ce.RegisterFunction("QUARTILE.EXC", 2, 2, Adapt(QuartileExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the quartile of a data set, without the minimum and the maximum
+            ce.RegisterFunction("QUARTILE.INC", 2, 2, Adapt(Quartile), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
             ce.RegisterFunction("RANK", 2, 3, AdaptRank(Rank), FunctionFlags.Range, AllowRange.Only, 1); // Returns the rank of a number in a list of numbers
+            ce.RegisterFunction("RANK.AVG", 2, 3, AdaptRank(RankAvg), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 1); // Returns the rank of a number in a list of numbers. Equal numbers have the average rank
+            ce.RegisterFunction("RANK.EQ", 2, 3, AdaptRank(Rank), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 1);
             ce.RegisterFunction("RSQ", 2, 2, Adapt(Rsq), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the square of the Pearson product moment correlation coefficient
-            //SKEW	Returns the skewness of a distribution
+            ce.RegisterFunction("SKEW", 1, 255, Skew, FunctionFlags.Range, AllowRange.All); // Returns the skewness of a distribution
+            ce.RegisterFunction("SKEW.P", 1, 255, SkewP, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // Returns the skewness of a distribution, where the data set is the full population
             ce.RegisterFunction("SLOPE", 2, 2, Adapt(Slope), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the slope of the linear regression line
             ce.RegisterFunction("SMALL", 2, 2, Adapt(Small), FunctionFlags.Range, AllowRange.Only, 0); // Returns the k-th smallest value in a data set
-            //STANDARDIZE	Returns a normalized value
+            ce.RegisterFunction("STANDARDIZE", 3, 3, Adapt(Standardize), FunctionFlags.Scalar); // Returns a normalized value
             ce.RegisterFunction("STDEV", 1, 255, StDev, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STDEVA", 1, 255, StDevA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STDEVP", 1, 255, StDevP, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STDEVPA", 1, 255, StDevPA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STDEV.S", 1, 255, StDev, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STDEV.P", 1, 255, StDevP, FunctionFlags.Range, AllowRange.All);
-            //STEYX	Returns the standard error of the predicted y-value for each x in the regression
-            //TDIST	Returns the Student's t-distribution
-            //TINV	Returns the inverse of the Student's t-distribution
-            //TREND	Returns values along a linear trend
-            //TRIMMEAN	Returns the mean of the interior of a data set
-            //TTEST	Returns the probability associated with a Student's t-test
+            ce.RegisterFunction("STEYX", 2, 2, Adapt(StEyx), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the standard error of the predicted y-value for each x in the regression
+            ce.RegisterFunction("TRIMMEAN", 2, 2, Adapt(TrimMean), FunctionFlags.Range, AllowRange.Only, 0); // Returns the mean of the interior of a data set
+            ce.RegisterFunction("T.TEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
+            ce.RegisterFunction("TTEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
             ce.RegisterFunction("VAR", 1, 255, Var, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARA", 1, 255, VarA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARP", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARPA", 1, 255, VarPA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VAR.S", 1, 255, Var, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VAR.P", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
-            //WEIBULL	Returns the Weibull distribution
-            //ZTEST	Returns the one-tailed probability-value of a z-test
+            ce.RegisterFunction("Z.TEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0); // Returns the one-tailed probability-value of a z-test
+            ce.RegisterFunction("ZTEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0);
         }
 
         private static AnyValue AveDev(CalcContext ctx, Span<AnyValue> args)
@@ -208,25 +211,95 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.NumberInvalid;
 
             if (!cumulativeFlag)
-                return BinomDist(ctx, x, n, p);
+                return GetBinomialMass(ctx, x, n, p);
 
-            // Sum only the terms that can change the result. The other ones are more than 40 standard deviations away
-            // from the mean. If the last term is before the mean, the distance is from the last term.
-            var mean = n * p;
-            var distance = 40 * (Math.Sqrt(mean * (1 - p)) + 1);
-            var first = Math.Max(0, Math.Floor(Math.Min(x, mean) - distance));
-            var last = Math.Min(x, Math.Ceiling(mean + distance));
-            var cdf = 0d;
-            for (var y = first; y <= last; ++y)
-            {
-                ctx.ThrowIfCancelled();
-                cdf += BinomDist(ctx, y, n, p);
-            }
-
-            return Math.Min(cdf, 1);
+            return SumBinomialMasses(ctx, 0, x, n, p);
         }
 
-        private static double BinomDist(CalcContext ctx, double x, double n, double p)
+        private static ScalarValue BinomDistRange(CalcContext ctx, double numberTrials, double successProbability, double minSuccesses, double? maxSuccesses)
+        {
+            var n = Math.Truncate(numberTrials);
+            var first = Math.Truncate(minSuccesses);
+            var last = Math.Truncate(maxSuccesses ?? minSuccesses);
+            if (successProbability is < 0 or > 1 || n is < 0 or >= int.MaxValue || first < 0 || last < first || last > n)
+                return XLError.NumberInvalid;
+
+            return first == last
+                ? GetBinomialMass(ctx, first, n, successProbability)
+                : SumBinomialMasses(ctx, first, last, n, successProbability);
+        }
+
+        private static ScalarValue BinomInv(CalcContext ctx, double numberTrials, double successProbability, double alpha)
+        {
+            var n = Math.Truncate(numberTrials);
+            var p = successProbability;
+            if (n is < 0 or >= int.MaxValue || p is <= 0 or >= 1 || alpha is <= 0 or >= 1)
+                return XLError.NumberInvalid;
+
+            // Use the same terms as BINOM.DIST, so the result of BINOM.DIST as the criterion gives its number of successes.
+            var (first, last) = GetBinomialLimits(0, n, n, p);
+
+            // The lower tail is long for a probability near 1. Start where the term can't change the sum.
+            for (var distance = n * p - first; first > 0 && GetBinomialMass(ctx, first, n, p) > alpha * 1e-17; distance *= 2)
+                first = Math.Max(0, Math.Floor(first - distance));
+
+            var sum = 0d;
+            for (var x = first; x <= last; ++x)
+            {
+                ctx.ThrowIfCancelled();
+                var mass = GetBinomialMass(ctx, x, n, p);
+                sum += mass;
+                if (sum >= alpha)
+                    return x;
+
+                // The sum has no more digits for the terms after the mean.
+                if (x > n * p && mass < sum * 1e-17)
+                    break;
+            }
+
+            // The upper tail has the digits that the sum doesn't have.
+            var tail = 0d;
+            var result = last;
+            for (; result > first; --result)
+            {
+                ctx.ThrowIfCancelled();
+                tail += GetBinomialMass(ctx, result, n, p);
+                if (tail > 1 - alpha)
+                    break;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Get the limits of the terms that can change a sum. The other terms are more than 40 standard deviations away from
+        /// the mean. If the mean is not between the limits, the distance is from the nearest limit.
+        /// </summary>
+        private static (double First, double Last) GetBinomialLimits(double first, double last, double n, double p)
+        {
+            var mean = n * p;
+            var distance = 40 * (Math.Sqrt(mean * (1 - p)) + 1);
+            return (Math.Max(first, Math.Floor(Math.Min(last, mean) - distance)),
+                Math.Min(last, Math.Ceiling(Math.Max(first, mean) + distance)));
+        }
+
+        private static double SumBinomialMasses(CalcContext ctx, double first, double last, double n, double p)
+        {
+            (first, last) = GetBinomialLimits(first, last, n, p);
+            var sum = 0d;
+            for (var x = first; x <= last; ++x)
+            {
+                ctx.ThrowIfCancelled();
+                sum += GetBinomialMass(ctx, x, n, p);
+            }
+
+            return Math.Min(sum, 1);
+        }
+
+        /// <summary>
+        /// The probability of <paramref name="x"/> successes in <paramref name="n"/> trials.
+        /// </summary>
+        internal static double GetBinomialMass(CalcContext ctx, double x, double n, double p)
         {
             if (p == 0)
                 return x == 0 ? 1 : 0;
@@ -256,34 +329,39 @@ namespace ClosedXML.Excel.CalcEngine
             // Use the method of Catherine Loader (Fast and Accurate Computation of Binomial Probabilities). It has no
             // large intermediate values that cancel out.
             var exponent = XLMath.StirlingError(n) - XLMath.StirlingError(x) - XLMath.StirlingError(failures)
-                           - Deviance(x, n * p) - Deviance(failures, n * (1 - p));
+                           - SpecialFunctions.Deviance(x, n * p) - SpecialFunctions.Deviance(failures, n * (1 - p));
             return Math.Exp(exponent) * Math.Sqrt(n / (2 * Math.PI * x * failures));
+        }
 
-            // The value x*ln(x/mean)+mean-x.
-            static double Deviance(double x, double mean)
+        private static AnyValue ChiSquareTest(CalcContext ctx, Array[] arrays)
+        {
+            var actual = arrays[0];
+            if (!GetPairs(ctx, actual, arrays[1]).TryPickT0(out var pairs, out var error))
+                return error;
+
+            if (actual.Width == 1 && actual.Height == 1)
+                return XLError.NoValueAvailable;
+
+            if (pairs.Count == 0)
+                return XLError.DivisionByZero;
+
+            var sum = 0d;
+            foreach (var (observed, expected) in pairs)
             {
-                var difference = x - mean;
-                if (Math.Abs(difference) >= 0.1 * (x + mean))
-                    return x * Math.Log(x / mean) - difference;
+                if (expected == 0)
+                    return XLError.DivisionByZero;
 
-                // The terms cancel out near the mean, so use the series.
-                var ratio = difference / (x + mean);
-                var sum = difference * ratio;
-                var term = 2 * x * ratio;
-
-                // Each term is less than 1% of the term before it, so the sum is exact long before the last step.
-                for (var i = 3; i < 100; i += 2)
-                {
-                    term *= ratio * ratio;
-                    var nextSum = sum + term / i;
-                    if (nextSum == sum)
-                        break;
-
-                    sum = nextSum;
-                }
-
-                return sum;
+                sum += (observed - expected) * (observed - expected) / expected;
             }
+
+            // A negative expected value can make the sum negative.
+            if (sum < 0)
+                return XLError.NumberInvalid;
+
+            var degreesOfFreedom = actual.Width > 1 && actual.Height > 1
+                ? (actual.Width - 1d) * (actual.Height - 1d)
+                : Math.Max(actual.Width, actual.Height) - 1d;
+            return SpecialFunctions.IncompleteGamma(degreesOfFreedom / 2, sum / 2).Upper;
         }
 
         private static AnyValue Correl(CalcContext ctx, Array[] arrays)
@@ -308,6 +386,10 @@ namespace ClosedXML.Excel.CalcEngine
             // A list without a variance has no correlation.
             if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
+
+            // The quotient is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff1) || !double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
 
             return sample.ProductDiff / Math.Sqrt(sample.SquareDiff1) / Math.Sqrt(sample.SquareDiff2);
         }
@@ -409,6 +491,17 @@ namespace ClosedXML.Excel.CalcEngine
             return sample.ProductDiff / sample.Count;
         }
 
+        private static AnyValue CovarianceS(CalcContext ctx, Array[] arrays)
+        {
+            if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
+                return error;
+
+            if (sample.Count < 2)
+                return XLError.DivisionByZero;
+
+            return sample.ProductDiff / (sample.Count - 1);
+        }
+
         private static AnyValue DevSq(CalcContext ctx, Span<AnyValue> args)
         {
             var result = GetSquareDiffSum(ctx, args, TallyNumbers.Default);
@@ -430,6 +523,11 @@ namespace ClosedXML.Excel.CalcEngine
             return 0.5 * Math.Log((1 + x) / (1 - x));
         }
 
+        private static ScalarValue FisherInv(CalcContext ctx, double y)
+        {
+            return Math.Tanh(y);
+        }
+
         private static AnyValue Forecast(CalcContext ctx, double x, AnyValue knownY, AnyValue knownX)
         {
             if (!GetRegression(ctx, ToArray(ctx, knownY), ToArray(ctx, knownX)).TryPickT0(out var line, out var error))
@@ -437,6 +535,64 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Use the means, not the intercept. The intercept can lose precision when x is far from 0.
             return line.MeanY + line.Slope * (x - line.MeanX);
+        }
+
+        private static AnyValue Frequency(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var data, out var error))
+                return error;
+
+            if (!GetNumbers(ctx, args[1..]).TryPickT0(out var bins, out error))
+                return error;
+
+            // The counts have the order of the bins in the argument, but each bin starts at the end of the next smaller bin.
+            // The first of equal bins has the smallest index, so it is the first one after the sort.
+            var limits = ctx.AllocateArray<(double Limit, int Index)>(bins.Count);
+            for (var i = 0; i < limits.Length; ++i)
+                limits[i] = (bins[i], i);
+
+            System.Array.Sort(limits);
+            var counts = ctx.AllocateArray<double>(bins.Count + 1, 1);
+            foreach (var number in data)
+            {
+                ctx.ThrowIfCancelled();
+
+                // Find the first bin that is not less than the number.
+                var (first, last) = (0, limits.Length);
+                while (first < last)
+                {
+                    var middle = (first + last) / 2;
+                    if (limits[middle].Limit < number)
+                        first = middle + 1;
+                    else
+                        last = middle;
+                }
+
+                // The last count is for the numbers above all bins.
+                counts[first < limits.Length ? limits[first].Index : limits.Length, 0]++;
+            }
+
+            return new NumberArray(counts);
+        }
+
+        private static AnyValue FTest(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out var error))
+                return error;
+
+            if (!Moments.Create(ctx, args[1..]).TryPickT0(out var sample2, out error))
+                return error;
+
+            if (sample1.Count < 2 || sample2.Count < 2 || sample1.SquareDiff == 0 || sample2.SquareDiff == 0)
+                return XLError.DivisionByZero;
+
+            // A ratio that is out of the range of a double has no tail.
+            var ratio = sample1.Variance / sample2.Variance;
+            if (ratio == 0 || !double.IsFinite(ratio))
+                return XLError.NumberInvalid;
+
+            var (lower, upper) = Distributions.GetTailsOfF(ratio, sample1.Count - 1, sample2.Count - 1);
+            return 2 * Math.Min(lower, upper);
         }
 
         private static AnyValue GeoMean(CalcContext ctx, Span<AnyValue> args)
@@ -459,12 +615,40 @@ namespace ClosedXML.Excel.CalcEngine
             return Math.Exp(geoMean.LogSum / geoMean.Count);
         }
 
+        private static AnyValue HarMean(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!TallyNumbers.Default.Tally(ctx, args, new InverseSumState(0, 0, true)).TryPickT0(out var state, out var error))
+                return error;
+
+            if (state.Count == 0 || !state.IsPositive)
+                return XLError.NumberInvalid;
+
+            // The reciprocal of the smallest numbers is infinite.
+            if (!double.IsFinite(state.InverseSum))
+                return XLError.NumberInvalid;
+
+            return state.Count / state.InverseSum;
+        }
+
         private static AnyValue Intercept(CalcContext ctx, Array[] arrays)
         {
             if (!GetRegression(ctx, arrays[0], arrays[1]).TryPickT0(out var line, out var error))
                 return error;
 
             return line.MeanY - line.Slope * line.MeanX;
+        }
+
+        private static AnyValue Kurt(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!Moments.Create(ctx, args).TryPickT0(out var sample, out var error))
+                return error;
+
+            if (sample.Count < 4 || sample.SquareDiff == 0)
+                return XLError.DivisionByZero;
+
+            var n = (double)sample.Count;
+            return n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)) * sample.SumPowers(4, Math.Sqrt(sample.Variance))
+                   - 3 * (n - 1) * (n - 1) / ((n - 2) * (n - 3));
         }
 
         private static AnyValue Max(CalcContext ctx, Span<AnyValue> args)
@@ -551,6 +735,29 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Mode(CalcContext ctx, Span<AnyValue> args)
         {
+            if (!GetModes(ctx, args).TryPickT0(out var modes, out var error))
+                return error;
+
+            return modes[0];
+        }
+
+        private static AnyValue ModeMult(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!GetModes(ctx, args).TryPickT0(out var modes, out var error))
+                return error;
+
+            var result = ctx.AllocateArray<double>(modes.Count, 1);
+            for (var i = 0; i < modes.Count; ++i)
+                result[i, 0] = modes[i];
+
+            return new NumberArray(result);
+        }
+
+        /// <summary>
+        /// Get the numbers with the most occurrences, in the order of their first occurrence.
+        /// </summary>
+        private static OneOf<List<double>, XLError> GetModes(CalcContext ctx, Span<AnyValue> args)
+        {
             var numbers = new List<double>();
             foreach (var arg in args)
             {
@@ -595,22 +802,25 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var number in numbers)
                 counts[number] = counts.TryGetValue(number, out var count) ? count + 1 : 1;
 
-            // The first number with the most occurrences.
-            var mode = 0d;
+            var modes = new List<double>();
             var maxCount = 1;
             foreach (var number in numbers)
             {
-                if (counts[number] > maxCount)
-                {
-                    mode = number;
-                    maxCount = counts[number];
-                }
+                // Each number is a mode only one time.
+                if (!counts.Remove(number, out var count) || count == 1 || count < maxCount)
+                    continue;
+
+                if (count > maxCount)
+                    modes.Clear();
+
+                modes.Add(number);
+                maxCount = count;
             }
 
-            if (maxCount == 1)
+            if (modes.Count == 0)
                 return XLError.NoValueAvailable;
 
-            return mode;
+            return modes;
         }
 
         private static AnyValue NormDist(CalcContext ctx, double x, double mean, double standardDeviation, bool cumulative)
@@ -637,6 +847,11 @@ namespace ClosedXML.Excel.CalcEngine
             return NormalDistribution.Cumulative(z);
         }
 
+        private static ScalarValue StandardNormalDist(CalcContext ctx, double z, bool cumulative)
+        {
+            return cumulative ? NormalDistribution.Cumulative(z) : NormalDistribution.Density(z);
+        }
+
         private static ScalarValue NormSInv(CalcContext ctx, double probability)
         {
             return NormInv(ctx, probability, 0, 1);
@@ -647,16 +862,38 @@ namespace ClosedXML.Excel.CalcEngine
             if (k is < 0 or > 1)
                 return XLError.NumberInvalid;
 
-            if (!TallyNumbers.Default.Tally(ctx, new[] { arrayParam }, new ValuesState(new List<double>())).TryPickT0(out var state, out var error))
+            if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
                 return error;
 
-            var numbers = state.Values;
             if (numbers.Count == 0)
                 return XLError.NumberInvalid;
 
+            return Interpolate(numbers, k * (numbers.Count - 1));
+        }
+
+        private static AnyValue PercentileExc(CalcContext ctx, AnyValue arrayParam, double k)
+        {
+            if (k is <= 0 or >= 1)
+                return XLError.NumberInvalid;
+
+            if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
+                return error;
+
+            // There is no number to interpolate before the first and after the last number.
+            var position = XLMath.SnapToInteger(k * (numbers.Count + 1d)) - 1;
+            if (numbers.Count == 0 || position < 0 || position > numbers.Count - 1)
+                return XLError.NumberInvalid;
+
+            return Interpolate(numbers, position);
+        }
+
+        /// <summary>
+        /// Sort the numbers and get the one at a position. The position starts at 0 and it can be between two numbers.
+        /// </summary>
+        private static double Interpolate(List<double> numbers, double position)
+        {
             numbers.Sort();
 
-            var position = k * (numbers.Count - 1);
             var index = (int)position;
             var number = numbers[index];
 
@@ -665,31 +902,136 @@ namespace ClosedXML.Excel.CalcEngine
             return fraction == 0 ? number : number + fraction * (numbers[index + 1] - number);
         }
 
+        private static AnyValue PercentRank(CalcContext ctx, AnyValue arrayParam, double x, double significance)
+        {
+            return GetPercentRank(ctx, arrayParam, x, significance, false);
+        }
+
+        private static AnyValue PercentRankExc(CalcContext ctx, AnyValue arrayParam, double x, double significance)
+        {
+            return GetPercentRank(ctx, arrayParam, x, significance, true);
+        }
+
+        private static AnyValue GetPercentRank(CalcContext ctx, AnyValue arrayParam, double x, double significance, bool isExclusive)
+        {
+            significance = Math.Truncate(significance);
+            if (significance < 1)
+                return XLError.NumberInvalid;
+
+            if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
+                return error;
+
+            if (numbers.Count == 0)
+                return XLError.NumberInvalid;
+
+            // The position of the number in the sorted numbers, and the nearest numbers.
+            var position = 0d;
+            var isFound = false;
+            var (previous, next) = (double.NegativeInfinity, double.PositiveInfinity);
+            foreach (var number in numbers)
+            {
+                ctx.ThrowIfCancelled();
+                if (number < x)
+                {
+                    position++;
+                    previous = Math.Max(previous, number);
+                }
+                else if (number > x)
+                {
+                    next = Math.Min(next, number);
+                }
+                else
+                {
+                    isFound = true;
+                }
+            }
+
+            if (!isFound)
+            {
+                if (double.IsInfinity(previous) || double.IsInfinity(next))
+                    return XLError.NoValueAvailable;
+
+                // The difference of two halves can't be infinite.
+                position += (x / 2 - previous / 2) / (next / 2 - previous / 2) - 1;
+            }
+
+            double rank;
+            if (isExclusive)
+                rank = (position + 1) / (numbers.Count + 1d);
+            else
+                rank = numbers.Count == 1 ? 1 : position / (numbers.Count - 1);
+
+            // A double has no more digits to remove.
+            if (significance > 15)
+                return rank;
+
+            var scale = Math.Pow(10, significance);
+            return Math.Floor(XLMath.SnapToInteger(rank * scale)) / scale;
+        }
+
+        private static ScalarValue Permut(CalcContext ctx, double number, double numberChosen)
+        {
+            var n = Math.Truncate(number);
+            var k = Math.Truncate(numberChosen);
+            if (n <= 0 || k < 0 || n < k)
+                return XLError.NumberInvalid;
+
+            // The product is infinite before the end of a long loop.
+            var result = 1d;
+            for (var i = 0; i < k && double.IsFinite(result); ++i)
+                result *= n - i;
+
+            return result;
+        }
+
+        private static ScalarValue PermutationA(CalcContext ctx, double number, double numberChosen)
+        {
+            var n = Math.Truncate(number);
+            var k = Math.Truncate(numberChosen);
+            if (n < 0 || k < 0 || (n == 0 && k > 0))
+                return XLError.NumberInvalid;
+
+            return Math.Pow(n, k);
+        }
+
         private static ScalarValue Poisson(CalcContext ctx, double x, double mean, bool cumulative)
         {
             x = Math.Truncate(x);
             if (x < 0 || mean < 0)
                 return XLError.NumberInvalid;
 
-            // Calculate terms mean^k * e^-mean / k! in log space, e^-mean underflows for a large mean.
-            var logMean = Math.Log(mean);
-            var logTerm = -mean;
-            var term = Math.Exp(logTerm);
-            var sum = term;
-            // The loop has up to x steps, so it is slow when both x and mean are huge (~1e9). A log-gamma helper would remove it.
-            for (var k = 1d; k <= x; ++k)
-            {
-                ctx.ThrowIfCancelled();
-                logTerm += logMean - Math.Log(k);
-                term = Math.Exp(logTerm);
-                sum += term;
+            return cumulative
+                ? SpecialFunctions.IncompleteGamma(x + 1, mean).Upper
+                : SpecialFunctions.GammaKernel(x, mean);
+        }
 
-                // Terms after the mean only decrease, stop once they can't change the result.
-                if (k > mean && (cumulative ? term < sum * 1e-17 : term == 0))
-                    break;
+        private static AnyValue Prob(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!ToNumber(args[2], ctx).TryPickT0(out var lowerLimit, out var error))
+                return error;
+
+            var upperLimit = lowerLimit;
+            if (args.Length > 3 && !ToNumber(args[3], ctx).TryPickT0(out upperLimit, out error))
+                return error;
+
+            if (!GetPairs(ctx, ToArray(ctx, args[0]), ToArray(ctx, args[1])).TryPickT0(out var pairs, out error))
+                return error;
+
+            var total = 0d;
+            var result = 0d;
+            foreach (var (x, probability) in pairs)
+            {
+                if (probability is <= 0 or > 1)
+                    return XLError.NumberInvalid;
+
+                total += probability;
+                if (x >= lowerLimit && x <= upperLimit)
+                    result += probability;
             }
 
-            return cumulative ? sum : term;
+            // The sum of decimal fractions has rounding errors.
+            const double tolerance = 1e-9;
+            return Math.Abs(total - 1) <= tolerance ? result : XLError.NumberInvalid;
         }
 
         private static AnyValue Quartile(CalcContext ctx, AnyValue arrayParam, double quart)
@@ -697,13 +1039,28 @@ namespace ClosedXML.Excel.CalcEngine
             return Percentile(ctx, arrayParam, Math.Truncate(quart) / 4);
         }
 
+        private static AnyValue QuartileExc(CalcContext ctx, AnyValue arrayParam, double quart)
+        {
+            return PercentileExc(ctx, arrayParam, Math.Truncate(quart) / 4);
+        }
+
         private static AnyValue Rank(CalcContext ctx, double number, AnyValue numbers, bool ascending)
+        {
+            return GetRank(ctx, number, numbers, ascending, false);
+        }
+
+        private static AnyValue RankAvg(CalcContext ctx, double number, AnyValue numbers, bool ascending)
+        {
+            return GetRank(ctx, number, numbers, ascending, true);
+        }
+
+        private static AnyValue GetRank(CalcContext ctx, double number, AnyValue numbers, bool ascending, bool isAverage)
         {
             // Excel accepts only a reference in the syntax.
             if (!numbers.TryPickReference(out var reference, out var referenceError))
                 return referenceError;
 
-            var found = false;
+            var equalCount = 0;
             var rank = 1;
             foreach (var value in ctx.GetNonBlankValues(reference))
             {
@@ -715,12 +1072,15 @@ namespace ClosedXML.Excel.CalcEngine
                     continue;
 
                 if (other == number)
-                    found = true;
+                    equalCount++;
                 else if (ascending ? other < number : other > number)
                     rank++;
             }
 
-            return found ? rank : XLError.NoValueAvailable;
+            if (equalCount == 0)
+                return XLError.NoValueAvailable;
+
+            return isAverage ? rank + (equalCount - 1) / 2d : rank;
         }
 
         private static AnyValue Rsq(CalcContext ctx, Array[] arrays)
@@ -734,7 +1094,34 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
+            // The quotient is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff1) || !double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
+
             return sample.ProductDiff / sample.SquareDiff1 * (sample.ProductDiff / sample.SquareDiff2);
+        }
+
+        private static AnyValue Skew(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!Moments.Create(ctx, args).TryPickT0(out var sample, out var error))
+                return error;
+
+            if (sample.Count < 3 || sample.SquareDiff == 0)
+                return XLError.DivisionByZero;
+
+            var n = (double)sample.Count;
+            return n / ((n - 1) * (n - 2)) * sample.SumPowers(3, Math.Sqrt(sample.Variance));
+        }
+
+        private static AnyValue SkewP(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!Moments.Create(ctx, args).TryPickT0(out var sample, out var error))
+                return error;
+
+            if (sample.Count < 3 || sample.SquareDiff == 0)
+                return XLError.DivisionByZero;
+
+            return sample.SumPowers(3, Math.Sqrt(sample.SquareDiff / sample.Count)) / sample.Count;
         }
 
         private static AnyValue Slope(CalcContext ctx, Array[] arrays)
@@ -743,6 +1130,14 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             return line.Slope;
+        }
+
+        private static ScalarValue Standardize(CalcContext ctx, double x, double mean, double standardDeviation)
+        {
+            if (standardDeviation <= 0)
+                return XLError.NumberInvalid;
+
+            return (x - mean) / standardDeviation;
         }
 
         private static AnyValue StDev(CalcContext ctx, Span<AnyValue> args)
@@ -787,6 +1182,123 @@ namespace ClosedXML.Excel.CalcEngine
             return StDevP(ctx, args, TallyAll.Default);
         }
 
+        private static AnyValue StEyx(CalcContext ctx, Array[] arrays)
+        {
+            if (!GetPairs(ctx, arrays[0], arrays[1]).TryPickT0(out var pairs, out var error))
+                return error;
+
+            var sample = PairedSample.Create(pairs);
+            if (sample.Count < 3 || sample.SquareDiff2 == 0)
+                return XLError.DivisionByZero;
+
+            // The slope is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
+
+            // The difference of the sums of squares loses digits if the points are near the line.
+            var slope = sample.ProductDiff / sample.SquareDiff2;
+            var sum = 0d;
+            foreach (var (y, x) in pairs)
+            {
+                var residual = y - sample.Mean1 - slope * (x - sample.Mean2);
+                sum += residual * residual;
+            }
+
+            return Math.Sqrt(sum / (sample.Count - 2));
+        }
+
+        private static AnyValue TrimMean(CalcContext ctx, AnyValue arrayParam, double percent)
+        {
+            if (percent is < 0 or > 1)
+                return XLError.NumberInvalid;
+
+            if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
+                return error;
+
+            // The number of values to remove from each end.
+            var trimmed = (int)Math.Floor(XLMath.SnapToInteger(numbers.Count * percent) / 2);
+            var count = numbers.Count - 2 * trimmed;
+            if (count == 0)
+                return XLError.NumberInvalid;
+
+            numbers.Sort();
+
+            var sum = 0d;
+            for (var i = trimmed; i < trimmed + count; ++i)
+                sum += numbers[i];
+
+            return sum / count;
+        }
+
+        private static AnyValue TTest(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!ToNumber(args[2], ctx).TryPickT0(out var tails, out var error))
+                return error;
+
+            if (!ToNumber(args[3], ctx).TryPickT0(out var type, out error))
+                return error;
+
+            tails = Math.Truncate(tails);
+            type = Math.Truncate(type);
+            if (tails is not (1 or 2) || type is not (1 or 2 or 3))
+                return XLError.NumberInvalid;
+
+            double difference;
+            double squareError;
+            double degreesOfFreedom;
+            if (type == 1)
+            {
+                if (!GetPairs(ctx, ToArray(ctx, args[0]), ToArray(ctx, args[1])).TryPickT0(out var pairs, out error))
+                    return error;
+
+                if (!Moments.Create(pairs.ConvertAll(static pair => pair.Number1 - pair.Number2)).TryPickT0(out var sample, out error))
+                    return error;
+
+                if (sample.Count < 2)
+                    return XLError.DivisionByZero;
+
+                difference = sample.Mean;
+                squareError = sample.Variance / sample.Count;
+                degreesOfFreedom = sample.Count - 1;
+            }
+            else
+            {
+                if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out error))
+                    return error;
+
+                if (!Moments.Create(ctx, args[1..2]).TryPickT0(out var sample2, out error))
+                    return error;
+
+                if (sample1.Count < 2 || sample2.Count < 2)
+                    return XLError.DivisionByZero;
+
+                difference = sample1.Mean - sample2.Mean;
+                if (type == 2)
+                {
+                    degreesOfFreedom = sample1.Count + sample2.Count - 2;
+
+                    // Divide before the addition, so the sum can't be infinite.
+                    var variance = sample1.SquareDiff / degreesOfFreedom + sample2.SquareDiff / degreesOfFreedom;
+                    squareError = variance * (1d / sample1.Count + 1d / sample2.Count);
+                }
+                else
+                {
+                    // The approximation of Welch and Satterthwaite. The degrees of freedom can have a fraction.
+                    var error1 = sample1.Variance / sample1.Count;
+                    var error2 = sample2.Variance / sample2.Count;
+                    squareError = error1 + error2;
+                    var ratio1 = error1 / squareError;
+                    var ratio2 = error2 / squareError;
+                    degreesOfFreedom = 1 / (ratio1 * ratio1 / (sample1.Count - 1) + ratio2 * ratio2 / (sample2.Count - 1));
+                }
+            }
+
+            if (squareError == 0)
+                return XLError.DivisionByZero;
+
+            return Distributions.GetTwoTailsOfT(Math.Abs(difference) / Math.Sqrt(squareError), degreesOfFreedom) / 2 * tails;
+        }
+
         private static AnyValue Var(CalcContext ctx, Span<AnyValue> args)
         {
             return Var(ctx, args, TallyNumbers.Default);
@@ -827,6 +1339,36 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue VarPA(CalcContext ctx, Span<AnyValue> args)
         {
             return VarP(ctx, args, TallyAll.Default);
+        }
+
+        private static AnyValue ZTest(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!ToNumber(args[1], ctx).TryPickT0(out var x, out var error))
+                return error;
+
+            double? sigma = null;
+            if (args.Length > 2)
+            {
+                if (!ToNumber(args[2], ctx).TryPickT0(out var number, out error))
+                    return error;
+
+                if (number <= 0)
+                    return XLError.NumberInvalid;
+
+                sigma = number;
+            }
+
+            if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample, out error))
+                return error;
+
+            if (sample.Count == 0)
+                return XLError.NoValueAvailable;
+
+            if (sigma is null && (sample.Count == 1 || sample.SquareDiff == 0))
+                return XLError.DivisionByZero;
+
+            var standardError = (sigma ?? Math.Sqrt(sample.Variance)) / Math.Sqrt(sample.Count);
+            return NormalDistribution.Cumulative((x - sample.Mean) / standardError);
         }
 
         private static AnyValue Large(CalcContext ctx, AnyValue arrayParam, double kParam)
@@ -925,6 +1467,18 @@ namespace ClosedXML.Excel.CalcEngine
             return squareDiff;
         }
 
+        /// <summary>
+        /// Get the numbers of the arguments. A scalar argument must be a number, but an array or a reference can have other
+        /// values.
+        /// </summary>
+        private static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!TallyNumbers.Default.Tally(ctx, args, new ValuesState(new List<double>())).TryPickT0(out var state, out var error))
+                return error;
+
+            return state.Values;
+        }
+
         private static Array ToArray(CalcContext ctx, AnyValue value)
         {
             return value.TryPickSingleOrMultiValue(out var scalar, out var array, ctx)
@@ -946,10 +1500,113 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
+            // The slope is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff2))
+                return XLError.NumberInvalid;
+
             return new RegressionLine(sample.ProductDiff / sample.SquareDiff2, MeanY: sample.Mean1, MeanX: sample.Mean2);
         }
 
         private readonly record struct RegressionLine(double Slope, double MeanY, double MeanX);
+
+        /// <summary>
+        /// Get the pairs of numbers at the same position of two arrays. The arrays can have a different shape, but must have
+        /// the same number of values. A pair with a non-number is skipped.
+        /// </summary>
+        private static OneOf<List<(double Number1, double Number2)>, XLError> GetPairs(CalcContext ctx, Array array1, Array array2)
+        {
+            var size = (long)array1.Width * array1.Height;
+            if (size != (long)array2.Width * array2.Height)
+            {
+                // An argument that is an error has a priority over a different size.
+                if (size == 1 && array1[0, 0].TryPickError(out var argumentError1))
+                    return argumentError1;
+
+                if ((long)array2.Width * array2.Height == 1 && array2[0, 0].TryPickError(out var argumentError2))
+                    return argumentError2;
+
+                return XLError.NoValueAvailable;
+            }
+
+            var pairs = new List<(double Number1, double Number2)>();
+            XLError? error2 = null;
+            for (var i = 0L; i < size; ++i)
+            {
+                ctx.ThrowIfCancelled();
+                var value1 = array1[(int)(i / array1.Width), (int)(i % array1.Width)];
+                var value2 = array2[(int)(i / array2.Width), (int)(i % array2.Width)];
+
+                // An error of the first array has a priority over an error of the second array.
+                if (value1.TryPickError(out var error1))
+                    return error1;
+
+                if (value2.TryPickError(out var currentError2))
+                    error2 ??= currentError2;
+
+                if (value1.TryPickNumber(out var number1) && value2.TryPickNumber(out var number2))
+                    pairs.Add((number1, number2));
+            }
+
+            if (error2 is not null)
+                return error2.Value;
+
+            return pairs;
+        }
+
+        /// <summary>
+        /// The number of values, the mean and the deviations of a list of numbers.
+        /// </summary>
+        /// <param name="Values">The numbers.</param>
+        /// <param name="Mean">Mean of the numbers.</param>
+        /// <param name="SquareDiff"><c>SUM((x_i - mean_x)^2)</c>. It is exactly 0 when all numbers are equal.</param>
+        private readonly record struct Moments(List<double> Values, double Mean, double SquareDiff)
+        {
+            internal int Count => Values.Count;
+
+            /// <summary>
+            /// The variance of a sample.
+            /// </summary>
+            internal double Variance => SquareDiff / (Count - 1);
+
+            internal static OneOf<Moments, XLError> Create(CalcContext ctx, Span<AnyValue> args)
+            {
+                if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
+                    return error;
+
+                return Create(numbers);
+            }
+
+            internal static OneOf<Moments, XLError> Create(List<double> numbers)
+            {
+                if (numbers.Count == 0)
+                    return new Moments(numbers, 0, 0);
+
+                // The mean of equal numbers can differ from the numbers in the last digit. Use the number itself.
+                var first = numbers[0];
+                var mean = numbers.TrueForAll(number => number == first) ? first : numbers.Sum() / numbers.Count;
+                var squareDiff = 0d;
+                foreach (var number in numbers)
+                    squareDiff += (number - mean) * (number - mean);
+
+                // A quotient with an infinite variance is 0, and that is not the result.
+                if (!double.IsFinite(squareDiff))
+                    return XLError.NumberInvalid;
+
+                return new Moments(numbers, mean, squareDiff);
+            }
+
+            /// <summary>
+            /// Calculate <c>SUM(((x_i - mean_x) / scale)^exponent)</c>.
+            /// </summary>
+            internal double SumPowers(int exponent, double scale)
+            {
+                var sum = 0d;
+                foreach (var value in Values)
+                    sum += Math.Pow((value - Mean) / scale, exponent);
+
+                return sum;
+            }
+        }
 
         /// <summary>
         /// The sums of two lists of numbers, where the numbers at the same position are a pair.
@@ -963,48 +1620,20 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly record struct PairedSample(int Count, double Mean1, double Mean2, double SquareDiff1, double SquareDiff2, double ProductDiff)
         {
             /// <summary>
-            /// Create a sample from two arrays. The arrays can have a different shape, but must have the same number
-            /// of values. A pair with a non-number is skipped.
+            /// Create a sample from the pairs of two arrays.
             /// </summary>
             internal static OneOf<PairedSample, XLError> Create(CalcContext ctx, Array array1, Array array2)
             {
-                var size = (long)array1.Width * array1.Height;
-                if (size != (long)array2.Width * array2.Height)
-                {
-                    // An argument that is an error has a priority over a different size.
-                    if (size == 1 && array1[0, 0].TryPickError(out var argumentError1))
-                        return argumentError1;
+                if (!GetPairs(ctx, array1, array2).TryPickT0(out var pairs, out var error))
+                    return error;
 
-                    if ((long)array2.Width * array2.Height == 1 && array2[0, 0].TryPickError(out var argumentError2))
-                        return argumentError2;
+                return Create(pairs);
+            }
 
-                    return XLError.NoValueAvailable;
-                }
-
-                var pairs = new List<(double Number1, double Number2)>();
-                XLError? error2 = null;
-                for (var i = 0L; i < size; ++i)
-                {
-                    ctx.ThrowIfCancelled();
-                    var value1 = array1[(int)(i / array1.Width), (int)(i % array1.Width)];
-                    var value2 = array2[(int)(i / array2.Width), (int)(i % array2.Width)];
-
-                    // An error of the first array has a priority over an error of the second array.
-                    if (value1.TryPickError(out var error1))
-                        return error1;
-
-                    if (value2.TryPickError(out var currentError2))
-                        error2 ??= currentError2;
-
-                    if (value1.TryPickNumber(out var number1) && value2.TryPickNumber(out var number2))
-                        pairs.Add((number1, number2));
-                }
-
-                if (error2 is not null)
-                    return error2.Value;
-
+            internal static PairedSample Create(List<(double Number1, double Number2)> pairs)
+            {
                 if (pairs.Count == 0)
-                    return default(PairedSample);
+                    return default;
 
                 var (sum1, sum2) = (0d, 0d);
                 foreach (var (number1, number2) in pairs)
@@ -1087,6 +1716,11 @@ namespace ClosedXML.Excel.CalcEngine
                 Values.Add(number);
                 return new ValuesState(Values);
             }
+        }
+
+        private readonly record struct InverseSumState(double InverseSum, int Count, bool IsPositive) : ITallyState<InverseSumState>
+        {
+            public InverseSumState Tally(double number) => new(InverseSum + 1 / number, Count + 1, IsPositive && number > 0);
         }
 
         private readonly record struct CountState(int Count) : ITallyState<CountState>
