@@ -2717,12 +2717,13 @@ namespace ClosedXML.Excel
         /// <param name="point">The cell.</param>
         /// <param name="replacement">The new formula of the cell. If the calculation engine can't read it, the method throws
         /// before the first change.</param>
-        internal void RemoveFormulaOfRange(Point point, XLCellFormula? replacement = null)
+        /// <returns>The range of the removed formula.</returns>
+        internal Area? RemoveFormulaOfRange(Point point, XLCellFormula? replacement = null)
         {
             var formulaSlice = Internals.CellsCollection.FormulaSlice;
             var formula = formulaSlice.Get(point) is { Type: FormulaType.Array } arrayFormula ? arrayFormula : formulaSlice.GetDataTable(point);
             if (formula is null)
-                return;
+                return null;
 
             if (replacement is not null)
                 Workbook.CalcEngine.ThrowIfNotAddable(replacement);
@@ -2739,6 +2740,7 @@ namespace ClosedXML.Excel
 
             // The other cells of the range can allow a spill that they blocked before.
             Workbook.CalcEngine.MarkDirty(Worksheet, area);
+            return area;
         }
 
         /// <summary>
