@@ -304,6 +304,13 @@ namespace ClosedXML.Excel
 
         //IXLChart CreateChart(Int32 firstRow, Int32 firstColumn, Int32 lastRow, Int32 lastColumn);
 
+        /// <summary>
+        /// Set the autofilter of the sheet to this range.
+        /// </summary>
+        /// <remarks>
+        /// If the autofilter of the sheet had a different range, its conditions and its sort stay with their columns. This also
+        /// applies to a disabled autofilter. The settings of the columns that the new range does not have go away.
+        /// </remarks>
         IXLAutoFilter SetAutoFilter();
 
         IXLAutoFilter SetAutoFilter(Boolean value);

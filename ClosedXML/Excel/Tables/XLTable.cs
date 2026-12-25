@@ -65,6 +65,18 @@ namespace ClosedXML.Excel
         internal Area Area => Area.FromRangeAddress(RangeAddress);
 
         /// <summary>
+        /// Area of the autofilter. It does not have the totals row.
+        /// </summary>
+        internal Area FilterArea
+        {
+            get
+            {
+                var area = Area;
+                return ShowTotalsRow && area.Height > 1 ? area.SliceFromTop(area.Height - 1) : area;
+            }
+        }
+
+        /// <summary>
         /// Is the position of a field in the header row different from <see cref="XLTableField.Index"/>?
         /// </summary>
         private bool _hasMovedFields;
@@ -413,6 +425,18 @@ namespace ClosedXML.Excel
                 field.Index += newColumns;
 
             _areaOfMovedFields = Area.FromRangeAddress(newAddress);
+        }
+
+        /// <summary>
+        /// Give the table an address that can have a different first column. The cells do not move, so the settings of the
+        /// autofilter get the new numbers of their columns.
+        /// </summary>
+        internal void ChangeColumns(XLRangeAddress newAddress)
+        {
+            Area? oldFilterArea = _autoFilter is not null && RangeAddress.IsValid ? FilterArea : null;
+            RangeAddress = newAddress;
+            if (oldFilterArea is { } oldArea && newAddress.IsValid)
+                AutoFilter.OnRangeChanged(oldArea);
         }
 
         /// <summary>
@@ -1031,7 +1055,7 @@ namespace ClosedXML.Excel
                     newAddress.LastAddress.ColumnNumber);
             }
 
-            this.RangeAddress = (XLRangeAddress)range.RangeAddress;
+            ChangeColumns((XLRangeAddress)range.RangeAddress);
 
             // The new range can have other columns, so a header without a field is a new field.
             _hasMovedFields = true;
@@ -1813,17 +1837,13 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 return null;
 
-            var numberOfNewRows = materializedData.Length;
-
-            if (numberOfNewRows == 0)
-                return null;
-
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var insertedRange = ((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).InsertDataInternal(materializedData, transpose: false);
+            var insertedRange = Worksheet.InsertData(((XLCell)lastRowOfOldRange.RowBelow().FirstCell()).Point, rows, propCount);
 
             PropagateExtraColumns(insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
 
@@ -1887,12 +1907,13 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
-            AddMissingDataRow(materializedData.Length - (DataRange?.RowCount() ?? 1));
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
 
             // Resize table
-            var sizeDifference = materializedData.Length - DataRangeOrThrow().RowCount();
+            var sizeDifference = numberOfNewRows - DataRangeOrThrow().RowCount();
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -1912,7 +1933,7 @@ namespace ClosedXML.Excel
                 // Invalidate table fields' columns
                 this.Fields.ForEach(f => f.InvalidateColumn());
 
-            var replacedRange = ((XLCell)DataRangeOrThrow().FirstCell()).InsertDataInternal(materializedData, transpose: false);
+            var replacedRange = Worksheet.InsertData(((XLCell)DataRangeOrThrow().FirstCell()).Point, rows, propCount);
 
             if (propagateExtraColumns)
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
@@ -1959,13 +1980,68 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Gets the rows that the insert of the data writes, and their count. A transposed record is a column. A
-        /// record can allow only one read, so the insert uses the rows that gave the count.
+        /// transposed record can allow only one read, so the insert uses the rows that gave the count.
         /// </summary>
-        private static (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows(object[] data, bool transpose)
+        /// <exception cref="ArgumentException">The sheet has no space for all columns of the data.</exception>
+        private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose)
         {
-            var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+            var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
             var (rows, propCount) = XLWorksheet.GetInsertedRows(reader, addHeadings: false, transpose);
+
+            // A record can have more values than the first record, unless all records are objects of the same type.
+            var columnCount = propCount;
+            if (!transpose && data.All(static record => record is ICollection))
+            {
+                columnCount = data.Cast<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
+            }
+            else if (!transpose && data.All(static record => record is DataRow))
+            {
+                columnCount = data.Cast<DataRow>().Aggregate(columnCount, static (max, row) => Math.Max(max, row.Table.Columns.Count));
+            }
+            else if (!transpose && !HaveSameWidth(data))
+            {
+                // This also throws for a record that the insert cannot read, e.g. null, before the table changes.
+                var rowList = new List<IEnumerable<XLCellValue>>(data.Length);
+                foreach (var row in rows)
+                {
+                    var readRow = row;
+                    if (!readRow.TryGetNonEnumeratedCount(out var valueCount))
+                    {
+                        var values = readRow.ToList();
+                        valueCount = values.Count;
+                        readRow = values;
+                    }
+
+                    columnCount = Math.Max(columnCount, valueCount);
+                    rowList.Add(readRow);
+                }
+
+                rows = rowList;
+            }
+
+            if (Area.LeftColumn + columnCount - 1 > XLHelper.MaxColumnNumber)
+                throw new ArgumentException("Data would write out of the sheet.");
+
             return (rows, propCount, transpose ? rows.Count() : data.Length);
+
+            static bool HaveSameWidth(T[] records)
+            {
+                Type? firstType = null;
+                foreach (var record in records)
+                {
+                    if (record is null)
+                        continue;
+
+                    if (record is IDataRecord or DataRow or (IEnumerable and not String))
+                        return false;
+
+                    firstType ??= record.GetType();
+                    if (record.GetType() != firstType)
+                        return false;
+                }
+
+                return true;
+            }
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)

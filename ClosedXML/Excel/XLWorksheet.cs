@@ -1366,12 +1366,14 @@ namespace ClosedXML.Excel
                     .FromRangeAddress(range.RangeAddress)
                     .SliceFromLeft(1)
                     .ExtendRight(columnsShifted - 1);
+                ShiftSortStates(new XLCellShift(this, insertedArea, IsInsert: true, IsRowShift: false));
                 foreach (var listener in sheetListeners)
                     listener.OnInsertAreaAndShiftRight(range.Worksheet, insertedArea);
             }
             else if (columnsShifted < 0)
             {
                 var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                ShiftSortStates(new XLCellShift(this, area, IsInsert: false, IsRowShift: false));
                 foreach (var listener in sheetListeners)
                     listener.OnDeleteAreaAndShiftLeft(range.Worksheet, area);
             }
@@ -1434,12 +1436,14 @@ namespace ClosedXML.Excel
                     .FromRangeAddress(range.RangeAddress)
                     .SliceFromTop(1)
                     .ExtendBelow(rowsShifted - 1);
+                ShiftSortStates(new XLCellShift(this, insertedArea, IsInsert: true, IsRowShift: true));
                 foreach (var listener in sheetListeners)
                     listener.OnInsertAreaAndShiftDown(range.Worksheet, insertedArea);
             }
             else if (rowsShifted < 0)
             {
                 var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                ShiftSortStates(new XLCellShift(this, area, IsInsert: false, IsRowShift: true));
                 foreach (var listener in sheetListeners)
                     listener.OnDeleteAreaAndShiftUp(range.Worksheet, area);
             }
@@ -1480,7 +1484,7 @@ namespace ClosedXML.Excel
             if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
                 ShiftFilter(AutoFilter, filterRange.RangeAddress);
 
-            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
+            foreach (var table in GetTablesToShift())
             {
                 if (table.ExistingAutoFilter is { } tableFilter)
                     ShiftFilter(tableFilter, table.RangeAddress);
@@ -1494,6 +1498,40 @@ namespace ClosedXML.Excel
                 else
                     filter.DeleteColumns(filterArea, area);
             }
+        }
+
+        /// <summary>
+        /// Move the references of the sort states. The ranges of the filters have not been shifted yet.
+        /// </summary>
+        private void ShiftSortStates(XLCellShift shift)
+        {
+            if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
+                AutoFilter.ShiftSortState(Excel.Area.FromRangeAddress(filterRange.RangeAddress), shift, hasHeaderRow: true);
+
+            foreach (var table in GetTablesToShift())
+                table.ExistingAutoFilter?.ShiftSortState(table.FilterArea, shift, table.ShowHeaderRow, table.Area);
+        }
+
+        /// <summary>
+        /// Remove the sort states of a file that the sort of an area changes.
+        /// </summary>
+        internal void OnSorted(Area sortedArea)
+        {
+            AutoFilter.OnSorted(sortedArea);
+            foreach (var table in GetTablesToShift())
+                table.ExistingAutoFilter?.OnSorted(sortedArea);
+        }
+
+        /// <summary>
+        /// Get the tables that move with their cells. A removed table is one of them, because it can come back to the sheet.
+        /// </summary>
+        private List<XLTable> GetTablesToShift()
+        {
+            return Tables
+                .Union(_rangesWithoutEntry.Select(pair => pair.Key).OfType<XLTable>(), ReferenceEqualityComparer.Instance)
+                .Cast<XLTable>()
+                .Where(table => table.RangeAddress.IsValid)
+                .ToList();
         }
 
         private List<ISheetListener> GetSheetListeners()

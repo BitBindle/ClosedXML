@@ -98,7 +98,16 @@ Insert and delete of columns
 
 If you insert or delete a column in the range of an autofilter, the conditions and the sort state move
 with their columns. A delete of a column removes its condition. If you delete the sorted column,
-``IXLAutoFilter.Sorted`` becomes ``false``.
+``IXLAutoFilter.Sorted`` becomes ``false``. If the sort state of a loaded file has a condition for a
+different column, the value stays ``true``.
+
+If you set the autofilter to a different range, the conditions and the sort state also stay with their
+columns. The autofilter loses the conditions of the columns that the new range does not have. The
+resize of a table does the same.
+
+The sort state of a loaded file can have more than one condition, or a condition for a color or an icon.
+The properties show only the first condition. A save keeps all conditions. ClosedXML removes them if you
+sort the cells, or if a different range does not have all sorted cells that the autofilter had before.
 
 Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
 

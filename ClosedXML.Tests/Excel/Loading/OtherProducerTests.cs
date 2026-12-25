@@ -1515,7 +1515,7 @@ internal class OtherProducerTests
 
         var expectedType = filter.Contains("dynamic") ? XLFilterType.Dynamic : XLFilterType.Other;
         Assert.AreEqual((expectedType, expectedType), (copy.AutoFilter.Column(1).FilterType, copy.Tables.Single().AutoFilter.Column(1).FilterType));
-        if (((XLFilterColumn)copy.AutoFilter.Column(1)).OtherFilterFormat is { } format)
+        foreach (var format in ((XLFilterColumn)copy.AutoFilter.Column(1)).OtherFilter!.Formats)
             Assert.IsTrue(targetWb.Styles.DifferentialFormats.ContainsValue(format));
 
         using var saved = PackageEditor.Save(targetWb);
