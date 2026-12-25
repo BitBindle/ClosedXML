@@ -31,29 +31,18 @@ namespace ClosedXML.Excel
             _formulaPoint = cell.GetFormulaPoint(formula);
             if (text.Length > 0)
                 AddText(new XLRichString(text, defaultFont, this, Styles, OnStringChanged));
+
+            KeepContent();
         }
 
         protected override void OnContentChanged()
         {
-            if (_formula is null)
-            {
-                base.OnContentChanged();
-                return;
-            }
+            if (_formula is not null && ReferenceEquals(_formula, _cell.GetValueFormula()) && _cell.GetFormulaPoint(_formula) == _formulaPoint)
+                ReplaceContent();
+            else
+                base.OnContentChanged(); // A different object of the same cell or a write can already have removed the formula.
 
-            // A different object of the same cell or a write can already have removed the formula. Do not write over that content.
-            if (!ReferenceEquals(_formula, _cell.GetValueFormula()) || _cell.GetFormulaPoint(_formula) != _formulaPoint)
-                throw new InvalidOperationException("The rich text isn't a content of a cell. The formula of the cell changed or moved after the read of the rich text.");
-
-            ReplaceContent();
             _formula = null;
-        }
-
-        protected override void OnRunsSplit()
-        {
-            // The text and the formats are the same as before, so the formula can stay.
-            if (_formula is null)
-                base.OnRunsSplit();
         }
     }
 }

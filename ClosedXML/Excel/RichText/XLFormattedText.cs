@@ -76,13 +76,13 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> ClearText()
         {
-            ReplaceTexts(new List<XLRichString>(), OnContentChanged);
+            ReplaceTexts(new List<XLRichString>());
             return this;
         }
 
         public IXLFormattedText<T> ClearFont()
         {
-            ReplaceTexts(new List<XLRichString> { new(Text, _defaultFont, this, Styles, OnStringChanged) }, OnContentChanged);
+            ReplaceTexts(new List<XLRichString> { new(Text, _defaultFont, this, Styles, OnStringChanged) });
             return this;
         }
 
@@ -145,7 +145,8 @@ namespace ClosedXML.Excel
                 lastPosition += rt.Text.Length;
             }
 
-            ReplaceTexts(newRichTexts, OnRunsSplit);
+            // The text and the formats are the same as before, so this is not a change. The next change writes the new strings.
+            _richTexts = newRichTexts;
             return retVal;
         }
 
@@ -159,7 +160,7 @@ namespace ClosedXML.Excel
                 newRichTexts.Add(copyText);
             }
 
-            ReplaceTexts(newRichTexts, OnContentChanged);
+            ReplaceTexts(newRichTexts);
             return this;
         }
 
@@ -265,25 +266,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// This method is called when the formatted text has other runs, but the same text and the same formats.
-        /// </summary>
-        protected virtual void OnRunsSplit()
-        {
-            OnContentChanged();
-        }
-
-        /// <summary>
         /// Replace all strings and use the change. If the owner refuses the change, the formatted text stays as it was.
         /// </summary>
-        /// <param name="newRichTexts">The new strings.</param>
-        /// <param name="useChange">The method that gives the change to the owner.</param>
-        private void ReplaceTexts(List<XLRichString> newRichTexts, Action useChange)
+        private void ReplaceTexts(List<XLRichString> newRichTexts)
         {
             var oldRichTexts = _richTexts;
             _richTexts = newRichTexts;
             try
             {
-                useChange();
+                OnContentChanged();
             }
             catch
             {

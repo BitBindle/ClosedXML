@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -521,17 +522,99 @@ internal class RichTextOfFormulaTests
     }
 
     [Test]
-    public void Refused_substring_does_not_split_the_strings()
+    public void Substring_of_an_old_object_is_only_a_read()
     {
         using var wb = new XLWorkbook();
         var cell = CreateTextCell(wb, isFormula: false);
         var richText = cell.CreateRichText();
         cell.Value = "new";
 
-        Assert.Throws<InvalidOperationException>(() => richText.Substring(0, 1));
+        var part = richText.Substring(0, 1);
 
-        Assert.AreEqual(1, richText.Count);
+        Assert.AreEqual("t", part.Text);
+        Assert.Throws<InvalidOperationException>(() => part.SetBold());
+        Assert.IsFalse(part.First().Bold);
         Assert.AreEqual("text", richText.Text);
+        Assert.AreEqual("new", cell.Value);
+    }
+
+    private static readonly Dictionary<string, Action<IXLRichText>> SameContents = new()
+    {
+        { "Substring", r => Assert.AreEqual("te", r.Substring(0, 2).Text) },
+        { "Substring from index", r => Assert.AreEqual("ext", r.Substring(1).Text) },
+        { "Text", r => Assert.AreEqual("text", r.Text) },
+        { "ToString", r => Assert.AreEqual("text", r.ToString()) },
+        { "Length", r => Assert.AreEqual(4, r.Length) },
+        { "Count", r => Assert.AreEqual(1, r.Count) },
+        { "Enumeration", r => Assert.AreEqual("text", string.Concat(r.Select(s => s.Text))) },
+        { "HasPhonetics", r => Assert.IsFalse(r.HasPhonetics) },
+        { "Phonetics", r => Assert.AreEqual(0, r.Phonetics.Count) },
+        { "Font of a string", r => Assert.IsFalse(r.First().Bold || r.First().Italic || r.First().FontSize < 1 || r.First().FontName.Length == 0) },
+        { "Font of the phonetics", r => Assert.IsFalse(r.Phonetics.Bold || r.Phonetics.FontSize < 1) },
+        { "Equals", r => Assert.IsTrue(r.Equals(r)) },
+        { "Same format", r => r.SetBold(false) },
+        { "Same format of a string", r => r.First().FontSize = r.First().FontSize },
+        { "Same format of a part", r => r.Substring(1, 2).SetBold(false) },
+        { "Same text of a string", r => r.First().Text = "text" },
+        { "Same type of the phonetics", r => r.Phonetics.Type = r.Phonetics.Type },
+        { "Same format of the phonetics", r => r.Phonetics.SetBold(false) },
+        { "Phonetics and same format", r => r.SetBold(r.Phonetics.Bold) },
+        { "ClearFont", r => r.ClearFont() },
+        { "Empty text", r => r.AddText(string.Empty).SetBold() },
+    };
+
+    private static IEnumerable<string> SameContentNames => SameContents.Keys;
+
+    [Test]
+    [Issue("246")]
+    public void Same_content_does_not_make_a_different_object_old(
+        [ValueSource(nameof(SameContentNames))] string action, [Values("text", "formula", "changed formula")] string kind)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula: kind != "text");
+        var first = cell.GetRichText();
+        if (kind == "changed formula")
+            first.ClearText().AddText("text");
+
+        var second = cell.GetRichText();
+
+        SameContents[action](first);
+        SameContents[action](second);
+        SameContents[action](first);
+        second.AddText("x").SetItalic();
+
+        Assert.AreEqual("textx", cell.Value);
+        Assert.IsTrue(cell.GetRichText().Last().Italic);
+        Assert.Throws<InvalidOperationException>(() => first.AddText("y"));
+        Assert.AreEqual("textx", cell.Value);
+    }
+
+    [TestCase("Format of a part")]
+    [TestCase("Format at a different position")]
+    [TestCase("Phonetics type")]
+    [TestCase("Phonetics alignment")]
+    [TestCase("Phonetics format")]
+    [TestCase("Phonetics add")]
+    [Issue("246")]
+    public void Different_content_with_the_same_text_makes_an_object_old(string change)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateTextCell(wb, isFormula: false);
+        cell.GetRichText().Substring(0, 2).SetBold();
+        var first = cell.GetRichText();
+        var second = cell.GetRichText();
+        _ = second.Substring(1);
+        if (change == "Format of a part")
+            first.Substring(3).SetBold();
+        else if (change == "Format at a different position")
+            first.Substring(2, 1).SetBold();
+        else
+            Changes[change](first);
+
+        var content = ((XLCell)cell).RichText;
+        Assert.Throws<InvalidOperationException>(() => second.AddText("x"));
+
+        Assert.AreEqual(content, ((XLCell)cell).RichText);
     }
 
     [TestCase("rich text")]
@@ -850,7 +933,39 @@ internal class RichTextOfFormulaTests
 
             // Excel needs the label in the shared strings.
             Assert.IsTrue(cell.ShareString);
+            var totalsCell = PackageEditor.Read(stream, "xl/worksheets/sheet1.xml").Descendants().Single(e => (string)e.Attribute("r") == "A3");
+            Assert.AreEqual("s", (string)totalsCell.Attribute("t"));
         }
+    }
+
+    [TestCase("<x:t>Total</x:t>")]
+    [TestCase("<x:r><x:rPr><x:b/></x:rPr><x:t>To</x:t></x:r><x:r><x:t>tal</x:t></x:r>")]
+    public void Totals_label_of_a_file_can_be_an_inline_text(string content)
+    {
+        using var wb = new XLWorkbook();
+        var table = wb.AddWorksheet().Cell("A1").InsertTable(new[] { new { a = 1 } }, "Data");
+        table.ShowTotalsRow = true;
+        table.Field("a").TotalsRowLabel = "Total";
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        PackageEditor.Edit(stream, "xl/worksheets/sheet1.xml", xml =>
+        {
+            var inline = Regex.Replace(xml, "(<x:c r=\"A3\"[^>]*) t=\"s\"([^>]*>).*?</x:c>", $"$1 t=\"inlineStr\"$2<x:is>{content}</x:is></x:c>");
+            Assert.AreNotEqual(xml, inline);
+            return inline;
+        });
+
+        using var loaded = new XLWorkbook(stream);
+        var cell = (XLCell)loaded.Worksheet(1).Cell("A3");
+        Assert.AreEqual(content.Contains("<x:b/>"), cell.HasRichText);
+        using var saved = new MemoryStream();
+        loaded.SaveAs(saved);
+        using var savedWb = new XLWorkbook(saved);
+
+        Assert.AreEqual("Total", savedWb.Worksheet(1).Table("Data").Field("a").TotalsRowLabel);
+        Assert.AreEqual("Total", savedWb.Worksheet(1).Cell("A3").Value);
+        Assert.AreEqual(cell.RichText, ((XLCell)savedWb.Worksheet(1).Cell("A3")).RichText);
+        Assert.IsTrue(savedWb.Worksheet(1).Cell("A3").ShareString);
     }
 
     [Test]

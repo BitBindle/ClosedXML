@@ -12,8 +12,10 @@ namespace ClosedXML.Excel
         // Should be set as the last thing in ctor to prevent firing changes to immutable rich text during ctor
         private readonly XLCell? _cell;
 
+        private readonly XLFontFormatValue _defaultFont;
+
         /// <summary>
-        /// The rich text that this object read from the cell or wrote to it. <c>null</c>, if it did not do this.
+        /// The content that this object read from the cell or wrote to it. <c>null</c>, if it did not do this.
         /// </summary>
         private XLImmutableRichText? _content;
 
@@ -56,6 +58,7 @@ namespace ClosedXML.Excel
 
             // TODO Styles: Convert to a factory method. The cell is set at the end to avoid false change trigger. Refactor so it's not needed anymore
             _cell = cell;
+            _defaultFont = defaultFont;
             _content = original;
         }
 
@@ -69,6 +72,7 @@ namespace ClosedXML.Excel
             : base(defaultFont, cell.Worksheet.Workbook.Styles)
         {
             _cell = cell;
+            _defaultFont = defaultFont;
         }
 
         protected override void OnContentChanged()
@@ -78,13 +82,18 @@ namespace ClosedXML.Excel
                 return;
 
             // Do not write over the change of a different object of the cell, or over the text that a sort put in the cell.
-            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText || !_cell.RichText!.Equals(_content))
-                throw new InvalidOperationException("The rich text isn't a content of a cell.");
+            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText || !_cell.RichText!.HasSameContent(_content, _defaultFont))
+                throw new InvalidOperationException("The rich text isn't a content of a cell. The cell changed after the read of the rich text.");
 
             var content = XLImmutableRichText.Create(this);
             _cell.UpdateRichText(content);
             _content = content;
         }
+
+        /// <summary>
+        /// Keep the current content as the one that this object read from the cell.
+        /// </summary>
+        protected void KeepContent() => _content = XLImmutableRichText.Create(this);
 
         /// <summary>
         /// Replace the value or the formula of the cell with this rich text.
