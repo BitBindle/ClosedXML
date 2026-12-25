@@ -109,7 +109,7 @@ namespace ClosedXML.Excel
 
                     if (options.ValidatePackage) Validate(package);
 
-                    // A failed save can write to the source, and the source must keep its signature.
+                    // After an exception, the signature stays. Then Excel shows that a failed save changed the signed parts.
                     RemoveSignatures(package);
                 }
 

@@ -84,14 +84,18 @@ internal class DigitalSignatureTests
         Assert.AreEqual(original, fromFile ? File.ReadAllBytes(source.Path) : stream.ToArray());
     }
 
+    /// <summary>
+    /// The save makes the package in memory for a stream that can only write.
+    /// </summary>
     [Test]
-    public async Task Asynchronous_save_removes_the_signature()
+    public async Task Asynchronous_save_removes_the_signature([Values] bool canOnlyWrite)
     {
         using var stream = CreateSignedFile();
         using var wb = await XLWorkbook.LoadAsync(stream);
         using var saved = new MemoryStream();
-        await wb.SaveAsAsync(saved);
-        AssertNoSignature(saved);
+        using var writeOnlyStream = new WriteOnlyStream { AllowSynchronousIO = false };
+        await wb.SaveAsAsync(canOnlyWrite ? writeOnlyStream : saved);
+        AssertNoSignature(canOnlyWrite ? writeOnlyStream.GetWrittenBytes() : saved);
     }
 
     [Test]
