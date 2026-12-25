@@ -60,6 +60,18 @@ namespace ClosedXML.Excel
         internal Area Area => Area.FromRangeAddress(RangeAddress);
 
         /// <summary>
+        /// Area of the autofilter. It does not have the totals row.
+        /// </summary>
+        internal Area FilterArea
+        {
+            get
+            {
+                var area = Area;
+                return ShowTotalsRow && area.Height > 1 ? area.SliceFromTop(area.Height - 1) : area;
+            }
+        }
+
+        /// <summary>
         /// Is the position of a field in the header row different from <see cref="XLTableField.Index"/>?
         /// </summary>
         private bool _hasMovedFields;
@@ -408,6 +420,18 @@ namespace ClosedXML.Excel
                 field.Index += newColumns;
 
             _areaOfMovedFields = Area.FromRangeAddress(newAddress);
+        }
+
+        /// <summary>
+        /// Give the table an address that can have a different first column. The cells do not move, so the settings of the
+        /// autofilter get the new numbers of their columns.
+        /// </summary>
+        internal void ChangeColumns(XLRangeAddress newAddress)
+        {
+            Area? oldFilterArea = _autoFilter is not null && RangeAddress.IsValid ? FilterArea : null;
+            RangeAddress = newAddress;
+            if (oldFilterArea is { } oldArea && newAddress.IsValid)
+                AutoFilter.OnRangeChanged(oldArea);
         }
 
         /// <summary>
@@ -1024,11 +1048,7 @@ namespace ClosedXML.Excel
                     newAddress.LastAddress.ColumnNumber);
             }
 
-            // The range of the filter does not have the totals row.
-            Area? oldFilterArea = _autoFilter is not null ? Excel.Area.FromRangeAddress(AutoFilter.RequiredRange.RangeAddress) : null;
-            this.RangeAddress = (XLRangeAddress)range.RangeAddress;
-            if (oldFilterArea is { } oldArea)
-                AutoFilter.OnRangeChanged(oldArea);
+            ChangeColumns((XLRangeAddress)range.RangeAddress);
 
             // The new range can have other columns, so a header without a field is a new field.
             _hasMovedFields = true;

@@ -197,7 +197,7 @@ namespace ClosedXML.Excel
                 RemoveSort();
         }
 
-        private void RemoveSort()
+        internal void RemoveSort()
         {
             Sorted = false;
             SortState = null;
@@ -266,11 +266,12 @@ namespace ClosedXML.Excel
         /// <param name="filterArea">The area of the autofilter before the change.</param>
         /// <param name="shift">The insert or the delete of cells.</param>
         /// <param name="hasHeaderRow">Does the first row of the filter have the headers?</param>
-        internal void ShiftSortState(Area filterArea, XLCellShift shift, Boolean hasHeaderRow)
+        /// <param name="tableArea">The area of the table, if the autofilter is in a table. It can have a totals row.</param>
+        internal void ShiftSortState(Area filterArea, XLCellShift shift, Boolean hasHeaderRow, Area? tableArea = null)
         {
             var isMoved = shift.IsRowShift
                 ? shift.Area.LeftColumn <= filterArea.LeftColumn && shift.Area.RightColumn >= filterArea.RightColumn
-                : HasAllRows(filterArea, shift.Area);
+                : HasAllRows(tableArea ?? filterArea, shift.Area);
             if (SortState is not { } sortState || !isMoved)
                 return;
 

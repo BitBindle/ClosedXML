@@ -962,7 +962,11 @@ namespace ClosedXML.Excel
             if (this is not XLRange range || RangeType != XLRangeType.Range)
             {
                 if (this is XLTable table)
+                {
                     table.ExpandFields(expandedAddress);
+                    table.ChangeColumns(expandedAddress);
+                    return;
+                }
 
                 RangeAddress = expandedAddress;
                 return;

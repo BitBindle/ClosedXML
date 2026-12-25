@@ -659,6 +659,111 @@ public class FilterSettingsTests
         AssertSortState(SortByColor.Replace("5", "6").Replace("3", "4"), wb, SortPlace.Table);
     }
 
+    [Test]
+    [Issue("248")]
+    public void Insert_that_expands_the_range_keeps_the_sort_with_its_column(
+        [Values] SortPlace place,
+        [Values("columns before", "columns after", "rows above", "rows below")] string change,
+        [Values] bool isSortOfCaller)
+    {
+        using var file = CreateSortedFile(place, isSortOfCaller ? "" : """<sortState ref="B3:C5"><sortCondition ref="B3:B5" /></sortState>""");
+        using var wb = new XLWorkbook(file);
+        if (isSortOfCaller)
+            GetFilter(wb, place).Sort(1);
+
+        ExpandRange(wb, place, change);
+
+        // The filter of a sheet keeps its cells. A table gets the new cells. The save of a sort of the caller has all cells
+        // of the column.
+        var isTable = place != SortPlace.Sheet;
+        Assert.AreEqual((true, isTable && change == "columns before" ? 2 : 1), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+        using var saved = PackageEditor.Save(wb);
+        var condition = PackageEditor.ReadElements(saved, isTable ? TablePart : SheetPart, "sortCondition").Single();
+        var expected = change switch
+        {
+            "columns before" => isSortOfCaller ? "C2:C5" : "C3:C5",
+            "rows above" when !isSortOfCaller => "B4:B6",
+            "rows above" => isTable ? "B2:B6" : "B3:B6",
+            "rows below" when isSortOfCaller && isTable => "B2:B6",
+            _ => isSortOfCaller ? "B2:B5" : "B3:B5"
+        };
+        Assert.AreEqual($"""<sortCondition ref="{expected}" />""", condition);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Transposed_filter_is_not_sorted([Values] SortPlace place, [Values] bool isSortOfCaller, [Values] XLTransposeOptions option)
+    {
+        using var file = CreateSortedFile(place, isSortOfCaller ? "" : SortByColor);
+        using var wb = new XLWorkbook(file);
+        if (isSortOfCaller)
+            GetFilter(wb, place).Sort(2);
+
+        GetRange(wb, place).Transpose(option);
+
+        Assert.IsFalse(GetFilter(wb, place).Sorted);
+        Assert.AreEqual("B2:E3", GetFilter(wb, place).Range.RangeAddress.ToString());
+        AssertSortState(null, wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Delete_of_all_data_rows_above_a_totals_row_removes_the_sort_state([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
+    {
+        using var file = CreateSortedFile(place, SortWithMoreRows, range: "A1:C10");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).Table("T").ShowTotalsRow = true;
+
+        wb.Worksheet(1).Rows(2, 10).Delete();
+
+        Assert.IsFalse(GetFilter(wb, place).Sorted);
+
+        // The save needs a data row.
+        wb.Worksheet(1).Row(2).InsertRowsAbove(1);
+        AssertSortState(null, wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Shift_of_cells_above_a_totals_row_does_not_move_the_sort_state([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
+    {
+        const string sortState = """<sortState ref="A2:C10"><sortCondition ref="B2:B10" /></sortState>""";
+        using var file = CreateSortedFile(place, sortState, range: "A1:C10");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet(1).Table("T").ShowTotalsRow = true;
+
+        // The table does not move, because its totals row does not move.
+        wb.Worksheet(1).Range("A1:A10").InsertColumnsBefore(1);
+
+        Assert.AreEqual((true, 2), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
+        AssertSortState(sortState, wb, place);
+    }
+
+    private static IXLRange GetRange(XLWorkbook wb, SortPlace place)
+    {
+        return place == SortPlace.Sheet ? wb.Worksheet(1).AutoFilter.Range : wb.Worksheet(1).Table("T");
+    }
+
+    private static void ExpandRange(XLWorkbook wb, SortPlace place, string change)
+    {
+        var range = GetRange(wb, place);
+        switch (change)
+        {
+            case "columns before":
+                range.InsertColumnsBefore(1, true);
+                break;
+            case "columns after":
+                range.InsertColumnsAfter(1, true);
+                break;
+            case "rows above":
+                range.InsertRowsAbove(1, true);
+                break;
+            default:
+                range.InsertRowsBelow(1, true);
+                break;
+        }
+    }
+
     private static void ChangeRange(XLWorkbook wb, SortPlace place, string range)
     {
         if (place == SortPlace.Sheet)
@@ -716,6 +821,9 @@ public class FilterSettingsTests
             else
                 ws.Range(range).CreateTable("T");
         });
+
+        if (filterContent.Length == 0)
+            return file;
 
         var filter = $"""<x:autoFilter ref="{range}" />""";
         var content = $"""<x:autoFilter ref="{range}" xmlns="{PackageEditor.Main}" xmlns:mc="{Compatibility}">{filterContent}</x:autoFilter>""";
@@ -824,6 +932,22 @@ public class FilterSettingsTests
         // The filter does not get the settings of the lost columns again.
         ChangeRange(wb, place, "A2:D5");
         AssertColumns("""<filterColumn colId="2" hiddenButton="1" />""", wb, place);
+    }
+
+    [Test]
+    [Issue("248")]
+    public void Settings_of_the_columns_stay_with_their_columns_after_an_insert_that_expands_the_range(
+        [Values(SortPlace.Sheet, SortPlace.TableFilter)] SortPlace place,
+        [Values("columns before", "columns after", "rows above", "rows below")] string change)
+    {
+        using var file = CreateSortedFile(place, """<filterColumn colId="0" hiddenButton="1" /><filterColumn colId="1"><filters><filter val="1" /></filters></filterColumn>""");
+        using var wb = new XLWorkbook(file);
+
+        ExpandRange(wb, place, change);
+
+        // The filter of a sheet keeps its cells. A table gets the new column.
+        var first = place == SortPlace.TableFilter && change == "columns before" ? 1 : 0;
+        AssertColumns($"""<filterColumn colId="{first}" hiddenButton="1" /><filterColumn colId="{first + 1}"><filters><filter val="1" /></filters></filterColumn>""", wb, place);
     }
 
     private static void AssertColumns(string expected, XLWorkbook wb, SortPlace place)
