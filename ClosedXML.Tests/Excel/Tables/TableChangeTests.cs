@@ -1412,13 +1412,147 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(firstValue, table.Worksheet.Cell("A2").Value);
         }
 
-        [Test]
-        public void Sort_by_an_unknown_field_throws()
+        [Issue("230")]
+        [TestCase("A, x", "B", "A, x", "20,30,40")]
+        [TestCase("A, x", "B", "A, x DESC", "40,30,20")]
+        [TestCase("A, x", "B", "B DESC, A, x", "40,20,30")]
+        [TestCase("A, x", "B", "A, x desc, B", "40,30,20")]
+        [TestCase("A,", "B", "A, , B", "20,30,40")]
+        [TestCase("A", "A, x", "A, x", "30,20,40")]
+        [TestCase("1,500", "B", "1,500 DESC", "40,30,20")]
+        [TestCase("B", "2024", "2024", "30,20,40")]
+        [TestCase("B", "2024", "2024 DESC, B", "40,20,30")]
+        [TestCase("2", "1", "2", "20,30,40")]
+        [TestCase("2", "1", "1 DESC", "40,20,30")]
+        [TestCase("B", "A ", "A ", "30,20,40")]
+        [TestCase("B", " A", " A DESC", "40,20,30")]
+        public void Sort_finds_a_field_with_a_comma_or_only_digits_or_spaces_around_its_name(string first, string second, string sortBy, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTableToSort(wb, first, second);
+
+            table.Sort(sortBy);
+
+            Assert.AreEqual(expected, GetFirstDataColumn(table));
+        }
+
+        [Issue("230")]
+        [TestCase("A, x", "20,30,40")]
+        [TestCase("A, 2", "20,30,40")]
+        [TestCase("A, x DESC, 1", "20,30,40")]
+        public void Sort_splits_the_text_at_each_comma_if_each_part_has_a_meaning(string sortBy, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A1").InsertData(new object[]
+            {
+                ("A", "x", "A, x", "A, 2"), (30, 1, 7, 7), (20, 2, 8, 8), (40, 3, 5, 5),
+            }).CreateTable();
+
+            table.Sort(sortBy);
+
+            Assert.AreEqual(expected, GetFirstDataColumn(table));
+
+            // The number of the column has only one meaning.
+            table.Sort(table.Field("A, x").Index + 1);
+
+            Assert.AreEqual("40,30,20", GetFirstDataColumn(table));
+        }
+
+        [TestCase("First Name")]
+        [TestCase("First, Third")]
+        [TestCase("First,")]
+        [TestCase("First, DESC")]
+        [TestCase("")]
+        public void Sort_by_an_unknown_field_throws(string sortBy)
         {
             using var wb = new XLWorkbook();
             var table = AddTable(wb, "First", "Second");
 
-            Assert.Throws<ArgumentOutOfRangeException>(() => table.Sort("First Name"));
+            Assert.Throws<ArgumentOutOfRangeException>(() => table.Sort(sortBy));
+        }
+
+        [Issue("230")]
+        [TestCase("A", "B, C", "A, B", "C", "A, B, C", "1 2")]
+        [TestCase("A", "B", " B DESC", "C", "A, B DESC", "1 2D")]
+        [TestCase("A", "B", " B DESC", "C", "B,  B DESC", "2 2D")]
+        [TestCase("A", " 4", "B", "C", "A, 4", "1 4")]
+        [TestCase("A", " B", "C", "D", "A, B DESC, C", "1 2D 3")]
+        [TestCase("A", " B DESC", "C", "D", "A, B DESC, C", "1 2 3")]
+        public void Sort_uses_the_shortest_names_first_and_then_the_spaces_around_them(string name1, string name2, string name3, string name4, string sortBy, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, name1, name2, name3, name4);
+
+            table.Sort(sortBy);
+
+            var columns = table.SortColumns.Select(column => column.ElementNumber + (column.SortOrder == XLSortOrder.Descending ? "D" : ""));
+            Assert.AreEqual(expected, string.Join(' ', columns));
+        }
+
+        [Test]
+        public void Sort_by_a_number_that_is_not_in_the_table_throws_and_changes_nothing([Values(-1, 0, 3)] int column)
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddTableToSort(wb, "First", "Second").Worksheet;
+            ws.Column(1).InsertColumnsBefore(2);
+            ws.Cell("B2").InsertData(new[] { 3, 2, 1 });
+            var table = ws.Tables.Single();
+            table.SortColumns.Add(2);
+
+            Assert.Throws<ArgumentException>(() => table.Sort(column.ToString()));
+            Assert.Throws<ArgumentException>(() => table.Sort(column));
+
+            Assert.AreEqual("40,20,30", GetFirstDataColumn(table));
+            Assert.AreEqual(2, table.SortColumns.Single().ElementNumber);
+        }
+
+        [Test]
+        public void Sort_by_a_number_returns_the_range_of_the_table()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTableToSort(wb, "First", "Second");
+
+            Assert.AreEqual("A1:B4", table.Sort(1).RangeAddress.ToString());
+            Assert.AreEqual("A1:B4", table.Sort().RangeAddress.ToString());
+            Assert.AreEqual("A2:B4", table.Sort("First").RangeAddress.ToString());
+        }
+
+        [TestCase(1, "20,30,40")]
+        [TestCase(2, "30,20,40")]
+        public void Sort_by_a_column_number_keeps_the_header_row_and_the_totals_row(int column, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTableToSort(wb, "First", "Second");
+            table.ShowTotalsRow = true;
+            table.Field("First").TotalsRowLabel = "Total";
+
+            table.Sort(column);
+
+            Assert.AreEqual(expected, GetFirstDataColumn(table));
+            Assert.AreEqual("First", table.HeadersRow().Cell(1).Value);
+            Assert.AreEqual("Total", table.TotalsRow().Cell(1).Value);
+
+            table.Sort(column, XLSortOrder.Descending);
+
+            Assert.AreEqual(string.Join(',', expected.Split(',').Reverse()), GetFirstDataColumn(table));
+        }
+
+        [Test]
+        public void Sort_without_a_parameter_uses_the_sort_columns_of_the_table()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTableToSort(wb, "First", "Second");
+
+            table.Sort();
+            Assert.AreEqual("20,30,40", GetFirstDataColumn(table));
+
+            table.SortColumns.Clear();
+            table.SortColumns.Add(2, XLSortOrder.Descending);
+            table.Sort();
+
+            Assert.AreEqual("40,20,30", GetFirstDataColumn(table));
+            Assert.AreEqual("First", table.HeadersRow().Cell(1).Value);
         }
 
         #endregion Header row, name and sort
@@ -1437,6 +1571,19 @@ namespace ClosedXML.Tests.Excel
             }
 
             return ws.Range(1, 1, 4, headers.Length).CreateTable("T");
+        }
+
+        /// <summary>
+        /// Adds a table with a different order of the rows for each of its two columns.
+        /// </summary>
+        private static IXLTable AddTableToSort(XLWorkbook wb, string first, string second)
+        {
+            return wb.AddWorksheet().Cell("A1").InsertData(new object[] { (first, second), (40, 3), (20, 2), (30, 1) }).CreateTable();
+        }
+
+        private static string GetFirstDataColumn(IXLTable table)
+        {
+            return string.Join(',', table.DataRange.Column(1).Cells().Select(cell => cell.GetString()));
         }
 
         private static void ChangeSheet(IXLTable table, string change)

@@ -54,6 +54,14 @@ namespace ClosedXML.Excel.CalcEngine
             _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { ResultParameters = resultParameters });
         }
 
+        /// <summary>
+        /// Register a function with <see cref="FunctionDefinition.ResultParameters"/> and <see cref="FunctionDefinition.HasDefaultResult"/>.
+        /// </summary>
+        public void RegisterDefaultResultFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, (int First, int Last) resultParameters, AllowRange allowRanges, params int[] markedParams)
+        {
+            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { ResultParameters = resultParameters, HasDefaultResult = true });
+        }
+
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)
         {
             if (_func.TryGetValue(name, out var func))

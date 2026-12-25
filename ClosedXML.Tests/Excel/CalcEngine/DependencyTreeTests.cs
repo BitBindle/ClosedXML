@@ -759,6 +759,66 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                     }
                 };
 
+                // IFS adds the conditions and propagates the values
+                yield return new object[]
+                {
+                    "IFS(A1,B1,A2,C1):D2",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1")),
+                        new SheetArea("Sheet", Area.Parse("A2")),
+                        new SheetArea("Sheet", Area.Parse("B1:D2")),
+                    }
+                };
+
+                // SWITCH adds the expression and the values and propagates the results
+                yield return new object[]
+                {
+                    "SWITCH(A1,A2,B1,A3,C1):D2",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1")),
+                        new SheetArea("Sheet", Area.Parse("A2")),
+                        new SheetArea("Sheet", Area.Parse("A3")),
+                        new SheetArea("Sheet", Area.Parse("B1:D2")),
+                    }
+                };
+
+                // The last argument of SWITCH is the default result
+                yield return new object[]
+                {
+                    "SWITCH(A1,A2,B1,C1):D2",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1")),
+                        new SheetArea("Sheet", Area.Parse("A2")),
+                        new SheetArea("Sheet", Area.Parse("B1:D2")),
+                    }
+                };
+
+                // TAKE and DROP propagate the array
+                yield return new object[]
+                {
+                    "TAKE(B1:C9,A1,A2):D2",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1")),
+                        new SheetArea("Sheet", Area.Parse("A2")),
+                        new SheetArea("Sheet", Area.Parse("B1:D9")),
+                    }
+                };
+
+                // The result of DROP is a part of the array
+                yield return new object[]
+                {
+                    "DROP(B1:C9,A1):D2",
+                    new[]
+                    {
+                        new SheetArea("Sheet", Area.Parse("A1")),
+                        new SheetArea("Sheet", Area.Parse("B1:D9")),
+                    }
+                };
+
                 // SUMIF adds the sum range resized to the size of the range
                 yield return new object[]
                 {

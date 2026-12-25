@@ -25,6 +25,9 @@ namespace ClosedXML.Excel
             if (!sortColumns.Any())
                 throw new ArgumentException("Empty sort specification.");
 
+            if (sortColumns.Any(x => x.ElementNumber < 1))
+                throw new ArgumentException("The number of a column in a sort specification must be 1 or more.");
+
             if (sortRange.Width < sortColumns.Max(x => x.ElementNumber))
                 throw new ArgumentException("Range has fewer columns that sort specification.");
 

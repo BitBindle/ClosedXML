@@ -190,7 +190,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY,
             // LET, LAMBDA, TAKE, DROP, IFS, SWITCH, TRIMRANGE. Only these functions and a call of a lambda are allowed to
-            // return references, per grammar. The calculation does not have TAKE, DROP, IFS, SWITCH and TRIMRANGE.
+            // return references, per grammar. The calculation does not have TRIMRANGE.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
             if (XLHelper.FunctionComparer.Equals(node.Name, "INDIRECT") ||
@@ -241,51 +241,25 @@ namespace ClosedXML.Excel.CalcEngine
                 return arrayReference;
             }
 
+            // The result is a reference to a part of the return array, or the value for no match.
             if (XLHelper.FunctionComparer.Equals(node.Name, "XLOOKUP"))
-            {
-                // The result is a reference to a part of the return array, or the value for no match.
-                List<SheetArea>? returnReference = null;
-                for (var i = 0; i < node.Parameters.Count; ++i)
-                {
-                    var argReference = node.Parameters[i].Accept(context, this);
-                    if (argReference is null)
-                        continue;
+                return VisitResultFunction(context, node, static (i, _) => i is 2 or 3);
 
-                    if (i is not (2 or 3))
-                        context.AddAreas(argReference);
-                    else if (returnReference is not null)
-                        returnReference.AddRange(argReference);
-                    else
-                        returnReference = argReference;
-                }
-
-                return returnReference;
-            }
-
+            // Index argument is used to select value.
             if (XLHelper.FunctionComparer.Equals(node.Name, "CHOOSE"))
-            {
-                // Index argument is used to select value, so don't propagate
-                var indexReference = node.Parameters[0].Accept(context, this);
-                if (indexReference is not null)
-                    context.AddAreas(indexReference);
+                return VisitResultFunction(context, node, static (i, _) => i > 0);
 
-                // Any of arguments can be propagated -> propagate all.
-                // Initialize list as null to reduce allocations
-                List<SheetArea>? parametersReference = null;
-                for (var i = 1; i < node.Parameters.Count; ++i)
-                {
-                    var parameterReference = node.Parameters[i].Accept(context, this);
-                    if (parameterReference is null)
-                        continue;
+            // Each condition is before its result.
+            if (XLHelper.FunctionComparer.Equals(node.Name, "IFS"))
+                return VisitResultFunction(context, node, static (i, _) => i % 2 != 0);
 
-                    if (parametersReference is not null)
-                        parametersReference.AddRange(parameterReference);
-                    else
-                        parametersReference = parameterReference;
-                }
+            // Each value is before its result. The last of an even number of arguments is the default result.
+            if (XLHelper.FunctionComparer.Equals(node.Name, "SWITCH"))
+                return VisitResultFunction(context, node, static (i, count) => i > 0 && (i % 2 == 0 || i == count - 1));
 
-                return parametersReference;
-            }
+            // The result is a reference to a part of the array.
+            if (XLHelper.FunctionComparer.Equals(node.Name, "TAKE") || XLHelper.FunctionComparer.Equals(node.Name, "DROP"))
+                return VisitResultFunction(context, node, static (i, _) => i == 0);
 
             if (node.Parameters.Count == 3 &&
                 (XLHelper.FunctionComparer.Equals(node.Name, "SUMIF") || XLHelper.FunctionComparer.Equals(node.Name, "AVERAGEIF")))
@@ -349,6 +323,34 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Visit a function whose result can be one of its arguments, or a part of it. Only the calculation knows which one,
+        /// so all of them are the result.
+        /// </summary>
+        /// <param name="context">The context of the formula.</param>
+        /// <param name="node">The function.</param>
+        /// <param name="isResult">Can the argument be the result? The parameters are the index and the number of the arguments.</param>
+        private List<SheetArea>? VisitResultFunction(DependenciesContext context, FunctionNode node, Func<int, int, bool> isResult)
+        {
+            // Initialize list as null to reduce allocations
+            List<SheetArea>? resultReference = null;
+            for (var i = 0; i < node.Parameters.Count; ++i)
+            {
+                var argReference = node.Parameters[i].Accept(context, this);
+                if (argReference is null)
+                    continue;
+
+                if (!isResult(i, node.Parameters.Count))
+                    context.AddAreas(argReference);
+                else if (resultReference is not null)
+                    resultReference.AddRange(argReference);
+                else
+                    resultReference = argReference;
+            }
+
+            return resultReference;
         }
 
         public List<SheetArea>? Visit(DependenciesContext context, LetNode node)

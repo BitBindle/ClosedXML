@@ -715,7 +715,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// An adapter for <c>{SUM,AVERAGE}IFS</c> functions.
+        /// An adapter for <c>{SUM,AVERAGE,MAX,MIN}IFS</c> functions.
         /// </summary>
         public static CalcEngineFunction AdaptIfs(Func<CalcContext, AnyValue, List<(AnyValue Range, ScalarValue Criteria)>, AnyValue> f)
         {
@@ -1474,22 +1474,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         private static OneOf<List<(AnyValue Range, ScalarValue Criteria)>, XLError> ToCriteria(CalcContext ctx, ReadOnlySpan<AnyValue> args)
         {
             var allCriteria = new List<(AnyValue Range, ScalarValue Criteria)>();
-            var pairCount = (args.Length + 1) / 2;
-            for (var i = 0; i < pairCount; ++i)
-            {
-                var rangeArgIndex = 2 * i;
-                var range = args[rangeArgIndex];
 
-                // Excel grammar requires even number of arguments. We can't
-                // do that, so use blank for missing pair value.
-                var criteriaArgIndex = rangeArgIndex + 1;
-                var criteriaArgConverted = criteriaArgIndex < args.Length
-                    ? ToScalarValue(args[criteriaArgIndex], ctx)
-                    : ScalarValue.Blank;
-                if (!criteriaArgConverted.TryPickT0(out var criteria, out var criteriaError))
+            // The parser accepts only complete pairs.
+            for (var i = 0; i < args.Length; i += 2)
+            {
+                if (!ToScalarValue(args[i + 1], ctx).TryPickT0(out var criteria, out var criteriaError))
                     return criteriaError;
 
-                allCriteria.Add((range, criteria));
+                allCriteria.Add((args[i], criteria));
             }
 
             return allCriteria;

@@ -1163,22 +1163,59 @@ Future functions
    * - _xlfn.ISOWEEKNUM
      - **Yes**
 
-   * - :rspan:`1` Logical
-     - _xlfn.LAMBDA
+   * - :rspan:`2` Information
+     - _xlfn.ISFORMULA
+     - **Yes**
+
+   * - _xlfn.SHEET
+     - **Yes**
+
+   * - _xlfn.SHEETS
+     - **Yes**
+
+   * - :rspan:`5` Logical
+     - _xlfn.IFNA
+     - **Yes**
+
+   * - _xlfn.IFS
+     - **Yes**
+
+   * - _xlfn.LAMBDA
      - **Yes**
 
    * - _xlfn.LET
+     - **Yes**
+
+   * - _xlfn.SWITCH
+     - **Yes**
+
+   * - _xlfn.XOR
      - **Yes**
 
    * - Lookup and Reference
      - _xlfn.SINGLE
      - **Yes**
 
-   * - :rspan:`7` Lookup and Reference
+   * - :rspan:`18` Lookup and Reference
      - _xlfn.ANCHORARRAY
      - **Yes**
 
+   * - _xlfn.CHOOSECOLS
+     - **Yes**
+
+   * - _xlfn.CHOOSEROWS
+     - **Yes**
+
+   * - _xlfn.DROP
+     - **Yes**
+
+   * - _xlfn.EXPAND
+     - **Yes**
+
    * - _xlfn._xlws.FILTER
+     - **Yes**
+
+   * - _xlfn.HSTACK
      - **Yes**
 
    * - _xlfn.SEQUENCE
@@ -1190,7 +1227,25 @@ Future functions
    * - _xlfn.SORTBY
      - **Yes**
 
+   * - _xlfn.TAKE
+     - **Yes**
+
+   * - _xlfn.TOCOL
+     - **Yes**
+
+   * - _xlfn.TOROW
+     - **Yes**
+
    * - _xlfn.UNIQUE
+     - **Yes**
+
+   * - _xlfn.VSTACK
+     - **Yes**
+
+   * - _xlfn.WRAPCOLS
+     - **Yes**
+
+   * - _xlfn.WRAPROWS
      - **Yes**
 
    * - _xlfn.XLOOKUP
@@ -1242,7 +1297,7 @@ Future functions
    * - _xlfn.SECH
      - **Yes**
 
-   * - :rspan:`59` Statistical
+   * - :rspan:`61` Statistical
      - _xlfn.BETA.DIST
      - **Yes**
 
@@ -1328,6 +1383,12 @@ Future functions
      - **Yes**
 
    * - _xlfn.LOGNORM.INV
+     - **Yes**
+
+   * - _xlfn.MAXIFS
+     - **Yes**
+
+   * - _xlfn.MINIFS
      - **Yes**
 
    * - _xlfn.MODE.MULT
@@ -1423,7 +1484,7 @@ Future functions
    * - _xlfn.Z.TEST
      - **Yes**
 
-   * - :rspan:`2` Text and Data
+   * - :rspan:`4` Text and Data
      - _xlfn.CONCAT
      - **Yes**
 
@@ -1431,4 +1492,10 @@ Future functions
      - **Yes**
 
    * - _xlfn.TEXTJOIN
+     - **Yes**
+
+   * - _xlfn.UNICHAR
+     - **Yes**
+
+   * - _xlfn.UNICODE
      - **Yes**

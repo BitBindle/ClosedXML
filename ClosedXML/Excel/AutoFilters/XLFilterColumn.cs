@@ -11,6 +11,12 @@ namespace ClosedXML.Excel
         private readonly XLAutoFilter _autoFilter;
         private Int32 _column;
         private readonly List<XLFilter> _filters = new();
+
+        /// <summary>
+        /// The values of the <see cref="_filters"/>, if the filter is a regular filter.
+        /// </summary>
+        private readonly XLRegularFilterValues _regularValues = new();
+
         private XLFilterType _filterType;
 
         public XLFilterColumn(XLAutoFilter autoFilter, Int32 column)
@@ -29,8 +35,13 @@ namespace ClosedXML.Excel
         public void Clear(bool reapply)
         {
             _filters.Clear();
+            _regularValues.Clear();
             FilterType = XLFilterType.None;
             OtherFilter = null;
+            CalendarType = null;
+            OptionalValue = null;
+            Extensions = null;
+            _autoFilter.Extensions = null;
             if (reapply)
                 _autoFilter.Reapply();
         }
@@ -200,6 +211,50 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// The calendar of the dates of a regular filter in the file.
+        /// </summary>
+        internal CalendarValues? CalendarType { get; set; }
+
+        /// <summary>
+        /// The extension list of the file. Only a column without a condition can have it.
+        /// </summary>
+        internal XLLoadedElement? Extensions { get; set; }
+
+        /// <summary>
+        /// The optional value of the file: the <c>filterVal</c> of a top/bottom filter or the <c>maxVal</c> of an average
+        /// filter. ClosedXML does not use it. It depends on the cells, so a <see cref="Refresh"/> removes it.
+        /// </summary>
+        internal double? OptionalValue { get; private set; }
+
+        /// <summary>
+        /// The result of <see cref="GetFilterValue"/> for the cells that the values of the filter are from.
+        /// </summary>
+        private double _filterValue = double.NaN;
+
+        /// <summary>
+        /// Set the optional value of the file. Call the method after all other properties of the filter have their values.
+        /// </summary>
+        internal void LoadOptionalValue(double? optionalValue)
+        {
+            OptionalValue = optionalValue;
+            if (HasValues)
+                _filterValue = GetFilterValue();
+        }
+
+        // Without a value, a read of the cells is not necessary.
+        private bool HasValues => OptionalValue is not null || !double.IsNaN(DynamicValue);
+
+        /// <summary>
+        /// Does the filter have values that are still correct? The filter keeps them after a change of the cells, until the next
+        /// <see cref="Refresh"/>. The method calculates the value again, because the filter does not see each change of a cell.
+        /// The value of the file can be different from the calculated value, so the method does not compare it.
+        /// </summary>
+        internal bool HasCurrentValues()
+        {
+            return HasValues && GetFilterValue().Equals(_filterValue) && !GetColumnCells().Any(static cell => cell.NeedsRecalculation);
+        }
+
+        /// <summary>
         /// A filter value used by top/bottom filter to compare with cell value.
         /// </summary>
         internal double TopBottomFilterValue { get; private set; } = double.NaN;
@@ -226,13 +281,30 @@ namespace ClosedXML.Excel
         /// </summary>
         private IEnumerable<double> GetColumnNumbers()
         {
+            return GetColumnCells().Where(static c => c.CachedValue.IsUnifiedNumber).Select(static c => c.CachedValue.GetUnifiedNumber());
+        }
+
+        /// <summary>
+        /// Get the used cells of the column below the header cell.
+        /// </summary>
+        private IEnumerable<IXLCell> GetColumnCells()
+        {
             // The filter of a table without data rows has only the header row.
             var column = _autoFilter.RequiredRange.Column(_column);
             if (column.CellCount() < 2)
-                return Enumerable.Empty<double>();
+                return [];
 
-            var subColumn = column.Column(2, column.CellCount());
-            return subColumn.CellsUsed(c => c.CachedValue.IsUnifiedNumber).Select(c => c.CachedValue.GetUnifiedNumber());
+            return column.Column(2, column.CellCount()).CellsUsed();
+        }
+
+        /// <summary>
+        /// Calculate the value that an average filter or a top/bottom filter compares with the cells.
+        /// </summary>
+        private double GetFilterValue()
+        {
+            return FilterType == XLFilterType.TopBottom
+                ? GetTopBottomFilterValue(TopBottomType, TopBottomValue, TopBottomPart == XLTopBottomPart.Top)
+                : GetAverageFilterValue();
         }
 
         private double GetTopBottomFilterValue(XLTopBottomType type, int value, bool takeTop)
@@ -268,6 +340,7 @@ namespace ClosedXML.Excel
 
             // `Average` is recalculated during reapply, so no need to calculate it twice.
             DynamicValue = reapply ? double.NaN : GetAverageFilterValue();
+            _filterValue = DynamicValue;
             AddFilter(XLFilter.CreateAverage(DynamicValue, aboveAverage), reapply);
         }
 
@@ -300,6 +373,7 @@ namespace ClosedXML.Excel
         private void SwitchFilter(XLFilterType type)
         {
             _autoFilter.IsEnabled = true;
+            _autoFilter.Extensions = null;
             if (FilterType == type)
                 return;
 
@@ -318,6 +392,8 @@ namespace ClosedXML.Excel
             ShowButton = other.ShowButton;
             _filters.Clear();
             _filters.AddRange(other._filters.Select(static filter => filter.GetCopy()));
+            _regularValues.Clear();
+            _filters.ForEach(_regularValues.Add);
             FilterType = other.FilterType;
             TopBottomValue = other.TopBottomValue;
             TopBottomType = other.TopBottomType;
@@ -326,6 +402,10 @@ namespace ClosedXML.Excel
             DynamicType = other.DynamicType;
             DynamicValue = other.DynamicValue;
             OtherFilter = other.OtherFilter?.Copy(styles);
+            CalendarType = other.CalendarType;
+            Extensions = other.Extensions?.Copy(styles);
+            OptionalValue = other.OptionalValue;
+            _filterValue = other._filterValue;
         }
 
         internal void AddFilter(XLFilter filter, bool reapply = false)
@@ -344,17 +424,20 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException($"{FilterType} filter can have max {maxFilters} conditions.");
 
             _filters.Add(filter);
+            _regularValues.Add(filter);
             if (reapply)
                 _autoFilter.Reapply();
         }
 
         internal void Refresh()
         {
+            OptionalValue = null;
             if (FilterType == XLFilterType.Dynamic && OtherFilter is null)
             {
                 // Update average value of a filter, so it is saved correctly and filter uses
                 // correct value, even is cell values changed and avg was stale.
                 DynamicValue = GetAverageFilterValue();
+                _filterValue = DynamicValue;
                 _filters[0].Value = DynamicValue;
             }
 
@@ -374,7 +457,7 @@ namespace ClosedXML.Excel
                 return _filters[0].Condition(cell, this);
 
             if (FilterType == XLFilterType.Regular)
-                return MatchesAnyRegularFilter(cell);
+                return _regularValues.Matches(cell);
 
             // All filter conditions are connected by a single type of logical condition. Custom has
             // up to two clauses connected by 'And'/'Or' and rest is single clause.
@@ -385,25 +468,6 @@ namespace ClosedXML.Excel
                 XLConnector.Or => _filters.Any(filter => filter.Condition(cell, this)),
                 _ => throw new NotSupportedException(),
             };
-        }
-
-        /// <summary>
-        /// Regular filters use 'Or'. A column can have many filter values, and the format of a cell value takes longer
-        /// than a comparison. Thus the method formats the cell value one time for all filter values.
-        /// </summary>
-        private bool MatchesAnyRegularFilter(IXLCell cell)
-        {
-            string? content = null;
-            foreach (var filter in _filters)
-            {
-                var isMatch = filter.Value is string filterValue
-                    ? XLFilter.ContentMatches(content ??= XLFilter.GetContent(cell), filterValue)
-                    : filter.Condition(cell, this);
-                if (isMatch)
-                    return true;
-            }
-
-            return false;
         }
     }
 }

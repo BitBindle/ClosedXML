@@ -164,3 +164,11 @@ Sorting columns example
 
 .. image:: img/sort-cols-example1.png
    :alt: An output of the sample.
+
+Sort state of a loaded file
+===========================
+
+The sort dialog of Excel shows the last sort of a sheet. The file contains the sorted cells and the conditions as
+the sort state of the sheet. ClosedXML has no property for it, but a save writes it back. The references move with
+the cells, and a copy of the sheet has the sort state too. If you sort some of the cells or delete all of them,
+ClosedXML removes the sort state.

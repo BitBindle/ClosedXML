@@ -47,6 +47,12 @@ namespace ClosedXML.Excel.CalcEngine
         internal IReadOnlyList<XLRangeAddress> Areas { get; }
 
         /// <summary>
+        /// Is it a reference to the same area in a range of sheets, for example <c>'Jan:Mar'!A1:B2</c>? A union can have the
+        /// same areas, but it is not such a reference.
+        /// </summary>
+        internal bool IsThreeDimensional { get; init; }
+
+        /// <summary>
         /// Get total number of cells coverted by all areas (double counts overlapping areas).
         /// </summary>
         internal long NumberOfCells

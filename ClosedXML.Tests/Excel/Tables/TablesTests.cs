@@ -2420,6 +2420,8 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(0, dataTable.Rows.Count);
             Assert.Throws<InvalidOperationException>(() => table.AppendData(new[] { 2 }));
             Assert.Throws<InvalidOperationException>(() => table.Sort("First"));
+            Assert.Throws<InvalidOperationException>(() => table.Sort(1));
+            Assert.Throws<InvalidOperationException>(() => table.Sort());
         }
 
         [Test]

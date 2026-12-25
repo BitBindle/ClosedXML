@@ -20,11 +20,25 @@ internal class AutoFilterReader
             range.SetAutoFilter();
             var autoFilter = ws.AutoFilter;
             LoadSortState(af.GetFirstChild<SortState>(), isInTable: false, autoFilter, ws.Workbook.Styles);
-            LoadAutoFilterColumns(af, autoFilter, ws.Workbook.Styles);
+            LoadConditions(af, autoFilter, ws.Workbook.Styles);
         }
     }
 
-    internal static void LoadAutoFilterColumns(AutoFilter af, XLAutoFilter autoFilter, XLWorkbookStyles styles)
+    /// <summary>
+    /// Load the columns and the extension list of an autofilter. The autofilter must have its range.
+    /// </summary>
+    internal static void LoadConditions(AutoFilter af, XLAutoFilter autoFilter, XLWorkbookStyles styles)
+    {
+        LoadColumns(af, autoFilter, styles);
+        autoFilter.Extensions = LoadExtensions(af, styles);
+    }
+
+    private static XLLoadedElement? LoadExtensions(OpenXmlElement parent, XLWorkbookStyles styles)
+    {
+        return parent.GetFirstChild<ExtensionList>() is { } extensions && XLLoadedElement.TryLoad(extensions, styles, out var loaded) ? loaded : null;
+    }
+
+    private static void LoadColumns(AutoFilter af, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
         foreach (var filterColumn in af.Elements<FilterColumn>())
         {
@@ -74,6 +88,7 @@ internal class AutoFilterReader
             else if (filterColumn.Filters is { } filters)
             {
                 xlFilterColumn.FilterType = XLFilterType.Regular;
+                xlFilterColumn.CalendarType = filters.CalendarType is { HasValue: true } calendarType ? calendarType.Value : null;
 
                 // An empty text matches a blank cell and an empty text.
                 if (OpenXmlHelper.GetBooleanValueAsBool(filters.Blank, false))
@@ -170,6 +185,8 @@ internal class AutoFilterReader
                 var percentsOrItems = (int)(top10.Val?.Value ?? throw PartStructureException.MissingAttribute("val"));
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
+                if (top10.FilterValue is { HasValue: true } filterValue)
+                    xlFilterColumn.LoadOptionalValue(filterValue.Value);
             }
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {
@@ -183,6 +200,12 @@ internal class AutoFilterReader
                 xlFilterColumn.DynamicType = dynamicType;
                 xlFilterColumn.DynamicValue = dynamicValue;
                 xlFilterColumn.AddFilter(XLFilter.CreateAverage(dynamicValue, dynamicType == XLFilterDynamicType.AboveAverage));
+                xlFilterColumn.LoadOptionalValue(dynamicFilter.MaxVal?.Value);
+            }
+            else
+            {
+                // The schema permits an extension list only in a column without a condition.
+                xlFilterColumn.Extensions = LoadExtensions(filterColumn, styles);
             }
         }
     }

@@ -151,6 +151,19 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the consolidated formats for a file. This collection and its formats stay the same, because the user can have
+        /// references to the formats and to their styles.
+        /// </summary>
+        /// <param name="otherRules">The rules that are not in this collection. See <see cref="Consolidate"/>.</param>
+        internal XLConditionalFormats GetConsolidated(IReadOnlyList<(int Priority, XLAreaList Areas)> otherRules)
+        {
+            var consolidated = new XLConditionalFormats(_worksheet);
+            consolidated._conditionalFormats.AddRange(_conditionalFormats);
+            consolidated.Consolidate(otherRules);
+            return consolidated;
+        }
+
+        /// <summary>
         /// The method consolidate the same conditional formats, which are located in adjacent ranges.
         /// </summary>
         /// <param name="otherRules">
