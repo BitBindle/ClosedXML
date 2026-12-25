@@ -56,6 +56,11 @@ ClosedXML can evaluate formula functions.
    The result is then ``#VALUE!``. Excel calculates such a criterion for each record.
 
 .. note::
+   A hide of a row does not mark ``SUBTOTAL`` with the numbers 101 to 111 as dirty. The same
+   applies to ``AGGREGATE`` with the options 1, 3, 5 and 7. Call ``IXLWorkbook.MarkDependentsDirty``
+   after the hide.
+
+.. note::
    The second argument of ``ROMAN`` can be a logical value. ``TRUE`` gives the classic form
    and ``FALSE`` gives the simplified form.
 
@@ -1072,7 +1077,7 @@ Standard functions
    * - ZTEST
      - **Yes**
 
-   * - :rspan:`34` Text and Data
+   * - :rspan:`35` Text and Data
      - ASC
      - **YES**
 
@@ -1091,6 +1096,9 @@ Standard functions
    * - CONCATENATE
      - **YES**
 
+   * - DBCS
+     - **Yes**
+
    * - DOLLAR
      - **YES**
 
@@ -1107,7 +1115,7 @@ Standard functions
      - **YES**
 
    * - JIS
-     - No
+     - **Yes**
 
    * - LEFT
      - **YES**
@@ -1259,11 +1267,20 @@ Future functions
    * - _xlfn.SHEETS
      - **Yes**
 
-   * - :rspan:`5` Logical
-     - _xlfn.IFNA
+   * - :rspan:`12` Logical
+     - _xlfn.BYCOL
+     - **Yes**
+
+   * - _xlfn.BYROW
+     - **Yes**
+
+   * - _xlfn.IFNA
      - **Yes**
 
    * - _xlfn.IFS
+     - **Yes**
+
+   * - _xlfn.ISOMITTED
      - **Yes**
 
    * - _xlfn.LAMBDA
@@ -1272,14 +1289,29 @@ Future functions
    * - _xlfn.LET
      - **Yes**
 
+   * - _xlfn.MAKEARRAY
+     - **Yes**
+
+   * - _xlfn.MAP
+     - **Yes**
+
+   * - _xlfn.REDUCE
+     - **Yes**
+
+   * - _xlfn.SCAN
+     - **Yes**
+
    * - _xlfn.SWITCH
      - **Yes**
 
    * - _xlfn.XOR
      - **Yes**
 
-   * - Lookup and Reference
-     - _xlfn.SINGLE
+   * - :rspan:`1` Lookup and Reference
+     - _xlfn.FORMULATEXT
+     - **Yes**
+
+   * - _xlfn.SINGLE
      - **Yes**
 
    * - :rspan:`21` Lookup and Reference
@@ -1349,11 +1381,14 @@ Future functions
    * - _xlfn.XMATCH
      - **Yes**
 
-   * - :rspan:`14` Math and Trig
+   * - :rspan:`19` Math and Trig
      - _xlfn.ACOT
      - **Yes**
 
    * - _xlfn.ACOTH
+     - **Yes**
+
+   * - _xlfn.AGGREGATE
      - **Yes**
 
    * - _xlfn.ARABIC
@@ -1363,6 +1398,9 @@ Future functions
      - **Yes**
 
    * - _xlfn.CEILING.MATH
+     - **Yes**
+
+   * - _xlfn.CEILING.PRECISE
      - **Yes**
 
    * - _xlfn.COMBINA
@@ -1386,7 +1424,16 @@ Future functions
    * - _xlfn.FLOOR.MATH
      - **Yes**
 
+   * - _xlfn.FLOOR.PRECISE
+     - **Yes**
+
+   * - _xlfn.MUNIT
+     - **Yes**
+
    * - _xlfn.PERCENTOF
+     - **Yes**
+
+   * - _xlfn.RANDARRAY
      - **Yes**
 
    * - _xlfn.SEC
@@ -1582,7 +1629,7 @@ Future functions
    * - _xlfn.Z.TEST
      - **Yes**
 
-   * - :rspan:`10` Text and Data
+   * - :rspan:`13` Text and Data
      - _xlfn.ARRAYTOTEXT
      - **Yes**
 
@@ -1604,7 +1651,16 @@ Future functions
    * - _xlfn.REGEXTEST
      - **Yes**
 
+   * - _xlfn.TEXTAFTER
+     - **Yes**
+
+   * - _xlfn.TEXTBEFORE
+     - **Yes**
+
    * - _xlfn.TEXTJOIN
+     - **Yes**
+
+   * - _xlfn.TEXTSPLIT
      - **Yes**
 
    * - _xlfn.UNICHAR

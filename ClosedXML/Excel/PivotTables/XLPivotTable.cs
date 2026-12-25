@@ -327,11 +327,8 @@ namespace ClosedXML.Excel
 
                 _name = value;
 
-                if (!String.IsNullOrWhiteSpace(oldname) && !String.Equals(oldname, _name, StringComparison.OrdinalIgnoreCase))
-                {
-                    Worksheet.PivotTables.Delete(oldname);
-                    ((XLPivotTables)Worksheet.PivotTables).Add(_name, this);
-                }
+                if (!String.IsNullOrWhiteSpace(oldname))
+                    _worksheet.PivotTables.Rename(oldname, this);
             }
         }
 

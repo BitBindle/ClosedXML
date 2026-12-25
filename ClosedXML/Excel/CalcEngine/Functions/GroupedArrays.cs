@@ -767,26 +767,17 @@ internal static class GroupedArrays
 
         private ScalarValue Call(LambdaArray function, AnyValue[] args)
         {
-            var isArrayCalculation = _ctx.IsArrayCalculation;
-            _ctx.IsArrayCalculation = true;
-            try
-            {
-                var result = function.Call(_ctx, args);
-                if (result.IsLambda)
-                    return XLError.Calculation;
+            var result = function.CallForItem(_ctx, args);
+            if (result.IsLambda)
+                return XLError.Calculation;
 
-                if (result.TryPickScalar(out var scalar, out var collection))
-                    return scalar;
+            if (result.TryPickScalar(out var scalar, out var collection))
+                return scalar;
 
-                // A cell of the result has one value, so an array is an error, also with one item.
-                return !collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx)
-                    ? scalar
-                    : XLError.IncompatibleValue;
-            }
-            finally
-            {
-                _ctx.IsArrayCalculation = isArrayCalculation;
-            }
+            // A cell of the result has one value, so an array is an error, also with one item.
+            return !collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx)
+                ? scalar
+                : XLError.IncompatibleValue;
         }
 
         private GroupArray? GetGroup(int value, Line row, Line column)

@@ -21,7 +21,7 @@ internal sealed record KnownLambda(LambdaNode Node, LocalNames<LocalDependency>?
     /// The value of a defined name whose formula the parser can't read. The calculation throws before a call, so a call has
     /// no dependencies except its arguments.
     /// </summary>
-    internal static readonly KnownLambda Unreadable = new(new LambdaNode([], new ScalarNode(XLError.NameNotRecognized)), null, null);
+    internal static readonly KnownLambda Unreadable = new(new LambdaNode([], 0, new ScalarNode(XLError.NameNotRecognized)), null, null);
 
     internal bool IsSame(KnownLambda? other)
     {
