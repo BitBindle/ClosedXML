@@ -46,12 +46,20 @@ internal class TallyAll : ITally
     /// <summary>
     /// Tally algorithm for the <c>SUBTOTAL</c> function 3. As <c>COUNTA</c>, it includes errors.
     /// </summary>
-    internal static readonly ITally Subtotal10 = new TallyAll(includeErrors: true, getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"));
+    internal static readonly ITally Subtotal10 = new TallyAll(includeErrors: true, getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference));
 
     /// <summary>
     /// Tally algorithm for the <c>SUBTOTAL</c> function 103. As <c>COUNTA</c>, it includes errors.
     /// </summary>
-    internal static readonly ITally Subtotal100 = new TallyAll(includeErrors: true, getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true));
+    internal static readonly ITally Subtotal100 = new TallyAll(includeErrors: true, getNonBlankValues: static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, skipHiddenRows: true));
+
+    /// <summary>
+    /// Count the values that the function selects from a reference. It includes errors, as <c>COUNTA</c>.
+    /// </summary>
+    internal static TallyAll CreateCount(Func<CalcContext, Reference, IEnumerable<ScalarValue>> getNonBlankValues)
+    {
+        return new TallyAll(includeErrors: true, getNonBlankValues: getNonBlankValues);
+    }
 
     private TallyAll(bool ignoreArrayText = true, bool includeErrors = false, Func<CalcContext, Reference, IEnumerable<ScalarValue>>? getNonBlankValues = null)
     {

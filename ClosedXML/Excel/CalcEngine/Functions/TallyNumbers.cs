@@ -22,27 +22,35 @@ internal class TallyNumbers : ITally
     /// <summary>
     /// Tally algorithm for <c>SUBTOTAL</c> functions 1..11.
     /// </summary>
-    internal static readonly TallyNumbers Subtotal10 = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"));
+    internal static readonly TallyNumbers Subtotal10 = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference));
 
     /// <summary>
     /// Tally algorithm for the <c>SUBTOTAL</c> function 2. As <c>COUNT</c>, it ignores errors.
     /// </summary>
-    internal static readonly TallyNumbers Subtotal10Count = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL"), ignoreErrors: true);
+    internal static readonly TallyNumbers Subtotal10Count = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference), ignoreErrors: true);
 
     /// <summary>
     /// Tally algorithm for <c>SUBTOTAL</c> functions 101..111.
     /// </summary>
-    internal static readonly TallyNumbers Subtotal100 = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true));
+    internal static readonly TallyNumbers Subtotal100 = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, skipHiddenRows: true));
 
     /// <summary>
     /// Tally algorithm for the <c>SUBTOTAL</c> function 102. As <c>COUNT</c>, it ignores errors.
     /// </summary>
-    internal static readonly TallyNumbers Subtotal100Count = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, "SUBTOTAL", skipHiddenRows: true), ignoreErrors: true);
+    internal static readonly TallyNumbers Subtotal100Count = new(static (ctx, reference) => ctx.GetFilteredNonBlankValues(reference, skipHiddenRows: true), ignoreErrors: true);
 
     /// <summary>
     /// Tally numbers. Any error (including conversion), logical, text is ignored and not tallied.
     /// </summary>
     internal static readonly TallyNumbers IgnoreErrors = new(ignoreErrors: true);
+
+    /// <summary>
+    /// Tally numbers of the values that the function selects from a reference.
+    /// </summary>
+    internal static TallyNumbers Create(Func<CalcContext, Reference, IEnumerable<ScalarValue>> getNonBlankValues, bool ignoreErrors)
+    {
+        return new TallyNumbers(getNonBlankValues, ignoreErrors: ignoreErrors);
+    }
 
     private TallyNumbers(Func<CalcContext, Reference, IEnumerable<ScalarValue>>? getNonBlankValues = null, bool ignoreScalarBlank = false, bool ignoreErrors = false)
     {
