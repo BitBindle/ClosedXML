@@ -17,6 +17,11 @@ namespace ClosedXML.Excel
         ////String Description { get; set; }
         ////T SetDescription(String description);
 
+        /// <summary>
+        /// The cell and the offset of the top left corner. A new comment has the default position beside its cell. A copy
+        /// of a cell to a different address does not copy the position of the comment. The copied comment has the default
+        /// position beside the target cell, like in Excel.
+        /// </summary>
         IXLDrawingPosition Position { get;  }
 
         Int32 ZOrder { get; set; }

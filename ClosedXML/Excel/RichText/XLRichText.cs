@@ -12,6 +12,13 @@ namespace ClosedXML.Excel
         // Should be set as the last thing in ctor to prevent firing changes to immutable rich text during ctor
         private readonly XLCell? _cell;
 
+        private readonly XLFontFormatValue _defaultFont;
+
+        /// <summary>
+        /// The content that this object read from the cell or wrote to it. <c>null</c>, if it did not do this.
+        /// </summary>
+        private XLImmutableRichText? _content;
+
         /// <summary>
         /// Copy ctor to return user modifiable rich text from an immutable rich text stored
         /// in the shared string table.
@@ -22,7 +29,7 @@ namespace ClosedXML.Excel
             foreach (var originalRun in original.Runs)
             {
                 var runText = original.GetRunText(originalRun);
-                AddText(new XLRichString(runText, originalRun.Font, this, Styles, OnContentChanged));
+                AddText(new XLRichString(runText, originalRun.Font, this, Styles, OnStringChanged));
             }
 
             var hasPhonetics = original.PhoneticRuns.Count > 0 || original.PhoneticsProperties.HasValue;
@@ -51,18 +58,21 @@ namespace ClosedXML.Excel
 
             // TODO Styles: Convert to a factory method. The cell is set at the end to avoid false change trigger. Refactor so it's not needed anymore
             _cell = cell;
+            _defaultFont = defaultFont;
+            _content = original;
         }
 
         internal XLRichText(XLCell cell, XLFontFormatValue defaultFont, String text)
             : this(cell, defaultFont)
         {
-            AddText(new XLRichString(text, defaultFont, this, Styles, OnContentChanged));
+            AddText(new XLRichString(text, defaultFont, this, Styles, OnStringChanged));
         }
 
         internal XLRichText(XLCell cell, XLFontFormatValue defaultFont)
             : base(defaultFont, cell.Worksheet.Workbook.Styles)
         {
             _cell = cell;
+            _defaultFont = defaultFont;
         }
 
         protected override void OnContentChanged()
@@ -71,13 +81,28 @@ namespace ClosedXML.Excel
             if (_cell is null)
                 return;
 
-            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText)
-                throw new InvalidOperationException("The rich text isn't a content of a cell.");
+            // Do not write over the change of a different object of the cell, or over the text that a sort put in the cell.
+            if (_cell.DataType != XLDataType.Text || !_cell.HasRichText || !_cell.RichText!.HasSameContent(_content, _defaultFont))
+                throw new InvalidOperationException("The rich text isn't a content of a cell. The cell changed after the read of the rich text.");
 
-            _cell.SetOnlyValue(Text);
-            var point = _cell.Point;
-            var richText = XLImmutableRichText.Create(this);
-            _cell.Worksheet.Internals.CellsCollection.ValueSlice.SetRichText(point, richText);
+            var content = XLImmutableRichText.Create(this);
+            _cell.UpdateRichText(content);
+            _content = content;
+        }
+
+        /// <summary>
+        /// Keep the current content as the one that this object read from the cell.
+        /// </summary>
+        protected void KeepContent() => _content = XLImmutableRichText.Create(this);
+
+        /// <summary>
+        /// Replace the value or the formula of the cell with this rich text.
+        /// </summary>
+        internal void ReplaceContent()
+        {
+            var content = XLImmutableRichText.Create(this);
+            _cell!.ReplaceWithRichText(content);
+            _content = content;
         }
     }
 }

@@ -690,7 +690,7 @@ namespace ClosedXML.Excel
 
                 var pivotTableCacheRecordsPart = pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().Any()
                     ? pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().Single()
-                    : pivotTableCacheDefinitionPart.AddNewPart<PivotTableCacheRecordsPart>("rId1");
+                    : pivotTableCacheDefinitionPart.AddNewPart<PivotTableCacheRecordsPart>(PivotTableCacheDefinitionPartWriter.GetRecordsRelId(xlPivotCache));
 
                 PivotCacheRecordsWriter.WriteContent(pivotTableCacheRecordsPart, xlPivotCache);
             }

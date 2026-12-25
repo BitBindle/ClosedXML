@@ -398,6 +398,11 @@ public class DynamicArrayFunctionTests
     [TestCase("UNIQUE({\"b\";\"a\"})", false)]
     [TestCase("XMATCH(\"i\",{\"a\",\"I\"})", true)]
     [TestCase("XMATCH(\"b\",{\"a\",\"b\"})", false)]
+    [TestCase("UNIQUE({\"\u00E6\";\"ae\"})", true)]
+    [TestCase("UNIQUE({\"\uFB01\";\"FI\"})", true)]
+    [TestCase("UNIQUE({\"\u00F6\";\"oe\"})", false)]
+    [TestCase("XMATCH(\"\u00E6\",{\"b\",\"ae\"})", true)]
+    [TestCase("XMATCH(\"\u00E6\",{\"b\",\"\u00C6\"})", false)]
     [TestCase("SORT({\"b\";\"a\"})", true)]
     public void Operation_that_depends_on_language_is_recorded(string formula, bool isRecorded)
     {

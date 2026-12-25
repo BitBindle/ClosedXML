@@ -257,4 +257,24 @@ public class XLHyperlinksTests
 
         Assert.AreEqual(String.Empty, link.Tooltip);
     }
+
+    [Test]
+    [Issue("235")]
+    public void Copy_of_a_cell_without_a_hyperlink_removes_the_hyperlink_of_the_target([Values] bool isRangeCopy)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "Text";
+        ws.Cell("C1").SetHyperlink(new XLHyperlink("https://example.com"));
+        ws.Cell("C2").SetHyperlink(new XLHyperlink("https://example.com/other"));
+
+        if (isRangeCopy)
+            ws.Range("A1:A1").CopyTo(ws.Cell("C1"));
+        else
+            ws.Cell("A1").CopyTo("C1");
+
+        Assert.False(ws.Cell("C1").HasHyperlink);
+        Assert.True(ws.Cell("C2").HasHyperlink);
+        Assert.AreEqual("Text", ws.Cell("C1").Value);
+    }
 }

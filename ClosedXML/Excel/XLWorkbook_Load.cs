@@ -387,6 +387,10 @@ namespace ClosedXML.Excel
                     else
                         xlTable.ShowAutoFilter = false;
 
+                    // Excel writes the sort state of a table after the autofilter, not into it.
+                    var filterSortState = dTable.AutoFilter?.GetFirstChild<SortState>();
+                    AutoFilterReader.LoadSortState(filterSortState ?? dTable.SortState, isInTable: filterSortState is null, xlTable.AutoFilter, Styles);
+
                     if (xlTable.ShowTotalsRow)
                     {
                         foreach (var (xlField, tableColumn) in fieldsAndColumns)
@@ -399,7 +403,7 @@ namespace ClosedXML.Excel
 
                             // An earlier version could write a label together with a function. The cell has the function.
                             if (tableColumn.TotalsRowLabel?.Value is { } totalsRowLabel && xlField.TotalsRowFunction == XLTotalsRowFunction.None)
-                                xlField.TotalsRowLabel = XStringConvert.Decode(totalsRowLabel);
+                                xlField.LoadTotalsRowLabel(XStringConvert.Decode(totalsRowLabel));
                         }
                     }
                 }

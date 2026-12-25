@@ -228,6 +228,32 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Set the label of the table part. The cell keeps its content if the text is the same, because it can have a rich text.
+        /// </summary>
+        internal void LoadTotalsRowLabel(string label)
+        {
+            if (TotalsCell is { HasFormula: false } cell && cell.CachedValue.Equals(label))
+                SetTotalsRowLabelFromCell(label);
+            else
+                TotalsRowLabel = label;
+        }
+
+        /// <summary>
+        /// Set the label to the text that the totals cell already has.
+        /// </summary>
+        internal void SetTotalsRowLabelFromCell(string text)
+        {
+            totalsRowFunction = XLTotalsRowFunction.None;
+
+            // Keep the label of the user, for example with a quote prefix, if the cell already shows it.
+            if (text == GetTextWithoutPrefix(totalsRowLabel ?? string.Empty))
+                return;
+
+            // A label has a quote prefix, if its text starts with a quote.
+            totalsRowLabel = text.StartsWith('\'') ? "'" + text : text;
+        }
+
+        /// <summary>
         /// The text of the label in the cell, or <c>null</c> without a label. The value of a cell does not have the quote
         /// prefix of the label.
         /// </summary>
@@ -238,9 +264,11 @@ namespace ClosedXML.Excel
                 if (string.IsNullOrWhiteSpace(totalsRowLabel))
                     return null;
 
-                return totalsRowLabel[0] == '\'' ? totalsRowLabel[1..] : totalsRowLabel;
+                return GetTextWithoutPrefix(totalsRowLabel);
             }
         }
+
+        private static string GetTextWithoutPrefix(string label) => label.StartsWith('\'') ? label[1..] : label;
 
         /// <summary>
         /// Gets the label for the file. Excel repairs a workbook that has a label in the table part and a different
@@ -258,9 +286,11 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
-        internal void KeepTotalsRowFormula()
+        internal void KeepTotalsRowFormula() => HiddenTotalsRowFormula = GetCustomTotalsRowFormula();
+
+        internal XLHiddenTotalsRowFormula? GetCustomTotalsRowFormula()
         {
-            HiddenTotalsRowFormula = totalsRowFunction == XLTotalsRowFunction.Custom
+            return totalsRowFunction == XLTotalsRowFunction.Custom
                 ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
                 : null;
         }
@@ -285,19 +315,29 @@ namespace ClosedXML.Excel
             if (!string.IsNullOrEmpty(totalsRowLabel))
                 TotalsRowLabel = totalsRowLabel;
             else
-                RestoreTotalsRowFormula();
+                RestoreTotalsRowFormula(HiddenTotalsRowFormula);
+
+            HiddenTotalsRowFormula = null;
         }
 
         /// <summary>
-        /// Writes the formula of the function or the kept formula to the new totals cell.
+        /// Writes the formula of the function or the custom formula to the new totals cell.
         /// </summary>
-        internal void RestoreTotalsRowFormula()
+        internal void RestoreTotalsRowFormula(XLHiddenTotalsRowFormula? customFormula)
         {
             if (totalsRowFunction == XLTotalsRowFunction.Custom)
-                HiddenTotalsRowFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
+                customFormula?.WriteTo((XLCell)table.ShownTotalsRow().Cell(Index + 1));
             else
                 UpdateTableFieldTotalsRowFormula();
+        }
 
+        /// <summary>
+        /// Removes the label, the function and the custom formula, as Excel does after a delete of the totals row.
+        /// </summary>
+        internal void ClearTotals()
+        {
+            totalsRowLabel = null;
+            totalsRowFunction = XLTotalsRowFunction.None;
             HiddenTotalsRowFormula = null;
         }
 
