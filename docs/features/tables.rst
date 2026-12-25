@@ -241,8 +241,8 @@ header cell gets a blank value or an empty text, the field gets a name such as *
 
 The text of a rich text in a header cell is also the name of the field. Each change of the rich text
 renames the field and keeps the formats. If another field has the new text, the change throws
-`ArgumentException`. This includes the text after each `AddText`. If the rich text is empty, the cell
-stays empty until the next save. The save writes the name of the field to the cell.
+`ArgumentException`. This includes the text after each `AddText`. After `ClearText`, the field and the
+cell get a name such as *Column1*. The next `AddText` of the same object replaces this name.
 
 A new table can have equal names in its header row. The fields get their names when all names are unique.
 

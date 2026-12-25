@@ -10,21 +10,11 @@ namespace ClosedXML.Excel
     /// </summary>
     internal sealed class XLFormattedTextPart<T> : XLFormattedText<T>
     {
-        private readonly XLFontFormatValue _defaultFont;
-
         internal XLFormattedTextPart(List<XLRichString> strings, XLFontFormatValue defaultFont, XLWorkbookStyles styles)
             : base(defaultFont, styles)
         {
-            _defaultFont = defaultFont;
             foreach (var richString in strings)
                 AddText(richString);
-        }
-
-        public override IXLFormattedText<T> ClearFont()
-        {
-            // One new string would not be in the whole text.
-            Strings.ForEach(richString => richString.SetFont(_defaultFont));
-            return this;
         }
 
         /// <summary>

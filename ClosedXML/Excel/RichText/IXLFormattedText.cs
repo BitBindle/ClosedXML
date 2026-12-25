@@ -64,6 +64,10 @@ namespace ClosedXML.Excel
         /// string is longer than the part, the method splits the string. This alone does not change the cell.
         /// </para>
         /// <para>
+        /// <see cref="ClearText"/> and <see cref="CopyFrom"/> of the whole text remove its strings. A later change of an older
+        /// part or of an older string then throws <see cref="InvalidOperationException"/>.
+        /// </para>
+        /// <para>
         /// The part cannot get other strings, and it has no phonetics of the whole text. So <c>AddText</c>, <c>AddNewLine</c>,
         /// <see cref="ClearText"/>, <see cref="CopyFrom"/> and each change of the <see cref="Phonetics"/> throw
         /// <see cref="InvalidOperationException"/>. Call them for the whole text. To replace the characters of the part, change

@@ -186,6 +186,80 @@ internal class RichTextPartTests
 
     [Test]
     [Issue("273")]
+    public void ClearFont_of_the_whole_text_keeps_the_parts([Values("text", "formula")] string kind)
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateCell(wb, "text");
+        if (kind == "formula")
+            cell.FormulaA1 = "\"te\"&\"xt\"";
+
+        var richText = cell.GetRichText();
+        var old = richText.First();
+        var part = richText.Substring(0, 2);
+        richText.SetBold().SetFontSize(20);
+
+        richText.ClearFont();
+
+        Assert.AreEqual("te:|xt:", Describe(cell));
+        Assert.IsTrue(cell.GetRichText().All(s => s.FontSize == cell.Style.Font.FontSize));
+        part.SetBold();
+        Assert.AreEqual("te:B|xt:", Describe(cell));
+        old.SetItalic();
+        Assert.AreEqual("te:BI|xt:I", Describe(cell));
+    }
+
+    [Test]
+    [Issue("273")]
+    public void ClearFont_of_an_empty_text_replaces_the_formula()
+    {
+        using var wb = new XLWorkbook();
+        var cell = CreateCell(wb, "text");
+        cell.FormulaA1 = "\"\"";
+
+        cell.GetRichText().ClearFont();
+
+        Assert.IsFalse(cell.HasFormula);
+        Assert.IsTrue(cell.HasRichText);
+    }
+
+    [TestCase(-1, 2)]
+    [TestCase(-1, 1)]
+    [TestCase(0, 5)]
+    [TestCase(2, 3)]
+    [TestCase(4, 1)]
+    [TestCase(0, 0)]
+    [TestCase(0, -1)]
+    [TestCase(1, int.MaxValue)]
+    [Issue("273")]
+    public void Substring_outside_of_the_text_throws(int index, int length)
+    {
+        using var wb = new XLWorkbook();
+        var richText = CreateCell(wb, "text").GetRichText();
+
+        Assert.Throws<IndexOutOfRangeException>(() => richText.Substring(index, length));
+
+        Assert.AreEqual(1, richText.Count);
+    }
+
+    [Test]
+    [Issue("273")]
+    public void Substring_gives_each_part_of_the_text()
+    {
+        using var wb = new XLWorkbook();
+        var richText = CreateCell(wb, "text").GetRichText();
+        for (var index = 0; index < 4; ++index)
+        {
+            Assert.AreEqual("text"[index..], richText.Substring(index).Text);
+            for (var length = 1; length <= 4 - index; ++length)
+                Assert.AreEqual("text".Substring(index, length), richText.Substring(index, length).Text);
+        }
+
+        Assert.Throws<IndexOutOfRangeException>(() => richText.Substring(4));
+        Assert.Throws<IndexOutOfRangeException>(() => richText.Substring(-1));
+    }
+
+    [Test]
+    [Issue("273")]
     public void Part_can_be_the_source_of_a_copy()
     {
         using var wb = new XLWorkbook();

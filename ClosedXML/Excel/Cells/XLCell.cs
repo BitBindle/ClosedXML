@@ -221,39 +221,52 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">The text has more characters than the limit of a cell.</exception>
         /// <exception cref="InvalidOperationException">The cell is only a part of an array formula or a data table.</exception>
-        internal void ReplaceWithRichText(XLImmutableRichText richText)
+        /// <returns>The written rich text. See <see cref="SetTableHeader"/>.</returns>
+        internal XLImmutableRichText ReplaceWithRichText(XLImmutableRichText richText)
         {
             // The slice accepts a longer text, but each later read of the value throws. So check it before the first write.
             XLCellValue.ThrowIfTooLong(richText.Text);
             ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
-            SetTableHeader(richText.Text);
+            richText = SetTableHeader(richText);
             SliceRichText = richText;
             if (GetValueFormula() is not null)
                 ReplaceFormula(null);
 
             SetTotalsRowLabel(richText.Text);
+            return richText;
         }
 
         /// <summary>
         /// Replace the rich text of the cell with its changed text and formats.
         /// </summary>
-        internal void UpdateRichText(XLImmutableRichText richText)
+        /// <returns>The written rich text. See <see cref="SetTableHeader"/>.</returns>
+        internal XLImmutableRichText UpdateRichText(XLImmutableRichText richText)
         {
             XLCellValue.ThrowIfTooLong(richText.Text);
-            SetTableHeader(richText.Text);
+            richText = SetTableHeader(richText);
             SetOnlyValue(richText.Text);
             _cellsCollection.ValueSlice.SetRichText(Point, richText);
             SetTotalsRowLabel(richText.Text);
+            return richText;
         }
 
         /// <summary>
         /// A text in the header row of a table is the name of its field. Call the method before the change of the cell,
         /// because it throws for the name of a different field.
         /// </summary>
-        private void SetTableHeader(string text)
+        /// <returns>
+        /// The rich text for the cell. A header cell must have a text, so an empty text becomes the new name of the field.
+        /// </returns>
+        private XLImmutableRichText SetTableHeader(XLImmutableRichText richText)
         {
             foreach (var table in Worksheet.Tables)
-                table.SetFieldNameFromRichText(Point, text);
+            {
+                var text = table.SetFieldNameFromRichText(Point, richText.Text);
+                if (text != richText.Text)
+                    richText = new XLImmutableRichText(text, [new XLImmutableRichText.RichTextRun(GetFormat().Font, 0, text.Length)], [], richText.PhoneticsProperties);
+            }
+
+            return richText;
         }
 
         /// <summary>

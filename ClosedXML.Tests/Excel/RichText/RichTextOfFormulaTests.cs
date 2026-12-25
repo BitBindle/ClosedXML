@@ -505,22 +505,27 @@ internal class RichTextOfFormulaTests
     }
 
     [TestCase("ClearText")]
-    [TestCase("ClearFont")]
     [TestCase("CopyFrom")]
     [Issue("246")]
+    [Issue("273")]
     public void Change_of_a_removed_string_does_not_change_the_cell(string change)
     {
         using var wb = new XLWorkbook();
         var cell = CreateTextCell(wb, isFormula: true);
         var richText = cell.GetRichText();
         var old = richText.First();
+        var part = richText.Substring(0, 2);
         Changes[change](richText);
         var content = ((XLCell)cell).RichText;
 
-        old.SetBold();
-        old.Text = "new";
+        Assert.Throws<InvalidOperationException>(() => old.SetBold());
+        Assert.Throws<InvalidOperationException>(() => old.Text = "new");
+        Assert.Throws<InvalidOperationException>(() => part.SetBold());
+        Assert.Throws<InvalidOperationException>(() => part.First().Text = "new");
 
         Assert.AreSame(content, ((XLCell)cell).RichText);
+        Assert.AreEqual("text", old.Text);
+        Assert.IsFalse(old.Bold);
     }
 
     [Test]

@@ -19,10 +19,10 @@ namespace ClosedXML.Excel
         private XLPhonetics? _phonetics;
 
         /// <summary>
-        /// The strings of the text. A split of a string can come from this text or from a different text that has the same
-        /// string, so the property puts the parts in the place of each split string.
+        /// The strings of the text. The property puts the parts in the place of each split string. A split can come from this
+        /// text, from a part of it or from the whole text.
         /// </summary>
-        private protected List<XLRichString> Strings
+        private List<XLRichString> Strings
         {
             get
             {
@@ -106,9 +106,16 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        public virtual IXLFormattedText<T> ClearFont()
+        public IXLFormattedText<T> ClearFont()
         {
-            ReplaceTexts(new List<XLRichString> { new(Text, _defaultFont, this, Styles, OnStringChanged) });
+            // Keep the strings, because the caller can still have them.
+            var strings = Strings;
+            strings.ForEach(rt => rt.SetFont(_defaultFont));
+
+            // The method also replaces a formula that has an empty text.
+            if (strings.Count == 0)
+                OnContentChanged();
+
             return this;
         }
 
@@ -127,7 +134,7 @@ namespace ClosedXML.Excel
 
         public IXLFormattedText<T> Substring(Int32 index, Int32 length)
         {
-            if (index + 1 > Length || (Length - index + 1) < length || length <= 0)
+            if (index < 0 || length <= 0 || length > Length - index)
                 throw new IndexOutOfRangeException("Index and length must refer to a location within the string.");
 
             // The text and the formats stay the same, so a split is not a change. The next change writes the new strings.
@@ -237,9 +244,10 @@ namespace ClosedXML.Excel
         /// This method is called when a string changed its text or its format.
         /// </summary>
         /// <remarks>
-        /// The caller can keep a string that this text no longer has, for example after <see cref="ClearText"/>. Such a
-        /// change must not replace the content of the owner, because the owner does not get the changed string.
+        /// The caller can keep a string that this text no longer has, for example after <see cref="ClearText"/>. The owner does
+        /// not get the change of such a string, so the change must not be lost without an exception.
         /// </remarks>
+        /// <exception cref="InvalidOperationException">The text no longer has the string.</exception>
         protected void OnStringChanged(XLRichString changedText)
         {
             // Search from the end, because a caller usually sets the format of the string that it added last.
@@ -252,6 +260,8 @@ namespace ClosedXML.Excel
                     return;
                 }
             }
+
+            throw new InvalidOperationException("The string isn't a part of the text. ClearText or CopyFrom removed it from the text.");
         }
 
         /// <summary>

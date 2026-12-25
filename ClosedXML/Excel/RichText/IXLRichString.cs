@@ -24,7 +24,9 @@ namespace ClosedXML.Excel
         /// in the text. A change of the format of the old string changes all strings that replaced it. A different text has no
         /// clear place in these strings, so the property throws an exception.
         /// </remarks>
-        /// <exception cref="InvalidOperationException">A split replaced the string, and the new text is different.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// A split replaced the string, and the new text is different. Or the whole text no longer has the string.
+        /// </exception>
         String Text { get; set; }
 
         IXLRichString SetBold(); IXLRichString SetBold(Boolean value);

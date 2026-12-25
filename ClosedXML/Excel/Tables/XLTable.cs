@@ -127,7 +127,7 @@ namespace ClosedXML.Excel
         private void ReadFieldNamesWithoutCellChange(IReadOnlyList<XLCell> headerCells)
         {
             ReadHeaderRow(headerCells, changeCells: false);
-            if (headerCells.All(cell => !cell.HasFormula && cell.CachedValue.IsText))
+            if (headerCells.All(cell => !cell.HasFormula && cell.CachedValue.IsText && cell.CachedValue.GetText().Length > 0))
                 _lastRangeAddress = RangeAddress;
         }
 
@@ -163,7 +163,7 @@ namespace ClosedXML.Excel
 
                 var headerTexts = GetHeaderTexts(headerCells);
                 var hasUniqueNames = HasUniqueNames(headerTexts);
-                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || HasTotalWithFunction())
+                if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || headerTexts.Contains(string.Empty) || HasTotalWithFunction())
                     return FindName(name, hasUniqueNames ? GetFieldNames(headerTexts) : headerTexts);
             }
 
@@ -347,7 +347,7 @@ namespace ClosedXML.Excel
                 // to the cells and field names can be only text. Fix the cell,
                 // so cell fulfills its job of being dependent on the field name.
                 var cell = headerCells[i];
-                if (changeCells && !cell.CachedValue.Equals(name) && !HasEmptyRichText(cell))
+                if (changeCells && !cell.CachedValue.Equals(name))
                     cell.SetValue(name, false, false);
             }
         }
@@ -2149,56 +2149,48 @@ namespace ClosedXML.Excel
         /// Uses the new rich text of a cell as the name of its field, if the cell is in the header row. The method does not
         /// write the cell, because the cell would lose the formats of the text. Call it before the change of the cell.
         /// </summary>
+        /// <returns>
+        /// The text for the cell. It is different from the <paramref name="text"/> only for an empty text of a header cell,
+        /// because the field must have a name.
+        /// </returns>
         /// <exception cref="ArgumentException">A different field has the name.</exception>
-        internal void SetFieldNameFromRichText(Point point, string text)
+        internal string SetFieldNameFromRichText(Point point, string text)
         {
             if (!IsHeaderRowIn(new Area(point)))
-                return;
+                return text;
 
             var fieldIndex = point.Column - Area.LeftColumn;
             if (!HasCurrentFieldNames)
             {
-                // The next read of the names gives the same result, or the next write can correct the header row.
                 var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
-                if (headerCells[fieldIndex].CachedValue.ToString(CultureInfo.CurrentCulture) == text || !HasUniqueNames(headerCells))
-                    return;
+                var headerTexts = GetHeaderTexts(headerCells);
+                if (!HasUniqueNames(headerTexts))
+                {
+                    // The table has no names until a write corrects the header row.
+                    headerTexts.RemoveAt(fieldIndex);
+                    return text.Length > 0 ? text : GetUniqueName(CreateNameSet(headerTexts), fieldIndex + 1);
+                }
+
+                // The next read of the names gives the same name.
+                if (text.Length > 0 && headerTexts[fieldIndex] == text)
+                    return text;
 
                 // The table finds an existing field by the old name.
                 ReadFieldNamesWithoutCellChange(headerCells);
             }
 
-            if (_fieldNames.TryGetValue(text, out var fieldWithName) && fieldWithName.Index == fieldIndex && fieldWithName.Name == text)
-                return;
-
-            var changedNames = new List<(XLTableField Field, string Name)> { (_fieldNames.Values.First(f => f.Index == fieldIndex), text) };
-            if (fieldWithName is not null && fieldWithName.Index != fieldIndex)
+            if (_fieldNames.TryGetValue(text, out var fieldWithName))
             {
-                // A field with an empty rich text has a name that the user did not set. It can get a different name.
-                if (!HasEmptyRichText((XLCell)ShownHeadersRow(false).Cell(fieldWithName.Index + 1)))
+                if (fieldWithName.Index != fieldIndex)
                     throw DuplicateFieldName(text);
 
-                changedNames.Add((fieldWithName, string.Empty));
+                if (fieldWithName.Name == text)
+                    return text;
             }
 
-            RenameFieldsFromCells(changedNames, changeCells: false);
-        }
-
-        /// <summary>
-        /// Is the rich text of the cell empty? The user can add a text to it later, so only a save writes the name of the
-        /// field to the cell.
-        /// </summary>
-        private static bool HasEmptyRichText(XLCell cell) => cell.RichText is { Text.Length: 0 };
-
-        /// <summary>
-        /// Write the names of the fields to the header cells with an empty rich text. Excel needs a name in each cell.
-        /// </summary>
-        internal void WriteNamesOfEmptyRichTexts()
-        {
-            if (!ShowHeaderRow || !RangeAddress.IsValid)
-                return;
-
-            foreach (var cell in ShownHeadersRow(false).Cells().Cast<XLCell>().Where(HasEmptyRichText))
-                cell.SetValue(Field(cell.Point.Column - Area.LeftColumn).Name, setTableHeader: false, checkMergedRanges: false);
+            var field = _fieldNames.Values.First(f => f.Index == fieldIndex);
+            RenameFieldsFromCells([(field, text)], changeCells: false);
+            return field.Name;
         }
 
         /// <summary>

@@ -491,8 +491,8 @@ namespace ClosedXML.Excel
         /// <para>
         /// In the header row of a table, each new text is the new name of the field. If a different field has the name, the
         /// change throws <see cref="ArgumentException"/> and does not change the cell or the object. This also applies to the
-        /// text after each <c>AddText</c>. An empty text gives the field a name such as <c>Column1</c>. The save writes this
-        /// name to the cell.
+        /// text after each <c>AddText</c>. After an empty text, the field and the cell get a name such as <c>Column1</c>. The
+        /// object stays empty, so <c>AddText</c> of the same object then replaces this name.
         /// </para>
         /// </remarks>
         IXLRichText GetRichText();

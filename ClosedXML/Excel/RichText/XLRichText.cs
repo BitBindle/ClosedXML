@@ -15,7 +15,8 @@ namespace ClosedXML.Excel
         private readonly XLFontFormatValue _defaultFont;
 
         /// <summary>
-        /// The content that this object read from the cell or wrote to it. <c>null</c>, if it did not do this.
+        /// The content that this object read from the cell or wrote to it. <c>null</c>, if it did not do this. For an empty text
+        /// of a table header, the cell has a name such as <c>Column1</c>, and this object stays empty.
         /// </summary>
         private XLImmutableRichText? _content;
 
@@ -101,8 +102,7 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException("The rich text isn't a content of a cell. The cell changed after the read of the rich text.");
 
             var content = XLImmutableRichText.Create(this);
-            cell.UpdateRichText(content);
-            _content = content;
+            _content = cell.UpdateRichText(content);
         }
 
         /// <summary>
@@ -116,8 +116,7 @@ namespace ClosedXML.Excel
         internal void ReplaceContent()
         {
             var content = XLImmutableRichText.Create(this);
-            _cell!.ReplaceWithRichText(content);
-            _content = content;
+            _content = _cell!.ReplaceWithRichText(content);
         }
     }
 }

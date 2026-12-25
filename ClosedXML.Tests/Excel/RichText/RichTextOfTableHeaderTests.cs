@@ -89,7 +89,7 @@ internal class RichTextOfTableHeaderTests
         {
             richText.ClearText();
             Assert.Throws<ArgumentException>(() => richText.AddText(name));
-            Assert.AreEqual(string.Empty, cell.Value);
+            Assert.AreEqual("Column1", cell.Value);
             Assert.AreEqual(0, richText.Count);
         }
         else
@@ -134,7 +134,7 @@ internal class RichTextOfTableHeaderTests
 
     [Test]
     [Issue("271")]
-    public void Empty_rich_text_gets_a_name_only_in_the_save([Values] bool readFields, [Values] bool hasTotals)
+    public void Object_with_an_empty_text_can_get_a_new_text([Values] bool hasTotals, [Values] bool save)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -147,33 +147,49 @@ internal class RichTextOfTableHeaderTests
 
         var richText = ws.Cell("K1").GetRichText();
         richText.SetBold();
-        richText.ClearText();
         ws.Cell("A1").FormulaA1 = "SUM(Data[Column1])";
-        if (readFields)
-        {
-            Assert.AreEqual("Column1", table.Field(0).Name);
-            _ = table.HeadersRow();
-        }
+        ws.Cell("A2").FormulaA1 = "Data[[#Headers],[Column1]]";
+
+        richText.ClearText();
+        richText.SetItalic();
+        richText.ClearFont();
 
         // These operations read the fields, and they must not make the object old.
+        AssertNames(ws, "Column1", "b");
+        Assert.AreEqual(string.Empty, richText.Text);
         Assert.AreEqual(1, ws.Cell("A1").Value);
+        Assert.AreEqual("Column1", ws.Cell("A2").Value);
         ws.Cell("L1").Value = "other";
-        Assert.AreEqual(string.Empty, ws.Cell("K1").Value);
         if (hasTotals)
             Assert.AreEqual(1, table.Field(0).TotalsCell.Value);
 
-        using (SaveAndLoad(wb, "Column1", "other"))
+        if (save)
         {
-            Assert.AreEqual("Column1", ws.Cell("K1").Value);
+            using var _ = SaveAndLoad(wb, "Column1", "other");
         }
 
-        // The save changed the cell, so the object is old.
-        Assert.Throws<InvalidOperationException>(() => richText.AddText("x"));
-        ws.Cell("K1").GetRichText().ClearText().AddText("x").SetBold();
+        richText.AddText("x").SetBold();
+        Assert.AreEqual("x", ws.Cell("K1").Value);
         using var loaded = SaveAndLoad(wb, "x", "other");
-        Assert.IsTrue(loaded.Worksheet(1).Cell("K1").GetRichText().First().Bold);
+        Assert.IsTrue(loaded.Worksheet(1).Cell("K1").GetRichText().Single().Bold);
         if (hasTotals)
             Assert.AreEqual(XLTotalsRowFunction.Sum, loaded.Worksheet(1).Table(0).Field("x").TotalsRowFunction);
+    }
+
+    [Test]
+    [Issue("271")]
+    public void Object_with_an_empty_text_does_not_write_over_a_new_value()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        CreateTable(ws);
+        var richText = ws.Cell("K1").GetRichText();
+        richText.ClearText();
+        ws.Cell("K1").Value = "new";
+
+        Assert.Throws<InvalidOperationException>(() => richText.AddText("x"));
+
+        AssertNames(ws, "new", "b");
     }
 
     [Test]
@@ -182,19 +198,133 @@ internal class RichTextOfTableHeaderTests
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
-        ws.Cell("K1").InsertTable(new[] { new { Column1 = 1, Column2 = 10 } }, "Data");
+        CreateTable(ws);
         var first = ws.Cell("K1").GetRichText();
         var second = ws.Cell("L1").GetRichText();
 
         first.ClearText();
         second.ClearText();
-        first.AddText("Column2").SetBold();
-        second.AddText("Column1").SetItalic();
+        first.AddText("b").SetBold();
+        second.AddText("a").SetItalic();
 
-        AssertNames(ws, "Column2", "Column1");
-        using var loaded = SaveAndLoad(wb, "Column2", "Column1");
+        AssertNames(ws, "b", "a");
+        using var loaded = SaveAndLoad(wb, "b", "a");
         Assert.IsTrue(loaded.Worksheet(1).Cell("K1").GetRichText().First().Bold);
         Assert.IsTrue(loaded.Worksheet(1).Cell("L1").GetRichText().First().Italic);
+    }
+
+    private static readonly Dictionary<string, Action<XLWorkbook, IXLWorksheet, IXLTable>> Operations = new()
+    {
+        { "hide header", (_, _, t) => t.ShowHeaderRow = false },
+        { "hide and show header", (_, _, t) => t.SetShowHeaderRow(false).ShowHeaderRow = true },
+        { "resize rows", (_, _, t) => t.Resize("K1:M4") },
+        { "resize columns", (_, _, t) => t.Resize("J1:M3") },
+        { "resize to a part", (_, _, t) => t.Resize("L1:M3") },
+        { "resize down", (_, _, t) => t.Resize("K2:M3") },
+        { "insert row", (_, ws, _) => ws.Row(1).InsertRowsAbove(1) },
+        { "insert column before", (_, ws, _) => ws.Column("K").InsertColumnsBefore(1) },
+        { "insert column in table", (_, ws, _) => ws.Column("L").InsertColumnsBefore(1) },
+        { "insert column with table", (_, _, t) => t.InsertColumnsBefore(1) },
+        { "delete column", (_, ws, _) => ws.Column("L").Delete() },
+        { "delete table column", (_, _, t) => t.Column(2).Delete() },
+        { "delete field", (_, _, t) => t.Field(1).Delete() },
+        { "insert header cells", (_, ws, _) => ws.Range("L1:L1").InsertColumnsBefore(1) },
+        { "copy table", (wb, _, t) => t.CopyTo(wb.AddWorksheet()) },
+        { "copy sheet", (_, ws, _) => ws.CopyTo("Copy") },
+        { "copy header", (_, ws, _) => ws.Range("K1:M1").CopyTo(ws.Cell("P1")) },
+        { "copy blank to header", (_, ws, _) => ws.Cell("A9").CopyTo(ws.Cell("K1")) },
+        { "sort rows", (_, _, t) => t.Sort("Column3 DESC") },
+        { "sort columns", (_, ws, _) => ws.Range("K1:M3").SortLeftToRight(XLSortOrder.Descending) },
+        { "transpose", (_, ws, _) => ws.Range("K1:M3").Transpose(XLTransposeOptions.ReplaceCells) },
+        { "insert data", (_, ws, _) => ws.Cell("K1").InsertData(new[] { ("x", 2, 3) }) },
+        { "insert name of field", (_, ws, _) => ws.Cell("K1").InsertData(new[] { "Column3" }) },
+        { "append data", (_, _, t) => t.AppendData(new[] { (7, 8, 9) }) },
+        { "replace data", (_, _, t) => t.ReplaceData(new[] { (7, 8, 9), (7, 8, 9), (7, 8, 9) }) },
+        { "rename", (_, _, t) => t.Field(0).Name = "new" },
+        { "rename empty", (_, _, t) => t.Field(1).Name = "new" },
+        { "rename to name of field", (_, _, t) => t.Field(0).Name = "Column3" },
+        { "value with name of field", (_, ws, _) => ws.Cell("K1").Value = "Column3" },
+        { "headers", (_, ws, _) => ws.Cell("A1").FormulaA1 = "CONCAT(Data[#Headers])" },
+        { "clear header", (_, ws, _) => ws.Range("K1:M1").Clear() },
+        { "remove and add table", (_, ws, t) =>
+            {
+                ws.Tables.Remove("Data");
+                ws.Tables.Add(t);
+            }
+        },
+        { "failed save", (wb, ws, _) =>
+            {
+                ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 2 } }, "Second");
+                ((XLWorksheet)ws).Internals.CellsCollection.ValueSlice.SetCellValue(new Point(1, 1), "b");
+                using var stream = new MemoryStream();
+                Assert.Throws<ArgumentException>(() => wb.SaveAs(stream));
+                ws.Cell("A1").Value = "a";
+            }
+        },
+    };
+
+    private static IEnumerable<string> OperationNames => Operations.Keys;
+
+    [Test]
+    [Issue("271")]
+    public void Table_with_an_empty_rich_text_in_the_header_is_the_same_as_with_an_empty_value(
+        [ValueSource(nameof(OperationNames))] string operation, [Values] bool readFields)
+    {
+        var expected = Run(false);
+        Assert.AreEqual(expected, Run(true));
+
+        string Run(bool isRichText)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+
+            // The name of the first field is the name that the second field gets, if the third field does not have a name yet.
+            var table = ws.Cell("K1").InsertTable(new[] { new { Column2 = 1, b = 2, c = 3 }, new { Column2 = 4, b = 5, c = 6 } }, "Data");
+            table.ShowTotalsRow = operation.StartsWith("delete", StringComparison.Ordinal);
+            if (table.ShowTotalsRow)
+                table.Field("c").TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+            if (readFields)
+                _ = table.Field(0).Name;
+
+            foreach (var address in new[] { "M1", "L1" })
+            {
+                if (isRichText)
+                    ws.Cell(address).GetRichText().ClearText();
+                else
+                    ws.Cell(address).Value = string.Empty;
+            }
+
+            var result = new List<string>();
+            try
+            {
+                Operations[operation](wb, ws, table);
+            }
+            catch (Exception e) when (e is not AssertionException)
+            {
+                result.Add($"{e.GetType().Name}: {e.Message}");
+            }
+
+            using var stream = new MemoryStream();
+            wb.SaveAs(stream);
+            using var loaded = new XLWorkbook(stream);
+            foreach (var book in new[] { wb, loaded })
+            {
+                book.RecalculateAllFormulas();
+                foreach (var sheet in book.Worksheets)
+                {
+                    foreach (var sheetTable in sheet.Tables)
+                    {
+                        result.Add($"{sheetTable.Name} {sheetTable.RangeAddress}: {string.Join(",", sheetTable.Fields.Select(f => $"{f.Name}/{f.TotalsRowFunction}"))}");
+                    }
+
+                    // The contents show a header cell that does not have the name of its field.
+                    result.AddRange(sheet.CellsUsed().Select(cell => $"{cell.Address}={cell.Value}"));
+                }
+            }
+
+            return string.Join("\n", result);
+        }
     }
 
     [Test]
@@ -264,7 +394,27 @@ internal class RichTextOfTableHeaderTests
 
     [Test]
     [Issue("271")]
-    public void Copy_of_an_empty_rich_text_gets_a_name_in_the_save()
+    public void Empty_rich_text_can_correct_equal_header_texts()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("K1").Value = "Column1";
+        ws.Cell("L1").Value = "Column1";
+        ws.Cell("K2").Value = 1;
+        ws.Cell("L2").Value = 2;
+        ws.Range("K1:L2").CreateTable("Data");
+
+        var richText = ws.Cell("K1").GetRichText();
+        richText.ClearText();
+
+        AssertNames(ws, "Column2", "Column1");
+        richText.AddText("x");
+        AssertNames(ws, "x", "Column1");
+    }
+
+    [Test]
+    [Issue("271")]
+    public void Copy_of_an_empty_rich_text_gets_a_name()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -273,7 +423,11 @@ internal class RichTextOfTableHeaderTests
 
         ws.Cell("A1").CopyTo("K1");
 
-        AssertFields(ws, "Column1", "b");
+        // A calculation does not change the cell. The next read of the fields does.
+        ws.Cell("B1").FormulaA1 = "SUM(Data[Column1])";
+        Assert.AreEqual(1, ws.Cell("B1").Value);
+        Assert.AreEqual(string.Empty, ws.Cell("K1").Value);
+        AssertNames(ws, "Column1", "b");
         using var loaded = SaveAndLoad(wb, "Column1", "b");
     }
 
