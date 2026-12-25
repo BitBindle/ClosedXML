@@ -24,7 +24,7 @@ namespace ClosedXML.Excel
 
             /// <summary>
             /// The actions that make the workbook agree with the saved package. Do them only if the package is the source
-            /// of the workbook. A package in place is the source also after a save that fails.
+            /// of the workbook. A package in place is the source also after a save that fails, except a package with slicers.
             /// </summary>
             public List<Action> SourceActions { get; } = [];
 
@@ -33,11 +33,6 @@ namespace ClosedXML.Excel
             /// different package.
             /// </summary>
             public List<Action> UndoActions { get; } = [];
-
-            /// <summary>
-            /// Did the save write the complete package?
-            /// </summary>
-            public bool IsSaved { get; set; }
 
             /// <summary>
             /// The slicer caches without a slicer, and the slicer caches of the table columns and the pivot tables that the workbook
@@ -50,6 +45,11 @@ namespace ClosedXML.Excel
             /// shapes of the timelines.
             /// </summary>
             public IReadOnlyList<TimeLineCachePart> TimelineCachesToDelete { get; set; } = [];
+
+            /// <summary>
+            /// The defined names of the slicer caches and the timeline caches to delete. The save does not write them.
+            /// </summary>
+            public HashSet<string> DefinedNamesToDelete { get; } = new(XLHelper.NameComparer);
 
             /// <summary>
             /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.

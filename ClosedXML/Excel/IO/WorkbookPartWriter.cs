@@ -293,7 +293,10 @@ namespace ClosedXML.Excel.IO
             }
 
             foreach (var xlDefinedName in xlWorkbook.DefinedNamesInternal)
-                definedNames.AppendChild(CreateDefinedName(xlDefinedName, null));
+            {
+                if (!context.DefinedNamesToDelete.Contains(xlDefinedName.Name))
+                    definedNames.AppendChild(CreateDefinedName(xlDefinedName, null));
+            }
 
             // The text of a defined name is an ST_Formula. It is an ST_Xstring, so encode special characters.
             foreach (var definedName in definedNames.Elements<DefinedName>())

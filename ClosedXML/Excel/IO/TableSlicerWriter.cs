@@ -25,9 +25,8 @@ namespace ClosedXML.Excel.IO
         /// <summary>
         /// Find the caches without a table column, without a pivot table or without a slicer or a timeline. The other caches lose
         /// their references to deleted pivot tables and take the changes of the other pivot tables. The package must not have the
-        /// deleted sheets. A save can fail after each step, and the next save can start from its result. Thus the save deletes a slicer
-        /// in the order shape, reference, slicer, cache. Each save finds the caches that are still in the package and does the
-        /// remaining steps.
+        /// deleted sheets. After this method, the save deletes a slicer in the order shape, reference, slicer, cache. A failed save
+        /// does not change the source of the workbook, because the save in place of a package with these caches uses a copy.
         /// </summary>
         internal static void FindCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
         {
@@ -36,10 +35,9 @@ namespace ClosedXML.Excel.IO
             if (slicerCaches.Count == 0 && timelineCaches.Count == 0)
                 return;
 
-            // A save to the source changes the caches of the source also if it fails later.
             var links = workbook.SlicerPivotTables.Copy();
             var deletedCacheRelIds = new HashSet<string>();
-            context.SourceActions.Add(() => workbook.SlicerPivotTables = context.IsSaved ? links.OnSaved(deletedCacheRelIds) : links.OnFailedSave(workbook.SlicerPivotTables));
+            context.SourceActions.Add(() => workbook.SlicerPivotTables = links.OnSaved(deletedCacheRelIds));
             links.Synchronize(workbook);
             var pivotTables = SlicerPivotTables.GetPivotTables(workbook);
             var columns = workbook.WorksheetsInternal
@@ -308,10 +306,9 @@ namespace ClosedXML.Excel.IO
             if (!definedNames.TryGetScopedValue(cacheName, out var definedName) || definedName.RefersTo != "#N/A")
                 return;
 
-            definedNames.Delete(cacheName);
-
-            // The source of the workbook still has the cache after a failed save to a different package.
-            context.UndoActions.Add(() => definedNames.Add(cacheName, definedName));
+            // The workbook still has the cache after a failed save.
+            if (context.DefinedNamesToDelete.Add(cacheName))
+                context.SourceActions.Add(() => definedNames.Delete(cacheName));
         }
     }
 }

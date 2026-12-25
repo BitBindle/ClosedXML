@@ -62,40 +62,73 @@ namespace ClosedXML.Excel
             var directoryName = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrWhiteSpace(directoryName)) Directory.CreateDirectory(directoryName);
 
+            var isSource = _loadSource == XLLoadSource.File && String.Compare(OriginalFile.Trim(), filePath.Trim(), true) == 0;
+            if (isSource && SlicerPivotTables.HasCaches && File.Exists(filePath))
+            {
+                using var file = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                ReplaceSource(file, options, SetDocumentType);
+                return;
+            }
+
             var package = File.Exists(filePath)
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
+            WritePackage(package, isSource, options, SetDocumentType);
 
-            var isSource = _loadSource == XLLoadSource.File && String.Compare(OriginalFile.Trim(), filePath.Trim(), true) == 0;
-            WritePackage(package, isSource, options, () =>
+            void SetDocumentType(SpreadsheetDocument document)
             {
-                if (package.DocumentType != spreadsheetDocumentType)
-                    package.ChangeDocumentType(spreadsheetDocumentType);
-            });
+                if (document.DocumentType != spreadsheetDocumentType)
+                    document.ChangeDocumentType(spreadsheetDocumentType);
+            }
         }
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
         {
+            var isSource = _loadSource == XLLoadSource.Stream && stream == _originalStream;
+            if (isSource && SlicerPivotTables.HasCaches)
+            {
+                ReplaceSource(stream, options);
+                return;
+            }
+
             var package = newStream
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
-
-            var isSource = _loadSource == XLLoadSource.Stream && stream == _originalStream;
             WritePackage(package, isSource, options);
+        }
+
+        /// <summary>
+        /// Save in place through a copy of the package in memory. A failed save does not change the source. The save can delete a
+        /// slicer or a timeline with its shape, and the workbook has no model of them. A change after the failed save can make them
+        /// necessary again, for example if their field comes back.
+        /// </summary>
+        private void ReplaceSource(Stream source, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
+        {
+            using var copy = new MemoryStream();
+            source.Position = 0;
+            source.CopyTo(copy);
+            WritePackage(SpreadsheetDocument.Open(copy, true), isSource: false, options, prepare);
+
+            copy.Position = 0;
+            source.Position = 0;
+            copy.CopyTo(source);
+            RemoveDataAfterPackage(source);
+            source.Flush();
         }
 
         /// <param name="package">The package. The method disposes it.</param>
         /// <param name="isSource">Is the package the source of the workbook?</param>
         /// <param name="options">The options of the save.</param>
         /// <param name="prepare">The changes to the package before the save.</param>
-        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action? prepare = null)
+        private void WritePackage(SpreadsheetDocument package, Boolean isSource, SaveOptions options, Action<SpreadsheetDocument>? prepare = null)
         {
             var context = new SaveContext();
+            var isSaved = false;
             try
             {
                 using (package)
                 {
-                    prepare?.Invoke();
+                    prepare?.Invoke(package);
                     try
                     {
                         CreateParts(package, options, context);
@@ -109,12 +142,12 @@ namespace ClosedXML.Excel
                     if (options.ValidatePackage) Validate(package);
                 }
 
-                context.IsSaved = true;
+                isSaved = true;
             }
             finally
             {
                 // The dispose writes the changed parts to the package, also after an exception.
-                var actions = context.IsSaved || isSource ? context.SourceActions : context.UndoActions;
+                var actions = isSaved || isSource ? context.SourceActions : context.UndoActions;
                 actions.ForEach(action => action());
             }
         }
@@ -285,7 +318,7 @@ namespace ClosedXML.Excel
                                              document.AddNewPart<ExtendedFilePropertiesPart>(
                                                  context.RelIdGenerator.GetNext(RelType.Workbook));
 
-            ExtendedFilePropertiesPartWriter.GenerateContent(extendedFilePropertiesPart, this);
+            ExtendedFilePropertiesPartWriter.GenerateContent(extendedFilePropertiesPart, this, context);
 
             // The writer of a sheet goes through the used cells, so the spill must fill the cells before.
             if (options.EvaluateFormulasBeforeSaving)

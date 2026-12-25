@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
 using ClosedXML.Excel;
@@ -17,7 +18,7 @@ namespace ClosedXML.Tests.Excel.PivotTables;
 
 /// <summary>
 /// The file has the items of a slicer as indexes of shared items and the cache of a slicer as an id. After a change of the pivot
-/// cache, the slicer must select the same values as before, and the filters of its pivot tables must agree with it.
+/// cache, the slicer must select the same values as before. The filters of its pivot tables must agree with it.
 /// </summary>
 [TestFixture]
 internal class PivotTableSlicerTests
@@ -877,6 +878,130 @@ internal class PivotTableSlicerTests
         });
     }
 
+    private static readonly TestCaseData[] FailedSaves = new (string Name, Action<XLWorkbook> Before, Action<XLWorkbook> After)[]
+    {
+        ("slicer", wb => ReplaceHeaders(wb, "x", "d"), wb => ReplaceHeaders(wb, "a", "d")),
+        ("timeline", wb => ReplaceHeaders(wb, "a", "y"), wb => ReplaceHeaders(wb, "a", "d")),
+        ("slicer and timeline", wb => ReplaceHeaders(wb, "x", "y"), wb => ReplaceHeaders(wb, "a", "d")),
+        ("slicer after the timeline", wb => ReplaceHeaders(wb, "x", "y"), wb => ReplaceHeaders(wb, "a", "y")),
+        ("no return", wb => ReplaceHeaders(wb, "x", "y"), _ => { }),
+        ("different cache", wb => GetPivotTable(wb).PivotCache = wb.PivotCaches.Add(wb.Worksheet("Data").Range("B1:B4")), wb => GetPivotTable(wb).PivotCache = wb.PivotCaches.First()),
+        ("pivot table without its slicer", wb => wb.Worksheet("P").PivotTables.Delete("PT"), _ => { })
+    }.SelectMany(data => new[] { "before", "after" }.SelectMany(position => new[] { "file", "stream", "new stream" }.SelectMany(target => new[] { 1, 2 }.Select(count =>
+        new TestCaseData(data.Before, data.After, position == "before", target, count).SetArgDisplayNames(data.Name, position, target, count.ToString()))))).ToArray();
+
+    /// <summary>
+    /// A field can come back after a failed save. The workbook has no model of a slicer, a timeline and their shapes, so a failed save
+    /// must not delete them from the source.
+    /// </summary>
+    [TestCaseSource(nameof(FailedSaves))]
+    [Issue("326")]
+    public void Failed_save_does_not_change_the_next_file(Action<XLWorkbook> before, Action<XLWorkbook> after, bool isFailingSheetFirst, string target, int count)
+    {
+        byte[] source;
+        using (var file = CreateFile("k"))
+            source = file.ToArray();
+
+        CollectionAssert.AreEqual(GetParts(0), GetParts(count));
+
+        List<string> GetParts(int failedSaves)
+        {
+            var path = Path.Combine(TestContext.CurrentContext.WorkDirectory, Guid.NewGuid() + ".xlsx");
+            using var file = new MemoryStream();
+            file.Write(source);
+            try
+            {
+                File.WriteAllBytes(path, source);
+                using (var wb = target == "file" ? new XLWorkbook(path) : new XLWorkbook(file))
+                {
+                    var names = wb.DefinedNames.Select(name => name.Name).ToList();
+                    CollectionAssert.AreEqual(new[] { "Slicer_a", "First", "NativeTimeline_d", "Last" }, names);
+                    before(wb);
+                    AddFailingSheet(wb);
+                    if (isFailingSheetFirst)
+                        wb.Worksheet("Failing").Position = 1;
+
+                    for (var i = 0; i < failedSaves; i++)
+                    {
+                        Assert.Throws<EmptyTableException>(() =>
+                        {
+                            if (target == "new stream")
+                                Save(wb);
+                            else
+                                wb.Save(validate: false);
+                        });
+                        CollectionAssert.AreEqual(names, wb.DefinedNames.Select(name => name.Name));
+                    }
+
+                    wb.Worksheet("Failing").Delete();
+                    after(wb);
+                    wb.Save(validate: true);
+                }
+
+                using var archive = target == "file" ? ZipFile.OpenRead(path) : new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
+                return archive.Entries.Where(entry => !entry.FullName.EndsWith(".psmdcp", StringComparison.Ordinal)).Select(ReadPart).Order(StringComparer.Ordinal).ToList();
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        // The package can have the relationships and the content types in a different order. The part of the core properties has the
+        // time of the save.
+        static string ReadPart(ZipArchiveEntry entry)
+        {
+            using var stream = entry.Open();
+            var xml = XElement.Load(stream);
+            if (entry.FullName.EndsWith(".rels", StringComparison.Ordinal) || entry.FullName == "[Content_Types].xml")
+                xml.ReplaceNodes(xml.Elements().OrderBy(element => element.ToString(), StringComparer.Ordinal).ToList());
+
+            return entry.FullName + ": " + xml;
+        }
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Validation_error_of_a_save_in_place_does_not_delete_the_slicer()
+    {
+        using var file = CreateFile("k");
+        using (var document = SpreadsheetDocument.Open(file, true))
+            document.WorkbookPart!.Workbook!.AppendChild(new Sheets());
+
+        var content = file.ToArray();
+        using var wb = new XLWorkbook(file);
+        ReplaceHeaders(wb, "x", "d");
+
+        Assert.Throws<ApplicationException>(() => wb.Save(validate: true));
+
+        CollectionAssert.AreEqual(content, file.ToArray());
+        ReplaceHeaders(wb, "a", "d");
+        wb.Save(validate: false);
+        AssertCacheCount(file, 1, 1);
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Save_in_place_can_make_the_package_shorter()
+    {
+        using var file = CreateFile("k");
+        using (var archive = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
+        using (var writer = new StreamWriter(archive.CreateEntry("unused.txt", CompressionLevel.NoCompression).Open()))
+            writer.Write(new string('x', 100_000));
+
+        var length = file.Length;
+        using var wb = new XLWorkbook(file);
+        ReplaceHeaders(wb, "x", "y");
+
+        wb.Save(validate: true);
+
+        Assert.Less(file.Length, length);
+        AssertCacheCount(file, 0, 0);
+        wb.Save(validate: true);
+        AssertCacheCount(file, 0, 0);
+        CollectionAssert.AreEqual(new[] { "First", "Last" }, wb.DefinedNames.Select(name => name.Name));
+    }
+
     [Test]
     [Issue("326")]
     public void Invalid_attributes_of_a_file_have_no_value()
@@ -969,16 +1094,31 @@ internal class PivotTableSlicerTests
     /// </summary>
     private static void FailSave(XLWorkbook wb, bool isInPlace)
     {
-        var failing = wb.AddWorksheet("Failing");
-        failing.Cell("A1").InsertData(new[] { "h", "1" });
-        failing.Range("A1:A2").CreateTable();
-        failing.Row(2).Delete();
+        AddFailingSheet(wb);
         if (isInPlace)
             Assert.Throws<EmptyTableException>(() => wb.Save(validate: false));
         else
             Assert.Throws<EmptyTableException>(() => Save(wb));
 
-        failing.Delete();
+        wb.Worksheet("Failing").Delete();
+    }
+
+    private static void AddFailingSheet(XLWorkbook wb)
+    {
+        var failing = wb.AddWorksheet("Failing");
+        failing.Cell("A1").InsertData(new[] { "h", "1" });
+        failing.Range("A1:A2").CreateTable();
+        failing.Row(2).Delete();
+    }
+
+    /// <summary>
+    /// Give new names to the fields of the slicer and the timeline.
+    /// </summary>
+    private static void ReplaceHeaders(XLWorkbook wb, string slicerField, string timelineField)
+    {
+        wb.Worksheet("Data").Cell("A1").Value = slicerField;
+        wb.Worksheet("Data").Cell("C1").Value = timelineField;
+        GetPivotTable(wb).PivotCache.Refresh();
     }
 
     /// <summary>
@@ -1195,6 +1335,10 @@ internal class PivotTableSlicerTests
                 var range = other.Cell("F1").InsertData(new object[] { new object[] { "a", "d" }, new object[] { "k", 1 }, new object[] { "z", 2 } });
                 other.PivotTables.Add("Other", other.Cell("A1"), range).RowLabels.Add("d");
             }
+
+            // Excel makes a defined name for each slicer cache and each timeline cache.
+            foreach (var (name, formula) in new[] { ("Slicer_a", "#N/A"), ("First", "1"), ("NativeTimeline_d", "#N/A"), ("Last", "2") })
+                wb.DefinedNames.Add(name, formula);
 
             wb.SaveAs(file, validate: true);
         }

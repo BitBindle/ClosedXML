@@ -101,12 +101,13 @@ internal sealed class XLPivotSlicer
     internal IReadOnlySet<int> UnselectedItems { get; private set; }
 
     /// <summary>
-    /// Has the slicer a different cache than at the load? The value stays <c>true</c>, because a save can fail.
+    /// Has the slicer a different cache than at the load? The value stays <c>true</c>, so the next save writes the cache again.
     /// </summary>
     internal bool HasNewCache { get; private set; }
 
     /// <summary>
-    /// Has the field different values or a different filter than at the load? The value stays <c>true</c>, because a save can fail.
+    /// Has the field different values or a different filter than at the load? The value stays <c>true</c>, so the next save writes
+    /// the items again.
     /// </summary>
     internal bool HasNewValues { get; private set; }
 
@@ -114,15 +115,6 @@ internal sealed class XLPivotSlicer
     /// Create a copy for the changes of a save.
     /// </summary>
     internal XLPivotSlicer Copy() => new(this);
-
-    /// <summary>
-    /// A failed save in place can write the cache and the items of its copy to the source. Thus the next save must write them again.
-    /// </summary>
-    internal void OnFailedSave(XLPivotSlicer copy)
-    {
-        HasNewCache |= copy.HasNewCache;
-        HasNewValues |= copy.HasNewValues;
-    }
 
     /// <summary>
     /// Does the cache of the pivot table have the field? ClosedXML can't make the items of a slicer from a field with groups.
