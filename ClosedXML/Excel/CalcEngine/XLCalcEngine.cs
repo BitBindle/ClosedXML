@@ -715,6 +715,23 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 _isRecalculating = isOuterRecalculating;
                 _evaluatedNames = outerEvaluatedNames;
+                ReadFieldNamesAfterCalculation(wb);
+            }
+        }
+
+        /// <summary>
+        /// The calculation can give new results to header formulas. Put these names in the formulas of the workbook before other
+        /// code can use the same names for different columns.
+        /// </summary>
+        private void ReadFieldNamesAfterCalculation(XLWorkbook wb)
+        {
+            if (_isRecalculating)
+                return;
+
+            foreach (var sheet in wb.WorksheetsInternal)
+            {
+                foreach (var table in sheet.Tables)
+                    table.ReadFieldNamesAfterCalculation();
             }
         }
 
@@ -1178,6 +1195,7 @@ namespace ClosedXML.Excel.CalcEngine
             // The text can't use a name of LET or a parameter of LAMBDA.
             var localNames = ctx.LocalNames;
             ctx.LocalNames = null;
+            ctx.IsReferenceText = true;
             try
             {
                 var value = root.Accept(ctx, _visitor);
@@ -1186,6 +1204,7 @@ namespace ClosedXML.Excel.CalcEngine
             finally
             {
                 ctx.LocalNames = localNames;
+                ctx.IsReferenceText = false;
             }
         }
 

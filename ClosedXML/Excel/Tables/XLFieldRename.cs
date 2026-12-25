@@ -10,9 +10,8 @@ namespace ClosedXML.Excel
 {
     /// <summary>
     /// New names of the fields of one table. The structured references of all formulas get all names in one pass, so two fields
-    /// can also swap their names. Each reference stays at its column. If a reference cannot have the new name, the formula keeps
-    /// the old name and gets the error <c>#REF!</c>. The text with the new name can mean a different column. If a different field
-    /// gets the old name in the same change, the reference becomes <c>#REF!</c>.
+    /// can also swap their names. Each reference stays at its column. If a reference cannot have the new name, or if the table
+    /// loses the field, the reference becomes <c>#REF!</c>. A different field can get the old name later.
     /// </summary>
     internal sealed class XLFieldRename : XLReferenceRename
     {
@@ -39,27 +38,36 @@ namespace ClosedXML.Excel
         private readonly HashSet<int> _columnsWithNewTotal;
 
         /// <param name="table">The table of the fields. The fields already have their new names.</param>
-        /// <param name="renamedFields">The renamed fields and their old names.</param>
-        internal XLFieldRename(XLTable table, IReadOnlyCollection<(XLTableField Field, string OldName)> renamedFields)
+        /// <param name="renamedFields">The renamed fields and their old names. The field is <c>null</c> if the table lost it.</param>
+        /// <param name="changesTotals">Do the totals with a function still have the old names?</param>
+        internal XLFieldRename(XLTable table, IReadOnlyCollection<(XLTableField? Field, string OldName)> renamedFields, bool changesTotals)
         {
             _table = table;
             _tableName = table.IsTableOfName() ? table.Name : null;
-            _newNames = renamedFields
-                .Select(x => (x.OldName, NewName: ColumnReferenceVisitor.CanReferTo(x.Field.LastReadName) ? x.Field.LastReadName : null))
-                .Where(x => x.NewName is not null || table.HasFieldName(x.OldName))
-                .ToDictionary(x => x.OldName, x => x.NewName, StringComparer.CurrentCultureIgnoreCase);
+            _newNames = renamedFields.ToDictionary(
+                x => x.OldName,
+                x => x.Field is not null && ColumnReferenceVisitor.CanReferTo(x.Field.LastReadName) ? x.Field.LastReadName : null,
+                StringComparer.CurrentCultureIgnoreCase);
             _oldNames = _newNames.Keys.All(static name => Ascii.IsValid(name))
                 ? SearchValues.Create(_newNames.Keys.Select(ColumnReferenceVisitor.QuoteName).ToArray(), StringComparison.OrdinalIgnoreCase)
                 : null;
-            _columnsWithNewTotal = !table.ShowTotalsRow || !table.RangeAddress.IsValid
+            KeepsResults = changesTotals && !_newNames.ContainsValue(null);
+            _columnsWithNewTotal = changesTotals || !table.ShowTotalsRow || !table.RangeAddress.IsValid
                 ? []
                 : renamedFields
-                    .Where(x => x.Field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom))
-                    .Select(x => table.Area.LeftColumn + x.Field.Index)
+                    .Select(x => x.Field)
+                    .OfType<XLTableField>()
+                    .Where(field => field.TotalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom))
+                    .Select(field => table.Area.LeftColumn + field.Index)
                     .ToHashSet();
         }
 
         /// <inheritdoc/>
+        /// <summary>
+        /// After a calculation, only a reference that becomes <c>#REF!</c> changes a result.
+        /// </summary>
+        internal override bool KeepsResults { get; }
+
         internal override bool HasNewTotal(XLWorksheet sheet, Point point)
         {
             return IsInTable(sheet, point) && point.Row == _table.Area.BottomRow && _columnsWithNewTotal.Contains(point.Column);

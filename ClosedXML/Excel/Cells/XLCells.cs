@@ -188,10 +188,15 @@ internal class XLCells : IXLCells, IEnumerable<XLCell>
             : [];
         using (ArrayFormulaShiftCheck.BeginClear(cells, clearOptions))
         {
-            foreach (var (sheet, area) in clearedAreas)
-                sheet.ReadTableFieldsBeforeChange(area);
-
-            cells.ForEach(c => c.Clear(clearOptions, calledFromRange: false, readTableFields: false));
+            var holds = clearedAreas.Select(x => x.Sheet.HoldTableFields(x.Area)).ToList();
+            try
+            {
+                cells.ForEach(c => c.Clear(clearOptions, calledFromRange: false, readTableFields: false));
+            }
+            finally
+            {
+                holds.ForEach(hold => hold.Dispose());
+            }
         }
 
         foreach (var (sheet, area) in clearedAreas)

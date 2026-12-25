@@ -69,7 +69,12 @@ namespace ClosedXML.Excel
         /// </summary>
         private int _fieldNameHolds;
 
-        private Boolean HasHeldFieldNames => _fieldNameHolds > 0;
+        /// <summary>
+        /// Does the table not read its header row now? In a calculation, a reference means the column that had the name before
+        /// the calculation. See <see cref="ReadFieldNamesAfterCalculation"/>.
+        /// </summary>
+        private Boolean HasHeldFieldNames =>
+            _fieldNameHolds > 0 || (_fieldNames.Count > 0 && !_hasMovedFields && Worksheet.Workbook.CalcEngine.IsRecalculating);
 
         /// <summary>
         /// Keep the names until <see cref="ReleaseFieldNames"/>, also if a header formula gets a new result.
@@ -83,6 +88,16 @@ namespace ClosedXML.Excel
             _ = FieldNames;
             _fieldNameHolds++;
             return true;
+        }
+
+        /// <summary>
+        /// Keep the last read names until <see cref="ReleaseFieldNames"/>, because an operation changes the header cells one after
+        /// the other.
+        /// </summary>
+        internal void HoldLastFieldNames()
+        {
+            ReadUniqueFieldNames();
+            _fieldNameHolds++;
         }
 
         internal void ReleaseFieldNames() => _fieldNameHolds--;
@@ -140,7 +155,6 @@ namespace ClosedXML.Excel
 
             // The next read finds each field by its position.
             var isHeaderRowChanged = IsHeaderRowIn(changedArea);
-            var oldNames = GetNamesInFormulas(changedArea);
             if (isHeaderRowChanged)
             {
                 ForgetFieldNames();
@@ -155,24 +169,29 @@ namespace ClosedXML.Excel
                     MakeNamesUnique(headerCells, changedArea);
 
                 if (HasUniqueNames(headerCells))
-                    ReadFieldNamesWithoutCellChange(headerCells);
+                    ReadFieldNamesWithoutCellChange(headerCells, changedArea: changedArea);
             }
 
             ReadTotals(changedArea);
-            RenameFieldsInFormulas(oldNames);
         }
 
         /// <summary>
-        /// Give each changed header cell that repeats a text a new text with a number. The other cells keep their texts. An
+        /// Give each changed header cell that repeats a name a new text with a number. The other fields keep their names. An
         /// exception would come too late, because the copy already changed the cells.
         /// </summary>
-        private static void MakeNamesUnique(IReadOnlyList<XLCell> headerCells, Area changedArea)
+        private void MakeNamesUnique(IReadOnlyList<XLCell> headerCells, Area changedArea)
         {
-            if (HasUniqueNames(headerCells))
-                return;
-
             var constantCells = headerCells.Where(cell => !IsCalculated(cell)).ToList();
             var usedNames = CreateNameSet(GetHeaderTexts(constantCells.Where(cell => !changedArea.Contains(cell.Point))));
+
+            // The formulas can already use the result of a header formula. The number for an equal result would come too late.
+            if (!_hasMovedFields)
+            {
+                usedNames.UnionWith(_fieldNames.Values
+                    .Where(field => IsCalculatedAt(headerCells, field.Index) && !changedArea.Contains(headerCells[field.Index].Point))
+                    .Select(field => field.LastReadName));
+            }
+
             var repeatedTexts = constantCells
                 .Where(cell => changedArea.Contains(cell.Point))
                 .Select(cell => (Cell: cell, Text: cell.CachedValue.ToString(CultureInfo.CurrentCulture)))
@@ -193,44 +212,77 @@ namespace ClosedXML.Excel
         private static string GetHeaderValue(string name) => name.StartsWith('\'') ? "'" + name : name;
 
         /// <summary>
-        /// Gets the names that the formulas of the workbook use now. Call the method before the user changes the names.
+        /// Gets the names that the formulas of the workbook use now. Call the method before a change of the names.
         /// </summary>
-        /// <param name="changedArea">The changed cells. The names of the other header cells can change only by a calculation.</param>
-        private List<(XLTableField Field, string Name)> GetNamesInFormulas(Area changedArea)
-        {
-            if (!IsHeaderRowIn(changedArea))
-                return [];
+        private List<(XLTableField Field, string Name)> GetNamesInFormulas() => _fieldNames.Values.Select(field => (field, field.LastReadName)).ToList();
 
-            return _fieldNames.Values
-                .Where(field => changedArea.LeftColumn <= Area.LeftColumn + field.Index && changedArea.RightColumn >= Area.LeftColumn + field.Index)
-                .Select(field => (field, field.LastReadName))
-                .ToList();
+        /// <summary>
+        /// The fields that a shift, a sort or a resize removed. The formulas still have their names.
+        /// </summary>
+        private readonly List<(XLTableField Field, string Name)> _removedFields = [];
+
+        /// <summary>
+        /// Removes the field and not its name in the formulas. See <see cref="RenameRemovedFields"/>.
+        /// </summary>
+        private void RemoveFieldName(string name)
+        {
+            if (_fieldNames.Remove(name, out var field))
+                _removedFields.Add((field, field.LastReadName));
         }
 
         /// <summary>
-        /// Put the new names of the fields in all formulas of the workbook. A new result of a header formula does not change a
-        /// formula, because the calculation reads the formulas at the same time.
+        /// Write <c>#REF!</c> in the references to the removed fields. A new field can have the name of a removed field. Call the
+        /// method when the table and all cells have their new positions.
         /// </summary>
-        /// <param name="oldNames">The fields and their names before the change by the user.</param>
-        /// <param name="removesFormula">Will the caller replace the formula of the header cell after this method?</param>
-        internal void RenameFieldsInFormulas(IEnumerable<(XLTableField Field, string Name)> oldNames, bool removesFormula = false)
+        internal void RenameRemovedFields()
         {
-            var renamedFields = oldNames
-                .Where(x => x.Field.LastReadName != x.Name && _fieldNames.GetValueOrDefault(x.Field.LastReadName) == x.Field && (removesFormula || !x.Field.HasHeaderFormula()))
-                .ToList();
+            if (_removedFields.Count > 0)
+                RenameFieldsInFormulas([]);
+        }
+
+        /// <summary>
+        /// Put the new names of the fields in all formulas of the workbook. A reference to a removed field becomes <c>#REF!</c>.
+        /// </summary>
+        /// <param name="oldNames">The fields and their names before the change.</param>
+        /// <param name="isAfterCalculation">
+        /// Do the totals still have the old names? If not, the change of the name already wrote the new formulas of the totals.
+        /// </param>
+        internal void RenameFieldsInFormulas(IEnumerable<(XLTableField Field, string Name)> oldNames, bool isAfterCalculation = false)
+        {
+            var renamedFields = new List<(XLTableField? Field, string OldName)>();
+            var usedNames = CreateNameSet([]);
+
+            // A new field can already have the name of a removed field, but no formula uses the new field yet.
+            foreach (var (field, name) in _removedFields.Concat(oldNames).Where(x => usedNames.Add(x.Name)))
+            {
+                if (_fieldNames.GetValueOrDefault(field.LastReadName) != field)
+                    renamedFields.Add((null, name));
+                else if (field.LastReadName != name)
+                    renamedFields.Add((field, name));
+            }
+
+            _removedFields.Clear();
 
             // Formulas do not use the object from IXLRange.AsTable.
-            if (renamedFields.Count > 0 && IsInTables)
-                Worksheet.Workbook.WorksheetsInternal.OnReferencesRenamed(new XLFieldRename(this, renamedFields));
+            if (renamedFields.Count == 0 || !IsInTables)
+                return;
+
+            var rename = new XLFieldRename(this, renamedFields, isAfterCalculation);
+            Worksheet.Workbook.WorksheetsInternal.OnReferencesRenamed(rename);
+            if (isAfterCalculation && !rename.KeepsResults)
+                OnChanged();
         }
 
         /// <summary>
         /// Give the fields the names of the header cells now, because a later read can start in a calculation. The next read
         /// puts the names in the empty cells and in the cells with a formula.
         /// </summary>
-        private void ReadFieldNamesWithoutCellChange(IReadOnlyList<XLCell> headerCells)
+        /// <param name="headerCells">The cells of the header row.</param>
+        /// <param name="isAfterCalculation">Did only a calculation change the cells?</param>
+        /// <param name="changedArea">The cells that the user changed. An empty cell of the area gets a new name.</param>
+        private void ReadFieldNamesWithoutCellChange(IReadOnlyList<XLCell> headerCells, bool isAfterCalculation = false, Area? changedArea = null)
         {
-            ReadHeaderRow(headerCells, changeCells: false);
+            ReadHeaderRow(headerCells, changeCells: false, isAfterCalculation: isAfterCalculation, changedArea: changedArea);
             if (headerCells.All(cell => !IsCalculated(cell) && cell.CachedValue.IsText && cell.CachedValue.GetText().Length > 0))
                 _lastRangeAddress = RangeAddress;
         }
@@ -315,11 +367,41 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Give the fields the new results of the header formulas and put these names in all formulas of the workbook. A
+        /// calculation reads the formulas, so the change of the formulas comes after it. The formulas keep their results, because
+        /// each reference stays at its column.
+        /// </summary>
+        internal void ReadFieldNamesAfterCalculation()
+        {
+            // No formula can use the names of a table that has no fields yet, for example during a load.
+            if (HasCurrentFieldNames || HasHeldFieldNames || _fieldNames.Count == 0 || !ShowHeaderRow || !RangeAddress.IsValid)
+                return;
+
+            // A change of a different sheet can change a header cell only through a new result in this sheet.
+            var cells = Worksheet.Internals.CellsCollection;
+            var counts = (RangeAddress, cells.ValueSlice.ChangeCount, cells.FormulaSlice.ChangeCount);
+            if (_changeCountsAfterCalculation == counts)
+                return;
+
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+            if (headerCells.Any(IsCalculated) && HasUniqueNames(headerCells))
+                ReadFieldNamesWithoutCellChange(headerCells, isAfterCalculation: true);
+
+            _changeCountsAfterCalculation = counts;
+        }
+
+        /// <summary>
+        /// The state of the sheet in the last call of <see cref="ReadFieldNamesAfterCalculation"/>.
+        /// </summary>
+        private (XLRangeAddress, long, long)? _changeCountsAfterCalculation;
+
+        /// <summary>
         /// Read the names before a calculation, because a new name changes the formula of a total. In a calculation, that
         /// change stops the calculation too early.
         /// </summary>
         internal void ReadFieldNamesBeforeCalculation()
         {
+            ReadFieldNamesAfterCalculation();
             if (HasCurrentFieldNames || !ShowHeaderRow || !RangeAddress.IsValid || !HasTotalWithFunction())
                 return;
 
@@ -330,7 +412,9 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Gets the position of the field with the name. A calculation must not change a cell, because a formula then keeps
-        /// an old value. Thus the method reads <see cref="FieldNames"/> only if that read does not change a cell.
+        /// an old value. Thus the method reads <see cref="FieldNames"/> only if that read does not change a cell. A name in a
+        /// formula first means the field that had the name before the calculation. After the calculation, the formula gets the new
+        /// name of this field. A name in a text, for example for <c>INDIRECT</c>, means the new name.
         /// </summary>
         /// <param name="name">The name of the field.</param>
         /// <param name="context">
@@ -340,6 +424,9 @@ namespace ClosedXML.Excel
         {
             if (!HasCurrentFieldNames && ShowHeaderRow)
             {
+                if (context is { IsReferenceText: false } && !_hasMovedFields && _fieldNames.TryGetValue(name, out var knownField))
+                    return knownField.Index;
+
                 var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
                 if (context is not null && headerCells.Any(IsCalculated))
                     return GetFieldIndexFromCalculatedCells(name, headerCells, context);
@@ -347,7 +434,7 @@ namespace ClosedXML.Excel
                 var headerTexts = GetHeaderTexts(headerCells);
                 var hasUniqueNames = HasUniqueNames(headerTexts);
                 if (!hasUniqueNames || headerCells.Any(cell => !cell.CachedValue.IsText) || headerTexts.Contains(string.Empty) || HasTotalWithFunction())
-                    return FindName(name, hasUniqueNames ? GetFieldNames(headerTexts) : headerTexts);
+                    return FindName(name, hasUniqueNames ? GetFieldNames(headerTexts, null) : headerTexts);
             }
 
             return FieldNames.TryGetValue(name, out var field) ? field.Index : null;
@@ -359,9 +446,6 @@ namespace ClosedXML.Excel
         /// </summary>
         private Int32? GetFieldIndexFromCalculatedCells(string name, IReadOnlyList<XLCell> headerCells, CalcContext context)
         {
-            if (GetFieldOfTotal(name, context) is { } fieldOfTotal)
-                return fieldOfTotal.Index;
-
             // The formula of a header cell can use the other columns of its table. So look first at the cells that need no
             // calculation.
             for (var i = 0; i < headerCells.Count; ++i)
@@ -386,23 +470,7 @@ namespace ClosedXML.Excel
                 headerTexts.Add(cell.CachedValue.ToString(CultureInfo.CurrentCulture));
             }
 
-            return FindName(name, HasUniqueNames(headerCells) ? GetFieldNames(headerTexts, headerCells.Select(IsCalculated).ToList()) : headerTexts);
-        }
-
-        /// <summary>
-        /// Gets the field, if the formula is its total and the name is its last read name. The next read of the names puts the
-        /// new name in the formula of the total. Thus the total does not depend on the text of the header cell, and that text
-        /// can have the total.
-        /// </summary>
-        private XLTableField? GetFieldOfTotal(string name, CalcContext context)
-        {
-            if (!ShowTotalsRow || !HasFieldPositions || !context.HasFormulaAddress || context.Worksheet != Worksheet)
-                return null;
-
-            if (!_fieldNames.TryGetValue(name, out var field) || field.TotalsRowFunction is XLTotalsRowFunction.None or XLTotalsRowFunction.Custom)
-                return null;
-
-            return context.FormulaPoint == new Point(Area.BottomRow, Area.LeftColumn + field.Index) ? field : null;
+            return FindName(name, HasUniqueNames(headerCells) ? GetFieldNames(headerCells, headerTexts) : headerTexts);
         }
 
         private static Int32? FindName(string name, List<string> names)
@@ -416,6 +484,8 @@ namespace ClosedXML.Excel
         /// its spill range.
         /// </summary>
         internal static bool IsCalculated(XLCell cell) => cell.HasFormula || cell.SpillOwner is not null;
+
+        private static bool IsCalculatedAt(IReadOnlyList<XLCell> headerCells, int index) => index < headerCells.Count && IsCalculated(headerCells[index]);
 
         /// <summary>
         /// Gets the area of an array formula or a data table. A cell of the area can't lose the formula alone. A dynamic array
@@ -574,7 +644,7 @@ namespace ClosedXML.Excel
                         }
                         else
                         {
-                            _fieldNames.Remove(name);
+                            RemoveFieldName(name);
                         }
                     }
                 }
@@ -586,6 +656,7 @@ namespace ClosedXML.Excel
 
             ForgetFieldNames();
             OnChanged();
+            RenameRemovedFields();
         }
 
         /// <summary>
@@ -614,7 +685,7 @@ namespace ClosedXML.Excel
                 foreach (var (name, field) in _fieldNames)
                 {
                     if (field.Index >= colCount)
-                        _fieldNames.Remove(name);
+                        RemoveFieldName(name);
                 }
 
                 for (Int32 i = 1; i <= colCount; i++)
@@ -637,9 +708,14 @@ namespace ClosedXML.Excel
         /// <param name="hasTotalsCells">
         /// Does the totals row have the totals of the fields? If not, a field with a new name keeps its total.
         /// </param>
-        private void ReadHeaderRow(IReadOnlyList<XLCell> headerCells, bool changeCells, bool hasTotalsCells = true)
+        /// <param name="isAfterCalculation">
+        /// Keep the results of the totals? If not, a total becomes dirty with its new name.
+        /// </param>
+        /// <param name="changedArea">The cells that the user changed. An empty cell of the area gets a new name.</param>
+        private void ReadHeaderRow(IReadOnlyList<XLCell> headerCells, bool changeCells, bool hasTotalsCells = true, bool isAfterCalculation = false, Area? changedArea = null)
         {
-            var names = GetFieldNames(headerCells);
+            var names = GetFieldNames(headerCells, GetHeaderTexts(headerCells), changedArea);
+            var oldNames = GetNamesInFormulas();
             var fieldsByIndex = _fieldNames.Values.ToLookup(field => field.Index);
             var newFieldNames = CreateFieldNames();
             var isNewField = new bool[names.Count];
@@ -660,7 +736,9 @@ namespace ClosedXML.Excel
                 var field = newFieldNames[name];
                 field.Index = i;
                 field.CalculatedColumnFormula?.MoveToField();
-                if (field.LastReadName != name)
+                if (field.LastReadName != name && isAfterCalculation)
+                    field.SetNameAfterCalculation(name);
+                else if (field.LastReadName != name)
                     field.SetNameFromCell(name, hasTotalsCells);
                 else if (isNewField[i] && ShowTotalsRow)
                     field.ReadTotalFromCell();
@@ -674,6 +752,8 @@ namespace ClosedXML.Excel
                 if (changeCells && !cell.CachedValue.Equals(name) && !KeepsFormula(cell) && !cell.NeedsRecalculation)
                     cell.SetValue(GetHeaderValue(name), false, false);
             }
+
+            RenameFieldsInFormulas(oldNames, isAfterCalculation);
         }
 
         /// <summary>
@@ -695,9 +775,23 @@ namespace ClosedXML.Excel
             return GetFieldNames(headerTexts, null);
         }
 
-        private static List<string> GetFieldNames(IReadOnlyList<XLCell> headerCells)
+        /// <param name="headerCells">The cells of the header row.</param>
+        /// <param name="headerTexts">The texts of the cells. The text of a formula can be newer than the names of the fields.</param>
+        /// <param name="changedArea">The cells that the user changed. An empty cell of the area gets a new name.</param>
+        private List<string> GetFieldNames(IReadOnlyList<XLCell> headerCells, List<string> headerTexts, Area? changedArea = null)
         {
-            return GetFieldNames(GetHeaderTexts(headerCells), headerCells.Select(IsCalculated).ToList());
+            var calculatedNames = new List<string>();
+            var constantTexts = CreateNameSet(GetHeaderTexts(headerCells.Where(cell => !IsCalculated(cell))));
+            foreach (var field in _hasMovedFields ? [] : _fieldNames.Values.Where(field => field.Index < headerCells.Count))
+            {
+                var cell = headerCells[field.Index];
+                if (IsCalculated(cell))
+                    calculatedNames.Add(field.LastReadName);
+                else if (headerTexts[field.Index].Length == 0 && changedArea?.Contains(cell.Point) != true && constantTexts.Add(field.LastReadName))
+                    headerTexts[field.Index] = field.LastReadName;
+            }
+
+            return GetFieldNames(headerTexts, headerCells.Select(IsCalculated).ToList(), calculatedNames);
         }
 
         /// <summary>
@@ -707,7 +801,11 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="headerTexts">The texts of the header cells.</param>
         /// <param name="isCalculated">Does a formula give the text? The value is <c>null</c> if no cell has a formula.</param>
-        internal static List<string> GetFieldNames(List<string> headerTexts, IReadOnlyList<bool>? isCalculated)
+        /// <param name="calculatedNames">
+        /// The names of the fields with a header formula before the last calculation. An empty cell does not get such a name,
+        /// because the formulas of the workbook can use it.
+        /// </param>
+        internal static List<string> GetFieldNames(List<string> headerTexts, IReadOnlyList<bool>? isCalculated, IReadOnlyList<string>? calculatedNames = null)
         {
             var names = new List<string>(headerTexts);
             var usedNames = CreateNameSet(Array.Empty<string>());
@@ -726,9 +824,13 @@ namespace ClosedXML.Excel
 
             // The cell of a formula keeps its result, but an empty cell gets the name as its text. So the name of an empty cell
             // must not depend on a result, because the result can be old.
+            var namesOfFormulas = calculatedNames is null || emptyColumns.Count == 0
+                ? []
+                : calculatedNames.Where(usedNames.Add).ToList();
             foreach (var column in emptyColumns)
                 SetUniqueName(column, column + 1);
 
+            usedNames.ExceptWith(namesOfFormulas);
             foreach (var column in calculatedColumns.Where(column => names[column].Length > 0))
             {
                 if (!usedNames.Add(names[column]))
@@ -777,7 +879,7 @@ namespace ClosedXML.Excel
                 if (shift.Apply(new Area(area.TopRow, column, area.BottomRow, column)) is { } newColumn)
                     field.Index = newColumn.LeftColumn - newArea.LeftColumn;
                 else
-                    _fieldNames.Remove(name);
+                    RemoveFieldName(name);
             }
 
             if (newArea != area)
@@ -815,7 +917,7 @@ namespace ClosedXML.Excel
             {
                 var column = firstColumn + field.Index;
                 if (column < newArea.LeftColumn || column > newArea.RightColumn)
-                    _fieldNames.Remove(name);
+                    RemoveFieldName(name);
             }
 
             ExpandFields(newAddress);
@@ -886,8 +988,9 @@ namespace ClosedXML.Excel
         internal void RemoveField(XLTableField field)
         {
             foreach (var (name, _) in _fieldNames.Where(pair => pair.Value == field))
-                _fieldNames.Remove(name);
+                RemoveFieldName(name);
 
+            RenameRemovedFields();
             OnChanged();
         }
 
@@ -1690,7 +1793,7 @@ namespace ClosedXML.Excel
             foreach (var cell in newHeaderCells)
                 _ = cell.Value;
 
-            _ = GetFieldNames(newHeaderCells);
+            _ = GetFieldNames(GetHeaderTexts(newHeaderCells), newHeaderCells.Select(IsCalculated).ToList());
 
             // A check without steps does not read the formulas of the sheet.
             var check = ArrayFormulaShiftCheck.CheckOperation(Worksheet);
@@ -2370,11 +2473,6 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Does a field have the name after the last read of the names?
-        /// </summary>
-        internal bool HasFieldName(string name) => _fieldNames.ContainsKey(name);
-
-        /// <summary>
         /// Does the table still have the field? A delete can remove it.
         /// </summary>
         internal bool HasField(XLTableField field)
@@ -2444,7 +2542,11 @@ namespace ClosedXML.Excel
                 .Where(change => change.Name.Length > 0 && change.Field.LastReadName != change.Name)
                 .ToList();
             if (changedNames.Count > 0)
+            {
+                var oldNames = newTable.GetNamesInFormulas();
                 newTable.RenameFieldsFromCells(changedNames);
+                newTable.RenameFieldsInFormulas(oldNames);
+            }
 
             Int32 fieldCount = ColumnCount();
             for (Int32 f = 0; f < fieldCount; f++)
@@ -2778,7 +2880,6 @@ namespace ClosedXML.Excel
             if (!RangeAddress.IsValid)
                 return;
 
-            var oldNames = GetNamesInFormulas(refreshArea);
             var tableArea = Area;
             if (ShowTotalsRow)
             {
@@ -2829,6 +2930,8 @@ namespace ClosedXML.Excel
                             changedNames.Add((field, name));
                     }
 
+                    // The read of the fields above can change names and formulas.
+                    var oldNames = GetNamesInFormulas();
                     RenameFieldsFromCells(changedNames);
                     RenameFieldsInFormulas(oldNames);
                 }
@@ -2884,7 +2987,7 @@ namespace ClosedXML.Excel
                 ReadUniqueFieldNames();
             }
 
-            var oldNames = GetNamesInFormulas(new Area(point));
+            var oldNames = GetNamesInFormulas();
             if (_fieldNames.TryGetValue(text, out var fieldWithName))
             {
                 if (fieldWithName.Index != fieldIndex)
@@ -2896,7 +2999,7 @@ namespace ClosedXML.Excel
 
             var field = _fieldNames.Values.First(f => f.Index == fieldIndex);
             RenameFieldsFromCells([(field, text)], changeCells: false);
-            RenameFieldsInFormulas(oldNames, removesFormula: true);
+            RenameFieldsInFormulas(oldNames);
             return field.LastReadName;
         }
 

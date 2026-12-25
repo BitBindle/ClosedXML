@@ -1544,21 +1544,23 @@ namespace ClosedXML.Excel
 
             // Check the array formulas of the full target one time. The copy writes the cells one by one.
             using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
-            Worksheet.ReadTableFieldsBeforeChange(targetRange.SheetRange);
-            targetRange.ClearCells();
-
-            foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
+            using (Worksheet.HoldTableFields(targetRange.SheetRange))
             {
-                copiedCell.Target.CopyFromInternal(copiedCell, CopiedCellOptions);
-                if (copiedCell.IsCopiedSpill)
-                    copiedCell.Target.SliceCellValue = Blank.Value;
+                targetRange.ClearCells();
+
+                foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
+                {
+                    copiedCell.Target.CopyFromInternal(copiedCell, CopiedCellOptions);
+                    if (copiedCell.IsCopiedSpill)
+                        copiedCell.Target.SliceCellValue = Blank.Value;
+                }
+
+                foreach (var (point, value) in prepared.SpillValues)
+                    Worksheet.Cell(point.Row, point.Column).SliceCellValue = value;
+
+                // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
+                ArrayFormulaCopy.SetArrayFormulas(Worksheet, prepared.ArrayFormulas);
             }
-
-            foreach (var (point, value) in prepared.SpillValues)
-                Worksheet.Cell(point.Row, point.Column).SliceCellValue = value;
-
-            // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
-            ArrayFormulaCopy.SetArrayFormulas(Worksheet, prepared.ArrayFormulas);
 
             foreach (var mergedArea in prepared.MergedAreas)
                 Worksheet.Range(mergedArea).Merge(false);
@@ -1764,10 +1766,12 @@ namespace ClosedXML.Excel
 
             // Create the copy of the array formula before the first change, because the parse can throw.
             var arrayFormulaCopy = arrayFormula?.GetArrayCopy(new Area(Point));
-            Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
-            CopyFromInternal(source, options);
-            if (arrayFormulaCopy is not null)
-                Worksheet.SetArrayFormula(arrayFormulaCopy);
+            using (Worksheet.HoldTableFields(new Area(Point)))
+            {
+                CopyFromInternal(source, options);
+                if (arrayFormulaCopy is not null)
+                    Worksheet.SetArrayFormula(arrayFormulaCopy);
+            }
 
             Worksheet.ReadTableFields(new Area(Point));
             return this;

@@ -267,7 +267,7 @@ public class TableFieldChangeTests
     [TestCase("A:B")]
     [TestCase(" ")]
     [Issue("230")]
-    public void Formula_keeps_the_old_name_when_a_reference_cannot_have_the_new_name(string name)
+    public void Reference_that_cannot_have_the_new_name_becomes_an_error(string name)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
@@ -275,31 +275,269 @@ public class TableFieldChangeTests
 
         table.Field("A").Name = name;
 
-        Assert.AreEqual("SUM(T[A])", cell.FormulaA1);
+        Assert.AreEqual("SUM(#REF!)", cell.FormulaA1);
         Assert.AreEqual(XLError.CellReference, cell.Value);
     }
 
     [Test]
     [Issue("230")]
-    public void Calculated_header_text_does_not_change_the_formulas()
+    public void New_result_of_a_header_formula_goes_to_the_formulas()
     {
         using var wb = new XLWorkbook();
         var ws = CreateTable(wb).Worksheet;
         ws.Cell("K1").Value = "A";
         ws.Cell("A1").FormulaA1 = "K1";
         ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        wb.DefinedNames.Add("name", "T[A]");
+        ws.Cell("F2").FormulaA1 = "SUM(name)";
         wb.RecalculateAllFormulas();
         Assert.AreEqual(6, ws.Cell("F1").Value);
 
         ws.Cell("K1").Value = "Z";
         wb.RecalculateAllFormulas();
         Assert.AreEqual("Z", ws.Table("T").Field(0).Name);
-        Assert.AreEqual("SUM(T[A])", ws.Cell("F1").FormulaA1);
-        Assert.AreEqual(XLError.CellReference, ws.Cell("F1").Value);
+        Assert.False(ws.Cells("F1:F2").Any(cell => cell.NeedsRecalculation));
+        Assert.AreEqual(("T[Z]", 6), (wb.DefinedName("name")!.RefersTo, (double)ws.Cell("F2").Value));
+        ws.Cell("A2").Value = 4;
+        Assert.AreEqual((7, 7), ((double)ws.Cell("F1").Value, (double)ws.Cell("F2").Value));
+        ws.Cell("A2").Value = 3;
+        Assert.AreEqual("SUM(T[Z])", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual(6, ws.Cell("F1").Value);
 
-        // A write of a different header cell does not put the result in the formulas.
         ws.Cell("B1").Value = "C";
-        Assert.AreEqual("SUM(T[A])", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual("SUM(T[Z])", ws.Cell("F1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("230")]
+    public void New_result_that_a_reference_cannot_have_gives_an_error([Values("x:y", " ")] string result, [Values] bool recalculatesAll)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("K1").Value = "A";
+        ws.Cell("A1").FormulaA1 = "K1";
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        wb.DefinedNames.Add("name", "T[A]");
+        ws.Cell("F2").FormulaA1 = "SUM(name)";
+        ws.Cell("F3").FormulaA1 = "F1+F2";
+        wb.RecalculateAllFormulas();
+
+        ws.Cell("K1").Value = result;
+        if (recalculatesAll)
+            wb.RecalculateAllFormulas();
+        else
+            _ = ws.Cell("A1").Value;
+
+        Assert.AreEqual("SUM(#REF!)", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual("#REF!", wb.DefinedName("name")!.RefersTo);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F3").Value);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F2").Value);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F1").Value);
+    }
+
+    [TestCase("n", "SUBTOTAL(109,[n])")]
+    [TestCase("a b", "SUBTOTAL(109,[a b])")]
+    [TestCase(" z", "SUBTOTAL(109,[[ z]])")]
+    [TestCase("it's [1] #2", "SUBTOTAL(109,[it''s '[1'] '#2])")]
+    [Issue("230")]
+    public void New_result_of_a_header_formula_goes_to_the_total_and_does_not_change_a_text(string result, string expectedTotal)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field("A").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("A1").FormulaA1 = $"IF(Z1=1,\"{result}\",\"A\")";
+        ws.Cell("F1").FormulaA1 = "SUM(INDIRECT(\"T[A]\"))";
+        ws.Cell("F2").FormulaA1 = $"SUM(INDIRECT(\"{expectedTotal[13..^1].Insert(0, "T")}\"))";
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual((6, XLError.CellReference), ((double)ws.Cell("F1").Value, ws.Cell("F2").Value.GetError()));
+
+        ws.Cell("Z1").Value = 1;
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(expectedTotal, ws.Cell("A5").FormulaA1);
+        Assert.AreEqual((XLTotalsRowFunction.Sum, 6), (table.Field(result).TotalsRowFunction, (double)ws.Cell("A5").Value));
+        Assert.False(ws.Cells("A1:F5").Any(cell => cell.NeedsRecalculation));
+        Assert.AreEqual((XLError.CellReference, 6), (ws.Cell("F1").Value.GetError(), (double)ws.Cell("F2").Value));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("230")]
+    public void Copy_of_texts_and_formulas_reads_the_old_names_one_time(bool hasOldFormula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTableWithSums(wb).Worksheet;
+        if (hasOldFormula)
+            ws.Cell("B1").FormulaA1 = "\"x\"";
+
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("F2").FormulaA1 = "SUM(T[B])";
+        ws.Cell("K1").Value = "Z";
+        ws.Cell("L1").FormulaA1 = "\"y\"";
+        wb.RecalculateAllFormulas();
+
+        ws.Range("K1:L1").CopyTo(ws.Cell("A1"));
+        wb.RecalculateAllFormulas();
+
+        AssertReferences(ws, ("Z", 6), ("y", 60));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Copy_over_two_header_formulas_reads_the_old_names_one_time()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S");
+        ws.Cell("A1").InsertTable(new[] { (1, 10, 100), (2, 20, 200) }, "T");
+        for (var i = 1; i <= 3; ++i)
+            ws.Cell(i, 6).FormulaA1 = $"SUM(T[Item{i}])";
+
+        ws.Cell("K1").Value = "Z";
+        ws.Cell("L1").FormulaA1 = "\"y\"";
+        ws.Cell("M1").FormulaA1 = "\"Item1\"";
+        wb.RecalculateAllFormulas();
+
+        ws.Range("K1:M1").CopyTo(ws.Cell("A1"));
+        wb.RecalculateAllFormulas();
+
+        AssertReferences(ws, ("Z", 3), ("y", 30), ("Item1", 300));
+    }
+
+    [TestCase("x", "x", "x2")]
+    [TestCase("X", "x", "X2")]
+    [TestCase("Column2", null, "Column3")]
+    [Issue("230")]
+    public void Header_cell_does_not_take_the_name_of_a_header_formula(string result, string copiedText, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithSums(wb);
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = $"\"{result.ToLowerInvariant().Replace("column", "Column")}\"";
+        wb.RecalculateAllFormulas();
+        var name = ws.Cell("A1").GetString();
+        ws.Cell("F1").FormulaA1 = $"SUM(T[{name}])";
+        ws.Cell("F2").FormulaA1 = "SUM(T[B])";
+        ws.Cell("K1").Value = copiedText is null ? Blank.Value : result;
+        wb.RecalculateAllFormulas();
+
+        if (copiedText is null)
+            ws.Cell("B1").Clear(XLClearOptions.Contents);
+        else
+            ws.Cell("K1").CopyTo(ws.Cell("B1"));
+
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual((name, expected), (table.Field(0).Name, table.Field(1).Name));
+        Assert.AreEqual(expected, ws.Cell("B1").Value);
+        AssertReferences(ws, (name, 6), (expected, 60));
+    }
+
+    [TestCase("IF(Z1=1,\"y\",\"x\")", "IF(Z1=1,\"x\",\"y\")", "x", "y", "y", "x")]
+    [TestCase("IF(Z1=1,\"y\",\"x\")", "\"x\"", "x", "x2", "y", "x")]
+    [TestCase("\"x\"", "IF(Z1=1,\"x\",\"y\")", "x", "y", "x", "x2")]
+    [TestCase("IF(Z1=1,\"\",\"x\")", "\"x\"", "x", "x2", "Column1", "x")]
+    [Issue("230")]
+    public void References_stay_at_their_columns_when_header_formulas_get_new_results(string firstFormula, string secondFormula, string firstName, string secondName, string newFirstName, string newSecondName)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithSums(wb);
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = firstFormula;
+        ws.Cell("B1").FormulaA1 = secondFormula;
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("F2").FormulaA1 = "SUM(T[B])";
+        wb.RecalculateAllFormulas();
+        AssertReferences(ws, (firstName, 6), (secondName, 60));
+
+        ws.Cell("Z1").Value = 1;
+        wb.RecalculateAllFormulas();
+
+        AssertReferences(ws, (newFirstName, 6), (newSecondName, 60));
+        Assert.AreEqual((newFirstName, newSecondName), (table.Field(0).Name, table.Field(1).Name));
+
+        ws.Cell("Z1").Value = 0;
+        ws.Cell("A2").Value = 11;
+        Assert.AreEqual(14, ws.Cell("F1").Value);
+        Assert.AreEqual(60, ws.Cell("F2").Value);
+        wb.RecalculateAllFormulas();
+        AssertReferences(ws, (firstName, 14), (secondName, 60));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Reference_that_cannot_have_the_new_name_does_not_use_the_next_field_with_the_old_name([Values("x:y", " ")] string name)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithSums(wb);
+        var ws = table.Worksheet;
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+
+        table.Field("A").Name = name;
+        table.Field("B").Name = "A";
+
+        Assert.AreEqual("SUM(#REF!)", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("F1").Value);
+    }
+
+    private static readonly TestCaseData[] FieldRemovals =
+    [
+        Rename("delete of a column", ws => ws.Column("A").Delete()),
+        Rename("delete of cells", ws => ws.Range("A1:A4").Delete(XLShiftDeletedCells.ShiftCellsLeft)),
+        Rename("delete of the field", ws => ws.Table("T").Field("A").Delete()),
+        Rename("resize", ws => ws.Table("T").Resize("B1:B4")),
+        Rename("delete without a header row", ws =>
+        {
+            ws.Table("T").ShowHeaderRow = false;
+            ws.Column("A").Delete();
+        }),
+    ];
+
+    [TestCaseSource(nameof(FieldRemovals))]
+    [Issue("230")]
+    public void Reference_to_a_removed_field_does_not_use_the_next_field_with_its_name(Action<IXLWorksheet> remove)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTableWithSums(wb);
+        var cells = wb.AddWorksheet("O").Range("F1:F2");
+        cells.Cell(1, 1).FormulaA1 = "SUM(T[A])";
+        cells.Cell(2, 1).FormulaA1 = "SUM(T[B])";
+        wb.RecalculateAllFormulas();
+
+        remove(table.Worksheet);
+        Assert.AreEqual("SUM(#REF!)", cells.Cell(1, 1).FormulaA1);
+        table.Field("B").Name = "A";
+
+        AssertReferences(cells.Worksheet, ("A", 60), 2);
+        Assert.AreEqual(XLError.CellReference, cells.Cell(1, 1).Value);
+    }
+
+    /// <summary>
+    /// The sum of A is 6 and the sum of B is 60.
+    /// </summary>
+    private static IXLTable CreateTableWithSums(XLWorkbook wb)
+    {
+        var table = CreateTable(wb);
+        for (var row = 2; row <= 4; ++row)
+            table.Worksheet.Cell(row, 2).Value = 10 * (row - 1);
+
+        return table;
+    }
+
+    /// <summary>
+    /// Assert the references in column F and their values.
+    /// </summary>
+    private static void AssertReferences(IXLWorksheet ws, params (string Name, double Value)[] expected)
+    {
+        for (var i = 0; i < expected.Length; ++i)
+            AssertReferences(ws, expected[i], i + 1);
+    }
+
+    private static void AssertReferences(IXLWorksheet ws, (string Name, double Value) expected, int row)
+    {
+        var cell = ws.Cell(row, 6);
+        Assert.AreEqual(($"SUM(T[{expected.Name}])", (XLCellValue)expected.Value), (cell.FormulaA1, cell.Value));
     }
 
     [Test]

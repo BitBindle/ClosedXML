@@ -760,6 +760,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the names of the fields one time before a change of several header cells, and hold them until the dispose. Then
+        /// call <see cref="ReadTableFields"/>.
+        /// </summary>
+        internal FieldNameHold HoldTableFields(Area area) => FieldNameHold.ForChange(Tables.Where<XLTable>(table => table.IsHeaderRowIn(area)));
+
+        /// <summary>
         /// Read the names of the fields before a change of their header cells. The formulas use these names, and after the change
         /// no cell has them. The read also writes the names to the empty header cells, because the name of an empty cell depends
         /// on the other cells. Call <see cref="ReadTableFields"/> after the change.
@@ -2040,6 +2046,9 @@ namespace ClosedXML.Excel
             MoveMarkers(isDelete ? area.LeftColumn : XLHelper.MaxColumnNumber, rows: false, markers);
             if (!isDelete)
                 KeepOrderOfMarkers(rows: false);
+
+            foreach (var table in Tables)
+                table.RenameRemovedFields();
         }
 
         /// <summary>

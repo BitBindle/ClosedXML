@@ -71,8 +71,9 @@ namespace ClosedXML.Excel
         /// A result that is equal to the text of a different header cell gets a number. A set name replaces
         /// the formula, also if the result has the same text.
         /// <para>
-        /// All structured references of the workbook get a set name. This also applies to a new text of the header cell. A new
-        /// result of a header formula does not change the references, so they get the error <c>#REF!</c>.
+        /// All structured references of the workbook get a set name. This also applies to a new text of the header cell, and to a
+        /// new result of a header formula after the calculation. So each reference stays at its column. If a reference can't have
+        /// the name, or if the table loses the field, the reference becomes <c>#REF!</c>.
         /// </para>
         /// <para>
         /// A <c>'</c> at the start of a set name is a quote prefix, as in <see cref="IXLCell.Value"/>. The name does not have it.
