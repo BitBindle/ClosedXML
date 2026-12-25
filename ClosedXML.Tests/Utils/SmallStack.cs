@@ -22,7 +22,7 @@ namespace ClosedXML.Tests.Utils
         /// <returns>The exception of the <paramref name="action"/>, or null.</returns>
         internal static Exception Run(Action action)
         {
-            return RunInThread(() => RunAtDepth(GetMaxDepth(0) - RemainingCalls, action), 256 * 1024);
+            return RunInThread(() => RunAtDepth(RunAtDepth(int.MaxValue, null) - RemainingCalls, action), 256 * 1024);
         }
 
         /// <summary>
@@ -52,19 +52,19 @@ namespace ClosedXML.Tests.Utils
             return exception;
         }
 
+        /// <summary>
+        /// Call the method again, until the <paramref name="depth"/> is zero or the stack has its limit. Then run the
+        /// <paramref name="action"/>. The measurement and the run use the same method, so each call needs the same size of the stack.
+        /// </summary>
+        /// <returns>The number of calls.</returns>
         [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-        private static int GetMaxDepth(int depth)
+        private static int RunAtDepth(int depth, Action action)
         {
-            return RuntimeHelpers.TryEnsureSufficientExecutionStack() ? GetMaxDepth(depth + 1) : depth;
-        }
+            if (depth > 0 && RuntimeHelpers.TryEnsureSufficientExecutionStack())
+                return RunAtDepth(depth - 1, action) + 1;
 
-        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-        private static void RunAtDepth(int depth, Action action)
-        {
-            if (depth > 0)
-                RunAtDepth(depth - 1, action);
-            else
-                action();
+            action?.Invoke();
+            return 0;
         }
     }
 }
