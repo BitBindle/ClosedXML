@@ -164,8 +164,8 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Get the last row that the filter checks. A range that ends at the last row of the sheet, for example a full column, has
-        /// no end of its own. So its data ends at the last row of the sheet with a value or a formula, and the filter doesn't hide
-        /// the blank rows below. A range with a different end can have blank data rows at its end.
+        /// no end of its own. So its data ends at the last row of the sheet with a value or a formula. The filter doesn't hide the
+        /// blank rows below. A range with a different end can have blank data rows at its end.
         /// </summary>
         /// <param name="area">The area of the filter.</param>
         /// <returns>The row number, at least the number of the header row.</returns>

@@ -75,6 +75,8 @@ formula in any column.
 * ``IXLAutoFilter.Sort()`` does not move the blank rows below the last used row.
 
 If the range ends at a different row, e.g. ``A1:A100``, all its rows are data rows, also the blank rows at the end.
+A delete of a row changes ``A3:C1048576`` to ``A3:C1048575``, so the blank rows then are data rows. A full column
+keeps its range.
 The same rules apply to the autofilter of a table.
 
 Removing autofilter

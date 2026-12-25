@@ -7,7 +7,7 @@ namespace ClosedXML.Tests.Excel.AutoFilters
 {
     /// <summary>
     /// A range that ends at the last row of the sheet has more than a million rows. The filter must not go through the blank rows
-    /// below the last used row, and it must not create a row object for each of them.
+    /// below the last used row. It also must not create a row object for each of them.
     /// </summary>
     [TestFixture]
     [Issue("304")]
