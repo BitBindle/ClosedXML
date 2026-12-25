@@ -272,7 +272,9 @@ equal to the text of a different header cell, the name gets a number, for exampl
 
 In Excel, a header cell of a table has a text and no formula. So a save writes the name of the field into the
 cell of the file. If a header cell needs a calculation, the save first calculates the changed formulas of the
-workbook. The workbook in memory keeps its formulas.
+workbook. The workbook in memory keeps its formulas. The exception is an array formula with cells in the header row
+and below it. A save or a hide of the header row replaces it with its results. A read of the fields also does this, if
+a result is not a text.
 
 A read of `IXLTableField.Name` does not calculate the formula. Some operations first calculate the header cells
 that need it. Examples are `AsNativeDataTable`, `AsDynamicEnumerable`, a hide of the header row, and a copy of

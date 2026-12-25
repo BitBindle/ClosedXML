@@ -334,6 +334,46 @@ internal class TableHeaderNameTests
         Assert.AreEqual(7, ws.Cell("B2").Value);
     }
 
+    [TestCase("\"b\"", "b")]
+    [TestCase("7", "7")]
+    [Issue("256")]
+    public void Hide_of_the_header_row_replaces_an_array_formula_with_cells_below_it(string formula, string name)
+    {
+        using var original = new XLWorkbook();
+        AddTable(original);
+        using var file = PackageEditor.Edit(PackageEditor.Save(original), "xl/worksheets/sheet1.xml", xml =>
+            Regex.Replace(xml, "<x:c r=\"B1\"[^>]*>.*?</x:c>", $"<x:c r=\"B1\"><x:f t=\"array\" ref=\"B1:B2\">{formula}</x:f></x:c>", RegexOptions.Singleline));
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("Data");
+        ws.Cell("B1").InvalidateFormula();
+
+        table.ShowHeaderRow = false;
+
+        Assert.AreEqual($"a,{name},c", GetNames(table));
+        Assert.IsFalse(ws.Cell("B2").HasFormula);
+        Assert.AreEqual(name, ws.Cell("B2").Value.ToString());
+        Assert.IsTrue(ws.Cell("B1").IsEmpty());
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Name_replaces_a_formula_with_an_equal_last_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddTable(wb);
+        ws.Cell("H1").Value = "first";
+        ws.Cell("B1").FormulaA1 = "H1";
+        var field = ws.Table("Data").Field(1);
+        Assert.AreEqual("b", field.Name);
+
+        field.Name = "b";
+
+        Assert.IsFalse(ws.Cell("B1").HasFormula);
+        Assert.AreEqual("b", ws.Cell("B1").Value);
+        AssertSavedNames(wb, "a,b,c");
+    }
+
     [Test]
     [Issue("256")]
     public void Field_keeps_the_last_result_after_the_removal_of_the_formula()

@@ -68,7 +68,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// If the header cell has a formula, the name is the text of its last result. A read of the name does not calculate.
-        /// A result that is equal to the text of a different header cell gets a number. A new name removes the formula.
+        /// A result that is equal to the text of a different header cell gets a number. A set name replaces
+        /// the formula, also if the result has the same text.
         /// </remarks>
         /// <value>
         /// The name.

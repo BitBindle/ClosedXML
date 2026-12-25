@@ -103,7 +103,8 @@ namespace ClosedXML.Excel
             }
             set
             {
-                if (Name == value) return;
+                // A calculation of a header formula could replace the name again, so the name also replaces an equal result.
+                if (Name == value && !HasHeaderFormula()) return;
 
                 if (string.IsNullOrEmpty(value))
                     throw new ArgumentException("The name of a field must have at least one character.", nameof(value));
@@ -121,6 +122,11 @@ namespace ClosedXML.Excel
 
                 SetNameFromCell(value);
             }
+        }
+
+        private bool HasHeaderFormula()
+        {
+            return table.ShowHeaderRow && XLTable.IsCalculated((XLCell)table.ShownHeadersRow(false).Cell(Index + 1));
         }
 
         /// <summary>

@@ -1812,6 +1812,7 @@ namespace ClosedXML.Excel
 
                     // After the clear, no cell has the new results.
                     ReadCalculatedFieldNames();
+                    ReplaceFormulasAcrossHeaderRow();
                     headersRow.ClearCells();
                     RangeAddress = new XLRangeAddress(
                         new XLAddress(Worksheet, RangeAddress.FirstAddress.RowNumber + 1,
