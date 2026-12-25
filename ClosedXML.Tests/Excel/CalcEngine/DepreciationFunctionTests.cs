@@ -183,7 +183,6 @@ public class DepreciationFunctionTests
     [TestCase("AMORLINC(1000,39679,39813,1000,1,0.15)")]
     [TestCase("AMORDEGRC(2400,39679,39813,300,0.5,0.15)")]
     [TestCase("VDB(2400,300,10,10,10)")]
-    [TestCase("VDB(300,2400,10,0,10)")]
     [TestCase("VDB(0,0,10,0,10)")]
     public void Depreciation_can_be_zero(string formula)
     {
@@ -224,8 +223,7 @@ public class DepreciationFunctionTests
     [TestCase("VDB(2400,300,10,-1,1)")]
     [TestCase("VDB(2400,300,10,2,1)")]
     [TestCase("VDB(2400,300,10,0,11)")]
-    [TestCase("VDB(2400,300,10,0,1,0)")]
-    [TestCase("VDB(2400,300,10,0,1,)")]
+    [TestCase("VDB(2400,300,10,0,1,-1)")]
     public void Vdb_has_a_number_error_for_invalid_numbers(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));

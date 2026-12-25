@@ -7,10 +7,10 @@ namespace ClosedXML.Excel.CalcEngine
 {
     internal static class Financial
     {
-        /// <summary>The maximum number of iterations of IRR and RATE.</summary>
+        /// <summary>The maximum number of iterations of IRR.</summary>
         private const int MaxIterations = 20;
 
-        /// <summary>The accuracy of IRR and RATE: 0.00001 percent.</summary>
+        /// <summary>The accuracy of the rate for IRR and of the future value for RATE.</summary>
         private const double Accuracy = 1e-7;
 
         /// <summary>
@@ -96,6 +96,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Only the rate uses the fraction of the life. The error of a binary fraction is not a fraction, e.g. in 0.7/0.1.
             var wholeLife = Math.Truncate(XLMath.SnapToInteger(life));
+            if (wholeLife > int.MaxValue)
+                return XLError.NumberInvalid;
+
             period = Math.Truncate(XLMath.SnapToInteger(period));
 
             // An incomplete first year moves the rest of its depreciation to one extra year.
@@ -237,6 +240,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Irr(CalcContext ctx, AnyValue values, double guess)
         {
+            if (guess <= -1)
+                return XLError.IncompatibleValue;
+
             if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
 
@@ -272,8 +278,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
 
+            // Without an income, the full amount of the payments is lost and Excel returns -100%. Its documentation has the
+            // error #DIV/0! for this case.
             var cashFlows = state.Values;
-            if (!cashFlows.Exists(static x => x > 0) || !cashFlows.Exists(static x => x < 0))
+            if (cashFlows.Count < 2 || !cashFlows.Exists(static x => x < 0))
                 return XLError.DivisionByZero;
 
             // The payments use the finance rate to the first period, the income uses the reinvest rate to the last period.
@@ -397,7 +405,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (type != 0.0)
                 pmt *= (1 + rate);
 
+            // A growth that is too small for a double is a divisor of zero.
             var growth = Math.Pow(1 + rate, numberOfPayments);
+            if (growth == 0)
+                return XLError.DivisionByZero;
+
             var presentValue = -(futureValue + pmt * (growth - 1) / rate) / growth;
             if (double.IsNaN(presentValue) || double.IsInfinity(presentValue))
                 return XLError.NumberInvalid;
@@ -407,6 +419,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Rate(CalcContext ctx, double numberOfPayments, double pmt, double presentValue, double futureValue, double type, double guess)
         {
+            if (guess <= -1)
+                return XLError.IncompatibleValue;
+
             if (numberOfPayments <= 0)
                 return XLError.NumberInvalid;
 
@@ -416,41 +431,39 @@ namespace ClosedXML.Excel.CalcEngine
             if (!hasPositiveAmount || !hasNegativeAmount)
                 return XLError.NumberInvalid;
 
+            // Without a value for the guess, the secant method can't start or continue.
             var timing = type != 0.0 ? 1 : 0;
-            var result = FindRate(ctx, guess, rate =>
+            var size = Math.Max(Math.Abs(pmt), Math.Max(Math.Abs(presentValue), Math.Abs(futureValue)));
+            if (!TryFindRateBySecants(ctx, guess, GetFutureValue, Accuracy * Math.Min(1, size), out var result))
             {
-                // pv * (1 + rate)^nper + pmt * (1 + rate * type) * ((1 + rate)^nper - 1) / rate + fv
+                // The equation of the present value has the same roots and the same signs, but its values are not large
+                // for a positive rate.
+                result = FindRateNearGuess(ctx, guess, rate =>
+                {
+                    var (first, second, third) = GetTerms(rate);
+
+                    // The terms are zero only when they are too small for a double. So their sum has no sign.
+                    return first == 0 && second == 0 && third == 0 ? double.NaN : first + second + third;
+                });
+            }
+
+            return IsRoot(result) ? result.ToAnyValue() : XLError.NumberInvalid;
+
+            // pv * (1 + rate)^nper + pmt * (1 + rate * type) * ((1 + rate)^nper - 1) / rate + fv
+            double GetFutureValue(double rate)
+            {
                 if (Math.Abs(rate) < MinSeriesRate)
                 {
-                    // The quotients lose all their digits here. Their error can look like a step to the root.
+                    // The perpetuity is too large here, so the difference has no digits of the rate.
                     var valueAtZero = presentValue + pmt * numberOfPayments + futureValue;
                     var derivativeAtZero = presentValue * numberOfPayments + pmt * (numberOfPayments * (numberOfPayments - 1) / 2 + timing * numberOfPayments);
-                    return (valueAtZero + derivativeAtZero * rate, derivativeAtZero);
+                    return valueAtZero + derivativeAtZero * rate;
                 }
 
                 var growth = Math.Pow(1 + rate, numberOfPayments);
-                var growthDerivative = numberOfPayments * Math.Pow(1 + rate, numberOfPayments - 1);
-                var annuity = (growth - 1) / rate;
-                var annuityDerivative = (growthDerivative * rate - (growth - 1)) / (rate * rate);
-                var value = presentValue * growth + pmt * (1 + rate * timing) * annuity + futureValue;
-                var derivative = presentValue * growthDerivative + pmt * (timing * annuity + (1 + rate * timing) * annuityDerivative);
-                return (value, derivative);
-            });
-
-            // Newton's method also ends where the function is flat, e.g. near the rate -1.
-            if (IsRoot(result))
-                return result;
-
-            // For a long loan, the growth is so large that each step of Newton's method is too short. The equation of the
-            // present value has the same roots and the same signs, but its values are not large for a positive rate.
-            result = FindRateNearGuess(ctx, guess, rate =>
-            {
-                var (first, second, third) = GetTerms(rate);
-
-                // The terms are zero only when they are too small for a double. So their sum has no sign.
-                return first == 0 && second == 0 && third == 0 ? double.NaN : first + second + third;
-            }).ToAnyValue();
-            return IsRoot(result) ? result : XLError.NumberInvalid;
+                var perpetuity = pmt * (1 + rate * timing) / rate;
+                return growth * (presentValue + perpetuity) - perpetuity + futureValue;
+            }
 
             // The terms of the present value, the payments and the future value.
             (double, double, double) GetTerms(double rate)
@@ -471,9 +484,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The terms of a root cancel out. If a term is too small for a double, the sign changes, but the other terms
             // stay.
-            bool IsRoot(AnyValue value)
+            bool IsRoot(ScalarValue value)
             {
-                if (!value.TryPickScalar(out var scalar, out _) || !scalar.TryPickNumber(out var rate))
+                if (!value.TryPickNumber(out var rate))
                     return false;
 
                 const double maxError = 0.001;
@@ -513,41 +526,104 @@ namespace ClosedXML.Excel.CalcEngine
             return (cost - salvage) * (life - period + 1) * 2 / (life * (life + 1));
         }
 
+        /// <summary>
+        /// Excel divides an interval in half until it is short. It does not use the exact root, so the last digits of the
+        /// result depend on the guess. The interval also determines which root Excel finds and when it finds none.
+        /// </summary>
         private static AnyValue XIrr(CalcContext ctx, AnyValue values, AnyValue dates, double guess)
         {
             if (guess <= -1)
                 return XLError.NumberInvalid;
 
-            if (!GetDatedCashFlows(ctx, values, dates).TryPickT0(out var cashFlows, out var error))
+            if (!GetDatedCashFlows(ctx, values, dates, isXnpv: false).TryPickT0(out var cashFlows, out var error))
                 return error;
 
             if (!cashFlows.Exists(static x => x.Amount > 0) || !cashFlows.Exists(static x => x.Amount < 0))
                 return XLError.NumberInvalid;
 
+            // Amounts of zero at the start have no effect on the rate.
+            var first = cashFlows.FindIndex(static x => x.Amount != 0);
+            var (firstAmount, firstYears) = cashFlows[first];
+            var target = Math.Abs(firstAmount);
+
             const int maxIterations = 100;
-            const double accuracy = 1e-8;
-            return FindRate(ctx, guess, rate =>
+            const double defaultStart = 1e-5;
+            var start = guess == 0 ? defaultStart : Math.Abs(guess);
+            var iteration = 0;
+            double low, high;
+
+            // The interval for a positive rate starts at zero and grows until the present value is small enough.
+            var isPositive = guess >= 0 && Math.Abs(GetPresentValue(0)) >= target;
+            if (isPositive)
             {
-                var value = 0.0;
-                var derivative = 0.0;
-                foreach (var (amount, years) in cashFlows)
+                (low, high) = (0, start);
+                while (GetPresentValue(high) > target)
+                {
+                    if (++iteration >= maxIterations)
+                        return XLError.NumberInvalid;
+
+                    (low, high) = (high, 2 * high);
+                }
+            }
+            else
+            {
+                // For a start of 1 or more, this is the power of a negative number.
+                var startValue = GetPresentValue(-start);
+                if (!double.IsFinite(startValue))
+                    return XLError.NumberInvalid;
+
+                if (startValue > target)
+                    (low, high) = (-start, 0);
+                else if (start < 1)
+                    (low, high) = (-1, -start);
+                else
+                    return XLError.NumberInvalid;
+            }
+
+            for (; iteration < maxIterations; iteration++)
+            {
+                var half = (high - low) / 2;
+                var middle = low + half;
+                var value = GetPresentValue(middle);
+                if (double.IsNaN(value))
+                    return XLError.NumberInvalid;
+
+                // The present value in a positive interval has no check, because each interval has a root there.
+                const double accuracy = 1e-8;
+                var isShort = half <= accuracy / 2 + accuracy * Math.Abs(middle);
+                if (isShort && (isPositive || Math.Abs(value - target) <= 2 * accuracy * target))
+                    return middle;
+
+                if (value > target)
+                    low = middle;
+                else
+                    high = middle;
+            }
+
+            return XLError.NumberInvalid;
+
+            // The present value of all amounts after the first one. Its sign is opposite to the sign of the first amount.
+            double GetPresentValue(double rate)
+            {
+                var sum = 0.0;
+                for (var i = first + 1; i < cashFlows.Count; i++)
                 {
                     ctx.ThrowIfCancelled();
-                    var discounted = amount / Math.Pow(1 + rate, years);
-                    value += discounted;
-                    derivative -= years * discounted / (1 + rate);
+                    var (amount, years) = cashFlows[i];
+                    sum += amount / Math.Pow(1 + rate, years - firstYears);
                 }
 
-                return (value, derivative);
-            }, maxIterations, accuracy, minimumRate: -1);
+                return firstAmount < 0 ? sum : -sum;
+            }
         }
 
         private static AnyValue XNpv(CalcContext ctx, double rate, AnyValue values, AnyValue dates)
         {
-            if (rate < 0)
+            // Excel does not accept the rate 0. Its documentation does not say this.
+            if (rate <= 0)
                 return XLError.NumberInvalid;
 
-            if (!GetDatedCashFlows(ctx, values, dates).TryPickT0(out var cashFlows, out var error))
+            if (!GetDatedCashFlows(ctx, values, dates, isXnpv: true).TryPickT0(out var cashFlows, out var error))
                 return error;
 
             var sum = 0.0;
@@ -563,16 +639,24 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the cash flows of <c>XIRR</c> and <c>XNPV</c>. A year has 365 days and starts at the first date.
         /// </summary>
-        private static OneOf<List<(double Amount, double Years)>, XLError> GetDatedCashFlows(CalcContext ctx, AnyValue values, AnyValue dates)
+        /// <remarks>
+        /// <c>XNPV</c> ignores blank cells and cells with a text in the values, but not their dates. <c>XIRR</c> accepts
+        /// dates before the first date, although its documentation has the error <c>#NUM!</c> for them.
+        /// </remarks>
+        private static OneOf<List<(double Amount, double Years)>, XLError> GetDatedCashFlows(CalcContext ctx, AnyValue values, AnyValue dates, bool isXnpv)
         {
-            // A blank cell is an amount of 0, so the lists get an item for each cell.
+            // XIRR uses a blank cell as an amount of 0, so the lists get an item for each cell.
             if (CalcContext.GetItemCount(values) > Array.MaxItems || CalcContext.GetItemCount(dates) > Array.MaxItems)
                 return XLError.NumberInvalid;
 
+            var ignoresCells = isXnpv && values.IsReference;
             var amounts = new List<double>();
             foreach (var value in ctx.GetAllValues(values))
             {
                 ctx.ThrowIfCancelled();
+                if (ignoresCells && (value.IsBlank || value.IsText))
+                    continue;
+
                 if (!ToNumber(value).TryPickT0(out var amount, out var error))
                     return error;
 
@@ -594,7 +678,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if (cashFlows.Count == 0)
                     firstDate = date;
 
-                if (date < firstDate || cashFlows.Count == amounts.Count)
+                if ((isXnpv && date < firstDate) || cashFlows.Count == amounts.Count)
                     return XLError.NumberInvalid;
 
                 cashFlows.Add((amounts[cashFlows.Count], (date - firstDate) / 365));
@@ -612,18 +696,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Find a root of a function by Newton's method, as IRR, RATE and XIRR do in Excel.
+        /// Find a root of a function by Newton's method, as IRR does in Excel.
         /// </summary>
         /// <param name="ctx">Calculation context.</param>
         /// <param name="guess">The first estimate of the rate.</param>
         /// <param name="function">The value of the function and its derivative for a rate.</param>
-        /// <param name="maxIterations">The maximum number of iterations.</param>
-        /// <param name="accuracy">The search ends when the rate changes by less than this value.</param>
-        /// <param name="minimumRate">The function is not defined for this rate and for lower rates.</param>
-        private static AnyValue FindRate(CalcContext ctx, double guess, Func<double, (double Value, double Derivative)> function, int maxIterations = MaxIterations, double accuracy = Accuracy, double minimumRate = double.NegativeInfinity)
+        private static AnyValue FindRate(CalcContext ctx, double guess, Func<double, (double Value, double Derivative)> function)
         {
             var rate = guess;
-            for (var iteration = 0; iteration < maxIterations; iteration++)
+            for (var iteration = 0; iteration < MaxIterations; iteration++)
             {
                 ctx.ThrowIfCancelled();
                 var (value, derivative) = function(rate);
@@ -631,22 +712,58 @@ namespace ClosedXML.Excel.CalcEngine
                 if (double.IsNaN(nextRate) || double.IsInfinity(nextRate))
                     return XLError.NumberInvalid;
 
-                // Go only half of the way to the limit when the step goes past it. A shorter step doesn't show that
-                // the rate is near a root.
-                if (nextRate <= minimumRate)
-                {
-                    rate = (rate + minimumRate) / 2;
-                    continue;
-                }
-
-                // Near the limit, each step is small, also far from a root. So compare the step with the distance.
-                if (Math.Abs(nextRate - rate) < accuracy * Math.Min(1, rate - minimumRate))
+                if (Math.Abs(nextRate - rate) < Accuracy)
                     return nextRate;
 
                 rate = nextRate;
             }
 
             return XLError.NumberInvalid;
+        }
+
+        /// <summary>
+        /// Find a root of a function by the secant method, as RATE does in Excel. The path of the search determines which
+        /// root Excel finds and when it finds none.
+        /// </summary>
+        /// <param name="ctx">Calculation context.</param>
+        /// <param name="guess">The first estimate of the rate.</param>
+        /// <param name="function">The function.</param>
+        /// <param name="accuracy">The search ends when the value of the function is nearer to zero than this value.</param>
+        /// <param name="result">The rate, or <c>#NUM!</c> when the search ends without a root.</param>
+        /// <returns><c>false</c> when a value of the function is too large for a double.</returns>
+        private static bool TryFindRateBySecants(CalcContext ctx, double guess, Func<double, double> function, double accuracy, out ScalarValue result)
+        {
+            // The documentation has 20 iterations. Excel finds rates that need more.
+            const int maxIterations = 200;
+            const double firstStep = 1e-3;
+
+            // The value of a function with large terms can stay above the accuracy. Then the rate does not change.
+            const double minStep = 1e-10;
+
+            result = XLError.NumberInvalid;
+            var previousRate = guess;
+            var previousValue = function(previousRate);
+            var rate = previousValue > 0 ? guess - firstStep : guess + firstStep;
+            for (var iteration = 0; iteration < maxIterations; iteration++)
+            {
+                ctx.ThrowIfCancelled();
+                if (rate <= -1)
+                    return true;
+
+                var value = double.IsFinite(rate) ? function(rate) : double.NaN;
+                if (!double.IsFinite(previousValue) || !double.IsFinite(value))
+                    return false;
+
+                if (iteration > 0 && (Math.Abs(value) < accuracy || Math.Abs(rate - previousRate) < minStep))
+                {
+                    result = rate;
+                    return true;
+                }
+
+                (previousRate, previousValue, rate) = (rate, value, (previousRate * value - rate * previousValue) / (value - previousValue));
+            }
+
+            return true;
         }
 
         /// <summary>

@@ -490,6 +490,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
+            if (IsBlankCell(arrays[0]) || IsBlankCell(arrays[1]))
+                return XLError.IncompatibleValue;
+
             if (sample.Count == 0)
                 return XLError.DivisionByZero;
 
@@ -501,11 +504,16 @@ namespace ClosedXML.Excel.CalcEngine
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
+            if (IsBlankCell(arrays[0]) || IsBlankCell(arrays[1]))
+                return XLError.IncompatibleValue;
+
             if (sample.Count < 2)
                 return XLError.DivisionByZero;
 
             return sample.ProductDiff / (sample.Count - 1);
         }
+
+        private static bool IsBlankCell(Array array) => array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank;
 
         private static AnyValue DevSq(CalcContext ctx, Span<AnyValue> args)
         {
@@ -777,13 +785,14 @@ namespace ClosedXML.Excel.CalcEngine
             var numbers = new List<double>();
             foreach (var arg in args)
             {
-                // Scalar values and single cell references must be numbers. Arrays and areas skip non-numbers.
+                // A blank argument and a single cell without a number are errors. All other values that are not numbers
+                // have no effect.
                 IEnumerable<ScalarValue> values;
                 bool mustBeNumber;
                 if (arg.TryPickScalar(out var scalar, out var collection))
                 {
                     values = [scalar];
-                    mustBeNumber = true;
+                    mustBeNumber = scalar.IsBlank;
                 }
                 else if (collection.TryPickT0(out var array, out var reference))
                 {
@@ -995,7 +1004,12 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             if (numbers.Count == 0)
-                return XLError.NumberInvalid;
+            {
+                var isBlankCell = arrayParam.TryPickReference(out var reference, out _) &&
+                                  reference.TryGetSingleCellValue(out var cellValue, ctx) &&
+                                  cellValue.IsBlank;
+                return isBlankCell ? XLError.NoValueAvailable : XLError.NumberInvalid;
+            }
 
             // The position of the number in the sorted numbers, and the nearest numbers.
             var position = 0d;
@@ -1046,7 +1060,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var n = Math.Truncate(number);
             var k = Math.Truncate(numberChosen);
-            if (n <= 0 || k < 0 || n < k)
+            if (n is <= 0 or >= int.MaxValue || k < 0 || n < k)
                 return XLError.NumberInvalid;
 
             // The product is infinite before the end of a long loop.
@@ -1061,7 +1075,8 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var n = Math.Truncate(number);
             var k = Math.Truncate(numberChosen);
-            if (n < 0 || k < 0 || (n == 0 && k > 0))
+            // The documentation has an error for the number 0, but Excel returns 0.
+            if (n is < 0 or >= int.MaxValue || k < 0)
                 return XLError.NumberInvalid;
 
             return Math.Pow(n, k);
@@ -1282,7 +1297,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue TrimMean(CalcContext ctx, AnyValue arrayParam, double percent)
         {
-            if (percent is < 0 or > 1)
+            // Excel does not accept 100%. Its documentation accepts it.
+            if (percent is < 0 or >= 1)
                 return XLError.NumberInvalid;
 
             if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))

@@ -31,13 +31,7 @@ namespace ClosedXML.Excel.CalcEngine
                 true,
                 XLError.IncompatibleValue,
                 static (acc, val) => acc && val,
-                static (v, _) =>
-                {
-                    // Error or text other than "TRUE"/"FALSE" (e.g. "text") is returned as an error
-                    if (!v.TryCoerceLogicalOrBlankOrNumberOrText(out var logical, out var conversionError))
-                        return conversionError;
-                    return logical;
-                },
+                static (v, _) => ToLogical(v),
                 static v => v.IsLogical || v.IsNumber || v.IsError); // No text conversion for element of collection, blanks are ignored in references, errors are propagated
 
             if (!aggResult.TryPickT0(out var value, out var error))
@@ -121,13 +115,7 @@ namespace ClosedXML.Excel.CalcEngine
                 false,
                 XLError.IncompatibleValue,
                 static (acc, val) => acc || val,
-                static (v, _) =>
-                {
-                    // Error or text other than "TRUE"/"FALSE" (e.g. "text") is returned as an error
-                    if (!v.TryCoerceLogicalOrBlankOrNumberOrText(out var logical, out var conversionError))
-                        return conversionError;
-                    return logical;
-                },
+                static (v, _) => ToLogical(v),
                 static v => v.IsLogical || v.IsNumber || v.IsError); // No text conversion for element of collection, blanks are ignored in references, errors are propagated
 
             if (!aggResult.TryPickT0(out var value, out var error))
@@ -164,6 +152,18 @@ namespace ClosedXML.Excel.CalcEngine
             return true;
         }
 
+        /// <summary>
+        /// Convert an argument of <c>AND</c>, <c>OR</c> or <c>XOR</c>. The functions ignore the spaces around <c>TRUE</c> and
+        /// <c>FALSE</c>. <c>IF</c> does not ignore them.
+        /// </summary>
+        private static OneOf<bool, XLError> ToLogical(ScalarValue value)
+        {
+            if (value.IsText)
+                value = value.GetText().Trim(' ');
+
+            return value.TryCoerceLogicalOrBlankOrNumberOrText(out var logical, out var error) ? logical : error;
+        }
+
         private static AnyValue Xor(CalcContext ctx, Span<AnyValue> args)
         {
             var aggResult = args.Aggregate(
@@ -171,13 +171,7 @@ namespace ClosedXML.Excel.CalcEngine
                 false,
                 XLError.IncompatibleValue,
                 static (acc, val) => acc ^ val,
-                static (v, _) =>
-                {
-                    // Error or text other than "TRUE"/"FALSE" (e.g. "text") is returned as an error
-                    if (!v.TryCoerceLogicalOrBlankOrNumberOrText(out var logical, out var conversionError))
-                        return conversionError;
-                    return logical;
-                },
+                static (v, _) => ToLogical(v),
                 static v => v.IsLogical || v.IsNumber || v.IsError); // No text conversion for element of collection, blanks are ignored in references, errors are propagated
 
             if (!aggResult.TryPickT0(out var value, out var error))
