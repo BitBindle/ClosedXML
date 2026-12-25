@@ -105,7 +105,7 @@ internal class XLPivotDataField : IXLPivotValue
 
     /// <summary>
     /// The base item, if the data field has one. Excel writes the index 0 for a data field that does not use a base item. So the base
-    /// field can have fewer items than the index.
+    /// field can have no item at that index.
     /// </summary>
     internal XLPivotFieldItem? BaseFieldItem
     {

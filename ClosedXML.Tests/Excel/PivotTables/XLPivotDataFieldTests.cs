@@ -50,6 +50,8 @@ internal class XLPivotDataFieldTests
     [TestCase("DifferenceFrom", 0, 0, false)]
     [TestCase("Normal", 1, 0, true)]
     [TestCase("DifferenceFrom", 1, 0, true)]
+    [TestCase("PercentageOf", 1, 0, true)]
+    [TestCase("PercentageDifferenceFrom", 1, 0, true)]
     [TestCase("DifferenceFrom", 1, 100, false)]
     [TestCase("DifferenceFrom", 9, 0, false)]
     [Issue("353")]
@@ -62,8 +64,13 @@ internal class XLPivotDataFieldTests
             var dataField = definition.DataFields!.Elements<DataField>().Single();
             dataField.BaseField = baseField;
             dataField.BaseItem = (uint)baseItem;
-            if (calculation == "DifferenceFrom")
-                dataField.ShowDataAs = ShowDataAsValues.Difference;
+            dataField.ShowDataAs = calculation switch
+            {
+                "DifferenceFrom" => ShowDataAsValues.Difference,
+                "PercentageOf" => ShowDataAsValues.Percent,
+                "PercentageDifferenceFrom" => ShowDataAsValues.PercentageDifference,
+                _ => null,
+            };
         }
 
         using var source = new XLWorkbook(file);
@@ -80,9 +87,8 @@ internal class XLPivotDataFieldTests
 
         using var copy = new XLWorkbook(saved);
         var copiedValue = copy.Worksheet("Copy").PivotTable("pt").Values.Single();
-        Assert.AreEqual(value.Calculation, copiedValue.Calculation);
-        if (calculation == "DifferenceFrom")
-            Assert.AreEqual(expected, copiedValue.BaseItemValue);
+        Assert.AreEqual(calculation, copiedValue.Calculation.ToString());
+        Assert.AreEqual(calculation == "Normal" ? Blank.Value : expected, copiedValue.BaseItemValue);
     }
 
     [Test]
