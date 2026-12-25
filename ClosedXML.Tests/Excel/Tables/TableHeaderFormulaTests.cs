@@ -827,6 +827,76 @@ internal class TableHeaderFormulaTests
         Assert.IsFalse(ws.Cell("B5").NeedsRecalculation);
     }
 
+    [TestCase("count")]
+    [TestCase("position")]
+    [TestCase("header row")]
+    [TestCase("save")]
+    [TestCase("search in a different table")]
+    [Issue("256")]
+    public void Search_by_name_after_a_different_read_finds_an_earlier_result(string read)
+    {
+        using var wb = CreateWorkbook(out var table, "H1");
+        var ws = table.Worksheet;
+        ws.Cell("J1").InsertData(new object[] { "x", 1 });
+        ws.Cell("J1").FormulaA1 = "\"n\"&H1";
+        var otherTable = ws.Range("J1:J2").CreateTable("Other");
+        Assert.AreEqual(1, table.Field("first").Index);
+
+        ws.Cell("H1").Value = "second";
+        wb.RecalculateAllFormulas();
+        switch (read)
+        {
+            case "count":
+                Assert.AreEqual(3, table.Fields.Count());
+                break;
+            case "position":
+                Assert.AreEqual("second", table.Field(1).Name);
+                break;
+            case "header row":
+                Assert.AreEqual("second", table.HeadersRow()!.Cell(2).GetText());
+                break;
+            case "save":
+                using (var file = new MemoryStream())
+                    wb.SaveAs(file);
+                break;
+            default:
+                Assert.AreEqual(0, otherTable.Field("nsecond").Index);
+                break;
+        }
+
+        ws.Cell("H1").Value = "first";
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(1, table.Field("first").Index);
+        Assert.AreEqual("first", table.Field(1).Name);
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.Field("second"));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_finds_the_column_after_two_names_change_places_two_times()
+    {
+        using var wb = CreateWorkbook(out var table, "H1");
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = "H2";
+        SetHeaders("Jan", "Feb");
+        Assert.AreEqual(0, table.Field("Jan").Index);
+
+        SetHeaders("Feb", "Jan");
+        Assert.AreEqual(3, table.Fields.Count());
+        SetHeaders("Jan", "Feb");
+
+        Assert.AreEqual("x", table.DataRange!.Row(1).Field("Jan").Value.GetText());
+        Assert.AreEqual(1, table.Field("Feb").Index);
+
+        void SetHeaders(string first, string second)
+        {
+            ws.Cell("H2").Value = first;
+            ws.Cell("H1").Value = second;
+            wb.RecalculateAllFormulas();
+        }
+    }
+
     [Test]
     [Issue("256")]
     public void Search_by_name_ends_for_header_formulas_with_a_circular_reference()

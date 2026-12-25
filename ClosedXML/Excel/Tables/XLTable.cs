@@ -216,9 +216,9 @@ namespace ClosedXML.Excel
         private (XLRangeAddress Address, long ValueChanges, long FormulaChanges, long ContentVersion)? _lastChangeCounts;
 
         /// <summary>
-        /// The header cells and their contents, if the last read calculated them first.
+        /// The header cells, their contents and the names that they gave, if the last read calculated them first.
         /// </summary>
-        private List<(XLCell Cell, XLCellFormula? Formula, XLCellValue Value)>? _calculatedHeaderCells;
+        private List<(XLCell Cell, XLCellFormula? Formula, XLCellValue Value, String Name)>? _calculatedHeaderCells;
 
         /// <summary>
         /// Read the header row again at the next read of the names, because the cell of a new formula can get a different text.
@@ -2021,7 +2021,9 @@ namespace ClosedXML.Excel
             _ = FieldNames;
             _lastChangeCounts = GetChangeCounts();
             _calculatedHeaderCells = canCalculate && !HasCurrentFieldNames
-                ? ShownHeadersRow(false).Cells().Cast<XLCell>().Select(cell => (cell, cell.Formula, cell.CachedValue)).ToList()
+                ? ShownHeadersRow(false).Cells().Cast<XLCell>()
+                    .Zip(_fieldNames.Values.OrderBy(field => field.Index), (cell, field) => (cell, cell.Formula, cell.CachedValue, field.LastReadName))
+                    .ToList()
                 : null;
             return true;
         }
@@ -2043,9 +2045,14 @@ namespace ClosedXML.Excel
 
             var workbook = Worksheet.Workbook;
             workbook.CalcEngine.CalculateSpills(workbook);
-            foreach (var (cell, formula, value) in _calculatedHeaderCells)
+            for (var i = 0; i < _calculatedHeaderCells.Count; ++i)
             {
+                var (cell, formula, value, name) = _calculatedHeaderCells[i];
                 if (cell.Formula != formula || !cell.CachedValue.Equals(value) || cell.NeedsRecalculation)
+                    return false;
+
+                // A different read can change the names before the header cells get their old values again.
+                if (!_fieldNames.TryGetValue(name, out var field) || field.Index != i || field.LastReadName != name)
                     return false;
             }
 
