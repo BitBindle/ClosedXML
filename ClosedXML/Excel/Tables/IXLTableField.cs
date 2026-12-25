@@ -96,7 +96,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row formula a1.
         /// </value>
-        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>.</remarks>
+        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>. An empty text removes the total.</remarks>
         String TotalsRowFormulaA1 { get; set; }
 
         /// <summary>
@@ -105,7 +105,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row formula r1 c1.
         /// </value>
-        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>.</remarks>
+        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>. An empty text removes the total.</remarks>
         String TotalsRowFormulaR1C1 { get; set; }
 
         /// <summary>
@@ -119,6 +119,7 @@ namespace ClosedXML.Excel
         /// the <see cref="TotalsCell"/> replaces the function.
         /// <see cref="XLTotalsRowFunction.None"/> removes the formula of the cell, also a formula of the user. A label stays.
         /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">The value is not a member of the enumeration.</exception>
         XLTotalsRowFunction TotalsRowFunction { get; set; }
 
         /// <summary>

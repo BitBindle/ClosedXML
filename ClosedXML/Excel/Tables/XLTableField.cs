@@ -119,12 +119,15 @@ namespace ClosedXML.Excel
                 // The conversion throws for a text that is too long. The rename throws for the name of another field.
                 // Thus both are before the change of the cell.
                 XLCellValue cellValue = value;
+
+                // A table that lost all its cells has no header cell and no totals cell. These reads throw before the rename.
+                var headerCell = table.ShowHeaderRow ? (XLCell)table.ShownHeadersRow(false).Cell(Index + 1) : null;
+                if (table.ShowTotalsRow)
+                    _ = table.ShownTotalsRow().Cell(Index + 1);
+
                 var oldName = name;
                 table.RenameField(oldName, newName);
-
-                if (table.ShowHeaderRow)
-                    ((XLCell)table.ShownHeadersRow(false).Cell(Index + 1)).SetValue(cellValue, setTableHeader: false, checkMergedRanges: true);
-
+                headerCell?.SetValue(cellValue, setTableHeader: false, checkMergedRanges: true);
                 SetNameFromCell(newName);
                 table.RenameFieldsInFormulas([(this, oldName)]);
             }
@@ -200,25 +203,23 @@ namespace ClosedXML.Excel
         public String TotalsRowFormulaA1
         {
             get { return table.ShownTotalsRow().Cell(Index + 1).FormulaA1; }
-            set
-            {
-                var totalsRow = table.ShownTotalsRow();
-                totalsRowFunction = XLTotalsRowFunction.Custom;
-                totalsRowLabel = null;
-                ((XLCell)totalsRow.Cell(Index + 1)).WriteFormulaA1(value);
-            }
+            set { SetTotalsRowFormula(value, isR1C1: false); }
         }
 
         public String TotalsRowFormulaR1C1
         {
             get { return table.ShownTotalsRow().Cell(Index + 1).FormulaR1C1; }
-            set
-            {
-                var totalsRow = table.ShownTotalsRow();
-                totalsRowFunction = XLTotalsRowFunction.Custom;
-                totalsRowLabel = null;
-                ((XLCell)totalsRow.Cell(Index + 1)).WriteFormulaR1C1(value);
-            }
+            set { SetTotalsRowFormula(value, isR1C1: true); }
+        }
+
+        private void SetTotalsRowFormula(String? value, bool isR1C1)
+        {
+            // The conversion can throw, so it is before the first change.
+            var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
+            var formula = cell.CreateFormula(value, isR1C1);
+            totalsRowFunction = formula is null ? XLTotalsRowFunction.None : XLTotalsRowFunction.Custom;
+            totalsRowLabel = null;
+            cell.WriteFormula(formula);
         }
 
         /// <summary>
@@ -238,6 +239,9 @@ namespace ClosedXML.Excel
             get { return totalsRowFunction; }
             set
             {
+                if (!Enum.IsDefined(value))
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "The value is not a function of a totals row.");
+
                 // The formula of the total refers to the name.
                 table.ReadChangedFieldNames();
                 LoadTotalsRowFunction(value);
@@ -269,8 +273,11 @@ namespace ClosedXML.Excel
             set
             {
                 var totalsRow = table.ShownTotalsRow();
+
+                // The conversion throws for a text that is too long, so it is before the first change.
+                XLCellValue cellValue = value;
                 totalsRowFunction = XLTotalsRowFunction.None;
-                ((XLCell)totalsRow.Cell(Index + 1)).SetValue(value, setTableHeader: false, checkMergedRanges: true);
+                ((XLCell)totalsRow.Cell(Index + 1)).SetValue(cellValue, setTableHeader: false, checkMergedRanges: true);
                 totalsRowLabel = value;
             }
         }

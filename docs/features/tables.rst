@@ -408,6 +408,9 @@ formulas. An insert that moves the full totals row out of the sheet has the same
 If a `Resize` removes a column, the function of its total also goes. A label or a formula of the user stays in the sheet. It
 moves down with the totals row if the table gets more rows.
 
+A `Resize` can also use a different header row. If a cell of this row has the name of a field, the total of the field moves
+to the column of this cell.
+
 Auto Filter
 ===========
 

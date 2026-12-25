@@ -903,6 +903,31 @@ namespace ClosedXML.Excel
                 ReplaceWithFormulaR1C1(value);
         }
 
+        /// <summary>
+        /// Create a normal formula for the cell. The method does not change the cell.
+        /// </summary>
+        /// <param name="value">The text of the formula, or an empty text for no formula.</param>
+        /// <param name="isR1C1">Is the text in the R1C1 notation?</param>
+        /// <exception cref="CalcEngine.ExpressionParseException">The write of the formula would throw, because the engine can't read it.</exception>
+        internal XLCellFormula? CreateFormula(string? value, bool isR1C1)
+        {
+            var text = value?.TrimFormulaEqual();
+            if (String.IsNullOrWhiteSpace(text))
+                return null;
+
+            var formula = CreateNormalFormula(isR1C1 ? FormulaConverter.ToA1(text, _rowNumber, _columnNumber) : text);
+            Worksheet.Workbook.CalcEngine.ThrowIfUnparsable(formula);
+            return formula;
+        }
+
+        /// <param name="formula">The formula from <see cref="CreateFormula"/>.</param>
+        /// <inheritdoc cref="WriteFormulaA1"/>
+        internal void WriteFormula(XLCellFormula? formula)
+        {
+            if (!SkipWriteToMergedCell())
+                ReplaceFormula(formula);
+        }
+
         private void ReplaceWithFormulaR1C1(string? value)
         {
             var formula = value?.TrimFormulaEqual();
