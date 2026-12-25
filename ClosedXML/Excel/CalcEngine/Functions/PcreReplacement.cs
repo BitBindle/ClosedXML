@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -334,10 +335,11 @@ internal sealed class PcreReplacement
             if (text.Length == 0)
                 return;
 
-            if (_next is { } next)
+            if (_next is { } nextCase)
             {
-                result.Append(next == ItemKind.NextUpper ? ToUpper(text[0]) : ToLower(text[0], isWordEnd: true));
-                text = text[1..];
+                Rune.DecodeFromUtf16(text, out var first, out var length);
+                result.Append((nextCase == ItemKind.NextUpper ? ToUpper(first) : ToLower(first, isWordEnd: true)).ToString());
+                text = text[length..];
                 _next = null;
             }
 
@@ -347,19 +349,21 @@ internal sealed class PcreReplacement
                 return;
             }
 
-            for (var i = 0; i < text.Length; ++i)
+            while (text.Length > 0)
             {
-                var isWordEnd = i + 1 == text.Length || !char.IsLetter(text[i + 1]);
-                result.Append(_all == ItemKind.Upper ? ToUpper(text[i]) : ToLower(text[i], isWordEnd));
+                Rune.DecodeFromUtf16(text, out var letter, out var length);
+                text = text[length..];
+                var isWordEnd = Rune.DecodeFromUtf16(text, out var next, out _) != OperationStatus.Done || !Rune.IsLetter(next);
+                result.Append((_all == ItemKind.Upper ? ToUpper(letter) : ToLower(letter, isWordEnd)).ToString());
             }
         }
 
         // The invariant culture of .NET does not change the letter i without a dot.
-        private static char ToUpper(char c) => c == '\u0131' ? 'I' : char.ToUpperInvariant(c);
+        private static Rune ToUpper(Rune letter) => letter.Value == 0x0131 ? new Rune('I') : Rune.ToUpperInvariant(letter);
 
         /// <summary>
         /// The Greek letter sigma has a different form at the end of a word.
         /// </summary>
-        private static char ToLower(char c, bool isWordEnd) => c == '\u03A3' && isWordEnd ? '\u03C2' : char.ToLowerInvariant(c);
+        private static Rune ToLower(Rune letter, bool isWordEnd) => letter.Value == 0x03A3 && isWordEnd ? new Rune('\u03C2') : Rune.ToLowerInvariant(letter);
     }
 }

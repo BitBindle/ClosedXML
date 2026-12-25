@@ -14,9 +14,10 @@ internal sealed class PcrePattern
     private const int MaxCachedPatterns = 100;
 
     /// <summary>
-    /// The time limit for one text. Excel has a limit for the number of steps and gives <c>#VALUE!</c> after it.
+    /// The time limit for one match. A search in a text does not start another match after this time, so it needs at most
+    /// two times this limit. Excel has a limit for the number of steps and gives <c>#VALUE!</c> after it.
     /// </summary>
-    internal static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// A formula often uses one pattern for many cells. The value is <c>null</c> for a pattern that is not correct.
@@ -27,19 +28,19 @@ internal sealed class PcrePattern
     private readonly RegexOptions _options;
     private readonly PcreTranslator.Result _translation;
     private readonly Regex _regex;
-    private readonly Lazy<Regex> _pairRegex;
+    private readonly Lazy<Regex> _exactRegex;
     private readonly Lazy<Regex> _longerRegex;
-    private readonly Lazy<Regex> _longerPairRegex;
+    private readonly Lazy<Regex> _longerExactRegex;
 
     private PcrePattern(string pattern, bool ignoresCase)
     {
         _pattern = pattern;
         _options = RegexOptions.CultureInvariant | (ignoresCase ? RegexOptions.IgnoreCase : RegexOptions.None);
-        _translation = PcreTranslator.Translate(pattern, hasSurrogatePairs: false);
+        _translation = PcreTranslator.Translate(pattern, ignoresCase, isExact: false);
         _regex = CreateRegex(_translation.Pattern);
-        _pairRegex = new Lazy<Regex>(() => CreateRegex(GetPairPattern()));
+        _exactRegex = new Lazy<Regex>(() => CreateRegex(GetExactPattern()));
         _longerRegex = new Lazy<Regex>(() => CreateRegex(GetLongerPattern(_translation.Pattern)));
-        _longerPairRegex = new Lazy<Regex>(() => CreateRegex(GetLongerPattern(GetPairPattern())));
+        _longerExactRegex = new Lazy<Regex>(() => CreateRegex(GetLongerPattern(GetExactPattern())));
     }
 
     internal int GroupCount => _translation.GroupCount;
@@ -84,11 +85,11 @@ internal sealed class PcrePattern
     /// Get the matches of a text. An empty match can be next to a match, as in PCRE2.
     /// </summary>
     /// <exception cref="RegexMatchTimeoutException">The search needs too much time.</exception>
+    /// <exception cref="NotSupportedException">The pattern for this text is too long, or .NET can't search for it.</exception>
     internal IEnumerable<PcreMatch> GetMatches(CalcContext ctx, string text)
     {
-        // Most texts have no surrogate pair, and the pattern without them is faster.
-        var hasPairs = text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
-        var regex = hasPairs ? _pairRegex.Value : _regex;
+        var isExact = PcreTranslator.NeedsExactPattern(text);
+        var regex = isExact ? _exactRegex.Value : _regex;
         var end = Environment.TickCount64 + (long)TimeLimit.TotalMilliseconds;
         var position = 0;
         var isAfterEmptyMatch = false;
@@ -99,7 +100,7 @@ internal sealed class PcrePattern
                 throw new RegexMatchTimeoutException(text, _pattern, TimeLimit);
 
             // After an empty match, PCRE2 looks for a match at the same position that is not empty.
-            var match = (isAfterEmptyMatch ? (hasPairs ? _longerPairRegex : _longerRegex).Value : regex).Match(text, position);
+            var match = GetMatch(isAfterEmptyMatch ? (isExact ? _longerExactRegex : _longerRegex).Value : regex, text, position);
             if (match.Success)
             {
                 var start = GetStart(match);
@@ -118,6 +119,19 @@ internal sealed class PcrePattern
         }
     }
 
+    private static Match GetMatch(Regex regex, string text, int position)
+    {
+        try
+        {
+            return regex.Match(text, position);
+        }
+        catch (IndexOutOfRangeException ex)
+        {
+            // The engine of .NET fails for a few patterns that repeat a group without characters.
+            throw new NotSupportedException("The search for the pattern failed.", ex);
+        }
+    }
+
     private int GetStart(Match match)
     {
         if (!_translation.KeepsStart)
@@ -130,11 +144,11 @@ internal sealed class PcrePattern
     private Regex CreateRegex(string pattern) => new(pattern, _options, TimeLimit);
 
     /// <summary>
-    /// Get the pattern for a text with surrogate pairs. A match can't start between the two units of a pair.
+    /// Get the pattern that is correct for all texts. A match can't start between the two units of a surrogate pair.
     /// </summary>
-    private string GetPairPattern()
+    private string GetExactPattern()
     {
-        return $@"(?!(?<=[\uD800-\uDBFF])[\uDC00-\uDFFF])(?:{PcreTranslator.Translate(_pattern, hasSurrogatePairs: true).Pattern})";
+        return $@"(?!(?<=[\uD800-\uDBFF])[\uDC00-\uDFFF])(?:{PcreTranslator.Translate(_pattern, _options.HasFlag(RegexOptions.IgnoreCase), isExact: true).Pattern})";
     }
 
     /// <summary>

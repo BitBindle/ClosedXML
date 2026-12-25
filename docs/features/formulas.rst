@@ -298,11 +298,16 @@ Regular expressions
 ``REGEXTEST``, ``REGEXEXTRACT`` and ``REGEXREPLACE`` use the syntax of PCRE2, as Excel does. The calculation changes
 the pattern to a pattern of .NET.
 
-* These items have no equivalent, so the result is ``#VALUE!``: a call of a group (``(?1)``, ``(?R)``), a verb
-  (``(*SKIP)``), a branch reset (``(?|a|b)``), ``\X``, ``\C`` and a script (``\p{Han}``).
+* These items have no equivalent, so the result is ``#VALUE!``: a call of a group (``(?1)``, ``(?R)``), a condition for
+  such a call (``(?(R)a|b)``, ``(?(DEFINE)a)``), a verb (``(*SKIP)``), a branch reset (``(?|a|b)``), groups with the same
+  name (``(?J)``), ``\X`` and ``\C``. The properties ``\p{…}`` can only be a category, ``Any``, ``L&``, ``Xan``, ``Xps``,
+  ``Xsp`` or ``Xwd``, not a script (``\p{Han}``).
 * The replacement text can have groups (``$1``, ``${name}``, ``\1``) and a change of the case (``\U``, ``\L``,
   ``\u``, ``\l``, ``\E``). Conditions such as ``${1:+a:b}`` give ``#VALUE!``.
-* A search that needs more than 2 seconds for one text gives ``#VALUE!``. Excel has a limit for the number of steps.
+* A search for one match has a limit of 1 second. The search in one text stops after at most 2 seconds. The result is
+  then ``#VALUE!``. Excel has a limit for the number of steps.
+* A text with a character above U+FFFF, e.g. an emoji, needs a longer pattern. If it has more than 500,000 characters,
+  the result is ``#VALUE!``.
 * The language of the workbook does not change the result.
 
 Data table

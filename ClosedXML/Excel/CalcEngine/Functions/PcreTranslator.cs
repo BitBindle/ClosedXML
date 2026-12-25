@@ -25,47 +25,19 @@ internal sealed class PcreTranslator
 
     private const int LastUtf16Unit = 0xFFFF;
     private const string SurrogatePair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
-    private const string HorizontalSpaces = @"\t\u0020\u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000";
-    private const string OtherThanHorizontalSpaces =
-        @"\u0000-\u0008\u000A-\u001F\u0021-\u009F\u00A1-\u167F\u1681-\u180D\u180F-\u1FFF\u200B-\u202E\u2030-\u205E\u2060-\u2FFF\u3001-\uFFFF";
-    private const string WordCharacters = @"\p{L}\p{N}\p{Mn}\p{Pc}";
-    private const string OtherThanWordCharacters = @"\p{C}\p{Z}\p{S}\p{Mc}\p{Me}\p{Pd}\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}";
-    private const string VerticalSpaces = @"\n-\r\u0085\u2028\u2029";
-    private const string OtherThanVerticalSpaces = @"\u0000-\u0009\u000E-\u0084\u0086-\u2027\u202A-\uFFFF";
+    private const string Surrogates = @"[\uD800-\uDFFF]";
 
     /// <summary>
-    /// The classes of POSIX, e.g. <c>[[:alpha:]]</c>, and their complements. A <c>null</c> complement is not supported.
+    /// The largest length of a translated pattern. The set of a category is long, if it has characters above U+FFFF.
     /// </summary>
-    private static readonly Dictionary<string, (string Set, string? Complement)> PosixClasses = new(StringComparer.Ordinal)
-    {
-        { "alnum", (@"\p{L}\p{N}", @"\p{C}\p{Z}\p{S}\p{P}\p{M}") },
-        { "alpha", (@"\p{L}", @"\P{L}") },
-        { "ascii", (@"\u0000-\u007F", @"\u0080-\uFFFF") },
-        { "blank", (HorizontalSpaces, OtherThanHorizontalSpaces) },
-        { "cntrl", (@"\p{Cc}", @"\P{Cc}") },
-        { "digit", (@"\p{Nd}", @"\P{Nd}") },
-        { "graph", (@"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}", @"\p{Cc}\p{Cn}\p{Co}\p{Cs}\p{Z}") },
-        { "lower", (@"\p{Ll}", @"\P{Ll}") },
-        { "print", (@"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}\p{Zs}", @"\p{Cc}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}") },
-        { "punct", (@"\p{P}$+<=>\^`|~", null) },
-        { "space", (@"\s", @"\S") },
-        { "upper", (@"\p{Lu}", @"\P{Lu}") },
-        { "word", (WordCharacters, OtherThanWordCharacters) },
-        { "xdigit", ("0-9A-Fa-f", @"\u0000-/:-@G-`g-\uFFFF") },
-    };
-
-    private static readonly HashSet<string> Categories = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "C", "Cc", "Cf", "Cn", "Co", "Cs", "L", "Ll", "Lm", "Lo", "Lt", "Lu", "M", "Mc", "Me", "Mn", "N", "Nd", "Nl", "No",
-        "P", "Pc", "Pd", "Pe", "Pf", "Pi", "Po", "Ps", "S", "Sc", "Sk", "Sm", "So", "Z", "Zl", "Zp", "Zs",
-    };
+    private const int MaxLength = 500_000;
 
     private readonly string _pattern;
 
     /// <summary>
-    /// Can the text have a character of two UTF-16 units, e.g. an emoji? PCRE2 reads it as one character.
+    /// Is the pattern correct for all texts? See <see cref="NeedsExactPattern"/>.
     /// </summary>
-    private readonly bool _hasSurrogatePairs;
+    private readonly bool _isExact;
 
     /// <summary>
     /// The number of all groups in the pattern. It is not known when the translator reads the pattern the first time.
@@ -75,11 +47,10 @@ internal sealed class PcreTranslator
     private readonly Dictionary<string, int> _allNames;
     private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);
     private readonly StringBuilder _output = new();
-    private readonly Stack<(int Start, bool IsExtended, bool IsMultiline)> _openGroups = new();
+    private readonly Stack<(int Start, PatternOptions Options)> _openGroups = new();
     private int _position;
     private int _groupCount;
-    private bool _isExtended;
-    private bool _isMultiline;
+    private PatternOptions _options;
     private bool _keepsStart;
 
     /// <summary>
@@ -87,10 +58,11 @@ internal sealed class PcreTranslator
     /// </summary>
     private int _itemStart = -1;
 
-    private PcreTranslator(string pattern, bool hasSurrogatePairs, int? totalGroups, Dictionary<string, int> allNames)
+    private PcreTranslator(string pattern, bool ignoresCase, bool isExact, int? totalGroups, Dictionary<string, int> allNames)
     {
         _pattern = pattern;
-        _hasSurrogatePairs = hasSurrogatePairs;
+        _options = new PatternOptions { IgnoresCase = ignoresCase };
+        _isExact = isExact;
         _totalGroups = totalGroups;
         _allNames = allNames;
     }
@@ -101,26 +73,56 @@ internal sealed class PcreTranslator
     /// Translate a pattern.
     /// </summary>
     /// <param name="pattern">The pattern of PCRE2.</param>
-    /// <param name="hasSurrogatePairs">Can the text have a character of two UTF-16 units?</param>
+    /// <param name="ignoresCase">Does the pattern ignore the case of the letters at the start?</param>
+    /// <param name="isExact">Get the pattern for all texts? See <see cref="NeedsExactPattern"/>.</param>
     /// <exception cref="FormatException">The pattern is not correct.</exception>
     /// <exception cref="NotSupportedException">The pattern has an item without an equivalent in .NET.</exception>
-    internal static Result Translate(string pattern, bool hasSurrogatePairs)
+    internal static Result Translate(string pattern, bool ignoresCase, bool isExact)
     {
         // A reference can be before its group. So the first translation finds the number and the names of the groups.
         var names = new Dictionary<string, int>(StringComparer.Ordinal);
-        var first = new PcreTranslator(pattern, hasSurrogatePairs, null, names);
+        var first = new PcreTranslator(pattern, ignoresCase, isExact, null, names);
         first.Translate();
-        var translator = new PcreTranslator(pattern, hasSurrogatePairs, first._groupCount, first._names);
+        var translator = new PcreTranslator(pattern, ignoresCase, isExact, first._groupCount, first._names);
         translator.Translate();
         return new Result(translator._output.ToString(), translator._groupCount, translator._names, translator._keepsStart);
+    }
+
+    /// <summary>
+    /// Does the text need the exact pattern? These characters need it:
+    /// <list type="bullet">
+    ///   <item>A character above U+FFFF, e.g. an emoji. PCRE2 reads its two UTF-16 units as one character.</item>
+    ///   <item>
+    ///     A number that is not a digit, e.g. ½, and the joiners U+200C and U+200D. <c>\b</c> of .NET has a different result.
+    ///   </item>
+    /// </list>
+    /// The exact pattern is slower, and most texts do not have these characters.
+    /// </summary>
+    internal static bool NeedsExactPattern(ReadOnlySpan<char> text)
+    {
+        var start = text.IndexOfAnyExceptInRange('\0', '\u007F');
+        if (start < 0)
+            return false;
+
+        foreach (var c in text[start..])
+        {
+            if (char.IsSurrogate(c) || c is '\u200C' or '\u200D' ||
+                char.GetUnicodeCategory(c) is UnicodeCategory.OtherNumber or UnicodeCategory.LetterNumber)
+                return true;
+        }
+
+        return false;
     }
 
     private void Translate()
     {
         while (!IsEnd)
         {
+            if (_output.Length > MaxLength)
+                throw new NotSupportedException("The pattern is too long.");
+
             var c = _pattern[_position];
-            if (_isExtended && SkipExtended(c))
+            if (_options.IsExtended && SkipExtended(c))
                 continue;
 
             switch (c)
@@ -141,8 +143,7 @@ internal sealed class PcreTranslator
 
                     _position++;
                     _output.Append(')');
-                    _isExtended = group.IsExtended;
-                    _isMultiline = group.IsMultiline;
+                    _options = group.Options;
                     _itemStart = group.Start;
                     break;
                 case '|':
@@ -152,12 +153,12 @@ internal sealed class PcreTranslator
                     break;
                 case '.':
                     _position++;
-                    AddItem(_hasSurrogatePairs ? $"(?>{SurrogatePair}|.)" : ".");
+                    AddItem(_isExact ? $"(?>{SurrogatePair}|.)" : ".");
                     break;
                 case '^':
                     // In a text of several lines, PCRE2 has no line after a line break at the end.
                     _position++;
-                    AddPosition(_isMultiline ? @"(?:^(?!\z)|\A)" : "^");
+                    AddPosition(_options.IsMultiline ? @"(?:^(?!\z)|\A)" : "^");
                     break;
                 case '$':
                     _position++;
@@ -213,17 +214,18 @@ internal sealed class PcreTranslator
 
     private void AddCharacter(int codePoint)
     {
-        // A quantifier repeats the two units of a surrogate pair.
-        AddItem(codePoint <= LastUtf16Unit ? Escape(codePoint) : $"(?:{EscapePair(codePoint)})");
+        if (codePoint <= LastUtf16Unit)
+        {
+            AddItem(Escape(codePoint));
+            return;
+        }
+
+        var ranges = new SupplementaryRanges();
+        ranges.AddRange(codePoint, codePoint, _options.IgnoresCase);
+        AddItem($"(?:{ranges.GetPattern(isNegated: false)})");
     }
 
     private static string Escape(int unit) => char.IsAsciiLetterOrDigit((char)unit) ? ((char)unit).ToString() : $@"\u{unit:X4}";
-
-    private static string EscapePair(int codePoint)
-    {
-        var pair = char.ConvertFromUtf32(codePoint);
-        return Escape(pair[0]) + Escape(pair[1]);
-    }
 
     private int ReadCharacter()
     {
@@ -304,7 +306,7 @@ internal sealed class PcreTranslator
         // .NET has no possessive quantifier, but the atomic group is the same.
         if (TryRead("+"))
             _output.Insert(_itemStart, "(?>").Append(')');
-        else if (TryRead("?"))
+        else if (TryRead("?") != _options.IsUngreedy)
             _output.Append('?');
 
         // A quantifier can't repeat an item with a quantifier.
@@ -326,7 +328,7 @@ internal sealed class PcreTranslator
 
         if (!TryRead("?"))
         {
-            OpenGroup($"(?<{++_groupCount}>");
+            OpenGroup(_options.HasOnlyNamedGroups ? "(?:" : $"(?<{++_groupCount}>");
             return;
         }
 
@@ -366,7 +368,7 @@ internal sealed class PcreTranslator
         if (_openGroups.Count == MaxDepth)
             throw new FormatException("The pattern has too many nested groups.");
 
-        _openGroups.Push((_output.Length, _isExtended, _isMultiline));
+        _openGroups.Push((_output.Length, _options));
         _output.Append(start);
         _itemStart = -1;
     }
@@ -420,20 +422,19 @@ internal sealed class PcreTranslator
     }
 
     /// <summary>
-    /// Read options, e.g. <c>(?i)</c> or <c>(?i-s:text)</c>.
+    /// Read options, e.g. <c>(?i)</c> or <c>(?i-s:text)</c>. .NET gets only the options <c>i</c>, <c>m</c> and <c>s</c>.
     /// </summary>
     private void ReadOptions()
     {
         var enabled = new StringBuilder();
         var disabled = new StringBuilder();
         var isEnabled = true;
-        var isExtended = _isExtended;
-        var isMultiline = _isMultiline;
+        var newOptions = _options;
         if (TryRead("^"))
         {
             // The circumflex is the start of a group with only the options after it.
             disabled.Append("ims");
-            isExtended = isMultiline = false;
+            newOptions = new PatternOptions { IsUngreedy = _options.IsUngreedy };
         }
 
         while (true)
@@ -446,10 +447,21 @@ internal sealed class PcreTranslator
             {
                 case 'i' or 'm' or 's':
                     (isEnabled ? enabled : disabled).Append(option);
-                    isMultiline = option == 'm' ? isEnabled : isMultiline;
+                    if (option == 'm')
+                        newOptions = newOptions with { IsMultiline = isEnabled };
+                    else if (option == 'i')
+                        newOptions = newOptions with { IgnoresCase = isEnabled };
+
                     continue;
-                case 'x' when IsEnd || _pattern[_position] != 'x':
-                    isExtended = isEnabled;
+                case 'n':
+                    newOptions = newOptions with { HasOnlyNamedGroups = isEnabled };
+                    continue;
+                case 'U':
+                    newOptions = newOptions with { IsUngreedy = isEnabled };
+                    continue;
+                case 'x':
+                    // The second letter is for the spaces in a class.
+                    newOptions = newOptions with { IsExtended = isEnabled, HasExtendedClasses = TryRead("x") && isEnabled };
                     continue;
                 case '-' when isEnabled && (IsEnd || !char.IsAsciiDigit(_pattern[_position])):
                     isEnabled = false;
@@ -469,8 +481,7 @@ internal sealed class PcreTranslator
                 _output.Append($"(?{options})");
 
             // The options without a group are valid up to the end of the group that contains them.
-            _isExtended = isExtended;
-            _isMultiline = isMultiline;
+            _options = newOptions;
             _itemStart = -1;
             return;
         }
@@ -512,14 +523,9 @@ internal sealed class PcreTranslator
         if (IsEnd)
             throw new FormatException("The pattern ends with a backslash.");
 
-        if (TryReadSet(out var set, out var isComplement, out var dependsOnCase))
+        if (TryReadSet(out var set, out var dependsOnCase))
         {
-            if (dependsOnCase)
-                set = $"(?-i:[{set}])";
-            else
-                set = $"[{set}]";
-
-            AddItem(_hasSurrogatePairs && isComplement ? $"(?>{SurrogatePair}|{set})" : set);
+            AddItem(GetSetPattern(set, dependsOnCase));
             return;
         }
 
@@ -543,6 +549,11 @@ internal sealed class PcreTranslator
             case 'E':
                 _position++;
                 return;
+            case 'b' or 'B' when _isExact:
+                _position++;
+                var word = GetSetPattern(PcreCharacterSet.GetEscape('w')!.Value, dependsOnCase: false);
+                AddPosition(c == 'b' ? $"(?:(?<={word})(?!{word})|(?<!{word})(?={word}))" : $"(?:(?<={word})(?={word})|(?<!{word})(?!{word}))");
+                return;
             case 'A' or 'Z' or 'z' or 'G' or 'b' or 'B':
                 _position++;
                 AddPosition($@"\{c}");
@@ -555,14 +566,14 @@ internal sealed class PcreTranslator
                 return;
             case 'R':
                 _position++;
-                AddItem($@"(?>\r\n|[{VerticalSpaces}])");
+                AddItem($@"(?>\r\n|[{PcreCharacterSet.VerticalSpaces}])");
                 return;
-            case 'N':
+            case 'N' when !IsCharacterCode():
                 _position++;
                 if (!IsEnd && _pattern[_position] == '{' && !IsQuantifier())
-                    throw new NotSupportedException("The name of a character is not supported.");
+                    throw new FormatException("The name of a character is not correct.");
 
-                AddItem(_hasSurrogatePairs ? $@"(?>{SurrogatePair}|[^\n])" : @"[^\n]");
+                AddItem(_isExact ? $@"(?>{SurrogatePair}|[^\n])" : @"[^\n]");
                 return;
             case 'k':
                 _position++;
@@ -634,28 +645,17 @@ internal sealed class PcreTranslator
     /// <summary>
     /// Read the letter of an escape that stands for more than one character, e.g. <c>\d</c> or <c>\p{Lu}</c>.
     /// </summary>
-    /// <param name="set">The set for a class of .NET.</param>
-    /// <param name="isComplement">Does the set have the characters that are not in the class of PCRE2?</param>
+    /// <param name="set">The characters.</param>
     /// <param name="dependsOnCase">Is the set for one case of letters? The option <c>i</c> does not change it.</param>
-    private bool TryReadSet(out string set, out bool isComplement, out bool dependsOnCase)
+    private bool TryReadSet(out PcreCharacterSet set, out bool dependsOnCase)
     {
         dependsOnCase = false;
+        set = default;
         var letter = _pattern[_position];
-        isComplement = char.IsAsciiLetterUpper(letter);
-        set = letter switch
-        {
-            'd' or 'D' or 's' or 'S' => $@"\{letter}",
-            'w' => WordCharacters,
-            'W' => OtherThanWordCharacters,
-            'h' => HorizontalSpaces,
-            'H' => OtherThanHorizontalSpaces,
-            'v' => VerticalSpaces,
-            'V' => OtherThanVerticalSpaces,
-            _ => string.Empty
-        };
-        if (set.Length > 0)
+        if (PcreCharacterSet.GetEscape(letter) is { } escape)
         {
             _position++;
+            set = escape;
             return true;
         }
 
@@ -666,6 +666,7 @@ internal sealed class PcreTranslator
         if (IsEnd)
             throw new FormatException("The name of a property is missing.");
 
+        var isComplement = letter == 'P';
         var name = TryRead("{") ? ReadUntil('}') : _pattern[_position++].ToString();
         if (name.StartsWith('^'))
         {
@@ -677,16 +678,52 @@ internal sealed class PcreTranslator
         name = name.Trim(' ');
         name = name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..].ToLowerInvariant() : name;
         dependsOnCase = name is "Lu" or "Ll" or "Lt";
-        if (name == "L&" && !isComplement)
-            set = @"\p{Lu}\p{Ll}\p{Lt}";
-        else if (name == "Any" && !isComplement)
-            set = @"\s\S";
-        else if (Categories.Contains(name))
-            set = $@"\{(isComplement ? 'P' : 'p')}{{{name}}}";
-        else
-            throw new NotSupportedException("The property is not supported.");
-
+        set = PcreCharacterSet.GetProperty(name, isComplement) ?? throw new NotSupportedException("The property is not supported.");
         return true;
+    }
+
+    private string GetSetPattern(PcreCharacterSet set, bool dependsOnCase)
+    {
+        var ranges = new SupplementaryRanges();
+        if (_isExact)
+            ranges.AddCategories(set.Categories);
+
+        return dependsOnCase ? GetClassPattern(string.Empty, set.Basic, ranges, isNegated: false) : GetClassPattern(set.Basic, string.Empty, ranges, isNegated: false);
+    }
+
+    /// <summary>
+    /// Get the pattern for one character of a class.
+    /// </summary>
+    /// <param name="set">The characters up to U+FFFF.</param>
+    /// <param name="caseSet">
+    /// The characters up to U+FFFF of the categories for one case of letters. The option <c>i</c> does not change them.
+    /// </param>
+    /// <param name="ranges">The characters above U+FFFF.</param>
+    /// <param name="isNegated">Get the pattern for one character that is not in the class.</param>
+    private string GetClassPattern(string set, string caseSet, SupplementaryRanges ranges, bool isNegated)
+    {
+        // A set can contain one half of a pair, e.g. \p{C} or [\x{100}-\x{FFFF}]. It must not match without the other half.
+        var end = _isExact ? $"-{Surrogates}]" : "]";
+        string? basic;
+        if (caseSet.Length > 0)
+        {
+            var parts = set.Length > 0 ? $"(?-i:[{caseSet}{end})|[{set}{end}" : $"(?-i:[{caseSet}{end})";
+            basic = isNegated ? $@"(?!{parts})[\s\S{end}" : parts;
+        }
+        else if (set.Length > 0)
+        {
+            basic = $"[{(isNegated ? "^" : string.Empty)}{set}{end}";
+        }
+        else
+        {
+            basic = isNegated ? $@"[\s\S{end}" : null;
+        }
+
+        var pairs = _isExact ? ranges.GetPattern(isNegated) : null;
+        if (pairs is null)
+            return basic is null ? "(?!)" : caseSet.Length > 0 ? $"(?>{basic})" : basic;
+
+        return basic is null ? $"(?>{pairs})" : $"(?>{basic}|{pairs})";
     }
 
     /// <summary>
@@ -718,6 +755,8 @@ internal sealed class PcreTranslator
                 return '\r';
             case 't':
                 return '\t';
+            case 'N' when TryRead("{U+"):
+                return ParseCodePoint(ReadUntil('}'), 16);
             case 'c' when !IsEnd && _pattern[_position] is >= ' ' and <= '~':
                 return char.ToUpperInvariant(_pattern[_position++]) ^ 0x40;
             case 'x' when !TryRead("{"):
@@ -734,6 +773,11 @@ internal sealed class PcreTranslator
                 throw new FormatException($"The escape of {c} is not correct.");
         }
     }
+
+    /// <summary>
+    /// Is the position at the code of a character, e.g. <c>N{U+41}</c>? If not, <c>\N</c> is each character except a line feed.
+    /// </summary>
+    private bool IsCharacterCode() => string.CompareOrdinal(_pattern, _position, "N{U+", 0, 4) == 0;
 
     private int ReadOctal(bool isOctal)
     {
@@ -772,14 +816,13 @@ internal sealed class PcreTranslator
     /// </summary>
     private string ReadClass()
     {
+        SkipClassSpaces();
         var isNegated = TryRead("^");
-        var set = new StringBuilder();
-        var caseSet = new StringBuilder();
-        var pairs = new List<string>();
-        var hasComplement = false;
+        var items = new ClassItems(new StringBuilder(), new StringBuilder(), new SupplementaryRanges());
         var isFirst = true;
         while (true)
         {
+            SkipClassSpaces();
             if (IsEnd)
                 throw new FormatException("A bracket has no end.");
 
@@ -788,13 +831,15 @@ internal sealed class PcreTranslator
                 break;
 
             isFirst = false;
-            var start = _position;
-            var item = ReadClassItem(set, caseSet, ref hasComplement);
-            var isRange = _position + 1 < _pattern.Length && _pattern[_position] == '-' && _pattern[_position + 1] != ']';
+            var item = ReadClassItem(items);
+
+            // The quotes \Q and \E are not a class, so a hyphen after them is a character.
+            var isAfterQuote = item is null && string.CompareOrdinal(_pattern, _position - 2, @"\E", 0, 2) == 0;
+            SkipClassSpaces();
+            var isRange = IsRange();
             if (item is not { } first)
             {
-                // The quotes \Q and \E are not a class, so a hyphen after them is a character.
-                if (isRange && string.CompareOrdinal(_pattern, _position - 2, @"\E", 0, 2) != 0)
+                if (isRange && !isAfterQuote)
                     throw new FormatException("A class can't be the start of a range.");
 
                 continue;
@@ -804,81 +849,68 @@ internal sealed class PcreTranslator
             if (isRange)
             {
                 _position++;
-                last = ReadClassItem(set, caseSet, ref hasComplement) ?? throw new FormatException("A class can't be the end of a range.");
+                SkipClassSpaces();
+                last = ReadClassItem(items) ?? throw new FormatException("A class can't be the end of a range.");
             }
 
             if (last < first)
                 throw new FormatException("The start of a range is after its end.");
 
-            if (first <= LastUtf16Unit)
-            {
-                set.Append(Escape(first));
-                if (last > first)
-                    set.Append('-').Append(Escape(Math.Min(last, LastUtf16Unit)));
-            }
-
-            if (last > LastUtf16Unit)
-                AddPairs(pairs, Math.Max(first, LastUtf16Unit + 1), last);
+            AddClassRange(items, first, last);
         }
 
-        // The option i changes a category in a class, so a part of the pattern without the option has the categories.
-        if (caseSet.Length > 0)
-        {
-            var other = set.Length == 0 ? "(?!)" : $"[{set}]";
-            pairs.Insert(0, $"(?-i:[{caseSet}])|{other}");
-            var allItems = string.Join('|', pairs);
-            var any = _hasSurrogatePairs ? $@"(?:{SurrogatePair}|[\s\S])" : @"[\s\S]";
-            if (_hasSurrogatePairs && hasComplement)
-                allItems = $"{SurrogatePair}|{allItems}";
-
-            return isNegated ? $"(?:(?!{allItems}){any})" : $"(?>{allItems})";
-        }
-
-        if (!_hasSurrogatePairs)
-        {
-            // No text has the pairs. A class without a character never matches, or it always matches if it is negated.
-            if (set.Length == 0)
-                return isNegated ? @"[\s\S]" : "(?!)";
-
-            return isNegated ? $"[^{set}]" : $"[{set}]";
-        }
-
-        var allPairs = string.Join('|', pairs);
-        if (isNegated)
-        {
-            // A set with a complement, e.g. \D, contains the pairs, so the negated class does not.
-            var otherPairs = pairs.Count > 0 ? $"(?!{allPairs}){SurrogatePair}" : SurrogatePair;
-            return hasComplement ? $@"[^{set}\uD800-\uDFFF]" : $@"(?>{otherPairs}|[^{set}\uD800-\uDFFF])";
-        }
-
-        if (hasComplement)
-            return $"(?>{SurrogatePair}|[{set}])";
-
-        if (pairs.Count == 0)
-            return $"[{set}]";
-
-        return set.Length == 0 ? $"(?:{allPairs})" : $"(?:{allPairs}|[{set}])";
+        return GetClassPattern(items.Set.ToString(), items.CaseSet.ToString(), items.Ranges, isNegated);
     }
 
     /// <summary>
-    /// Read one item of a class. The result is <c>null</c> if the item is not one character.
+    /// The option <c>xx</c> ignores the spaces and tabs in a class.
     /// </summary>
-    /// <param name="set">The items of the class that are not one character.</param>
-    /// <param name="caseSet">The categories for one case of letters.</param>
-    /// <param name="hasComplement">Does the class contain all surrogate pairs?</param>
-    private int? ReadClassItem(StringBuilder set, StringBuilder caseSet, ref bool hasComplement)
+    private void SkipClassSpaces()
+    {
+        while (_options.HasExtendedClasses && !IsEnd && _pattern[_position] is ' ' or '\t')
+            _position++;
+    }
+
+    /// <summary>
+    /// Is the position at a hyphen between two characters? A hyphen before the closing bracket is a character.
+    /// </summary>
+    private bool IsRange()
+    {
+        if (IsEnd || _pattern[_position] != '-')
+            return false;
+
+        var next = _position + 1;
+        while (_options.HasExtendedClasses && next < _pattern.Length && _pattern[next] is ' ' or '\t')
+            next++;
+
+        return next < _pattern.Length && _pattern[next] != ']';
+    }
+
+    private void AddClassRange(ClassItems items, int first, int last)
+    {
+        if (first <= LastUtf16Unit)
+        {
+            items.Set.Append(Escape(first));
+            if (last > first)
+                items.Set.Append('-').Append(Escape(Math.Min(last, LastUtf16Unit)));
+        }
+
+        items.Ranges.AddRange(first, last, _options.IgnoresCase);
+    }
+
+    /// <summary>
+    /// Read one item of a class. The result is <c>null</c> if the item is not one character. The method then adds it to the
+    /// <paramref name="items"/>.
+    /// </summary>
+    private int? ReadClassItem(ClassItems items)
     {
         if (IsPosixClass())
         {
             _position += 2;
             var isComplement = TryRead("^");
             var name = ReadUntil(':');
-            if (!PosixClasses.TryGetValue(name, out var posixClass))
-                throw new FormatException("The class of POSIX is not correct.");
-
             _position++;
-            hasComplement |= isComplement;
-            (name is "lower" or "upper" ? caseSet : set).Append(isComplement ? posixClass.Complement ?? throw new NotSupportedException("The class of POSIX is not supported.") : posixClass.Set);
+            AddSet(PcreCharacterSet.GetPosixClass(name, isComplement) ?? throw new FormatException("The class of POSIX is not correct."), name is "lower" or "upper");
             return null;
         }
 
@@ -900,22 +932,25 @@ internal sealed class PcreTranslator
             while (_position < end)
             {
                 var codePoint = ReadCharacter();
-                if (codePoint > LastUtf16Unit)
-                    throw new NotSupportedException("A quoted surrogate pair in a class is not supported.");
-
-                set.Append(Escape(codePoint));
+                AddClassRange(items, codePoint, codePoint);
             }
 
             _position += 2;
             return null;
         }
 
-        if (!TryReadSet(out var escapedSet, out var isEscapedComplement, out var dependsOnCase))
+        if (!TryReadSet(out var set, out var dependsOnCase))
             return ReadEscapedCharacter(isInClass: true);
 
-        hasComplement |= isEscapedComplement;
-        (dependsOnCase ? caseSet : set).Append(escapedSet);
+        AddSet(set, dependsOnCase);
         return null;
+
+        void AddSet(PcreCharacterSet added, bool isCaseSet)
+        {
+            (isCaseSet ? items.CaseSet : items.Set).Append(added.Basic);
+            if (_isExact)
+                items.Ranges.AddCategories(added.Categories);
+        }
     }
 
     /// <summary>
@@ -934,23 +969,21 @@ internal sealed class PcreTranslator
     }
 
     /// <summary>
-    /// Add the surrogate pairs of a range of characters.
+    /// The options of a part of the pattern.
     /// </summary>
-    private static void AddPairs(List<string> pairs, int first, int last)
-    {
-        var (firstPair, lastPair) = (char.ConvertFromUtf32(first), char.ConvertFromUtf32(last));
-        if (firstPair[0] == lastPair[0])
-        {
-            pairs.Add($"{Escape(firstPair[0])}[{Escape(firstPair[1])}-{Escape(lastPair[1])}]");
-            return;
-        }
+    /// <param name="IgnoresCase">The option <c>i</c>.</param>
+    /// <param name="IsMultiline">The option <c>m</c>.</param>
+    /// <param name="IsExtended">The option <c>x</c>. The pattern can have spaces and comments.</param>
+    /// <param name="HasExtendedClasses">The option <c>xx</c>. A class can also have spaces.</param>
+    /// <param name="IsUngreedy">The option <c>U</c>. A quantifier is lazy without a question mark.</param>
+    /// <param name="HasOnlyNamedGroups">The option <c>n</c>. A group without a name has no number.</param>
+    private readonly record struct PatternOptions(
+        bool IgnoresCase, bool IsMultiline, bool IsExtended, bool HasExtendedClasses, bool IsUngreedy, bool HasOnlyNamedGroups);
 
-        pairs.Add($@"{Escape(firstPair[0])}[{Escape(firstPair[1])}-\uDFFF]");
-        if (lastPair[0] - firstPair[0] > 1)
-            pairs.Add($@"[{Escape(firstPair[0] + 1)}-{Escape(lastPair[0] - 1)}][\uDC00-\uDFFF]");
-
-        pairs.Add($@"{Escape(lastPair[0])}[\uDC00-{Escape(lastPair[1])}]");
-    }
+    /// <summary>
+    /// The items of a class. See the parameters of <see cref="GetClassPattern"/>.
+    /// </summary>
+    private readonly record struct ClassItems(StringBuilder Set, StringBuilder CaseSet, SupplementaryRanges Ranges);
 
     /// <param name="Pattern">The pattern of .NET.</param>
     /// <param name="GroupCount">The number of groups.</param>

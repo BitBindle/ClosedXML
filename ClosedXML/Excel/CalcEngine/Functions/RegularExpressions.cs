@@ -111,7 +111,11 @@ internal static class RegularExpressions
         {
             replacement ??= PcreReplacement.Parse(replacementText, pattern);
             if (replacement is null)
+            {
+                // The calculation does not have all items of a replacement of Excel.
+                CalculationRecorder.Current?.EngineDifference();
                 return XLError.IncompatibleValue;
+            }
 
             // The start of a match can be in the previous match, if the pattern has \K after a look at the text before.
             result.Append(text, end, Math.Max(match.Start - end, 0));
@@ -175,7 +179,7 @@ internal static class RegularExpressions
     }
 
     /// <summary>
-    /// Calculate the result of a search. A search that needs too much time is <c>#VALUE!</c>, as in Excel.
+    /// Calculate the result of a search. A search that needs too much time or memory is <c>#VALUE!</c>, as in Excel.
     /// </summary>
     private static AnyValue Search(Func<AnyValue> search)
     {
@@ -183,7 +187,7 @@ internal static class RegularExpressions
         {
             return search();
         }
-        catch (RegexMatchTimeoutException)
+        catch (Exception ex) when (ex is RegexMatchTimeoutException or NotSupportedException)
         {
             CalculationRecorder.Current?.EngineDifference();
             return XLError.IncompatibleValue;

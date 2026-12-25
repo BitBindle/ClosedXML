@@ -273,6 +273,7 @@ internal static class GroupedArrays
 
         // A column with results can sort the groups only without other columns.
         var maxColumn = array is { Width: 1, Height: 1 } ? keyCount + resultCount : keyCount;
+        var columns = new HashSet<int>();
         foreach (var item in array)
         {
             ctx.ThrowIfCancelled();
@@ -285,7 +286,7 @@ internal static class GroupedArrays
                 return false;
 
             // The first number of a column decides its order.
-            if (!sortOrder.Exists(x => Math.Abs(x) == Math.Abs((int)number)))
+            if (columns.Add(Math.Abs((int)number)))
                 sortOrder.Add((int)number);
         }
 

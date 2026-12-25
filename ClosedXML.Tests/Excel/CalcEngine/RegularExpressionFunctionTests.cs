@@ -124,6 +124,10 @@ public class RegularExpressionFunctionTests
     [TestCase("[[:upper:]]", "aB", "x", "ax")]
     [TestCase("[[:punct:]]+", "$+.a£", "x", "xa£")]
     [TestCase("[[:]+", "[:a", "x", "xa")]
+    [TestCase("[[:graph:]]+", "a\u061C\u180E\u2066b\u00AD", "x", "x\u061C\u180E\u2066x")] // The other characters change only the direction
+    [TestCase("[[:print:]]+", "a\u061C\u180E \u2066b\u00AD", "x", "x\u061Cx\u2066x")]
+    [TestCase("[[:^print:]]+", "a\u061C\u180E \u2066b\u00AD", "x", "ax\u180E xb\u00AD")]
+    [TestCase("\\s\\S", "\u180E\u0085a", "x", "\u180Ex")]
     [TestCase("\\h+|\\v+", "a \t\nb\u00A0", "x", "axxbx")]
     [TestCase("\\H+", "a \n", "x", "x x")]
     [TestCase("\\V+", "a \n", "x", "x\n")]
@@ -157,6 +161,15 @@ public class RegularExpressionFunctionTests
     [TestCase("(?x) a [ ] b # c\n c", "a bc", "x", "x")]
     [TestCase("(?x:a b)c d", "abc d", "x", "x")]
     [TestCase("a(?#c)+", "aa", "x", "x")]
+    [TestCase("(?xx) [ a b ] [^ c] [ d - e ] ", "b.e", "x", "x")]
+    [TestCase("(?xx)(?x)[ a]", "b a", "x", "bxx")]
+    [TestCase("(?x)[ a]", "b a", "x", "bxx")]
+    [TestCase("(?n)(a)(?<n>b)", "ab", "${n}", "b")]
+    [TestCase("(?n)(a)(?-n)(b)", "ab", "$1", "b")]
+    [TestCase("(?U)a+", "aaa", "x", "xxx")]
+    [TestCase("(?U)a+?", "aaa", "x", "x")]
+    [TestCase("(?U)a++", "aaa", "x", "x")]
+    [TestCase("(?U-U)a+", "aaa", "x", "x")]
     // One character with two UTF-16 units
     [TestCase(".", "a😀", "x", "xx")]
     [TestCase("[😀-😂]", "😁😃", "x", "x😃")]
@@ -171,6 +184,44 @@ public class RegularExpressionFunctionTests
     [TestCase("", "😀", "x", "x😀x")]
     [TestCase("[😀]|[^😀]", "a", "x", "x")]
     [TestCase("[😀]", "a", "x", "a")]
+    [TestCase("\\p{C}", "a😀", "", "a😀")] // The half of a pair is not a character
+    [TestCase("[\\x{100}-\\x{FFFF}]", "😀", "", "😀")]
+    [TestCase("[^\\x{100}-\\x{FFFF}]", "😀日", "", "日")]
+    [TestCase("\\p{Any}", "😀", "x", "x")]
+    [TestCase("^[\\x{80}-\\x{10FFFF}]{2}$", "😀", "x", "😀")]
+    [TestCase("^[\\x{80}-\\x{10FFFF}]$", "😀", "x", "x")]
+    [TestCase("[\\s\\S]", "😀", "x", "x")]
+    [TestCase("\\p{So}", "a😀", "x", "ax")] // The categories of characters after U+FFFF
+    [TestCase("\\P{So}", "a😀", "x", "x😀")]
+    [TestCase("[^\\p{So}]", "a😀", "x", "x😀")]
+    [TestCase("\\w+", "𠮷野家😀", "x", "x😀")]
+    [TestCase("\\pL+", "𠮷野家1", "x", "x1")]
+    [TestCase("[[:alpha:]]+", "𠮷野家1", "x", "x1")]
+    [TestCase("[[:^alpha:]]", "𠮷😀", "x", "𠮷x")]
+    [TestCase("[[:^print:]]", "a😀\n", "x", "a😀x")]
+    [TestCase("[^[:print:]]", "a😀\n", "x", "a😀x")]
+    [TestCase("[^[:^print:]]", "a😀\n", "x", "xx\n")]
+    [TestCase("\\d", "𝟘1", "x", "xx")]
+    [TestCase("\\D", "𝟘😀", "x", "𝟘x")]
+    [TestCase("[\\D]", "𝟘😀", "x", "𝟘x")]
+    [TestCase("\\W", "𠮷😀", "x", "𠮷x")]
+    [TestCase("\\S", "😀 ", "x", "x ")]
+    [TestCase("\\s", "😀 ", "x", "😀x")]
+    [TestCase("\\p{Lu}", "𐐀𐐨", "x", "x𐐨")]
+    [TestCase("\\p{L&}\\P{L&}", "𐐨😀", "x", "x")]
+    [TestCase("[\\p{Lu}\\x{1F600}]", "𐐀😀😁", "x", "xx😁")]
+    [TestCase("[^\\p{Lu}\\x{1F600}]", "𐐀😀😁", "x", "𐐀😀x")]
+    [TestCase("[\\Q😀-\\E]", "😀-😁", "x", "xx😁")]
+    [TestCase("\\b", "𠮷😀𠮷", "-", "-𠮷-😀-𠮷-")]
+    [TestCase("\\B", "𠮷𠮷😀", "-", "𠮷-𠮷😀-")]
+    [TestCase("\\b", "a½", "-", "-a½-")] // PCRE2 counts each number as a part of a word
+    [TestCase("\\b", "a‍b", "-", "-a-‍-b-")]
+    [TestCase("(?<=\\pL)\\p{So}(?!\\pL)", "𠮷😀😁a", "x", "𠮷x😁a")]
+    [TestCase("(?<=[^a])b", "😀bab", "x", "😀xab")]
+    [TestCase("\\p{Xan}+\\P{Xan}", "a1-", "x", "x")]
+    [TestCase("\\p{Xwd}\\p{Xsp}\\p{Xps}", "a  ", "x", "x")]
+    [TestCase("[[:^punct:]]+", "a$£.", "x", "x$x.")]
+    [TestCase("\\N{U+41}[\\N{U+1F600}]", "A😀", "x", "x")]
     public void Pattern_has_syntax_of_pcre2(string pattern, string text, string replacement, string expected)
     {
         Assert.AreEqual(expected, Replace(text, pattern, replacement));
@@ -180,7 +231,21 @@ public class RegularExpressionFunctionTests
     [TestCase("[[:lower:]]", "aB", "xB")]
     [TestCase("[\\p{Ll}b]", "aBC", "xxC")]
     [TestCase("[^\\P{Lu}b]", "aBC", "aBx")]
+    [TestCase("\\p{Lu}", "𐐀𐐨", "x𐐨")]
+    [TestCase("[\\p{Ll}b]", "𐐀𐐨B", "𐐀xx")]
+    [TestCase("[^\\p{Ll}b]", "𐐀𐐨B", "x𐐨B")]
     public void Category_of_letters_keeps_its_case(string pattern, string text, string expected)
+    {
+        Assert.AreEqual(expected, Replace(text, pattern, "x", ignoresCase: true));
+    }
+
+    [TestCase("𐐀+", "𐐀𐐨𐐁", "x𐐁")]
+    [TestCase("[𐐀-𐐂]+", "𐐀𐐨𐐁𐐩𐐃", "x𐐃")]
+    [TestCase("[^𐐀]", "𐐀𐐨𐐁", "𐐀𐐨x")]
+    [TestCase("(?-i)𐐀", "𐐀𐐨", "x𐐨")]
+    [TestCase("(?-i:𐐀)𐐀", "𐐀𐐨", "x")]
+    [TestCase("(?^)𐐀", "𐐀𐐨", "x𐐨")]
+    public void Pattern_ignores_case_of_letters_with_two_units(string pattern, string text, string expected)
     {
         Assert.AreEqual(expected, Replace(text, pattern, "x", ignoresCase: true));
     }
@@ -202,7 +267,6 @@ public class RegularExpressionFunctionTests
     [TestCase("[\\d-z]")]
     [TestCase("[a-\\d]")]
     [TestCase("[[:abc:]]")]
-    [TestCase("[[:^punct:]]")]
     [TestCase("a\\")]
     [TestCase("\\y")]
     [TestCase("\\u0041")]
@@ -222,14 +286,16 @@ public class RegularExpressionFunctionTests
     [TestCase("(?1)(a)")]
     [TestCase("(?R)")]
     [TestCase("(?|a|b)")]
-    [TestCase("(?xx)a")]
+    [TestCase("(?J)a")]
     [TestCase("(?(1)a|b)")]
     [TestCase("(?(R)a|b)")]
     [TestCase("(?(?:a)a|b)")]
     [TestCase("(?(DEFINE)a)")]
     [TestCase("(*SKIP)a")]
     [TestCase("\\X")]
-    [TestCase("\\N{U+41}")]
+    [TestCase("\\N{A}")]
+    [TestCase("\\N{U+}")]
+    [TestCase("[\\N]")]
     [TestCase("\\p")]
     [TestCase("\\p{Han}")]
     [TestCase("\\p{Lu")]
@@ -237,7 +303,6 @@ public class RegularExpressionFunctionTests
     [TestCase("\\x{110000}")]
     [TestCase("\\x{}")]
     [TestCase("\\o{8}")]
-    [TestCase("[\\Q😀\\E]")]
     public void Pattern_without_equivalent_is_error(string pattern)
     {
         Assert.AreEqual("#VALUE!", Replace("a", pattern, "x"));
@@ -265,6 +330,7 @@ public class RegularExpressionFunctionTests
     [TestCase("\\L\\u$0$0", "Bcbc")]
     [TestCase("\\l\\U$0", "bC")]
     [TestCase("\\Uß\u0131\u01C6-\\LΣΑΣ-Σa", "ßI\u01C4-σας-σa")]
+    [TestCase("\\U𐐨a\\L𐐀A\\E\\u𐐨a\\l𐐀A", "𐐀A𐐨a𐐀a𐐨A")]
     [TestCase("\\400", "#VALUE!")] // 40 is not a group
     [TestCase("$3", "#VALUE!")]
     [TestCase("$x", "#VALUE!")]
@@ -297,6 +363,37 @@ public class RegularExpressionFunctionTests
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    // The set of a category is long, if it has the characters after U+FFFF.
+    [Test]
+    public void Pattern_for_text_with_surrogate_pairs_that_is_too_long_is_error()
+    {
+        var pattern = string.Concat(Enumerable.Repeat("\\w", 5000));
+        Assert.AreEqual("#VALUE!", Replace("😀", pattern, "x"));
+        Assert.AreEqual("a", Replace("a", pattern, "x"));
+    }
+
+    [TestCase("\"a\",\"\\X\",\"x\"")] // The pattern
+    [TestCase("\"a\",\"(a)\",\"${1:+x:y}\"")] // The replacement
+    [TestCase("REPT(\"a\",100)&\"b\",\"^(a+)+$\",\"x\"")] // The time limit
+    [TestCase("\"b\",\"(a)\",\"${1:+x:y}\"", false)] // Without a match, the result is the same as in Excel
+    [TestCase("\"a\",\"(a)\",\"$1\"", false)]
+    public void Search_that_can_be_different_in_excel_is_recorded(string arguments, bool isRecorded = true)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet().Cell("A1").FormulaA1 = $"REGEXREPLACE({arguments})";
+        var records = new List<XLCalculationRecord>();
+        wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+        Assert.AreEqual(isRecorded, records.Exists(x => x.Kind == XLCalculationRecordKind.EngineDifference));
+    }
+
+    // The engine of .NET 10 throws an IndexOutOfRangeException for this pattern. The match of PCRE2 is one of the letters Ⅳ.
+    [Test]
+    public void Failure_of_search_is_error()
+    {
+        var result = Replace("é\u0301𝟘ⅣⅣb𐄇𑀀", "(?U:(\\B|b)+)*+(?<=(?xx: [ \\d ] ))\\pL?\\D", "x");
+        Assert.That(result, Is.AnyOf("#VALUE!", "é\u0301𝟘xⅣb𐄇𑀀"));
     }
 
     [Test]
