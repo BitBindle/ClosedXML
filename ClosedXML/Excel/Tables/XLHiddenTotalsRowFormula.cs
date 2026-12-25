@@ -74,6 +74,19 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Write the name of the table in the structured references that omit it.
+        /// </summary>
+        /// <returns>Did the formula change?</returns>
+        internal bool TryAddTableName()
+        {
+            var oldText = _text;
+            if (oldText.Contains('['))
+                Modify(new TableNameVisitor(_table.Name));
+
+            return _text != oldText;
+        }
+
+        /// <summary>
         /// Write the formula to the cell of the new totals row.
         /// </summary>
         internal void WriteTo(XLCell totalsCell)
@@ -90,6 +103,19 @@ namespace ClosedXML.Excel
         private void Modify(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
             _text = XLCellFormula.ShiftText(_text, _table.Worksheet.Name, new Point(1, 1), visitor);
+        }
+
+        private sealed class TableNameVisitor(string tableName) : ColumnReferenceVisitor
+        {
+            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+            {
+                return KeepOuterSpaces(ctx, range, string.Concat(tableName, ctx.Formula.AsSpan(range.Start, range.End - range.Start).Trim()));
+            }
+
+            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+            {
+                return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+            }
         }
 
         /// <summary>

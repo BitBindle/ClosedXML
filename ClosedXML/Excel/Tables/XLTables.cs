@@ -258,7 +258,7 @@ namespace ClosedXML.Excel
         void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
         {
             var tables = GetAllTables();
-            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
+            foreach (var formula in tables.SelectMany(table => table.TotalsRowFormulasWithoutCell))
                 formula.RenameFields(rename);
 
             foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))

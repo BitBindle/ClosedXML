@@ -1653,7 +1653,8 @@ namespace ClosedXML.Excel
 
             ReadColumnFormulas(isRemoval: false);
             ReadTotals();
-            var movedFormulas = GetMovedTotalsRowFormulas(range, totalsRowChanged);
+            WriteTableNameInTotals(Area.FromRangeAddress(range.RangeAddress));
+            _movedTotalsRowFormulas = GetMovedTotalsRowFormulas(range, totalsRowChanged);
             var oldColumns = _fieldNames.Values.ToDictionary(f => f, f => Area.LeftColumn + f.Index);
 
             var firstRow = range.Row(1);
@@ -1743,7 +1744,7 @@ namespace ClosedXML.Excel
                 {
                     foreach (var f in this._fieldNames.Values.Cast<XLTableField>())
                     {
-                        f.RestoreTotalsRowFormula(movedFormulas.GetValueOrDefault(f));
+                        f.RestoreTotalsRowFormula(_movedTotalsRowFormulas.GetValueOrDefault(f));
                         var fieldColumn = f.Index + 1;
                         var c = ShownTotalsRow().Cell(fieldColumn);
                         if (!string.IsNullOrEmpty(f.TotalsRowLabel))
@@ -1755,10 +1756,33 @@ namespace ClosedXML.Excel
                 if (totalsRowChanged <= 0)
                     RemoveOldTotals(oldColumns, oldTotalsRowNumber, insertedColumns);
                 else
-                    RestoreTotalsOfRemovedFields(oldColumns, movedFormulas);
+                    RestoreTotalsOfRemovedFields(oldColumns);
             }
 
+            _movedTotalsRowFormulas = [];
             return this;
+        }
+
+        /// <summary>
+        /// Write the name of the table in the custom formulas of the totals that <see cref="Resize(IXLRange)"/> puts outside the
+        /// table. There, a reference without the name has no table.
+        /// </summary>
+        /// <param name="newArea">The new area of the table.</param>
+        private void WriteTableNameInTotals(Area newArea)
+        {
+            // The formulas do not use a table that the sheet does not list.
+            if (!ShowTotalsRow || !IsInTables)
+                return;
+
+            var area = Area;
+            foreach (var field in _fieldNames.Values)
+            {
+                var column = area.LeftColumn + field.Index;
+                if ((column < newArea.LeftColumn || column > newArea.RightColumn) &&
+                    field.GetCustomTotalsRowFormula() is { } formula &&
+                    formula.TryAddTableName())
+                    formula.WriteTo(Worksheet.Cell(area.BottomRow, column));
+            }
         }
 
         /// <summary>
@@ -1789,13 +1813,13 @@ namespace ClosedXML.Excel
         /// Write the labels and the formulas of the user for the removed columns. The table deleted them with the old totals row,
         /// so they move to the new totals row.
         /// </summary>
-        private void RestoreTotalsOfRemovedFields(Dictionary<XLTableField, int> oldColumns, Dictionary<XLTableField, XLHiddenTotalsRowFormula> movedFormulas)
+        private void RestoreTotalsOfRemovedFields(Dictionary<XLTableField, int> oldColumns)
         {
             var area = Area;
             foreach (var (field, column) in oldColumns.Where(x => x.Value < area.LeftColumn || x.Value > area.RightColumn))
             {
                 var cell = Worksheet.Cell(area.BottomRow, column);
-                if (movedFormulas.TryGetValue(field, out var formula))
+                if (_movedTotalsRowFormulas.TryGetValue(field, out var formula))
                     formula.WriteTo(cell);
                 else if (field.TotalsRowLabelText is not null)
                     cell.SetValue(field.TotalsRowLabel, setTableHeader: false, checkMergedRanges: true);
@@ -2486,6 +2510,16 @@ namespace ClosedXML.Excel
 
             return formulas;
         }
+
+        /// <summary>
+        /// The custom formulas of the totals during <see cref="Resize(IXLRange)"/>, when the sheet does not have them.
+        /// </summary>
+        private Dictionary<XLTableField, XLHiddenTotalsRowFormula> _movedTotalsRowFormulas = [];
+
+        /// <summary>
+        /// The custom formulas of the totals that the sheet does not have. They need the new names of the fields.
+        /// </summary>
+        internal IEnumerable<XLHiddenTotalsRowFormula> TotalsRowFormulasWithoutCell => HiddenTotalsRowFormulas.Concat(_movedTotalsRowFormulas.Values);
 
         internal IEnumerable<XLCalculatedColumnFormula> CalculatedColumnFormulas => _fieldNames.Values.Select(f => f.CalculatedColumnFormula).OfType<XLCalculatedColumnFormula>();
 

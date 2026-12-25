@@ -123,7 +123,7 @@ public class TableTotalCellTests
         ws.Cell("A1").FormulaA1 = "K1";
         ws.Cell("F1").FormulaA1 = "SUM(T[A])";
         ws.Cell("F2").FormulaA1 = "F2+F1";
-        ws.Cell("F3").FormulaA1 = "UPPER(\"i\"&T[[#Headers],[A]])";
+        ws.Cell("F3").FormulaA1 = "UPPER(\"i\")&IFERROR(T[[#Headers],[A]],1)";
         wb.RecalculateAllFormulas([]);
 
         ws.Cell("K1").Value = "x:y";
@@ -134,6 +134,30 @@ public class TableTotalCellTests
         Assert.AreEqual((XLCellValue)XLError.CellReference, ws.Cell("F1").CachedValue);
         CollectionAssert.AreEqual(new[] { "F2" }, failed.Select(cell => cell.Address.ToString()));
         CollectionAssert.AreEqual(new[] { "F3" }, records.Select(record => record.Cell.Address.ToString()));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Recalculation_with_collections_uses_the_last_result_of_each_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("K1").Value = "A";
+        ws.Cell("A1").FormulaA1 = "K1";
+
+        // The first pass fails, because the cell is in a cycle. Then the reference becomes an error, and the formula has a value.
+        ws.Cell("F1").FormulaA1 = "IF(ISNUMBER(SUM(T[A])),INDIRECT(\"F1\"),1)";
+        ws.Cell("F2").FormulaA1 = "UPPER(\"i\"&T[[#Headers],[A]])";
+        wb.RecalculateAllFormulas([]);
+
+        ws.Cell("K1").Value = "x:y";
+        var failed = new List<IXLCell>();
+        var records = new List<XLCalculationRecord>();
+        wb.RecalculateAllFormulas(failed, records);
+
+        Assert.AreEqual(((XLCellValue)1, (XLCellValue)XLError.CellReference), (ws.Cell("F1").CachedValue, ws.Cell("F2").CachedValue));
+        CollectionAssert.IsEmpty(failed);
+        CollectionAssert.IsEmpty(records);
     }
 
     private static readonly TestCaseData[] FormulaWrites =
@@ -211,6 +235,45 @@ public class TableTotalCellTests
 
         Assert.AreEqual(("MAX(B2:B4)", "label"), (ws.Cell(expectedRow, 2).FormulaA1, ws.Cell(expectedRow, 3).GetText()));
         Assert.AreEqual((XLCellValue)expectedSum, table.Field("A").TotalsCell!.Value);
+    }
+
+    [TestCase("A1:B7", "A7", "C7")]
+    [TestCase("A1:B3", "A3", "C5")]
+    [TestCase("A1:B5", "A5", "C5")]
+    [Issue("230")]
+    public void Total_of_the_user_does_not_use_a_new_field_with_the_name_of_a_removed_column(string range, string totalsCell, string removedTotalsCell)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { ("A", "B", "C"), (3, 1, 7), (1, 2, 8), (2, 3, 9) }).CreateTable("T").SetShowTotalsRow();
+        ws.Cell("A5").FormulaA1 = "SUM([C])";
+        ws.Cell("C5").FormulaA1 = "MAX([C])+SUM( [B] )+SUM(T[A])";
+
+        table.Resize(range);
+
+        Assert.AreEqual("SUM(#REF!)", ws.Cell(totalsCell).FormulaA1);
+        Assert.AreEqual("MAX(#REF!)+SUM( T[B] )+SUM(T[A])", ws.Cell(removedTotalsCell).FormulaA1);
+
+        table.Field("B").Name = "C";
+        Assert.AreEqual(("SUM(#REF!)", (XLCellValue)XLError.CellReference), (ws.Cell(totalsCell).FormulaA1, ws.Cell(totalsCell).Value));
+        Assert.AreEqual("MAX(#REF!)+SUM( T[C] )+SUM(T[A])", ws.Cell(removedTotalsCell).FormulaA1);
+    }
+
+    [TestCase("A1:A7", "B7")]
+    [TestCase("A1:A5", "B5")]
+    [TestCase("A1:A4", "B5")]
+    [Issue("230")]
+    public void Total_of_the_user_has_its_table_and_its_type_when_the_table_loses_its_column(string range, string totalsCell)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { ("A", "B"), (3, 1), (1, 2), (2, 3) }).CreateTable("T").SetShowTotalsRow();
+        ws.Range("B5:B5").FormulaArrayA1 = "MAX([A])";
+
+        table.Resize(range);
+
+        var cell = ws.Cell(totalsCell);
+        Assert.AreEqual(("MAX(T[A])", true, (XLCellValue)3), (cell.FormulaA1, cell.HasArrayFormula, cell.Value));
     }
 
     [Test]
