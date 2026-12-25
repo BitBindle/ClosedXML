@@ -18,9 +18,6 @@ namespace ClosedXML.Excel.InsertData
 
             IEnumerable<IInsertDataReader> CreateReaders()
             {
-                if (!_data.Any())
-                    yield break;
-
                 List<object?> itemsOfSameType = new List<object?>();
                 Type? previousType = null;
 
