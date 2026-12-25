@@ -506,10 +506,9 @@ namespace ClosedXML.Tests.Excel
         [TestCase("SUM(A:A)+SUM(5:5)+Rate!A5", "none", "SUM(A:A)+SUM(5:5)+Rate!A5")]
         [TestCase("SUM(", "none", "SUM(")]
 
-        // The spill of a reference, and a defined name that is equal to the internal name of a reference.
+        // The spill of a reference.
         [TestCase("SUM(B5#)", "none", "SUM(B5#)")]
         [TestCase("SUM(B5#)", "delete of a column", "SUM(#REF!)")]
-        [TestCase("A5+_ClosedXML.TotalsRow.1+B5", "append", "A7+_ClosedXML.TotalsRow.1+B7")]
 
         // The table gets more rows or fewer rows.
         [TestCase("$A$5/B5+A8", "append", "$A$7/B7+A10")]
@@ -566,9 +565,9 @@ namespace ClosedXML.Tests.Excel
 
         // The sheet gets a new name.
         [TestCase("Main!A5/B5+Main!A8", "new name of the sheet", "'New name'!A5/B5+'New name'!A8")]
-        public void Hidden_totals_row_keeps_the_references_to_its_cells(string formula, string change, string expectedFormula)
+        public void Formula_of_a_totals_row_follows_the_cells(string formula, string change, string expectedFormula)
         {
-            // The table with the visible totals row shows how the formula of a cell changes.
+            // The formula of a hidden totals row changes like the formula of a usual cell.
             foreach (var isHidden in new[] { false, true })
             {
                 using var wb = new XLWorkbook();
@@ -577,20 +576,42 @@ namespace ClosedXML.Tests.Excel
                 wb.AddWorksheet("Rate");
                 table.ShowTotalsRow = true;
                 table.Field("C").TotalsRowFormulaA1 = formula;
+                var usualCell = table.Worksheet.Cell("Z100");
+                usualCell.FormulaA1 = formula;
                 table.ShowTotalsRow = !isHidden;
 
                 foreach (var step in change.Split("; "))
                     ChangeSheet(table, step);
 
                 table.ShowTotalsRow = true;
-                Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
+                usualCell = table.Worksheet.CellsUsed(cell => cell.HasFormula && cell.Address.RowNumber > 50).Single();
+                Assert.AreEqual(isHidden ? usualCell.FormulaA1 : expectedFormula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
                 Assert.AreEqual(XLTotalsRowFunction.Custom, table.Field("C").TotalsRowFunction);
             }
         }
 
-        [TestCase("A1:C7", "B8/C8+SUM(C2:C8)")]
-        [TestCase("A1:C3", "B4/C4+SUM(C2:C4)")]
-        public void Resize_keeps_the_references_of_the_hidden_totals_row(string area, string expectedFormula)
+        // The hide of the totals row deletes the cells A5:C5, and the show inserts new cells.
+        [TestCase("SUM(B2:B5)", "append", "SUM(B2:B4)")]
+        [TestCase("A5/B5+A8", "move down", "#REF!/#REF!+A10")]
+        [TestCase("SUM(A5:E5)", "append", "SUM(D5:E5)")]
+        [TestCase("SUM(B2:C5)", "delete of a column", "SUM(B2:B4)")]
+        public void Formula_of_a_hidden_totals_row_changes_with_the_sheet(string formula, string change, string expectedFormula)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = formula;
+            table.ShowTotalsRow = false;
+
+            ChangeSheet(table, change);
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1);
+        }
+
+        [TestCase("A1:C7", "#REF!/#REF!+SUM(C2:C4)")]
+        [TestCase("A1:C3", "#REF!/#REF!+SUM(B2:B5)")]
+        public void Resize_does_not_change_the_formula_of_the_hidden_totals_row(string area, string expectedFormula)
         {
             using var wb = new XLWorkbook();
             var table = AddTable(wb, "A", "B", "C");
@@ -605,6 +626,26 @@ namespace ClosedXML.Tests.Excel
             table.ShowTotalsRow = true;
 
             Assert.AreEqual(expectedFormula, table.Field("C").TotalsRowFormulaA1);
+        }
+
+        [Test]
+        [Issue("209")]
+        public void Reference_to_a_hidden_totals_row_is_an_error()
+        {
+            // Excel gives this formula after the same steps.
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = ws.Cell("A5").InsertTable(new[] { ("one", 1, 10), ("two", 2, 20), ("three", 3, 30) }, "T");
+            table.ShowTotalsRow = true;
+            table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+            table.Field(2).TotalsRowFormulaA1 = "SUM(A9:B9,E9:F9)";
+
+            table.ShowTotalsRow = false;
+            ws.Row(7).InsertRowsAbove(1);
+            table.ShowTotalsRow = true;
+
+            Assert.AreEqual("SUM(#REF!,E10:F10)", ws.Cell("C10").FormulaA1);
+            Assert.AreEqual(6, ws.Cell("B10").Value);
         }
 
         [TestCase("A1:C8", 8, "A8/$B$8+SUM(B2:B8)")]
@@ -627,6 +668,42 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(expectedFormula, loaded.Worksheets.Single().Table("T").Field("C").TotalsRowFormulaA1);
         }
 
+        // The table gets more rows. The cells between the old and the new totals row move up.
+        [TestCase("SUM(B2:B4)", "A1:C8", "SUM(B2:B4)")]
+        [TestCase("SUM(B5:B6)", "A1:C8", "SUM(B8)")]
+        [TestCase("SUM(B3:B10)", "A1:C8", "SUM(B3:B10)")]
+        [TestCase("SUM(B7:B10)+B6", "A1:C8", "SUM(B6:B10)+B5")]
+        [TestCase("SUM(A5:D5)+SUM(D5:E9)", "A1:C8", "SUM(A5:D5)+SUM(D5:E9)")]
+        [TestCase("SUM(A:A)+SUM(5:5)", "A1:C8", "SUM(A:A)+SUM(5:5)")]
+        [TestCase("Main!A5+Other!A5", "A1:C8", "Main!A8+Other!A5")]
+
+        // The table gets fewer rows. The cells from the new totals row move down.
+        [TestCase("SUM(B2:B4)", "A1:C3", "SUM(B2:B5)")]
+        [TestCase("SUM(B4:B5)", "A1:C3", "SUM(B3)")]
+        [TestCase("SUM(B3:B10)+B7", "A1:C3", "SUM(B3:B11)+B8")]
+        [TestCase("SUM(B1048576)", "A1:C3", "SUM(#REF!)")]
+        [TestCase("SUM(B1048576#)+SUM(B7#)", "A1:C3", "SUM(#REF!)+SUM(B8#)")]
+
+        // The insert also moves the cells below the new columns of the table.
+        [TestCase("SUM(D5:E5)", "A1:E3", "SUM(D6:E6)")]
+        [TestCase("SUM(D2:D10)", "A1:E3", "SUM(D2:D11)")]
+        [TestCase("SUM(A5:D5)", "A1:E3", "SUM(A6:D6)")]
+        [TestCase("SUM(D5:E5)", "A1:E8", "SUM(D5:E5)")]
+        [Issue("209")]
+        public void Resize_changes_the_references_of_the_totals_row(string formula, string newRange, string expected)
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.Worksheet.Name = "Main";
+            wb.AddWorksheet("Other");
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = formula;
+
+            table.Resize(newRange);
+
+            Assert.AreEqual(expected, table.Field("C").TotalsRowFormulaA1);
+        }
+
         [TestCase("dynamic")]
         [TestCase("array")]
         [TestCase("normal")]
@@ -636,7 +713,7 @@ namespace ClosedXML.Tests.Excel
             var table = AddTable(wb, "A", "B");
             var ws = table.Worksheet;
             table.ShowTotalsRow = true;
-            table.Field("B").TotalsRowFormulaA1 = "SUM(A2:A4*B2:B4)+A5";
+            table.Field("B").TotalsRowFormulaA1 = "SUM(A2:A4*B2:B4)";
             var cell = ws.Cell("B5");
             if (type == "dynamic")
                 cell.SetDynamicFormulaA1(cell.FormulaA1);
@@ -648,7 +725,7 @@ namespace ClosedXML.Tests.Excel
             table.Resize("A1:B6");
 
             cell = ws.Cell("B6");
-            Assert.AreEqual("SUM(A2:A4*B2:B4)+A6", cell.FormulaA1);
+            Assert.AreEqual("SUM(A2:A4*B2:B4)", cell.FormulaA1);
             Assert.AreEqual(type == "dynamic", cell.HasDynamicFormula);
             Assert.AreEqual(type == "array", cell.HasArrayFormula);
             if (type != "normal")
@@ -661,7 +738,7 @@ namespace ClosedXML.Tests.Excel
             using var wb = new XLWorkbook();
             var table = AddTable(wb, "A", "B");
             table.ShowTotalsRow = true;
-            table.Field("B").TotalsRowFormulaA1 = "SUM(B2:B4)+A5";
+            table.Field("B").TotalsRowFormulaA1 = "SUM(B2:B4)+A9";
             table.ShowTotalsRow = false;
 
             // The move of the first table does not change the formula of the copy.
@@ -670,115 +747,77 @@ namespace ClosedXML.Tests.Excel
             table.ShowTotalsRow = true;
             copy.ShowTotalsRow = true;
 
-            Assert.AreEqual("SUM(B3:B5)+A6", table.Field("B").TotalsRowFormulaA1);
-            Assert.AreEqual("SUM(B2:B4)+A5", copy.Field("B").TotalsRowFormulaA1);
+            Assert.AreEqual("SUM(B3:B5)+A10", table.Field("B").TotalsRowFormulaA1);
+            Assert.AreEqual("SUM(B2:B4)+A9", copy.Field("B").TotalsRowFormulaA1);
         }
 
-        [TestCase("sheet", "A5/A8")]
-        [TestCase("sheet", "Main!A5/Main!A8")]
-        [TestCase("sheet", "SUM(B2:B5)+Main!$B$5+A5")]
-        [TestCase("table", "A5/A8")]
-        [TestCase("table", "Main!A5/Main!A8")]
-        [TestCase("table", "SUM(B2:B5)+Main!$B$5+A5")]
-        [TestCase("sheet with the same name in another workbook", "A5/A8")]
-        [TestCase("sheet with the same name in another workbook", "Main!A5/Main!A8")]
-        [TestCase("table in another workbook", "A5/A8")]
-        [TestCase("table in another workbook", "Main!A5/Main!A8+SUM(Main!B2:B5)")]
-        public void Copy_with_a_hidden_totals_row_has_the_formula_of_a_copy_with_a_visible_totals_row(string copyType, string formula)
+        [TestCase("sheet", "A2/A8", "A2/A8")]
+        [TestCase("sheet", "Main!A2/Main!A8+A5", "Main!A2/Main!A8+#REF!")]
+        [TestCase("table", "A2/A8", "A2/A8")]
+        [TestCase("table", "Main!A2/Main!A8+A5", "Main!A2/Main!A8+#REF!")]
+        [TestCase("sheet with the same name in another workbook", "A2/A8", "A2/A8")]
+        [TestCase("sheet with the same name in another workbook", "Main!A2/Main!A8", "Main!A2/Main!A8")]
+        [TestCase("table in another workbook", "A2/A8", "A2/A8")]
+        [TestCase("table in another workbook", "Main!A2/Main!A8", "Main!A2/Main!A7")]
+        public void Copy_with_a_hidden_totals_row_has_the_formula_of_the_first_table(string copyType, string formula, string expected)
         {
-            // An explicit sheet name stays, also in a sheet with a different name.
-            foreach (var isHidden in new[] { false, true })
+            // An explicit sheet name stays, also in a sheet with a different name. The new totals row moves the cell A7 of its sheet.
+            using var wb = new XLWorkbook();
+            using var otherWorkbook = new XLWorkbook();
+            var table = AddTable(wb, "A", "B", "C");
+            table.Worksheet.Name = "Main";
+            table.ShowTotalsRow = true;
+            table.Field("C").TotalsRowFormulaA1 = formula;
+            table.ShowTotalsRow = false;
+
+            var copy = copyType switch
             {
-                using var wb = new XLWorkbook();
-                using var otherWorkbook = new XLWorkbook();
-                var table = AddTable(wb, "A", "B", "C");
-                table.Worksheet.Name = "Main";
-                table.ShowTotalsRow = true;
-                table.Field("C").TotalsRowFormulaA1 = formula;
-                table.ShowTotalsRow = !isHidden;
+                "sheet" => table.Worksheet.CopyTo("Copy").Tables.Single(),
+                "table" => table.CopyTo(wb.AddWorksheet("Copy")),
+                "sheet with the same name in another workbook" => table.Worksheet.CopyTo(otherWorkbook).Tables.Single(),
+                _ => table.CopyTo(otherWorkbook.AddWorksheet("Copy")),
+            };
+            table.ShowTotalsRow = true;
+            copy.ShowTotalsRow = true;
 
-                var copy = copyType switch
-                {
-                    "sheet" => table.Worksheet.CopyTo("Copy").Tables.Single(),
-                    "table" => table.CopyTo(wb.AddWorksheet("Copy")),
-                    "sheet with the same name in another workbook" => table.Worksheet.CopyTo(otherWorkbook).Tables.Single(),
-                    _ => table.CopyTo(otherWorkbook.AddWorksheet("Copy")),
-                };
-                table.ShowTotalsRow = true;
-                copy.ShowTotalsRow = true;
-
-                Assert.AreEqual(formula, table.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
-                Assert.AreEqual(formula, copy.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
-            }
+            Assert.AreEqual(expected, copy.Field("C").TotalsRowFormulaA1);
         }
 
         [Test]
-        public void Copy_of_a_formula_follows_the_totals_row_of_the_first_table()
+        public void Copy_of_a_formula_follows_the_cells_of_the_first_table()
         {
             using var wb = new XLWorkbook();
             var table = AddTable(wb, "A", "B", "C");
             table.Worksheet.Name = "Main";
             table.ShowTotalsRow = true;
-            table.Field("C").TotalsRowFormulaA1 = "Main!A5+A5";
+            table.Field("C").TotalsRowFormulaA1 = "Main!A4+A4";
             table.ShowTotalsRow = false;
             var copy = table.Worksheet.CopyTo("Copy").Tables.Single();
 
             table.Worksheet.Row(1).InsertRowsAbove(1);
             table.Worksheet.Name = "New name";
-
-            // The first table has no totals row now, so its cell does not exist.
             copy.ShowTotalsRow = true;
-            Assert.AreEqual("#REF!+A5", copy.Field("C").TotalsRowFormulaA1);
-
             table.ShowTotalsRow = true;
-            Assert.AreEqual("'New name'!A6+A6", table.Field("C").TotalsRowFormulaA1);
+
+            Assert.AreEqual("'New name'!A5+A4", copy.Field("C").TotalsRowFormulaA1);
+            Assert.AreEqual("'New name'!A5+A5", table.Field("C").TotalsRowFormulaA1);
         }
 
         [Test]
-        public void Copy_of_a_formula_refers_to_the_totals_row_that_the_first_table_shows_again()
+        public void Copy_of_a_copy_in_another_workbook_keeps_the_references_to_the_first_table()
         {
             using var wb = new XLWorkbook();
+            using var otherWorkbook = new XLWorkbook();
             var table = AddTable(wb, "A", "B", "C");
             table.Worksheet.Name = "Main";
             table.ShowTotalsRow = true;
-            table.Field("C").TotalsRowFormulaA1 = "Main!A5+A5";
+            table.Field("C").TotalsRowFormulaA1 = "SUM(Main!B2:B4)+Main!C1";
             table.ShowTotalsRow = false;
-            var copy = table.Worksheet.CopyTo("Copy").Tables.Single();
 
-            table.Worksheet.Row(1).InsertRowsAbove(1);
-            table.ShowTotalsRow = true;
-            table.Worksheet.Name = "New name";
-            copy.ShowTotalsRow = true;
+            var secondCopy = table.Worksheet.CopyTo("Copy").CopyTo(otherWorkbook, "Second copy").Tables.Single();
+            secondCopy.ShowTotalsRow = true;
 
-            Assert.AreEqual("'New name'!A6+A5", copy.Field("C").TotalsRowFormulaA1);
-        }
-
-        [TestCase("Main!A5+A5", "Copy")]
-        [TestCase("Main!A5/Main!A8", "Copy")]
-        [TestCase("Main!A5/Main!A8+A5", "Second copy")]
-        [TestCase("Main!A5/Main!A8+SUM(B2:B5)", "Main")]
-        [TestCase("SUM(Main!B2:B5)+Main!C1", "Copy", true)]
-        public void Copy_of_a_copy_in_another_workbook_keeps_the_references_to_the_first_table(string formula, string sheetName, bool isFirstTableShown = false)
-        {
-            foreach (var isHidden in new[] { false, true })
-            {
-                using var wb = new XLWorkbook();
-                using var otherWorkbook = new XLWorkbook();
-                var table = AddTable(wb, "A", "B", "C");
-                table.Worksheet.Name = "Main";
-                table.ShowTotalsRow = true;
-                table.Field("C").TotalsRowFormulaA1 = formula;
-                table.ShowTotalsRow = !isHidden;
-
-                var copy = table.Worksheet.CopyTo("Copy");
-                if (isFirstTableShown)
-                    table.ShowTotalsRow = true;
-
-                var secondCopy = copy.CopyTo(otherWorkbook, sheetName).Tables.Single();
-                secondCopy.ShowTotalsRow = true;
-
-                Assert.AreEqual(formula, secondCopy.Field("C").TotalsRowFormulaA1, $"Hidden: {isHidden}");
-            }
+            Assert.AreEqual("SUM(Main!B2:B4)+Main!C1", secondCopy.Field("C").TotalsRowFormulaA1);
         }
 
         [Test]

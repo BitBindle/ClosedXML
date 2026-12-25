@@ -20,8 +20,8 @@ namespace ClosedXML.Excel
         /// <returns>The inserted range.</returns>
         internal static XLRange InsertRows(XLWorksheet sheet, int firstRow, int numberOfRows, bool formatFromAbove)
         {
-            // This throws if the new rows do not fit in the sheet, so do it before the first change.
-            var lastRow = new Area(firstRow, 1, firstRow + numberOfRows - 1, XLHelper.MaxColumnNumber).BottomRow;
+            XLWorksheet.ThrowIfInsertDoesNotFit(firstRow, numberOfRows, rows: true);
+            var lastRow = firstRow + numberOfRows - 1;
             var rows = sheet.Internals.RowsCollection;
             var heights = rows
                 .Where(row => row.Key >= firstRow && row.Key <= lastRow && row.Value.HeightChanged)
@@ -62,8 +62,8 @@ namespace ClosedXML.Excel
         /// <returns>The inserted range.</returns>
         internal static XLRange InsertColumns(XLWorksheet sheet, int firstColumn, int numberOfColumns, bool formatFromLeft)
         {
-            // This throws if the new columns do not fit in the sheet, so do it before the first change.
-            var lastColumn = new Area(1, firstColumn, XLHelper.MaxRowNumber, firstColumn + numberOfColumns - 1).RightColumn;
+            XLWorksheet.ThrowIfInsertDoesNotFit(firstColumn, numberOfColumns, rows: false);
+            var lastColumn = firstColumn + numberOfColumns - 1;
             var columns = sheet.Internals.ColumnsCollection;
             var widths = new List<(int Column, double Width)>();
             for (var column = firstColumn; column <= lastColumn; ++column)

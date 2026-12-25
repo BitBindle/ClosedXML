@@ -21,6 +21,11 @@ namespace ClosedXML.Excel
         internal bool _showTotalsRow;
 
         /// <summary>
+        /// Does the table remove or move its totals row itself? The fields then keep their labels and functions.
+        /// </summary>
+        private bool _isTotalsRowKept;
+
+        /// <summary>
         /// The direct constructor should only be used in <see cref="XLWorksheet.RangeFactory"/>.
         /// </summary>
         public XLTable(XLRangeAddress tableArea, IXLStyle defaultStyle)
@@ -378,8 +383,17 @@ namespace ClosedXML.Excel
 
             var area = Area;
             var isPartial = shift.Area.TopRow > area.TopRow || shift.Area.BottomRow < area.BottomRow;
-            if (isPartial || shift.Apply(area) is not { } newArea || !HasFieldPositions)
+            if (isPartial)
                 return;
+
+            // An insert does not move a table over all columns of the sheet, also if it moves all its cells out of the sheet.
+            var movedArea = area.HasFullRowWidth && shift.IsInsert ? area : shift.Apply(area);
+            if (movedArea is not { } newArea || !HasFieldPositions)
+                return;
+
+            // A delete also does not move this table.
+            if (area.HasFullRowWidth)
+                newArea = area;
 
             foreach (var (name, field) in GetFieldsToMove().ToList())
             {
@@ -392,6 +406,9 @@ namespace ClosedXML.Excel
 
             if (newArea != area)
                 _areaOfMovedFields = newArea;
+            else if (shift.Area.LeftColumn <= area.RightColumn)
+                // The address does not change if the table ends at the last column of the sheet.
+                _lastRangeAddress = null;
         }
 
         /// <summary>
@@ -548,8 +565,8 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Does the table in the file have no data row? The save writes such a table back. The value is <c>false</c> after
-        /// the table gets a data row. It is also <c>false</c> after a delete of the header row or the totals row, if the table
-        /// still shows that row.
+        /// the table gets a data row. It is also <c>false</c> after a delete of the header row, if the table still shows that
+        /// row.
         /// </summary>
         internal Boolean IsLoadedWithoutData
         {
@@ -608,7 +625,7 @@ namespace ClosedXML.Excel
                 if (_autoFilter == null)
                     _autoFilter = new XLAutoFilter();
 
-                // A delete of the totals row doesn't change ShowTotalsRow, so the table can have only one row.
+                // A delete of the other rows doesn't change ShowTotalsRow, so the table can have only the totals row.
                 _autoFilter.Range = ShowTotalsRow && RowCount() > 1 ? Range(1, 1, RowCount() - 1, ColumnCount()) : AsRange();
                 return _autoFilter;
             }
@@ -823,7 +840,7 @@ namespace ClosedXML.Excel
                 else if (isChanged)
                 {
                     this.Fields.ForEach(f => f.KeepTotalsRowFormula());
-                    ShownTotalsRow().Delete();
+                    DeleteTotalsRowAndKeepFields();
                 }
 
                 _showTotalsRow = value;
@@ -974,8 +991,7 @@ namespace ClosedXML.Excel
             // Force evaluation of f.Column field
             var tempArray = this.Fields.Select(f => f.Column).ToArray();
 
-            if (totalsRowChanged != 0)
-                Fields.ForEach(f => f.KeepTotalsRowFormula());
+            var movedFormulas = GetMovedTotalsRowFormulas(range, totalsRowChanged);
 
             var firstRow = range.Row(1);
             var headersRow = ShownHeadersRow(true);
@@ -1003,9 +1019,13 @@ namespace ClosedXML.Excel
             if (totalsRowChanged < 0)
             {
                 var totalsRowNumber = ShownTotalsRow().RowNumber();
-                range.Rows(r => r.RowNumber().Equals(totalsRowNumber + totalsRowChanged)).Single().InsertRowsAbove(1);
+                var rowBelowNewTotalsRow = range.Rows(r => r.RowNumber().Equals(totalsRowNumber + totalsRowChanged)).Single();
+                ChangeRowsAndKeepFields(() => rowBelowNewTotalsRow.InsertRowsAbove(1));
                 range = Worksheet.Range(range.FirstCell(), range.LastCell().CellAbove());
                 oldTotalsRowNumber++;
+
+                // The insert can move the old totals row out of the sheet. The new row replaces it.
+                _showTotalsRow = true;
             }
             else if (totalsRowChanged > 0)
             {
@@ -1014,9 +1034,12 @@ namespace ClosedXML.Excel
                 var newAddress = range.RangeAddress;
                 var oldTotalsRow = ShownTotalsRow().AsRange().RangeAddress;
                 var newTotalsRowNumber = oldTotalsRow.FirstAddress.RowNumber + totalsRowChanged;
-                ShownTotalsRow().AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
+                DeleteTotalsRowAndKeepFields();
                 Worksheet.Range(newTotalsRowNumber, oldTotalsRow.FirstAddress.ColumnNumber, newTotalsRowNumber, oldTotalsRow.LastAddress.ColumnNumber)
                     .InsertRowsAbove(1);
+
+                // The last row of the new range replaces the deleted totals row.
+                _showTotalsRow = true;
                 range = Worksheet.Range(
                     newAddress.FirstAddress.RowNumber,
                     newAddress.FirstAddress.ColumnNumber,
@@ -1050,10 +1073,10 @@ namespace ClosedXML.Excel
                 {
                     foreach (var f in this._fieldNames.Values.Cast<XLTableField>())
                     {
-                        f.RestoreTotalsRowFormula();
+                        f.RestoreTotalsRowFormula(movedFormulas.GetValueOrDefault(f));
                         var fieldColumn = f.Index + 1;
                         var c = ShownTotalsRow().Cell(fieldColumn);
-                        if (totalsRowChanged < 0 && f.TotalsRowLabelText is { } labelText)
+                        if (totalsRowChanged < 0 && oldTotalsRowNumber <= XLHelper.MaxRowNumber && f.TotalsRowLabelText is { } labelText)
                         {
                             // Remove the label of the old totals row. With more rows, the table already deleted that row.
                             var oldTotalsCell = Worksheet.Cell(oldTotalsRowNumber, f.Column.ColumnNumber());
@@ -1425,10 +1448,18 @@ namespace ClosedXML.Excel
         {
             RangeAddress = new XLRangeAddress(
                 RangeAddress.FirstAddress,
-                new XLAddress(Worksheet, RangeAddress.LastAddress.RowNumber + rows,
+                new XLAddress(Worksheet, Math.Min(RangeAddress.LastAddress.RowNumber + rows, XLHelper.MaxRowNumber),
                                          RangeAddress.LastAddress.ColumnNumber,
                                          RangeAddress.LastAddress.FixedRow,
                                          RangeAddress.LastAddress.FixedColumn));
+        }
+
+        /// <summary>
+        /// Add the rows above the table to the table.
+        /// </summary>
+        internal void ExpandToFirstCell(XLAddress firstAddress)
+        {
+            RangeAddress = new XLRangeAddress(firstAddress, RangeAddress.LastAddress);
         }
 
         public override XLRangeColumn Column(int columnNumber)
@@ -1582,6 +1613,58 @@ namespace ClosedXML.Excel
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
 
             return CopyTo(sheet, copyData: true);
+        }
+
+        /// <summary>
+        /// Update the table after a delete of the full totals row, or after an insert that moves the row out of the sheet.
+        /// The last row of the table is now a data row.
+        /// </summary>
+        internal void OnLostTotalsRow()
+        {
+            _showTotalsRow = false;
+            if (!_isTotalsRowKept)
+                _fieldNames.Values.ForEach(field => field.ClearTotals());
+        }
+
+        private void DeleteTotalsRowAndKeepFields() => ChangeRowsAndKeepFields(() => ShownTotalsRow().Delete());
+
+        private void ChangeRowsAndKeepFields(Action change)
+        {
+            _isTotalsRowKept = true;
+            try
+            {
+                change();
+            }
+            finally
+            {
+                _isTotalsRowKept = false;
+            }
+        }
+
+        /// <summary>
+        /// Get the custom formulas of the totals row for its new position after <see cref="Resize(IXLRange)"/>.
+        /// </summary>
+        private Dictionary<XLTableField, XLHiddenTotalsRowFormula> GetMovedTotalsRowFormulas(IXLRange newRange, int totalsRowChanged)
+        {
+            var formulas = new Dictionary<XLTableField, XLHiddenTotalsRowFormula>();
+            if (totalsRowChanged == 0)
+                return formulas;
+
+            var tableArea = Area;
+            var newArea = Area.FromRangeAddress(newRange.RangeAddress);
+            var insertedColumns = totalsRowChanged < 0 ? newArea : tableArea;
+            var insert = new XLCellShift(Worksheet, new Area(newArea.BottomRow, insertedColumns.LeftColumn, newArea.BottomRow, insertedColumns.RightColumn), true, true);
+            XLCellShift? delete = totalsRowChanged < 0 ? null : new XLCellShift(Worksheet, tableArea.SliceFromBottom(1), false, true);
+            foreach (var field in Fields.Cast<XLTableField>())
+            {
+                if (field.GetCustomTotalsRowFormula() is not { } formula)
+                    continue;
+
+                formula.MoveTotalsRow(tableArea, newArea.BottomRow, delete, insert);
+                formulas.Add(field, formula);
+            }
+
+            return formulas;
         }
 
         /// <summary>
