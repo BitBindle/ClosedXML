@@ -194,7 +194,9 @@ internal class ElapsedTimeFormatTests
         filter.AddSelectedValue(ws.Cell("A3").Value);
 
         Assert.AreEqual(new[] { 0.75, 1.25 }, filter.SelectedValues.Select(value => value.GetUnifiedNumber()));
-        Assert.AreEqual(-0.5, baseItem.BaseItemValue.GetUnifiedNumber());
+
+        // A pivot cache has a negative time as a date before 1899-12-30.
+        Assert.AreEqual(new DateTime(1899, 12, 29, 12, 0, 0), baseItem.BaseItemValue.GetDateTime());
         Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(TimeSpan.FromHours(1)));
 
         using var saved = PackageEditor.Save(loaded);
