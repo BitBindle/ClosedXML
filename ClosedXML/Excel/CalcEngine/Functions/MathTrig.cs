@@ -610,6 +610,8 @@ namespace ClosedXML.Excel.CalcEngine
                         return XLError.NumberInvalid;
 
                     result = Lcm(result, Math.Truncate(number));
+                    if (result > MaxDoubleInt)
+                        return XLError.NumberInvalid;
                 }
             }
 

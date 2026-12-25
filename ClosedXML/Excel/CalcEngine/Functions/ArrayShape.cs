@@ -149,21 +149,23 @@ internal static class ArrayShape
             !TryGetEdges(args, 2, ctx, out var trimsLeft, out var trimsRight, out error))
             return error;
 
-        if (!(hasArea ? TryGetUsedArea(ctx, area) : TryGetUsedArea(ctx, array!)).TryPickT0(out var used, out error))
-            return error;
+        // Excel has no reference to zero cells.
+        if ((hasArea ? GetUsedPart(ctx, area) : GetUsedPart(ctx, array!)) is not { } used)
+            return XLError.CellReference;
 
-        var full = hasArea ? Area.FromRangeAddress(area) : new Area(1, 1, array!.Height, array.Width);
-        var part = new Area(
-            trimsTop ? used.TopRow : full.TopRow,
-            trimsLeft ? used.LeftColumn : full.LeftColumn,
-            trimsBottom ? used.BottomRow : full.BottomRow,
-            trimsRight ? used.RightColumn : full.RightColumn);
+        // An array can be larger than a sheet, e.g. TRANSPOSE(A:A). So the parts are not areas.
+        var full = hasArea ? ArrayPart.From(Area.FromRangeAddress(area)) : new ArrayPart(1, 1, array!.Height, array.Width);
+        var part = new ArrayPart(
+            trimsTop ? used.Top : full.Top,
+            trimsLeft ? used.Left : full.Left,
+            trimsBottom ? used.Bottom : full.Bottom,
+            trimsRight ? used.Right : full.Right);
         if (part == full)
             return args[0];
 
         return hasArea
-            ? new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, part))
-            : new SlicedArray(array!, part.TopRow - 1, part.Height, part.LeftColumn - 1, part.Width);
+            ? new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, new Area(part.Top, part.Left, part.Bottom, part.Right)))
+            : new SlicedArray(array!, part.Top - 1, part.Bottom - part.Top + 1, part.Left - 1, part.Right - part.Left + 1);
 
         // 0 is no edge, 1 is the first edge, 2 is the last edge and 3 is both edges.
         static bool TryGetEdges(Span<AnyValue> args, int index, CalcContext ctx, out bool trimsFirst, out bool trimsLast, out XLError error)
@@ -183,49 +185,56 @@ internal static class ArrayShape
     /// <summary>
     /// Get the smallest area with all cells that are not blank. It reads only the used cells, so a reference can be a full sheet.
     /// </summary>
-    private static OneOf<Area, XLError> TryGetUsedArea(CalcContext ctx, XLRangeAddress area)
+    private static ArrayPart? GetUsedPart(CalcContext ctx, XLRangeAddress area)
     {
         var sheet = area.Worksheet ?? ctx.Worksheet;
-        Area? used = null;
+        ArrayPart? used = null;
         var cells = sheet.Internals.CellsCollection.ForValuesAndFormulas(Area.FromRangeAddress(area));
         while (cells.MoveNext())
         {
             ctx.ThrowIfCancelled();
             var point = cells.Current;
             if (!ctx.GetCellValue(sheet, point.Row, point.Column).IsBlank)
-                used = Extend(used, point);
+                used = Extend(used, point.Row, point.Column);
         }
 
-        return used is { } result ? result : XLError.CellReference;
+        return used;
     }
 
-    private static OneOf<Area, XLError> TryGetUsedArea(CalcContext ctx, Array array)
+    private static ArrayPart? GetUsedPart(CalcContext ctx, Array array)
     {
         // The calculation of a cell can increase the used size.
-        Area? used = null;
+        ArrayPart? used = null;
         for (var row = 0; row < array.UsedHeight; ++row)
         {
             ctx.ThrowIfCancelled();
             for (var column = 0; column < array.UsedWidth; ++column)
             {
                 if (!array[row, column].IsBlank)
-                    used = Extend(used, new Point(row + 1, column + 1));
+                    used = Extend(used, row + 1, column + 1);
             }
         }
 
-        // Excel has no reference to zero cells.
-        return used is { } result ? result : XLError.CellReference;
+        return used;
     }
 
-    private static Area Extend(Area? area, Point point)
+    private static ArrayPart Extend(ArrayPart? part, int row, int column)
     {
-        return area is { } used
-            ? new Area(
-                Math.Min(used.TopRow, point.Row),
-                Math.Min(used.LeftColumn, point.Column),
-                Math.Max(used.BottomRow, point.Row),
-                Math.Max(used.RightColumn, point.Column))
-            : new Area(point, point);
+        return part is { } used
+            ? new ArrayPart(
+                Math.Min(used.Top, row),
+                Math.Min(used.Left, column),
+                Math.Max(used.Bottom, row),
+                Math.Max(used.Right, column))
+            : new ArrayPart(row, column, row, column);
+    }
+
+    /// <summary>
+    /// The positions of a part of an array or of a sheet. The first position is 1.
+    /// </summary>
+    private readonly record struct ArrayPart(int Top, int Left, int Bottom, int Right)
+    {
+        internal static ArrayPart From(Area area) => new(area.TopRow, area.LeftColumn, area.BottomRow, area.RightColumn);
     }
 
     private static AnyValue Expand(CalcContext ctx, Span<AnyValue> args)

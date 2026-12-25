@@ -1249,6 +1249,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             Assert.AreEqual(9.007E+15, XLWorkbook.EvaluateExpr("LCM(9.007E+15)"));
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("LCM(9.008E+15)"));
+
+            // The result has the same limit. An infinite result must not stop the calculation.
+            Assert.AreEqual(9007195909437503d, XLWorkbook.EvaluateExpr("LCM(94906249,94906247)"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("LCM(94906267,94906271)"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("LCM(SEQUENCE(1000))"));
         }
 
         [TestCase]
