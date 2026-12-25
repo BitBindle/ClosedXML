@@ -8,7 +8,7 @@ namespace ClosedXML.Excel;
 /// <summary>
 /// A collection of <see cref="XLPivotDataField"/>.
 /// </summary>
-internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDataField>
+internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataField>
 {
     private readonly XLPivotTable _pivotTable;
 
@@ -23,6 +23,8 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
     }
 
     public int Count => _fields.Count;
+
+    public XLPivotDataField this[int index] => _fields[index];
 
     #region IXLPivotValues
 
@@ -40,6 +42,9 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
     {
         var removedFields = _fields.ToArray();
         _fields.Clear();
+        foreach (var pivotField in _pivotTable.PivotFields)
+            RemoveRank(pivotField);
+
         OnFieldsRemoved(removedFields);
     }
 
@@ -87,6 +92,16 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
 
         var dataField = _fields[index];
         _fields.RemoveAt(index);
+
+        // The rank of a field has the index of a data field. Excel repairs a file with a wrong index.
+        foreach (var pivotField in _pivotTable.PivotFields)
+        {
+            if (pivotField.RankBy == index)
+                RemoveRank(pivotField);
+            else if (pivotField.RankBy > index)
+                pivotField.RankBy--;
+        }
+
         OnFieldsRemoved(dataField);
     }
 
@@ -131,6 +146,15 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyCollection<XLPivotDa
         // Excel invariant - data field must have the flag if and only if it is in the data fields collection.
         _fields.Add(dataField);
         _pivotTable.PivotFields[dataField.Field].DataField = true;
+    }
+
+    private static void RemoveRank(XLPivotTableField pivotField)
+    {
+        if (pivotField.RankBy is null)
+            return;
+
+        pivotField.RankBy = null;
+        pivotField.AutoShow = false;
     }
 
     private void OnFieldsRemoved(params ReadOnlySpan<XLPivotDataField> removedFields)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Xml.Linq;
 
 namespace ClosedXML.Excel;
 
@@ -17,6 +18,7 @@ internal class XLPivotTableField
 {
     private readonly XLPivotTable _pivotTable;
     private readonly List<XLPivotFieldItem> _items = new();
+    private XLPivotSortType _sortType = XLPivotSortType.Default;
 
     public XLPivotTableField(XLPivotTable pivotTable)
     {
@@ -89,6 +91,12 @@ internal class XLPivotTableField
     internal XLNumberFormat? NumberFormatValue { get; init; }
 
     /// <summary>
+    /// The <c>numFmtId</c> of the file, if the id is not for a user format and the styles have no format for it. Excel has such
+    /// formats for some languages.
+    /// </summary>
+    internal uint? NumberFormatIdWithoutFormat { get; init; }
+
+    /// <summary>
     /// <para>
     /// A flag that determines if field is in tabular form (<c>false</c>) or outline form
     /// (<c>true</c>). If it is in outline form, the <see cref="Compact"/> can also switch
@@ -130,25 +138,53 @@ internal class XLPivotTableField
 
     internal bool InsertPageBreak { get; set; } = false;
 
-    internal bool AutoShow { get; init; } = false;
+    internal bool AutoShow { get; set; } = false;
 
     internal bool TopAutoShow { get; init; } = true;
 
     internal bool HideNewItems { get; init; } = false;
 
-    internal bool MeasureFilter { get; init; } = false;
+    internal bool MeasureFilter { get; set; } = false;
 
     internal bool IncludeNewItemsInFilter { get; set; } = false;
 
     internal uint ItemPageCount { get; init; } = 10;
 
-    internal XLPivotSortType SortType { get; set; } = XLPivotSortType.Default;
+    /// <summary>
+    /// The direction of the sort. The API sorts the labels, so a set value removes the <see cref="AutoSortScope"/>.
+    /// </summary>
+    internal XLPivotSortType SortType
+    {
+        get => _sortType;
+        set
+        {
+            _sortType = value;
+            AutoSortScope = null;
+        }
+    }
+
+    /// <summary>
+    /// The element <c>autoSortScope</c> with the values that sort the items, for example the values of a data field. It follows the
+    /// field from the rows to the columns, as the <see cref="SortType"/> does. The scope can also have an item of a different
+    /// field. Then both fields must stay on their axes.
+    /// </summary>
+    internal XLPivotTableElement? AutoSortScope { private get; set; }
+
+    /// <summary>
+    /// The <see cref="AutoSortScope"/>, if the save writes it. After a move, the field must be on the rows or the columns, because
+    /// Excel doesn't sort a filter by values.
+    /// </summary>
+    internal XLPivotTableElement? SavedAutoSortScope =>
+        Axis is XLPivotAxis.AxisRow or XLPivotAxis.AxisCol || AxisRemovalCount == 0 ? AutoSortScope : null;
 
     internal bool? DataSourceSort { get; init; }
 
     internal bool NonAutoSortDefault { get; init; } = false;
 
-    internal uint? RankBy { get; init; }
+    /// <summary>
+    /// The index of the data field for <see cref="AutoShow"/>.
+    /// </summary>
+    internal uint? RankBy { get; set; }
 
     /// <summary>
     /// Subtotal functions represented in XML. It's kind of convoluted mess, because
@@ -186,6 +222,17 @@ internal class XLPivotTableField
     internal bool RepeatItemLabels { get; set; } = false;
 
     #endregion XML attributes
+
+    /// <summary>
+    /// The extensions without the attribute for <see cref="RepeatItemLabels"/>. They have no references, so they stay as long as
+    /// the field.
+    /// </summary>
+    internal IReadOnlyList<XElement> Extensions { get; set; } = [];
+
+    /// <summary>
+    /// The number of times that the field left an axis. An element with a reference to the field uses it.
+    /// </summary>
+    internal int AxisRemovalCount { get; private set; }
 
     internal bool Collapsed
     {
@@ -254,6 +301,7 @@ internal class XLPivotTableField
     {
         Name = null;
         Axis = null;
+        AxisRemovalCount++;
         MultipleItemSelectionAllowed = false;
 
         foreach (var item in _items)

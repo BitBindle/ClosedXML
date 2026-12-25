@@ -570,6 +570,7 @@ namespace ClosedXML.Excel
                 }
             }
 
+            PivotTablesWithoutWorksheet = PivotTablesWithoutWorksheet.Load(workbookPart, Styles);
             ChartReferences.HasCharts = ChartPartWriter.HasCharts(workbookPart);
             SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);
