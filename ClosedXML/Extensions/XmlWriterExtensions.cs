@@ -158,6 +158,10 @@ namespace ClosedXML.Extensions
             w.WriteStartElement(elName, OpenXmlConst.Main2006SsNs);
             switch (xlColor.ColorType)
             {
+                case XLColorType.Automatic:
+                    w.WriteAttribute("auto", 1);
+                    break;
+
                 case XLColorType.Color:
                     w.WriteAttributeString("rgb", xlColor.Color.ToHex());
                     break;

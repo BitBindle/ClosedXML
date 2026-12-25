@@ -248,7 +248,19 @@ internal class XLWorkbookStyles
     {
         var numFmtId = FirstUserDefinedNumberFormatIndex;
         if (_numberFormats.Count > 0)
-            numFmtId = Math.Max(_numberFormats.Keys.Max() + 1, numFmtId);
+        {
+            var lastId = _numberFormats.Keys.Max();
+            if (lastId < int.MaxValue)
+            {
+                numFmtId = Math.Max(lastId + 1, numFmtId);
+            }
+            else
+            {
+                // A file can use the largest id, so the next id is a free one between the others.
+                while (_numberFormats.ContainsKey(numFmtId))
+                    numFmtId++;
+            }
+        }
 
         _numberFormats.Add(numFmtId, numberFormat);
     }
