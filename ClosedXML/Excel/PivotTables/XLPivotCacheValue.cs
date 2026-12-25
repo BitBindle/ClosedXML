@@ -90,6 +90,24 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the item of a pivot cache for the value of a cell. A date and a time with the same number are one item.
+        /// </summary>
+        /// <param name="value">The value of a cell or the date of a file.</param>
+        /// <param name="pivotDate">The date in the pivot cache, if the item is a date.</param>
+        internal static XLCellValue ToItem(XLCellValue value, out DateTime pivotDate)
+        {
+            pivotDate = default;
+            if (value.IsTimeSpan && !XLHelper.IsValidOADateNumber(value.GetUnifiedNumber()))
+                return value.GetUnifiedNumber(); // The elapsed time is too long for a date.
+
+            if (!value.IsDateTime && !value.IsTimeSpan)
+                return value;
+
+            pivotDate = ToPivotDate(value);
+            return FromPivotDate(pivotDate);
+        }
+
+        /// <summary>
         /// Convert a date or a time of a cell to the date in a pivot cache. Excel adds the number of the cell to 1899-12-30. For example,
         /// the time 14:30 is 1899-12-30T14:30, and the date 1900-01-01 with the number 1 is 1899-12-31.
         /// </summary>

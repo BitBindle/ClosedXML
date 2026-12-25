@@ -310,9 +310,7 @@ namespace ClosedXML.Excel
         internal int GetOrAddSharedItem(XLCellValue value)
         {
             // The pivot cache has a time as a date. A user can also use the date of the file.
-            var item = value.IsDateTime || value.IsTimeSpan
-                ? XLPivotCacheValue.FromPivotDate(XLPivotCacheValue.ToPivotDate(value))
-                : value;
+            var item = XLPivotCacheValue.ToItem(value, out _);
 
             var sharedItemsIndex = _sharedItems.IndexOf(item);
             if (sharedItemsIndex >= 0)
@@ -393,13 +391,7 @@ namespace ClosedXML.Excel
                 if (value.IsError)
                     value = value.GetError().ToFileError();
 
-                // A date and a time with the same number are one value of the pivot cache.
-                var pivotDate = default(DateTime);
-                if (value.IsDateTime || value.IsTimeSpan)
-                {
-                    pivotDate = XLPivotCacheValue.ToPivotDate(value);
-                    value = XLPivotCacheValue.FromPivotDate(pivotDate);
-                }
+                value = XLPivotCacheValue.ToItem(value, out var pivotDate);
 
                 // Add to shared items first, because value can be an index to shared items.
                 if (uniqueItems.Add(value))

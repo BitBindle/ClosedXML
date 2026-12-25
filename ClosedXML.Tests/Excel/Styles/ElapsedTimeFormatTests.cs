@@ -95,6 +95,20 @@ internal class ElapsedTimeFormatTests
         }
     }
 
+    [TestCase("[h]", 0.142857142857143)]
+    [TestCase("h:mm", 0.142857142857143)]
+    [TestCase("[s]", 20_000_000)]
+    [TestCase("[s]", -20_000_000)]
+    public void Formula_uses_the_exact_number_of_an_elapsed_time(string format, double number)
+    {
+        using var file = CreateFile(format, use1904DateSystem: false, number);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        Assert.AreEqual(XLDataType.TimeSpan, ws.Cell("A1").DataType);
+        Assert.AreEqual(number + 1, ws.Evaluate("A1+1"));
+        Assert.AreEqual(true, ws.Evaluate(FormattableString.Invariant($"A1={number}")));
+    }
+
     [Test]
     public void Format_does_not_change_the_value_of_a_cell()
     {
@@ -174,6 +188,29 @@ internal class ElapsedTimeFormatTests
             using var part = archive.Entries.Single(entry => entry.Name.StartsWith(partName) && entry.Name.EndsWith(".xml")).Open();
             return XElement.Load(part).Descendants(XName.Get("d", PackageEditor.Main)).Select(element => element.Attribute("v")!.Value).ToArray();
         }
+    }
+
+    /// <summary>
+    /// A pivot cache has a time as a date after 1899-12-30, and the last date is in the year 9999.
+    /// </summary>
+    [Test]
+    public void Pivot_cache_has_a_number_for_a_time_that_is_too_long_for_a_date([Values(3_000_000, -3_000_000)] double number)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("Time", "Sold"), (0.75, 1), (number, 2) });
+        ws.Cells("A2:A3").Style.NumberFormat.SetFormat("[h]");
+        using var source = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(source);
+        ws = loaded.Worksheet(1);
+        var pivotTable = loaded.AddWorksheet().PivotTables.Add("pivot", ws.Cell("A1"), ws.Range("A1:B3"));
+        var filter = pivotTable.ReportFilters.Add("Time");
+        filter.AddSelectedValue(ws.Cell("A3").Value);
+
+        using var saved = PackageEditor.Save(loaded);
+        using var reloaded = new XLWorkbook(saved);
+        var selectedValue = reloaded.Worksheet(2).PivotTable("pivot").ReportFilters.Single().SelectedValues.Single();
+        Assert.AreEqual((XLCellValue)number, selectedValue);
     }
 
     [Test]
