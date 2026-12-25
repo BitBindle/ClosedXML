@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Xml;
@@ -15,6 +16,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal static class XmlFilter
 {
     /// <summary>
+    /// The evaluation of an expression stores nodes, for example for the function <c>last</c>. This is the maximum count
+    /// of stored nodes. A stored node needs approximately 100 bytes.
+    /// </summary>
+    private const long MaxStoredNodes = 2_000_000;
+
+    /// <summary>
     /// No document type, no external entity and no access to a file or a network.
     /// </summary>
     private static readonly XmlReaderSettings ReaderSettings = new()
@@ -30,6 +37,9 @@ internal static class XmlFilter
 
     private static AnyValue FilterXml(CalcContext ctx, string xml, string xpath)
     {
+        if (GetMaxStoredNodes(xml, xpath) > MaxStoredNodes)
+            return XLError.IncompatibleValue;
+
         try
         {
             using var reader = XmlReader.Create(new StringReader(xml), ReaderSettings);
@@ -41,21 +51,49 @@ internal static class XmlFilter
             if (expression.ReturnType != XPathResultType.NodeSet)
                 return XLError.IncompatibleValue;
 
+            // The limit of the stored nodes also limits the count of the values.
             var nodes = navigator.Select(expression);
-            var count = nodes.Count;
-            if (count == 0)
-                return XLError.IncompatibleValue;
+            var values = new List<ScalarValue>();
+            while (nodes.MoveNext())
+                values.Add(GetValue(ctx, nodes.Current!));
 
-            var values = ctx.AllocateArray<ScalarValue>(count, 1);
-            for (var i = 0; nodes.MoveNext(); ++i)
-                values[i, 0] = GetValue(ctx, nodes.Current!);
+            if (values.Count <= 1)
+                return values.Count == 0 ? XLError.IncompatibleValue : values[0].ToAnyValue();
 
-            return count == 1 ? values[0, 0].ToAnyValue() : new ConstArray(values);
+            var column = ctx.AllocateArray<ScalarValue>(values.Count, 1);
+            for (var i = 0; i < values.Count; ++i)
+                column[i, 0] = values[i];
+
+            return new ConstArray(column);
         }
         catch (Exception e) when (e is XmlException or XPathException)
         {
             return XLError.IncompatibleValue;
         }
+    }
+
+    /// <summary>
+    /// Get the upper limit of the count of nodes that the evaluation stores at the same time. Each step, predicate and
+    /// union of the expression stores each node of the document at most one time.
+    /// </summary>
+    private static long GetMaxStoredNodes(string xml, string xpath)
+    {
+        // A tag has at most one element, and at most one text is before it.
+        var tags = (long)xml.AsSpan().Count('<');
+        var nodes = 2 * tags + xml.AsSpan().Count('=');
+
+        // Each element has a node for each namespace of its parent elements and for the prefix xml.
+        if (xpath.Contains("namespace") && xpath.Contains("::"))
+            nodes += tags * (xml.AsSpan().Count("xmlns") + 1);
+
+        var parts = 1;
+        foreach (var c in xpath)
+        {
+            if (c is '/' or '[' or '|' or ':')
+                parts++;
+        }
+
+        return nodes * parts;
     }
 
     /// <summary>
@@ -189,7 +227,11 @@ internal static class XmlFilter
             }
         }
 
-        public override XPathNavigator Clone() => new CancellableNavigator(_state, _node.Clone());
+        public override XPathNavigator Clone()
+        {
+            _state.Context.ThrowIfCancelled();
+            return new CancellableNavigator(_state, _node.Clone());
+        }
 
         public override XmlNodeOrder ComparePosition(XPathNavigator? navigator) => _node.ComparePosition((navigator as CancellableNavigator)?._node);
 

@@ -1160,6 +1160,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue PercentOf(CalcContext ctx, Span<AnyValue> args)
         {
+            // Microsoft describes the function as SUM(data_subset)/SUM(data_all), so it uses the rules of SUM.
             var subset = Sum(ctx, args[..1]);
             if (subset.IsError)
                 return subset;

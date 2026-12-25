@@ -234,8 +234,8 @@ lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.
 
 ``SUM``, ``AVERAGE``, ``AVERAGEA``, ``SUBTOTAL`` and ``AGGREGATE`` use the same rule for the last number that they add.
 They add the numbers in the order of the arguments, and the cells of a range row by row. For example,
-``SUM(0.1,0.2,-0.3)`` gives ``0``. The other functions, for example ``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the
-exact result of the last addition.
+``SUM(0.1,0.2,-0.3)`` gives ``0``. ``PERCENTOF`` divides two results of ``SUM``. The other functions, for example
+``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the exact result of the last addition.
 
 Local names and lambdas
 =======================

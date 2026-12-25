@@ -34,6 +34,15 @@ public class RunningSumTests
     [TestCase("SUM(1E16,2,-1E16,0.5)", 2.5)]
     [TestCase("SUM(2,1E16,-1E16,1E-15)", 2.000000000000001)]
     [TestCase("SUM({0.25,1E16,1,0.1,-1E16,-0.4,-0.3,-0.1})", -0.7999999999999999)]
+    // A function that calls SUM or AVERAGE for each group has the same rule.
+    [TestCase("BYROW({1.3,1E16,-1E16},SUM)", 0)]
+    [TestCase("REDUCE(5,{1},LAMBDA(a,b,AVERAGE(1.3,1E16,-1E16)))", 0)]
+    [TestCase("INDEX(GROUPBY({1;1;1},{1.3;1E16;-1E16},SUM,0,0),1,2)", 0)]
+    [TestCase("INDEX(PIVOTBY({1;1;1},{1;1;1},{1.3;1E16;-1E16},SUM,0,0,,0),2,2)", 0)]
+    // Microsoft describes PERCENTOF as SUM(data_subset)/SUM(data_all).
+    [TestCase("PERCENTOF({1.3,1E16,-1E16},1)", 0)]
+    [TestCase("PERCENTOF({1.3,1E16,-1E16,0},1)", 2)]
+    [TestCase("INDEX(GROUPBY({1;1;1;2},{1.3;1E16;-1E16;1},PERCENTOF,0,0),1,2)", 0)]
     // The functions with a criterion and SUMPRODUCT do not correct the last addition.
     [TestCase("SUMPRODUCT({0.5,-0.4,-0.1})", -2.7755575615628914E-17)]
     public void Sum_corrects_only_last_addition(string formula, double expected)

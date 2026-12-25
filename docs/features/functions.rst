@@ -91,6 +91,8 @@ ClosedXML can evaluate formula functions.
      has the value ``#VALUE!``.
    * The result is ``#VALUE!`` if the expression reads more than 16 777 216 characters of long texts. A cancellation
      stops the evaluation of the expression.
+   * The result is also ``#VALUE!`` if the evaluation can store more than 2 000 000 nodes. For the largest XML text,
+     this permits an expression with approximately 100 of the characters ``/``, ``[``, ``|`` and ``:``.
 
 .. note::
    ``CELL`` accepts only the English names of the information types. The function has these limits:

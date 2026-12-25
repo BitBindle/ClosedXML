@@ -77,7 +77,10 @@ public class XmlFilterTests
     [TestCase("<r><n:a>1</n:a></r>", "//a", "#VALUE!")]
     [TestCase("<r><a>1</a></r>", "//a[$x]", "#VALUE!")]
     [TestCase("<r><a>1</a></r>", "//a[document('file:///etc/hostname')]", "#VALUE!")]
-    [TestCase("<r xmlns:n='u'>1</r>", "//namespace::n", "#VALUE!")]
+    [TestCase("<r xmlns:n='u'>1<a>2</a></r>", "//*[namespace::n]", "1;2")]
+    [TestCase("<r xmlns:n='u'>1<a>2</a></r>", "//*[namespace::m]", "#VALUE!")]
+    [TestCase("<r xmlns:n='u'>1</r>", "//namespace::*", "#VALUE!;#VALUE!")]
+    [TestCase("<r xmlns:n='u'><n:a>1</n:a></r>", "//*[namespace-uri()='u']", "1")]
     [TestCase("<r><a id='1'>5</a></r>", "//@id/..", "5")]
     public void Filter_without_recorded_result(string xml, string xpath, string expected)
     {
@@ -127,6 +130,40 @@ public class XmlFilterTests
     {
         var xml = string.Concat(Enumerable.Repeat("<a>", 4600)) + "x" + string.Concat(Enumerable.Repeat("</a>", 4600));
         Assert.AreEqual("x", Filter(xml, "//a[not(a)]"));
+    }
+
+    // Without a limit, the evaluation stores several million nodes and needs several GB.
+    [TestCase(1260, 3000, "(//namespace::*)[last()>0]", 1)]
+    [TestCase(1260, 3000, "(//namespace::*)[last()>0]", 10)]
+    [TestCase(1260, 3000, "//namespace::*", 1)]
+    [TestCase(0, 8000, "(//*)[last()>0]", 900)]
+    public void Expression_cannot_store_very_many_nodes(int prefixes, int elements, string xpath, int repeats)
+    {
+        var declarations = string.Concat(Enumerable.Range(0, prefixes).Select(i => $" xmlns:n{i:X}='u'"));
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = $"<r{declarations}>{string.Concat(Enumerable.Repeat("<a/>", elements))}</r>";
+        var predicate = xpath.IndexOf('[');
+        ws.Cell("A2").Value = predicate < 0 ? xpath : xpath + string.Concat(Enumerable.Repeat(xpath[predicate..], repeats - 1));
+        ws.Cell("B1").FormulaA1 = "FILTERXML(A1,A2)";
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("B1").Value);
+        Assert.Less(GC.GetAllocatedBytesForCurrentThread() - before, 10_000_000);
+    }
+
+    // The largest XML that a cell can have, with expressions from articles about FILTERXML.
+    [TestCase("//s[last()]", "3899")]
+    [TestCase("//s[last()-1]", "3898")]
+    [TestCase("//s[position()>last()-3]", "3897;3898;3899")]
+    [TestCase("//s[position() mod 2000=0]", "2999")]
+    [TestCase("//s[.*1=.][last()]", "3899")]
+    [TestCase("//s[not(preceding::*=.)][last()]", "3899")]
+    [TestCase("//s[preceding-sibling::*[1]=1005]", "1006")]
+    [TestCase("(//s[starts-with(.,'1')]|//s[contains(.,'99')])[last()]", "3899")]
+    public void Usual_expression_can_use_largest_document(string xpath, string expected)
+    {
+        var xml = string.Concat(Enumerable.Range(1000, 2900).Select(static i => $"<s>{i}</s>"));
+        Assert.AreEqual(expected, Filter($"<r>{xml}</r>", xpath));
     }
 
     // Without a limit, the text of the function concat needs approximately 1 GB.
