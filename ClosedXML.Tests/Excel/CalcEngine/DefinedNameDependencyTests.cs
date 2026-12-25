@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
@@ -350,6 +351,188 @@ internal class DefinedNameDependencyTests
         Assert.False(ws.Cell("A1").NeedsRecalculation);
         ws.Cell("B3").Value = 0;
         Assert.AreEqual(1, ws.Cell("A1").Value);
+    }
+
+    /// <summary>
+    /// The formulas in A1:A6 use the name "Bad" and have a result of the file. The file has a formula with too few arguments
+    /// for the name.
+    /// </summary>
+    private static XLWorkbook LoadWithUnreadableName()
+    {
+        using var source = CreateWorkbook();
+        source.DefinedNames.Add("Bad", "YEAR(1)");
+        source.DefinedNames.Add("Alias", "Bad");
+        var ws = source.Worksheet(1);
+        ws.Cell("A1").FormulaA1 = "Bad+1";
+        ws.Cell("A2").FormulaA1 = "IF(B1=1,Bad,B2)";
+        ws.Cell("A3").FormulaA1 = "SUM(Alias)";
+        ws.Cell("A4").FormulaA1 = "IFERROR(Bad(B3),1)";
+        ws.Cell("A5").FormulaA1 = "IFERROR(Alias(B3),1)";
+        ws.Cell("A6").FormulaA1 = "IFERROR(LET(f,Bad,f(B3)),1)";
+        ws.Cell("C1").FormulaA1 = "B9*10";
+        var ms = new MemoryStream();
+        source.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        return new XLWorkbook(PackageEditor.Edit(ms, "xl/workbook.xml", xml => xml.Replace("YEAR(1)", "YEAR()")));
+    }
+
+    [Test]
+    public void Loaded_formula_with_unreadable_name_keeps_result_after_change_of_other_cell()
+    {
+        using var wb = LoadWithUnreadableName();
+        var ws = wb.Worksheet(1);
+        ws.Cell("B9").Value = 50;
+
+        Assert.AreEqual(500, ws.Cell("C1").Value);
+        for (var row = 1; row <= 6; ++row)
+            Assert.False(ws.Cell(row, 1).NeedsRecalculation, $"A{row}");
+
+        using var saved = SaveAndLoad(wb);
+        Assert.AreEqual(1901, saved.Worksheet(1).Cell("A1").CachedValue);
+        Assert.AreEqual(1900, saved.Worksheet(1).Cell("A2").CachedValue);
+        Assert.AreEqual(500, saved.Worksheet(1).Cell("C1").CachedValue);
+    }
+
+    [Test]
+    public void Loaded_formula_with_unreadable_name_depends_on_its_cells()
+    {
+        using var wb = LoadWithUnreadableName();
+        var ws = wb.Worksheet(1);
+        ws.Cell("B2").Value = 50;
+        Assert.True(ws.Cell("A2").NeedsRecalculation);
+        Assert.False(ws.Cell("A1").NeedsRecalculation);
+
+        ws.Cell("B3").Value = 50;
+        for (var row = 4; row <= 6; ++row)
+            Assert.True(ws.Cell(row, 1).NeedsRecalculation, $"A{row}");
+    }
+
+    [Test]
+    public void Loaded_formula_follows_readable_formula_of_unreadable_name([Values] bool hasTree)
+    {
+        using var wb = LoadWithUnreadableName();
+        var ws = wb.Worksheet(1);
+        if (hasTree)
+        {
+            ws.Cell("B9").Value = 50;
+            _ = ws.Cell("C1").Value;
+        }
+
+        wb.DefinedName("Bad")!.RefersTo = "Sheet1!$B$4";
+        Assert.AreEqual(5, ws.Cell("A1").Value);
+        ws.Cell("B4").Value = 40;
+        Assert.AreEqual(41, ws.Cell("A1").Value);
+        Assert.AreEqual(40, ws.Cell("A2").Value);
+        Assert.AreEqual(40, ws.Cell("A3").Value);
+
+        wb.DefinedName("Bad")!.RefersTo = "LAMBDA(x,x*2)";
+        Assert.AreEqual(6, ws.Cell("A4").Value);
+        Assert.AreEqual(6, ws.Cell("A5").Value);
+        Assert.AreEqual(6, ws.Cell("A6").Value);
+        ws.Cell("B9").Value = 60;
+        for (var row = 1; row <= 6; ++row)
+            Assert.False(ws.Cell(row, 1).NeedsRecalculation, $"A{row}");
+    }
+
+    [Test]
+    public void Names_that_refer_to_each_other_can_change()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet(1);
+        wb.DefinedNames.Add("First", "Second");
+        wb.DefinedNames.Add("Second", "First");
+        ws.Cell("A1").FormulaA1 = "First(B1)";
+        Assert.Throws<InvalidOperationException>(() => _ = ws.Cell("A1").Value);
+
+        wb.DefinedName("Second")!.RefersTo = "LAMBDA(x,x*Sheet1!$B$4)";
+        Assert.AreEqual(4, ws.Cell("A1").Value);
+        ws.Cell("B9").Value = 0;
+        Assert.False(ws.Cell("A1").NeedsRecalculation);
+        ws.Cell("B4").Value = 5;
+        Assert.AreEqual(5, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Name_with_too_many_nesting_levels_can_change()
+    {
+        const int count = 1000;
+        using var source = CreateWorkbook();
+        for (var i = 0; i < count; ++i)
+            source.DefinedNames.Add($"Alias_{i}", $"Alias_{i + 1}");
+
+        source.DefinedNames.Add($"Alias_{count}", "7");
+        source.Worksheet(1).Cell("A1").FormulaA1 = "Alias_0";
+        source.Worksheet(1).Cell("C1").FormulaA1 = "B9*10";
+        XLWorkbook wb = null;
+        RunWithStack(64 * 1024 * 1024, () => wb = SaveAndLoad(source));
+        RunWithStack(256 * 1024, () =>
+        {
+            // The result of the file does not change after a change of a different cell.
+            var ws = wb.Worksheet(1);
+            ws.Cell("B9").Value = 50;
+            Assert.AreEqual(500, ws.Cell("C1").Value);
+            Assert.False(ws.Cell("A1").NeedsRecalculation);
+
+            // A new formula is dirty, and its calculation throws.
+            ws.Cell("A2").FormulaA1 = "Alias_0+1";
+            Assert.True(ws.Cell("A2").NeedsRecalculation);
+            Assert.Throws<ExpressionParseException>(() => _ = ws.Cell("A2").Value);
+
+            wb.DefinedName("Alias_1")!.RefersTo = "Sheet1!$B$4";
+            Assert.AreEqual(4, ws.Cell("A1").Value);
+            Assert.AreEqual(5, ws.Cell("A2").Value);
+            ws.Cell("B4").Value = 40;
+            Assert.AreEqual(40, ws.Cell("A1").Value);
+            ws.Cell("B9").Value = 60;
+            Assert.False(ws.Cell("A2").NeedsRecalculation);
+        });
+        wb.Dispose();
+
+        static void RunWithStack(int stackSize, Action action)
+        {
+            Exception exception = null;
+            var thread = new Thread(
+                () =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    catch (Exception ex)
+                    {
+                        exception = ex;
+                    }
+                },
+                stackSize);
+            thread.Start();
+            thread.Join();
+            Assert.IsNull(exception, exception?.ToString());
+        }
+    }
+
+    [Test]
+    public void Change_of_deleted_name_has_no_effect()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").FormulaA1 = "Cost";
+        ws.Cell("A2").FormulaA1 = "Other";
+        var deleted = wb.DefinedName("Cost")!;
+        deleted.Delete();
+        wb.DefinedNames.Add("Cost", "2");
+        wb.RecalculateAllFormulas();
+
+        deleted.Delete();
+        deleted.RefersTo = "3";
+        deleted.Name = "Other";
+        deleted.Delete();
+
+        Assert.False(wb.CalcEngine.HasPendingChanges);
+        Assert.AreEqual("Other", deleted.Name);
+        Assert.AreEqual("3", deleted.RefersTo);
+        Assert.AreEqual("2", wb.DefinedNames.Single().RefersTo);
+        Assert.AreEqual(2, ws.Cell("A1").Value);
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("A2").Value);
+        Assert.Throws<ArgumentException>(() => deleted.Name = "1 2");
     }
 
     [Test]

@@ -46,6 +46,13 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             if (!XLHelper.ValidateName("named range", value, out var error))
                 throw new ArgumentException(error, nameof(value));
 
+            // The rename of a deleted name must not add it again. A new name can have the old text.
+            if (!IsInContainer)
+            {
+                _name = value;
+                return;
+            }
+
             if (_container.Contains(value))
                 throw new InvalidOperationException($"There is already a name '{value}'.");
 
@@ -72,14 +79,23 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             SetFormula(value);
 
             // A shift of cells sets each name again, also if its formula stays the same.
-            if (_formula != oldFormula)
+            if (_formula != oldFormula && IsInContainer)
                 _container.OnChanged(_name);
         }
     }
 
     IXLDefinedName IXLDefinedName.CopyTo(IXLWorksheet targetSheet) => CopyTo((XLWorksheet)targetSheet);
 
-    void IXLDefinedName.Delete() => _container.Delete(Name);
+    void IXLDefinedName.Delete()
+    {
+        if (IsInContainer)
+            _container.Delete(Name);
+    }
+
+    /// <summary>
+    /// Is this object in the collection of its workbook or sheet? After a delete, a new name can have the same text.
+    /// </summary>
+    private bool IsInContainer => _container.TryGetScopedValue(_name, out var definedName) && ReferenceEquals(definedName, this);
 
     /// <summary>
     /// Get sheet references found in the formula in A1. Doesn't return tables or name references,

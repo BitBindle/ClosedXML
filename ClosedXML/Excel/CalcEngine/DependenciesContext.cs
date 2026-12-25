@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace ClosedXML.Excel.CalcEngine
 {
@@ -8,7 +9,7 @@ namespace ClosedXML.Excel.CalcEngine
     /// </summary>
     internal class DependenciesContext
     {
-        private readonly Dictionary<string, ValueNode> _nameNodes = new();
+        private readonly Dictionary<string, ValueNode?> _nameNodes = new();
 
         internal DependenciesContext(SheetArea formulaArea, XLWorkbook workbook)
         {
@@ -84,15 +85,27 @@ namespace ClosedXML.Excel.CalcEngine
         /// Get the root node of the formula of a defined name. The nodes of a formula are the same for each call, so the
         /// visitor can find a lambda that calls itself.
         /// </summary>
-        internal ValueNode GetNameNode(string formula)
+        /// <returns>
+        /// <c>false</c> if the parser can't read the formula, e.g. <c>YEAR()</c>. Each calculation of the name throws, until
+        /// the name gets a different formula. So a change of a cell doesn't change the result.
+        /// </returns>
+        internal bool TryGetNameNode(string formula, [NotNullWhen(true)] out ValueNode? node)
         {
-            if (!_nameNodes.TryGetValue(formula, out var node))
+            if (!_nameNodes.TryGetValue(formula, out node))
             {
-                node = Workbook.CalcEngine.Parse(formula).AstRoot;
+                try
+                {
+                    node = Workbook.CalcEngine.ParseNameFormula(formula);
+                }
+                catch (ExpressionParseException ex) when (!ex.IsTooDeep)
+                {
+                    node = null;
+                }
+
                 _nameNodes.Add(formula, node);
             }
 
-            return node;
+            return node is not null;
         }
 
         /// <summary>

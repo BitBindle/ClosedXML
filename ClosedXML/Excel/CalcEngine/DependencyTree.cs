@@ -105,12 +105,13 @@ namespace ClosedXML.Excel.CalcEngine
                         tree._formulasWithoutMark.Add(formula);
 
                     var point = enumerator.Point;
+                    var keepsResult = hasCleanFormulas && !formula.IsDirty;
                     try
                     {
                         if (formula.Type == FormulaType.Normal)
                         {
                             var bookArea = new SheetArea(sheet.Name, new Area(point, point));
-                            tree.AddFormula(bookArea, formula, workbook);
+                            tree.AddFormula(bookArea, formula, workbook, keepsResult);
                             if (formula.IsDynamic)
                                 tree.SetSpillArea(new SheetPoint(sheet.Name, point), formula, formula.GetSpillRange(point));
                         }
@@ -121,7 +122,7 @@ namespace ClosedXML.Excel.CalcEngine
                             if (isMasterCell)
                             {
                                 var bookArea = new SheetArea(sheet.Name, formula.Range);
-                                tree.AddFormula(bookArea, formula, workbook);
+                                tree.AddFormula(bookArea, formula, workbook, keepsResult);
                             }
                         }
                         else
@@ -145,11 +146,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="formulaArea">Area of a formula, for normal cells 1x1, for array can be larger.</param>
         /// <param name="formula">The cell formula.</param>
         /// <param name="workbook">Workbook that is used to find precedents (names ect.).</param>
+        /// <param name="keepsResult">Does the formula have a result from a file? See <see cref="GetFormulaPrecedents"/>.</param>
         /// <returns>Added cell formula dependencies.</returns>
         /// <exception cref="ArgumentException">Formula already is in the tree.</exception>
-        internal FormulaDependencies AddFormula(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook)
+        internal FormulaDependencies AddFormula(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook, bool keepsResult = false)
         {
-            var precedents = GetFormulaPrecedents(formulaArea, formula, workbook);
+            var precedents = GetFormulaPrecedents(formulaArea, formula, workbook, keepsResult);
             AddDependencies(formulaArea, formula, precedents);
             return precedents;
         }
@@ -351,7 +353,7 @@ namespace ClosedXML.Excel.CalcEngine
                     continue;
 
                 // Most changes keep the areas of most formulas. The tree does not change for these formulas.
-                var dependencies = GetFormulaPrecedents(formulaArea, formula, workbook);
+                var dependencies = GetFormulaPrecedents(formulaArea, formula, workbook, keepsResult: false);
                 if (dependencies.HasSameDependencies(oldDependencies))
                     continue;
 
@@ -427,7 +429,18 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
-        private FormulaDependencies GetFormulaPrecedents(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook)
+        /// <summary>
+        /// Find the objects that the formula depends on. The nesting of a formula and its names can be too deep for the visitor.
+        /// Then the visitor does not find all areas, and the calculation of the cell throws.
+        /// </summary>
+        /// <param name="formulaArea">The area of the formula.</param>
+        /// <param name="formula">The cell formula.</param>
+        /// <param name="workbook">The workbook with the names and tables.</param>
+        /// <param name="keepsResult">
+        /// If the nesting is too deep, use only the areas and names that the visitor found? If not, the formula depends on all
+        /// cells. A formula with a result from a file must not become dirty after a change of a different cell.
+        /// </param>
+        private FormulaDependencies GetFormulaPrecedents(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook, bool keepsResult)
         {
             var ast = formula.GetAst(workbook.CalcEngine);
             var context = new DependenciesContext(formulaArea, workbook);
@@ -439,11 +452,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (rootReference is not null)
                     context.AddAreas(rootReference);
             }
-            catch (ExpressionParseException)
+            catch (ExpressionParseException ex) when (ex.IsTooDeep)
             {
-                // The parser can't read the formula of a defined name, or the nesting is too deep. The calculation of the
-                // cell throws the same exception. A later change of the name must mark the formula as dirty.
-                context.AddAllCells();
+                if (!keepsResult)
+                    context.AddAllCells();
             }
 
             return context.Dependencies;

@@ -991,10 +991,18 @@ namespace ClosedXML.Excel.CalcEngine
             if (_nameNodes.Count >= maxNodes)
                 _nameNodes.Clear();
 
-            // The parser accepted the formula when the name got it.
-            node = _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot;
+            node = ParseNameFormula(nameFormula);
             _nameNodes.Add(nameFormula, node);
             return node;
+        }
+
+        /// <summary>
+        /// Parse the formula of a defined name. The formula can still have a wrong number of arguments.
+        /// </summary>
+        internal ValueNode ParseNameFormula(string nameFormula)
+        {
+            // The parser accepted the formula when the name got it.
+            return _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot;
         }
 
         /// <param name="nameFormula">The formula of the name.</param>

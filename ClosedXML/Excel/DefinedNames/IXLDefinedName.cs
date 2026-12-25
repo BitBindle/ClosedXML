@@ -45,6 +45,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The name of the range.
         /// </value>
+        /// <remarks>A new name of a deleted object changes only the object. It doesn't add the name again.</remarks>
         /// <exception cref="ArgumentException">Set value is not a valid name.</exception>
         /// <exception cref="InvalidOperationException">The name is colliding with a different name
         /// that is already defined in the collection.</exception>
@@ -98,6 +99,9 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes this named range (not the cells).
         /// </summary>
+        /// <remarks>
+        /// A second call has no effect. It doesn't delete a new defined name with the same text.
+        /// </remarks>
         void Delete();
 
         /// <inheritdoc cref="RefersTo"/>

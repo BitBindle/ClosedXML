@@ -399,11 +399,26 @@ namespace ClosedXML.Excel.CalcEngine
             if (nameNode.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, nameNode.Name, out var local))
                 return local?.Lambda;
 
-            return TryGetName(context, nameNode, out var definedName, out var scope) &&
-                   !context.Workbook.IsBlockedName(scope, definedName.Name) &&
-                   context.GetNameNode(definedName.RefersTo) is LambdaNode nameLambda
-                ? new KnownLambda(nameLambda, null, scope)
-                : null;
+            if (!TryGetName(context, nameNode, out var definedName, out var scope) || context.Workbook.IsBlockedName(scope, definedName.Name))
+                return null;
+
+            if (!context.TryGetNameNode(definedName.RefersTo, out var formula))
+                return KnownLambda.Unreadable;
+
+            if (formula is LambdaNode nameLambda)
+                return new KnownLambda(nameLambda, null, scope);
+
+            // The name can be a different text for the name of a lambda. Two such names can refer to each other.
+            if (formula is not NameNode || !context.VisitedNames.Add((scope, definedName.RefersTo)))
+                return null;
+
+            FormulaParser.EnsureSufficientStack();
+            var (outerNames, outerScope) = (context.LocalNames, context.NameScope);
+            (context.LocalNames, context.NameScope) = (null, scope);
+            var lambda = GetKnownLambda(context, formula);
+            (context.LocalNames, context.NameScope) = (outerNames, outerScope);
+            context.VisitedNames.Remove((scope, definedName.RefersTo));
+            return lambda;
         }
 
         private static bool IsLambdaCall(DependenciesContext context, FunctionNode node)
@@ -563,6 +578,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryGetName(context, node, out var definedName, out var scope) || context.Workbook.IsBlockedName(scope, definedName.Name))
                 return null;
 
+            if (!context.TryGetNameNode(definedName.RefersTo, out var formula))
+                return null;
+
             // The formula of the name uses the name itself, e.g. the name `N` with the formula `N(1)+1`.
             if (!context.VisitedNames.Add((scope, definedName.RefersTo)))
             {
@@ -576,7 +594,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // If the formula returned a reference, propagate it, rather
             // than add to the context (required for `A1:name` ).
-            var nameReferences = context.GetNameNode(definedName.RefersTo).Accept(context, this);
+            var nameReferences = formula.Accept(context, this);
             (context.LocalNames, context.NameScope) = (outerNames, outerScope);
             context.VisitedNames.Remove((scope, definedName.RefersTo));
             return nameReferences;
