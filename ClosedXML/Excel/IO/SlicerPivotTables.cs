@@ -320,7 +320,8 @@ namespace ClosedXML.Excel.IO
                                  sharedItems.GetElement(index)?.GetAttributes().Any(static attribute => attribute is { LocalName: "u", Value: "1" or "true" }) == true)
                 .ToArray();
             var isDescending = tabular.SortOrder is { HasValue: true, Value: var sortOrder } && sortOrder == X14.TabularSlicerCacheSortOrderValues.Descending;
-            var comparer = new XLCellValueSortComparer(new XLSortElement(1, isDescending ? XLSortOrder.Descending : XLSortOrder.Ascending, true, false));
+            var sortElement = new XLSortElement(1, isDescending ? XLSortOrder.Descending : XLSortOrder.Ascending, true, false);
+            var comparer = new XLCellValueSortComparer(sortElement, slicer.Cache.Workbook.Use1904DateSystem);
             var items = sharedItems.GetCellValues()
                 .Select((value, index) => (Value: value, Index: index))
                 .OrderBy(item => crossFilter == X14.SlicerCacheCrossFilterValues.ShowItemsWithDataAtTop && hasNoData[item.Index])
