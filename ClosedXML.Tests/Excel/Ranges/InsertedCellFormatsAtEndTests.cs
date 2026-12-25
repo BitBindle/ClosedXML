@@ -123,6 +123,36 @@ public class InsertedCellFormatsAtEndTests
         }
     }
 
+    [Test]
+    public void New_column_between_hidden_columns_with_a_common_entry_is_visible([Values] bool isOldColumnVisible)
+    {
+        using var file = CreateFile(hasOneEntryForLastColumns: true, isHidden: true);
+        using var wb = new XLWorkbook(PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml => xml.Replace("hidden=\"1\"", "hidden=\"1\" outlineLevel=\"2\"")));
+        var ws = wb.Worksheet(1);
+        if (isOldColumnVisible)
+        {
+            ws.Column("XFB").Unhide();
+            ws.Column("XFB").Width = 30;
+        }
+
+        ws.Range("XFB:XFB").InsertColumnsBefore(1);
+
+        using var saved = new XLWorkbook(PackageEditor.Save(wb));
+        foreach (var sheet in new[] { ws, saved.Worksheet(1) })
+        {
+            Assert.AreEqual((isOldColumnVisible ? 30 : ws.ColumnWidth, 0, false), GetState("XFB"));
+            Assert.AreEqual((isOldColumnVisible ? 30 : 0, 2, !isOldColumnVisible), GetState("XFC"));
+            Assert.IsTrue(sheet.Column("XFA").IsHidden);
+            Assert.IsTrue(sheet.Column("XFD").IsHidden);
+
+            // The load subtracts the padding of a cell from the width, so the width 0 of the file is negative.
+            (double, int, bool) GetState(string column)
+            {
+                return (Math.Round(Math.Max(0, sheet.Column(column).Width), 2), sheet.Column(column).OutlineLevel, sheet.Column(column).IsHidden);
+            }
+        }
+    }
+
     [TestCase("append", "A5:B6", 7)]
     [TestCase("replace", "A5:B6", 7)]
     [TestCase("insert below", "A5:B5", 6)]

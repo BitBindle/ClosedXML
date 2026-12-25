@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
@@ -79,6 +80,21 @@ namespace ClosedXML.Excel
             {
                 columns.ShiftColumnsRight(firstColumn, numberOfColumns);
                 sheet.Range(1, firstColumn, XLHelper.MaxRowNumber, firstColumn).InsertColumnsBeforeVoid(true, numberOfColumns, formatFromLeft);
+            }
+
+            // A new column between the last columns with a common entry would be a part of the entry.
+            if (columns.Tail is { } entry && (entry.IsHidden || entry.Collapsed || entry.OutlineLevel > 0))
+            {
+                for (var column = Math.Max(firstColumn, entry.FirstColumn); column <= lastColumn; ++column)
+                {
+                    var newColumn = sheet.Column(column, false);
+                    if (entry.IsHidden)
+                        newColumn.Width = sheet.ColumnWidth;
+
+                    newColumn.IsHidden = false;
+                    newColumn.Collapsed = false;
+                    newColumn.OutlineLevel = 0;
+                }
             }
 
             // The new cells already have the formats that are different from the format of the column.
