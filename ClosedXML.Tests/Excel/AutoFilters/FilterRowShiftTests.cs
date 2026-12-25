@@ -8,7 +8,8 @@ namespace ClosedXML.Tests.Excel.AutoFilters;
 
 /// <summary>
 /// A filter hides only the rows below its header row. A shift of cells can move the filter, but not the rows. A row that
-/// is no longer in the filter must be visible, because no filter can show it again.
+/// is no longer in the filter must be visible, because no filter can show it again. An insert through a range of full rows
+/// also moves the rows, so the hidden rows move with the filter.
 /// </summary>
 [TestFixture]
 [Issue("198")]
@@ -28,7 +29,7 @@ public class FilterRowShiftTests
         ("insert of a cell above", ws => ws.Range("B1").InsertRowsAbove(1), "B3:B6", [5]),
         ("insert of many cells above", ws => ws.Range("B2").InsertRowsAbove(5), "B7:B10", []),
         ("insert of a cell in the filter", ws => ws.Range("B4").InsertRowsAbove(1), "B2:B6", [3, 5]),
-        ("insert of cells of full rows", ws => ws.Range("A1:XFD1").InsertRowsAbove(1), "B3:B6", [5]),
+        ("insert of cells of full rows", ws => ws.Range("A1:XFD1").InsertRowsAbove(1), "B3:B6", [4, 6]),
         ("delete of the header row", ws => ws.Row(2).Delete(), "B2:B4", [4]),
         ("delete of a row above", ws => ws.Row(1).Delete(), "B1:B4", [2, 4]),
         ("delete of a hidden row", ws => ws.Row(3).Delete(), "B2:B4", [4]),
@@ -267,8 +268,8 @@ public class FilterRowShiftTests
         ("two rows of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(2), 2, [-10, 0]),
         ("three rows of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(3), 1, [-10]),
         ("four rows of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(4), 0, [-10]),
-        ("cells of full rows, partly", ws => ws.Range("A1:XFD1").InsertRowsAbove(2), 2, [-10, 0]),
-        ("cells of full rows, fully", ws => ws.Range("A1:XFD1").InsertRowsAbove(4), 0, [-10]),
+        ("cells of full rows, partly", ws => ws.Range("A1:XFD1").InsertRowsAbove(2), 2, [-8, 0]),
+        ("cells of full rows, fully", ws => ws.Range("A1:XFD1").InsertRowsAbove(4), 0, [-6]),
         ("one sheet row", ws => ws.Row(1).InsertRowsAbove(1), 3, [-9, -1]),
         ("two sheet rows", ws => ws.Row(1).InsertRowsAbove(2), 2, [-8, 0]),
         ("four sheet rows", ws => ws.Row(1).InsertRowsAbove(4), 0, [-6]),
