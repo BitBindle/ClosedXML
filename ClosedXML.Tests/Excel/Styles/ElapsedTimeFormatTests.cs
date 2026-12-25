@@ -241,6 +241,27 @@ internal class ElapsedTimeFormatTests
         Assert.AreEqual(filter.SelectedValues, reloaded.Worksheet(2).PivotTable("pivot").ReportFilters.Single().SelectedValues);
     }
 
+    /// <summary>
+    /// An earlier load gave a cell with this format a number, so the pivot cache of a file can have the number.
+    /// </summary>
+    [Test]
+    public void Pivot_cache_with_the_number_accepts_the_time_of_a_loaded_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("Time", "Sold"), (0.75, 1), (1.25, 2) });
+        ws.Cells("A2:A3").Style.NumberFormat.SetFormat("[h]");
+        wb.AddWorksheet().PivotTables.Add("pivot", ws.Cell("A1"), ws.Range("A1:B3")).ReportFilters.Add("Time");
+        using var source = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(source);
+        var filter = loaded.Worksheet(2).PivotTable("pivot").ReportFilters.Single();
+
+        filter.AddSelectedValue(loaded.Worksheet(1).Cell("A2").Value);
+
+        Assert.AreEqual((XLCellValue)0.75, filter.SelectedValues.Single());
+        Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(TimeSpan.FromHours(1)));
+    }
+
     [Test]
     public void Date_group_filter_does_not_find_an_elapsed_time()
     {

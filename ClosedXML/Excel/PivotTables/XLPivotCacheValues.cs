@@ -318,7 +318,14 @@ namespace ClosedXML.Excel
 
             // Not in shared items, make sure it actually is present.
             if (!ContainsRecord(item))
-                throw new ArgumentException($"Value '{value}' not among cache field values.");
+            {
+                // A file can have the number of a time.
+                XLCellValue number = value.IsTimeSpan ? value.GetUnifiedNumber() : Blank.Value;
+                if (!number.IsNumber || !(_sharedItems.IndexOf(number) >= 0 || ContainsRecord(number)))
+                    throw new ArgumentException($"Value '{value}' not among cache field values.");
+
+                return GetOrAddSharedItem(number);
+            }
 
             _sharedItems.Add(item);
 

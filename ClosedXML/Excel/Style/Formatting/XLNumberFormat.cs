@@ -126,8 +126,8 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
                     return null;
 
                 // A format with an elapsed time, for example [h]:mm, is a duration, unless it also has a date.
-                if (IsElapsedTime(f.AsSpan(start, i - start)) && !DateRegex().IsMatch(_format))
-                    return XLDataType.TimeSpan;
+                if (IsElapsedTime(f.AsSpan(start, i - start)))
+                    return DateRegex().IsMatch(_format) ? XLDataType.DateTime : XLDataType.TimeSpan;
             }
             else if (c is '0' or '#' or '?')
                 return XLDataType.Number;

@@ -243,6 +243,8 @@ namespace ClosedXML.Tests.Excel.Styles
         // A format with a date
         [TestCase("[h]:mm dd/mm/yyyy", XLDataType.DateTime)]
         [TestCase("dd [h]:mm", XLDataType.DateTime)]
+        [TestCase("[mm]:ss dd/mm/yyyy", XLDataType.DateTime)]
+        [TestCase("[mm]:ss;dd/mm/yyyy", XLDataType.DateTime)]
         [TestCase("[h]:mm mmm", XLDataType.DateTime)]
         [TestCase("[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy", XLDataType.DateTime)]
         [TestCase("[h]:mm;dd/mm/yyyy", XLDataType.DateTime)]
