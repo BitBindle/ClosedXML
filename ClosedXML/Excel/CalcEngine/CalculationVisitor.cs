@@ -2,17 +2,13 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using ClosedXML.Excel.CalcEngine.Functions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine
 {
     internal class CalculationVisitor : IFormulaVisitor<CalcContext, AnyValue>
     {
-        /// <summary>
-        /// The maximum number of lambda calls that a lambda call can be in. Excel has a similar limit.
-        /// </summary>
-        private const int MaxLambdaDepth = 1024;
-
         private readonly FunctionRegistry _functions;
         private readonly ArrayPool<AnyValue> _argsPool;
 
@@ -114,7 +110,8 @@ namespace ClosedXML.Excel.CalcEngine
                     var isArrayArgument = !context.IsArrayCalculation && fn.IsArrayParameter(i, parameters.Count);
                     context.IsArrayCalculation |= isArrayArgument;
                     var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
-                    args[i] = fn.GetArgument(parameters[i].Accept(context, this), isOmitted);
+                    var arg = i == fn.LambdaParameter ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
+                    args[i] = fn.GetArgument(arg, isOmitted);
                     if (isArrayArgument)
                         context.IsArrayCalculation = false;
 
@@ -151,7 +148,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue Visit(CalcContext context, LambdaNode node)
         {
-            return new LambdaArray(node, context.LocalNames, context);
+            return new FormulaLambda(node, context.LocalNames, context, this);
         }
 
         public AnyValue Visit(CalcContext context, ReferenceNode node)
@@ -161,7 +158,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue Visit(CalcContext context, NameNode node)
         {
-            return node.GetValue(context);
+            if (node.Prefix is not null || !FunctionLambda.HasPrefix(node.Name))
+                return node.GetValue(context);
+
+            var function = node.Name[FunctionLambda.Prefix.Length..];
+            return _functions.TryGetFunc(function, out var definition)
+                ? new FunctionLambda(function, definition)
+                : XLError.NameNotRecognized;
         }
 
         public AnyValue Visit(CalcContext context, NotSupportedNode node)
@@ -257,50 +260,71 @@ namespace ClosedXML.Excel.CalcEngine
             if (!called.TryPickArray(out var array) || array is not LambdaArray lambda)
                 return XLError.IncompatibleValue;
 
-            var parameters = lambda.Node.Parameters;
-            if (parameters.Count != arguments.Count)
+            if (arguments.Count < lambda.MinArguments || arguments.Count > lambda.MaxArguments)
                 return XLError.IncompatibleValue;
 
-            context.ThrowIfCancelled();
             var isArrayCalculation = context.IsArrayCalculation;
-            var isOutermost = context.LambdaDepth == 0;
             try
             {
-                if (context.LambdaDepth >= MaxLambdaDepth)
-                    throw new ExpressionParseException("A lambda calls itself too many times.") { IsTooDeep = true };
+                var args = new AnyValue[arguments.Count];
+                for (var i = 0; i < args.Length; ++i)
+                    args[i] = arguments[i].Accept(context, this);
 
-                var localNames = lambda.LocalNames;
-                for (var i = 0; i < parameters.Count; ++i)
-                    localNames = new LocalNames<AnyValue>(localNames, parameters[i], arguments[i].Accept(context, this));
-
-                return EvaluateLambda(lambda, localNames, context);
+                return lambda.Call(context, args);
             }
-            catch (ExpressionParseException ex) when (ex.IsTooDeep && isOutermost)
+            catch (ExpressionParseException ex) when (ex.IsTooDeep && context.LambdaDepth == 0)
             {
-                // The outermost call gets the error. If each call got it, a lambda with two calls of itself would
-                // go to the maximum depth again and again.
+                // An argument needs the full stack. The outermost call gets the error, as in the call itself.
                 context.IsArrayCalculation = isArrayCalculation;
                 return XLError.NumberInvalid;
             }
         }
 
-        private AnyValue EvaluateLambda(LambdaArray lambda, LocalNames<AnyValue>? localNames, CalcContext caller)
+        /// <summary>
+        /// Get the functions for the argument <see cref="FunctionDefinition.LambdaParameter"/>. An array can't contain a
+        /// lambda, so <c>HSTACK(SUM,COUNT)</c> and <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c> have a special value.
+        /// </summary>
+        private AnyValue GetFunctions(CalcContext context, ValueNode node)
         {
-            var context = lambda.Context;
-            var (outerNames, outerDepth, outerIsArray) = (context.LocalNames, context.LambdaDepth, context.IsArrayCalculation);
-            try
-            {
-                context.LocalNames = localNames;
-                context.LambdaDepth = caller.LambdaDepth + 1;
+            if (node is not FunctionNode { Prefix: null } stack)
+                return node.Accept(context, this);
 
-                // The lambda of a defined name has no cell, so an implicit intersection of a range is not possible.
-                context.IsArrayCalculation = caller.IsArrayCalculation || !context.HasFormulaAddress;
-                return lambda.Node.Result.Accept(context, this);
-            }
-            finally
+            var isLabeled = XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK") && stack.Parameters.Count == 2;
+            if (!isLabeled && !XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK"))
+                return node.Accept(context, this);
+
+            var functionNode = stack.Parameters[0];
+            IReadOnlyList<ValueNode> functionNodes = !isLabeled
+                ? stack.Parameters
+                : functionNode is FunctionNode { Prefix: null } inner && XLHelper.FunctionComparer.Equals(inner.Name, "HSTACK")
+                    ? inner.Parameters
+                    : [functionNode];
+
+            var functions = new LambdaArray[functionNodes.Count];
+            for (var i = 0; i < functions.Length; ++i)
             {
-                (context.LocalNames, context.LambdaDepth, context.IsArrayCalculation) = (outerNames, outerDepth, outerIsArray);
+                var function = functionNodes[i].Accept(context, this);
+                if (function.IsError)
+                    return function;
+
+                if (!function.TryPickArray(out var array) || array is not LambdaArray lambda)
+                    return XLError.IncompatibleValue;
+
+                functions[i] = lambda;
             }
+
+            Array? labels = null;
+            if (isLabeled && !DynamicArrays.TryGetArray(stack.Parameters[1].Accept(context, this), context, out labels, out var error))
+                return error;
+
+            // Excel also accepts functions below each other. The calculation does not have this layout.
+            if (labels is LambdaArray)
+            {
+                CalculationRecorder.Current?.EngineDifference();
+                return XLError.IncompatibleValue;
+            }
+
+            return new LambdaVector(functions, labels);
         }
 
         /// <summary>

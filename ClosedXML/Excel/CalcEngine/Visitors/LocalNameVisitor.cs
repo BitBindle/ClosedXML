@@ -7,7 +7,8 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 /// <summary>
 /// Adds the prefix of a file to the names of <c>LET</c> and the parameters of <c>LAMBDA</c>, e.g. <c>LET(x,1,x+y)</c> to
-/// <c>LET(_xlpm.x,1,_xlpm.x+y)</c>. The name <c>y</c> can be a defined name, so it stays as it is.
+/// <c>LET(_xlpm.x,1,_xlpm.x+y)</c>. The name <c>y</c> can be a defined name, so it stays as it is. The class also adds the
+/// prefix of a function that is an argument, e.g. <c>GROUPBY(A1:A9,B1:B9,SUM)</c> to <c>GROUPBY(A1:A9,B1:B9,_xleta.SUM)</c>.
 /// </summary>
 /// <remarks>
 /// A local name can be the name of a function, e.g. <c>LET(max,MAX(A1:A3),MAX(max,1))</c>. The call is a call of the
@@ -18,27 +19,28 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     private static readonly LocalNameVisitor Instance = new();
 
     /// <summary>
-    /// Add the prefix to the local names that don't have it.
+    /// Add the prefix to the local names and to the functions as arguments that don't have it.
     /// </summary>
     /// <param name="formula">The formula in A1 form.</param>
     /// <exception cref="ParsingException">The formula is not valid.</exception>
     internal static string AddPrefixes(string formula)
     {
         // Most formulas with a future function don't have these functions, so don't parse them.
-        if (!formula.Contains("LET", StringComparison.OrdinalIgnoreCase) && !formula.Contains("LAMBDA", StringComparison.OrdinalIgnoreCase))
+        if (!formula.Contains("LET", StringComparison.OrdinalIgnoreCase) && !formula.Contains("LAMBDA", StringComparison.OrdinalIgnoreCase) &&
+            !formula.Contains("GROUPBY", StringComparison.OrdinalIgnoreCase) && !formula.Contains("PIVOTBY", StringComparison.OrdinalIgnoreCase))
             return formula;
 
         var root = FormulaParser<object?, object?, string>.CellFormulaA1(formula, formula, Instance);
-        var positions = new SortedSet<int>();
+        var positions = new SortedDictionary<int, string>();
         FindPositions(root as Node, null, positions);
         if (positions.Count == 0)
             return formula;
 
         var result = new StringBuilder(formula.Length + positions.Count * LocalName.Prefix.Length);
         var copied = 0;
-        foreach (var position in positions)
+        foreach (var (position, prefix) in positions)
         {
-            result.Append(formula, copied, position - copied).Append(LocalName.Prefix);
+            result.Append(formula, copied, position - copied).Append(prefix);
             copied = position;
         }
 
@@ -89,7 +91,7 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
     public override object? Nested(string context, SymbolRange range, object? node) => node;
 
-    private static void FindPositions(Node? node, LocalNames<object?>? names, SortedSet<int> positions)
+    private static void FindPositions(Node? node, LocalNames<object?>? names, SortedDictionary<int, string> positions, bool acceptsFunction = false)
     {
         if (node is null)
             return;
@@ -102,11 +104,18 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
             if (name is not null && !LocalName.HasPrefix(name) && LocalNames<object?>.TryGetValue(names, name, out _) &&
                 (!isFunction || !FunctionNames.IsFunction(name)))
             {
-                positions.Add(start);
+                positions[start] = LocalName.Prefix;
+            }
+            else if (acceptsFunction && !isFunction && name is not null && FunctionNames.IsFunction(name))
+            {
+                positions[start] = FunctionLambda.Prefix;
             }
 
-            foreach (var child in children)
-                FindPositions(child as Node, names, positions);
+            // The functions can also be in HSTACK or VSTACK.
+            var lambdaParameter = isFunction && IsFunction(name, "GROUPBY") ? 2 : isFunction && IsFunction(name, "PIVOTBY") ? 3 : -1;
+            var isStack = acceptsFunction && isFunction && (IsFunction(name, "HSTACK") || IsFunction(name, "VSTACK"));
+            for (var i = 0; i < children.Count; ++i)
+                FindPositions(children[i] as Node, names, positions, isStack || i == lambdaParameter);
 
             return;
         }
@@ -126,7 +135,7 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
                 continue;
 
             if (!LocalName.HasPrefix(localName))
-                positions.Add(nameNode.Start);
+                positions[nameNode.Start] = LocalName.Prefix;
 
             if (isLet)
                 FindPositions(children[++i] as Node, names, positions);

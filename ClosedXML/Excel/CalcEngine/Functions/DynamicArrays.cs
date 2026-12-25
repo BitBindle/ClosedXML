@@ -428,7 +428,7 @@ internal static class DynamicArrays
         return descending && !x.IsBlank && !y.IsBlank ? -comparison : comparison;
     }
 
-    private static int[] GetSortedLines(CalcContext ctx, int count, SortKey[] keys)
+    internal static int[] GetSortedLines(CalcContext ctx, int count, SortKey[] keys)
     {
         // Read each value once. The sort compares a value many times.
         var values = ctx.AllocateArray<ScalarValue>(count, keys.Length);
@@ -545,12 +545,12 @@ internal static class DynamicArrays
     /// <param name="Lines">The array with the values.</param>
     /// <param name="Column">The column of the array with the values. The row is the sorted line.</param>
     /// <param name="Descending">Is the largest value the first one?</param>
-    private readonly record struct SortKey(Array Lines, int Column, bool Descending);
+    internal readonly record struct SortKey(Array Lines, int Column, bool Descending);
 
     /// <summary>
     /// Compares two rows of an array. The case of a text does not matter.
     /// </summary>
-    private sealed class LineComparer
+    internal sealed class LineComparer
     {
         private readonly Array _lines;
         private readonly XLTextComparer _textComparer;
