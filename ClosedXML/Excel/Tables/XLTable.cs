@@ -1801,11 +1801,10 @@ namespace ClosedXML.Excel
         {
             var targetSheet = newTable.Worksheet;
             var hiddenRows = new List<int>();
-            if (HasFilterCondition)
+            if (CanHaveFilteredRows && DataRange is { RangeAddress: var dataAddress })
             {
                 var rows = Worksheet.Internals.RowsCollection;
-                var filterArea = ((XLRange)AutoFilter.RequiredRange).SheetRange;
-                for (var rowNumber = filterArea.TopRow + 1; rowNumber <= filterArea.BottomRow; ++rowNumber)
+                for (var rowNumber = dataAddress.FirstAddress.RowNumber; rowNumber <= dataAddress.LastAddress.RowNumber; ++rowNumber)
                 {
                     if (rows.TryGetValue(rowNumber, out var row) && row.IsHidden)
                         hiddenRows.Add(rowNumber);
