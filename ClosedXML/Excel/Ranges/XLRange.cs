@@ -216,6 +216,7 @@ namespace ClosedXML.Excel
             var sheetFilter = ReferenceEquals(Worksheet.AutoFilter.Range, this) ? Worksheet.AutoFilter : null;
             var filter = this is XLTable table ? table.ExistingAutoFilter : sheetFilter;
             filter?.RemoveSort();
+            Worksheet.OnSorted(Area.FromRangeAddress(RangeAddress));
 
             RangeAddress = new XLRangeAddress(
                 RangeAddress.FirstAddress,
@@ -224,6 +225,7 @@ namespace ClosedXML.Excel
                               firstCell.Address.ColumnNumber + rowCount - 1,
                               RangeAddress.LastAddress.FixedRow,
                               RangeAddress.LastAddress.FixedColumn));
+            Worksheet.OnSorted(Area.FromRangeAddress(RangeAddress));
 
             if (rowCount > columnCount)
             {

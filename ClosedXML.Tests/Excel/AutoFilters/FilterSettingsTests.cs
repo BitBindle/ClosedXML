@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -706,6 +707,24 @@ public class FilterSettingsTests
         AssertSortState(null, wb, place);
     }
 
+    [TestCase("B3:C5", true)]
+    [TestCase("A2:C5", true)]
+    [TestCase("A1:B2", true)]
+    [TestCase("E1:F5", false)]
+    [Issue("248")]
+    public void Transpose_of_sorted_cells_removes_the_sort_state(string range, bool isRemoved)
+    {
+        foreach (var place in Enum.GetValues<SortPlace>())
+        {
+            using var file = CreateSortedFile(place, """<sortState ref="B2:C5"><sortCondition ref="B2:B5" /></sortState>""");
+            using var wb = new XLWorkbook(file);
+
+            wb.Worksheet(1).Range(range).Transpose(XLTransposeOptions.ReplaceCells);
+
+            Assert.AreEqual(!isRemoved, GetFilter(wb, place).Sorted, place.ToString());
+        }
+    }
+
     [Test]
     [Issue("248")]
     public void Delete_of_all_data_rows_above_a_totals_row_removes_the_sort_state([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
@@ -1153,8 +1172,30 @@ public class FilterSettingsTests
             yield return Create<object>("a longer second list", new[] { new[] { 1 }, new[] { 1, 2 } });
             yield return Create<object>("a longer second sequence", new[] { Enumerable.Range(1, 1).Select(static i => i), Enumerable.Range(1, 2).Select(static i => i) });
 
+            yield return Create<object>("a second type with more properties", new object[] { new { A = 1 }, new { A = 1, B = 2 } });
+            yield return Create<object>("a list and an object", new object[] { new[] { 1 }, new { A = 1, B = 2 } });
+            yield return Create<object>("an empty record and an object", new object[] { null, new { A = 1, B = 2 } });
+            yield return Create<object>("records with different columns", ReadRecords());
+
             static TestCaseData Create<T>(string name, IEnumerable data) => new TestCaseData(data).SetArgDisplayNames(name);
         }
+    }
+
+    private static List<IDataRecord> ReadRecords()
+    {
+        var records = new List<IDataRecord>();
+        foreach (var columnCount in new[] { 1, 2 })
+        {
+            var data = new DataTable();
+            for (var i = 0; i < columnCount; i++)
+                data.Columns.Add($"Column{i}", typeof(int));
+
+            data.Rows.Add(Enumerable.Range(0, columnCount).Cast<object>().ToArray());
+            using var reader = data.CreateDataReader();
+            records.AddRange(reader.Cast<IDataRecord>());
+        }
+
+        return records;
     }
 
     [TestCaseSource(nameof(WideData))]

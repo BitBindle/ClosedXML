@@ -1876,26 +1876,42 @@ namespace ClosedXML.Excel
             var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
             var (rows, propCount) = XLWorksheet.GetInsertedRows(reader, addHeadings: false, transpose);
 
-            // A record that is a list can have more values than the first record.
+            // A record can have more values than the first record, unless all records are objects of the same type.
             var columnCount = propCount;
-            if (!transpose && data.Any(static record => record is IEnumerable and not String))
+            if (!transpose && data.All(static record => record is null or ICollection))
             {
-                if (data.All(static record => record is ICollection or String or not IEnumerable))
-                {
-                    columnCount = data.OfType<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
-                }
-                else
-                {
-                    var rowList = rows.Select(static row => row.ToList()).ToList();
-                    columnCount = rowList.Aggregate(columnCount, static (max, row) => Math.Max(max, row.Count));
-                    rows = rowList;
-                }
+                columnCount = data.OfType<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
+            }
+            else if (!transpose && !HaveSameWidth(data))
+            {
+                var rowList = rows.Select(static row => row.ToList()).ToList();
+                columnCount = rowList.Aggregate(columnCount, static (max, row) => Math.Max(max, row.Count));
+                rows = rowList;
             }
 
             if (Area.LeftColumn + columnCount - 1 > XLHelper.MaxColumnNumber)
                 throw new ArgumentException("Data would write out of the sheet.");
 
             return (rows, propCount, transpose ? rows.Count() : data.Length);
+
+            static bool HaveSameWidth(T[] records)
+            {
+                Type? firstType = null;
+                foreach (var record in records)
+                {
+                    if (record is null)
+                        continue;
+
+                    if (record is IDataRecord or (IEnumerable and not String))
+                        return false;
+
+                    firstType ??= record.GetType();
+                    if (record.GetType() != firstType)
+                        return false;
+                }
+
+                return true;
+            }
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)

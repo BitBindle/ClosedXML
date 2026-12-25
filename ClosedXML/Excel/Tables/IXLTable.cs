@@ -105,6 +105,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean propagateExtraColumns = false);
 
@@ -124,6 +125,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean transpose, Boolean propagateExtraColumns = false);
 
@@ -141,6 +143,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
@@ -159,6 +162,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData<T>(IEnumerable<T>? data, Boolean propagateExtraColumns = false);
 
@@ -176,6 +180,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(IEnumerable data, Boolean propagateExtraColumns = false);
 
@@ -195,6 +200,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(IEnumerable data, Boolean transpose, Boolean propagateExtraColumns = false);
 
@@ -212,6 +218,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
@@ -230,6 +237,7 @@ namespace ClosedXML.Excel
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
         /// </remarks>
+        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData<T>(IEnumerable<T> data, Boolean propagateExtraColumns = false);
 
