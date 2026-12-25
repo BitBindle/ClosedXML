@@ -258,16 +258,24 @@ The functions read their arguments as Excel does:
   ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM`` and the database functions.
 * ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
   nearest second.
-* An optional argument that has a comma but no value has its default value, e.g. ``FIXED(2.344,)`` gives ``2.34``. A
-  blank cell is ``0``.
+* Some functions use the default value of an optional argument that has a comma but no value. For example,
+  ``FIXED(2.344,)`` gives ``2.34``. A blank cell is ``0``. These are the functions with the rule: ``ACCRINT``,
+  ``ACCRINTM``, ``ADDRESS``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``, ``DEC2OCT``,
+  ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``,
+  ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
   value. The result is ``#VALUE!``.
-* A text with separators of thousands is a number only if three digits are between two separators, and three digits
-  or more are after the last one. For example, ``"2,500"*1`` gives ``2500``, but ``"3,7"*1`` and ``"1,23,456"*1`` give
-  ``#VALUE!`` in the culture ``en-US``. A culture with groups of a different size also accepts this size.
+* A text with separators of thousands is a number only if the separators are at correct positions:
+
+  * A digit that is not zero is before the first separator.
+  * Three digits are between two separators. A culture with groups of a different size also accepts this size.
+  * Three digits or more are after the last separator.
+
+  For example, ``"2,500"*1`` gives ``2500`` in the culture ``en-US``. But ``"3,7"*1``, ``"0,750"*1`` and
+  ``"1,23,456"*1`` give ``#VALUE!``.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 

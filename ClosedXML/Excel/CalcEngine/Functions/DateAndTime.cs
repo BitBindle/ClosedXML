@@ -581,8 +581,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (dayOffsetDouble is < -Year10K or > Year10K)
                 return XLError.NumberInvalid;
 
-            // A part of a day before the start date is one more day.
-            var dayOffset = (int)Math.Floor(dayOffsetDouble);
+            // A part of a day before the start date is one more day. Unlike DATE, Excel also rounds 0.9999999 down. But the
+            // error of a binary fraction is not a part of a day, e.g. in -(0.1+0.2)*10.
+            var dayOffset = (int)Math.Floor(XLMath.SnapToInteger(dayOffsetDouble));
 
             // When offset is zero, return the startDate, regardless if it is Saturday or Sunday.
             if (dayOffset == 0)

@@ -110,6 +110,7 @@ public class ArgumentRuleTests
     [TestCase("PERCENTRANK.EXC({1,2,3},2,)", 0.5)]
     [TestCase("XIRR({-10,20},{1,366},)-XIRR({-10,20},{1,366})", 0)]
     [TestCase("ACCRINTM(1,366,0.1,)", 100)]
+    [TestCase("ACCRINT(39508,39691,39569,0.1,,2)-ACCRINT(39508,39691,39569,0.1,1000,2)", 0)]
     [TestCase("COUNT(EXPAND({1,2},2,3,))", 2)]
     [TestCase("COUNT(EXPAND({1,2},2,3,5))", 6)]
     // A blank cell is zero, also where an omitted argument has a default value.
@@ -157,6 +158,8 @@ public class ArgumentRuleTests
     [TestCase("PRICE(,45000,0.1,0.1,100,2)")]
     [TestCase("TBILLEQ(,90,0.1)")]
     [TestCase("ACCRINTM(,45000,0.1,100)")]
+    [TestCase("ACCRINT(39508,39691,39569,0.1,1000,)")]
+    [TestCase("ACCRINT(39508,39691,39569,0.1,,)")]
     [TestCase("GCD(,4)")]
     [TestCase("LCM(,4)")]
     [TestCase("MULTINOMIAL(,4)")]

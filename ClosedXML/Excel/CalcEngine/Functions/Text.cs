@@ -405,7 +405,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal static string JoinToLimit(string left, string right)
         {
-            return string.Concat(left, GetFirstCharacters(right, XLHelper.CellTextLimit - left.Length));
+            return left.Length + right.Length <= XLHelper.CellTextLimit
+                ? left + right
+                : string.Concat(left, GetFirstCharacters(right, XLHelper.CellTextLimit - left.Length));
         }
 
         /// <summary>
