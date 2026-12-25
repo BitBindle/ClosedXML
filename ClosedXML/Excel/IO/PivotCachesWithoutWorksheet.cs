@@ -14,9 +14,9 @@ namespace ClosedXML.Excel.IO
     /// The pivot caches of a package that something outside of the worksheets uses. The workbook does not have these users, so a
     /// save must keep the parts of the caches and their ids. The users are:
     /// <list type="bullet">
-    ///   <item>The lists in the extension list of the workbook. <c>x14:pivotCaches</c> has the caches of OLAP slicers,
-    ///     <c>x15:timelineCachePivotCaches</c> has the caches of timelines, and <c>x15:pivotCaches</c> has the caches of pivot
-    ///     tables that are not on a worksheet.</item>
+    ///   <item>The list <c>x14:pivotCaches</c> in the extension list of the workbook. It has the caches of OLAP slicers.</item>
+    ///   <item>The list <c>x15:timelineCachePivotCaches</c>. It has the caches of timelines.</item>
+    ///   <item>The list <c>x15:pivotCaches</c>. It has the caches of pivot tables that are not on a worksheet.</item>
     ///   <item>The pivot tables that are not on a worksheet. Their parts belong to the workbook part.</item>
     ///   <item>The slicer caches and the timeline caches. They have the <c>pivotCacheId</c> from the extension list of the
     ///     pivot cache.</item>

@@ -480,9 +480,9 @@ public class PivotCacheWithoutWorksheetTests
             SetCacheId("olap", 1);
             SetCacheId("timeline", 3);
             SetCacheId("tabular", 4);
-            AddPivotCacheId("olap", 71, new X14.PivotCacheDefinition { PivotCacheId = 71, SlicerData = true }, "{725AE2AE-9491-48be-B2B4-4EB974FC3084}");
-            AddPivotCacheId("timeline", 72, new X14.PivotCacheDefinition { PivotCacheId = 72 }, "{725AE2AE-9491-48be-B2B4-4EB974FC3084}");
-            AddPivotCacheId("tabular", 73, new X14.PivotCacheDefinition { PivotCacheId = 73 }, "{725AE2AE-9491-48be-B2B4-4EB974FC3084}");
+            AddPivotCacheId("olap", new X14.PivotCacheDefinition { PivotCacheId = 71, SlicerData = true });
+            AddPivotCacheId("timeline", new X14.PivotCacheDefinition { PivotCacheId = 72 });
+            AddPivotCacheId("tabular", new X14.PivotCacheDefinition { PivotCacheId = 73 });
 
             foreach (var pivotTable in pivotTables.Values)
                 usersPart.DeletePart(pivotTable);
@@ -515,10 +515,9 @@ public class PivotCacheWithoutWorksheetTests
                 pivotTables[name].PivotTableDefinition!.CacheId = cacheId;
             }
 
-            void AddPivotCacheId(string name, uint pivotCacheId, X14.PivotCacheDefinition definition, string uri)
+            void AddPivotCacheId(string name, X14.PivotCacheDefinition definition)
             {
-                definition.PivotCacheId = pivotCacheId;
-                pivotTables[name].PivotTableCacheDefinitionPart!.PivotCacheDefinition!.AppendChild(new PivotCacheDefinitionExtensionList(new PivotCacheDefinitionExtension(definition) { Uri = uri }));
+                pivotTables[name].PivotTableCacheDefinitionPart!.PivotCacheDefinition!.AppendChild(new PivotCacheDefinitionExtensionList(new PivotCacheDefinitionExtension(definition) { Uri = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}" }));
             }
 
             PivotCache Move(string name)
