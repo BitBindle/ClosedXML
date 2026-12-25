@@ -39,6 +39,7 @@ public class TablePropertiesTests
     private static readonly TestCaseData[] SheetChanges = new (string Name, string Formula, Action<IXLWorksheet> Change, string Expected)[]
     {
         ("insert of a row above the table", "A2*$E$6", ws => ws.Row(1).InsertRowsAbove(1), "A3*$E$7"),
+        ("equal sign before the formula", "=A2*$E$6", ws => ws.Row(1).InsertRowsAbove(1), "A3*$E$7"),
         ("insert of a row above the data", "A2*$E$6", ws => ws.Row(2).InsertRowsAbove(1), "A2*$E$7"),
         ("delete of the first data row", "A2*$E$6", ws => ws.Row(2).Delete(), "A2*$E$5"),
         ("delete of the other data rows", "A2*$E$6", ws => ws.Rows(3, 4).Delete(), "A2*$E$4"),

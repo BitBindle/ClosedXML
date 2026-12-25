@@ -516,7 +516,7 @@ namespace ClosedXML.Excel
             // A formula can refer to a table of a different sheet, so all tables must have their columns.
             foreach (var (field, formula) in calculatedColumnFormulas)
             {
-                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(formula.Text.Trim()));
+                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(formula.Text.Trim()).TrimFormulaEqual());
                 field.CalculatedColumnFormula = XLCalculatedColumnFormula.Create(field, text, formula.Array?.Value ?? false);
             }
 
