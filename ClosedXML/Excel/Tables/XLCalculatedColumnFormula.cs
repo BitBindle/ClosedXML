@@ -124,11 +124,18 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Change the formula after the table gets a new area. The area does not have to contain the old origin.
+        /// </summary>
+        internal void OnResized()
+        {
+            MoveOriginTo(new Point(_field.FirstDataPoint.Row, _origin.Column));
+            ReadCellsAfterRemoval(GetDataRows(_field));
+        }
+
+        /// <summary>
         /// Read the formula of the data cells after a change that can remove cells from the column. The cells that stay can
         /// have only one formula. This is not a new formula from the user.
         /// </summary>
-        internal void ReadCellsAfterRemoval() => ReadCellsAfterRemoval(GetDataRows(_field));
-
         private void ReadCellsAfterRemoval((int First, int Last)? dataRows)
         {
             // The change can also add blank cells. They do not change the formula of the other cells.
@@ -196,22 +203,20 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// A delete can remove the cell of the origin, but not the formula. A part of the rows can also move out of the
-        /// column. Thus use a data row that the change does not remove.
+        /// column. A shift of only some columns moves the origin, but not each cell that the formula uses. Thus use a data
+        /// row that the change does not move, or a row that the change does not remove.
         /// </summary>
         private void MoveOriginOutOf(XLCellShift shift)
         {
+            if (shift.Area.TopRow > _origin.Row || GetDataRows(_field) is not { } rows)
+                return;
+
             var isRemoved = shift.IsRowShift
                 ? !shift.IsInsert && shift.Apply(new Area(_origin)) is null
-                : shift.Area.TopRow <= _origin.Row && shift.Area.BottomRow >= _origin.Row;
-            if (!isRemoved)
-                return;
-
-            if (GetDataRows(_field) is not { } rows)
-                return;
-
+                : shift.Area.BottomRow >= _origin.Row;
             if (shift.Area.TopRow > rows.First)
                 MoveOriginTo(new Point(rows.First, _origin.Column));
-            else if (shift.Area.BottomRow < rows.Last)
+            else if (isRemoved && shift.Area.BottomRow < rows.Last)
                 MoveOriginTo(new Point(shift.Area.BottomRow + 1, _origin.Column));
         }
 

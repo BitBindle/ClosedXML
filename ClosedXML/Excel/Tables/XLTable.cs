@@ -1101,7 +1101,7 @@ namespace ClosedXML.Excel
             _hasMovedFields = true;
             RescanFieldNames();
             foreach (var formula in CalculatedColumnFormulas)
-                formula.ReadCellsAfterRemoval();
+                formula.OnResized();
 
             // The scan can find new names when the address stays the same.
             OnChanged();

@@ -182,6 +182,25 @@ public class TablePropertiesTests
         Assert.AreEqual("T[[#This Row],[a]]*2", GetColumnFormula(wb));
     }
 
+    [TestCase("insert")]
+    [TestCase("delete")]
+    [Issue("243")]
+    public void Formula_keeps_its_row_after_a_resize_and_a_shift_in_the_columns_of_the_table(string change)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*E2");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+
+        ws.Row(2).InsertRowsAbove(2);
+        ws.Table("T").Resize("A1:C3");
+        if (change == "insert")
+            ws.Range("A3:C3").InsertRowsAbove(1);
+        else
+            ws.Range("A3:C3").Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.AreEqual("T[[#This Row],[a]]*E2", GetColumnFormula(wb));
+    }
+
     [TestCase("insert", "A2*$F$6")]
     [TestCase("delete", "A2*$E$6")]
     [Issue("243")]
