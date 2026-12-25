@@ -128,7 +128,7 @@ namespace ClosedXML.Excel.IO
 
             foreach (var xlField in xlTable.Fields)
             {
-                var fieldName = xlField.Name;
+                var fieldName = xlField.LastReadName;
                 var tableColumn = new TableColumn
                 {
                     Id = xlField.Id,

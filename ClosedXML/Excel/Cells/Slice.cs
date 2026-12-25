@@ -57,6 +57,11 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// The number of changes of the slice. A reader compares it to find out that no element changed since its last read.
+        /// </summary>
+        internal long ChangeCount { get; private set; }
+
         /// <inheritdoc />
         public bool IsEmpty => MaxRow == 0;
 
@@ -129,6 +134,8 @@ namespace ClosedXML.Excel
             // Fast path for deleting full rows
             if (areaToDelete.HasFullRowWidth)
             {
+                ChangeCount++;
+
                 // Shifting full rows up to an empty space doesn't change column usage or max column and
                 // is thus safe to only move row lookup tables to the new position. Start from top to not
                 // overwrite not-yet moved rows.
@@ -254,6 +261,7 @@ namespace ClosedXML.Excel
 
         internal void Set(int row, int column, in TElement? value)
         {
+            ChangeCount++;
             var rowLut = _data.Get(row - 1);
             if (rowLut is null)
             {

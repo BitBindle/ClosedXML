@@ -22,6 +22,9 @@ namespace ClosedXML.Excel
         /// </summary>
         internal SpillTracker Spills { get; }
 
+        /// <inheritdoc cref="Slice{TElement}.ChangeCount"/>
+        internal long ChangeCount => _formulas.ChangeCount;
+
         public bool IsEmpty => _formulas.IsEmpty;
 
         /// <summary>

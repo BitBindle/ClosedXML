@@ -269,6 +269,9 @@ namespace ClosedXML.Excel
                 .Any(header => header.Cell.NeedsRecalculation);
             if (needsCalculation)
                 CalcEngine.CalculateFormulas(this);
+
+            foreach (var table in WorksheetsInternal.SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables))
+                table.ReplaceFormulasAcrossHeaderRow();
         }
 
         // Adds child parts and generates content of the specified part.
