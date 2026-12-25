@@ -204,6 +204,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
         // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
         formula = FormulaTransformation.FixFutureFunctions(formula, string.Empty, new Point(1, 1));
+        formula = FormulaTransformation.AddTableBrackets(formula, _container.Workbook, _container.Worksheet);
         var references = FormulaReferences.ForFormula(formula);
         if (references.References.Any())
         {

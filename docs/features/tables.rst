@@ -205,6 +205,11 @@ the text of `INDIRECT`.
 A removed table and the object from `IXLRange.AsTable` are not in the list of the sheet. A new name of such an object does
 not change the formulas.
 
+A formula can also have only the name of the table, for example `=SUM(PastrySales)`. This is the data of the table without
+the header row and the totals row. A set of a cell formula or of a defined name adds the brackets that a file has, so
+`FormulaA1` is `SUM(PastrySales[])`. The table must be in the workbook before the set. A defined name with the same text
+has priority.
+
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 

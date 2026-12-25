@@ -968,7 +968,16 @@ namespace ClosedXML.Excel
 
         private XLCellFormula CreateNormalFormula(string formulaA1)
         {
-            return XLCellFormula.NormalA1(FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point));
+            return XLCellFormula.NormalA1(GetFileFormula(formulaA1));
+        }
+
+        /// <summary>
+        /// Get the text that a file has for the formula of the user.
+        /// </summary>
+        private string GetFileFormula(string formulaA1)
+        {
+            var formula = FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point);
+            return FormulaTransformation.AddTableBrackets(formula, Worksheet.Workbook, Worksheet);
         }
 
         /// <summary>
@@ -1017,7 +1026,7 @@ namespace ClosedXML.Excel
 
         private void ReplaceWithDynamicFormulaA1(string formulaA1)
         {
-            ReplaceFormula(XLCellFormula.DynamicA1(FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point)));
+            ReplaceFormula(XLCellFormula.DynamicA1(GetFileFormula(formulaA1)));
         }
 
         /// <summary>

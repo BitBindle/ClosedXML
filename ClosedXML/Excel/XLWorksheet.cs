@@ -2382,16 +2382,18 @@ namespace ClosedXML.Excel
 
         private XLCalcEngine CalcEngine => Workbook.CalcEngine;
 
+        private string GetFileFormula(string expression) => FormulaTransformation.AddTableBrackets(FormulaTransformation.FixLocalNames(expression), Workbook, this);
+
         public XLCellValue Evaluate(String expression, string? formulaAddress = null)
         {
             IXLAddress? address = formulaAddress is not null ? XLAddress.Create(formulaAddress) : null;
-            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), Workbook, this, address, true).ToCellValue();
+            return CalcEngine.EvaluateFormula(GetFileFormula(expression), Workbook, this, address, true).ToCellValue();
         }
 
         public XLFormulaResult EvaluateFormula(String expression, string? formulaAddress = null)
         {
             IXLAddress? address = formulaAddress is not null ? XLAddress.Create(formulaAddress) : null;
-            var result = CalcEngine.EvaluateFormulaWithoutIntersection(FormulaTransformation.FixLocalNames(expression), this, address);
+            var result = CalcEngine.EvaluateFormulaWithoutIntersection(GetFileFormula(expression), this, address);
             return XLFormulaResult.From(result, this);
         }
 
