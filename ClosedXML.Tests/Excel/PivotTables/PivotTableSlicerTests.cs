@@ -959,23 +959,7 @@ internal class PivotTableSlicerTests
     public void New_shared_item_of_a_different_pivot_table_gets_an_item([Values("1", "1,2,3")] string selection)
     {
         using var file = CreateFile(selection, ["1", "2", "3"], axis: "none");
-        using (var document = SpreadsheetDocument.Open(file, true))
-        {
-            // The records have the value of the third item, but the field has no shared item for it.
-            var cache = GetCacheDefinition(document, "PT");
-            var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
-            sharedItems.LastChild!.Remove();
-            sharedItems.Count = 2;
-            var record = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().Last();
-            record.ReplaceChild(new NumberItem { Val = 3 }, record.FirstChild!);
-            GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Last().Remove();
-            GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItems>().Single().Count = 2;
-            foreach (var item in GetDefinition(document, "PT").PivotFields!.Elements<PivotField>().First().Descendants<Item>().Where(item => item.Index?.Value == 2).ToList())
-            {
-                ((Items)item.Parent!).Count = 3;
-                item.Remove();
-            }
-        }
+        RemoveLastSharedItem(file, "PT");
 
         using var wb = new XLWorkbook(file);
         var newTable = wb.AddWorksheet("New").PivotTables.Add("New", wb.Worksheet("New").Cell("A5"), GetPivotTable(wb).PivotCache);
@@ -987,6 +971,40 @@ internal class PivotTableSlicerTests
             using var document = SpreadsheetDocument.Open(Save(wb), false);
             var selected = GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Where(item => item.IsSelected?.Value == true).Select(item => (int)item.Atom!.Value);
             CollectionAssert.AreEqual(selection == "1" ? new[] { 0 } : [0, 1, 2], selected);
+        }
+    }
+
+    /// <summary>
+    /// The user selects a value that has no shared item yet. The slicer has one selection, so it takes the new filter. The order of the
+    /// pivot tables has no effect.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Selected_value_without_a_shared_item_changes_the_slicer([Values("PT", "PT2")] string changedTable, [Values("1", "1,2")] string selection, [Values] bool includesNewItems)
+    {
+        using var file = CreateFile(selection, ["1", "2", "4", "3"], axis: "filter", hasTwoPivotTables: true);
+        RemoveLastSharedItem(file, "PT", "PT2");
+        using var wb = new XLWorkbook(file);
+        foreach (var name in new[] { "PT", "PT2" })
+            ((XLPivotTable)wb.Worksheet("P").PivotTables.PivotTable(name)).PivotFields[0].IncludeNewItemsInFilter = includesNewItems;
+
+        using var unchanged = Save(wb);
+        AssertSelection(unchanged, selection);
+        wb.Worksheet("P").PivotTables.PivotTable(changedTable).ReportFilters.Get("a").AddSelectedValue(3);
+
+        using var saved = Save(wb);
+        AssertSelection(saved, selection + ",3");
+        foreach (var name in new[] { "PT", "PT2" })
+            wb.Worksheet("P").PivotTables.PivotTable(name).PivotCache.Refresh();
+
+        AssertAllSaves(wb, refreshed => AssertSlicer(refreshed, selection + ",3", "1,2,3,4", pivotTables: "PT,PT2"));
+
+        static void AssertSelection(MemoryStream stream, string selectedValues)
+        {
+            using var document = SpreadsheetDocument.Open(stream, false);
+            var sharedItems = GetCacheDefinition(document, "PT").CacheFields!.Elements<CacheField>().First().SharedItems!.ChildElements.Select(item => item.GetAttribute("v", "").Value).ToList();
+            var items = GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>();
+            CollectionAssert.AreEquivalent(selectedValues.Split(','), items.Where(item => item.IsSelected?.Value == true).Select(item => sharedItems[(int)item.Atom!.Value]));
         }
     }
 
@@ -1648,6 +1666,31 @@ internal class PivotTableSlicerTests
     /// <param name="hasTwoPivotTables">Do the slicer and the timeline have a second pivot table <c>PT2</c>?</param>
     /// <param name="hasOtherCache">Has the file a pivot table <c>Other</c> without a slicer and with a different cache?</param>
     /// <param name="otherCacheId">The id in the extension list of the cache of <c>Other</c>.</param>
+    /// <summary>
+    /// Change the field <c>a</c>. The records have the value of its last item, but the field has no shared item for it.
+    /// </summary>
+    private static void RemoveLastSharedItem(MemoryStream file, params string[] pivotTables)
+    {
+        using var document = SpreadsheetDocument.Open(file, true);
+        var cache = GetCacheDefinition(document, "PT");
+        var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
+        var index = (uint)sharedItems.ChildElements.Count - 1;
+        sharedItems.LastChild!.Remove();
+        sharedItems.Count = index;
+        var record = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().Last();
+        record.ReplaceChild(new NumberItem { Val = 3 }, record.FirstChild!);
+        GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Last().Remove();
+        GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItems>().Single().Count = index;
+        foreach (var pivotTable in pivotTables)
+        {
+            foreach (var item in GetDefinition(document, pivotTable).PivotFields!.Elements<PivotField>().First().Descendants<Item>().Where(item => item.Index?.Value == index).ToList())
+            {
+                ((Items)item.Parent!).Count = index + 1;
+                item.Remove();
+            }
+        }
+    }
+
     private static MemoryStream CreateFile(
         string selection,
         string[] fieldValues = null,

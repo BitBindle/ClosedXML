@@ -1819,22 +1819,42 @@ namespace ClosedXML.Excel
         /// <returns>The indexes of the shared items.</returns>
         internal HashSet<int> GetHiddenSharedItems(int fieldIndex)
         {
-            var field = _fields[fieldIndex];
-            var pageField = Filters.Fields.FirstOrDefault(filter => filter.Field == fieldIndex);
-            var selectedItem = field.MultipleItemSelectionAllowed ? null : pageField?.ItemIndex;
-            if (selectedItem is >= 0 and var position && position < field.Items.Count && field.Items[position].ItemIndex is { } selectedSharedItem)
-                return Enumerable.Range(0, PivotCache.GetFieldValues(fieldIndex).SharedCount).Where(sharedItem => sharedItem != selectedSharedItem).ToHashSet();
+            var sharedItems = Enumerable.Range(0, PivotCache.GetFieldValues(fieldIndex).SharedCount);
+            if (GetSingleSelectedItem(fieldIndex) is { } selectedSharedItem)
+                return sharedItems.Where(sharedItem => sharedItem != selectedSharedItem).ToHashSet();
 
+            var field = _fields[fieldIndex];
             var hiddenItems = field.Items.Where(static item => item.Hidden).Select(static item => item.ItemIndex).OfType<int>().ToHashSet();
-            var hasFilter = hiddenItems.Count > 0 || (pageField is not null && field.MultipleItemSelectionAllowed);
-            if (!hasFilter || field.IncludeNewItemsInFilter)
+            if (!HidesNewSharedItems(fieldIndex))
                 return hiddenItems;
 
             var itemIndexes = field.Items.Select(static item => item.ItemIndex).OfType<int>().ToHashSet();
-            if (itemIndexes.Count > 0)
-                hiddenItems.UnionWith(Enumerable.Range(0, PivotCache.GetFieldValues(fieldIndex).SharedCount).Where(sharedItem => !itemIndexes.Contains(sharedItem)));
-
+            hiddenItems.UnionWith(sharedItems.Where(sharedItem => !itemIndexes.Contains(sharedItem)));
             return hiddenItems;
+        }
+
+        /// <summary>
+        /// Does the filter of a field hide a shared item that gets its item later?
+        /// </summary>
+        internal bool HidesNewSharedItems(int fieldIndex)
+        {
+            if (GetSingleSelectedItem(fieldIndex) is not null)
+                return true;
+
+            var field = _fields[fieldIndex];
+            var hasFilter = field.Items.Any(static item => item.Hidden && item.ItemIndex is not null) ||
+                            (field.MultipleItemSelectionAllowed && Filters.Fields.Any(filter => filter.Field == fieldIndex));
+            return hasFilter && !field.IncludeNewItemsInFilter && field.Items.Any(static item => item.ItemIndex is not null);
+        }
+
+        /// <summary>
+        /// Get the shared item of a report filter with a single selected value.
+        /// </summary>
+        private int? GetSingleSelectedItem(int fieldIndex)
+        {
+            var field = _fields[fieldIndex];
+            var selectedItem = field.MultipleItemSelectionAllowed ? null : Filters.Fields.FirstOrDefault(filter => filter.Field == fieldIndex)?.ItemIndex;
+            return selectedItem is >= 0 and var position && position < field.Items.Count ? field.Items[position].ItemIndex : null;
         }
 
         /// <summary>

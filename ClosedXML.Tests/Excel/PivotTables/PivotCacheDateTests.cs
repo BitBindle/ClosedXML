@@ -93,6 +93,11 @@ internal class PivotCacheDateTests
             Assert.AreEqual((XLCellValue)new DateTime(1899, 12, 31, 14, 30, 0), filter.SelectedValues.Single());
             Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(new TimeSpan(38, 30, 0)));
             Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(new TimeSpan(9, 0, 0)));
+
+            // The number 60.5 has no date.
+            XLCellValue absent = TimeSpan.FromDays(60.5);
+            var exception = Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(absent));
+            StringAssert.Contains($"'{absent}'", exception!.Message);
         }
     }
 
