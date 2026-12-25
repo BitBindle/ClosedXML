@@ -347,6 +347,9 @@ namespace ClosedXML.Excel
         ///     The AsTable method will use the first row of the range as a header row.<br/>
         ///     If this range contains only one row, then an empty data row will be inserted into the returned table.
         /// </remarks>
+        /// <exception cref="InvalidOperationException">
+        /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// </exception>
         IXLTable AsTable();
 
         /// <summary>
@@ -358,10 +361,26 @@ namespace ClosedXML.Excel
         ///     The AsTable method will use the first row of the range as a header row.<br/>
         ///     If this range contains only one row, then an empty data row will be inserted into the returned table.
         /// </remarks>
+        /// <exception cref="InvalidOperationException">
+        /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// </exception>
         IXLTable AsTable(String name);
 
+        /// <summary>
+        /// Create a table from this range and add it to the tables of the sheet.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// </exception>
         IXLTable CreateTable();
 
+        /// <summary>
+        /// Create a table from this range and add it to the tables of the sheet.
+        /// </summary>
+        /// <param name="name">The name of the table.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// </exception>
         IXLTable CreateTable(String name);
 
         IXLRange? RangeUsed();

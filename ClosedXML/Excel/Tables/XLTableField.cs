@@ -208,6 +208,32 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Set the label of the table part. The cell keeps its content if the text is the same, because it can have a rich text.
+        /// </summary>
+        internal void LoadTotalsRowLabel(string label)
+        {
+            if (TotalsCell is { HasFormula: false } cell && cell.CachedValue.Equals(label))
+                SetTotalsRowLabelFromCell(label);
+            else
+                TotalsRowLabel = label;
+        }
+
+        /// <summary>
+        /// Set the label to the text that the totals cell already has.
+        /// </summary>
+        internal void SetTotalsRowLabelFromCell(string text)
+        {
+            totalsRowFunction = XLTotalsRowFunction.None;
+
+            // Keep the label of the user, for example with a quote prefix, if the cell already shows it.
+            if (text == GetTextWithoutPrefix(totalsRowLabel ?? string.Empty))
+                return;
+
+            // A label has a quote prefix, if its text starts with a quote.
+            totalsRowLabel = text.StartsWith('\'') ? "'" + text : text;
+        }
+
+        /// <summary>
         /// The text of the label in the cell, or <c>null</c> without a label. The value of a cell does not have the quote
         /// prefix of the label.
         /// </summary>
@@ -218,9 +244,11 @@ namespace ClosedXML.Excel
                 if (string.IsNullOrWhiteSpace(totalsRowLabel))
                     return null;
 
-                return totalsRowLabel[0] == '\'' ? totalsRowLabel[1..] : totalsRowLabel;
+                return GetTextWithoutPrefix(totalsRowLabel);
             }
         }
+
+        private static string GetTextWithoutPrefix(string label) => label.StartsWith('\'') ? label[1..] : label;
 
         /// <summary>
         /// Gets the label for the file. Excel repairs a workbook that has a label in the table part and a different

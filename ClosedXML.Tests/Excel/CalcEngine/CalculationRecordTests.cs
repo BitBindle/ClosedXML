@@ -73,6 +73,29 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"kiwi\"=\"pear\"")]
         [TestCase("\"a\"<>\"\u0130\"")]
         [TestCase("1<2")]
+        // An equality of a letter that only some languages have in their alphabet, and the two letters that replace it.
+        [TestCase("\"\u00E6\"=\"ae\"", Locale)]
+        [TestCase("\"OE\"<>\"\u0153\"", Locale)]
+        [TestCase("\"\u00DEor\"=\"thor\"", Locale)]
+        [TestCase("\"\u00E5\"=\"aa\"", Locale)]
+        [TestCase("\"\u01FD\"=\"ae\u0301\"", Locale)]
+        [TestCase("\"\u01FD\"=\"a\u00E9\"", Locale)]
+        [TestCase("\"a\u00ADe\"=\"\u00E6\"", Locale)]
+        [TestCase("\"\u2170\"=\"I\"", Locale)]
+        [TestCase("\"\uFB01\"=\"FI\"", Locale)]
+        [TestCase("\"\uFB03\"=\"FFI\"", Locale)]
+        [TestCase("\"Mar\u00EDa\"=\"MAR\u00CDA\"", Locale)]
+        [TestCase("\"\u00ED\"=\"b\"")]
+        [TestCase("\"\u00E6\"=\"\u00C6\"")]
+        [TestCase("\"\u00E6\"=\"b\"")]
+        [TestCase("\"\u00E6\"=\"a\"")]
+        [TestCase("\"\u00E6\"=\"b\u00E9\"")]
+        [TestCase("\"\u00DF\"=\"ss\"")]
+        [TestCase("COUNTIF(F1,\"ae\")", Locale)]
+        [TestCase("COUNTIF(F1,\"<>AE\")", Locale)]
+        [TestCase("COUNTIF(F1,\"b\")")]
+        [TestCase("COUNTIF(F1,\"ae*\")")]
+        [TestCase("DCOUNTA(F1:F2,\"AE\",F1:F2)", Locale)]
         // An approximate lookup of a text.
         [TestCase("MATCH(\"b\",A1:A3,1)", Locale)]
         [TestCase("VLOOKUP(\"b\",A1:B3,2)", Locale)]
@@ -346,6 +369,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("B3").Value = 3;
             ws.Cell("C1").Value = true;
             ws.Cell("D1").Value = "kiwi";
+            ws.Cell("F1").Value = "\u00E6";
             ws.Cell("E1").FormulaA1 = formula;
             return wb;
         }

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Xml;
 using ClosedXML.Utils;
 using ClosedXML.Extensions;
@@ -15,6 +16,8 @@ namespace ClosedXML.Excel.IO
         {
             // Call all table headers to make sure their names are filled
             workbook.Worksheets.ForEach(w => w.Tables.ForEach(t => _ = ((XLTable)t).FieldNames.Count));
+
+            ShareTotalsRowLabels(workbook);
 
             var settings = new XmlWriterSettings
             {
@@ -62,6 +65,25 @@ namespace ClosedXML.Excel.IO
 
             xml.WriteEndElement(); // SharedStringTable
             xml.Close();
+        }
+
+        /// <summary>
+        /// Excel compares the label of the table part with the shared string of the totals cell. So a label can't be an
+        /// inline text.
+        /// </summary>
+        private static void ShareTotalsRowLabels(XLWorkbook workbook)
+        {
+            foreach (var worksheet in workbook.Worksheets)
+            {
+                foreach (var table in worksheet.Tables)
+                {
+                    foreach (var field in table.Fields.Cast<XLTableField>())
+                    {
+                        if (field.GetLabelOfTotalsCell() is not null)
+                            field.TotalsCell!.ShareString = true;
+                    }
+                }
+            }
         }
     }
 }

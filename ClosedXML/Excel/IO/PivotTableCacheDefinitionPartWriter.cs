@@ -12,6 +12,19 @@ namespace ClosedXML.Excel.IO
 {
     internal class PivotTableCacheDefinitionPartWriter
     {
+        /// <summary>
+        /// Get the relationship id for the records of a new cache part. The relationships to external workbooks keep their
+        /// ids from the loaded file.
+        /// </summary>
+        internal static string GetRecordsRelId(XLPivotCache pivotCache)
+        {
+            var number = 1;
+            while (pivotCache.ExternalRelationships.Any(relationship => relationship.Id == $"rId{number}"))
+                number++;
+
+            return $"rId{number}";
+        }
+
         internal static void GenerateContent(
             PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart,
             XLPivotCache pivotCache,
@@ -21,10 +34,17 @@ namespace ClosedXML.Excel.IO
 
             if (pivotCacheDefinition == null)
             {
-                pivotCacheDefinition = new PivotCacheDefinition { Id = "rId1" };
+                pivotCacheDefinition = new PivotCacheDefinition { Id = GetRecordsRelId(pivotCache) };
 
                 pivotCacheDefinition.AddNamespaceDeclaration("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships");
                 pivotTableCacheDefinitionPart.PivotCacheDefinition = pivotCacheDefinition;
+            }
+
+            var existingRelIds = pivotTableCacheDefinitionPart.ExternalRelationships.Select(relationship => relationship.Id).ToHashSet();
+            foreach (var (relId, type, uri) in pivotCache.ExternalRelationships)
+            {
+                if (existingRelIds.Add(relId))
+                    pivotTableCacheDefinitionPart.AddExternalRelationship(type, uri, relId);
             }
 
             #region CreatedVersion

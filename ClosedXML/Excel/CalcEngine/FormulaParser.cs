@@ -364,6 +364,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             public ValueNode Nested(string context, SymbolRange range, ValueNode node)
             {
+                if (node is BinaryNode binaryNode)
+                    binaryNode.IsInBraces = true;
+
                 return node;
             }
 

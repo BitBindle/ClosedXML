@@ -315,6 +315,104 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         #endregion
 
+        #region Result that is almost zero
+
+        // A1 is 0.1+0.2, and B1 is 0.3. Excel 16 gave each result for a normal and a dynamic array formula.
+        [TestCase("A1-B1", 0)]
+        [TestCase("-B1+A1", 0)]
+        [TestCase("+A1-B1", 0)]
+        [TestCase("0+A1-B1", 0)]
+        [TestCase("A1+-B1", 0)]
+        [TestCase("0.1+0.2-0.3", 0)]
+        [TestCase("0.5-0.4-0.1", 0)]
+        [TestCase("1.1-1-0.1", 0)]
+        [TestCase("SUBTOTAL(9,A1)-0.3", 0)]
+        [TestCase("1E-300-1E-300*(1+0.000000000000001)", 0)]
+        [TestCase("LAMBDA(a,b,a-b)(A1,B1)", 0)]
+        [TestCase("0-0", 0)]
+        [TestCase("(A1-B1)", 5.5511151231257827E-17)]
+        [TestCase("1*(A1-B1)", 5.5511151231257827E-17)]
+        [TestCase("-(A1-B1)", -5.5511151231257827E-17)]
+        [TestCase("A1-B1+0", 5.5511151231257827E-17)]
+        [TestCase("IF(TRUE,A1-B1)", 5.5511151231257827E-17)]
+        [TestCase("SUM(A1-B1)", 5.5511151231257827E-17)]
+        [TestCase("ABS(A1-B1)", 5.5511151231257827E-17)]
+        [TestCase("LET(x,A1-B1,x)", 5.5511151231257827E-17)]
+        [TestCase("INDEX(A1:A2-B1:B2,1)", 5.5511151231257827E-17)]
+        [TestCase("1000.1-1000-0.1", 2.273181642920008E-14)]
+        [TestCase("1*(0.5-0.4-0.1)", -2.7755575615628914E-17)]
+        [TestCase("0.1+0.2-0.3+0.00000000000000001", 6.5511151231257829E-17)]
+        [Issue("255")]
+        public void Almost_zero_result_of_the_last_operation_is_zero(string formula, double expected)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 0.1 + 0.2;
+            ws.Cell("B1").Value = 0.3;
+            Assert.AreEqual(expected, ws.Evaluate(formula));
+
+            ws.Cell("D1").FormulaA1 = formula;
+            ws.Cell("D2").SetDynamicFormulaA1(formula);
+            ws.Cell("D3").AsRange().FormulaArrayA1 = formula;
+            Assert.AreEqual(expected, ws.Cell("D1").Value);
+            Assert.AreEqual(expected, ws.Cell("D2").Value);
+            Assert.AreEqual(expected, ws.Cell("D3").Value);
+        }
+
+        // Excel gave 0 for a difference of 1 to 7 units in the last place, and the exact difference for 8 units.
+        [TestCase(1)]
+        [TestCase(1.25)]
+        [TestCase(1.5)]
+        [TestCase(1.75)]
+        [TestCase(1.9999)]
+        [TestCase(3)]
+        [TestCase(0.1)]
+        [TestCase(0.3)]
+        [TestCase(7.7)]
+        [TestCase(1234.5678)]
+        [TestCase(9.99999)]
+        [TestCase(3333333333.3333335)]
+        [TestCase(3.3333333333333335E-11)]
+        [TestCase(123456789012)]
+        [Issue("255")]
+        public void Almost_zero_result_has_less_than_8_units_in_the_last_place(double number)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = number;
+            foreach (var units in new[] { 1, 7, 8, 1000 })
+            {
+                var other = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(number) + units);
+                ws.Cell("B1").Value = other;
+                Assert.AreEqual(units < 8 ? 0 : number - other, ws.Evaluate("A1-B1"), $"{units}");
+                Assert.AreEqual(units < 8 ? 0 : other - number, ws.Evaluate("B1-A1"), $"{units}");
+                Assert.AreEqual(units < 8 ? 0 : number - other, ws.Evaluate("A1+(-B1)"), $"{units}");
+                Assert.AreEqual(number - other, ws.Evaluate("(A1-B1)"), $"{units}");
+            }
+        }
+
+        [Test]
+        [Issue("255")]
+        public void Each_almost_zero_item_of_the_last_operation_is_zero()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetDynamicFormulaA1("{0.1;0.5}+0.2-{0.3;0.6}");
+            Assert.AreEqual(0, ws.Cell("A1").Value);
+            Assert.AreEqual(0.5 + 0.2 - 0.6, ws.Cell("A2").Value);
+        }
+
+        [TestCase("0.1+0.2-\"text\"", XLError.IncompatibleValue)]
+        [TestCase("1E308+1E308", XLError.NumberInvalid)]
+        [TestCase("-1E308-1E308", XLError.NumberInvalid)]
+        [Issue("255")]
+        public void Error_of_the_last_operation_stays(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        #endregion
+
         private static XLCellValue Evaluate(string formula)
         {
             using var wb = new XLWorkbook();

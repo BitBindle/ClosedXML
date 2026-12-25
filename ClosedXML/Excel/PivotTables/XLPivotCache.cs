@@ -86,11 +86,20 @@ namespace ClosedXML.Excel
 
             var valueSlice = sheet.Internals.CellsCollection.ValueSlice;
             var area = foundArea.Value;
+
+            // The first row of a table without a header row is a record. The table has the names of its fields.
+            var headerlessTable = Source is XLPivotSourceReference { UsesName: true, Name: { } tableName } &&
+                                  _workbook.TryGetTable(tableName, out var table) && !table.ShowHeaderRow
+                ? table
+                : null;
+            var firstRow = headerlessTable is null ? area.TopRow + 1 : area.TopRow;
             for (var column = area.LeftColumn; column <= area.RightColumn; ++column)
             {
-                var header = sheet.Cell(area.TopRow, column).GetFormattedString();
+                var header = headerlessTable is null
+                    ? sheet.Cell(area.TopRow, column).GetFormattedString()
+                    : headerlessTable.Field(column - area.LeftColumn).Name;
 
-                var fieldRecords = new XLPivotCacheValues(valueSlice, column, area);
+                var fieldRecords = new XLPivotCacheValues(valueSlice, column, firstRow, area.BottomRow);
 
                 // Pivot tables find fields by name. A source field with the name of a calculated
                 // field gets a different name, thus a pivot table keeps the calculated field.
@@ -148,6 +157,12 @@ namespace ClosedXML.Excel
 
         internal String? WorkbookCacheRelId { get; set; }
 
+        /// <summary>
+        /// The relationships of the part of the cache to the external workbooks of the <see cref="Source"/>. The source has
+        /// their ids. A save to a different file adds them to the new part.
+        /// </summary>
+        internal IReadOnlyList<(string Id, string Type, Uri Uri)> ExternalRelationships { get; set; } = [];
+
         internal XLPivotCache AddCachedField(String fieldName, XLPivotCacheValues fieldValues)
         {
             if (_fieldNames.Contains(fieldName, StringComparer.OrdinalIgnoreCase))
@@ -170,6 +185,7 @@ namespace ClosedXML.Excel
                 ItemsToRetainPerField = ItemsToRetainPerField,
                 RefreshDataOnOpen = RefreshDataOnOpen,
                 SaveSourceData = SaveSourceData,
+                ExternalRelationships = ExternalRelationships,
             };
 
             for (var i = 0; i < _fieldNames.Count; ++i)

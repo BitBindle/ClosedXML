@@ -196,6 +196,17 @@ You can change table name through `IXLTable.Name` property.
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 
+Copy a table
+============
+
+``IXLTable.CopyTo(IXLWorksheet)`` copies a table and its cells to the same address of a different sheet.
+If the workbook already has a table with this name, the copy gets a number after the name. The formulas
+in the copied cells then use the new name.
+
+The copy has the conditions of the filter. With a condition, the hidden rows of the table are also hidden in
+the copy. A hidden row also hides the cells beside the table. If such a cell has content, the copy has no
+conditions and the method hides no row.
+
 Append and replace data
 =======================
 

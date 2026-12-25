@@ -215,6 +215,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rowNumber > height || colNumber > width)
                 return XLError.CellReference;
 
+            // The only item of a lambda is the lambda.
+            if (value.IsLambda)
+                return value;
+
             return data.TryPickT0(out var area, out var array)
                 ? IndexArea(area, rowNumber, colNumber)
                 : IndexArray(array, rowNumber, colNumber);
@@ -574,6 +578,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue Transpose(CalcContext ctx, AnyValue value)
         {
+            if (value.IsLambda)
+                return value;
+
             if (value.TryPickSingleOrMultiValue(out var single, out var multi, ctx))
                 return single.ToAnyValue();
 

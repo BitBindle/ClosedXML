@@ -11,7 +11,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("AND", 1, 255, And, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("FALSE", 0, 0, Adapt(False), FunctionFlags.Scalar);
             ce.RegisterResultFunction("IF", 2, 3, AdaptLastOptional(If, false), FunctionFlags.Range, (1, 2), AllowRange.Only, 1, 2);
-            ce.RegisterFunction("IFERROR", 2, 2, Adapt(IfError), FunctionFlags.Scalar);
+            ce.RegisterFunction("IFERROR", 2, 2, IfError, FunctionFlags.Scalar);
             ce.RegisterFunction("LAMBDA", 1, 254, NotCalled, FunctionFlags.Scalar);
             ce.RegisterFunction("LET", 3, 253, NotCalled, FunctionFlags.Scalar);
             ce.RegisterFunction("NOT", 1, 1, AdaptCoerced(Not), FunctionFlags.Scalar);
@@ -54,12 +54,24 @@ namespace ClosedXML.Excel.CalcEngine
             return value ? valueIfTrue : valueIfFalse;
         }
 
-        private static AnyValue IfError(ScalarValue potentialError, ScalarValue alternative)
+        private static AnyValue IfError(CalcContext ctx, Span<AnyValue> args)
         {
+            // A lambda is not an error, and a function with a lambda as an argument can use the result.
+            if (args[0].IsLambda)
+                return args[0];
+
+            if (!ToScalarValue(args[0], ctx).TryPickT0(out var potentialError, out var conversionError))
+                return conversionError;
+
             if (!potentialError.IsError)
                 return potentialError.ToAnyValue();
 
-            return alternative.ToAnyValue();
+            if (args[1].IsLambda)
+                return args[1];
+
+            return ToScalarValue(args[1], ctx).TryPickT0(out var alternative, out conversionError)
+                ? alternative.ToAnyValue()
+                : conversionError;
         }
 
         /// <summary>
