@@ -126,8 +126,7 @@ internal class PivotTableDefinitionPartReader
                 var showDataAsFormat = dataField.ShowDataAs?.Value.ToClosedXml() ?? XLPivotCalculation.Normal;
                 var baseField = dataField.BaseField?.Value ?? -1;
                 var baseItem = dataField.BaseItem?.Value ?? 1048832;
-                var numberFormatId = checked((int?)dataField.NumberFormatId?.Value);
-                var numberFormat = numberFormatId is not null ? styles.NumberFormats[numberFormatId.Value] : (XLNumberFormat?)null;
+                var numberFormat = PivotTableCacheDefinitionPartReader.GetNumberFormat(dataField.NumberFormatId, styles);
                 var xlDataField = new XLPivotDataField(xlPivotTable, checked((int)field))
                 {
                     DataFieldName = name,
@@ -360,8 +359,7 @@ internal class PivotTableDefinitionPartReader
         var uniqueMemberProperty = XStringConvert.Decode(pivotField.UniqueMemberProperty?.Value);
         var compact = pivotField.Compact?.Value ?? true;
         var allDrilled = pivotField.AllDrilled?.Value ?? false;
-        var numberFormatId = checked((int?)pivotField.NumberFormatId?.Value);
-        var numberFormat = numberFormatId is not null ? styles.NumberFormats[numberFormatId.Value] : (XLNumberFormat?)null;
+        var numberFormat = PivotTableCacheDefinitionPartReader.GetNumberFormat(pivotField.NumberFormatId, styles);
         var outline = pivotField.Outline?.Value ?? true;
         var subtotalTop = pivotField.SubtotalTop?.Value ?? true;
         var dragToRow = pivotField.DragToRow?.Value ?? true;

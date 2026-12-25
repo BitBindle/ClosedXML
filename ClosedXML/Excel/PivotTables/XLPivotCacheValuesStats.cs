@@ -19,7 +19,8 @@ namespace ClosedXML.Excel
             bool longText,
             bool containsDate,
             DateTime? minDate,
-            DateTime? maxDate)
+            DateTime? maxDate,
+            bool containsNonDate)
         {
             ContainsBlank = containsBlank;
             ContainsNumber = containsNumber;
@@ -31,6 +32,7 @@ namespace ClosedXML.Excel
             ContainsDate = containsDate;
             MinDate = minDate;
             MaxDate = maxDate;
+            ContainsNonDate = containsNonDate;
         }
 
         internal bool ContainsBlank { get; }
@@ -66,5 +68,11 @@ namespace ClosedXML.Excel
         internal DateTime? MinDate { get; }
 
         internal DateTime? MaxDate { get; }
+
+        /// <summary>
+        /// Does field contain any value that is not a date? A blank is not a value here. The value can be <c>false</c> for a
+        /// field of a file that contains strings or numbers, because no record uses these shared items.
+        /// </summary>
+        internal bool ContainsNonDate { get; }
     }
 }
