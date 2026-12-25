@@ -42,35 +42,53 @@ internal sealed class InsertedRows
     }
 
     /// <summary>
-    /// The data can have more columns than its table. Throw when the data gives two fields of a table beside it the same name.
+    /// The new rows can write header cells of a different table. The data can have more columns than its table, or the different
+    /// table is only partly below the table. Throw when the new cells give two fields of a different table the same name.
     /// </summary>
     /// <param name="table">The table that gets the rows.</param>
     /// <param name="isAppend">Are the rows below the data rows of the table? If not, they replace the data rows.</param>
-    internal void ThrowIfHeaderOfOtherTableRepeatsName(XLTable table, bool isAppend)
+    /// <param name="propagateExtraColumns">Do the new rows get the values of the last data row in the columns without data?</param>
+    internal void ThrowIfHeaderOfOtherTableRepeatsName(XLTable table, bool isAppend, bool propagateExtraColumns)
     {
         var area = table.Area;
-        if (ColumnCount <= area.Width)
-            return;
-
         var firstRow = isAppend
             ? area.BottomRow + (table.ShowTotalsRow ? 0 : 1) + (table.IsLoadedWithoutData ? 1 : 0)
             : area.TopRow + (table.ShowHeaderRow ? 1 : 0);
         foreach (XLTable otherTable in table.Worksheet.Tables)
         {
-            // A table with only the columns of this table is below the new rows and moves down.
-            if (!otherTable.ShowHeaderRow || !otherTable.RangeAddress.IsValid || otherTable.Area.RightColumn <= area.RightColumn)
+            if (!otherTable.ShowHeaderRow || !otherTable.RangeAddress.IsValid)
+                continue;
+
+            // The insert moves all cells of a table that has only columns of this table, so the data does not write them.
+            if (otherTable.Area.LeftColumn >= area.LeftColumn && otherTable.Area.RightColumn <= area.RightColumn)
                 continue;
 
             var headerRow = otherTable.Area.TopRow;
             if (headerRow < firstRow || headerRow >= firstRow + Rows.Count)
                 continue;
 
-            // The insert clears the cells after the last value of a short row.
-            var values = Rows[headerRow - firstRow].ToList();
-            while (values.Count < PropCount)
-                values.Add(Blank.Value);
+            var preview = new HeaderRowPreview(otherTable, new Area(firstRow, area.LeftColumn, firstRow + Rows.Count - 1, area.RightColumn));
+            WriteRow(preview, Rows[headerRow - firstRow], table, propagateExtraColumns);
+        }
+    }
 
-            otherTable.ThrowIfHeaderValuesRepeatName(new Point(headerRow, area.LeftColumn), values);
+    private void WriteRow(HeaderRowPreview preview, IReadOnlyList<XLCellValue> row, XLTable table, bool propagateExtraColumns)
+    {
+        // The insert clears the cells after the last value of a short row.
+        var values = row.ToList();
+        while (values.Count < PropCount)
+            values.Add(Blank.Value);
+
+        preview.Write(table.Area.LeftColumn, values);
+        if (!propagateExtraColumns || table.DataRange?.LastRow() is not { } lastRow)
+            return;
+
+        // The table copies one extra column after the other. The copy of a formula does not change the name of a field.
+        for (var column = ColumnCount + 1; column <= table.Area.Width; ++column)
+        {
+            var cell = lastRow.Cell(column);
+            if (!cell.HasFormula)
+                preview.Write(cell.Address.ColumnNumber, [cell.Value]);
         }
     }
 }

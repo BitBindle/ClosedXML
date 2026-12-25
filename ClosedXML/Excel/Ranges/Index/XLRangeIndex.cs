@@ -253,6 +253,7 @@ namespace ClosedXML.Excel.Ranges.Index
                            innerType == typeof(XLRow);
 
                 case XLRangeType.RangeColumn:
+                case XLRangeType.TableColumn:
                     return innerType == typeof(IXLRangeColumn) ||
                            innerType == typeof(XLRangeColumn);
 

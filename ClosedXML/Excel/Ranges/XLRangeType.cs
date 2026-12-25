@@ -8,6 +8,7 @@ namespace ClosedXML.Excel
         RangeColumn = 3,
         RangeRow = 4,
         Table = 5,
-        Worksheet = 6
+        Worksheet = 6,
+        TableColumn = 7
     }
 }

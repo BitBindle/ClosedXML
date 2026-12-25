@@ -120,6 +120,39 @@ internal class TableResizeCheckTests
         StringAssert.Contains("more than one field name 'v1_1'", exception.Message);
     }
 
+    [TestCase("A1:B1", false, 2)]
+    [TestCase("D6:E6", false, 2)]
+    [TestCase("A1:B1", true, 3)]
+    [TestCase("A1:B2", true, 3)]
+    [TestCase("A4:B5", true, 3)]
+    [TestCase("D6:E7", true, 3)]
+    [Issue("267")]
+    public void Resize_to_a_range_without_a_data_row_throws_before_the_first_change(string range, bool showTotalsRow, int minRowCount)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var table = ws.Range("A1:B3").CreateTable("T");
+        table.ShowTotalsRow = showTotalsRow;
+
+        AssertThrowsWithoutChange(table, range, $"must have at least {minRowCount} rows");
+    }
+
+    [TestCase("A1:B2", false)]
+    [TestCase("A1:B3", true)]
+    [Issue("267")]
+    public void Resize_to_a_range_with_one_data_row_keeps_the_header_row_and_the_totals_row(string range, bool showTotalsRow)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var table = ws.Range("A1:B3").CreateTable("T");
+        table.ShowTotalsRow = showTotalsRow;
+
+        table.Resize(range);
+
+        Assert.AreEqual(range, table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(new XLCellValue[] { "v1_1", "v1_2", "v2_1", "v2_2" }, GetValues(ws.Range("A1:B2")));
+        Assert.AreEqual(showTotalsRow ? "" : "v3_1", ws.Cell("A3").GetString());
+        Assert.AreEqual("A2:B2", table.DataRange.RangeAddress.ToString());
+    }
+
     // The delete of the old totals row moves the cells below it up. The new range would then have a different header row.
     [Test]
     [Issue("267")]

@@ -415,7 +415,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Gets the unique names that the texts of the header row give. An empty text gives a name that no other cell has.
         /// </summary>
-        private static List<string> GetFieldNames(List<string> headerTexts)
+        internal static List<string> GetFieldNames(List<string> headerTexts)
         {
             var names = new List<string>(headerTexts);
             var usedNames = CreateNameSet(Array.Empty<string>());
@@ -630,12 +630,7 @@ namespace ClosedXML.Excel
             for (var i = Math.Max(0, -firstIndex); i < values.Count && firstIndex + i < area.Width; ++i)
             {
                 // The table gives a unique name to a header without a text.
-                var name = values[i].ToString(CultureInfo.CurrentCulture);
-
-                // The cell does not keep the quote prefix.
-                if (values[i].IsText && name.StartsWith('\''))
-                    name = name.Substring(1);
-
+                var name = GetHeaderText(values[i]);
                 if (name.Length == 0)
                     continue;
 
@@ -645,6 +640,22 @@ namespace ClosedXML.Excel
                     throw DuplicateFieldName(name);
             }
         }
+
+        /// <summary>
+        /// Gets the text that a header cell has after the write of the value.
+        /// </summary>
+        internal static string GetHeaderText(XLCellValue value)
+        {
+            // The cell does not keep the quote prefix.
+            var text = value.ToString(CultureInfo.CurrentCulture);
+            return value.IsText && text.StartsWith('\'') ? text.Substring(1) : text;
+        }
+
+        /// <summary>
+        /// The names of the fields in the order of the columns, or <c>null</c> if the next read of the fields reads the header row.
+        /// </summary>
+        internal List<string>? CachedFieldNames =>
+            HasCurrentFieldNames ? _fieldNames.OrderBy(pair => pair.Value.Index).Select(pair => pair.Key).ToList() : null;
 
         /// <summary>
         /// A new table can have two header cells with the same text. The table has no fields until a change of a cell
@@ -657,7 +668,7 @@ namespace ClosedXML.Excel
 
         private static bool HasUniqueNames(IEnumerable<IXLCell> headerCells) => HasUniqueNames(GetHeaderTexts(headerCells));
 
-        private static bool HasUniqueNames(List<string> headerTexts)
+        internal static bool HasUniqueNames(List<string> headerTexts)
         {
             var names = headerTexts.Where(name => name.Length > 0).ToList();
             return CreateNameSet(names).Count == names.Count;
@@ -1609,61 +1620,7 @@ namespace ClosedXML.Excel
             RangeAddress = new XLRangeAddress(firstAddress, RangeAddress.LastAddress);
         }
 
-        public override XLRangeColumn Column(int columnNumber)
-        {
-            var column = base.Column(columnNumber);
-            column.Table = this;
-            return column;
-        }
-
-        public override XLRangeColumn Column(string columnName)
-        {
-            var column = base.Column(columnName);
-            column.Table = this;
-            return column;
-        }
-
-        public override IXLRangeColumns Columns(int firstColumn, int lastColumn)
-        {
-            var columns = base.Columns(firstColumn, lastColumn);
-            columns.Cast<XLRangeColumn>().ForEach(column => column.Table = this);
-            return columns;
-        }
-
-        public override IXLRangeColumns Columns(Func<IXLRangeColumn, bool>? predicate = null)
-        {
-            var columns = base.Columns(predicate);
-            columns.Cast<XLRangeColumn>().ForEach(column => column.Table = this);
-            return columns;
-        }
-
-        public override IXLRangeColumns Columns(string columns)
-        {
-            var cols = base.Columns(columns);
-            cols.Cast<XLRangeColumn>().ForEach(column => column.Table = this);
-            return cols;
-        }
-
-        public override IXLRangeColumns Columns(string firstColumn, string lastColumn)
-        {
-            var columns = base.Columns(firstColumn, lastColumn);
-            columns.Cast<XLRangeColumn>().ForEach(column => column.Table = this);
-            return columns;
-        }
-
-        internal override XLRangeColumns ColumnsUsed(XLCellsUsedOptions options, Func<IXLRangeColumn, bool>? predicate = null)
-        {
-            var columns = base.ColumnsUsed(options, predicate);
-            columns.Cast<XLRangeColumn>().ForEach(column => column.Table = this);
-            return columns;
-        }
-
-        internal override XLRangeColumns ColumnsUsed(Func<IXLRangeColumn, bool>? predicate = null)
-        {
-            var columns = base.ColumnsUsed(predicate);
-            columns.Cast<XLRangeColumn>().ForEach(column => column.Table = this);
-            return columns;
-        }
+        private protected override XLRangeColumn GetColumn(XLRangeAddress address) => Worksheet.TableColumn(this, address);
 
         IXLPivotTable IXLRangeBase.CreatePivotTable(IXLCell targetCell, String name)
         {
@@ -2004,7 +1961,7 @@ namespace ClosedXML.Excel
             if (!castedData.Any() || data is String)
                 return null;
 
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose, isAppend: true);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose, isAppend: true, propagateExtraColumns: true);
             if (numberOfNewRows == 0)
                 return null;
 
@@ -2033,7 +1990,7 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 return null;
 
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false, isAppend: true);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false, isAppend: true, propagateExtraColumns: true);
             using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
@@ -2055,7 +2012,7 @@ namespace ClosedXML.Excel
         public IXLRange ReplaceData(IEnumerable data, bool transpose, Boolean propagateExtraColumns = false)
         {
             var castedData = data is null or String ? Array.Empty<object>() : data.Cast<object>().ToArray();
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose, isAppend: false);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose, isAppend: false, propagateExtraColumns);
             if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
@@ -2107,7 +2064,7 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false, isAppend: false);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false, isAppend: false, propagateExtraColumns);
             using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
@@ -2194,17 +2151,18 @@ namespace ClosedXML.Excel
         /// <param name="data">The records.</param>
         /// <param name="transpose">Is each record a column?</param>
         /// <param name="isAppend">Are the rows below the data rows of the table? If not, they replace the data rows.</param>
+        /// <param name="propagateExtraColumns">Do the new rows get the values of the last data row in the columns without data?</param>
         /// <exception cref="ArgumentException">
         /// The sheet has no space for all columns of the data. Or the data gives two fields of a different table the same name.
         /// </exception>
-        private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose, bool isAppend)
+        private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose, bool isAppend, bool propagateExtraColumns)
         {
             using var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
             var records = InsertedRows.Read(reader, transpose, data.Length);
             if (Area.LeftColumn + records.ColumnCount - 1 > XLHelper.MaxColumnNumber)
                 throw new ArgumentException("Data would write out of the sheet.");
 
-            records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend);
+            records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend, propagateExtraColumns);
             return (records.Rows, records.PropCount, records.Rows.Count);
         }
 

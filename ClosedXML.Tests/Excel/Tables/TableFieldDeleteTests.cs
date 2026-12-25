@@ -197,6 +197,44 @@ internal class TableFieldDeleteTests
         Assert.AreEqual("E2:E7", ws.Cell("E2").FormulaReference.ToString());
     }
 
+    // The column of a range deletes only its cells. It must not get the table from a column of the table with the same address.
+    [Test]
+    [Issue("282")]
+    public void Delete_of_a_column_of_a_range_does_not_use_a_table_with_the_same_cells([Values] bool tableColumnIsFirst, [Values] bool isField)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        ws.Range("B6:I9").Clear();
+        var table = ws.Range("B2:D5").CreateTable("T");
+        var tableColumn = tableColumnIsFirst ? table.Column(2) : null;
+        var column = isField ? table.Field(1).Column : ws.Range("B2:D5").Column(2);
+        tableColumn ??= table.Column(2);
+        table.AppendData(new[] { new[] { "a", "b", "c" }, new[] { "d", "e", "f" } });
+
+        column.Delete();
+
+        Assert.AreEqual("e", ws.Cell("C7").Value);
+        Assert.AreEqual("v2_4", ws.Cell("C2").Value);
+        Assert.AreEqual("B2:D7", table.RangeAddress.ToString());
+        Assert.Throws<InvalidOperationException>(() => tableColumn.CreateTable());
+    }
+
+    [Test]
+    [Issue("282")]
+    public void Column_of_a_table_moves_with_its_cells()
+    {
+        using var wb = CreateWorkbook(out var ws);
+        var table = ws.Range("B2:D5").CreateTable("T");
+        var column = table.Column(2);
+        var columns = new[] { table.Column("B"), table.Columns(2, 2).Single(), table.Columns("B").Single(), table.Columns().ElementAt(1), table.ColumnsUsed().ElementAt(1) };
+
+        ws.Column(1).InsertColumnsAfter(1);
+        ws.Row(1).InsertRowsBelow(2);
+
+        Assert.AreEqual("D4:D7", column.RangeAddress.ToString());
+        Assert.That(columns, Is.All.SameAs(column));
+        Assert.AreSame(column, table.Column(2));
+    }
+
     private static void AssertTable(XLWorkbook wb, IXLTable table, string address, params string[] names)
     {
         using var stream = new MemoryStream();

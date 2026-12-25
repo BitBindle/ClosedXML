@@ -2660,6 +2660,14 @@ namespace ClosedXML.Excel
             return rangeColumn;
         }
 
+        internal XLTableColumn TableColumn(XLTable table, XLRangeAddress address)
+        {
+            var rangeKey = new XLRangeKey(XLRangeType.TableColumn, address);
+            var tableColumn = (XLTableColumn)_rangeRepository.GetOrCreate(ref rangeKey);
+            tableColumn.Table = table;
+            return tableColumn;
+        }
+
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
         }
