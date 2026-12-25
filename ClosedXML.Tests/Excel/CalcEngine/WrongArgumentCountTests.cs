@@ -24,6 +24,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("IF()")]
         [TestCase("DATE(2020,1)")]
         [TestCase("_xlfn.DAYS(1)")]
+        [TestCase("_xlfn.IFS(TRUE,1,TRUE)")]
         [TestCase("1+YEAR()")]
         [TestCase("IFERROR(YEAR(),1)")] // The whole formula is the error, as in LibreOffice.
         [TestCase("ISERROR(NOW(1))")]

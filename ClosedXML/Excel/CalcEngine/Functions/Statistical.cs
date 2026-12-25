@@ -57,9 +57,11 @@ namespace ClosedXML.Excel.CalcEngine
             //LOGNORMDIST	Returns the cumulative lognormal distribution
             ce.RegisterFunction("MAX", 1, 255, Max, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("MAXA", 1, 255, MaxA, FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("MAXIFS", 3, 253, AdaptIfs(MaxIfs), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, new[] { 0 }.Concat(Enumerable.Range(0, 126).Select(x => x * 2 + 1)).ToArray()); // Returns the largest number of the cells that meet all criteria
             ce.RegisterFunction("MEDIAN", 1, 255, Median, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("MIN", 1, 255, Min, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("MINA", 1, 255, MinA, FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("MINIFS", 3, 253, AdaptIfs(MinIfs), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, new[] { 0 }.Concat(Enumerable.Range(0, 126).Select(x => x * 2 + 1)).ToArray()); // Returns the smallest number of the cells that meet all criteria
             ce.RegisterFunction("MODE", 1, 255, Mode, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the most common value in a data set
             //NEGBINOMDIST	Returns the negative binomial distribution
             ce.RegisterFunction("NORMDIST", 4, 4, Adapt(NormDist), FunctionFlags.Scalar); // Returns the normal cumulative distribution
@@ -160,8 +162,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue AverageIfs(CalcContext ctx, AnyValue averageRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
         {
-            if (!averageRange.TryPickArea(out var averageArea, out var averageAreaError))
-                return averageAreaError;
+            return CreateTally(ctx, averageRange, criteriaRanges).TryPickT0(out var tally, out var error)
+                ? Average(ctx, new[] { averageRange }, tally)
+                : error;
+        }
+
+        /// <summary>
+        /// Create a tally of a range with one or more criteria, e.g. for <c>AVERAGEIFS</c>.
+        /// </summary>
+        private static OneOf<TallyCriteria, XLError> CreateTally(CalcContext ctx, AnyValue tallyRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
+        {
+            if (!tallyRange.TryPickArea(out var tallyArea, out var tallyAreaError))
+                return tallyAreaError;
 
             var tally = new TallyCriteria();
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
@@ -171,14 +183,14 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // All areas must have same size, that is different
                 // from AVERAGEIF where areas can have different size.
-                if (averageArea.RowSpan != selectionArea.RowSpan ||
-                    averageArea.ColumnSpan != selectionArea.ColumnSpan)
+                if (tallyArea.RowSpan != selectionArea.RowSpan ||
+                    tallyArea.ColumnSpan != selectionArea.ColumnSpan)
                     return XLError.IncompatibleValue;
 
                 tally.Add(selectionArea, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider));
             }
 
-            return Average(ctx, new[] { averageRange }, tally);
+            return tally;
         }
 
         private static AnyValue BinomDist(CalcContext ctx, double numberSuccesses, double numberTrials, double successProbability, bool cumulativeFlag)
@@ -477,6 +489,13 @@ namespace ClosedXML.Excel.CalcEngine
             return Max(ctx, args, TallyAll.Default);
         }
 
+        private static AnyValue MaxIfs(CalcContext ctx, AnyValue maxRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
+        {
+            return CreateTally(ctx, maxRange, criteriaRanges).TryPickT0(out var tally, out var error)
+                ? Max(ctx, new[] { maxRange }, tally)
+                : error;
+        }
+
         private static AnyValue Median(CalcContext ctx, Span<AnyValue> args)
         {
             // There is a better median algorithm that uses two heaps, but NetFx
@@ -521,6 +540,13 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue MinA(CalcContext ctx, Span<AnyValue> args)
         {
             return Min(ctx, args, TallyAll.Default);
+        }
+
+        private static AnyValue MinIfs(CalcContext ctx, AnyValue minRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
+        {
+            return CreateTally(ctx, minRange, criteriaRanges).TryPickT0(out var tally, out var error)
+                ? Min(ctx, new[] { minRange }, tally)
+                : error;
         }
 
         private static AnyValue Mode(CalcContext ctx, Span<AnyValue> args)

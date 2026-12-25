@@ -64,6 +64,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("TEXT", 2, 2, Adapt(_Text), FunctionFlags.Scalar); // Formats a number and converts it to text
             ce.RegisterFunction("TEXTJOIN", 3, 255, Adapt(TextJoin), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Except, 0, 1); // Joins text via delimiter
             ce.RegisterFunction("TRIM", 1, 1, Adapt(Trim), FunctionFlags.Scalar); // Removes spaces from text
+            ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
+            ce.RegisterFunction("UNICODE", 1, 1, Adapt(Unicode), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the Unicode code point of the first character of a text
             ce.RegisterFunction("UPPER", 1, 1, Adapt(Upper), FunctionFlags.Scalar); // Converts text to uppercase
             ce.RegisterFunction("VALUE", 1, 1, Adapt(Value), FunctionFlags.Scalar); // Converts a text argument to a number
         }
@@ -656,6 +658,22 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return sb.ToString();
+        }
+
+        private static ScalarValue Unichar(double number)
+        {
+            number = Math.Truncate(number);
+            if (number is < 1 or > 0x10FFFF)
+                return XLError.IncompatibleValue;
+
+            // Half of a surrogate pair is not a character.
+            return Rune.TryCreate((int)number, out var rune) ? rune.ToString() : XLError.NoValueAvailable;
+        }
+
+        private static ScalarValue Unicode(CalcContext ctx, string text)
+        {
+            // The first character can have two UTF-16 code units. The text is not valid without one of them.
+            return text.Length > 0 && Rune.TryGetRuneAt(text, 0, out var rune) ? rune.Value : XLError.IncompatibleValue;
         }
 
         private static ScalarValue Upper(CalcContext ctx, string text)

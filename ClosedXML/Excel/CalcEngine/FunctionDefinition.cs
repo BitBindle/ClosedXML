@@ -14,6 +14,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static readonly ScalarArray BlankArgument = new(ScalarValue.Blank, 1, 1);
 
+        /// <summary>
+        /// The largest <see cref="Array.ViewDepth"/> of a result. A read of an element needs the stack for each level.
+        /// </summary>
+        private const int MaxViewDepth = 100;
+
         private readonly CalcEngineFunction _function;
 
         private readonly FunctionFlags _flags;
@@ -52,9 +57,15 @@ namespace ClosedXML.Excel.CalcEngine
         public (int First, int Last)? ResultParameters { get; init; }
 
         /// <summary>
+        /// Is the last argument of an even number of arguments one of the <see cref="ResultParameters"/>? It is the default
+        /// result of SWITCH. With one more argument, the same parameter is a value for the comparison.
+        /// </summary>
+        public bool HasDefaultResult { get; init; }
+
+        /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
-        public bool IsArrayParameter(int paramIndex) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex);
+        public bool IsArrayParameter(int paramIndex, int argCount) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex, argCount);
 
         /// <summary>
         /// Get the argument of the function for a result of the argument expression. Only the caller knows if the
@@ -105,7 +116,7 @@ namespace ClosedXML.Excel.CalcEngine
                 ref var arg = ref args[i];
 
                 // A range parameter keeps a reference, e.g. the range of COUNTIF(A1:A3,A1:A3).
-                if (!IsItemParameter(i) && arg.IsReference)
+                if (!IsItemParameter(i, args.Length) && arg.IsReference)
                     continue;
 
                 // Each item gets the lambda, not its error value.
@@ -114,7 +125,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // A single value has no array.
                 arg.TryPickSingleOrMultiValue(out var single, out var multi, ctx);
-                if (IsItemParameter(i))
+                if (IsItemParameter(i, args.Length))
                 {
                     arg = multi is null
                         ? new ScalarArray(single, totalColumns, totalRows)
@@ -145,7 +156,7 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
                         ref var arg = ref args[i];
-                        if (!IsItemParameter(i) || arg.IsLambda)
+                        if (!IsItemParameter(i, args.Length) || arg.IsLambda)
                         {
                             itemArg[i] = arg;
                             continue;
@@ -177,11 +188,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Call the function. A cell can't have a value that is not a finite number, so such a result is <c>#NUM!</c>.
+        /// Call the function. A cell can't have a value that is not a finite number, so such a result is <c>#NUM!</c>. A
+        /// lambda that calls itself can make a view of a view many times, so such a result is a copy.
         /// </summary>
         private AnyValue Invoke(CalcContext ctx, Span<AnyValue> args)
         {
             var result = _function(ctx, args);
+            if (result.TryPickArray(out var array) && array.ViewDepth > MaxViewDepth)
+                return array.Copy(ctx);
+
             return result.TryPickScalar(out var scalar, out _) && scalar.IsNumber && !double.IsFinite(scalar.GetNumber())
                 ? XLError.NumberInvalid
                 : result;
@@ -191,15 +206,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             for (var i = 0; i < args.Length; ++i)
             {
-                var intersectArgument = _allowRanges switch
-                {
-                    AllowRange.None => true,
-                    AllowRange.Except => _markedParams.Contains(i),
-                    AllowRange.Only => !_markedParams.Contains(i),
-                    AllowRange.All => false,
-                    _ => throw new InvalidOperationException($"Unexpected value {_allowRanges}")
-                };
-                if (intersectArgument)
+                if (IsParameterSingleValue(i, args.Length))
                     args[i] = args[i].ImplicitIntersection(ctx);
             }
         }
@@ -211,7 +218,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsItemParameter(i))
+                if (IsItemParameter(i, args.Length))
                 {
                     var (argRows, argColumns) = arg.GetArraySize();
                     maxRows = Math.Max(maxRows, argRows);
@@ -228,7 +235,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ref var arg = ref args[i];
                 var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
-                if (isMultiValue && IsParameterSingleValue(i))
+                if (isMultiValue && IsParameterSingleValue(i, args.Length))
                     return true;
             }
 
@@ -238,10 +245,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Does the parameter get one value for each item, when the function is calculated for each item?
         /// </summary>
-        private bool IsItemParameter(int paramIndex) => IsParameterSingleValue(paramIndex) || (paramIndex >= ResultParameters?.First && paramIndex <= ResultParameters?.Last);
+        private bool IsItemParameter(int paramIndex, int argCount) => IsParameterSingleValue(paramIndex, argCount) || (paramIndex >= ResultParameters?.First && paramIndex <= ResultParameters?.Last);
 
-        private bool IsParameterSingleValue(int paramIndex)
+        private bool IsParameterSingleValue(int paramIndex, int argCount)
         {
+            if (HasDefaultResult && argCount % 2 == 0 && paramIndex == argCount - 1)
+                return false;
+
             var paramAllowsMultiValues = _allowRanges switch
             {
                 AllowRange.None => false,

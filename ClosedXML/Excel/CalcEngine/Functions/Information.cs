@@ -15,6 +15,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("ISERR", 1, 1, AdaptPredicate(IsErr), FunctionFlags.Scalar);
             ce.RegisterFunction("ISERROR", 1, 1, AdaptPredicate(IsError), FunctionFlags.Scalar);
             ce.RegisterFunction("ISEVEN", 1, 1, Adapt(IsEven), FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("ISFORMULA", 1, 1, IsFormula, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("ISLOGICAL", 1, 1, AdaptPredicate(IsLogical), FunctionFlags.Scalar);
             ce.RegisterFunction("ISNA", 1, 1, AdaptPredicate(IsNa), FunctionFlags.Scalar);
             ce.RegisterFunction("ISNONTEXT", 1, 1, AdaptPredicate(IsNonText, lambdaResult: true), FunctionFlags.Scalar);
@@ -24,6 +25,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("ISTEXT", 1, 1, AdaptPredicate(IsText), FunctionFlags.Scalar);
             ce.RegisterFunction("N", 1, 1, Adapt(N), FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("NA", 0, 0, NA, FunctionFlags.Scalar);
+            ce.RegisterFunction("SHEET", 0, 1, Sheet, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
+            ce.RegisterFunction("SHEETS", 0, 1, Sheets, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("TYPE", 1, 1, Adapt(Type), FunctionFlags.Range, AllowRange.All);
         }
 
@@ -77,6 +80,29 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 return Math.Truncate(number) % 2 == 0;
             });
+        }
+
+        private static AnyValue IsFormula(CalcContext ctx, Span<AnyValue> args)
+        {
+            // The parameter is a single value, but the function needs the reference and not the value of the cell.
+            var value = ctx.IsArrayCalculation ? args[0] : args[0].ImplicitIntersection(ctx);
+            if (!value.TryPickArea(out var area, out var error))
+                return value.IsReference ? XLError.IncompatibleValue : error;
+
+            var formulas = (area.Worksheet ?? ctx.Worksheet).Internals.CellsCollection.FormulaSlice;
+            var first = Area.FromRangeAddress(area).FirstPoint;
+            if (area.RowSpan == 1 && area.ColumnSpan == 1)
+                return formulas.Get(first) is not null;
+
+            var result = ctx.AllocateArray<ScalarValue>(area.RowSpan, area.ColumnSpan);
+            for (var row = 0; row < area.RowSpan; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                for (var column = 0; column < area.ColumnSpan; ++column)
+                    result[row, column] = formulas.Get(new Point(first.Row + row, first.Column + column)) is not null;
+            }
+
+            return new ConstArray(result);
         }
 
         private static bool IsLogical(ScalarValue value)
@@ -151,6 +177,45 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         private static AnyValue NA(CalcContext ctx, Span<AnyValue> value)
         {
             return XLError.NoValueAvailable;
+        }
+
+        private static AnyValue Sheet(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (args.Length == 0 || args[0].IsBlank)
+                return ctx.Worksheet.Position;
+
+            if (args[0].TryPickScalar(out var scalar, out var collection))
+                return GetPosition(scalar).ToAnyValue();
+
+            return collection.TryPickT0(out var array, out var reference)
+                ? array.Apply(GetPosition, ctx)
+                : (reference.Areas[0].Worksheet ?? ctx.Worksheet).Position;
+
+            ScalarValue GetPosition(ScalarValue sheetName)
+            {
+                if (!sheetName.ToText(ctx.Culture).TryPickT0(out var name, out var error))
+                    return error;
+
+                if (ctx.Workbook.WorksheetsInternal.TryGetWorksheet(name, out var sheet))
+                    return sheet.Position;
+
+                // A sheet of a different type also has a position, e.g. a chart sheet.
+                var otherSheet = ctx.Workbook.UnsupportedSheets.Find(x => XLHelper.SheetComparer.Equals(x.Name, name));
+                return otherSheet is not null ? otherSheet.Position : XLError.NoValueAvailable;
+            }
+        }
+
+        private static AnyValue Sheets(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (args.Length == 0 || args[0].IsBlank)
+                return ctx.Workbook.WorksheetsInternal.Count + ctx.Workbook.UnsupportedSheets.Count;
+
+            if (args[0].TryPickError(out var error))
+                return error;
+
+            return args[0].TryPickReference(out var reference, out _)
+                ? reference.Areas.Select(x => x.Worksheet ?? ctx.Worksheet).Distinct().Count()
+                : XLError.CellReference;
         }
 
         private static AnyValue Type(CalcContext ctx, AnyValue value)

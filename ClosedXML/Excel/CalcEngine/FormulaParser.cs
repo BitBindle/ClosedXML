@@ -391,11 +391,13 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!foundFunction)
                     return new FunctionNode(prefixNode, functionName, argumentNodes);
 
-                // LET has pairs of a name and a value, and then the result.
+                // LET has pairs of a name and a value, and then the result. IFS has pairs of a condition and a value.
                 var isLet = XLHelper.FunctionComparer.Equals(functionName, "LET");
+                var isIfs = XLHelper.FunctionComparer.Equals(functionName, "IFS");
                 var isWrongCount = (minParams != -1 && argumentNodes.Count < minParams) ||
                                    (maxParams != -1 && argumentNodes.Count > maxParams) ||
-                                   (isLet && argumentNodes.Count % 2 == 0);
+                                   (isLet && argumentNodes.Count % 2 == 0) ||
+                                   (isIfs && argumentNodes.Count % 2 != 0);
                 if (isWrongCount && _argumentCount == ArgumentCount.Signal)
                     throw new WrongArgumentCountException();
 
@@ -411,7 +413,9 @@ namespace ClosedXML.Excel.CalcEngine
                         $"Too many parameters for function '{functionName}'.Expected a minimum of {minParams} and a maximum of {maxParams}.");
 
                 if (isWrongCount)
-                    throw new ExpressionParseException($"Function '{functionName}' needs a value for each name and a result.");
+                    throw new ExpressionParseException(isLet
+                        ? $"Function '{functionName}' needs a value for each name and a result."
+                        : $"Function '{functionName}' needs a value for each condition.");
 
                 if (isLet)
                     return CreateLet(argumentNodes);

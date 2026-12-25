@@ -33,6 +33,12 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public virtual int UsedHeight => Height;
 
     /// <summary>
+    /// The number of arrays that a read of an element goes through before the array with the values. It is <c>0</c> for an
+    /// array that is not a view of another array.
+    /// </summary>
+    public virtual int ViewDepth => 0;
+
+    /// <summary>
     /// Get a value at specified coordinate.
     /// </summary>
     /// <param name="y">Uses 0-based notation.</param>
@@ -88,6 +94,22 @@ internal abstract class Array : IEnumerable<ScalarValue>
                 var rightItem = x < rightArray.Width && y < rightArray.Height ? rightArray[y, x] : XLError.NoValueAvailable;
                 data[y, x] = func(leftItem, rightItem, ctx);
             }
+        }
+
+        return new ConstArray(data);
+    }
+
+    /// <summary>
+    /// Return a new array with the same elements that is not a view of another array.
+    /// </summary>
+    public Array Copy(CalcContext ctx)
+    {
+        var data = ctx.AllocateArray<ScalarValue>(Height, Width);
+        for (var y = 0; y < Height; ++y)
+        {
+            ctx.ThrowIfCancelled();
+            for (var x = 0; x < Width; ++x)
+                data[y, x] = this[y, x];
         }
 
         return new ConstArray(data);
@@ -287,22 +309,32 @@ internal class RepeatedRowArray : Array
 }
 
 /// <summary>
-/// A resize array from another array. Extra items without value have <c>#N/A</c>.
+/// A resize array from another array. Extra items have the value of the padding.
 /// </summary>
 internal class ResizedArray : Array
 {
     private readonly Array _original;
+    private readonly ScalarValue _padding;
 
     public ResizedArray(Array original, int rows, int columns)
+        : this(original, rows, columns, XLError.NoValueAvailable)
+    {
+    }
+
+    public ResizedArray(Array original, int rows, int columns, ScalarValue padding)
     {
         _original = original;
+        _padding = padding;
         Height = rows;
         Width = columns;
+        ViewDepth = original.ViewDepth + 1;
     }
 
     public override int Width { get; }
 
     public override int Height { get; }
+
+    public override int ViewDepth { get; }
 
     public override ScalarValue this[int y, int x]
     {
@@ -313,7 +345,7 @@ internal class ResizedArray : Array
 
             return y < _original.Height && x < _original.Width
                 ? _original[y, x]
-                : XLError.NoValueAvailable;
+                : _padding;
         }
     }
 }
@@ -361,13 +393,98 @@ internal class SelectedRowsArray : Array
     {
         _original = original;
         _rows = rows;
+        ViewDepth = original.ViewDepth + 1;
     }
 
     public override int Width => _original.Width;
 
     public override int Height => _rows.Count;
 
+    public override int UsedWidth => _original.UsedWidth;
+
+    public override int ViewDepth { get; }
+
     public override ScalarValue this[int y, int x] => _original[_rows[y], x];
+}
+
+/// <summary>
+/// An array with the rows of other arrays, one array below the other. An item to the right of a narrow array is <c>#N/A</c>.
+/// </summary>
+internal class StackedArray : Array
+{
+    private readonly IReadOnlyList<Array> _parts;
+
+    /// <summary>
+    /// The row after the last row of each part.
+    /// </summary>
+    private readonly int[] _ends;
+
+    public StackedArray(IReadOnlyList<Array> parts)
+    {
+        _parts = parts;
+        _ends = new int[parts.Count];
+        for (var i = 0; i < _ends.Length; ++i)
+        {
+            Width = Math.Max(Width, parts[i].Width);
+            Height += parts[i].Height;
+            _ends[i] = Height;
+            ViewDepth = Math.Max(ViewDepth, parts[i].ViewDepth + 1);
+        }
+    }
+
+    public override int Width { get; }
+
+    public override int Height { get; }
+
+    public override int ViewDepth { get; }
+
+    public override ScalarValue this[int y, int x]
+    {
+        get
+        {
+            // The search gives the complement of the index of the next larger end, if the row is not an end.
+            var index = System.Array.BinarySearch(_ends, y);
+            index = index < 0 ? ~index : index + 1;
+            var part = _parts[index];
+            return x < part.Width
+                ? part[y - _ends[index] + part.Height, x]
+                : XLError.NoValueAvailable;
+        }
+    }
+}
+
+/// <summary>
+/// An array with the items of another array in different rows. The items go through a row first, then through the next
+/// row, in both arrays. The items after the last one have the value of the padding.
+/// </summary>
+internal class WrappedArray : Array
+{
+    private readonly Array _original;
+    private readonly ScalarValue _padding;
+
+    public WrappedArray(Array original, int rows, int columns, ScalarValue padding)
+    {
+        _original = original;
+        _padding = padding;
+        Height = rows;
+        Width = columns;
+        ViewDepth = original.ViewDepth + 1;
+    }
+
+    public override int Width { get; }
+
+    public override int Height { get; }
+
+    public override int ViewDepth { get; }
+
+    public override ScalarValue this[int y, int x]
+    {
+        get
+        {
+            var (row, column) = Math.DivRem((long)y * Width + x, _original.Width);
+            return row < _original.Height ? _original[(int)row, (int)column] : _padding;
+        }
+    }
 }
 
 /// <summary>
@@ -416,6 +533,7 @@ internal class TransposedArray : Array
     public TransposedArray(Array original)
     {
         _original = original;
+        ViewDepth = original.ViewDepth + 1;
     }
 
     public override ScalarValue this[int y, int x] => _original[x, y];
@@ -427,6 +545,8 @@ internal class TransposedArray : Array
     public override int UsedWidth => _original.UsedHeight;
 
     public override int UsedHeight => _original.UsedWidth;
+
+    public override int ViewDepth { get; }
 }
 
 /// <summary>
@@ -458,6 +578,7 @@ internal class SlicedArray : Array
         Height = rows;
         _colOfs = colOfs;
         Width = cols;
+        ViewDepth = original.ViewDepth + 1;
     }
 
     public override ScalarValue this[int y, int x] => _original[y + _rowOfs, x + _colOfs];
@@ -465,4 +586,10 @@ internal class SlicedArray : Array
     public override int Width { get; }
 
     public override int Height { get; }
+
+    public override int UsedWidth => Math.Clamp(_original.UsedWidth - _colOfs, 0, Width);
+
+    public override int UsedHeight => Math.Clamp(_original.UsedHeight - _rowOfs, 0, Height);
+
+    public override int ViewDepth { get; }
 }
