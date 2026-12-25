@@ -354,20 +354,22 @@ namespace ClosedXML.Excel.CalcEngine
         /// Call after the text of formulas changed, but not their values. Each formula that can call <c>FORMULATEXT</c>
         /// becomes dirty.
         /// </summary>
-        internal void OnFormulaTextChanged(XLWorkbook wb)
+        /// <returns>Can the workbook have such a formula?</returns>
+        internal bool OnFormulaTextChanged(XLWorkbook wb)
         {
-            OnFunctionSettingChanged(wb, CalculationSettings.FormulaText, "FORMULATEXT");
+            return OnFunctionSettingChanged(wb, CalculationSettings.FormulaText, "FORMULATEXT");
         }
 
-        private void OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, string functionName)
+        private bool OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, string functionName)
         {
             // Few workbooks have the function. Without it, a loaded workbook does not need the dependency tree, and a
             // formula with unknown dependencies keeps its result.
             if (!HasCleanFormulas || !ContainsText(wb, functionName))
-                return;
+                return false;
 
             OnContentChanged();
             OnSettingChanged(setting);
+            return true;
         }
 
         private void OnSettingChanged(CalculationSettings setting)

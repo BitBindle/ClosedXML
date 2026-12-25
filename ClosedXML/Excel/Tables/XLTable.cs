@@ -270,8 +270,12 @@ namespace ClosedXML.Excel
                 return;
 
             var rename = new XLFieldRename(this, renamedFields, isAfterCalculation);
-            Worksheet.Workbook.WorksheetsInternal.OnFieldsRenamed(rename);
-            if (isAfterCalculation && !rename.KeepsResults)
+            var workbook = Worksheet.Workbook;
+            workbook.WorksheetsInternal.OnFieldsRenamed(rename);
+
+            // The calculation had the old text of the formulas.
+            var isTextUsed = workbook.CalcEngine.OnFormulaTextChanged(workbook);
+            if (isAfterCalculation && (!rename.KeepsResults || isTextUsed))
                 OnChanged();
         }
 
