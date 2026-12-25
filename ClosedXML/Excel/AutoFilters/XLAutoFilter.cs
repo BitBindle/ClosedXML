@@ -243,18 +243,27 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Move the conditions with their columns, after an insert of cells that shifts cells to the right.
+        /// Move the conditions with their columns, after an insert of cells that shifts cells to the right. Remove
+        /// the conditions of the columns that the insert moves out of the sheet.
         /// </summary>
         /// <param name="filterArea">The area of the autofilter before the insert.</param>
         /// <param name="insertedArea">The inserted area.</param>
         internal void InsertColumns(Area filterArea, Area insertedArea)
         {
+            if (!HasAllRows(filterArea, insertedArea))
+                return;
+
             // The number of a column is relative to the first column. An insert before the first column moves all columns.
-            if (HasAllRows(filterArea, insertedArea) && insertedArea.LeftColumn > filterArea.LeftColumn)
+            // A filter of all columns of the sheet does not move.
+            var isMoved = insertedArea.LeftColumn <= filterArea.LeftColumn && !filterArea.HasFullRowWidth;
+            var firstColumn = isMoved ? filterArea.LeftColumn + insertedArea.Width : filterArea.LeftColumn;
+            var firstMovedColumn = insertedArea.LeftColumn - filterArea.LeftColumn + 1;
+            var lastColumnInSheet = XLHelper.MaxColumnNumber - firstColumn + 1;
+            MoveColumns(column =>
             {
-                var firstMovedColumn = insertedArea.LeftColumn - filterArea.LeftColumn + 1;
-                MoveColumns(column => column >= firstMovedColumn ? column + insertedArea.Width : column);
-            }
+                var newColumn = !isMoved && column >= firstMovedColumn ? column + insertedArea.Width : column;
+                return newColumn <= lastColumnInSheet ? newColumn : null;
+            });
         }
 
         /// <summary>

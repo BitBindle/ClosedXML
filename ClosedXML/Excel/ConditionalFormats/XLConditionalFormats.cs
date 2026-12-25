@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -360,7 +361,16 @@ namespace ClosedXML.Excel
 
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
         {
-            var refMod = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
+            ChangeFormulas(RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
+        }
+
+        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        {
+            ChangeFormulas(new DeletedSheetVisitor(sheetName));
+        }
+
+        private void ChangeFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
             foreach (var conditionalFormat in _conditionalFormats.Concat(GetPivotTableFormats()))
             {
                 var origin = conditionalFormat.Areas.Count > 0 ? conditionalFormat.Areas[0].FirstPoint : new Point(1, 1);

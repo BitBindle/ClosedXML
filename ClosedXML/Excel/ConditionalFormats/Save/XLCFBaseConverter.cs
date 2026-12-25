@@ -34,9 +34,8 @@ namespace ClosedXML.Excel
             if (!cf.Values.TryGetValue(index, out var value) || value?.Value is not { } text)
                 return null;
 
-            return cf.ContentTypes.TryGetValue(index, out var type) && type == XLCFContentType.Formula
-                ? FormulaTransformation.ReplaceDynamicArrayOperators(text)
-                : text;
+            var isFormula = value.IsFormula || (cf.ContentTypes.TryGetValue(index, out var type) && type == XLCFContentType.Formula);
+            return isFormula ? FormulaTransformation.ReplaceDynamicArrayOperators(text) : text;
         }
     }
 }

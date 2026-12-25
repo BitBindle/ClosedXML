@@ -777,7 +777,7 @@ namespace ClosedXML.Excel
         {
             var tableRename = new RenameRefModVisitor { Tables = newNames };
             foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
-                formula.Rename(tableRename);
+                formula.ChangeNames(tableRename);
 
             var formulaSlice = Internals.CellsCollection.FormulaSlice;
             var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();
@@ -1591,20 +1591,21 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Remove the filter, the tables and the print areas that lose all cells. Find the markers of pictures that
-        /// lose their cell.
+        /// Remove the filter, the tables, the print areas and the merged ranges that lose all cells.
         /// </summary>
-        /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
-        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
+        /// <param name="lostArea">The deleted cells, or the cells that an insert moves out of the sheet.</param>
+        /// <param name="showFilteredRows">Show the rows that a removed filter hides?</param>
+        /// <param name="isFixed">Does the change keep a range with this area?</param>
+        private void RemovePartsWithoutCells(Area lostArea, Boolean showFilteredRows, Func<Area, Boolean>? isFixed = null)
         {
-            if (AutoFilter.Range is { } filterRange && IsDeleted(filterRange))
+            if (AutoFilter.Range is { } filterRange && IsLost(filterRange))
             {
                 ShowFilteredRows(AutoFilter, filterRange);
                 AutoFilter.Remove();
                 AutoFilter.Range = null;
             }
 
-            foreach (var table in Enumerable.Where<XLTable>(Tables, IsDeleted).ToList())
+            foreach (var table in Enumerable.Where<XLTable>(Tables, IsLost).ToList())
             {
                 if (table.ShowAutoFilter)
                 {
@@ -1615,19 +1616,129 @@ namespace ClosedXML.Excel
                 Tables.Remove(table.Name);
             }
 
-            ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsDeleted);
+            ((XLPrintAreas)PageSetup.PrintAreas).RemoveAll(IsLost);
 
+            var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
+            foreach (var mergedRange in mergedRanges.Where(IsLost).ToList())
+                Internals.MergedRanges.Remove(mergedRange);
+
+            void ShowFilteredRows(XLAutoFilter filter, IXLRangeBase range)
+            {
+                if (!showFilteredRows || !filter.HasCondition)
+                    return;
+
+                // Don't create a row. Its cells would get the format of the columns before the columns move.
+                var filterArea = Excel.Area.FromRangeAddress(range.RangeAddress);
+                foreach (var (rowNumber, row) in Internals.RowsCollection)
+                {
+                    if (rowNumber > filterArea.TopRow && rowNumber <= filterArea.BottomRow)
+                        row.Unhide();
+                }
+            }
+
+            bool IsLost(IXLRangeBase range)
+            {
+                if (!range.RangeAddress.IsValid)
+                    return false;
+
+                var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                return lostArea.Contains(area.FirstPoint) && lostArea.Contains(area.LastPoint) && isFixed?.Invoke(area) != true;
+            }
+        }
+
+        /// <summary>
+        /// Throw if the new rows or columns of an insert do not fit in the sheet. Call it before the first change.
+        /// </summary>
+        /// <param name="firstNew">The first new row or column.</param>
+        /// <param name="count">The number of inserted rows or columns.</param>
+        /// <param name="rows">Does the insert add rows?</param>
+        internal static void ThrowIfInsertDoesNotFit(Int32 firstNew, Int32 count, Boolean rows)
+        {
+            var maxCount = (rows ? XLHelper.MaxRowNumber : XLHelper.MaxColumnNumber) - firstNew + 1;
+            if (count > 0 && count <= maxCount)
+                return;
+
+            var lines = rows ? "rows" : "columns";
+            throw new ArgumentOutOfRangeException(
+                rows ? "numberOfRows" : "numberOfColumns",
+                maxCount > 0
+                    ? $"The number of {lines} to insert must be positive and no more than {maxCount}."
+                    : $"The sheet has no space for new {lines} after its last {(rows ? "row" : "column")}.");
+        }
+
+        /// <summary>
+        /// Get the cells that an insert moves out of the sheet.
+        /// </summary>
+        /// <param name="area">The insert moves this area.</param>
+        /// <param name="count">The number of inserted rows or columns.</param>
+        /// <param name="rows">Does the insert add rows?</param>
+        internal static Area GetLostArea(Area area, Int32 count, Boolean rows)
+        {
+            var firstLostRow = rows ? Math.Max(area.TopRow, XLHelper.MaxRowNumber - count + 1) : area.TopRow;
+            var firstLostColumn = rows ? area.LeftColumn : Math.Max(area.LeftColumn, XLHelper.MaxColumnNumber - count + 1);
+            return new Area(
+                firstLostRow,
+                firstLostColumn,
+                rows ? XLHelper.MaxRowNumber : area.BottomRow,
+                rows ? area.RightColumn : XLHelper.MaxColumnNumber);
+        }
+
+        /// <summary>
+        /// Remove the parts of the sheet that an insert moves out of the sheet. Find the markers of pictures that lose
+        /// their cell. Call it before the ranges move.
+        /// </summary>
+        /// <param name="area">The insert moves this area.</param>
+        /// <param name="lostArea">The cells that the insert moves out of the sheet.</param>
+        /// <param name="rows">Does the insert add rows?</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their properties?</param>
+        /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
+        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeInsertOfRange(Area area, Area lostArea, Boolean rows, Boolean areRowsMoved)
+        {
+            // If the rows move, the rows of a removed filter are also out of the sheet, and other rows have their numbers.
+            RemovePartsWithoutCells(lostArea, showFilteredRows: !areRowsMoved, IsFixed);
+
+            // A merged range has more than one cell.
+            var mergedRanges = Internals.MergedRanges.GetIntersectedRanges(XLRangeAddress.FromSheetRange(this, lostArea));
+            foreach (var mergedRange in mergedRanges.Where(KeepsOneCell).ToList())
+                Internals.MergedRanges.Remove(mergedRange);
+
+            return GetLostMarkers(lostArea, rows);
+
+            // An insert of rows does not move a range of full columns. An insert of columns does not move a range of full rows.
+            bool IsFixed(Area rangeArea) => rows ? rangeArea.HasFullColumnHeight : rangeArea.HasFullRowWidth;
+
+            bool KeepsOneCell(IXLRange mergedRange)
+            {
+                // An insert after the first cell makes the merged range larger.
+                var mergedArea = Excel.Area.FromRangeAddress(mergedRange.RangeAddress);
+                if (IsFixed(mergedArea))
+                    return false;
+
+                return rows
+                    ? mergedArea.Width == 1 && area.TopRow <= mergedArea.TopRow && mergedArea.TopRow == lostArea.TopRow - 1
+                    : mergedArea.Height == 1 && area.LeftColumn <= mergedArea.LeftColumn && mergedArea.LeftColumn == lostArea.LeftColumn - 1;
+            }
+        }
+
+        /// <summary>
+        /// Remove the parts of the sheet that lose all cells. Find the markers of pictures that lose their cell.
+        /// </summary>
+        /// <returns>Each marker with its cell. The offset is the new offset of the marker.</returns>
+        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> BeforeDeleteOfRange(Area deletedArea, Boolean rows)
+        {
+            RemovePartsWithoutCells(deletedArea, showFilteredRows: true);
+            return GetLostMarkers(deletedArea, rows);
+        }
+
+        private List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> GetLostMarkers(Area lostArea, Boolean rows)
+        {
             var markers = new List<(XLMarker, Point, System.Drawing.Point)>();
             foreach (var picture in Pictures.Cast<XLPicture>())
             {
                 foreach (var marker in picture.Markers.Values.OfType<XLMarker>())
                 {
-                    // An insert can move a marker out of the sheet.
-                    if (marker.RowNumber > XLHelper.MaxRowNumber || marker.ColumnNumber > XLHelper.MaxColumnNumber)
-                        continue;
-
                     var cell = new Point(marker.RowNumber, marker.ColumnNumber);
-                    if (!deletedArea.Contains(cell))
+                    if (!lostArea.Contains(cell))
                         continue;
 
                     // The offset of a free-floating picture is the position in the sheet.
@@ -1640,38 +1751,37 @@ namespace ClosedXML.Excel
             }
 
             return markers;
-
-            void ShowFilteredRows(XLAutoFilter filter, IXLRangeBase range)
-            {
-                if (!filter.HasCondition)
-                    return;
-
-                // Don't create a row. Its cells would get the format of the columns before the columns move.
-                var filterArea = Excel.Area.FromRangeAddress(range.RangeAddress);
-                foreach (var (rowNumber, row) in Internals.RowsCollection)
-                {
-                    if (rowNumber > filterArea.TopRow && rowNumber <= filterArea.BottomRow)
-                        row.Unhide();
-                }
-            }
-
-            bool IsDeleted(IXLRangeBase range)
-            {
-                if (!range.RangeAddress.IsValid)
-                    return false;
-
-                var area = Excel.Area.FromRangeAddress(range.RangeAddress);
-                return deletedArea.Contains(area.FirstPoint) && deletedArea.Contains(area.LastPoint);
-            }
         }
 
         /// <summary>
-        /// Move the markers to the cell that replaces the deleted cell.
+        /// Move the markers that lost their cell to another row or column.
         /// </summary>
-        private void AfterDeleteOfRange(Area deletedArea, Boolean rows, List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> markers)
+        /// <param name="line">The number of the new row or column. After a delete, it is the line that replaces the deleted
+        /// lines. After an insert, it is the last line of the sheet.</param>
+        /// <param name="rows">Is the line a row?</param>
+        /// <param name="markers">The markers with their old cells.</param>
+        private void MoveMarkers(Int32 line, Boolean rows, List<(XLMarker Marker, Point Cell, System.Drawing.Point Offset)> markers)
         {
             foreach (var (marker, cell, offset) in markers)
-                marker.MoveTo(rows ? Cell(deletedArea.TopRow, cell.Column) : Cell(cell.Row, deletedArea.LeftColumn), offset);
+                marker.MoveTo(rows ? Cell(line, cell.Column) : Cell(cell.Row, line), offset);
+        }
+
+        /// <summary>
+        /// Move the end marker of each picture to the start marker if an insert puts the end before the start.
+        /// </summary>
+        /// <param name="rows">Does the insert add rows?</param>
+        private void KeepOrderOfMarkers(Boolean rows)
+        {
+            foreach (var picture in Pictures.Cast<XLPicture>().Where(picture => picture.Placement == XLPicturePlacement.MoveAndSize))
+            {
+                if (picture.Markers[XLMarkerPosition.TopLeft] is not { } start || picture.Markers[XLMarkerPosition.BottomRight] is not { } end)
+                    continue;
+
+                if (rows && (end.RowNumber, end.Offset.Y).CompareTo((start.RowNumber, start.Offset.Y)) < 0)
+                    end.MoveTo(Cell(start.RowNumber, end.ColumnNumber), end.Offset with { Y = start.Offset.Y });
+                else if (!rows && (end.ColumnNumber, end.Offset.X).CompareTo((start.ColumnNumber, start.Offset.X)) < 0)
+                    end.MoveTo(Cell(end.RowNumber, start.ColumnNumber), end.Offset with { X = start.Offset.X });
+            }
         }
 
         /// <summary>
@@ -1691,13 +1801,17 @@ namespace ClosedXML.Excel
                 .ToList();
         }
 
-        public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted)
+        /// <param name="range">The inserted or deleted cells, and the cells below them.</param>
+        /// <param name="rowsShifted">The number of inserted rows. It is negative for deleted rows.</param>
+        /// <param name="areRowsMoved">Does the caller also move the rows with their properties?</param>
+        public void NotifyRangeShiftedRows(XLRange range, Int32 rowsShifted, Boolean areRowsMoved)
         {
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = rowsShifted < 0;
-            var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : [];
-            var tablesWithoutTotalsRow = isDelete ? GetTablesWithTotalsRowIn(area) : [];
+            var lostArea = isDelete ? area : GetLostArea(area, rowsShifted, rows: true);
+            var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : BeforeInsertOfRange(area, lostArea, rows: true, areRowsMoved);
+            var tablesWithoutTotalsRow = GetTablesWithTotalsRowIn(lostArea);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1712,10 +1826,11 @@ namespace ClosedXML.Excel
             }
 
             foreach (var table in tablesWithoutTotalsRow)
-                table.OnDeletedTotalsRow();
+                table.OnLostTotalsRow();
 
-            if (isDelete)
-                AfterDeleteOfRange(area, rows: true, markers);
+            MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
+            if (!isDelete)
+                KeepOrderOfMarkers(rows: true);
         }
 
         public void NotifyRangeShiftedColumns(XLRange range, Int32 columnsShifted)
@@ -1723,7 +1838,7 @@ namespace ClosedXML.Excel
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
-            var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : [];
+            var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false, areRowsMoved: false);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -1737,8 +1852,9 @@ namespace ClosedXML.Excel
                     storedRange.WorksheetRangeShiftedColumns(shiftedRange, columnsShifted);
             }
 
-            if (isDelete)
-                AfterDeleteOfRange(area, rows: false, markers);
+            MoveMarkers(isDelete ? area.LeftColumn : XLHelper.MaxColumnNumber, rows: false, markers);
+            if (!isDelete)
+                KeepOrderOfMarkers(rows: false);
         }
 
         /// <summary>
@@ -1781,7 +1897,7 @@ namespace ClosedXML.Excel
             foreach (var range in ranges)
                 range.WorksheetRangeShiftedRows(allCells, -XLHelper.MaxRowNumber);
 
-            AfterDeleteOfRange(Excel.Area.Full, rows, markers);
+            MoveMarkers(1, rows, markers);
 
             // The sparklines of other sheets keep the reference to their dates, as the formulas do.
             foreach (var (group, address) in otherDateRanges)
@@ -2462,6 +2578,14 @@ namespace ClosedXML.Excel
                         sparklineGroup.DateRange = oldRange;
                 }
             }
+        }
+
+        /// <summary>
+        /// Shift a range again that has a valid address after an insert moved it out of the sheet.
+        /// </summary>
+        internal void RestoreRange(XLRangeBase range)
+        {
+            _rangesWithoutEntry.AddOrUpdate(range, null);
         }
 
         /// <summary>
