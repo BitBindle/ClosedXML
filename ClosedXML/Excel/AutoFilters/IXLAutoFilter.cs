@@ -106,7 +106,8 @@ namespace ClosedXML.Excel
         /// conditions during last filtering.
         /// </summary>
         /// <remarks>
-        /// Visibility is not updated on filter change.
+        /// Visibility is not updated on filter change. If the <see cref="Range"/> ends at the last row of the sheet, the result
+        /// doesn't have the blank rows below the last used row. See <see cref="Reapply"/>.
         /// </remarks>
         IEnumerable<IXLRangeRow> VisibleRows { get; }
 
@@ -151,6 +152,12 @@ namespace ClosedXML.Excel
         /// A filter change that applies the filter does the same. A change with <c>reapply: false</c> does not calculate. Only
         /// <see cref="IXLFilterColumn.AboveAverage"/> and <see cref="IXLFilterColumn.BelowAverage"/> also calculate then, because
         /// they set the <see cref="IXLFilterColumn.DynamicValue"/>. A calculation, a load and a save do not apply the filter.
+        /// </para>
+        /// <para>
+        /// If the <see cref="Range"/> ends at the last row of the sheet, for example the range of a full column, the filter checks
+        /// the rows up to the last used row. This is the last row of the sheet with a value or a formula in any column. The blank
+        /// rows below it are visible after the call, also if the user hid them. A range with a different end has all its rows as
+        /// data rows, also the blank ones.
         /// </para>
         /// <para>
         /// If a cancellation stops the calculation, the rows and the condition of the column stay as they were before the call.

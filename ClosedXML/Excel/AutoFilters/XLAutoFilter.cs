@@ -25,7 +25,19 @@ namespace ClosedXML.Excel
 
         #region IXLAutoFilter Members
 
-        public IEnumerable<IXLRangeRow> HiddenRows => RequiredRange.Rows(r => r.WorksheetRow().IsHidden);
+        public IEnumerable<IXLRangeRow> HiddenRows
+        {
+            get
+            {
+                var range = RequiredRange;
+                var area = Area.FromRangeAddress(range.RangeAddress);
+                return GetHiddenRows(area.TopRow, area.BottomRow)
+                    .Select(static row => row.RowNumber())
+                    .Order()
+                    .Select(rowNumber => range.Row(rowNumber - area.TopRow + 1))
+                    .ToList();
+            }
+        }
 
         public Boolean IsEnabled
         {
@@ -73,7 +85,19 @@ namespace ClosedXML.Excel
             }
         }
 
-        public IEnumerable<IXLRangeRow> VisibleRows => RequiredRange.Rows(r => !r.WorksheetRow().IsHidden);
+        public IEnumerable<IXLRangeRow> VisibleRows
+        {
+            get
+            {
+                var range = RequiredRange;
+                var area = Area.FromRangeAddress(range.RangeAddress);
+                var rowCount = GetLastFilteredRow(area) - area.TopRow + 1;
+                return Enumerable.Range(1, rowCount)
+                    .Where(row => !IsHidden(row + area.TopRow - 1))
+                    .Select(row => range.Row(row))
+                    .ToList();
+            }
+        }
 
         /// <summary>
         /// The <see cref="Range"/> of the autofilter. The autofilter must have a range.
@@ -102,15 +126,22 @@ namespace ClosedXML.Excel
                 filterColumn.Refresh();
 
             // The calculation or a condition can throw. So check all rows before the first change of a row.
-            var range = RequiredRange;
-            var rows = range.Rows(2, range.RowCount()).Select(row => (row, IsMatch: MatchesConditions(row))).ToList();
-            foreach (var (row, isMatch) in rows)
+            var area = Area.FromRangeAddress(RequiredRange.RangeAddress);
+            var lastRow = GetLastFilteredRow(area);
+            var rowsToHide = new List<Int32>();
+            for (var row = area.TopRow + 1; row <= lastRow; ++row)
             {
-                if (isMatch)
-                    row.WorksheetRow().Unhide();
-                else
-                    row.WorksheetRow().Hide();
+                if (!MatchesConditions(area, row))
+                    rowsToHide.Add(row);
             }
+
+            // The filter can't know who hid a row, so this also shows a row below the filtered rows. Only a row that the filter
+            // hides needs a row object.
+            foreach (var row in GetHiddenRows(area.TopRow + 1, area.BottomRow))
+                row.Unhide();
+
+            foreach (var row in rowsToHide)
+                Sheet.Row(row).Hide();
 
             OnHiddenRowsChanged();
             return this;
@@ -118,15 +149,45 @@ namespace ClosedXML.Excel
 
         #endregion IXLAutoFilter Members
 
-        private bool MatchesConditions(IXLRangeRow row)
+        private XLWorksheet Sheet => (XLWorksheet)RequiredRange.Worksheet;
+
+        private bool MatchesConditions(Area area, int row)
         {
             foreach (var (columnIndex, column) in _columns)
             {
-                if (!column.Check(row.Cell(columnIndex)))
+                if (!column.Check(Sheet.Cell(row, area.LeftColumn + columnIndex - 1)))
                     return false;
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Get the last row that the filter checks. A range that ends at the last row of the sheet, for example a full column, has
+        /// no end of its own. So its data ends at the last row of the sheet with a value or a formula, and the filter doesn't hide
+        /// the blank rows below. A range with a different end can have blank data rows at its end.
+        /// </summary>
+        /// <param name="area">The area of the filter.</param>
+        /// <returns>The row number, at least the number of the header row.</returns>
+        private int GetLastFilteredRow(Area area)
+        {
+            return area.BottomRow < XLHelper.MaxRowNumber
+                ? area.BottomRow
+                : Math.Max(Sheet.Internals.CellsCollection.GetLastRowWithContent(), area.TopRow);
+        }
+
+        private bool IsHidden(int rowNumber)
+        {
+            return Sheet.Internals.RowsCollection.TryGetValue(rowNumber, out var row) && row.IsHidden;
+        }
+
+        /// <summary>
+        /// Get the hidden rows without an order. A row without a row object is not hidden.
+        /// </summary>
+        private IEnumerable<XLRow> GetHiddenRows(int firstRow, int lastRow)
+        {
+            return Sheet.Internals.RowsCollection.Values
+                .Where(row => row.IsHidden && row.RowNumber() >= firstRow && row.RowNumber() <= lastRow);
         }
 
         private void CalculateFormulasOfConditions()
@@ -262,8 +323,9 @@ namespace ClosedXML.Excel
 
             if (Range is not null)
             {
-                foreach (IXLRangeRow row in Enumerable.Where(Range.Rows(), r => r.RowNumber() > 1))
-                    row.WorksheetRow().Unhide();
+                var area = Area.FromRangeAddress(Range.RangeAddress);
+                foreach (var row in GetHiddenRows(Math.Max(area.TopRow, 2), area.BottomRow))
+                    row.Unhide();
 
                 // The user can have hidden the rows, so this also applies to a filter without a condition.
                 OnHiddenRowsChanged();
@@ -443,11 +505,13 @@ namespace ClosedXML.Excel
             // rows, so Reapply can calculate them again.
             CalculateFormulasOfConditions();
 
-            // A range with only the header row has no rows to sort.
+            // A range with only the header row has no rows to sort. The blank rows below the filtered rows stay at their place.
             if (range.RowCount() > 1)
             {
-                range.Range(range.FirstCell().CellBelow(), range.LastCell()).Sort(columnToSortBy, sortOrder, matchCase,
-                                                                                  ignoreBlanks);
+                var area = Area.FromRangeAddress(range.RangeAddress);
+                var lastRow = Math.Max(GetLastFilteredRow(area), area.TopRow + 1);
+                Sheet.Range(area.TopRow + 1, area.LeftColumn, lastRow, area.RightColumn)
+                    .Sort(columnToSortBy, sortOrder, matchCase, ignoreBlanks);
             }
 
             Sorted = true;

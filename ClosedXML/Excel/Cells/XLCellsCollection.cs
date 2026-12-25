@@ -223,6 +223,26 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the last row that has a cell with a value or a formula. An empty text is also a value.
+        /// </summary>
+        /// <returns>The row number, or 0 if the sheet has no such cell.</returns>
+        internal int GetLastRowWithContent()
+        {
+            var formulas = FormulaSlice.GetEnumerator(Area.Full, reverse: true);
+            var lastRow = formulas.MoveNext() ? formulas.Current.Row : 0;
+
+            var values = ValueSlice.GetEnumerator(Area.Full, reverse: true);
+            while (values.MoveNext() && values.Current.Row > lastRow)
+            {
+                // A blank cell can be in the slice.
+                if (!ValueSlice.GetCellValue(values.Current).IsBlank)
+                    return values.Current.Row;
+            }
+
+            return lastRow;
+        }
+
+        /// <summary>
         /// Remap rows of a range.
         /// </summary>
         /// <param name="map">A sorted map of rows. The values must be resorted row numbers from <paramref name="sheetRange"/>.</param>

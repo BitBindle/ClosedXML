@@ -2095,7 +2095,7 @@ namespace ClosedXML.Excel
             // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
             // has the area of its source, which has only the header row after the delete of all data rows. The insert of a
             // row would move the cells below the copy.
-            if (range.Rows().Count() == 1 && hasHeaderRow && !keepArea)
+            if (range.RowCount() == 1 && hasHeaderRow && !keepArea)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
