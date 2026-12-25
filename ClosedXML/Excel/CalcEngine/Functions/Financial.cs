@@ -20,61 +20,35 @@ namespace ClosedXML.Excel.CalcEngine
 
         public static void Register(FunctionRegistry ce)
         {
-            // ACCRINT Returns the accrued interest for a security that pays periodic interest
-            // ACCRINTM Returns the accrued interest for a security that pays interest at maturity
-            // AMORDEGRC Returns the depreciation for each accounting period by using a depreciation coefficient
-            // AMORLINC Returns the depreciation for each accounting period
-            // COUPDAYBS Returns the number of days from the beginning of the coupon period to the settlement date
-            // COUPDAYS Returns the number of days in the coupon period that contains the settlement date
-            // COUPDAYSNC Returns the number of days from the settlement date to the next coupon date
-            // COUPNCD Returns the next coupon date after the settlement date
-            // COUPNUM Returns the number of coupons payable between the settlement date and maturity date
-            // COUPPCD Returns the previous coupon date before the settlement date
+            ce.RegisterFunction("AMORDEGRC", 6, 7, AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorDegrc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), FunctionFlags.Scalar); // Returns the depreciation for each accounting period by using a depreciation coefficient
+            ce.RegisterFunction("AMORLINC", 6, 7, AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorLinc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), FunctionFlags.Scalar); // Returns the depreciation for each accounting period
             ce.RegisterFunction("CUMIPMT", 6, 6, AdaptLastThreeOptional(CumIpmt, 0, 0, 0), FunctionFlags.Scalar); // Returns the cumulative interest paid between two periods
             ce.RegisterFunction("CUMPRINC", 6, 6, AdaptLastThreeOptional(CumPrinc, 0, 0, 0), FunctionFlags.Scalar); // Returns the cumulative principal paid on a loan between two periods
             ce.RegisterFunction("DB", 4, 5, AdaptLastTwoOptional(Db, 0, 12), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the fixed-declining balance method
             ce.RegisterFunction("DDB", 4, 5, AdaptLastTwoOptional(Ddb, 0, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the double-declining balance method or some other method that you specify
-            // DISC Returns the discount rate for a security
-            // DOLLARDE Converts a dollar price, expressed as a fraction, into a dollar price, expressed as a decimal number
-            // DOLLARFR Converts a dollar price, expressed as a decimal number, into a dollar price, expressed as a fraction
-            // DURATION Returns the annual duration of a security with periodic interest payments
+            ce.RegisterFunction("DOLLARDE", 2, 2, AdaptWithoutLogical(DollarDe), FunctionFlags.Scalar); // Converts a dollar price, expressed as a fraction, into a dollar price, expressed as a decimal number
+            ce.RegisterFunction("DOLLARFR", 2, 2, AdaptWithoutLogical(DollarFr), FunctionFlags.Scalar); // Converts a dollar price, expressed as a decimal number, into a dollar price, expressed as a fraction
             ce.RegisterFunction("EFFECT", 2, 2, AdaptWithoutLogical(Effect), FunctionFlags.Scalar); // Returns the effective annual interest rate
             ce.RegisterFunction("FV", 3, 5, AdaptLastTwoOptional(Fv, 0, 0), FunctionFlags.Scalar); // Returns the future value of an investment
-            // FVSCHEDULE Returns the future value of an initial principal after applying a series of compound interest rates
-            // INTRATE Returns the interest rate for a fully invested security
+            ce.RegisterFunction("FVSCHEDULE", 2, 2, AdaptFvSchedule(FvSchedule), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 1); // Returns the future value of an initial principal after applying a series of compound interest rates
             ce.RegisterFunction("IPMT", 4, 6, AdaptLastTwoOptional(Ipmt, 0, 0), FunctionFlags.Scalar); // Returns the interest payment for an investment for a given period
             ce.RegisterFunction("IRR", 1, 2, AdaptLastOptional(Irr, 0.1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Returns the internal rate of return for a series of cash flows
-            // ISPMT Calculates the interest paid during a specific period of an investment
-            // MDURATION Returns the Macauley modified duration for a security with an assumed par value of $100
+            ce.RegisterFunction("ISPMT", 4, 4, Adapt(IsPmt), FunctionFlags.Scalar); // Calculates the interest paid during a specific period of an investment
             ce.RegisterFunction("MIRR", 3, 3, Adapt(Mirr), FunctionFlags.Range, AllowRange.Only, 0); // Returns the internal rate of return where positive and negative cash flows are financed at different rates
             ce.RegisterFunction("NOMINAL", 2, 2, AdaptWithoutLogical(Nominal), FunctionFlags.Scalar); // Returns the annual nominal interest rate
             ce.RegisterFunction("NPER", 3, 5, AdaptLastTwoOptional(Nper, 0, 0), FunctionFlags.Scalar); // Returns the number of periods for an investment
             ce.RegisterFunction("NPV", 2, 255, Adapt(Npv), FunctionFlags.Range, AllowRange.Except, 0); // Returns the net present value of an investment based on a series of periodic cash flows and a discount rate
-            // ODDFPRICE Returns the price per $100 face value of a security with an odd first period
-            // ODDFYIELD Returns the yield of a security with an odd first period
-            // ODDLPRICE Returns the price per $100 face value of a security with an odd last period
-            // ODDLYIELD Returns the yield of a security with an odd last period
-            // PDURATION Returns the number of periods required by an investment to reach a specified value
+            ce.RegisterFunction("PDURATION", 3, 3, Adapt(PDuration), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of periods required by an investment to reach a specified value
             ce.RegisterFunction("PMT", 3, 5, AdaptLastTwoOptional(Pmt, 0, 0), FunctionFlags.Scalar); // Returns the periodic payment for an annuity
             ce.RegisterFunction("PPMT", 4, 6, AdaptLastTwoOptional(Ppmt, 0, 0), FunctionFlags.Scalar); // Returns the payment on the principal for an investment for a given period
-            // PRICE Returns the price per $100 face value of a security that pays periodic interest
-            // PRICEDISC Returns the price per $100 face value of a discounted security
-            // PRICEMAT Returns the price per $100 face value of a security that pays interest at maturity
             ce.RegisterFunction("PV", 3, 5, AdaptLastTwoOptional(Pv, 0, 0), FunctionFlags.Scalar); // Returns the present value of an investment
             ce.RegisterFunction("RATE", 3, 6, AdaptLastThreeOptional(Rate, 0, 0, 0.1), FunctionFlags.Scalar); // Returns the interest rate per period of an annuity
-            // RECEIVED Returns the amount received at maturity for a fully invested security
-            // RRI Returns an equivalent interest rate for the growth of an investment
+            ce.RegisterFunction("RRI", 3, 3, Adapt(Rri), FunctionFlags.Scalar | FunctionFlags.Future); // Returns an equivalent interest rate for the growth of an investment
             ce.RegisterFunction("SLN", 3, 3, Adapt(Sln), FunctionFlags.Scalar); // Returns the straight-line depreciation of an asset for one period
             ce.RegisterFunction("SYD", 4, 4, Adapt(Syd), FunctionFlags.Scalar); // Returns the sum-of-years' digits depreciation of an asset for a specified period
-            // TBILLEQ Returns the bond-equivalent yield for a Treasury bill
-            // TBILLPRICE Returns the price per $100 face value for a Treasury bill
-            // TBILLYIELD Returns the yield for a Treasury bill
-            // VDB Returns the depreciation of an asset for a specified or partial period by using a declining balance method
+            ce.RegisterFunction("VDB", 5, 7, AdaptVdb(Depreciation.Vdb, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified or partial period by using a declining balance method
             ce.RegisterFunction("XIRR", 2, 3, AdaptLastOptional(XIrr, 0.1), FunctionFlags.Range, AllowRange.Only, 0, 1); // Returns the internal rate of return for a schedule of cash flows that is not necessarily periodic
             ce.RegisterFunction("XNPV", 3, 3, Adapt(XNpv), FunctionFlags.Range, AllowRange.Except, 0); // Returns the net present value for a schedule of cash flows that is not necessarily periodic
-            // YIELD Returns the yield on a security that pays periodic interest
-            // YIELDDISC Returns the annual yield for a discounted security; for example, a Treasury bill
-            // YIELDMAT Returns the annual yield of a security that pays interest at maturity
         }
 
         private static AnyValue CumIpmt(CalcContext ctx, double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type)
@@ -165,6 +139,36 @@ namespace ClosedXML.Excel.CalcEngine
             return Math.Max(startValue - Math.Max(endValue, salvage), 0);
         }
 
+        private static ScalarValue DollarDe(CalcContext ctx, double fractionalDollar, double fraction)
+        {
+            if (!TryGetDollarFraction(fraction, out var denominator, out var scale, out var error))
+                return error;
+
+            var integer = Math.Truncate(fractionalDollar);
+            return integer + (fractionalDollar - integer) * scale / denominator;
+        }
+
+        private static ScalarValue DollarFr(CalcContext ctx, double decimalDollar, double fraction)
+        {
+            if (!TryGetDollarFraction(fraction, out var denominator, out var scale, out var error))
+                return error;
+
+            var integer = Math.Truncate(decimalDollar);
+            return integer + (decimalDollar - integer) * denominator / scale;
+        }
+
+        /// <summary>
+        /// Get the denominator of a price and the power of ten that moves the numerator after the decimal point. A
+        /// denominator from 11 to 100 has a numerator with two digits.
+        /// </summary>
+        private static bool TryGetDollarFraction(double fraction, out double denominator, out double scale, out XLError error)
+        {
+            denominator = Math.Truncate(fraction);
+            scale = Math.Pow(10, Math.Ceiling(Math.Log10(denominator)));
+            error = fraction < 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
+            return denominator >= 1;
+        }
+
         private static ScalarValue Effect(CalcContext ctx, double nominalRate, double periodsPerYear)
         {
             periodsPerYear = Math.Truncate(periodsPerYear);
@@ -192,6 +196,21 @@ namespace ClosedXML.Excel.CalcEngine
                 pmt *= (1 + rate);
 
             return -(pmt * (Math.Pow(1 + rate, numberOfPayments) - 1) / rate + presentValue * Math.Pow(1 + rate, numberOfPayments));
+        }
+
+        private static ScalarValue FvSchedule(CalcContext ctx, double principal, AnyValue schedule)
+        {
+            var futureValue = principal;
+            foreach (var value in ctx.GetNonBlankValues(schedule))
+            {
+                ctx.ThrowIfCancelled();
+                if (!value.TryPickNumberOrBlank(out var rate, out var error))
+                    return error;
+
+                futureValue *= 1 + rate;
+            }
+
+            return futureValue;
         }
 
         private static AnyValue Ipmt(double rate, double period, double numberOfPayments, double presentValue, double futureValue, double type)
@@ -244,6 +263,14 @@ namespace ClosedXML.Excel.CalcEngine
 
                 return (value, derivative);
             });
+        }
+
+        private static ScalarValue IsPmt(CalcContext ctx, double rate, double period, double numberOfPayments, double presentValue)
+        {
+            if (numberOfPayments == 0)
+                return XLError.DivisionByZero;
+
+            return presentValue * rate * (period / numberOfPayments - 1);
         }
 
         private static AnyValue Mirr(CalcContext ctx, AnyValue values, double financeRate, double reinvestRate)
@@ -320,6 +347,14 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             return state.Sum;
+        }
+
+        private static ScalarValue PDuration(CalcContext ctx, double rate, double presentValue, double futureValue)
+        {
+            if (rate <= 0 || presentValue <= 0 || futureValue <= 0)
+                return XLError.NumberInvalid;
+
+            return (Math.Log(futureValue) - Math.Log(presentValue)) / XLMath.LogOnePlus(rate);
         }
 
         private static AnyValue Pmt(double rate, double numberOfPayments, double presentValue, double futureValue, double type)
@@ -420,7 +455,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // The terms are zero only when they are too small for a double. So their sum has no sign.
                 return first == 0 && second == 0 && third == 0 ? double.NaN : first + second + third;
-            });
+            }).ToAnyValue();
             return IsRoot(result) ? result : XLError.NumberInvalid;
 
             // The terms of the present value, the payments and the future value.
@@ -452,6 +487,20 @@ namespace ClosedXML.Excel.CalcEngine
                 var size = Math.Abs(first) + Math.Abs(second) + Math.Abs(third);
                 return size > 0 && Math.Abs(first + second + third) <= maxError * size;
             }
+        }
+
+        private static ScalarValue Rri(CalcContext ctx, double numberOfPeriods, double presentValue, double futureValue)
+        {
+            if (numberOfPeriods <= 0)
+                return XLError.NumberInvalid;
+
+            if (presentValue == futureValue)
+                return 0;
+
+            if (presentValue == 0)
+                return XLError.NumberInvalid;
+
+            return Math.Pow(futureValue / presentValue, 1 / numberOfPeriods) - 1;
         }
 
         private static ScalarValue Sln(CalcContext ctx, double cost, double salvage, double life)
@@ -609,7 +658,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="ctx">Calculation context.</param>
         /// <param name="guess">The estimate of the rate.</param>
         /// <param name="function">A continuous function for each rate greater than -1.</param>
-        private static AnyValue FindRateNearGuess(CalcContext ctx, double guess, Func<double, double> function)
+        /// <param name="maxLogarithm">The largest change of the logarithm of 1+rate from the guess to the root.</param>
+        internal static ScalarValue FindRateNearGuess(CalcContext ctx, double guess, Func<double, double> function, double maxLogarithm = 20)
         {
             if (guess <= -1)
                 return XLError.NumberInvalid;
@@ -624,7 +674,6 @@ namespace ClosedXML.Excel.CalcEngine
             // Go through the logarithm of 1+rate, so the steps are short near -1 and long for a large rate.
             const double firstStep = 0.001;
             const double stepGrowth = 1.1;
-            const double maxLogarithm = 20;
             var center = Math.Log(1 + guess);
             var isPositive = guessValue > 0;
             var low = guess;
@@ -661,7 +710,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             return XLError.NumberInvalid;
 
-            AnyValue Bisect(double sameSide, double otherSide)
+            ScalarValue Bisect(double sameSide, double otherSide)
             {
                 // Stop when the interval is as short as the distance of two doubles. The largest double needs fewer than
                 // 1100 steps.

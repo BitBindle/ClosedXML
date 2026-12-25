@@ -524,5 +524,151 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             Assert.AreEqual(0.00500582500676, (double)XLWorkbook.EvaluateExpr($"RATE(360,-600,100000,0,0,{guess})"), 1e-11);
         }
+
+        [TestCase("DOLLARDE(1.02,16)", 1.125, 1e-13)]
+        [TestCase("DOLLARDE(1.1,32)", 1.3125, 1e-13)]
+        [TestCase("DOLLARFR(1.125,16)", 1.02, 1e-13)]
+        [TestCase("DOLLARFR(1.125,32)", 1.04, 1e-13)]
+        [TestCase("FVSCHEDULE(1,{0.09,0.11,0.1})", 1.33089, 1e-13)]
+        [TestCase("PDURATION(2.5%,2000,2200)", 3.86, 5e-3)]
+        [TestCase("PDURATION(0.025/12,1000,1200)", 87.6, 5e-2)]
+        [TestCase("RRI(96,10000,11000)", 0.0009933, 5e-8)]
+        [Issue("20")]
+        public void Rate_and_price_functions_give_the_results_of_the_Microsoft_documentation(string formula, double expected, double tolerance)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), tolerance);
+        }
+
+        // The expected values are results of Excel.
+        [TestCase("DOLLARDE(2.34,1)", 2.34)]
+        [TestCase("DOLLARDE(0.34,17)", 2)]
+        [TestCase("DOLLARDE(0.34,20)", 1.7)]
+        [TestCase("DOLLARDE(1.02,1)", 1.02)]
+        [TestCase("DOLLARDE(-1.5,20)", -3.5)]
+        [TestCase("DOLLARDE(0.34,1)", 0.34)]
+        [TestCase("DOLLARDE(2.34,17)", 4)]
+        [TestCase("DOLLARFR(2.34,17)", 2.0578)]
+        [TestCase("DOLLARFR(1.125,16)", 1.02)]
+        [TestCase("DOLLARFR(0.34,20)", 0.068)]
+        [TestCase("DOLLARFR(2.34,20)", 2.068)]
+        [TestCase("DOLLARFR(1.02,1)", 1.02)]
+        [TestCase("DOLLARFR(-1.5,20)", -1.1)]
+        [TestCase("DOLLARFR(1.02,17)", 1.0034)]
+        [TestCase("FVSCHEDULE(100,{0.3;-0.5;0.2;1.3;-0.2})", 143.52)]
+        [TestCase("FVSCHEDULE(-100,{0.3;-0.5;0.2;0;-1.2})", 15.6)]
+        [TestCase("FVSCHEDULE(-300,{0.3;-0.5;0.2;1.3;-0.2})", -430.56)]
+        [TestCase("FVSCHEDULE(-5.4,{0.3;-0.5;0.2;1.3;-0.2})", -7.75008)]
+        [TestCase("FVSCHEDULE(100,{0.13;0.14;-0.2;0.34;-0.12})", 121.5236352)]
+        [TestCase("FVSCHEDULE(100,{0.3;-0.5;0.2;0;-1.2})", -15.6)]
+        [TestCase("FVSCHEDULE(-100,{0.3;-0.5;0.2;1.3;-0.2})", -143.52)]
+        [TestCase("ISPMT(-1,1.3,2,150.5)", 52.675)]
+        [TestCase("ISPMT(-1,5,10,150.5)", 75.25)]
+        [TestCase("ISPMT(-0.1,1,2.7,-100)", -6.296296296296)]
+        [TestCase("ISPMT(-2,1.3,2.7,-5.4)", -5.6)]
+        [TestCase("ISPMT(-1.5,1,2,150.5)", 112.875)]
+        [TestCase("ISPMT(0.6,2,10,-5.4)", 2.592)]
+        [TestCase("ISPMT(-0.4,1,2,100)", 20)]
+        [TestCase("PDURATION(0.24092317318260100,300,4000)", 12)]
+        [TestCase("PDURATION(0.98822504304098700,10000,2441880)", 8)]
+        [TestCase("PDURATION(0.18920711500272100,5000,10000)", 4)]
+        [TestCase("PDURATION(0.41421356237309500,250,500)", 2)]
+        [TestCase("PDURATION(0.50341274654387500,300,40000)", 12)]
+        [TestCase("PDURATION(0.02426318074098920,300,400)", 12)]
+        [TestCase("RRI(1,-5,0)", -1)]
+        [TestCase("RRI(4,5000,6000)", 0.046635139)]
+        [TestCase("RRI(38,300,4000)", 0.070541853)]
+        [TestCase("RRI(38,300,40000)", 0.137416281)]
+        [TestCase("DOLLARDE(-1.5,17)", -3.941176470588)]
+        [TestCase("DOLLARFR(-1.5,17)", -1.085)]
+        [TestCase("FVSCHEDULE(1000,0.05)", 1050)]
+        [TestCase("FVSCHEDULE(1000,-1.5)", -500)]
+        [TestCase("ISPMT(TRUE,7,TRUE,4)", 24)]
+        [TestCase("ISPMT(1,1,4,3)", -2.25)]
+        [TestCase("ISPMT(,,4,)", 0)]
+        [TestCase("PDURATION(TRUE,100,200)", 1)]
+        [TestCase("PDURATION(0.5,100,90)", -0.2598510045646644)]
+        [TestCase("PDURATION(0.2,\"100\",\"200\")", 3.8017840169239268)]
+        [TestCase("RRI(2,3,)", -1)]
+        [TestCase("RRI(5,0,0)", 0)]
+        [TestCase("RRI(12,-5,-6)", 0.01530947)]
+        [TestCase("RRI(0.5,3,4)", 0.7777777777777775)]
+        [Issue("20")]
+        public void Rate_and_price_functions_give_the_results_of_Excel(string formula, double expected)
+        {
+            // Some of the results have only 8 or 9 decimal places.
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), 5e-9);
+        }
+
+        [TestCase("DOLLARDE(1.5,-0.5)", XLError.NumberInvalid)]
+        [TestCase("DOLLARDE(1.5,0)", XLError.DivisionByZero)]
+        [TestCase("DOLLARDE(1.5,0.9)", XLError.DivisionByZero)]
+        [TestCase("DOLLARDE(TRUE,16)", XLError.IncompatibleValue)]
+        [TestCase("DOLLARFR(1.5,-0.5)", XLError.NumberInvalid)]
+        [TestCase("DOLLARFR(1.5,0.9)", XLError.DivisionByZero)]
+        [TestCase("DOLLARFR(1.5,\"x\")", XLError.IncompatibleValue)]
+        [TestCase("FVSCHEDULE(1,{0.1,\"0.1\"})", XLError.IncompatibleValue)]
+        [TestCase("FVSCHEDULE(1,{0.1,TRUE})", XLError.IncompatibleValue)]
+        [TestCase("FVSCHEDULE(1,{0.1,#N/A})", XLError.NoValueAvailable)]
+        [TestCase("FVSCHEDULE(TRUE,{0.1})", XLError.IncompatibleValue)]
+        [TestCase("FVSCHEDULE(#DIV/0!,{0.1})", XLError.DivisionByZero)]
+        [TestCase("FVSCHEDULE(1E300,{1E300,1})", XLError.NumberInvalid)]
+        [TestCase("ISPMT(1,2,0,3)", XLError.DivisionByZero)]
+        [TestCase("ISPMT(\"hola\",2,3,4)", XLError.IncompatibleValue)]
+        [TestCase("ISPMT(#N/A,1,2,3)", XLError.NoValueAvailable)]
+        [TestCase("ISPMT(1E300,1E300,1,1E300)", XLError.NumberInvalid)]
+        [TestCase("PDURATION(0,100,200)", XLError.NumberInvalid)]
+        [TestCase("PDURATION(0.2,0,200)", XLError.NumberInvalid)]
+        [TestCase("PDURATION(0.2,100,-200)", XLError.NumberInvalid)]
+        [TestCase("PDURATION(\"hello\",2,3)", XLError.IncompatibleValue)]
+        [TestCase("RRI(0,3,4)", XLError.NumberInvalid)]
+        [TestCase("RRI(-1,3,4)", XLError.NumberInvalid)]
+        [TestCase("RRI(2,,1)", XLError.NumberInvalid)]
+        [TestCase("RRI(12,100,-90)", XLError.NumberInvalid)]
+        [Issue("20")]
+        public void Rate_and_price_functions_have_the_errors_of_Excel(string formula, XLError expected)
+        {
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("20")]
+        public void FvSchedule_ignores_blank_cells_and_has_an_error_for_text_and_logical_values()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 0.1;
+            ws.Cell("A3").Value = 0.2;
+            ws.Cell("B1").Value = "0.1";
+            ws.Cell("C1").Value = true;
+
+            Assert.AreEqual(132, (double)ws.Evaluate("FVSCHEDULE(100,A1:A1048576)"), 1e-10);
+            Assert.AreEqual(100, ws.Evaluate("FVSCHEDULE(100,D1:D9)"));
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("FVSCHEDULE(100,A1:B1)"));
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("FVSCHEDULE(100,C1)"));
+        }
+
+        [Test]
+        [Issue("20")]
+        public void Rate_and_price_functions_give_a_value_for_each_cell_in_an_array_formula()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 16;
+            ws.Cell("A2").Value = 32;
+            ws.Range("B1:B2").FormulaArrayA1 = "DOLLARFR(1.125,A1:A2)";
+            ws.Range("C1:C2").FormulaArrayA1 = "RRI(A1:A2,1,2)";
+
+            Assert.AreEqual(1.02, (double)ws.Cell("B1").Value, 1e-13);
+            Assert.AreEqual(1.04, (double)ws.Cell("B2").Value, 1e-13);
+            Assert.AreEqual(System.Math.Pow(2, 1 / 16.0) - 1, (double)ws.Cell("C1").Value, 1e-13);
+            Assert.AreEqual(System.Math.Pow(2, 1 / 32.0) - 1, (double)ws.Cell("C2").Value, 1e-13);
+        }
+
+        [Test]
+        [Issue("20")]
+        public void PDuration_is_exact_for_a_small_rate()
+        {
+            Assert.AreEqual(System.Math.Log(2) / 1e-12, (double)XLWorkbook.EvaluateExpr("PDURATION(1E-12,1,2)"), 1);
+        }
     }
 }
