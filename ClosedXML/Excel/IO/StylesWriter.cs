@@ -556,10 +556,9 @@ internal class StylesWriter
         xml.WriteEndElement();
         return;
 
-        void WriteStops(IReadOnlyDictionary<FractionOfOne, XLColor> stops)
+        void WriteStops(XLGradientStops stops)
         {
-            // Excel doesn't care about stop order by positions, but sort anyway
-            foreach (var (position, color) in stops.OrderBy(x => x.Key.Value))
+            foreach (var (position, color) in stops)
             {
                 xml.WriteStartElement("stop", _ns);
                 xml.WriteAttribute("position", position.Value);
