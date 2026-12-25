@@ -30,7 +30,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("MINUTE", 1, 1, Adapt(Minute), FunctionFlags.Scalar); // Converts a serial number to a minute
             ce.RegisterFunction("MONTH", 1, 1, Adapt(Month), FunctionFlags.Scalar); // Converts a serial number to a month
             ce.RegisterFunction("NETWORKDAYS", 2, 3, WithoutOmitted(AdaptLastOptional(NetWorkDays), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 2); // Returns the number of whole workdays between two dates
-            ce.RegisterFunction("NETWORKDAYS.INTL", 2, 4, WithoutOmitted(AdaptLastTwoOptional(NetWorkDaysIntl), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3); // Returns the number of whole workdays between two dates with custom weekend days
+            ce.RegisterFunction("NETWORKDAYS.INTL", 2, 4, WithoutOmitted(WithDefaults(AdaptLastTwoOptional(NetWorkDaysIntl, 1), 2, 1), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3); // Returns the number of whole workdays between two dates with custom weekend days
             ce.RegisterFunction("NOW", 0, 0, Adapt(Now), FunctionFlags.Scalar | FunctionFlags.Volatile); // Returns the serial number of the current date and time
             ce.RegisterFunction("SECOND", 1, 1, Adapt(Second), FunctionFlags.Scalar); // Converts a serial number to a second
             ce.RegisterFunction("TIME", 3, 3, Adapt(Time), FunctionFlags.Scalar); // Returns the serial number of a particular time
@@ -39,7 +39,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("WEEKDAY", 1, 2, AdaptLastOptional(Weekday, (ScalarValue)1), FunctionFlags.Scalar); // Converts a serial number to a day of the week
             ce.RegisterFunction("WEEKNUM", 1, 2, WithoutOmitted(WithDefaults(WithoutLogical(AdaptLastOptional(WeekNum, 1), 0, 1), 1, 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a serial number to a number representing where the week falls numerically with a year
             ce.RegisterFunction("WORKDAY", 2, 3, WithoutOmitted(AdaptLastOptional(Workday), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 2); // Returns the serial number of the date before or after a specified number of workdays
-            ce.RegisterFunction("WORKDAY.INTL", 2, 4, WithoutOmitted(AdaptLastTwoOptional(WorkdayIntl), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3); // Returns the serial number of the date before or after a specified number of workdays with custom weekend days
+            ce.RegisterFunction("WORKDAY.INTL", 2, 4, WithoutOmitted(WithDefaults(AdaptLastTwoOptional(WorkdayIntl, 1), 2, 1), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3); // Returns the serial number of the date before or after a specified number of workdays with custom weekend days
             ce.RegisterFunction("YEAR", 1, 1, Adapt(Year), FunctionFlags.Scalar); // Converts a serial number to a year
             ce.RegisterFunction("YEARFRAC", 2, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => YearFrac(ctx, x[0], x[1], x[2])), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the year fraction representing the number of whole days between start_date and end_date
         }
@@ -445,11 +445,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Weekday(CalcContext ctx, ScalarValue date, ScalarValue flag)
         {
-            if (!TryGetDate(ctx, date, out var serialDate, out var dateError, isWeekday: true))
-                return dateError;
-
             // Omitted flag is 1, but blank (e.g. empty argument) is 0
-            if (!flag.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var flagValue, out var flagError))
+            var hasFlag = flag.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var flagValue, out var flagError);
+            if (!TryGetDate(ctx, date, out var serialDate, out var dateError, isWeekday: true))
+            {
+                // Excel converts both arguments to numbers before it checks if the first one is a date.
+                return dateError == XLError.NumberInvalid && !date.IsError && !hasFlag ? flagError : dateError;
+            }
+
+            if (!hasFlag)
                 return flagError;
 
             var result = Weekday(serialDate, (int)XLMath.ToWholeNumber(flagValue));
@@ -937,13 +941,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             /// <summary>
             /// Parse the weekend argument of <c>{NETWORKDAYS,WORKDAY}.INTL</c>. It is either a weekend number or a text
-            /// with seven characters. The first character is Monday, <c>1</c> is a weekend day and <c>0</c> is a workday.
+            /// with seven characters. The first character is Monday, <c>1</c> is a weekend day and <c>0</c> is a workday. A
+            /// blank cell is the number 0, so it is not a weekend number.
             /// </summary>
             internal static OneOf<WeekendDays, XLError> Parse(CalcContext ctx, ScalarValue value)
             {
-                if (value.IsBlank)
-                    return SaturdaySunday;
-
                 if (value.IsText)
                 {
                     var text = value.GetText();

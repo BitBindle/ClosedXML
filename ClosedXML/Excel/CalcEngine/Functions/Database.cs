@@ -33,7 +33,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             void RegisterDatabaseFunction(string name, CalcEngineFunction function)
             {
-                ce.RegisterFunction(name, 3, 3, function, FunctionFlags.Range, AllowRange.Except, 1);
+                ce.RegisterCellFunction(name, 3, 3, function, FunctionFlags.Range, 1, AllowRange.Except, 1);
             }
         }
 
@@ -127,8 +127,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!field.TryPickSingleOrMultiValue(out var fieldValue, out _, ctx))
                 return XLError.IncompatibleValue;
 
+            // An error in a cell is not a label. An error value is the result.
             if (fieldValue.TryPickError(out var error))
-                return error;
+                return field.IsReference ? XLError.IncompatibleValue : error;
 
             if (fieldValue.IsText)
                 return FindColumn(ctx, database, fieldValue) is { } labelColumn ? labelColumn : XLError.IncompatibleValue;
@@ -145,7 +146,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Get the criteria of each row of the criteria range. A blank cell has no criterion.
+        /// Get the criteria of each row of the criteria range. A blank cell has no criterion. The list does not have a row that
+        /// can't match a record.
         /// </summary>
         private static OneOf<List<List<(int Column, Criteria Criteria)>>, XLError> GetCriteriaRows(CalcContext ctx, Array criteria, Array database)
         {
@@ -162,6 +164,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 ctx.ThrowIfCancelled();
                 var rowCriteria = new List<(int Column, Criteria Criteria)>();
+                var canMatch = true;
                 for (var column = 0; column < criteria.Width; ++column)
                 {
                     var criterion = criteria[row, column];
@@ -170,6 +173,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                     if (databaseColumns[column] is not { } databaseColumn)
                     {
+                        // The criterion is a condition, not a value of a column. A text is not a true condition.
+                        if (criterion.IsText)
+                        {
+                            canMatch = false;
+                            continue;
+                        }
+
                         // A criterion without a label of the database is a formula that Excel calculates for each
                         // record. The engine can't do that, so an error is better than a wrong selection.
                         CalculationRecorder.Current?.EngineDifference();
@@ -179,7 +189,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     rowCriteria.Add((databaseColumn, Criteria.CreateForDatabase(criterion, ctx.Culture, ctx.TimeProvider)));
                 }
 
-                rows.Add(rowCriteria);
+                if (canMatch)
+                    rows.Add(rowCriteria);
             }
 
             return rows;

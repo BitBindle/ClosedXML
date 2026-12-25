@@ -952,9 +952,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// An adapter for <c>{NETWORKDAYS,WORKDAY}.INTL</c>. An omitted argument is blank.
+        /// An adapter for <c>{NETWORKDAYS,WORKDAY}.INTL</c>. An omitted last argument is blank.
         /// </summary>
-        public static CalcEngineFunction AdaptLastTwoOptional(Func<CalcContext, ScalarValue, ScalarValue, ScalarValue, AnyValue, ScalarValue> f)
+        public static CalcEngineFunction AdaptLastTwoOptional(Func<CalcContext, ScalarValue, ScalarValue, ScalarValue, AnyValue, ScalarValue> f, ScalarValue defaultValue)
         {
             return (ctx, args) =>
             {
@@ -966,7 +966,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg1Converted.TryPickT0(out var arg1, out var err1))
                     return err1;
 
-                var arg2Converted = args.Length > 2 ? ToScalarValue(args[2], ctx) : ScalarValue.Blank;
+                var arg2Converted = args.Length > 2 ? ToScalarValue(args[2], ctx) : defaultValue;
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))
                     return err2;
 

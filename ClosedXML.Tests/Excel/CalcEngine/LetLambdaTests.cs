@@ -74,6 +74,10 @@ public class LetLambdaTests
     [TestCase("LET(x,y,y,1,x)", XLError.NameNotRecognized)]
     [TestCase("LET(A1,1,A1)", XLError.IncompatibleValue)]
     [TestCase("LAMBDA(1,2)", XLError.IncompatibleValue)]
+    [TestCase("LAMBDA(A2,x)", XLError.Calculation)] // The function has no call, so the parameter is not the problem
+    [TestCase("LAMBDA(x,A2,x)", XLError.Calculation)]
+    [TestCase("LAMBDA(A2,A2)(1)", XLError.IncompatibleValue)]
+    [TestCase("LAMBDA(x,A2,x)(1,2)", XLError.IncompatibleValue)]
     [TestCase("unknown(1)", XLError.NameNotRecognized)]
     [TestCase("_xlpm.x", XLError.NameNotRecognized)]
     [TestCase("LET(x,1,INDIRECT(\"x\"))", XLError.CellReference)]

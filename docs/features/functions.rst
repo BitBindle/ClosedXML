@@ -54,6 +54,7 @@ ClosedXML can evaluate formula functions.
 .. note::
    The database functions, for example ``DSUM``, do not calculate a criterion that is a formula.
    The result is then ``#VALUE!``. Excel calculates such a criterion for each record.
+   A text below a label that the database does not have matches no record.
 
 .. note::
    A hide of a row does not mark ``SUBTOTAL`` with the numbers 101 to 111 as dirty. The same

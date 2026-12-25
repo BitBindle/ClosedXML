@@ -152,6 +152,15 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * The result of ``CHOOSECOLS``, ``CHOOSEROWS``, ``EXPAND``, ``HSTACK``, ``VSTACK``, ``WRAPCOLS`` and
   ``WRAPROWS`` is ``#NUM!`` if it does not fit in the sheet or has more than 16,777,216 items. The
   result of ``TOCOL`` and ``TOROW`` is ``#NUM!`` if it does not fit in one column or one row.
+* The match modes ``-1`` and ``1`` of ``XLOOKUP`` and ``XMATCH`` find the next smaller and the next larger
+  item. All values have one order: numbers, texts, logical values, errors and blank cells. The errors have the
+  order of ``ERROR.TYPE``. So the next larger item can be a text, an error or a blank cell, e.g.
+  ``XMATCH(9,{1;"a"},1)`` is ``2``.
+* The match mode ``3`` of ``XLOOKUP`` and ``XMATCH`` finds the first item with a match of a regular expression,
+  as ``REGEXTEST`` does. The case of the letters matters, and a match with a part of the text is enough. A
+  number, a logical value and a blank cell are texts for the search. An error never matches.
+* With more than one lookup value, the argument ``if_not_found`` of ``XLOOKUP`` must be one value. For a
+  range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.

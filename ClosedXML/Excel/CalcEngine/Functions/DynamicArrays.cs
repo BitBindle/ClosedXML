@@ -20,7 +20,7 @@ internal static class DynamicArrays
         ce.RegisterFunction("SORT", 1, 4, Sort, ArrayFlags, AllowRange.Except, 3); // Sorts the rows or columns of an array by its own rows or columns
         ce.RegisterFunction("SORTBY", 2, 255, SortBy, ArrayFlags, AllowRange.All); // Sorts the rows or columns of an array by other arrays
         ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
-        ce.RegisterResultFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, (3, 3), AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
+        ce.RegisterSingleResultFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, (3, 3), AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
         ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
     }
 
@@ -304,15 +304,19 @@ internal static class DynamicArrays
 
         var matchMode = Math.Truncate(matchNumber);
         var searchMode = Math.Truncate(searchNumber);
-        if (matchMode is not (-1 or 0 or 1 or 2) || searchMode is not (-2 or -1 or 1 or 2))
+        if (matchMode is not (-1 or 0 or 1 or 2 or 3) || searchMode is not (-2 or -1 or 1 or 2))
             return XLError.IncompatibleValue;
 
+        // The texts that match a pattern are not next to each other in a sorted array.
         var isWildcardMode = matchMode == 2;
         var isBinarySearch = searchMode is -2 or 2;
-        if (isWildcardMode && isBinarySearch)
+        if (matchMode >= 2 && isBinarySearch)
             return XLError.IncompatibleValue;
 
         var items = lookupArray.Width == 1 ? lookupArray : new TransposedArray(lookupArray);
+        if (matchMode == 3)
+            return RegularExpressions.FindItem(ctx, target, items, searchMode < 0, out index);
+
         if (isBinarySearch)
             index = FindSortedItem(ctx, target, items, (int)matchMode, searchMode < 0);
         else if (isWildcardMode && target.TryPickText(out var pattern, out _))
@@ -342,81 +346,117 @@ internal static class DynamicArrays
     }
 
     /// <summary>
-    /// Go through all items. An item of a different type than the target never matches.
+    /// Go through all items. An exact match has the type of the target. The nearest item can have a different type, because
+    /// all values have one order: numbers, texts, logical values, errors and blank values.
     /// </summary>
     private static int FindFirstItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool fromLast)
     {
         var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
         var nearestIndex = -1;
         var nearest = target;
-
-        // A blank target matches a blank item, so only another target can skip the blank items at the end.
-        for (var index = fromLast ? GetCount() - 1 : 0; fromLast ? index >= 0 : index < GetCount(); index += fromLast ? -1 : 1)
+        var usedHeight = items.UsedHeight;
+        for (var index = fromLast ? usedHeight - 1 : 0; fromLast ? index >= 0 : index < usedHeight; index += fromLast ? -1 : 1)
         {
             ctx.ThrowIfCancelled();
             var item = items[index, 0];
-            if (!item.HaveSameType(target))
-                continue;
-
-            if (matchMode == 0 && item.TryPickText(out var text, out _) && target.TryPickText(out var targetText, out _))
+            if (matchMode == 0)
             {
-                // The equality of two texts depends on the language less often than their order.
-                CalculationRecorder.Current?.LocaleOfEquality(text, targetText);
-                if (XLTextComparer.Equals(text, targetText, ctx.Culture))
-                    return index;
+                if (!item.HaveSameType(target))
+                    continue;
 
-                continue;
+                if (item.TryPickText(out var text, out _) && target.TryPickText(out var targetText, out _))
+                {
+                    // The equality of two texts depends on the language less often than their order.
+                    CalculationRecorder.Current?.LocaleOfEquality(text, targetText);
+                    if (XLTextComparer.Equals(text, targetText, ctx.Culture))
+                        return index;
+
+                    continue;
+                }
             }
 
             var comparison = comparer.Compare(item, target);
             if (comparison == 0)
+            {
+                // The blank items at the end are after this item.
+                if (fromLast && target.IsBlank && usedHeight < items.Height)
+                    break;
+
                 return index;
+            }
 
             // The mode -1 needs a smaller item and the mode 1 a larger one.
             if (Math.Sign(comparison) != matchMode)
                 continue;
 
-            if (nearestIndex < 0 || Math.Sign(comparer.Compare(item, nearest)) == -matchMode)
+            if (nearestIndex < 0 || Math.Sign(CompareNearestItems(comparer, item, nearest)) == -matchMode)
             {
                 nearestIndex = index;
                 nearest = item;
             }
         }
 
-        return nearestIndex;
+        if (usedHeight == items.Height)
+            return nearestIndex;
 
-        int GetCount() => target.IsBlank ? items.Height : items.UsedHeight;
+        // The items after the used height are blank. A blank value is the largest one, so another larger item is nearer.
+        var isBlankFound = target.IsBlank || (matchMode == 1 && (nearestIndex < 0 || (fromLast && nearest.IsBlank)));
+        if (!isBlankFound)
+            return nearestIndex;
+
+        return fromLast ? items.Height - 1 : usedHeight;
     }
 
     /// <summary>
-    /// Find an item with a binary search. The caller promises that the items are sorted.
+    /// Compare two items that are both smaller or both larger than the target. The errors have the order of <c>ERROR.TYPE</c>.
+    /// </summary>
+    private static int CompareNearestItems(ScalarValueComparer comparer, ScalarValue x, ScalarValue y)
+    {
+        return x.TryPickError(out var xError) && y.TryPickError(out var yError)
+            ? xError.CompareTo(yError)
+            : comparer.Compare(x, y);
+    }
+
+    /// <summary>
+    /// Find an item with a binary search. The caller promises that the items are sorted. If they are not, the result
+    /// depends on the items that the search compares, so the search compares the same items as Excel.
     /// </summary>
     private static int FindSortedItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool descending)
     {
         var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
 
-        // Find the first item that is not before the target.
+        // At the end, low is the first item that is not before the target.
+        var found = -1;
         var low = 0;
-        var high = items.Height;
-        while (low < high)
+        var high = items.Height - 1;
+        while (low <= high)
         {
             ctx.ThrowIfCancelled();
             var middle = low + (high - low) / 2;
-            if (CompareItems(comparer, items[middle, 0], target, descending) < 0)
+            var comparison = CompareItems(comparer, items[middle, 0], target, descending);
+            if (comparison < 0)
+            {
                 low = middle + 1;
-            else
-                high = middle;
+                continue;
+            }
+
+            // An equal item can also be before this one.
+            if (comparison == 0)
+                found = middle;
+
+            high = middle - 1;
         }
 
-        if (low < items.Height && items[low, 0].HaveSameType(target) && CompareItems(comparer, items[low, 0], target, descending) == 0)
-            return low;
-
-        if (matchMode == 0)
-            return -1;
+        if (found >= 0 || matchMode == 0)
+            return found;
 
         // The items before the target are smaller in the ascending order and larger in the descending order.
         var nearest = (matchMode < 0) == descending ? low : low - 1;
-        return nearest >= 0 && nearest < items.Height && items[nearest, 0].HaveSameType(target) ? nearest : -1;
+        if (nearest < 0 || nearest >= items.Height)
+            return -1;
+
+        // The blank items are after the target also in the descending order, but they are not smaller.
+        return Math.Sign(comparer.Compare(items[nearest, 0], target)) == matchMode ? nearest : -1;
     }
 
     /// <summary>

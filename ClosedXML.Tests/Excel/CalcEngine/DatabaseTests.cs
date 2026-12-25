@@ -102,6 +102,51 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.That(ws.Evaluate("DCOUNT(A5:E11,\"Profit\",A1:A3)"), Is.EqualTo((XLCellValue)4));
         }
 
+        // The field is one cell with a label or a number.
+        [Issue("337")]
+        [TestCase("DSUM(A5:E11,E5,A1:A2)", 225)]
+        [TestCase("DSUM(A5:E11,D5:E5,A1:A2)", XLError.IncompatibleValue)]
+        [TestCase("DCOUNT(A5:E11,E5:E6,A1:A2)", XLError.IncompatibleValue)]
+        [TestCase("DGET(A5:E11,INDIRECT(\"D5:E5\"),A1:A2)", XLError.IncompatibleValue)]
+        [TestCase("DSUM(A5:E11,(D5,E5),A1:A2)", XLError.IncompatibleValue)]
+        [TestCase("DSUM(A5:E11,J1,A1:A2)", XLError.IncompatibleValue)] // An error in a cell is not a label
+        [TestCase("DMAX(A5:E11,J1,A1:A2)", XLError.IncompatibleValue)]
+        [TestCase("DSUM(A5:E11,1/0,A1:A2)", XLError.DivisionByZero)]
+        // A text below a label that the database does not have is not a true condition.
+        [TestCase("DSUM(A5:E11,\"Profit\",K1:K2)", 0)]
+        [TestCase("DCOUNT(A5:E11,,K1:K2)", 0)]
+        [TestCase("DCOUNT(A5:E11,,K1:L2)", 0)] // Each criterion of the row must match
+        [TestCase("DCOUNT(A5:E11,,K1:L3)", 3)] // The next row selects the apples
+        [TestCase("DAVERAGE(A5:E11,\"Profit\",K1:K2)", XLError.DivisionByZero)]
+        [TestCase("DGET(A5:E11,\"Profit\",K1:K2)", XLError.IncompatibleValue)]
+        [TestCase("DSUM(A5:E11,\"Profit\",G1:K2)", XLError.IncompatibleValue)] // The engine can't calculate a formula criterion
+        public void Field_and_criterion_without_column(string formula, object expected)
+        {
+            using var wb = CreateWorkbook();
+            var ws = wb.Worksheet(1);
+            ws.Cell("J1").FormulaA1 = "1/0";
+            ws.Cell("K1").Value = "Animal";
+            ws.Cell("K2").Value = "Dog";
+            ws.Cell("L1").Value = "Tree";
+            ws.Cell("L2").Value = "Apple";
+            ws.Cell("L3").Value = "Apple";
+
+            Assert.That(ws.Evaluate(formula), Is.EqualTo(XLCellValue.FromObject(expected)));
+
+            // A formula without an array calculation has no implicit intersection for the field.
+            ws.Cell("E20").FormulaA1 = formula;
+            Assert.That(ws.Cell("E20").Value, Is.EqualTo(XLCellValue.FromObject(expected)));
+        }
+
+        [Test]
+        [Issue("337")]
+        public void Array_of_fields_gives_result_for_each_field()
+        {
+            using var wb = CreateWorkbook();
+            var ws = wb.Worksheet(1);
+            Assert.That(ws.Evaluate("SUMPRODUCT(DSUM(A5:E11,{4,5},A1:A2))"), Is.EqualTo((XLCellValue)255));
+        }
+
         [Test]
         public void Formula_criterion_is_reported_as_engine_difference()
         {
