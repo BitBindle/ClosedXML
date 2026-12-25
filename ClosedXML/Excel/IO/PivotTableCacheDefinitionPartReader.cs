@@ -337,8 +337,6 @@ namespace ClosedXML.Excel.IO
 
             foreach (var item in fieldSharedItems.Elements())
             {
-                var count = sharedItems.Count;
-
                 // Shared items can't contain element of type index (`x`),
                 // because index references shared items. That is main reason
                 // for rather significant duplication with reading records.
@@ -391,7 +389,7 @@ namespace ClosedXML.Excel.IO
                 }
 
                 var valueAttributes = item is MissingItem ? 0 : 1;
-                if (sharedItems.Count > count && (item.HasChildren || item.GetAttributes().Count > valueAttributes))
+                if (item.HasChildren || item.GetAttributes().Count > valueAttributes)
                     sharedItems.SetLastElement(item.CloneNode(true));
             }
 

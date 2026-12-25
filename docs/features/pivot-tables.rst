@@ -122,6 +122,10 @@ Styles are set through `IXLPivotField.StyleFormats`. The style itself is set to
 the `IXLPivotStyleFormat.Style` property and conditions are set through other
 properties.
 
+A style follows its fields, items and value fields after a change of the pivot
+table or a refresh of its cache. If one of them is removed, the style is
+removed too. If a field moves to a different axis, its styles are also removed.
+
 Basic usage
 ============
 

@@ -35,8 +35,8 @@ internal class XLPivotTableFilters : IXLPivotFields
     {
         var movedArea = GetAreaAfterRemoval(_fields.Count);
 
-        foreach (var field in _fields)
-            _pivotTable.RemoveFieldFromAxis(field.Field);
+        for (var position = _fields.Count - 1; position >= 0; --position)
+            _pivotTable.RemoveFieldFromAxis(_fields[position].Field, XLPivotAxis.AxisPage, position);
 
         _fields.Clear();
         _pivotTable.Area = movedArea;
@@ -105,8 +105,8 @@ internal class XLPivotTableFilters : IXLPivotFields
 
         // The index is a position in the filters, not the index of the pivot field.
         var fieldIndex = _fields[index].Field;
+        _pivotTable.RemoveFieldFromAxis(fieldIndex, XLPivotAxis.AxisPage, index);
         _fields.RemoveAt(index);
-        _pivotTable.RemoveFieldFromAxis(fieldIndex);
 
         _pivotTable.Area = movedArea;
     }
