@@ -73,6 +73,11 @@ filled with a auto-generated column name.
 .. image:: img/tables-resizing.png
   :alt: Excel with a resized table.
 
+The new range needs a row for the header, at least one data row and a row for the totals row, if the table shows it.
+The new range can't overlap a different table or the autofilter of the sheet. A move of the totals row also can't
+move only some of their cells, and it can't move the header cells of the new range. `IXLTable.Resize` then throws
+`InvalidOperationException` and does not change the sheet.
+
 Table theme
 ===========
 
@@ -213,6 +218,8 @@ Append and replace data
 `IXLTable.AppendData` adds rows with new data to the table. `IXLTable.ReplaceData` replaces all data rows.
 The cells below the table move, so the table does not write over them. If the parameter `transpose` is *true*,
 each record is a column. The number of data rows is then the number of items of the longest record.
+
+Both methods read each record one time, before they change the table. If a record throws, the table does not change.
 
 Sort data
 =========

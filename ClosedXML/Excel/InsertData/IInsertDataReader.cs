@@ -1,4 +1,5 @@
 // Keep this file CodeMaid organised and cleaned
+using System;
 using System.Collections.Generic;
 
 namespace ClosedXML.Excel.InsertData
@@ -6,8 +7,15 @@ namespace ClosedXML.Excel.InsertData
     /// <summary>
     /// A universal interface for different data readers used in InsertData logic.
     /// </summary>
-    internal interface IInsertDataReader
+    internal interface IInsertDataReader : IDisposable
     {
+        /// <summary>
+        /// Ends the read of the source. A reader that does not keep the source open does nothing.
+        /// </summary>
+        void IDisposable.Dispose()
+        {
+        }
+
         /// <summary>
         /// Get a collection of records, each as a collection of values, extracted from a source.
         /// </summary>

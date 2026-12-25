@@ -35,7 +35,7 @@ namespace ClosedXML.Excel
             return Column(columnLetter);
         }
 
-        public virtual IXLRangeColumns Columns(Func<IXLRangeColumn, Boolean>? predicate = null)
+        public IXLRangeColumns Columns(Func<IXLRangeColumn, Boolean>? predicate = null)
         {
             var retVal = new XLRangeColumns(Worksheet);
             Int32 columnCount = ColumnCount();
@@ -48,7 +48,7 @@ namespace ClosedXML.Excel
             return retVal;
         }
 
-        public virtual IXLRangeColumns Columns(Int32 firstColumn, Int32 lastColumn)
+        public IXLRangeColumns Columns(Int32 firstColumn, Int32 lastColumn)
         {
             var retVal = new XLRangeColumns(Worksheet);
 
@@ -57,13 +57,13 @@ namespace ClosedXML.Excel
             return retVal;
         }
 
-        public virtual IXLRangeColumns Columns(String firstColumn, String lastColumn)
+        public IXLRangeColumns Columns(String firstColumn, String lastColumn)
         {
             return Columns(XLHelper.GetColumnNumberFromLetter(firstColumn),
                            XLHelper.GetColumnNumberFromLetter(lastColumn));
         }
 
-        public virtual IXLRangeColumns Columns(String columns)
+        public IXLRangeColumns Columns(String columns)
         {
             var retVal = new XLRangeColumns(Worksheet);
             var columnPairs = columns.Split(',');
@@ -658,7 +658,7 @@ namespace ClosedXML.Excel
             return ColumnsUsed(options, predicate);
         }
 
-        internal virtual XLRangeColumns ColumnsUsed(XLCellsUsedOptions options, Func<IXLRangeColumn, Boolean>? predicate = null)
+        internal XLRangeColumns ColumnsUsed(XLCellsUsedOptions options, Func<IXLRangeColumn, Boolean>? predicate = null)
         {
             XLRangeColumns columns = new XLRangeColumns(Worksheet);
             if (FirstCellUsed(options) is not { } firstCell || LastCellUsed(options) is not { } lastCell)
@@ -681,7 +681,7 @@ namespace ClosedXML.Excel
             return ColumnsUsed(predicate);
         }
 
-        internal virtual XLRangeColumns ColumnsUsed(Func<IXLRangeColumn, Boolean>? predicate = null)
+        internal XLRangeColumns ColumnsUsed(Func<IXLRangeColumn, Boolean>? predicate = null)
         {
             return ColumnsUsed(XLCellsUsedOptions.AllContents, predicate);
         }
@@ -705,7 +705,7 @@ namespace ClosedXML.Excel
             return Worksheet.RangeRow(new XLRangeAddress(firstCellAddress, lastCellAddress));
         }
 
-        public virtual XLRangeColumn Column(Int32 columnNumber)
+        public XLRangeColumn Column(Int32 columnNumber)
         {
             if (columnNumber <= 0 || columnNumber > XLHelper.MaxColumnNumber + RangeAddress.FirstAddress.ColumnNumber - 1)
                 throw new ArgumentOutOfRangeException(nameof(columnNumber), String.Format("Column number must be between 1 and {0}", XLHelper.MaxColumnNumber + RangeAddress.FirstAddress.ColumnNumber - 1));
@@ -720,10 +720,12 @@ namespace ClosedXML.Excel
                                                 RangeAddress.FirstAddress.ColumnNumber + columnNumber - 1,
                                                 false,
                                                 false);
-            return Worksheet.RangeColumn(new XLRangeAddress(firstCellAddress, lastCellAddress));
+            return GetColumn(new XLRangeAddress(firstCellAddress, lastCellAddress));
         }
 
-        public virtual XLRangeColumn Column(String columnLetter)
+        private protected virtual XLRangeColumn GetColumn(XLRangeAddress address) => Worksheet.RangeColumn(address);
+
+        public XLRangeColumn Column(String columnLetter)
         {
             return Column(XLHelper.GetColumnNumberFromLetter(columnLetter));
         }

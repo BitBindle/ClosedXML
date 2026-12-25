@@ -41,34 +41,28 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            Delete(true);
-        }
-
-        internal void Delete(Boolean deleteTableField)
-        {
-            if (!deleteTableField || !IsTableColumn())
+            if (Table?.FindField(RangeAddress) is not { } field)
             {
                 Delete(XLShiftDeletedCells.ShiftCellsLeft);
                 return;
             }
 
-            // Check before the table changes. Then the delete of the cells does not check again. A delete of a range
-            // that is not valid does not change the cells.
-            if (RangeAddress.IsValid)
-                ThrowIfDeleteSplitsArrayFormula(XLShiftDeletedCells.ShiftCellsLeft);
+            field.Delete(GetDeletedRange());
+        }
 
-            using (ArrayFormulaShiftCheck.SuspendChecks(Worksheet))
-            {
-                var table = Table;
-                if (!Cell(1).Value.TryGetText(out var firstCellValue))
-                    throw new InvalidOperationException("Top cell doesn't contain a text.");
+        /// <summary>
+        /// Gets the cells that <see cref="Delete()"/> deletes. A table can have rows that this range does not have, for example
+        /// after an append of data. A delete of only a part of the column does not make the table smaller.
+        /// </summary>
+        internal XLRange GetDeletedRange()
+        {
+            if (Table is not { } table || !table.HasColumn(RangeAddress))
+                return AsRange();
 
-                if (!table.FieldNames.ContainsKey(firstCellValue))
-                    throw new InvalidOperationException($"Field {firstCellValue} not found.");
-
-                var field = table.Fields.Cast<XLTableField>().Single(f => f.Name == firstCellValue);
-                field.Delete(() => Delete(XLShiftDeletedCells.ShiftCellsLeft));
-            }
+            var cells = Area.FromRangeAddress(RangeAddress);
+            var topRow = Math.Min(cells.TopRow, table.Area.TopRow);
+            var bottomRow = Math.Max(cells.BottomRow, table.Area.BottomRow);
+            return Worksheet.Range(new Area(topRow, cells.LeftColumn, bottomRow, cells.RightColumn));
         }
 
         public IXLCells InsertCellsAbove(int numberOfRows)

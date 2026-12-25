@@ -29,6 +29,9 @@ namespace ClosedXML.Excel
                 case XLRangeType.RangeColumn:
                     return CreateRangeColumn(key.RangeAddress);
 
+                case XLRangeType.TableColumn:
+                    return new XLTableColumn(key.RangeAddress);
+
                 case XLRangeType.RangeRow:
                     return CreateRangeRow(key.RangeAddress);
 
