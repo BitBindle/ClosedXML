@@ -36,7 +36,7 @@ namespace ClosedXML.Excel.CalcEngine
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("ASC", 1, 1, Adapt(Asc), FunctionFlags.Scalar); // Changes full-width (double-byte) English letters or katakana within a character string to half-width (single-byte) characters
-            //ce.RegisterFunction("BAHTTEXT	Converts a number to text, using the ß (baht) currency format
+            ce.RegisterFunction("BAHTTEXT", 1, 1, Adapt(static (double number) => ThaiBaht.ToText(number)), FunctionFlags.Scalar); // Converts a number to Thai text with the word baht
             ce.RegisterFunction("CHAR", 1, 1, Adapt(Char), FunctionFlags.Scalar); // Returns the character specified by the code number
             ce.RegisterFunction("CLEAN", 1, 1, Adapt(Clean), FunctionFlags.Scalar); //	Removes all nonprintable characters from text
             ce.RegisterFunction("CODE", 1, 1, Adapt(Code), FunctionFlags.Scalar); // Returns a numeric code for the first character in a text string
@@ -45,20 +45,26 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("DOLLAR", 1, 2, AdaptLastOptional(Dollar, 2), FunctionFlags.Scalar); // Converts a number to text, using the $ (dollar) currency format
             ce.RegisterFunction("EXACT", 2, 2, Adapt(Exact), FunctionFlags.Scalar); // Checks to see if two text values are identical
             ce.RegisterFunction("FIND", 2, 3, AdaptLastOptional(Find), FunctionFlags.Scalar); //Finds one text value within another (case-sensitive)
+            ce.RegisterFunction("FINDB", 2, 3, AdaptBytes(AdaptLastOptional(Find)), FunctionFlags.Scalar); // The same as FIND, because a character is one byte
             ce.RegisterFunction("FIXED", 1, 3, AdaptLastTwoOptional(Fixed, 2, false), FunctionFlags.Scalar); // Formats a number as text with a fixed number of decimals
             //ce.RegisterFunction("JIS	Changes half-width (single-byte) English letters or katakana within a character string to full-width (double-byte) characters
             ce.RegisterFunction("LEFT", 1, 2, AdaptLastOptional(Left, 1), FunctionFlags.Scalar); // Returns the leftmost characters from a text value
-            //ce.RegisterFunction("LEFTB", 1, 2, AdaptLastOptional(Leftb, 1), FunctionFlags.Scalar); // Returns the leftmost bytes from a text value
+            ce.RegisterFunction("LEFTB", 1, 2, AdaptBytes(AdaptLastOptional(Left, 1)), FunctionFlags.Scalar); // The same as LEFT, because a character is one byte
             ce.RegisterFunction("LEN", 1, 1, Adapt(Len), FunctionFlags.Scalar); //, Returns the number of characters in a text string
+            ce.RegisterFunction("LENB", 1, 1, AdaptBytes(Adapt(Len)), FunctionFlags.Scalar); // The same as LEN, because a character is one byte
             ce.RegisterFunction("LOWER", 1, 1, Adapt(Lower), FunctionFlags.Scalar); //	Converts text to lowercase
             ce.RegisterFunction("MID", 3, 3, Adapt(Mid), FunctionFlags.Scalar); // Returns a specific number of characters from a text string starting at the position you specify
+            ce.RegisterFunction("MIDB", 3, 3, AdaptBytes(Adapt(Mid)), FunctionFlags.Scalar); // The same as MID, because a character is one byte
             ce.RegisterFunction("NUMBERVALUE", 1, 3, AdaptNumberValue(NumberValue), FunctionFlags.Scalar | FunctionFlags.Future); // Converts a text argument to a number
             //ce.RegisterFunction("PHONETIC	Extracts the phonetic (furigana) characters from a text string
             ce.RegisterFunction("PROPER", 1, 1, Adapt(Proper), FunctionFlags.Scalar); // Capitalizes the first letter in each word of a text value
             ce.RegisterFunction("REPLACE", 4, 4, Adapt(Replace), FunctionFlags.Scalar); // Replaces characters within text
+            ce.RegisterFunction("REPLACEB", 4, 4, AdaptBytes(Adapt(Replace)), FunctionFlags.Scalar); // The same as REPLACE, because a character is one byte
             ce.RegisterFunction("REPT", 2, 2, Adapt(Rept), FunctionFlags.Scalar); // Repeats text a given number of times
             ce.RegisterFunction("RIGHT", 1, 2, AdaptLastOptional(Right, 1), FunctionFlags.Scalar); // Returns the rightmost characters from a text value
+            ce.RegisterFunction("RIGHTB", 1, 2, AdaptBytes(AdaptLastOptional(Right, 1)), FunctionFlags.Scalar); // The same as RIGHT, because a character is one byte
             ce.RegisterFunction("SEARCH", 2, 3, AdaptLastOptional(Search), FunctionFlags.Scalar); // Finds one text value within another (not case-sensitive)
+            ce.RegisterFunction("SEARCHB", 2, 3, AdaptBytes(AdaptLastOptional(Search)), FunctionFlags.Scalar); // The same as SEARCH, because a character is one byte
             ce.RegisterFunction("SUBSTITUTE", 3, 4, AdaptSubstitute(Substitute), FunctionFlags.Scalar); // Substitutes new text for old text in a text string
             ce.RegisterFunction("T", 1, 1, Adapt(T), FunctionFlags.Range | FunctionFlags.ReturnsArray, AllowRange.All); // Converts its arguments to text
             ce.RegisterFunction("TEXT", 2, 2, Adapt(_Text), FunctionFlags.Scalar); // Formats a number and converts it to text
@@ -68,6 +74,28 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("UNICODE", 1, 1, Adapt(Unicode), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the Unicode code point of the first character of a text
             ce.RegisterFunction("UPPER", 1, 1, Adapt(Upper), FunctionFlags.Scalar); // Converts text to uppercase
             ce.RegisterFunction("VALUE", 1, 1, Adapt(Value), FunctionFlags.Scalar); // Converts a text argument to a number
+        }
+
+        /// <summary>
+        /// Adapt a function that counts characters to a function that counts bytes. A character is one byte, as in Excel if its
+        /// default language does not use a double-byte character set. In Japanese, Chinese or Korean, Excel counts some characters
+        /// as two bytes, so the function records this difference.
+        /// </summary>
+        private static CalcEngineFunction AdaptBytes(CalcEngineFunction function)
+        {
+            return (ctx, args) =>
+            {
+                if (CalculationRecorder.Current is { } recorder)
+                {
+                    foreach (var arg in args)
+                    {
+                        if (ToScalarValue(arg, ctx).TryPickT0(out var value, out _) && value.TryPickText(out var text, out _) && !Ascii.IsValid(text))
+                            recorder.EngineDifference();
+                    }
+                }
+
+                return function(ctx, args);
+            };
         }
 
         private static ScalarValue Asc(CalcContext ctx, string text)

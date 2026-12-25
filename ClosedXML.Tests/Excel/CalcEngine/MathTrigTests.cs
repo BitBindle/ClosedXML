@@ -486,6 +486,36 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"CEILING({input}, {significance})"));
         }
 
+        [Issue("20")]
+        [TestCase("ISO.CEILING(4.3)", 5)]
+        [TestCase("ISO.CEILING(-4.3)", -4)]
+        [TestCase("ISO.CEILING(4.3,2)", 6)]
+        [TestCase("ISO.CEILING(4.3,-2)", 6)] // The sign of the significance has no effect
+        [TestCase("ISO.CEILING(-4.3,2)", -4)]
+        [TestCase("ISO.CEILING(-4.3,-2)", -4)]
+        [TestCase("ISO.CEILING(4.3,0)", 0)]
+        [TestCase("ISO.CEILING(0,3)", 0)]
+        [TestCase("ISO.CEILING(0.3,0.1)", 0.3)]
+        [TestCase("ECMA.CEILING(4.3,2)", 6)]
+        [TestCase("ECMA.CEILING(-4.3,2)", -4)]
+        [TestCase("ECMA.CEILING(-4.3,-2)", -6)]
+        [TestCase("ECMA.CEILING(4.3,0)", 0)]
+        public void Ceiling_of_standards(string formula, double expected)
+        {
+            Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), tolerance);
+        }
+
+        [Issue("20")]
+        [TestCase("ECMA.CEILING(4.3,-2)", XLError.NumberInvalid)]
+        [TestCase("ECMA.CEILING(\"text\",1)", XLError.IncompatibleValue)]
+        [TestCase("ISO.CEILING(\"text\")", XLError.IncompatibleValue)]
+        [TestCase("ISO.CEILING(1,#DIV/0!)", XLError.DivisionByZero)]
+        [TestCase("ISO.CEILING(1E300,1E-300)", XLError.NumberInvalid)]
+        public void Ceiling_of_standards_returns_error(string formula, XLError expected)
+        {
+            Assert.AreEqual((XLCellValue)expected, XLWorkbook.EvaluateExpr(formula));
+        }
+
         [TestCase(24.3, 5, null, 25)]
         [TestCase(6.7, null, null, 7)]
         [TestCase(-8.1, 2, null, -8)]

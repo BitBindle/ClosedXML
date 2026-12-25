@@ -82,7 +82,7 @@ internal class TallyNumbers : ITally
             {
                 var valuesIterator = !collection.TryPickT0(out var array, out var reference)
                     ? _getNonBlankValues(ctx, reference)
-                    : array;
+                    : ctx.GetNonBlankValues(array);
                 foreach (var value in valuesIterator)
                 {
                     ctx.ThrowIfCancelled();
