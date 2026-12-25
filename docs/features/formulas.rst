@@ -149,6 +149,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   linear search always gives the first one in its direction.
 * An exact match of ``XLOOKUP`` and ``XMATCH``, ``UNIQUE``, the operator ``=`` and a criterion
   of ``COUNTIF`` without a wildcard have the same equality. For example, ``ß`` is equal to ``ss``.
+  In a Turkish or an Azerbaijani culture, a criterion also finds ``I`` with ``i``, but the operator
+  ``=`` does not.
   An exact match of ``MATCH``, ``VLOOKUP`` and ``HLOOKUP`` compares the characters without case.
 
 Spill range

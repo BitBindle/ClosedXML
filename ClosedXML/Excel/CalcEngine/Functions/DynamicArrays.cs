@@ -551,7 +551,7 @@ internal static class DynamicArrays
         internal LineComparer(Array lines, CultureInfo culture)
         {
             _lines = lines;
-            _textComparer = new XLTextComparer(culture);
+            _textComparer = XLTextComparer.Get(culture);
         }
 
         public bool Equals(int x, int y)

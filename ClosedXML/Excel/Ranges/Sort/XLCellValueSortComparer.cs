@@ -23,7 +23,7 @@ namespace ClosedXML.Excel
         public XLCellValueSortComparer(IXLSortElement sortElement)
         {
             // Detecting current culture is expensive, when called enough time. Keep pre-calculated comparer.
-            _comparer = new XLTextComparer(CultureInfo.CurrentCulture, ignoreCase: !sortElement.MatchCase);
+            _comparer = XLTextComparer.Get(CultureInfo.CurrentCulture, ignoreCase: !sortElement.MatchCase);
             _isAscending = sortElement.SortOrder == XLSortOrder.Ascending;
             _interpretBlankAsString = !sortElement.IgnoreBlanks;
         }

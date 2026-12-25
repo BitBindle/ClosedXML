@@ -234,7 +234,9 @@ overload with records to find the formula cells that use such an operation:
 * A criterion with the name of a logical or an error value in English or German.
 * A text criterion on a logical or an error value.
 * An order comparison of two texts.
-* An equality of two texts that both have ``i``, ``I``, ``ı`` or ``İ``.
+* An equality of two texts that both have ``i``, ``I``, ``ı`` or ``İ``. For the
+  operator ``=``, this includes characters with an accent, e.g. ``í``, and
+  characters with more letters, e.g. ``ﬁ``.
 * An equality of a text with ``æ``, ``œ``, ``þ`` or ``å`` and a text with
   ``ae``, ``oe``, ``th`` or ``aa``.
 * ``UNIQUE`` of a text with ``i``, ``I``, ``ı``, ``İ``, ``æ``, ``œ``, ``þ`` or

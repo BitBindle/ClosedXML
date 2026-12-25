@@ -1,7 +1,9 @@
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 
 namespace ClosedXML.Excel.CalcEngine;
 
@@ -41,96 +43,120 @@ internal sealed class XLTextComparer : StringComparer
     /// <summary>The characters that a comparison removes or replaces with two letters.</summary>
     private const string Replaced = Marks + "\u00ADßẞæÆœŒþÞﬀﬁﬂ";
 
+    private const string Letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
     private static readonly SearchValues<char> SymbolValues = SearchValues.Create(Symbols);
     private static readonly SearchValues<char> ReplacedValues = SearchValues.Create(Replaced);
 
-    // The language compares a text without these characters correctly. Without language data, a control character is before
-    // the space, but all characters that are not symbols must be after the symbols.
+    // The language gives a text without these characters the same order as the steps of this class. This is not true for a
+    // space. Thai ignores it, and some Arabic characters are the same as words with spaces. Without language data, a control
+    // character is before the space, but all characters that are not symbols must be after the symbols.
     private static readonly SearchValues<char> SpecialValues = SearchValues.Create(
-        Symbols[1..] + ScriptDigits + Replaced +
+        Symbols + ScriptDigits + Replaced +
         "\0\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000E\u000F\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017" +
         "\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F");
 
-    // The search for these characters is faster than the search for the special characters. They have the order of their
-    // character codes in English.
-    private static readonly SearchValues<char> PlainValues =
-        SearchValues.Create(" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    // The search for these characters is faster than the search for the special characters.
+    private static readonly SearchValues<char> LetterValues = SearchValues.Create(Letters);
+
+    // These characters have the order of their character codes in English.
+    private static readonly SearchValues<char> EnglishValues = SearchValues.Create(" " + Letters);
+
+    private static readonly ConcurrentDictionary<(CompareInfo CompareInfo, bool IgnoreCase), XLTextComparer> Comparers = new();
 
     private readonly CompareInfo _compareInfo;
     private readonly bool _ignoreCase;
     private readonly bool _isEnglish;
+    private readonly bool _isHungarian;
+    private readonly bool _ignoresSpaces;
+    private readonly bool _hasAe;
+    private readonly bool _hasOe;
+    private readonly bool _hasThorn;
 
+    private XLTextComparer(CompareInfo compareInfo, bool ignoreCase)
+    {
+        // The language en-US-POSIX has the order of the character codes, so some letters are before the symbols.
+        _compareInfo = compareInfo.Name == "en-US-POSIX" ? CultureInfo.InvariantCulture.CompareInfo : compareInfo;
+        _ignoreCase = ignoreCase;
+        var language = _compareInfo.Name.Split('-')[0];
+        _isEnglish = language is "en" or "";
+        _isHungarian = language is "hu";
+        _ignoresSpaces = _compareInfo.Compare("a b", "ab", CompareOptions.IgnoreCase) == 0;
+        _hasAe = IsAfterZ("æ");
+        _hasOe = IsAfterZ("œ");
+
+        // Some language libraries sort þ after z in each language.
+        _hasThorn = language is "is" or "fo";
+
+        // Without language data, .NET compares the code of the characters. Then é is also after z.
+        bool IsAfterZ(string letter) =>
+            _compareInfo.Compare(letter, "z", CompareOptions.IgnoreCase) > 0 && _compareInfo.Compare("é", "z", CompareOptions.IgnoreCase) < 0;
+    }
+
+    /// <summary>
+    /// Get the comparer of a language. The creation needs some comparisons, so each language has only one comparer.
+    /// </summary>
     /// <param name="culture">The language of the order.</param>
     /// <param name="ignoreCase">Are two texts that differ only in the case of the letters the same?</param>
-    internal XLTextComparer(CultureInfo culture, bool ignoreCase = true)
+    internal static XLTextComparer Get(CultureInfo culture, bool ignoreCase = true)
     {
-        _compareInfo = GetCompareInfo(culture);
-        _ignoreCase = ignoreCase;
-        _isEnglish = _compareInfo.Name.Split('-')[0] is "en" or "";
+        return Comparers.GetOrAdd((culture.CompareInfo, ignoreCase), static key => new XLTextComparer(key.CompareInfo, key.IgnoreCase));
     }
+
+    /// <summary>
+    /// Compare the order of two texts without case.
+    /// </summary>
+    internal static int Compare(string x, string y, CultureInfo culture) => Get(culture).Compare(x, y);
+
+    /// <summary>
+    /// Are two texts the same without case?
+    /// </summary>
+    internal static bool Equals(string x, string y, CultureInfo culture) => Get(culture).Equals(x, y);
 
     public override int Compare(string? x, string? y)
     {
         // A sort compares many texts, and this comparison is faster than the one of the language.
-        if (_isEnglish && _ignoreCase && !x.AsSpan().ContainsAnyExcept(PlainValues) && !y.AsSpan().ContainsAnyExcept(PlainValues))
+        if (_isEnglish && _ignoreCase && !x.AsSpan().ContainsAnyExcept(EnglishValues) && !y.AsSpan().ContainsAnyExcept(EnglishValues))
             return string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
 
-        return Compare(x, y, _compareInfo, _ignoreCase);
+        return Compare(x.AsSpan(), y.AsSpan());
     }
 
-    public override bool Equals(string? x, string? y) => Equals(x, y, _compareInfo, _ignoreCase);
+    public override bool Equals(string? x, string? y)
+    {
+        if (string.Equals(x, y))
+            return true;
+
+        // Two different ASCII texts can only be the same without case. This check is much faster than a comparison. Hungarian
+        // is the exception, because ccs is the same as cscs.
+        if (!_isHungarian &&
+            !string.Equals(x, y, StringComparison.OrdinalIgnoreCase) &&
+            !x.AsSpan().ContainsAnyExceptInRange(' ', '~') && !y.AsSpan().ContainsAnyExceptInRange(' ', '~'))
+            return false;
+
+        return Compare(x.AsSpan(), y.AsSpan()) == 0;
+    }
 
     public override int GetHashCode(string obj)
     {
         char[]? rented = null;
         var length = 2 * obj.Length;
         var buffer = length <= 512 ? stackalloc char[length] : rented = ArrayPool<char>.Shared.Rent(length);
-        var hashCode = _compareInfo.GetHashCode(Replace(obj, buffer, _compareInfo), _ignoreCase ? CompareOptions.IgnoreCase : CompareOptions.None);
+        var hashCode = _compareInfo.GetHashCode(Replace(obj, buffer), _ignoreCase ? CompareOptions.IgnoreCase : CompareOptions.None);
         if (rented is not null)
             ArrayPool<char>.Shared.Return(rented);
 
         return hashCode;
     }
 
-    /// <summary>
-    /// Compare the order of two texts without case.
-    /// </summary>
-    internal static int Compare(string x, string y, CultureInfo culture) => Compare(x, y, GetCompareInfo(culture), ignoreCase: true);
-
-    /// <summary>
-    /// Are two texts the same without case?
-    /// </summary>
-    internal static bool Equals(string x, string y, CultureInfo culture) => Equals(x, y, GetCompareInfo(culture), ignoreCase: true);
-
-    private static bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y, CompareInfo compareInfo, bool ignoreCase)
-    {
-        if (x.SequenceEqual(y))
-            return true;
-
-        // Two different ASCII texts can only be the same without case. This check is much faster than a comparison. Hungarian
-        // is the exception, because ccs is the same as cscs.
-        if (!compareInfo.Name.StartsWith("hu", StringComparison.Ordinal) &&
-            !x.Equals(y, StringComparison.OrdinalIgnoreCase) &&
-            !x.ContainsAnyExceptInRange(' ', '~') && !y.ContainsAnyExceptInRange(' ', '~'))
-            return false;
-
-        return Compare(x, y, compareInfo, ignoreCase) == 0;
-    }
-
-    private static CompareInfo GetCompareInfo(CultureInfo culture)
-    {
-        // This language has the order of the character codes, so some letters are before the symbols.
-        return culture.CompareInfo is { Name: "en-US-POSIX" } ? CultureInfo.InvariantCulture.CompareInfo : culture.CompareInfo;
-    }
-
     /// <remarks>
     /// Each step compares the complete texts and decides only if the steps before it found no difference. All texts have the
     /// same steps, so the order of two texts always agrees with their order to a third text.
     /// </remarks>
-    private static int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y, CompareInfo compareInfo, bool ignoreCase)
+    private int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
         if (IsPlain(x) && IsPlain(y))
-            return CompareLetters(x, y, compareInfo, ignoreCase);
+            return CompareLetters(x, y);
 
         if (x.SequenceEqual(y))
             return 0;
@@ -138,12 +164,12 @@ internal sealed class XLTextComparer : StringComparer
         char[]? rented = null;
         var length = 2 * (x.Length + y.Length);
         var buffer = length <= 512 ? stackalloc char[length] : rented = ArrayPool<char>.Shared.Rent(length);
-        var replacedX = Replace(x, buffer[..(2 * x.Length)], compareInfo);
-        var replacedY = Replace(y, buffer[(2 * x.Length)..], compareInfo);
+        var replacedX = Replace(x, buffer[..(2 * x.Length)]);
+        var replacedY = Replace(y, buffer[(2 * x.Length)..]);
 
-        var result = CompareWithoutAccents(replacedX, replacedY, compareInfo);
+        var result = CompareParts(replacedX, replacedY, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
         if (result == 0)
-            result = CompareLetters(replacedX, replacedY, compareInfo, ignoreCase);
+            result = CompareLetters(replacedX, replacedY);
 
         if (result == 0)
             result = ComparePositions(x, y, ScriptDigits);
@@ -157,23 +183,29 @@ internal sealed class XLTextComparer : StringComparer
         return result;
     }
 
-    private static bool IsPlain(ReadOnlySpan<char> text) => !text.ContainsAnyExcept(PlainValues) || !text.ContainsAny(SpecialValues);
+    private static bool IsPlain(ReadOnlySpan<char> text) => !text.ContainsAnyExcept(LetterValues) || !text.ContainsAny(SpecialValues);
 
     /// <summary>
     /// Compare two texts in the order of the language. The case matters only if the texts are otherwise the same. With
     /// <see cref="CompareOptions.None"/>, .NET gives the letters of a different width another place, so it can't be the first step.
     /// </summary>
-    private static int CompareLetters(ReadOnlySpan<char> x, ReadOnlySpan<char> y, CompareInfo compareInfo, bool ignoreCase)
+    private int CompareLetters(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
-        var result = compareInfo.Compare(x, y, CompareOptions.IgnoreCase);
-        return result == 0 && !ignoreCase ? compareInfo.Compare(x, y, CompareOptions.None) : result;
+        var result = CompareComplete(x, y, CompareOptions.IgnoreCase);
+        return result == 0 && !_ignoreCase ? CompareComplete(x, y, CompareOptions.None) : result;
+    }
+
+    private int CompareComplete(ReadOnlySpan<char> x, ReadOnlySpan<char> y, CompareOptions options)
+    {
+        // If a language ignores the spaces, the library gives no consistent order for an accent after a space.
+        return _ignoresSpaces ? CompareParts(x, y, options) : _compareInfo.Compare(x, y, options);
     }
 
     /// <summary>
     /// Compare the parts between the symbols in the order of the language, and the symbols in the order of Excel. An
-    /// accent matters only if the complete texts are otherwise the same, so it can't decide the order of a part.
+    /// accent matters only if the complete texts are otherwise the same. So the first comparison of the parts must ignore it.
     /// </summary>
-    private static int CompareWithoutAccents(ReadOnlySpan<char> x, ReadOnlySpan<char> y, CompareInfo compareInfo)
+    private int CompareParts(ReadOnlySpan<char> x, ReadOnlySpan<char> y, CompareOptions options)
     {
         while (true)
         {
@@ -183,7 +215,7 @@ internal sealed class XLTextComparer : StringComparer
             var partY = endY < 0 ? y : y[..endY];
             if (!partX.SequenceEqual(partY))
             {
-                var result = compareInfo.Compare(partX, partY, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
+                var result = _compareInfo.Compare(partX, partY, options);
                 if (result != 0)
                     return result;
             }
@@ -210,6 +242,9 @@ internal sealed class XLTextComparer : StringComparer
     /// </remarks>
     private static int ComparePositions(ReadOnlySpan<char> x, ReadOnlySpan<char> y, string characters)
     {
+        if (x.IndexOfAny(characters) < 0 && y.IndexOfAny(characters) < 0)
+            return 0;
+
         int positionX = 0, positionY = 0;
         while (true)
         {
@@ -232,21 +267,26 @@ internal sealed class XLTextComparer : StringComparer
     /// <returns>The index in <paramref name="characters"/> or -1, if the text has no further one of them.</returns>
     private static int ReadToNext(ref ReadOnlySpan<char> text, ref int position, string characters)
     {
-        for (var i = 0; i < text.Length; ++i)
+        var rest = text;
+        while (!rest.IsEmpty)
         {
-            var c = text[i];
+            var c = rest[0];
             var index = characters.IndexOf(c);
             if (index >= 0)
             {
-                text = text[(i + 1)..];
+                text = rest[1..];
                 return index;
             }
 
-            // The texts can have different characters for the same letters, for example ß and ss.
-            if (TryGetLetters(c, out _))
-                position += 2;
-            else if (c != SoftHyphen && !Marks.Contains(c) && char.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            var length = 1;
+            if (char.IsAsciiLetterOrDigit(c))
                 position++;
+            else if (TryGetLetters(c, out var letters))
+                position += letters.Length;
+            else if (!Marks.Contains(c))
+                position += CountLetters(rest, out length);
+
+            rest = rest[length..];
         }
 
         text = default;
@@ -254,9 +294,30 @@ internal sealed class XLTextComparer : StringComparer
     }
 
     /// <summary>
+    /// Count the letters of the first character. The texts can have different characters for the same letters, for example
+    /// a Korean syllable and its parts, or <c>㎡</c> and <c>m2</c>. The characters that the languages ignore do not count:
+    /// accents, characters without a glyph and the Arabic line that makes a word longer.
+    /// </summary>
+    private static int CountLetters(ReadOnlySpan<char> text, out int length)
+    {
+        if (Rune.DecodeFromUtf16(text, out var rune, out length) != OperationStatus.Done)
+            return 1;
+
+        var count = 0;
+        foreach (var part in rune.ToString().Normalize(NormalizationForm.FormKD).EnumerateRunes())
+        {
+            if (part.Value != 0x0640 && Rune.GetUnicodeCategory(part) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or
+                UnicodeCategory.EnclosingMark or UnicodeCategory.Format or UnicodeCategory.Control))
+                count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
     /// Remove the marks and the soft hyphens, and write each letter such as <c>ß</c> as two letters.
     /// </summary>
-    private static ReadOnlySpan<char> Replace(ReadOnlySpan<char> text, Span<char> buffer, CompareInfo compareInfo)
+    private ReadOnlySpan<char> Replace(ReadOnlySpan<char> text, Span<char> buffer)
     {
         var index = text.IndexOfAny(ReplacedValues);
         if (index < 0)
@@ -270,7 +331,7 @@ internal sealed class XLTextComparer : StringComparer
             var c = text[index];
             if (TryGetLetters(c, out var letters))
             {
-                if (IsLetterOfAlphabet(c, compareInfo))
+                if (IsLetterOfAlphabet(c))
                 {
                     buffer[length++] = c;
                 }
@@ -312,15 +373,11 @@ internal sealed class XLTextComparer : StringComparer
     /// <summary>
     /// Does the alphabet of the language have the letter? For example, <c>æ</c> is after <c>z</c> in Danish.
     /// </summary>
-    private static bool IsLetterOfAlphabet(char c, CompareInfo compareInfo)
+    private bool IsLetterOfAlphabet(char c) => c switch
     {
-        // Some language libraries sort þ after z in each language.
-        if (c is 'þ' or 'Þ')
-            return compareInfo.Name.Split('-')[0] is "is" or "fo";
-
-        // Without language data, .NET compares the code of the characters. Then é is also after z.
-        return c is 'æ' or 'Æ' or 'œ' or 'Œ' &&
-            compareInfo.Compare([c], "z", CompareOptions.IgnoreCase) > 0 &&
-            compareInfo.Compare("é", "z", CompareOptions.IgnoreCase) < 0;
-    }
+        'æ' or 'Æ' => _hasAe,
+        'œ' or 'Œ' => _hasOe,
+        'þ' or 'Þ' => _hasThorn,
+        _ => false,
+    };
 }

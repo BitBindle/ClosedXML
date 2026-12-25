@@ -399,6 +399,7 @@ public class DynamicArrayFunctionTests
     [TestCase("XMATCH(\"i\",{\"a\",\"I\"})", true)]
     [TestCase("XMATCH(\"b\",{\"a\",\"b\"})", false)]
     [TestCase("UNIQUE({\"\u00E6\";\"ae\"})", true)]
+    [TestCase("UNIQUE({\"\uFB01\";\"FI\"})", true)]
     [TestCase("UNIQUE({\"\u00F6\";\"oe\"})", false)]
     [TestCase("XMATCH(\"\u00E6\",{\"b\",\"ae\"})", true)]
     [TestCase("XMATCH(\"\u00E6\",{\"b\",\"\u00C6\"})", false)]

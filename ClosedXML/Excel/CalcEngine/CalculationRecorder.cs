@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace ClosedXML.Excel.CalcEngine;
@@ -41,6 +42,12 @@ internal sealed class CalculationRecorder
         ("þÞ", "th"),
         ("åÅ\u212B\u030A", "aa"),
     };
+
+    /// <summary>
+    /// The characters with a letter i. In Turkish, a character with <c>i</c> is not the same as the character with
+    /// <c>I</c>, also without case.
+    /// </summary>
+    private static readonly SearchValues<char> FormsOfI = SearchValues.Create("iIıİﬁﬃĳĲÌìÍíÎîÏïĨĩĪīĬĭĮįǏǐȈȉȊȋḬḭḮḯỈỉỊị");
 
     private readonly ICollection<XLCalculationRecord> _records;
     private XLWorksheet? _sheet;
@@ -196,14 +203,14 @@ internal sealed class CalculationRecorder
     /// Records a locale operation for an equality of two texts that <see cref="XLTextComparer"/> compares. The result can depend
     /// on the language in these cases:
     /// <list type="bullet">
-    ///   <item>Both texts have the letter i in one of its forms.</item>
+    ///   <item>Both texts have the letter i in one of its forms, also with an accent or as a part of <c>ﬁ</c>.</item>
     ///   <item>One text has a letter such as <c>æ</c>, and the other text has the two letters that replace it, for example
     ///   <c>ae</c>. In a language with <c>æ</c> in its alphabet, these texts are different.</item>
     /// </list>
     /// </summary>
     internal void LocaleOfEquality(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
     {
-        if ((HasLetterI(first) && HasLetterI(second)) || HasReplacement(first, second) || HasReplacement(second, first))
+        if ((first.ContainsAny(FormsOfI) && second.ContainsAny(FormsOfI)) || HasReplacement(first, second) || HasReplacement(second, first))
             Locale();
 
         static bool HasReplacement(ReadOnlySpan<char> text, ReadOnlySpan<char> otherText)
@@ -224,7 +231,9 @@ internal sealed class CalculationRecorder
     /// </summary>
     internal void LocaleOfSetItem(ReadOnlySpan<char> text)
     {
-        LocaleIfLetterI(text);
+        if (text.ContainsAny(FormsOfI))
+            Locale();
+
         foreach (var (letter, _) in LettersOfAlphabets)
         {
             if (text.IndexOfAny(letter) >= 0)

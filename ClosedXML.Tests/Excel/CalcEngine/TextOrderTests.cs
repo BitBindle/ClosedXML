@@ -234,7 +234,7 @@ internal class TextOrderTests
     [Test]
     [Issue("253")]
     public void Comparer_gives_one_order_for_all_texts(
-        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "es-ES", "is-IS", "ja-JP", "hu-HU", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
+        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "es-ES", "is-IS", "ja-JP", "hu-HU", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
     {
         // The comparer does not have the order of all these texts, but the order must stay the same with each other text.
         string[] letters =
@@ -253,8 +253,16 @@ internal class TextOrderTests
             "\uFF41", "\uFF41c", "\uFF21c", "\uFF41!", "\u304B\u304D", "\u304B\u304D!", "\u30AB\u30A2", "\u30AB\u30AD", "\uFF76\uFF77",
             "\u30AB\u30FC", "\u304C", "\u304B\u3099", "\u6F22", "\u6F22-", "\u3005",
         ];
-        var texts = Groups.SelectMany(group => group).Concat(letters).Concat(digits).Concat(japanese).ToArray();
-        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture), ignoreCase);
+
+        // Thai ignores spaces. One Arabic character is the same as letters with spaces.
+        string[] others =
+        [
+            "a b!", "a  b", "\u0E01 \u0E02", "\u0E01\u0E02", "\u0E01\u0E02!", "\u0E40\u0E01", "\u0E40\u0E01 !", " \u0640", " \u0AFC", " \u0E4A", " \u200D", "\uFDFA", "\uFDFA!", "\uFDFB",
+            "\u0635\u0644\u0649 \u0628", "\u0635\u0644\u0649 \u0628!", "\u062C\u0644 \u062C", "\u062C\u0644 \u062C!",
+            "\uAC00", "\u1100\u1161", "\uAC00-", "\u1100\u1161-", "\u09CB-", "\u09C7\u09BE-", "a\u200D-", "\u33A1-", "m2-", "\u2116-", "No-",
+        ];
+        var texts = Groups.SelectMany(group => group).Concat(letters).Concat(digits).Concat(japanese).Concat(others).ToArray();
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture), ignoreCase);
         System.Array.Sort(texts, comparer);
         var ranks = new int[texts.Length];
         for (var i = 1; i < texts.Length; ++i)
@@ -283,6 +291,15 @@ internal class TextOrderTests
     [TestCase("sv-SE", "a-\u00E4", "az", 1)]
     [TestCase("cs-CZ", "c-h", "h", 1)]
     [TestCase("hu-HU", "ccs", "cscs", 0)]
+    [TestCase("th-TH", "a b", "ab", -1)]
+    [TestCase("th-TH", "\u0E01 \u0E02", "\u0E01\u0E02", -1)]
+    [TestCase("en-US", "\uAC00-", "\u1100\u1161-", 0)]
+    [TestCase("en-US", "\uAC01-\uAC00", "\u1100\u1161\u11A8-\u1100\u1161", 0)]
+    [TestCase("en-US", "\u09CB-", "\u09C7\u09BE-", 0)]
+    [TestCase("en-US", "\u33A1-", "m2-", 0)]
+    [TestCase("en-US", "a\u200D-", "a-", 0)]
+    [TestCase("en-US", "\uD834\uDD5E-", "\uD834\uDD57\uD834\uDD65-", 0)]
+    [TestCase("en-US", "a\uD834-", "a\uD834", 1)]
     [TestCase("en-US", "2\u2082", "2\u00B2", -1)]
     [TestCase("en-US", "m2", "\u33A1", 0)]
     [TestCase("en-US", "\u33A1", "m\u00B2", -1)]
@@ -292,7 +309,7 @@ internal class TextOrderTests
     [Issue("253")]
     public void Letters_have_the_order_of_the_language(string culture, string left, string right, int expected)
     {
-        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture));
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture));
 
         Assert.AreEqual(expected, Math.Sign(comparer.Compare(left, right)));
         Assert.AreEqual(-expected, Math.Sign(comparer.Compare(right, left)));
@@ -307,7 +324,7 @@ internal class TextOrderTests
     {
         const string characters = " 0129abcdhzABCDHZ";
         var compareInfo = CultureInfo.GetCultureInfo(culture).CompareInfo;
-        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture));
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture));
         var random = new Random(253);
         for (var i = 0; i < 2000; ++i)
         {
@@ -323,7 +340,7 @@ internal class TextOrderTests
     [Issue("253")]
     public void Long_texts_have_the_same_rules()
     {
-        var comparer = new XLTextComparer(CultureInfo.CurrentCulture);
+        var comparer = XLTextComparer.Get(CultureInfo.CurrentCulture);
         var sharp = string.Concat(Enumerable.Repeat("a\u00DF b", 1000));
         var letters = string.Concat(Enumerable.Repeat("ASS B", 1000));
 
