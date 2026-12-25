@@ -277,6 +277,32 @@ public class TableCopyTests
         Assert.IsEmpty(GetHiddenRows(target));
     }
 
+    [Test]
+    [Issue("312")]
+    public void Copy_ends_if_a_header_cell_can_not_have_the_name_of_its_field([Values] bool merged, [Values] bool copySheet)
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        var ws = table.Worksheet;
+        if (merged)
+        {
+            ws.Range("A1:B1").Merge();
+            table.Field(1).Name = "Name";
+        }
+        else
+        {
+            // The cell does not keep the quote prefix in its text.
+            table.Field(0).Name = "'Name";
+        }
+
+        var copy = copySheet ? ws.CopyTo("Copy").Tables.Single() : table.CopyTo(wb.AddWorksheet("Copy"));
+
+        // The names of the copy are the texts of its cells.
+        var headerTexts = copy.Worksheet.Range("A1:B1").Cells().Select(cell => cell.Value.ToString()).ToList();
+        CollectionAssert.AreEqual(headerTexts, copy.Fields.Select(field => field.Name).ToList());
+        Assert.AreEqual(ws.Cell("A1").Value.ToString(), headerTexts[0]);
+    }
+
     private static IXLTable AddTable(XLWorkbook wb)
     {
         var ws = wb.AddWorksheet("Data");
