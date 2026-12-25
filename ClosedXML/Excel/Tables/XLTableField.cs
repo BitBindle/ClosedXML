@@ -338,24 +338,32 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            Delete(() => table.AsRange().ColumnQuick(Index + 1).Delete());
+            // The table can have new columns before this field. The read of the names updates the index.
+            _ = table.FieldNames;
+            Delete(table.AsRange().ColumnQuick(Index + 1).AsRange());
         }
 
         /// <summary>
-        /// Deletes the cells and the field.
+        /// Deletes the cells and their fields.
         /// </summary>
-        /// <param name="deleteCells">
-        /// Deletes the cells of the field. This can already remove the field and change the index of the next fields.
+        /// <param name="cells">
+        /// All cells of the field. The range can also have the next columns, and cells above and below the table.
         /// </param>
-        internal void Delete(Action deleteCells)
+        internal void Delete(XLRange cells)
         {
-            var nextFields = table.Fields.Cast<XLTableField>().Where(f => f.Index > Index).Select(f => (Field: f, f.Index)).ToArray();
+            var firstIndex = Index;
+            var lastIndex = firstIndex + cells.ColumnCount() - 1;
+            var fields = table.Fields.Where(f => f.Index >= firstIndex).Select(f => (Field: f, f.Index)).ToArray();
 
-            deleteCells();
-            foreach (var (field, oldIndex) in nextFields)
-                field.Index = oldIndex - 1;
-
-            table.RemoveField(this.Name);
+            // The delete can already remove the fields and change the index of the next fields.
+            cells.Delete(XLShiftDeletedCells.ShiftCellsLeft);
+            foreach (var (field, oldIndex) in fields)
+            {
+                if (oldIndex > lastIndex)
+                    field.Index = oldIndex - (lastIndex - firstIndex + 1);
+                else
+                    table.RemoveField(field);
+            }
         }
 
         public bool IsConsistentDataType()

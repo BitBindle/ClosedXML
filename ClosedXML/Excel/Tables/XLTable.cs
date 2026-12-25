@@ -482,10 +482,28 @@ namespace ClosedXML.Excel
             return field;
         }
 
-        internal void RemoveField(String name)
+        /// <summary>
+        /// Removes the field and not its name. After a delete of cells, the name can be the name of a different field.
+        /// </summary>
+        internal void RemoveField(XLTableField field)
         {
-            FieldNames.Remove(name);
+            foreach (var (name, _) in _fieldNames.Where(pair => pair.Value == field))
+                _fieldNames.Remove(name);
+
             OnChanged();
+        }
+
+        /// <summary>
+        /// Finds the field of a range of cells by its position, because a header cell can have a different text than its field.
+        /// </summary>
+        /// <returns>The field of the first column of the range, or <c>null</c> if the range is not in the table.</returns>
+        internal XLTableField? FindField(XLRangeAddress cells)
+        {
+            if (!cells.IsValid || !RangeAddress.IsValid || Area.Intersect(Area.FromRangeAddress(cells)) is not { } common)
+                return null;
+
+            var firstColumn = cells.FirstAddress.ColumnNumber;
+            return common.LeftColumn == firstColumn ? Field(firstColumn - Area.LeftColumn) : null;
         }
 
         internal void RenameField(String oldName, String newName)
@@ -1103,6 +1121,11 @@ namespace ClosedXML.Excel
 
         private ArrayFormulaShiftCheck.OperationCheck CheckResize(IXLRange range, int totalsRowChanged)
         {
+            TableResizeCheck.ThrowIfOtherRangeChanges(this, (XLRange)range, totalsRowChanged);
+
+            // The fields get the names of these cells after the change. The method throws if two names are equal.
+            _ = GetFieldNames(GetHeaderTexts(range.FirstRow().Cells()));
+
             // A check without steps does not read the formulas of the sheet.
             var check = ArrayFormulaShiftCheck.CheckOperation(Worksheet);
             if (totalsRowChanged == 0)
@@ -1462,6 +1485,14 @@ namespace ClosedXML.Excel
                                          RangeAddress.LastAddress.FixedColumn));
         }
 
+        /// <summary>
+        /// Add the rows above the table to the table.
+        /// </summary>
+        internal void ExpandToFirstCell(XLAddress firstAddress)
+        {
+            RangeAddress = new XLRangeAddress(firstAddress, RangeAddress.LastAddress);
+        }
+
         public override XLRangeColumn Column(int columnNumber)
         {
             var column = base.Column(columnNumber);
@@ -1809,7 +1840,7 @@ namespace ClosedXML.Excel
             if (!castedData.Any() || data is String)
                 return null;
 
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose, isAppend: true);
             if (numberOfNewRows == 0)
                 return null;
 
@@ -1837,7 +1868,7 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 return null;
 
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false, isAppend: true);
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
@@ -1858,7 +1889,7 @@ namespace ClosedXML.Excel
         public IXLRange ReplaceData(IEnumerable data, bool transpose, Boolean propagateExtraColumns = false)
         {
             var castedData = data is null or String ? Array.Empty<object>() : data.Cast<object>().ToArray();
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(castedData, transpose, isAppend: false);
             if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
@@ -1907,7 +1938,7 @@ namespace ClosedXML.Excel
             if (!materializedData.Any() || data is String)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
-            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false, isAppend: false);
             AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
@@ -1951,6 +1982,11 @@ namespace ClosedXML.Excel
         {
             var isMissing = IsLoadedWithoutData && ShowHeaderRow;
             ThrowIfNoSpaceBelow(isMissing ? otherNewRows + 1 : otherNewRows);
+
+            // The caller reads the fields after the change of the rows. The read throws if two header cells have the same text.
+            if (isMissing || otherNewRows != 0)
+                _ = FieldNames;
+
             if (!isMissing)
                 return;
 
@@ -1979,69 +2015,25 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Gets the rows that the insert of the data writes, and their count. A transposed record is a column. A
-        /// transposed record can allow only one read, so the insert uses the rows that gave the count.
+        /// Gets the rows that the insert of the data writes, and their count. A transposed record is a column. The method
+        /// reads each record one time, because a record can allow only one read. It reads all records before the table
+        /// changes, because the read can throw.
         /// </summary>
-        /// <exception cref="ArgumentException">The sheet has no space for all columns of the data.</exception>
-        private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose)
+        /// <param name="data">The records.</param>
+        /// <param name="transpose">Is each record a column?</param>
+        /// <param name="isAppend">Are the rows below the data rows of the table? If not, they replace the data rows.</param>
+        /// <exception cref="ArgumentException">
+        /// The sheet has no space for all columns of the data. Or the data gives two fields of a different table the same name.
+        /// </exception>
+        private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose, bool isAppend)
         {
             var reader = InsertDataReaderFactory.Instance.CreateReader((IEnumerable)data);
-            var (rows, propCount) = XLWorksheet.GetInsertedRows(reader, addHeadings: false, transpose);
-
-            // A record can have more values than the first record, unless all records are objects of the same type.
-            var columnCount = propCount;
-            if (!transpose && data.All(static record => record is ICollection))
-            {
-                columnCount = data.Cast<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
-            }
-            else if (!transpose && data.All(static record => record is DataRow))
-            {
-                columnCount = data.Cast<DataRow>().Aggregate(columnCount, static (max, row) => Math.Max(max, row.Table.Columns.Count));
-            }
-            else if (!transpose && !HaveSameWidth(data))
-            {
-                // This also throws for a record that the insert cannot read, e.g. null, before the table changes.
-                var rowList = new List<IEnumerable<XLCellValue>>(data.Length);
-                foreach (var row in rows)
-                {
-                    var readRow = row;
-                    if (!readRow.TryGetNonEnumeratedCount(out var valueCount))
-                    {
-                        var values = readRow.ToList();
-                        valueCount = values.Count;
-                        readRow = values;
-                    }
-
-                    columnCount = Math.Max(columnCount, valueCount);
-                    rowList.Add(readRow);
-                }
-
-                rows = rowList;
-            }
-
-            if (Area.LeftColumn + columnCount - 1 > XLHelper.MaxColumnNumber)
+            var records = InsertedRows.Read(reader, transpose, data.Length);
+            if (Area.LeftColumn + records.ColumnCount - 1 > XLHelper.MaxColumnNumber)
                 throw new ArgumentException("Data would write out of the sheet.");
 
-            return (rows, propCount, transpose ? rows.Count() : data.Length);
-
-            static bool HaveSameWidth(T[] records)
-            {
-                Type? firstType = null;
-                foreach (var record in records)
-                {
-                    if (record is null)
-                        continue;
-
-                    if (record is IDataRecord or DataRow or (IEnumerable and not String))
-                        return false;
-
-                    firstType ??= record.GetType();
-                    if (record.GetType() != firstType)
-                        return false;
-                }
-
-                return true;
-            }
+            records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend);
+            return (records.Rows, records.PropCount, records.Rows.Count);
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)

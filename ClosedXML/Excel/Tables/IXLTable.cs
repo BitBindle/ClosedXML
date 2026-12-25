@@ -116,8 +116,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean propagateExtraColumns = false);
 
@@ -136,8 +140,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(IEnumerable? data, Boolean transpose, Boolean propagateExtraColumns = false);
 
@@ -154,8 +162,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
@@ -173,8 +185,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets a blank data row, and the new rows are below it.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange? AppendData<T>(IEnumerable<T>? data, Boolean propagateExtraColumns = false);
 
@@ -191,8 +207,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(IEnumerable data, Boolean propagateExtraColumns = false);
 
@@ -211,8 +231,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(IEnumerable data, Boolean transpose, Boolean propagateExtraColumns = false);
 
@@ -229,8 +253,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
@@ -248,8 +276,12 @@ namespace ClosedXML.Excel
         /// a data table, the method removes that formula from all its cells. The other cells keep the values of the last
         /// calculation.
         /// A loaded table can have no data row. The table then gets one for the new data.
+        /// The method reads each record one time, before it changes the table. If a record throws, the table does not change.
         /// </remarks>
-        /// <exception cref="ArgumentException">The sheet has too few columns for the data. The table does not change.</exception>
+        /// <exception cref="ArgumentException">
+        /// The sheet has too few columns for the data. Or two fields of this table or of a table beside it get the same name. The
+        /// table does not change.
+        /// </exception>
         /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
         IXLRange ReplaceData<T>(IEnumerable<T> data, Boolean propagateExtraColumns = false);
 
@@ -266,18 +298,33 @@ namespace ClosedXML.Excel
         /// resize.
         /// </remarks>
         /// <param name="range">The new table range.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLRange range);
 
         /// <summary>
         /// Resizes the table to the specified range address.
         /// </summary>
         /// <param name="rangeAddress">The range boundaries.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLRangeAddress rangeAddress);
 
         /// <summary>
         /// Resizes the table to the specified range address.
         /// </summary>
         /// <param name="rangeAddress">The range boundaries.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(string rangeAddress);
 
         /// <summary>
@@ -285,6 +332,11 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="firstCell">The first cell in the range.</param>
         /// <param name="lastCell">The last cell in the range.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLCell firstCell, IXLCell lastCell);
 
         /// <summary>
@@ -292,6 +344,11 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="firstCellAddress">The first cell address in the worksheet.</param>
         /// <param name="lastCellAddress">The last cell address in the worksheet.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(string firstCellAddress, string lastCellAddress);
 
         /// <summary>
@@ -299,6 +356,11 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="firstCellAddress">The first cell address in the worksheet.</param>
         /// <param name="lastCellAddress">The last cell address in the worksheet.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(IXLAddress firstCellAddress, IXLAddress lastCellAddress);
 
         /// <summary>
@@ -308,6 +370,11 @@ namespace ClosedXML.Excel
         /// <param name="firstCellColumn">The first cell's column of the range to return.</param>
         /// <param name="lastCellRow">The last cell's row of the range to return.</param>
         /// <param name="lastCellColumn">The last cell's column of the range to return.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The new range overlaps a different table or the autofilter of the sheet. Or the move of the totals row moves only some
+        /// of their cells. The table does not change.
+        /// </exception>
+        /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
         IXLTable Resize(int firstCellRow, int firstCellColumn, int lastCellRow, int lastCellColumn);
 
         new IXLAutoFilter SetAutoFilter();
