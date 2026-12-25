@@ -1816,7 +1816,8 @@ namespace ClosedXML.Excel
         /// <param name="isMovedOut">Does the change put this cell of the totals row outside the table?</param>
         private void WriteTableNameInTotals(Predicate<Point> isMovedOut)
         {
-            if (!ShowTotalsRow || !IsMeantByName())
+            // An object from IXLRange.AsTable has a name that no formula can use.
+            if (!ShowTotalsRow || !HasFormulas || !IsMeantByName())
                 return;
 
             var totals = Area.SliceFromBottom(1);
@@ -3079,14 +3080,17 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Check that a copy of the cells can read all formulas. A cell can have a formula that the parser can't read. The check is
-        /// before the first change, because the copy would stop in the middle.
+        /// before the first change, because the copy would stop in the middle. A copy does not read the formula of a data table.
         /// </summary>
         /// <exception cref="ParsingException">The parser can't read a formula.</exception>
         private void ThrowIfFormulaHasNoR1C1Text(Area area)
         {
             using var formulas = Worksheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(area);
             while (formulas.MoveNext())
-                _ = formulas.Current?.GetFormulaR1C1(formulas.Point);
+            {
+                if (formulas.Current is { Type: not FormulaType.DataTable } formula)
+                    _ = formula.GetFormulaR1C1(formulas.Point);
+            }
         }
 
         private void PropagateExtraColumns(int numberOfNonExtraColumns, int previousLastDataRow)

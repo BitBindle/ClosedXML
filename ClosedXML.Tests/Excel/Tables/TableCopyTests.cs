@@ -206,6 +206,24 @@ public class TableCopyTests
         Assert.AreEqual("Other", target.Tables.Single().Name);
     }
 
+    /// <summary>
+    /// The formula of a data table has no text, and a copy has only the values.
+    /// </summary>
+    [Test]
+    [Issue("230")]
+    public void Copy_of_a_table_with_a_data_table_has_the_values()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var table = ws.Cell("A1").InsertData(new object[] { ("A", "B", "C"), (3, 1, 7), (1, 2, 8) }).CreateTable("T");
+        ws.Internals.CellsCollection.FormulaSlice.Set(new Point(2, 2), XLCellFormula.DataTable1D(Area.Parse("B2:C3"), new Point(1, 1), false, true));
+
+        var copy = table.CopyTo(wb.AddWorksheet());
+
+        Assert.False(copy.Worksheet.Cell("B2").HasFormula);
+        Assert.AreEqual(8, copy.Worksheet.Cell("C3").Value);
+    }
+
     [Test]
     [Issue("256")]
     public void New_table_cannot_overlap_blank_cells_of_a_table()

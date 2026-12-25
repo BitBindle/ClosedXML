@@ -751,6 +751,28 @@ public class TableTotalCellTests
     }
 
     /// <summary>
+    /// The object has a generated name, but no formula can use it. A later table can get the same name.
+    /// </summary>
+    [Test]
+    [Issue("230")]
+    public void Total_of_a_range_as_a_table_does_not_get_the_name_of_the_object([Values] bool isResized)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S");
+        var table = ws.Cell("A1").InsertData(new object[] { ("A", "B"), (3, 1), (1, 2), (2, 3) }).AsTable();
+        table.ShowTotalsRow = true;
+        table.Field("B").TotalsRowFormulaA1 = "MAX([B])";
+
+        if (isResized)
+            table.Resize("A1:A5");
+        else
+            ws.Range("B2").InsertRowsAbove(1);
+
+        CollectionAssert.DoesNotContain(ws.CellsUsed(c => c.HasFormula).Select(c => c.FormulaA1.Contains(table.Name)), true);
+        GC.KeepAlive(table);
+    }
+
+    /// <summary>
     /// Create the table A1:B5 with a sum in each totals cell.
     /// </summary>
     private static IXLTable CreateTableWithTotals(XLWorkbook wb)
