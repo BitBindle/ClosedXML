@@ -34,6 +34,8 @@ namespace ClosedXML.Excel.IO
             if (workbook.WorkbookProperties.CodeName == null)
                 workbook.WorkbookProperties.CodeName = "ThisWorkbook";
 
+            // The saved serial dates are in a date system of the transitional format.
+            workbook.WorkbookProperties.RemoveAttribute(OpenXmlConst.DateCompatibility, string.Empty);
             workbook.WorkbookProperties.Date1904 = OpenXmlHelper.GetBooleanValue(xlWorkbook.Use1904DateSystem, false);
 
             if (options.FilterPrivacy.HasValue)
