@@ -5,8 +5,8 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// Results at the limits of the arguments. Excel 365 has these results, also where its documentation describes a different
-/// one.
+/// Results at the limits of the arguments. The rules come from recorded results of Excel 365. Some of them differ from its
+/// documentation. The expected values are calculated with these rules, so Excel did not confirm each value.
 /// </summary>
 [TestFixture]
 public class FunctionLimitTests
@@ -20,7 +20,7 @@ public class FunctionLimitTests
     [TestCase("XIRR({-100,80},{1,366},-0.1)", -0.20000000074505808)]
     [TestCase("XIRR({-1000,10},{1,366})", -0.9900000001769513)]
     [Issue("335")]
-    public void XIrr_has_the_digits_of_Excel(string formula, double expected)
+    public void XIrr_divides_the_interval_as_Excel(string formula, double expected)
     {
         Assert.AreEqual(expected, Evaluate(formula), 1e-15);
     }
