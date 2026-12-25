@@ -351,8 +351,15 @@ namespace ClosedXML.Excel
             return range.Contains('-') ? range.Replace('-', ':').Split(':') : range.Split(':');
         }
 
+        /// <param name="insertFunc">The method that inserts the rows.</param>
+        /// <param name="tableRange">The data rows of the table.</param>
+        /// <param name="oldRow">The range that gets the new rows above it or below it.</param>
+        /// <param name="firstNewRow">The first new row.</param>
+        /// <param name="numberOfRows">The number of new rows.</param>
+        /// <param name="expandTable">Do the new rows below the last row become rows of the table?</param>
         internal static IXLTableRows InsertRowsWithoutEvents(Func<int, bool, IXLRangeRows> insertFunc,
-                                                             XLTableRange tableRange, Int32 numberOfRows,
+                                                             XLTableRange tableRange, XLRangeAddress oldRow,
+                                                             Int32 firstNewRow, Int32 numberOfRows,
                                                              Boolean expandTable)
         {
             var ws = tableRange.Worksheet;
@@ -361,6 +368,12 @@ namespace ClosedXML.Excel
             var oldArea = table.RangeAddress.IsValid ? table.Area : (Area?)null;
             var rows = new XLTableRows(ws);
             using var filterChange = ws.BeginFilterChange();
+
+            // An insert inside the table expands it, and the insert has its own check.
+            var isBelowLastRow = expandTable && oldRow.IsValid && oldArea is { } oldRows && firstNewRow == oldRows.BottomRow + 1;
+            if (isBelowLastRow && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
+                table.ThrowIfNewRowsOverlap(firstNewRow, numberOfRows, oldRow.FirstAddress.ColumnNumber, oldRow.LastAddress.ColumnNumber);
+
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 

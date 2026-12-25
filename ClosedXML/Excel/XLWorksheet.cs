@@ -2195,6 +2195,9 @@ namespace ClosedXML.Excel
             if (range.RowCount() == 1 && hasHeaderRow && !hasOwnFields)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
+                var newArea = ClosedXML.Excel.Area.FromRangeAddress(rangeAddress);
+                var insert = new XLCellShift(this, newArea.SliceFromBottom(1), IsInsert: true, IsRowShift: true);
+                TableOverlapCheck.ThrowIfTablesOverlap(this, [insert], newArea: newArea);
                 range.InsertRowsBelow(1);
             }
             else

@@ -356,6 +356,12 @@ Table can display a totals row. Totals row usually contains formulas that
 summarize the field values. Whether the totals row is displayed or not is
 determined by the `IXLTable.ShowTotalsRow` property.
 
+Two tables cannot have the same cells. The totals row moves the cells below the
+table down. A table below moves only if the first table has all its columns.
+Otherwise the property throws an ``InvalidOperationException`` if the totals row
+would be in the other table. An insert, a delete and ``AppendData`` have the same
+rule.
+
 Methods that modify totals row will throw an exception if the table doesn't
 show totals row.
 

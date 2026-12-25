@@ -1019,6 +1019,30 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Check that an insert of rows or columns that expands this range does not put a table on cells of a different table.
+        /// </summary>
+        /// <param name="expandedAddress">The address of this range after the insert.</param>
+        /// <param name="rows"><c>true</c> for an insert of rows, <c>false</c> for an insert of columns.</param>
+        /// <param name="firstLine">The first new row or column.</param>
+        /// <param name="numberOfLines">The number of new rows or columns.</param>
+        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table.</exception>
+        private void ThrowIfTableOverlaps(XLRangeAddress expandedAddress, Boolean rows, Int32 firstLine, Int32 numberOfLines)
+        {
+            // The insert throws if the new lines do not fit in the sheet.
+            var maxLine = rows ? XLHelper.MaxRowNumber : XLHelper.MaxColumnNumber;
+            if (this is not XLTable { RangeAddress.IsValid: true } table || numberOfLines <= 0 || numberOfLines > maxLine - firstLine + 1)
+                return;
+
+            var area = table.Area;
+            var lastLine = firstLine + numberOfLines - 1;
+            var inserted = rows
+                ? new Area(firstLine, area.LeftColumn, lastLine, area.RightColumn)
+                : new Area(area.TopRow, firstLine, area.BottomRow, lastLine);
+            var insert = new XLCellShift(Worksheet, inserted, IsInsert: true, rows);
+            TableOverlapCheck.ThrowIfTablesOverlap(Worksheet, [insert], table, Area.FromRangeAddress(expandedAddress));
+        }
+
+        /// <summary>
         /// Get the address of this range with the new rows and columns of an insert. Call it before the insert, because the
         /// insert can move the range. The range ends at the last row and the last column of the sheet.
         /// </summary>
@@ -1046,6 +1070,9 @@ namespace ClosedXML.Excel
                 return AsRange().Columns(ColumnCount(), ColumnCount());
 
             var expandedAddress = GetExpandedAddress(0, numberOfColumns);
+            if (expandRange)
+                ThrowIfTableOverlaps(expandedAddress, rows: false, RangeAddress.LastAddress.ColumnNumber + 1, numberOfColumns);
+
             var retVal = InsertColumnsAfter(false, numberOfColumns);
             if (expandRange)
                 Expand(expandedAddress);
@@ -1090,6 +1117,9 @@ namespace ClosedXML.Excel
         public IXLRangeColumns InsertColumnsBefore(Int32 numberOfColumns, Boolean expandRange)
         {
             var expandedAddress = GetExpandedAddress(0, numberOfColumns);
+            if (expandRange)
+                ThrowIfTableOverlaps(expandedAddress, rows: false, RangeAddress.FirstAddress.ColumnNumber, numberOfColumns);
+
             var retVal = InsertColumnsBefore(false, numberOfColumns);
             if (expandRange)
                 Expand(expandedAddress);
@@ -1186,6 +1216,9 @@ namespace ClosedXML.Excel
                 return AsRange().Rows(RowCount(), RowCount());
 
             var expandedAddress = GetExpandedAddress(numberOfRows, 0);
+            if (expandRange)
+                ThrowIfTableOverlaps(expandedAddress, rows: true, RangeAddress.LastAddress.RowNumber + 1, numberOfRows);
+
             var retVal = InsertRowsBelow(false, numberOfRows);
             if (expandRange)
                 Expand(expandedAddress);
@@ -1230,6 +1263,9 @@ namespace ClosedXML.Excel
         public IXLRangeRows InsertRowsAbove(Int32 numberOfRows, Boolean expandRange)
         {
             var expandedAddress = GetExpandedAddress(numberOfRows, 0);
+            if (expandRange)
+                ThrowIfTableOverlaps(expandedAddress, rows: true, RangeAddress.FirstAddress.RowNumber, numberOfRows);
+
             var retVal = InsertRowsAbove(false, numberOfRows);
             if (expandRange)
                 Expand(expandedAddress);

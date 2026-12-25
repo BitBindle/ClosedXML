@@ -241,12 +241,12 @@ namespace ClosedXML.Excel
 
         public new IXLTableRows InsertRowsAbove(int numberOfRows)
         {
-            return XLHelper.InsertRowsWithoutEvents(base.InsertRowsAbove, this, numberOfRows, !Table.ShowTotalsRow);
+            return XLHelper.InsertRowsWithoutEvents(base.InsertRowsAbove, this, RangeAddress, RangeAddress.FirstAddress.RowNumber, numberOfRows, !Table.ShowTotalsRow);
         }
 
         public new IXLTableRows InsertRowsBelow(int numberOfRows)
         {
-            return XLHelper.InsertRowsWithoutEvents(base.InsertRowsBelow, this, numberOfRows, !Table.ShowTotalsRow);
+            return XLHelper.InsertRowsWithoutEvents(base.InsertRowsBelow, this, RangeAddress, RangeAddress.LastAddress.RowNumber + 1, numberOfRows, !Table.ShowTotalsRow);
         }
 
         public new IXLRangeColumn Column(String column)

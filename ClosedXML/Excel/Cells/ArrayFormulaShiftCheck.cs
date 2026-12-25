@@ -32,6 +32,18 @@ namespace ClosedXML.Excel
 
             var ranges = GetMovableRanges(sheet, rows, firstLine, crossFirst, crossLast);
             ApplyInsert(ranges, rows, firstLine, numberOfLines, crossFirst, crossLast);
+            if (TryGetInsert(sheet, rows, firstLine, numberOfLines, crossFirst, crossLast) is { } insert)
+                TableOverlapCheck.ThrowIfTablesOverlap(sheet, [insert]);
+        }
+
+        /// <returns>The insert, or <c>null</c> if the sheet does not have all new lines. Such an insert throws later.</returns>
+        private static XLCellShift? TryGetInsert(XLWorksheet sheet, bool rows, int firstLine, int numberOfLines, int crossFirst, int crossLast)
+        {
+            var lastLine = (long)firstLine + numberOfLines - 1;
+            if (lastLine > (rows ? XLHelper.MaxRowNumber : XLHelper.MaxColumnNumber))
+                return null;
+
+            return new XLCellShift(sheet, new Span(firstLine, (int)lastLine, crossFirst, crossLast).ToArea(rows), IsInsert: true, rows);
         }
 
         /// <summary>
@@ -67,6 +79,7 @@ namespace ClosedXML.Excel
             var ranges = GetMovableRanges(sheet, rows, span.FirstLine, span.CrossFirst, span.CrossLast);
             ApplyDelete(ranges, rows, span);
             ThrowIfPartlyDeleted(ranges);
+            TableOverlapCheck.ThrowIfTablesOverlap(sheet, [new XLCellShift(sheet, deleted, IsInsert: false, rows)]);
         }
 
         /// <summary>
@@ -105,7 +118,11 @@ namespace ClosedXML.Excel
             foreach (var sheetParts in validParts.GroupBy(static part => part.Worksheet))
             {
                 if (sheetParts.Key.ArrayFormulaChecksSuspended == 0)
-                    CheckDeleteOfSheetParts(sheetParts.Key, sheetParts.Select(part => Span.Of(Area.FromRangeAddress(part.RangeAddress), rows)).ToList(), rows, byFirstLineNumber);
+                {
+                    var areas = sheetParts.Select(static part => Area.FromRangeAddress(part.RangeAddress)).ToList();
+                    CheckDeleteOfSheetParts(sheetParts.Key, areas.Select(area => Span.Of(area, rows)).ToList(), rows, byFirstLineNumber);
+                    TableOverlapCheck.ThrowIfTablesOverlap(sheetParts.Key, GetDeletes(sheetParts.Key, areas, rows, byFirstLineNumber));
+                }
 
                 sheets.Add(sheetParts.Key);
             }
@@ -324,6 +341,25 @@ namespace ClosedXML.Excel
             var changedRange = ranges.Find(range => parts.Any(part => CanChange(part, Span.Of(range.Current, rows))));
             if (changedRange is not null)
                 throw CreateException(changedRange.Range);
+        }
+
+        /// <summary>
+        /// Get the deletes in the order of the callers, from the last line to the first line. The sheet moves a range object after
+        /// each delete.
+        /// </summary>
+        private static List<XLCellShift> GetDeletes(XLWorksheet sheet, List<Area> parts, bool rows, bool byFirstLineNumber)
+        {
+            var remaining = new Queue<Area>(parts.OrderByDescending(part => Span.Of(part, rows).FirstLine));
+            var deletes = new List<XLCellShift>(remaining.Count);
+            while (remaining.TryDequeue(out var part))
+            {
+                var delete = new XLCellShift(sheet, part, IsInsert: false, rows);
+                deletes.Add(delete);
+                if (!byFirstLineNumber)
+                    remaining = new Queue<Area>(remaining.Select(area => delete.MoveRange(area)).OfType<Area>());
+            }
+
+            return deletes;
         }
 
         private static bool CanChange(Span part, Span range)
@@ -575,7 +611,9 @@ namespace ClosedXML.Excel
         {
             private readonly XLWorksheet _sheet;
             private readonly List<Step> _steps = new();
+            private readonly List<XLCellShift> _shifts = new();
             private TableTransposeCheck? _tableCheck;
+            private XLTable? _resizedTable;
 
             internal OperationCheck(XLWorksheet sheet)
             {
@@ -596,6 +634,9 @@ namespace ClosedXML.Excel
                 _steps.Add(new Step(
                     LinesToEnd(rows, firstLine, crossFirst, crossLast),
                     ranges => ApplyInsert(ranges, rows, firstLine, numberOfLines, crossFirst, crossLast)));
+                if (TryGetInsert(_sheet, rows, firstLine, numberOfLines, crossFirst, crossLast) is { } insert)
+                    _shifts.Add(insert);
+
                 return this;
             }
 
@@ -611,6 +652,7 @@ namespace ClosedXML.Excel
                 _steps.Add(new Step(
                     LinesToEnd(rows, span.FirstLine, span.CrossFirst, span.CrossLast),
                     ranges => ApplyDelete(ranges, rows, span)));
+                _shifts.Add(new XLCellShift(_sheet, deleted, IsInsert: false, rows));
                 return this;
             }
 
@@ -650,6 +692,17 @@ namespace ClosedXML.Excel
             }
 
             /// <summary>
+            /// Ignore the table in the check of the tables, because the operation gives it a new area. The caller checks this area.
+            /// </summary>
+            /// <param name="table">The table.</param>
+            /// <returns>This check.</returns>
+            internal OperationCheck Resize(XLTable table)
+            {
+                _resizedTable = table;
+                return this;
+            }
+
+            /// <summary>
             /// Check all steps. Then suspend the check of each step until you dispose the returned object.
             /// </summary>
             /// <remarks>
@@ -658,7 +711,8 @@ namespace ClosedXML.Excel
             /// </remarks>
             /// <returns>An object that resumes the check when you dispose it.</returns>
             /// <exception cref="InvalidOperationException">A step changes only part of an array formula,
-            /// or the transpose moves cells of an array formula, or an array formula moves into a table.</exception>
+            /// or the transpose moves cells of an array formula, or an array formula moves into a table. Or a table moves to cells
+            /// of a different table.</exception>
             internal IDisposable Begin()
             {
                 if (_steps.Count > 0 && _sheet.ArrayFormulaChecksSuspended == 0)
@@ -670,6 +724,8 @@ namespace ClosedXML.Excel
                     ThrowIfPartlyDeleted(ranges);
                     foreach (var range in ranges)
                         _tableCheck?.ThrowIfTableGetsArrayFormula(range.Range, range.Current);
+
+                    TableOverlapCheck.ThrowIfTablesOverlap(_sheet, _shifts, _resizedTable);
                 }
 
                 return SuspendChecks(_sheet);
