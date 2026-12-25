@@ -1,6 +1,9 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Excel.CalcEngine.Exceptions;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -28,6 +31,9 @@ public class ArraySizeLimitTests
     [TestCase("MINVERSE(Sheet1!1:1048576)")]
     [TestCase("MMULT(Sheet1!1:1048576,1)")]
     [TestCase("MMULT(ROW(Sheet1!A:A),COLUMN(Sheet1!1:1))")]
+    [TestCase("XNPV(0.1,Sheet1!1:1048576,Sheet1!1:1048576)")]
+    [TestCase("XNPV(0.1,1,TRANSPOSE(Sheet1!1:1048576))")]
+    [TestCase("XIRR(Sheet1!1:1048576,1)")]
     [Issue("327")]
     public void Too_large_array_is_number_error(string formula)
     {
@@ -66,6 +72,32 @@ public class ArraySizeLimitTests
         var ws = wb.AddWorksheet();
 
         Assert.AreEqual(XLError.NumberInvalid, ws.EvaluateFormula("TRANSPOSE(1:1048576)").Value);
+    }
+
+    [Test]
+    [Issue("327")]
+    public void Cancellation_stops_copy_of_evaluated_array()
+    {
+        using var source = new CancellationTokenSource();
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = source.Token });
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        source.CancelAfter(TimeSpan.FromMilliseconds(50));
+
+        // The array is a view of the cells, so the copy is the only long step.
+        Assert.Throws<OperationCanceledException>(() => ws.EvaluateFormula("TRANSPOSE(A:BL)"));
+    }
+
+    [Test]
+    [Issue("327")]
+    public void Allocation_of_too_large_array_throws_exception_of_function()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        var ctx = new CalcContext(ws.Workbook.CalcEngine, CultureInfo.InvariantCulture, ws.Workbook, ws, null);
+
+        Assert.Throws<ArrayTooLargeException>(() => ctx.AllocateArray<int>(ClosedXML.Excel.CalcEngine.Array.MaxItems + 1));
+        Assert.Throws<ArrayTooLargeException>(() => ctx.AllocateArray<int>(XLHelper.MaxRowNumber, 65));
     }
 
     /// <summary>

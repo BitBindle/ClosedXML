@@ -567,6 +567,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static OneOf<List<(double Amount, double Years)>, XLError> GetDatedCashFlows(CalcContext ctx, AnyValue values, AnyValue dates)
         {
+            // A blank cell is an amount of 0, so the lists get an item for each cell.
+            if (CalcContext.GetItemCount(values) > Array.MaxItems || CalcContext.GetItemCount(dates) > Array.MaxItems)
+                return XLError.NumberInvalid;
+
             var amounts = new List<double>();
             foreach (var value in ctx.GetAllValues(values))
             {

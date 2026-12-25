@@ -75,6 +75,7 @@ namespace ClosedXML.Excel
                 var values = new XLCellValue[array.Height, array.Width];
                 for (var row = 0; row < array.Height; row++)
                 {
+                    worksheet.Workbook.CancellationToken.ThrowIfCancellationRequested();
                     for (var column = 0; column < array.Width; column++)
                         values[row, column] = ToValue(array[row, column]);
                 }

@@ -530,6 +530,17 @@ internal sealed class CalcContext
         }
     }
 
+    /// <summary>
+    /// Get the number of items that <see cref="GetAllValues"/> returns for the <paramref name="value"/>.
+    /// </summary>
+    internal static long GetItemCount(AnyValue value)
+    {
+        if (value.TryPickScalar(out _, out var collection))
+            return 1;
+
+        return collection.TryPickT0(out var array, out var reference) ? (long)array.Height * array.Width : reference.NumberOfCells;
+    }
+
     internal IEnumerable<ScalarValue> GetAllValues(AnyValue value)
     {
         if (value.TryPickScalar(out var scalar, out var collection))

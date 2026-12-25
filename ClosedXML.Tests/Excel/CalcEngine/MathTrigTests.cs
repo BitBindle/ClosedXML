@@ -1254,6 +1254,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(9007195909437503d, XLWorkbook.EvaluateExpr("LCM(94906249,94906247)"));
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("LCM(94906267,94906271)"));
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("LCM(SEQUENCE(1000))"));
+
+            // The order of the arguments does not change the result.
+            Assert.AreEqual(0d, XLWorkbook.EvaluateExpr("LCM(0,94906267,94906271)"));
+            Assert.AreEqual(0d, XLWorkbook.EvaluateExpr("LCM(94906267,94906271,0)"));
+            Assert.AreEqual(0d, XLWorkbook.EvaluateExpr("LCM(94906267,94906271,0,94906267,94906271)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("LCM(94906267,94906271,1/0)"));
         }
 
         [TestCase]
