@@ -259,6 +259,10 @@ A field can't have the name of another field. If a header cell, `IXLTableField.N
 or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
 header cell gets a blank value or an empty text, the field gets a name such as *Column1*.
 
+`IXLRange.Transpose` can move the tables below and beside the range. If a table would overlap a different table or the
+autofilter of the sheet, the method throws `InvalidOperationException` and does not change the sheet. It also throws
+if a table would lose its last data row, or if an array formula with more than one cell would move into a table.
+
 The text of a rich text in a header cell is also the name of the field. Each change of the rich text
 renames the field and keeps the formats. If another field has the new text, the change throws
 `ArgumentException`. This includes the text after each `AddText`. After `ClearText`, the field and the

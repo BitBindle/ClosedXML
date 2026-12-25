@@ -1724,7 +1724,7 @@ namespace ClosedXML.Tests.Excel
             ws1.Tables.Add(original);
             var ws2 = wb.Worksheets.Add("Sheet2") as XLWorksheet;
 
-            var copy = (original as XLTable).CopyTo(ws2, false);
+            var copy = (original as XLTable).CopyTo(ws2, false, original.Name);
 
             AssertTablesAreEqual(original, copy);
 
