@@ -283,7 +283,7 @@ namespace ClosedXML.Excel
                     CellsUsedInternal(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c.Point != firstCell.Point).ToList<XLCell>();
                 cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
                                                & ~XLClearOptions.MergedRanges
-                                               & ~XLClearOptions.NormalFormats, true));
+                                               & ~XLClearOptions.NormalFormats, calledFromRange: true, readTableFields: false));
                 Worksheet.ReadTableFields(SheetRange);
 
                 // When a range is merged, remaining cells of the area take on the format of the first cell
@@ -384,7 +384,7 @@ namespace ClosedXML.Excel
             {
                 // We'll clear the conditional formatting, data validations, sparklines
                 // and merged ranges later down.
-                cell.Clear(cellClearOptions, true);
+                cell.Clear(cellClearOptions, calledFromRange: true, readTableFields: false);
             }
 
             if (clearOptions.HasFlag(XLClearOptions.ConditionalFormats))
@@ -1288,6 +1288,9 @@ namespace ClosedXML.Excel
                 RangeAddress.FirstAddress.ColumnNumber, RangeAddress.LastAddress.ColumnNumber);
 
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
+            foreach (var table in Worksheet.Tables)
+                table.ReadColumnFormulas(insertedRows, isDelete: false);
+
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
             if (!onlyUsedCells)
@@ -1426,6 +1429,12 @@ namespace ClosedXML.Excel
 
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
             Worksheet.SparklineGroups.Remove(this);
+
+            if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
+            {
+                foreach (var table in Worksheet.Tables)
+                    table.ReadColumnFormulas(SheetRange, isDelete: true);
+            }
 
             // Shift formulas first
             var deletedArea = new SheetArea(Worksheet.Name, Area.FromRangeAddress(RangeAddress));

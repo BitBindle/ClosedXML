@@ -226,6 +226,21 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the new formulas of the columns before an insert or a delete of rows.
+        /// </summary>
+        /// <param name="changedArea">The area of the new cells or of the deleted cells.</param>
+        /// <param name="isDelete">Does the change delete the cells?</param>
+        internal void ReadColumnFormulas(Area changedArea, Boolean isDelete)
+        {
+            // An insert below the last data row can also add rows to the table.
+            if (!RangeAddress.IsValid || changedArea.TopRow > Area.BottomRow + 1 || changedArea.BottomRow < Area.TopRow)
+                return;
+
+            foreach (var field in _fieldNames.Values)
+                field.ReadCalculatedColumnFormula(isDelete);
+        }
+
+        /// <summary>
         /// Move the fields with their header cells after a sort moved the cells to other columns.
         /// </summary>
         /// <param name="sortedArea">The sorted area. It has the header row.</param>
@@ -244,9 +259,14 @@ namespace ClosedXML.Excel
                     foreach (var (name, field) in fieldsByColumn[oldColumns[i]])
                     {
                         if (isInTable)
+                        {
                             field.Index = newColumn - area.LeftColumn;
+                            field.CalculatedColumnFormula?.MoveToField();
+                        }
                         else
+                        {
                             _fieldNames.Remove(name);
+                        }
                     }
                 }
 
@@ -322,6 +342,7 @@ namespace ClosedXML.Excel
                 var name = names[i];
                 var field = newFieldNames[name];
                 field.Index = i;
+                field.CalculatedColumnFormula?.MoveToField();
                 if (field.Name != name)
                     field.SetNameFromCell(name);
                 else if (isNewField[i] && ShowTotalsRow)
@@ -983,6 +1004,7 @@ namespace ClosedXML.Excel
 
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
+            ReadColumnFormulas(Area, isDelete: false);
 
             var existingHeaders = this.FieldNames.Keys;
             var newHeaders = new HashSet<string>();

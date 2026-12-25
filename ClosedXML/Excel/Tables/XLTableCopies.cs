@@ -27,7 +27,7 @@ namespace ClosedXML.Excel
         internal bool TryGetTable(XLTable table, [NotNullWhen(true)] out XLTable? copy) => _tables.TryGetValue(table, out copy);
 
         /// <summary>
-        /// Get the copies of the fields that their table still had at the copy.
+        /// Get the copies of the fields. The result does not have a field that the table lost before the copy.
         /// </summary>
         internal IReadOnlyList<XLTableField> GetFields(IReadOnlyList<XLTableField> fields)
         {

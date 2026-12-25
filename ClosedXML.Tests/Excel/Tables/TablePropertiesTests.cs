@@ -56,6 +56,9 @@ public class TablePropertiesTests
         ("delete of the sheet of an other table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Delete(), "SUM(#REF!)"),
         ("unknown table", "SUM(Unknown[x],T[unknown])", ws => ws.Table("T").Field("a").Name = "x", "SUM(Unknown[x],T[unknown])"),
         ("sort of the columns", "A2*2", ws => ws.Range("B1:C4").SortLeftToRight(XLSortOrder.Descending), "#REF!*2"),
+        ("sort and insert of columns", "B2*2", ws => { ws.Range("B1:C4").SortLeftToRight(XLSortOrder.Descending); ws.Column(2).InsertColumnsBefore(1); }, "A2*2"),
+        ("insert, sort and insert of columns", "B2*2", ws => { ws.Column(1).InsertColumnsBefore(1); ws.Range("C1:D4").SortLeftToRight(XLSortOrder.Descending); ws.Column(3).InsertColumnsBefore(1); }, "B2*2"),
+        ("sort of the columns to the right", "T[[#This Row],[a]]+D2", ws => { ws.Range("B1:C4").SortLeftToRight(XLSortOrder.Descending); ws.Range("A1:B4").SortLeftToRight(XLSortOrder.Descending); ws.Column(2).InsertColumnsBefore(1); }, "T[[#This Row],[a]]+C2"),
         ("not valid formula", "A2*", ws => ws.Row(1).InsertRowsAbove(1), "A2*"),
     }.Select(change => new TestCaseData(change.Formula, change.Change, change.Expected).SetArgDisplayNames(change.Name)).ToArray();
 
@@ -104,6 +107,81 @@ public class TablePropertiesTests
         Assert.IsNull(GetColumnFormula(wb));
     }
 
+    [TestCase("A2*2", "A3*3", "A4*3")]
+    [TestCase("A2*2", null, "A4*2")]
+    [TestCase("A2*2", null, null)]
+    [Issue("243")]
+    public void New_formula_of_all_cells_replaces_the_formula_when_the_loaded_cells_are_different(string firstFormula, string secondFormula, string thirdFormula)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*3", firstFormula, secondFormula, thirdFormula);
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual("T[[#This Row],[a]]*3", GetColumnFormula(wb));
+
+        foreach (var cell in wb.Table("T").Field("c").DataCells)
+            cell.FormulaA1 = $"A{cell.Address.RowNumber}*2";
+
+        Assert.AreEqual("A2*2", GetColumnFormula(wb));
+    }
+
+    [TestCase("A2*2", "A3*3", "A4*3", 2)]
+    [TestCase("A2*2", "A3*3", "A4*3", 3)]
+    [TestCase("A2*2", null, null, 2)]
+    [TestCase("E3*2", "A3*3", "E3*2", 3)]
+    [Issue("243")]
+    public void Delete_of_rows_does_not_change_the_formula_of_the_column(string firstFormula, string secondFormula, string thirdFormula, int deletedRow)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*4", firstFormula, secondFormula, thirdFormula);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+
+        ws.Row(deletedRow).Delete();
+        ws.Row(3).Delete();
+
+        Assert.AreEqual("T[[#This Row],[a]]*4", GetColumnFormula(wb));
+
+        ws.Row(2).InsertRowsAbove(1);
+        ws.Row(3).Delete();
+
+        Assert.AreEqual("T[[#This Row],[a]]*4", GetColumnFormula(wb));
+    }
+
+    [TestCase("insert", "$A2*3")]
+    [TestCase("delete", "$A2*3")]
+    [TestCase("append", "$A2*3")]
+    [TestCase("resize", "$A2*3")]
+    [TestCase("save", "$A2*3")]
+    [TestCase("insert after a removal of the formulas", null)]
+    [Issue("243")]
+    public void New_formula_of_the_column_stays_after_a_change_of_the_rows(string change, string expected)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*2", "A2*2", "A3*2", "A4*2");
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S");
+        var table = wb.Table("T");
+        foreach (var cell in table.Field("c").DataCells)
+        {
+            if (expected is null)
+                cell.Value = 5;
+            else
+                cell.FormulaR1C1 = "RC1*3";
+        }
+
+        if (change.StartsWith("insert"))
+            ws.Row(3).InsertRowsAbove(1);
+        else if (change == "delete")
+            ws.Row(3).Delete();
+        else if (change == "append")
+            table.AppendData(new[] { (1, 2) });
+        else if (change == "resize")
+            table.Resize("A1:C6");
+        else
+            wb.SaveAs(new MemoryStream());
+
+        ws.Cell("C2").FormulaA1 = "1+1";
+
+        Assert.AreEqual(expected, GetColumnFormula(wb));
+    }
+
     [Test]
     [Issue("243")]
     public void New_rows_do_not_change_the_formula_of_the_column()
@@ -140,6 +218,28 @@ public class TablePropertiesTests
         wb.Table("T").CopyTo(otherWorkbook.AddWorksheet());
 
         Assert.AreEqual("SUM(T[a],Other[x])", GetColumnFormula(otherWorkbook));
+    }
+
+    [TestCase("copy of the sheet")]
+    [TestCase("copy of the table")]
+    [TestCase("copy to an other workbook")]
+    [Issue("243")]
+    public void Copy_does_not_have_the_deleted_columns_of_a_formula(string change)
+    {
+        using var file = CreateFile("T[[#This Row],[a]]*2+SUM(T[[a]:[b]],T[#Data])");
+        using var wb = new XLWorkbook(file);
+        wb.Table("T").Field("a").Delete();
+        using var otherWorkbook = new XLWorkbook();
+        var target = change == "copy to an other workbook" ? otherWorkbook : wb;
+        var copy = change switch
+        {
+            "copy of the sheet" => wb.Worksheet("S").CopyTo("Copy").Tables.First(),
+            "copy of the table" => wb.Table("T").CopyTo(wb.AddWorksheet("Copy")),
+            _ => wb.Table("T").CopyTo(otherWorkbook.AddWorksheet())
+        };
+        copy.Name = "New";
+
+        Assert.AreEqual("#REF!*2+SUM(New[b],New[#Data])", GetColumnFormula(target, "New"));
     }
 
     [Test]
@@ -427,6 +527,8 @@ public class TablePropertiesTests
     [TestCase("cell", "Column1", "b", "c")]
     [TestCase("range", "Column1", "Column2", "c")]
     [TestCase("row", "Column1", "Column2", "Column3")]
+    [TestCase("cells", "Column1", "b", "Column3")]
+    [TestCase("formats of the cells", "a", "b", "c")]
     [TestCase("sheet", "Column1", "Column2", "Column3")]
     [TestCase("formats", "a", "b", "c")]
     [TestCase("sort", "x1", "y1", "z1")]
@@ -450,6 +552,12 @@ public class TablePropertiesTests
                 break;
             case "row":
                 ws.Row(1).Clear();
+                break;
+            case "cells":
+                ws.Cells("A1:A2,C1,J9").Clear();
+                break;
+            case "formats of the cells":
+                ws.Cells("A1:C1").Clear(XLClearOptions.AllFormats);
                 break;
             case "sheet":
                 ws.Clear(XLClearOptions.Contents);

@@ -23,7 +23,8 @@ namespace ClosedXML.Excel
         private string _text;
 
         /// <summary>
-        /// The formula that the cells had after the load, or <c>null</c> if no cell had a formula.
+        /// The formula that all data cells have without a change by the user. It is empty if no cell has a formula. It is
+        /// <c>null</c> if the cells have different formulas.
         /// </summary>
         private string? _cellText;
 
@@ -31,6 +32,12 @@ namespace ClosedXML.Excel
         /// The cell that the relative references of both texts belong to.
         /// </summary>
         private Point _origin;
+
+        /// <summary>
+        /// Must the next delete read the formulas of the data cells again? A delete can leave cells with only one formula.
+        /// This is not a new formula from the user.
+        /// </summary>
+        private bool _readCellsAfterDelete;
 
         private XLCalculatedColumnFormula(XLTableField field, Point origin, string text, bool isArray, string? cellText, Dictionary<string, ColumnReference> references)
         {
@@ -53,9 +60,14 @@ namespace ClosedXML.Excel
         internal static XLCalculatedColumnFormula Create(XLTableField field, string text, bool isArray)
         {
             var origin = field.FirstDataPoint;
+            return Create(field, origin, text, isArray, GetCellText(field.OwnerTable, GetDataRows(field), origin));
+        }
+
+        private static XLCalculatedColumnFormula Create(XLTableField field, Point origin, string text, bool isArray, string? cellText)
+        {
             var references = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
             var boundText = Modify(text, field, origin, new BindVisitor(field.OwnerTable, references));
-            return new XLCalculatedColumnFormula(field, origin, boundText, isArray, GetCellText(field, origin), references);
+            return new XLCalculatedColumnFormula(field, origin, boundText, isArray, cellText, references);
         }
 
         /// <summary>
@@ -86,6 +98,14 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void Shift(XLCellShift shift)
         {
+            // The cells already have their new places, but the table has its old area.
+            (int First, int Last)? newRows = null;
+            var readCells = _readCellsAfterDelete && Table.RangeAddress.IsValid;
+            _readCellsAfterDelete = false;
+            if (readCells && GetDataRows(_field) is { } rows &&
+                shift.Apply(new Area(rows.First, Table.Area.LeftColumn, rows.Last, Table.Area.RightColumn)) is { } newArea)
+                newRows = (newArea.TopRow, newArea.BottomRow);
+
             if (shift.Sheet == Table.Worksheet && Table.RangeAddress.IsValid)
                 MoveOriginOutOf(shift);
 
@@ -96,6 +116,9 @@ namespace ClosedXML.Excel
 
             if (shift.Sheet == Table.Worksheet && shift.Apply(new Area(_origin)) is { } newOrigin)
                 _origin = newOrigin.FirstPoint;
+
+            if (readCells)
+                _cellText = GetCellText(Table, newRows, _origin);
         }
 
         /// <summary>
@@ -109,13 +132,42 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Do the data cells still have the formula of the load? The result is also <c>true</c>, if they had no formula and
-        /// have none now.
+        /// Move the formula with its field after a change of the position of the field in the table.
         /// </summary>
-        /// <param name="formulaR1C1">The formula of all data cells. It is empty if they have no formula.</param>
-        internal bool IsFormulaOfCells(string formulaR1C1)
+        internal void MoveToField()
         {
-            return _cellText is null ? formulaR1C1.Length == 0 : formulaR1C1 == Convert(_cellText, FormulaConversionType.A1ToR1C1, _origin);
+            MoveOriginTo(new Point(_origin.Row, _field.FirstDataPoint.Column));
+        }
+
+        /// <summary>
+        /// Get the formula of the column after the changes of the data cells. If the user gave all data cells a new formula,
+        /// it is the formula of the column.
+        /// </summary>
+        /// <param name="isBeforeDelete">Will a delete of cells follow?</param>
+        /// <returns>The formula, or <c>null</c> if the user removed the formulas of all data cells.</returns>
+        internal XLCalculatedColumnFormula? ReadCells(bool isBeforeDelete)
+        {
+            var formula = this;
+            var cellText = GetCellText(Table, GetDataRows(_field), _origin);
+            if (cellText is not null && !IsFormulaOfCells(cellText))
+            {
+                if (cellText.Length == 0)
+                    return null;
+
+                var firstCell = Table.Worksheet.Cell(_field.FirstDataPoint.Row, _origin.Column);
+                formula = Create(_field, _origin, cellText, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, cellText);
+            }
+
+            formula._readCellsAfterDelete = isBeforeDelete;
+            return formula;
+        }
+
+        private bool IsFormulaOfCells(string cellText)
+        {
+            return _cellText is not null &&
+                   (cellText == _cellText || (cellText.Length > 0 && _cellText.Length > 0 && ToR1C1(cellText) == ToR1C1(_cellText)));
+
+            string ToR1C1(string text) => Convert(text, FormulaConversionType.A1ToR1C1, _origin);
         }
 
         /// <summary>
@@ -140,14 +192,28 @@ namespace ClosedXML.Excel
             if (!isRemoved)
                 return;
 
-            var area = Table.Area;
-            var firstRow = _field.FirstDataPoint.Row;
-            var lastRow = Table.ShowTotalsRow ? area.BottomRow - 1 : area.BottomRow;
-            int? row = shift.Area.TopRow > firstRow ? firstRow : shift.Area.BottomRow < lastRow ? shift.Area.BottomRow + 1 : null;
-            if (row is null)
+            if (GetDataRows(_field) is not { } rows)
                 return;
 
-            var newOrigin = new Point(row.Value, _origin.Column);
+            if (shift.Area.TopRow > rows.First)
+                MoveOriginTo(new Point(rows.First, _origin.Column));
+            else if (shift.Area.BottomRow < rows.Last)
+                MoveOriginTo(new Point(shift.Area.BottomRow + 1, _origin.Column));
+        }
+
+        /// <summary>
+        /// Get the data rows of the table, or <c>null</c> if the table has no data row.
+        /// </summary>
+        private static (int First, int Last)? GetDataRows(XLTableField field)
+        {
+            var table = field.OwnerTable;
+            var firstRow = field.FirstDataPoint.Row;
+            var lastRow = table.ShowTotalsRow ? table.Area.BottomRow - 1 : table.Area.BottomRow;
+            return firstRow <= lastRow ? (firstRow, lastRow) : null;
+        }
+
+        private void MoveOriginTo(Point newOrigin)
+        {
             _text = MoveText(_text, _origin, newOrigin);
             if (_cellText is not null)
                 _cellText = MoveText(_cellText, _origin, newOrigin);
@@ -155,22 +221,39 @@ namespace ClosedXML.Excel
             _origin = newOrigin;
         }
 
-        private static string? GetCellText(XLTableField field, Point origin)
+        /// <summary>
+        /// Get the formula of all data cells in the column of the <paramref name="origin"/>. A change of the columns can
+        /// come before the change of the field, so the method does not use the position of the field.
+        /// </summary>
+        /// <returns>
+        /// The formula for the <paramref name="origin"/>. It is empty if no cell has a formula. It is <c>null</c> if the
+        /// formulas are different.
+        /// </returns>
+        private static string? GetCellText(XLTable table, (int First, int Last)? dataRows, Point origin)
         {
-            var table = field.OwnerTable;
-            var lastRow = table.ShowTotalsRow ? table.Area.BottomRow - 1 : table.Area.BottomRow;
-            if (lastRow < origin.Row)
-                return null;
+            if (dataRows is not { } rows)
+                return string.Empty;
 
-            var formulas = table.Worksheet.Internals.CellsCollection.FormulaSlice;
-            using var enumerator = formulas.GetForwardEnumerator(new Area(origin, new Point(lastRow, origin.Column)));
+            var dataCells = new Area(rows.First, origin.Column, rows.Last, origin.Column);
+            var blankCount = dataCells.Height;
+            string? firstFormula = null;
+            using var enumerator = table.Worksheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(dataCells);
             while (enumerator.MoveNext())
             {
-                if (enumerator.Current is { } formula)
-                    return MoveText(formula.A1, enumerator.Point, origin);
+                if (enumerator.Current is not { } formula)
+                    continue;
+
+                --blankCount;
+                var formulaR1C1 = Convert(formula.A1, FormulaConversionType.A1ToR1C1, enumerator.Point);
+                firstFormula ??= formulaR1C1;
+                if (formulaR1C1 != firstFormula)
+                    return null;
             }
 
-            return null;
+            if (firstFormula is null)
+                return string.Empty;
+
+            return blankCount == 0 ? Convert(firstFormula, FormulaConversionType.R1C1ToA1, origin) : null;
         }
 
         /// <summary>
@@ -178,7 +261,7 @@ namespace ClosedXML.Excel
         /// </summary>
         private static string MoveText(string text, Point origin, Point newOrigin)
         {
-            return origin == newOrigin
+            return origin == newOrigin || text.Length == 0
                 ? text
                 : Convert(Convert(text, FormulaConversionType.A1ToR1C1, origin), FormulaConversionType.R1C1ToA1, newOrigin);
         }
@@ -198,7 +281,7 @@ namespace ClosedXML.Excel
 
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
-            return XLCellFormula.ShiftText(text, field.OwnerTable.Worksheet.Name, origin, visitor);
+            return text.Length == 0 ? text : XLCellFormula.ShiftText(text, field.OwnerTable.Worksheet.Name, origin, visitor);
         }
 
         /// <summary>
@@ -207,8 +290,9 @@ namespace ClosedXML.Excel
         /// <param name="Table">The table of the reference.</param>
         /// <param name="HasTable">Does the reference have the name of the table?</param>
         /// <param name="Rows">The rows of the reference.</param>
-        /// <param name="Fields">The columns of the reference. The list is empty if the reference has no column.</param>
-        private sealed record ColumnReference(XLTable Table, bool HasTable, StructuredReferenceArea Rows, IReadOnlyList<XLTableField> Fields)
+        /// <param name="HasColumns">Does the reference have columns? The table can have lost them.</param>
+        /// <param name="Fields">The columns of the reference.</param>
+        private sealed record ColumnReference(XLTable Table, bool HasTable, StructuredReferenceArea Rows, bool HasColumns, IReadOnlyList<XLTableField> Fields)
         {
             /// <summary>
             /// Get the first and the last column that the table still has.
@@ -221,7 +305,7 @@ namespace ClosedXML.Excel
                 if (!isInWorkbook || !Table.RangeAddress.IsValid)
                     return false;
 
-                if (Fields.Count == 0)
+                if (!HasColumns)
                     return true;
 
                 if (Fields.FirstOrDefault(Table.HasField) is not { } firstField)
@@ -275,7 +359,7 @@ namespace ClosedXML.Excel
                     name = $"_ClosedXML.Column.{++_lastNameNumber}";
                 } while (ctx.Formula.Contains(name, StringComparison.OrdinalIgnoreCase));
 
-                _references.Add(name, new ColumnReference(table, hasTable, area, fields));
+                _references.Add(name, new ColumnReference(table, hasTable, area, fields.Count > 0, fields));
                 return TransformedSymbol.ToText(ctx.Formula, range, name);
             }
         }

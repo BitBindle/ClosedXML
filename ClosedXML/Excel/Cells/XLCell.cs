@@ -691,10 +691,13 @@ namespace ClosedXML.Excel
 
         public IXLCell Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
-            return Clear(clearOptions, false);
+            return Clear(clearOptions, calledFromRange: false, readTableFields: true);
         }
 
-        internal IXLCell Clear(XLClearOptions clearOptions, bool calledFromRange)
+        /// <param name="clearOptions">What to clear.</param>
+        /// <param name="calledFromRange">Does the caller clear all cells of a merged range and check the array formulas?</param>
+        /// <param name="readTableFields">Change the tables to the new contents? If not, the caller does it after all cells.</param>
+        internal IXLCell Clear(XLClearOptions clearOptions, bool calledFromRange, bool readTableFields)
         {
             //Note: We have to check if the cell is part of a merged range. If so we have to clear the whole range
             //Checking if called from range to avoid stack overflow
@@ -715,8 +718,7 @@ namespace ClosedXML.Excel
                     SliceCellValue = Blank.Value;
                     WriteFormulaA1(null);
 
-                    // A caller that clears more cells changes the tables one time after all cells.
-                    if (!calledFromRange)
+                    if (readTableFields)
                         Worksheet.ReadTableFields(new Area(Point));
                 }
 

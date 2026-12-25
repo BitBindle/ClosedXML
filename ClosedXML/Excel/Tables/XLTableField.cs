@@ -382,14 +382,27 @@ namespace ClosedXML.Excel
         /// </summary>
         internal (string Text, bool IsArray)? GetCalculatedColumnFormula()
         {
-            if (IsConsistentFormula())
+            if (CalculatedColumnFormula is not null)
             {
-                var firstCell = (XLCell)Column.Cells().Skip(table.ShowHeaderRow ? 1 : 0).First();
-                if (CalculatedColumnFormula?.IsFormulaOfCells(firstCell.FormulaR1C1) != true)
-                    return firstCell.HasFormula ? (firstCell.FormulaA1, firstCell.HasDynamicFormula || firstCell.HasArrayFormula) : null;
+                ReadCalculatedColumnFormula(isBeforeDelete: false);
+                return CalculatedColumnFormula?.GetFormula();
             }
 
-            return CalculatedColumnFormula?.GetFormula();
+            if (!IsConsistentFormula())
+                return null;
+
+            var firstCell = (XLCell)Column.Cells().Skip(table.ShowHeaderRow ? 1 : 0).First();
+            return firstCell.HasFormula ? (firstCell.FormulaA1, firstCell.HasDynamicFormula || firstCell.HasArrayFormula) : null;
+        }
+
+        /// <summary>
+        /// Change the formula of the column to the formula that the user gave all data cells. Call the method before a change
+        /// of the data rows, because a new row has no formula.
+        /// </summary>
+        /// <param name="isBeforeDelete">Is the change a delete?</param>
+        internal void ReadCalculatedColumnFormula(Boolean isBeforeDelete)
+        {
+            CalculatedColumnFormula = CalculatedColumnFormula?.ReadCells(isBeforeDelete);
         }
 
         public bool IsConsistentStyle()
