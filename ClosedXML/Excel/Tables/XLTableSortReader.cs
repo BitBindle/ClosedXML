@@ -69,7 +69,7 @@ namespace ClosedXML.Excel
         /// </summary>
         private static (Int32 Column, XLSortOrder Order)? ReadItem(XLTable table, String item, XLSortOrder defaultOrder)
         {
-            var fields = table.FieldNames;
+            var fields = table.GetCalculatedFieldNames();
             if (fields.TryGetValue(item.Trim(), out var field))
                 return (field.Index + 1, defaultOrder);
 

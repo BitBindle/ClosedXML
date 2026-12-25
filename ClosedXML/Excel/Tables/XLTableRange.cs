@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace ClosedXML.Excel
 {
@@ -10,31 +9,11 @@ namespace ClosedXML.Excel
         private readonly XLTable _table;
         private readonly XLRange _range;
 
-        /// <summary>
-        /// The fields with a name from a header formula at the first search of a name, or <c>null</c> if the table had none.
-        /// </summary>
-        private IReadOnlyDictionary<String, XLTableField>? _fieldsFromFormulas;
-
         public XLTableRange(XLRange range, XLTable table)
             : base(range.RangeAddress, range.Style)
         {
             _table = table;
             _range = range;
-        }
-
-        /// <summary>
-        /// Gets the position of the field with the name. A read of a row can calculate the workbook, and then a header formula
-        /// can give its field a new name. A loop over the rows needs the same column for each row. So the old name also finds
-        /// the field, while a formula gives the name.
-        /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">The table does not have the field.</exception>
-        internal Int32 GetFieldIndex(String name)
-        {
-            _fieldsFromFormulas ??= _table.GetFieldsFromFormulas();
-            if (_fieldsFromFormulas?.GetValueOrDefault(name) is { } field && _table.HasNameFromFormula(field))
-                return field.Index;
-
-            return _table.GetFieldIndex(name);
         }
 
         IXLTableRow IXLTableRange.FirstRow()
@@ -275,10 +254,10 @@ namespace ClosedXML.Excel
             if (XLHelper.IsValidColumn(column))
             {
                 Int32 coNum = XLHelper.GetColumnNumberFromLetter(column);
-                return coNum > ColumnCount() ? Column(GetFieldIndex(column) + 1) : Column(coNum);
+                return coNum > ColumnCount() ? Column(_table.GetFieldIndex(column) + 1) : Column(coNum);
             }
 
-            return Column(GetFieldIndex(column) + 1);
+            return Column(_table.GetFieldIndex(column) + 1);
         }
     }
 }

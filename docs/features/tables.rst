@@ -276,8 +276,12 @@ workbook. The workbook in memory keeps its formulas.
 
 A read of `IXLTableField.Name` does not calculate the formula. Some operations first calculate the header cells
 that need it. Examples are `AsNativeDataTable`, `AsDynamicEnumerable`, a hide of the header row, and a copy of
-the table or of its sheet. A pivot table that uses the table also does this. A search for an unknown name has the
-same effect, for example `Field("Sales")` or `Sort("Sales")`.
+the table or of its sheet. A pivot table that uses the table also does this.
+
+A search by name also calculates first, for example `Field("Sales")` or `Sort("Sales")`. A name always means the
+column that has this name now. So a search for the old name of a header formula throws
+`ArgumentOutOfRangeException`. If you keep a name from `IXLTableField.Name` in a variable, calculate the workbook
+before you read the name.
 
 A copy has the same field names as the table. If a header formula has a different result in the new sheet, the name
 replaces the formula in the copy.

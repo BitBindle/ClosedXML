@@ -539,24 +539,148 @@ internal class TableHeaderFormulaTests
 
     [Test]
     [Issue("256")]
-    public void Row_finds_the_old_and_the_new_name_when_a_read_calculates_the_header_cell([Values("b", "first")] string name)
+    public void Row_finds_the_name_of_a_formula_without_a_result()
     {
         using var wb = CreateWorkbook(out var table, "\"b\"");
         SetFormulasWithoutResults(table);
+
+        CollectionAssert.AreEqual(new XLCellValue[] { 2, 3, 4 }, table.DataRange!.Rows().Select(row => row.Field("first").Value));
+        SetFormulasWithoutResults(table);
+        Assert.AreEqual(4, table.DataRange!.Rows(row => row.Field("first").GetDouble() > 3).Single().RowNumber());
+        SetFormulasWithoutResults(table);
+        Assert.AreEqual("B2:B4", table.DataRange!.Column("first").RangeAddress.ToString());
+        SetFormulasWithoutResults(table);
+        Assert.AreEqual(1, table.Field("first").Index);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Row_does_not_find_the_old_name_of_a_formula_without_a_result()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        SetFormulasWithoutResults(table);
+        var rowCount = 0;
+
+        // The search throws at the first row. A read in a later row can't change the meaning of the name.
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.DataRange!.Rows(row =>
+        {
+            ++rowCount;
+            return row.Field("b").GetDouble() + row.Field("c").GetDouble() > 0;
+        }).Count());
+
+        Assert.AreEqual(1, rowCount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.Field("b"));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Row_finds_the_column_that_has_the_name_now_when_a_different_column_had_it_before()
+    {
+        using var wb = CreateWorkbook(out var table, "H2");
+        var ws = table.Worksheet;
+        ws.Cell("A1").FormulaA1 = "H1";
+        ws.Cell("H1").Value = "Jan";
+        ws.Cell("H2").Value = "Feb";
+        wb.RecalculateAllFormulas();
+        var dataRange = table.DataRange!;
+        Assert.AreEqual("x", dataRange.FirstRow().Field("Jan").Value);
+        Assert.AreEqual(2, dataRange.FirstRow().Field("Feb").Value);
+
+        ws.Cell("H1").Value = "Feb";
+        ws.Cell("H2").Value = "Mar";
+
+        Assert.AreEqual("x", dataRange.FirstRow().Field("Feb").Value);
+        Assert.AreEqual(2, dataRange.FirstRow().Field("Mar").Value);
+        Assert.Throws<ArgumentOutOfRangeException>(() => dataRange.FirstRow().Field("Jan"));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Row_finds_the_column_that_gets_the_old_name_of_a_formula_as_a_constant_text()
+    {
+        using var wb = CreateWorkbook(out var table, "H1");
+        var dataRange = table.DataRange!;
+        Assert.AreEqual(2, dataRange.FirstRow().Field("first").Value);
+        table.Worksheet.Cell("H1").Value = "second";
+        wb.RecalculateAllFormulas();
+
+        table.Field(0).Name = "first";
+
+        Assert.AreEqual("x", dataRange.FirstRow().Field("first").Value);
+        Assert.AreEqual(2, dataRange.FirstRow().Field("second").Value);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Row_finds_the_name_while_a_loop_writes_the_rows()
+    {
+        using var wb = CreateWorkbook(out var table, "\"n\"&C4");
         var dataRange = table.DataRange!;
 
-        var values = new List<XLCellValue>();
         foreach (var row in dataRange.Rows())
-        {
-            values.Add(row.Field(name).Value);
-            _ = row.Field("c").Value;
-        }
+            row.Field("nq").Value = row.RowNumber() * 10;
 
-        CollectionAssert.AreEqual(new XLCellValue[] { 2, 3, 4 }, values);
-        Assert.AreEqual("a,first,c", GetNames(table));
-        Assert.AreEqual(4, dataRange.Rows(row => row.Field("c").GetDouble() + row.Field(name).GetDouble() > 7).Single().RowNumber());
-        Assert.AreEqual(3, dataRange.FirstRow(row => row.Field(name).GetDouble() > 2)!.RowNumber());
-        Assert.AreEqual("B2:B4", dataRange.Column(name).RangeAddress.ToString());
+        CollectionAssert.AreEqual(new XLCellValue[] { 20, 30, 40 }, dataRange.Column(2).Cells().Select(cell => cell.Value));
+        dataRange.LastRow().Field("c").Value = "z";
+        Assert.AreEqual(40, dataRange.LastRow().Field("nz").Value);
+        Assert.Throws<ArgumentOutOfRangeException>(() => dataRange.LastRow().Field("nq"));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_uses_a_change_of_a_different_sheet()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var other = wb.AddWorksheet("Other");
+        other.Cell("A1").Value = "old";
+        table.Worksheet.Cell("B1").FormulaA1 = "Other!A1";
+        Assert.AreEqual(1, table.Field("old").Index);
+
+        other.Cell("A1").Value = "new";
+
+        Assert.AreEqual(1, table.Field("new").Index);
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.Field("old"));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_uses_the_last_result_of_a_formula_that_fails()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        table.Worksheet.Cell("B1").FormulaA1 = "B1&\"x\"";
+
+        Assert.AreEqual(1, table.Field("b").Index);
+        Assert.AreEqual(1, table.Field("b").Index);
+        Assert.IsTrue(table.Worksheet.Cell("B1").NeedsRecalculation);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_during_a_calculation_does_not_start_a_calculation()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("K1").FormulaA1 = "1&\"x\"";
+        ws.Cell("K2").FormulaA1 = "2&\"x\"";
+        ws.Cell("B1").FormulaA1 = "H1";
+        var indexes = new List<int>();
+        var needsCalculation = new List<bool>();
+        var records = new CallbackCollection<XLCalculationRecord>(() =>
+        {
+            // The first record comes before the calculation of the header cell.
+            if (indexes.Count > 0)
+                return;
+
+            indexes.Add(table.Field("b").Index);
+            needsCalculation.Add(ws.Cell("B1").NeedsRecalculation);
+        });
+
+        wb.RecalculateAllFormulas([], records);
+
+        CollectionAssert.AreEqual(new[] { 1 }, indexes);
+        CollectionAssert.AreEqual(new[] { true }, needsCalculation);
+        Assert.AreEqual(2, records.Count);
+        Assert.AreEqual(1, table.Field("first").Index);
     }
 
     [Test]
@@ -586,6 +710,19 @@ internal class TableHeaderFormulaTests
         CollectionAssert.AreEqual(new XLCellValue[] { 4, 3, 2 }, table.Worksheet.Range("B2:B4").Cells().Select(cell => cell.Value));
     }
 
+    [Test]
+    [Issue("256")]
+    public void Sort_finds_a_name_with_a_comma_of_a_formula_without_a_result()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        table.Worksheet.Cell("H1").Value = "x, y";
+        table.Worksheet.Cell("B1").FormulaA1 = "H1";
+
+        table.Sort("x, y DESC, a");
+
+        CollectionAssert.AreEqual(new XLCellValue[] { 4, 3, 2 }, table.Worksheet.Range("B2:B4").Cells().Select(cell => cell.Value));
+    }
+
     /// <summary>
     /// The header cell <c>B1</c> has the text <c>b</c> until a calculation gives it the text of <c>H1</c>.
     /// </summary>
@@ -596,6 +733,15 @@ internal class TableHeaderFormulaTests
         ws.Cell("B1").FormulaA1 = "H1";
         ws.Range("C2:C4").FormulaA1 = "ROW()";
         Assert.AreEqual("a,b,c", GetNames(table));
+    }
+
+    private sealed class CallbackCollection<T>(Action onAdd) : System.Collections.ObjectModel.Collection<T>
+    {
+        protected override void InsertItem(int index, T item)
+        {
+            onAdd();
+            base.InsertItem(index, item);
+        }
     }
 
     /// <summary>

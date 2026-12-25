@@ -88,7 +88,8 @@ namespace ClosedXML.Excel
         new IXLTable Clear(XLClearOptions clearOptions = XLClearOptions.All);
 
         /// <summary>
-        /// Get field of the table.
+        /// Get field of the table. If a header cell has a formula that needs a calculation, the method first calculates the
+        /// changed formulas of the workbook. Then it finds the column that has the name now.
         /// </summary>
         /// <param name="fieldName">Name of the field. Field names are case-insensitive.</param>
         /// <returns>Requested field.</returns>
