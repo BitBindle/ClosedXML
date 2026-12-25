@@ -266,16 +266,24 @@ overload with records to find the formula cells that use such an operation:
 * An equality of a text with ``æ``, ``œ``, ``þ`` or ``å`` and a text with
   ``ae``, ``oe``, ``th`` or ``aa``. This applies to the same operators and
   functions. The letters can have an accent, e.g. ``ǽ`` and ``aé``.
-* ``UNIQUE`` of a text with one of the characters in the last three points.
-* ``TEXT``, ``FIXED`` and ``DOLLAR`` of a number.
+* ``UNIQUE``, ``GROUPBY`` and ``PIVOTBY`` of a text with one of the characters in the last three points.
+* ``TEXT``, ``FIXED``, ``DOLLAR`` and ``USDOLLAR`` of a number.
+* ``ARRAYTOTEXT`` of an array with more than one item.
+* A text of ``GROUPBY`` and ``PIVOTBY`` for a total or for a generated header.
 * ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
   ``İ``.
 
-``XLCalculationRecordKind.EngineDifference`` marks these texts:
+``XLCalculationRecordKind.EngineDifference`` marks these texts and arguments:
 
+* A pattern or a replacement of ``REGEXTEST``, ``REGEXEXTRACT`` or
+  ``REGEXREPLACE`` with an item that .NET does not have.
+* A pattern of ``REGEXTEST``, ``REGEXEXTRACT`` or ``REGEXREPLACE`` that is too
+  long after the change to a pattern of .NET.
+* A text whose search with one of these functions needs too much time.
 * A ``MATCH`` lookup text or a criterion longer than 255 characters.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
 * A wildcard pattern with a ``~`` that is not followed by ``*``, ``?`` or ``~``.
+* Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
 
 A cell gets at most one record of each kind. The records don't change the
 values. ``RecalculateDirtyFormulas(failed, records)`` gives the records of the
