@@ -43,6 +43,48 @@ internal class XLPivotDataFieldTests
         }
     }
 
+    /// <summary>
+    /// Excel writes <c>baseField="0" baseItem="0"</c> also for a data field that does not use them. The field 0 can have no items.
+    /// </summary>
+    [TestCase("Normal", 0, 0, false)]
+    [TestCase("DifferenceFrom", 0, 0, false)]
+    [TestCase("Normal", 1, 0, true)]
+    [TestCase("DifferenceFrom", 1, 0, true)]
+    [TestCase("DifferenceFrom", 1, 100, false)]
+    [TestCase("DifferenceFrom", 9, 0, false)]
+    [Issue("353")]
+    public void Sheet_with_a_base_item_can_be_copied_to_a_different_workbook(string calculation, int baseField, int baseItem, bool hasItem)
+    {
+        using var file = CreateFileWithReversedCityItems();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var definition = document.WorkbookPart!.WorksheetParts.Single().PivotTableParts.Single().PivotTableDefinition!;
+            var dataField = definition.DataFields!.Elements<DataField>().Single();
+            dataField.BaseField = baseField;
+            dataField.BaseItem = (uint)baseItem;
+            if (calculation == "DifferenceFrom")
+                dataField.ShowDataAs = ShowDataAsValues.Difference;
+        }
+
+        using var source = new XLWorkbook(file);
+        var value = source.Worksheet(1).PivotTable("pt").Values.Single();
+        XLCellValue expected = hasItem ? "Oslo" : Blank.Value;
+        Assert.AreEqual(expected, value.BaseItemValue);
+
+        using var saved = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            source.Worksheet(1).CopyTo(wb, "Copy");
+            wb.SaveAs(saved, validate: true);
+        }
+
+        using var copy = new XLWorkbook(saved);
+        var copiedValue = copy.Worksheet("Copy").PivotTable("pt").Values.Single();
+        Assert.AreEqual(value.Calculation, copiedValue.Calculation);
+        if (calculation == "DifferenceFrom")
+            Assert.AreEqual(expected, copiedValue.BaseItemValue);
+    }
+
     [Test]
     public void BaseItemValue_needs_base_field()
     {

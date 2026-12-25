@@ -104,6 +104,22 @@ internal class XLPivotDataField : IXLPivotValue
         _baseItem is not (BaseItemDefaultValue or BaseItemPreviousValue or BaseItemNextValue);
 
     /// <summary>
+    /// The base item, if the data field has one. Excel writes the index 0 for a data field that does not use a base item. So the base
+    /// field can have fewer items than the index.
+    /// </summary>
+    internal XLPivotFieldItem? BaseFieldItem
+    {
+        get
+        {
+            if (!HasBaseItemValue || _baseField < 0 || _baseField >= _pivotTable.PivotFields.Count)
+                return null;
+
+            var items = _pivotTable.PivotFields[_baseField].Items;
+            return _baseItem < items.Count ? items[(int)_baseItem] : null;
+        }
+    }
+
+    /// <summary>
     /// Formatting to apply to the data field. If <see cref="XLPivotFormat"/> disagree, this has precedence.
     /// </summary>
     internal XLNumberFormat? NumberFormatValue
@@ -163,26 +179,7 @@ internal class XLPivotDataField : IXLPivotValue
 
     public XLCellValue BaseItemValue
     {
-        get
-        {
-            var baseFieldSpecified = _baseField != BaseFieldDefaultValue;
-            if (!baseFieldSpecified)
-                return Blank.Value;
-
-            var baseItemSpecified = _baseItem != BaseItemDefaultValue;
-            if (!baseItemSpecified)
-                return Blank.Value;
-
-            if (_baseItem == BaseItemPreviousValue)
-                return Blank.Value;
-
-            if (_baseItem == BaseItemNextValue)
-                return Blank.Value;
-
-            var baseField = _pivotTable.PivotFields[_baseField];
-            var fieldItem = baseField.Items[checked((int)BaseItem)];
-            return fieldItem.GetValue() ?? Blank.Value;
-        }
+        get => BaseFieldItem?.GetValue() ?? Blank.Value;
         set
         {
             if (_baseField == BaseFieldDefaultValue)
