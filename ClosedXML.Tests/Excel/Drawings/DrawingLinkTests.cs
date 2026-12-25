@@ -486,6 +486,83 @@ public class DrawingLinkTests
             CollectionAssert.AreEqual(new[] { "New!$B$3" }, actual, place);
     }
 
+    /// <summary>
+    /// The save must read and write a part one time, also if the file uses it more than one time. If two sheets have the part, a link
+    /// without a sheet refers to the first sheet.
+    /// </summary>
+    [TestCase("drawing in two sheets")]
+    [TestCase("VML part in two sheets")]
+    [TestCase("parts of controls in two sheets")]
+    [TestCase("chart in two drawings")]
+    [TestCase("sheet with two relationships to each part")]
+    [TestCase("sheet part with two relationships")]
+    [TestCase("sheet part in two sheets")]
+    [TestCase("sheet part in two sheets with two relationships")]
+    [Issue("274")]
+    public void Link_in_a_part_with_more_than_one_use_follows_its_cells(string kind)
+    {
+        using var file = DrawingLinkFile.UsePartsAgain(DrawingLinkFile.Create(Links), kind);
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Other").Row(1).InsertRowsAbove(4);
+        for (var i = 1; i < 3; i++)
+        {
+            wb.Worksheet("Data").Row(1).InsertRowsAbove(1);
+            wb.Worksheet("Form").Row(1).InsertRowsAbove(1);
+            for (var j = 0; j < 2; j++)
+            {
+                using var saved = PackageEditor.Save(wb, validate: false);
+                AssertLinks(saved, $"Data!$B${2 + i}", $"Data!$A${2 + i}:$A${4 + i}", $"$C${5 + i}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Two sheets of the file have the same part. The save must keep the part, the other sheet and the order of the sheets.
+    /// </summary>
+    [TestCase("sheet part in two sheets", "Form")]
+    [TestCase("sheet part in two sheets", "Form 2")]
+    [TestCase("sheet part in two sheets", null)]
+    [TestCase("sheet part in two sheets with two relationships", "Form")]
+    [TestCase("sheet part in two sheets with two relationships", "Form 2")]
+    [TestCase("sheet part in two sheets with two relationships", null)]
+    [Issue("274")]
+    public void Sheet_keeps_its_links_after_a_deletion_of_a_sheet_with_the_same_part(string kind, string deletedSheet)
+    {
+        using var file = DrawingLinkFile.UsePartsAgain(DrawingLinkFile.Create(Links), kind);
+        using var wb = new XLWorkbook(file);
+        if (deletedSheet is not null)
+            wb.Worksheet(deletedSheet).Delete();
+
+        wb.Worksheet("Data").Row(1).InsertRowsAbove(1);
+        for (var i = 0; i < 2; i++)
+        {
+            using var saved = PackageEditor.Save(wb, validate: false);
+            string[] names = ["Data", "Form", "Form 2", "Other", "Chart"];
+            CollectionAssert.AreEqual(names.Where(name => name != deletedSheet), PackageEditor.Read(saved, "xl/workbook.xml").Descendants().Where(element => element.Name.LocalName == "sheet").Select(element => element.Attribute("name")!.Value));
+            AssertLinks(saved, "Data!$B$3", "Data!$A$3:$A$5", "$C$5");
+        }
+    }
+
+    /// <summary>
+    /// The picture is in two sheets, because these sheets have the same drawing part. Each sheet gets a copy.
+    /// </summary>
+    [Test]
+    [Issue("274")]
+    public void Copy_of_a_picture_of_cells_in_a_drawing_of_two_sheets_has_the_current_link()
+    {
+        using var file = DrawingLinkFile.CreateCameraPicture("Data!$B$2", isInTwoSheets: true);
+        using var wb = new XLWorkbook(file);
+        for (var i = 1; i < 3; i++)
+        {
+            wb.Worksheet("Data").Row(1).InsertRowsAbove(1);
+            foreach (var ws in wb.Worksheets)
+                ws.Pictures.First().Duplicate();
+
+            using var saved = PackageEditor.Save(wb);
+            CollectionAssert.AreEqual(Enumerable.Repeat($"Data!$B${2 + i}", 1 + 2 * i), ReadCameraLinks(saved));
+        }
+    }
+
     private static List<string> ReadCameraLinks(MemoryStream stream)
     {
         return DrawingLinkFile.ReadLinks(new MemoryStream(stream.ToArray())).Single().Value;

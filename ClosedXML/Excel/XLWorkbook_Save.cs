@@ -174,23 +174,24 @@ namespace ClosedXML.Excel
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
-        private static void DeleteSheetAndDependencies(WorkbookPart wbPart, string sheetId)
+        private static void DeleteSheetAndDependencies(WorkbookPart wbPart, string sheetId, XLWorksheets worksheets)
         {
             // A workbook part without a workbook has no sheets to delete.
             if (wbPart.Workbook is not { } workbook)
                 return;
 
             //Get the SheetToDelete from workbook.xml
-            Sheet? worksheet = workbook.Descendants<Sheet>().FirstOrDefault(s => s.Id == sheetId);
+            Sheet? worksheet = workbook.Descendants<Sheet>().FirstOrDefault(s => s.Id == sheetId && !worksheets.Contains(s));
             if (worksheet == null)
                 return;
 
             // Remove the sheet reference from the workbook.
-            WorksheetPart worksheetPart = (WorksheetPart)(wbPart.GetPartById(sheetId));
             worksheet.Remove();
 
-            // Delete the worksheet part.
-            wbPart.DeletePart(worksheetPart);
+            // Delete the relationship of the sheet. The package deletes the part after its last relationship. A different sheet can
+            // have the same part or the same relationship.
+            if (!workbook.Descendants<Sheet>().Any(s => s.Id == sheetId))
+                wbPart.DeletePart(sheetId);
 
             //Get the DefinedNames
             var definedNames = workbook.Descendants<DefinedNames>().FirstOrDefault();
@@ -271,7 +272,7 @@ namespace ClosedXML.Excel
             var worksheets = WorksheetsInternal;
 
             // The later synchronization of the pivot cache parts deletes the caches that only the deleted sheets used.
-            worksheets.Deleted.ToList().ForEach(ws => DeleteSheetAndDependencies(workbookPart, ws));
+            worksheets.Deleted.ToList().ForEach(relId => DeleteSheetAndDependencies(workbookPart, relId, worksheets));
 
             // The next save must not delete the sheets again. A failed save to a different package does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);

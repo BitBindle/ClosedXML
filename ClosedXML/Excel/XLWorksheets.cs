@@ -154,6 +154,14 @@ namespace ClosedXML.Excel
             Delete(_worksheets[sheetName].Position);
         }
 
+        /// <summary>
+        /// Does the workbook have a sheet for the element of a loaded file?
+        /// </summary>
+        internal bool Contains(DocumentFormat.OpenXml.Spreadsheet.Sheet element)
+        {
+            return _worksheets.Values.Any(sheet => sheet.SheetId == element.SheetId?.Value);
+        }
+
         public void Delete(Int32 position)
         {
             int wsCount = _worksheets.Values.Count(w => w.Position == position);

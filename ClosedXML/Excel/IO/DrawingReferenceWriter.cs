@@ -72,11 +72,14 @@ internal static class DrawingReferenceWriter
     /// Update the links of the controls in the part of a sheet.
     /// </summary>
     /// <param name="worksheet">The new content of the part.</param>
+    /// <param name="worksheetPart">The part.</param>
     /// <param name="sheet">The sheet.</param>
-    internal static void UpdateControls(Worksheet worksheet, XLWorksheet sheet)
+    /// <param name="context">The context of the save.</param>
+    internal static void UpdateControls(Worksheet worksheet, WorksheetPart worksheetPart, XLWorksheet sheet, XLWorkbook.SaveContext context)
     {
+        // Two sheets can have the same part. The first of them already updated the links.
         var references = sheet.Workbook.DrawingReferences;
-        if (!references.HasChanges)
+        if (!references.HasChanges || !context.PartsWithNewControlLinks.Add(worksheetPart))
             return;
 
         // The controls are in an alternate content for the programs that don't know the parts of the form controls.
@@ -119,6 +122,10 @@ internal static class DrawingReferenceWriter
     /// Update the references after changes of the workbook. The parts of the sheets must have their references from
     /// <see cref="UpdateControls"/>.
     /// </summary>
+    /// <remarks>
+    /// A file can use a part more than one time, for example a drawing in two sheets. The method updates each part one time. If two sheets
+    /// have the part, a link without a sheet refers to the first of them in the order of the workbook.
+    /// </remarks>
     internal static void UpdateReferences(WorkbookPart workbookPart, XLWorkbook workbook, XLWorkbook.SaveContext context)
     {
         var references = workbook.DrawingReferences;
@@ -128,17 +135,22 @@ internal static class DrawingReferenceWriter
         // Write no part before all parts have their new references. The references keep their changes after an exception.
         var writeActions = new List<Action>();
         var chartUpdater = references.CreateUpdater(string.Empty);
-        foreach (var sheetPart in workbookPart.Parts)
+        var updatedParts = new HashSet<OpenXmlPart>();
+        foreach (var sheet in workbookPart.Workbook?.Sheets?.Elements<Sheet>() ?? [])
         {
+            // The workbook part can also have relationships to parts of sheets that are not in the list of sheets.
+            if (sheet.Id?.Value is not { } relId || !workbookPart.TryGetPartById(relId, out var sheetPart))
+                continue;
+
             // A chart sheet, for example, can also have shapes.
-            var sheetName = workbookPart.Workbook?.Sheets?.Elements<Sheet>().FirstOrDefault(sheet => sheet.Id?.Value == sheetPart.RelationshipId)?.Name?.Value;
-            var updater = references.CreateUpdater(sheetName ?? string.Empty);
+            var sheetName = sheet.Name?.Value ?? string.Empty;
+            var updater = references.CreateUpdater(sheetName);
 
             // ClosedXML has no model of a dialog sheet, so the part can have controls with an old link.
-            if (sheetPart.OpenXmlPart is DialogsheetPart)
-                Update(sheetPart.OpenXmlPart, document => UpdateLinks(document, updater));
+            if (sheetPart is DialogsheetPart)
+                Update(sheetPart, document => UpdateLinks(document, updater));
 
-            foreach (var part in sheetPart.OpenXmlPart.Parts.Select(static part => part.OpenXmlPart))
+            foreach (var part in sheetPart.Parts.Select(static part => part.OpenXmlPart))
             {
                 switch (part)
                 {
@@ -150,7 +162,7 @@ internal static class DrawingReferenceWriter
                         break;
                     case DrawingsPart:
                         var pictureUpdaters = context.PictureLinkChangeCounts.GetValueOrDefault(part)?
-                            .ToDictionary(static picture => picture.Key, picture => references.CreateUpdater(sheetName ?? string.Empty, picture.Value));
+                            .ToDictionary(static picture => picture.Key, picture => references.CreateUpdater(sheetName, picture.Value));
                         Update(part, document => UpdateLinks(document, updater, pictureUpdaters));
                         foreach (var chartPart in part.Parts.Select(static drawing => drawing.OpenXmlPart).Where(static drawing => drawing is ChartPart or ExtendedChartPart))
                         {
@@ -173,6 +185,9 @@ internal static class DrawingReferenceWriter
 
         void Update(OpenXmlPart part, Func<XDocument, bool> update)
         {
+            if (!updatedParts.Add(part))
+                return;
+
             // The save of the pictures can load the content of the part. At its end, the save writes this content to the part.
             if (part.IsRootElementLoaded)
             {
@@ -186,6 +201,9 @@ internal static class DrawingReferenceWriter
 
         void UpdateVml(OpenXmlPart part, XLDrawingReferences.FormulaUpdater updater)
         {
+            if (!updatedParts.Add(part))
+                return;
+
             using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
             var text = VmlDrawingText.Read(stream);
             var newText = VmlDrawingText.UpdateFormulas(text, updater.Update);

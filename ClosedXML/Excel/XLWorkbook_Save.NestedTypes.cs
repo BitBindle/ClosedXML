@@ -53,6 +53,11 @@ namespace ClosedXML.Excel
             public Dictionary<OpenXmlPart, Dictionary<UInt32, Int32>> PictureLinkChangeCounts { get; } = [];
 
             /// <summary>
+            /// The parts of the worksheets that already have the new links of their controls.
+            /// </summary>
+            public HashSet<OpenXmlPart> PartsWithNewControlLinks { get; } = [];
+
+            /// <summary>
             /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
             /// </summary>
             public WorksheetPart? IncompleteSheetPart { get; set; }

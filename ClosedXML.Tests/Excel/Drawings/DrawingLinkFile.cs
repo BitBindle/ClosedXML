@@ -147,7 +147,9 @@ internal static class DrawingLinkFile
     /// Create a file with the sheets <c>Data</c> and <c>Form</c>. The sheet <c>Form</c> has a picture of cells without an alternate
     /// content.
     /// </summary>
-    internal static MemoryStream CreateCameraPicture(string link)
+    /// <param name="link">The link of the picture.</param>
+    /// <param name="isInTwoSheets">Does the sheet <c>Data</c> have the same drawing part as the sheet <c>Form</c>?</param>
+    internal static MemoryStream CreateCameraPicture(string link, bool isInTwoSheets = false)
     {
         using var wb = new XLWorkbook();
         wb.AddWorksheet("Data");
@@ -158,6 +160,12 @@ internal static class DrawingLinkFile
         {
             var drawingsPart = GetSheetPart(document.WorkbookPart!, "Form").DrawingsPart!;
             Write(drawingsPart, ReadText(drawingsPart).Replace("</xdr:cNvPicPr>", $"<a:extLst><a:ext uri='{{84589F7E-364E-4C9E-8A38-B11213B215E9}}'><a14:cameraTool xmlns:a14='{Drawing2010}' cellRange='{link}'/></a:ext></a:extLst></xdr:cNvPicPr>"));
+            if (isInTwoSheets)
+            {
+                var dataPart = GetSheetPart(document.WorkbookPart!, "Data");
+                dataPart.AddPart(drawingsPart, "rIdD");
+                dataPart.Worksheet!.AddChild(new Drawing { Id = "rIdD" });
+            }
         }
 
         stream.Position = 0;
@@ -215,16 +223,17 @@ internal static class DrawingLinkFile
     }
 
     /// <summary>
-    /// Read the links of each place. The method also checks that the macros and the link of the OLE object are the same as before.
+    /// Read the links of each place. The method reads a part one time, also if the file uses it more than one time. It also checks that the macros and the link of the OLE object are the same as before.
     /// </summary>
     internal static Dictionary<string, List<string>> ReadLinks(MemoryStream stream)
     {
         var links = new Dictionary<string, List<string>>();
+        var readParts = new HashSet<OpenXmlPart>();
         using var document = SpreadsheetDocument.Open(stream, false);
         foreach (var (relId, sheetPart) in document.WorkbookPart!.Parts.Select(part => (part.RelationshipId, part.OpenXmlPart)))
         {
             var isChartSheet = sheetPart is ChartsheetPart;
-            foreach (var part in GetParts(sheetPart).Append(sheetPart).Where(part => part is WorksheetPart or DialogsheetPart or DrawingsPart or ChartDrawingPart or ControlPropertiesPart or VmlDrawingPart))
+            foreach (var part in GetParts(sheetPart).Append(sheetPart).Where(part => part is WorksheetPart or DialogsheetPart or DrawingsPart or ChartDrawingPart or ControlPropertiesPart or VmlDrawingPart).Where(readParts.Add))
             {
                 var text = ReadText(part);
                 foreach (var element in XElement.Parse(text.Replace("<br>", "")).DescendantsAndSelf())
@@ -316,6 +325,77 @@ internal static class DrawingLinkFile
             Write(formPart.AddNewPart<EmbeddedControlPersistencePart>("application/vnd.ms-office.activeX+xml", "rIdX"), "<ax:ocx xmlns:ax='http://schemas.microsoft.com/office/2006/activeX'/>");
         else
             worksheet.RemoveAllChildren<AlternateContent>();
+    }
+
+    /// <summary>
+    /// Use some parts of the sheet <c>Form</c> more than one time.
+    /// </summary>
+    internal static MemoryStream UsePartsAgain(MemoryStream stream, string kind)
+    {
+        var sheetPartPath = string.Empty;
+        var sheetRelId = string.Empty;
+        using (var document = SpreadsheetDocument.Open(stream, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            var sheets = workbookPart.Workbook!.Sheets!;
+            var formPart = GetSheetPart(workbookPart, "Form");
+            var otherPart = GetSheetPart(workbookPart, "Other");
+            var otherSheet = otherPart.Worksheet!;
+            sheetPartPath = formPart.Uri.OriginalString;
+            sheetRelId = workbookPart.GetIdOfPart(formPart);
+            switch (kind)
+            {
+                case "drawing in two sheets":
+                    otherPart.AddPart(formPart.DrawingsPart!, "rIdD");
+                    otherSheet.AddChild(new Drawing { Id = "rIdD" });
+                    break;
+                case "VML part in two sheets":
+                    otherPart.AddPart(formPart.VmlDrawingParts.Single(), "rIdV");
+                    otherSheet.AddChild(new LegacyDrawing { Id = "rIdV" });
+                    break;
+                case "parts of controls in two sheets":
+                    foreach (var controlPart in formPart.ControlPropertiesParts)
+                        otherPart.AddPart(controlPart);
+
+                    break;
+                case "chart in two drawings":
+                    workbookPart.ChartsheetParts.Single().DrawingsPart!.AddPart(formPart.DrawingsPart!.ChartParts.Single());
+                    break;
+                case "sheet part in two sheets":
+                    sheets.InsertAfter(new Sheet { Name = "Form 2", SheetId = 50, Id = sheetRelId }, sheets.Elements<Sheet>().Single(sheet => sheet.Name == "Form"));
+                    break;
+                case "sheet part in two sheets with two relationships":
+                    sheets.InsertAfter(new Sheet { Name = "Form 2", SheetId = 50, Id = "rIdS" }, sheets.Elements<Sheet>().Single(sheet => sheet.Name == "Form"));
+                    break;
+            }
+        }
+
+        stream.Position = 0;
+        return kind switch
+        {
+            // The first relationship and the last relationship must have the same result, so the new relationship is at the end.
+            "sheet part with two relationships" or "sheet part in two sheets with two relationships" => PackageEditor.Edit(stream, "xl/_rels/workbook.xml.rels", rels =>
+                AddRelationships(rels, relationship => relationship.Attribute("Id")!.Value == sheetRelId ? "rIdS" : null)),
+            "sheet with two relationships to each part" => PackageEditor.Edit(stream, sheetPartPath[1..].Replace("worksheets/", "worksheets/_rels/") + ".rels", rels =>
+                AddRelationships(rels, relationship => relationship.Attribute("Id")!.Value + "x")),
+            _ => stream
+        };
+
+        static string AddRelationships(string rels, Func<XElement, string> getNewId)
+        {
+            var root = XElement.Parse(rels);
+            foreach (var relationship in root.Elements().ToList())
+            {
+                if (getNewId(relationship) is not { } newId)
+                    continue;
+
+                var copy = new XElement(relationship);
+                copy.SetAttributeValue("Id", newId);
+                root.Add(copy);
+            }
+
+            return root.ToString();
+        }
     }
 
     internal static WorksheetPart GetSheetPart(WorkbookPart workbookPart, string name)
