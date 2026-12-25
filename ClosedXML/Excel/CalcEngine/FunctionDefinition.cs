@@ -109,6 +109,8 @@ namespace ClosedXML.Excel.CalcEngine
             // Step 1: For scalar parameters of function, determine maximum size of scalar
             // parameters from argument arrays
             var (totalRows, totalColumns) = GetScalarArgsMaxSize(args);
+            if (!Array.CanCreate(totalRows, totalColumns))
+                return XLError.NumberInvalid;
 
             var keepsSingleValue = _flags.HasFlag(FunctionFlags.KeepsSingleValue);
             var isOmitted = keepsSingleValue ? new bool[args.Length] : [];
@@ -200,7 +202,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var result = _function(ctx, args);
             if (result.TryPickArray(out var array) && array.ViewDepth > MaxViewDepth)
-                return array.Copy(ctx);
+                return Array.CanCreate(array.Height, array.Width) ? array.Copy(ctx) : XLError.NumberInvalid;
 
             return result.TryPickScalar(out var scalar, out _) && scalar.IsNumber && !double.IsFinite(scalar.GetNumber())
                 ? XLError.NumberInvalid

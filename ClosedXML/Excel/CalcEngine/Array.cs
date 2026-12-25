@@ -11,6 +11,12 @@ namespace ClosedXML.Excel.CalcEngine;
 internal abstract class Array : IEnumerable<ScalarValue>
 {
     /// <summary>
+    /// The largest number of items in a new array of values. It is the number of cells in 64 columns, and the array then needs
+    /// approximately 1.5 GB. .NET can't create an array for all cells of a sheet.
+    /// </summary>
+    internal const int MaxItems = 64 * XLHelper.MaxRowNumber;
+
+    /// <summary>
     /// Width of the array, at least 1.
     /// </summary>
     public abstract int Width { get; }
@@ -66,12 +72,19 @@ internal abstract class Array : IEnumerable<ScalarValue>
     /// <summary>
     /// Return a new array that was created by applying a function to each element of the array.
     /// </summary>
-    public Array Apply(Func<ScalarValue, ScalarValue> op, CalcContext ctx)
+    /// <returns>The new array, or an error if the array has too many items.</returns>
+    public AnyValue Apply(Func<ScalarValue, ScalarValue> op, CalcContext ctx)
     {
+        if (!CanCreate(Height, Width))
+            return XLError.NumberInvalid;
+
         var data = ctx.AllocateArray<ScalarValue>(Height, Width);
         for (var y = 0; y < Height; ++y)
+        {
+            ctx.ThrowIfCancelled();
             for (var x = 0; x < Width; ++x)
                 data[y, x] = op(this[y, x]);
+        }
 
         return new ConstArray(data);
     }
@@ -80,14 +93,19 @@ internal abstract class Array : IEnumerable<ScalarValue>
     /// Return a new array that was created by applying a function to each element of the left and right array.
     /// Arrays can have different size and missing values are replaced by <c>#N/A</c>.
     /// </summary>
-    public Array Apply(Array rightArray, BinaryFunc func, CalcContext ctx)
+    /// <returns>The new array, or an error if the array has too many items.</returns>
+    public AnyValue Apply(Array rightArray, BinaryFunc func, CalcContext ctx)
     {
         var leftArray = this;
         var width = Math.Max(leftArray.Width, rightArray.Width);
         var height = Math.Max(leftArray.Height, rightArray.Height);
+        if (!CanCreate(height, width))
+            return XLError.NumberInvalid;
+
         var data = ctx.AllocateArray<ScalarValue>(height, width);
         for (var y = 0; y < height; ++y)
         {
+            ctx.ThrowIfCancelled();
             for (var x = 0; x < width; ++x)
             {
                 var leftItem = x < leftArray.Width && y < leftArray.Height ? leftArray[y, x] : XLError.NoValueAvailable;
@@ -114,6 +132,11 @@ internal abstract class Array : IEnumerable<ScalarValue>
 
         return new ConstArray(data);
     }
+
+    /// <summary>
+    /// Can the calculation create an array of values with this size?
+    /// </summary>
+    internal static bool CanCreate(int height, int width) => (long)height * width <= MaxItems;
 
     /// <summary>
     /// Broadcast array for calculation of array formulas.

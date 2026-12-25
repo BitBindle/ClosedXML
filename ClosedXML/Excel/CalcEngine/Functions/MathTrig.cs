@@ -565,10 +565,14 @@ namespace ClosedXML.Excel.CalcEngine
 
             var rows = array.Height;
             var cols = array.Width;
+            if (!Array.CanCreate(rows, cols))
+                return XLError.NumberInvalid;
+
             var arr = ctx.AllocateArray<double>(rows, cols);
 
             for (var row = 0; row < rows; row++)
             {
+                ctx.ThrowIfCancelled();
                 for (var col = 0; col < cols; col++)
                 {
                     if (!array[row, col].TryPickNumber(out var number, out var error))
@@ -690,6 +694,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (matrixA.GetLength(1) != matrixB.GetLength(0))
                 return XLError.IncompatibleValue;
+
+            if (!Array.CanCreate(matrixA.GetLength(0), matrixB.GetLength(1)))
+                return XLError.NumberInvalid;
 
             var matrixC = ctx.AllocateArray<double>(matrixA.GetLength(0), matrixB.GetLength(1));
             for (var i = 0; i < matrixA.GetLength(0); i++)

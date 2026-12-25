@@ -1,0 +1,89 @@
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+[TestFixture]
+public class ArraySizeLimitTests
+{
+    /// <summary>
+    /// .NET can't create an array for all cells of a sheet. Such an operation must not stop the calculation of the other cells.
+    /// </summary>
+    [TestCase("ROWS(Sheet1!B:C&Sheet1!1:2)")]
+    [TestCase("SUM(Sheet1!B:C+Sheet1!1:2)")]
+    [TestCase("SUM(Sheet1!1:1048576*2)")]
+    [TestCase("SUM(2*Sheet1!1:1048576)")]
+    [TestCase("SUM(-Sheet1!1:1048576)")]
+    [TestCase("SUM(Sheet1!1:1048576%)")]
+    [TestCase("SUM(LEN(Sheet1!1:1048576))")]
+    [TestCase("SUM(N(TRANSPOSE(Sheet1!1:1048576)))")]
+    [TestCase("SUM(Sheet1!A:BM*1)")]
+    [TestCase("ISFORMULA(Sheet1!1:1048576)")]
+    [TestCase("MDETERM(Sheet1!1:1048576)")]
+    [TestCase("MINVERSE(Sheet1!1:1048576)")]
+    [TestCase("MMULT(Sheet1!1:1048576,1)")]
+    [TestCase("MMULT(ROW(Sheet1!A:A),COLUMN(Sheet1!1:1))")]
+    [Issue("327")]
+    public void Too_large_array_is_number_error(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E5").Value = 5;
+        var other = wb.AddWorksheet();
+        other.Cell("A1").SetDynamicFormulaA1(formula);
+        other.Cell("A2").FormulaA1 = "Sheet1!E5+1";
+
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(XLError.NumberInvalid, other.Cell("A1").Value);
+        Assert.AreEqual(6, other.Cell("A2").Value);
+    }
+
+    [Test]
+    [Issue("327")]
+    public void Too_large_result_of_evaluation_is_number_error()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+
+        Assert.AreEqual(XLError.NumberInvalid, ws.EvaluateFormula("TRANSPOSE(1:1048576)").Value);
+    }
+
+    /// <summary>
+    /// The functions read only the cells with a value.
+    /// </summary>
+    [TestCase("AND(Sheet1!1:1048576)", true)]
+    [TestCase("OR(Sheet1!1:1048576)", true)]
+    [TestCase("XOR(Sheet1!1:1048576)", false)]
+    [Issue("327")]
+    public void Logical_function_reads_full_sheet(string formula, bool expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E5").Value = 5;
+        ws.Cell("XFD1048576").FormulaA1 = "E5=5";
+        ws.Cell("A7").Value = "text";
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = formula;
+
+        Assert.AreEqual(expected, cell.Value);
+    }
+
+    /// <summary>
+    /// A sum of an operation on full columns is a usual formula, so the limit must not stop it.
+    /// </summary>
+    [TestCase("SUM((A:C=\"x\")*(A:C<>1))", 2)]
+    [TestCase("SUMPRODUCT(--(A:B=\"x\"))", 1)]
+    [TestCase("SUM(MMULT(ROW(A1:A9),COLUMN(A1:B1)))", 135)]
+    [Issue("327")]
+    public void Array_of_full_columns_has_values(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B2").Value = "x";
+        ws.Cell("C1048576").Value = "x";
+        var cell = ws.Cell("E1").SetDynamicFormulaA1(formula);
+
+        Assert.AreEqual(expected, cell.Value);
+    }
+}

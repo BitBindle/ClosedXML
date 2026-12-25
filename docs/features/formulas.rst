@@ -152,6 +152,9 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * The result of ``CHOOSECOLS``, ``CHOOSEROWS``, ``EXPAND``, ``HSTACK``, ``VSTACK``, ``WRAPCOLS`` and
   ``WRAPROWS`` is ``#NUM!`` if it does not fit in the sheet or has more than 16,777,216 items. The
   result of ``TOCOL`` and ``TOROW`` is ``#NUM!`` if it does not fit in one column or one row.
+* The result of an operator, or of a function that calculates each item of an array, can have at most
+  67,108,864 items. This is the number of cells in 64 full columns. A larger result is ``#NUM!``, e.g.
+  ``SUM(1:1048576*2)``. Without this limit, one formula needs hundreds of gigabytes of memory.
 * A binary search of ``XLOOKUP`` or ``XMATCH`` can find the nearest item more than one
   time in the array. It then gives the first or the last of these items. The
   linear search always gives the first one in its direction.

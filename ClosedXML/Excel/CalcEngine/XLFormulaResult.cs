@@ -69,6 +69,9 @@ namespace ClosedXML.Excel
 
             if (collection.TryPickT0(out var array, out var reference))
             {
+                if (!CalcEngine.Array.CanCreate(array.Height, array.Width))
+                    return new XLFormulaResult(XLFormulaResultType.Value, XLError.NumberInvalid, null, null);
+
                 var values = new XLCellValue[array.Height, array.Width];
                 for (var row = 0; row < array.Height; row++)
                 {
