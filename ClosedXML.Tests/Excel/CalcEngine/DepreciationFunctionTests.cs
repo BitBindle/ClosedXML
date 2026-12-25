@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -129,7 +130,7 @@ public class DepreciationFunctionTests
         }
     }
 
-    // Each pair has 0 counted days for one of the day counts, so the first period is a full year.
+    // The first five pairs have 0 counted days, so the first period is a full year.
     [TestCase(0, "DATE(2023,1,30),DATE(2023,1,31)")]
     [TestCase(0, "DATE(2024,2,29),DATE(2024,2,29)")]
     [TestCase(4, "DATE(2023,1,30),DATE(2023,1,31)")]
@@ -139,14 +140,14 @@ public class DepreciationFunctionTests
     [TestCase(1, "DATE(2023,1,30),DATE(2023,7,31)")]
     [TestCase(3, "DATE(2023,1,30),DATE(2023,1,31)")]
     [TestCase(4, "DATE(2023,1,1),DATE(2026,12,31)")]
-    public void Sum_of_the_French_depreciation_is_not_more_than_the_cost(int basis, string dates)
+    public void Sum_of_the_French_depreciation_is_not_more_than_the_cost_and_the_rounding(int basis, string dates)
     {
         using var wb = new XLWorkbook();
         const double cost = 1e9;
         foreach (var function in new[] { "AMORDEGRC", "AMORLINC" })
         {
-            // The rates give the lives from 3 to 34 years. The rate 0.49 is near the limit of the life of 2 years.
-            for (var rate = 0.03; rate < 0.5; rate += 0.0115)
+            // Each life has its lowest rate, a rate in the middle and a rate near the next shorter life.
+            foreach (var rate in Enumerable.Range(3, 32).SelectMany(life => new[] { 1.0 / life, 1 / (life - 0.5), 1 / (life - 0.999) }))
             {
                 foreach (var salvage in new[] { 0, 0.1 * cost, 0.7 * cost })
                 {
@@ -160,9 +161,9 @@ public class DepreciationFunctionTests
                         sum += depreciation;
                     }
 
-                    // AMORDEGRC rounds each period to a whole number.
-                    var limit = function == "AMORLINC" ? cost - salvage : cost;
-                    Assert.That(sum, Is.LessThanOrEqualTo(limit + periods), FormattableString.Invariant($"{function}, rate {rate}, salvage {salvage}"));
+                    // AMORDEGRC rounds each period to a whole number, so each period can add 0.5 to the sum.
+                    var limit = function == "AMORLINC" ? cost - salvage + 1e-5 : cost + periods / 2;
+                    Assert.That(sum, Is.LessThanOrEqualTo(limit), FormattableString.Invariant($"{function}, rate {rate}, salvage {salvage}"));
                 }
             }
         }
