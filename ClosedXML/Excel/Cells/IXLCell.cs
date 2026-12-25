@@ -458,6 +458,10 @@ namespace ClosedXML.Excel
         /// Then call the method again to get the current content. A new result of the same formula does not change the object. The
         /// first change then writes the old text of the object.
         /// </para>
+        /// <para>
+        /// A cell can have 32767 characters. A change that makes a longer text throws <see cref="ArgumentOutOfRangeException"/>
+        /// and does not change the cell or the object.
+        /// </para>
         /// </remarks>
         IXLRichText GetRichText();
 
