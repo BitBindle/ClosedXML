@@ -192,6 +192,11 @@ namespace ClosedXML.Excel
 
         public XLAutoFilter AutoFilter { get; private set; }
 
+        /// <summary>
+        /// The sort state of the file for cells that are not in an autofilter. A sort of the cells removes it.
+        /// </summary>
+        internal XLSortState? SortState { get; set; }
+
         public bool IsDeleted { get; internal set; }
 
         #region IXLFormatContainer
@@ -736,6 +741,8 @@ namespace ClosedXML.Excel
                 range.SetAutoFilter();
                 targetSheet.AutoFilter.CopyConditionsFrom(AutoFilter);
             }
+
+            targetSheet.SortState = SortState?.Copy(workbook.Styles);
 
             return targetSheet;
         }
@@ -1524,6 +1531,9 @@ namespace ClosedXML.Excel
         /// </summary>
         private void ShiftSortStates(XLCellShift shift)
         {
+            if (SortState?.TryShift(shift) == false)
+                SortState = null;
+
             if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
                 AutoFilter.ShiftSortState(Excel.Area.FromRangeAddress(filterRange.RangeAddress), shift, hasHeaderRow: true);
 
@@ -1536,6 +1546,9 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void OnSorted(Area sortedArea)
         {
+            if (SortState?.Intersects(sortedArea) == true)
+                SortState = null;
+
             AutoFilter.OnSorted(sortedArea);
             foreach (var table in GetTablesToShift())
                 table.ExistingAutoFilter?.OnSorted(sortedArea);

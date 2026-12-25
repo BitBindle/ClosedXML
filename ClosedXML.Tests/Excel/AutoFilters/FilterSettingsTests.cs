@@ -1124,14 +1124,14 @@ public class FilterSettingsTests
         using var file = CreateFileWithFill("""<patternFill patternType="solid"><fgColor auto="1" /><bgColor auto="1" /></patternFill>""");
         using var wb = new XLWorkbook(file);
 
-        // A save replaces the objects of the conditional formats.
-        wb.Worksheet(1).ConditionalFormats.Single().Style.Fill.BackgroundColor = XLColor.Red;
+        var fill = wb.Worksheet(1).ConditionalFormats.Single().Style.Fill;
+        fill.BackgroundColor = XLColor.Red;
         AssertFill("""<patternFill patternType="solid"><fgColor auto="1" /><bgColor rgb="FFFF0000" /></patternFill>""", wb);
 
-        wb.Worksheet(1).ConditionalFormats.Single().Style.Fill.PatternColor = XLColor.Blue;
+        fill.PatternColor = XLColor.Blue;
         AssertFill("""<patternFill patternType="solid"><fgColor rgb="FF0000FF" /><bgColor rgb="FFFF0000" /></patternFill>""", wb);
 
-        wb.Worksheet(1).ConditionalFormats.Single().Style.Fill.PatternColor = XLColor.NoColor;
+        fill.PatternColor = XLColor.NoColor;
         AssertFill("""<patternFill patternType="solid"><bgColor rgb="FFFF0000" /></patternFill>""", wb);
     }
 

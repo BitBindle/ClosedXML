@@ -9,7 +9,8 @@ namespace ClosedXML.Excel
 {
     /// <summary>
     /// The sort state of a file. An autofilter can only sort by the values of one column, but the sort state of a file can
-    /// have more conditions and other conditions. Thus the save writes the element of the file.
+    /// have more conditions and other conditions. Thus the save writes the element of the file. A sheet can have a sort state
+    /// without an autofilter.
     /// </summary>
     internal sealed class XLSortState
     {
@@ -29,14 +30,19 @@ namespace ClosedXML.Excel
         internal IEnumerable<XLDxfValue> Formats => _loaded.Formats;
 
         /// <summary>
-        /// Is the element a child of the table? If not, it is a child of the autofilter.
+        /// Is the element a child of the table? If not, it is a child of the autofilter or of the worksheet.
         /// </summary>
         internal bool IsInTable { get; }
 
         /// <summary>
         /// The first row of the sorted cells.
         /// </summary>
-        internal int FirstRow => GetArea(Element).TopRow;
+        internal int FirstRow => Area.TopRow;
+
+        /// <summary>
+        /// The sorted cells.
+        /// </summary>
+        internal Area Area => GetArea(Element);
 
         /// <summary>
         /// The area and the direction of the first condition.
@@ -76,14 +82,14 @@ namespace ClosedXML.Excel
                     continue;
                 }
 
-                if (Area.TryParse(reference, out _))
+                if (Excel.Area.TryParse(reference, out _))
                     continue;
 
                 // Excel does not write an absolute reference or a reference to whole columns, but other programs do.
                 if (!XLHelper.IsValidRangeAddress(reference))
                     return false;
 
-                var area = Area.FromRangeAddress(new XLRangeAddress(null, reference));
+                var area = Excel.Area.FromRangeAddress(new XLRangeAddress(null, reference));
                 XLLoadedElement.SetAttribute(item, ReferenceName, area.ToString());
             }
 
@@ -116,7 +122,15 @@ namespace ClosedXML.Excel
             });
         }
 
-        internal bool Intersects(Area area) => GetArea(Element).Intersects(area);
+        internal bool Intersects(Area area) => Area.Intersects(area);
+
+        /// <summary>
+        /// Move the references of a sort state without an autofilter with their cells. The references stay the same if only
+        /// a part of the sorted cells moves.
+        /// </summary>
+        /// <param name="shift">The insert or the delete of cells.</param>
+        /// <returns><c>false</c> if the change removes all sorted cells or all conditions.</returns>
+        internal bool TryShift(XLCellShift shift) => !shift.MovesFullWidthOf(Area) || TryShift(shift, Area, hasHeaderRow: false);
 
         /// <summary>
         /// Move the references with their cells. Remove the conditions that lose all cells of the filter.
@@ -184,6 +198,6 @@ namespace ClosedXML.Excel
 
         private static bool IsCondition(OpenXmlElement element) => element.LocalName == "sortCondition";
 
-        private static Area GetArea(OpenXmlElement element) => Area.Parse(XLLoadedElement.GetAttribute(element, ReferenceName)!);
+        private static Area GetArea(OpenXmlElement element) => Excel.Area.Parse(XLLoadedElement.GetAttribute(element, ReferenceName)!);
     }
 }

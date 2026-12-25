@@ -96,6 +96,8 @@ internal class WorksheetPartReader
                     LoadSheetData(ws, sst, context, reader);
                 else if (reader.ElementType == typeof(AutoFilter))
                     AutoFilterReader.LoadAutoFilter(LoadElement<AutoFilter>(reader), ws);
+                else if (reader.ElementType == typeof(SortState))
+                    ws.SortState = XLSortState.TryLoad(LoadElement<SortState>(reader), isInTable: false, ws.Workbook.Styles, out var sortState) ? sortState : null;
                 else if (reader.ElementType == typeof(SheetProtection))
                     LoadSheetProtection(LoadElement<SheetProtection>(reader), ws);
                 else if (reader.ElementType == typeof(DataValidations))
