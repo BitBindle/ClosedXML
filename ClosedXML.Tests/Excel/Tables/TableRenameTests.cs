@@ -536,6 +536,98 @@ public class TableRenameTests
         Assert.AreEqual(($"SUBTOTAL(109,{copy.Name}[First Name])", (XLCellValue)60), (total.FormulaA1, total.Value));
     }
 
+    [Test]
+    [Issue("317")]
+    public void Copy_in_the_area_of_an_unlisted_object_uses_its_own_name_in_the_totals([Values] bool isRemoved, [Values] bool isRenamed)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        var target = wb.AddWorksheet("C");
+        var unlisted = target.Range("A1:B5").AsTable("X");
+        if (isRemoved)
+        {
+            unlisted = target.Range("A1:B5").CreateTable("X");
+            target.Tables.Remove("X");
+            target.Range("A1:B5").Clear();
+        }
+
+        if (isRenamed)
+            unlisted.Name = "Y";
+
+        var copy = table.CopyTo(target);
+
+        copy.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Average;
+        Assert.AreEqual(($"SUBTOTAL(101,{copy.Name}[First Name])", (XLCellValue)20), (target.Cell("B5").FormulaA1, target.Cell("B5").Value));
+
+        copy.Field("First Name").Name = "Second Name";
+        Assert.AreEqual(XLTotalsRowFunction.Average, copy.Field("Second Name").TotalsRowFunction);
+        Assert.AreEqual(($"SUBTOTAL(101,{copy.Name}[Second Name])", (XLCellValue)20), (target.Cell("B5").FormulaA1, target.Cell("B5").Value));
+        GC.KeepAlive(unlisted);
+    }
+
+    [TestCase("A1:B5", "A5", XLTotalsRowFunction.Sum)]
+    [TestCase("A1:B4", "B5", XLTotalsRowFunction.Custom, Description = "The total stays, but its column moves.")]
+    [Issue("317")]
+    public void Total_of_a_removed_table_gets_the_new_name_after_a_sort_of_the_columns(string sortedRange, string totalsCell, XLTotalsRowFunction expectedFunction)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Tables.Remove("T");
+        table.Name = "V";
+
+        ws.Range(sortedRange).SortLeftToRight(XLSortOrder.Descending);
+        ws.Tables.Add(table);
+
+        CollectionAssert.AreEqual(new[] { "First Name", "A" }, table.Fields.Select(field => field.Name));
+        var total = ws.Cell(totalsCell);
+        Assert.AreEqual(("SUBTOTAL(109,V[First Name])", (XLCellValue)60), (total.FormulaA1, total.Value));
+        Assert.AreEqual(expectedFunction, table.Field(total.Address.ColumnNumber - 1).TotalsRowFunction);
+    }
+
+    [TestCase("resize")]
+    [TestCase("copy")]
+    [TestCase("name")]
+    [TestCase("hide")]
+    [Issue("317")]
+    public void Total_of_a_removed_table_stays_at_its_column_when_a_change_follows_a_sort_of_the_columns(string change)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("First Name").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Tables.Remove("T");
+        table.Name = "V";
+        ws.Range("A1:B5").SortLeftToRight(XLSortOrder.Descending);
+
+        IXLTable result = table;
+        switch (change)
+        {
+            case "resize":
+                table.Resize("A1:B7");
+                break;
+            case "copy":
+                result = table.CopyTo(wb.AddWorksheet("C"));
+                break;
+            case "name":
+                table.Field(0).Name = "Second Name";
+                break;
+            default:
+                table.SetShowTotalsRow(false).SetShowTotalsRow();
+                break;
+        }
+
+        if (change != "copy")
+            ws.Tables.Add(table);
+
+        var field = result.Field(0);
+        Assert.AreEqual((change == "name" ? "Second Name" : "First Name", XLTotalsRowFunction.Sum), (field.Name, field.TotalsRowFunction));
+        Assert.AreEqual(($"SUBTOTAL(109,{result.Name}[{field.Name}])", (XLCellValue)60), (field.TotalsCell!.FormulaA1, field.TotalsCell.Value));
+        Assert.AreEqual(XLTotalsRowFunction.None, result.Field("A").TotalsRowFunction);
+    }
+
     [TestCase("SUM(T[A])")]
     [TestCase("SUBTOTAL(109,Other[First Name])")]
     [TestCase("SUBTOTAL(109,T[First Name])+1")]

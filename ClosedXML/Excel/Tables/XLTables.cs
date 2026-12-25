@@ -67,8 +67,7 @@ namespace ClosedXML.Excel
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.Internals.CellsCollection.FormulaSlice.Spills.RetractAll(xlTable.Area);
 
-            if (readCells)
-                xlTable.OnAddedToTables();
+            xlTable.OnAddedToTables(readCells);
 
             xlTable.OnFilteredRowsChanged();
             if (xlTable.RangeAddress.IsValid)

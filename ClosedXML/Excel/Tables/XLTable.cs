@@ -1424,7 +1424,7 @@ namespace ClosedXML.Excel
             }
             else
             {
-                RenameInTotals(oldname);
+                RenameTotals(oldname);
             }
 
             XLTables.OnChanged(this, oldname);
@@ -1433,7 +1433,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// The name that the formulas of the totals have, if it is not the name of the table. The name of a removed table can change,
-        /// and a different table can get the name and change it in all formulas.
+        /// and a different table can get the name and change it in all formulas. A table of the sheet never has this name.
         /// </summary>
         private string? _nameInTotals;
 
@@ -1469,8 +1469,7 @@ namespace ClosedXML.Excel
         /// Change the name in the formulas of the totals with a function. The other formulas stay the same.
         /// </summary>
         /// <param name="oldName">The name of the table in the formulas.</param>
-        /// <param name="keepsOtherFormulas">Does a total stay if it does not have the formula of its function?</param>
-        private void RenameInTotals(string oldName, bool keepsOtherFormulas = false)
+        private void RenameTotals(string oldName)
         {
             if (!ShowTotalsRow || !RangeAddress.IsValid)
                 return;
@@ -1483,12 +1482,29 @@ namespace ClosedXML.Excel
 
                 var cell = (XLCell)ShownTotalsRow().Cell(field.Index + 1);
                 var formula = cell.FormulaA1;
-                if (keepsOtherFormulas && !field.IsFormulaOfFunction(formula, oldName))
-                    continue;
-
                 var renamedFormula = rename.Rename(formula);
                 if (renamedFormula != formula)
                     cell.WriteFormulaA1(renamedFormula);
+            }
+        }
+
+        /// <summary>
+        /// Change the name in the totals row of a removed table, if a formula is the one of a function for a field. The user can
+        /// write a different formula in the totals row, and this formula stays.
+        /// </summary>
+        /// <param name="oldName">The name of the table in the formulas.</param>
+        private void RenameTotalsOfRemovedTable(string oldName)
+        {
+            if (!ShowTotalsRow)
+                return;
+
+            // A sort can put the header cell of a field in a different column than its total.
+            var rename = new XLTableRename(new Dictionary<string, string> { { oldName, Name } });
+            var arguments = _fieldNames.Values.Select(field => field.GetArgumentOfFunction(oldName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var cell in ShownTotalsRow().Cells().Cast<XLCell>().Where(cell => cell.HasFormula))
+            {
+                if (XLTableField.TryGetFunction(cell.FormulaA1, out _, out var argument) && arguments.Contains(argument))
+                    cell.WriteFormulaA1(rename.Rename(cell.FormulaA1));
             }
         }
 
@@ -2120,18 +2136,25 @@ namespace ClosedXML.Excel
             _fieldNames = CreateFieldNames();
         }
 
-        internal void OnAddedToTables()
+        /// <summary>
+        /// Call when the table goes into the list of the sheet.
+        /// </summary>
+        /// <param name="readCells">
+        /// Read the fields from the cells? If not, the caller sets the fields and their totals after this method.
+        /// </param>
+        internal void OnAddedToTables(bool readCells)
         {
+            // From now on, each rename changes the name of the table in the totals.
+            var nameInTotals = _nameInTotals;
+            _nameInTotals = null;
+
             // An insert can move a removed table out of the sheet.
-            if (!RangeAddress.IsValid)
+            if (!readCells || !RangeAddress.IsValid)
                 return;
 
-            if (_nameInTotals is { } nameInTotals)
-            {
-                // The user can write a different formula in the totals row of a removed table.
-                _nameInTotals = null;
-                RenameInTotals(nameInTotals, keepsOtherFormulas: true);
-            }
+            // A header formula can use a total, so the totals get the name first.
+            if (nameInTotals is not null)
+                RenameTotalsOfRemovedTable(nameInTotals);
 
             // The header cells of a removed table can change.
             ForgetFieldNames();
@@ -2144,13 +2167,8 @@ namespace ClosedXML.Excel
             CalculateCells(Area.SliceFromTop(1));
             WriteNamesToEmptyHeaderCells();
 
-            // A sort does not move the fields of a removed table. Then all names are the same, but in a different order.
-            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
-            var fields = GetHeaderTexts(headerCells).Select(text => _fieldNames.GetValueOrDefault(text)).OfType<XLTableField>().Distinct().ToList();
-            if (fields.Count == _fieldNames.Count && fields.Count == headerCells.Count && fields.Where((field, i) => field.Index != i).Any())
-                _hasMovedFields = true;
-
             // A new table has no fields. Its first read makes them.
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
             if (_fieldNames.Count > 0 && HasUniqueNames(headerCells))
                 ReadFieldNamesWithoutCellChange(headerCells);
 
@@ -2557,7 +2575,7 @@ namespace ClosedXML.Excel
             using var copiedNames = new FieldNameHold();
             var copy = CopyTo(sheet, copyData: true, name, copiedNames);
             if (_nameInTotals is not null)
-                copy.RenameInTotals(_nameInTotals, keepsOtherFormulas: true);
+                copy.RenameTotalsOfRemovedTable(_nameInTotals);
 
             // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
             if (name != Name)

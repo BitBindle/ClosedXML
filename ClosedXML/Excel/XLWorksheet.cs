@@ -1633,7 +1633,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the tables that move with their cells. A removed table is one of them, because it can come back to the sheet.
         /// </summary>
-        private List<XLTable> GetTablesToShift()
+        internal List<XLTable> GetTablesToShift()
         {
             return Tables.GetAllTables().Where(table => table.RangeAddress.IsValid).ToList();
         }

@@ -593,23 +593,38 @@ namespace ClosedXML.Excel
         /// <param name="tableNames">The possible names of the table. A name is empty if the formula omits the name.</param>
         private XLTotalsRowFunction GetFunctionOfFormula(string formula, params string[] tableNames)
         {
-            const string start = "SUBTOTAL(";
-            const int codeLength = 3;
-            if (!formula.StartsWith(start, StringComparison.OrdinalIgnoreCase) || formula.Length < start.Length + codeLength)
-                return XLTotalsRowFunction.Custom;
-
-            var code = formula.Substring(start.Length, codeLength);
-            var rest = formula[(start.Length + codeLength)..];
-            var columnReference = GetReferenceInTotal();
-            var hasColumn = tableNames.Any(tableName => rest.Equals($",{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase));
-            var functions = _functionCodes.Where(x => hasColumn && x.Code == code).Select(x => x.Function);
-            return functions.FirstOrDefault(XLTotalsRowFunction.Custom);
+            var isOfColumn = TryGetFunction(formula, out var function, out var argument) &&
+                             tableNames.Any(tableName => argument.Equals(GetArgumentOfFunction(tableName), StringComparison.OrdinalIgnoreCase));
+            return isOfColumn ? function : XLTotalsRowFunction.Custom;
         }
 
         /// <summary>
-        /// Is the formula the one that Excel writes for the function of the total?
+        /// Get the function from a formula that has the form of a total with a function.
         /// </summary>
-        internal bool IsFormulaOfFunction(string formula, string tableName) => GetFunctionOfFormula(formula, tableName) == totalsRowFunction;
+        /// <param name="formula">The formula.</param>
+        /// <param name="function">The function of the total.</param>
+        /// <param name="argument">The text of the second argument. It can be a different text than a reference to a column.</param>
+        internal static bool TryGetFunction(string formula, out XLTotalsRowFunction function, out string argument)
+        {
+            const string start = "SUBTOTAL(";
+            const int argumentStart = 13;
+            function = XLTotalsRowFunction.Custom;
+            argument = string.Empty;
+            if (!formula.StartsWith(start, StringComparison.OrdinalIgnoreCase) || !formula.EndsWith(')') ||
+                formula.Length <= argumentStart || formula[argumentStart - 1] != ',')
+                return false;
+
+            var code = formula[start.Length..(argumentStart - 1)];
+            function = _functionCodes.Where(x => x.Code == code).Select(x => x.Function).FirstOrDefault(XLTotalsRowFunction.Custom);
+            argument = formula[argumentStart..^1];
+            return function != XLTotalsRowFunction.Custom;
+        }
+
+        /// <summary>
+        /// Get the reference to the column in the formula of a total with a function.
+        /// </summary>
+        /// <param name="tableName">The name of the table, or an empty text for a reference without the name.</param>
+        internal string GetArgumentOfFunction(string tableName) => tableName + GetReferenceInTotal();
 
         internal void UpdateTableFieldTotalsRowFormula()
         {
@@ -617,11 +632,10 @@ namespace ClosedXML.Excel
             if (HasTotalWithFunction && table.ShowTotalsRow)
             {
                 var cell = table.ShownTotalsRow().Cell(Index + 1);
-                var formulaCode = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
-                var columnReference = GetReferenceInTotal();
-                var prependTableName = columnReference.Contains(" ");
-
-                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({formulaCode},{(prependTableName ? table.NameInTotals : string.Empty)}{columnReference})");
+                var prependTableName = GetReferenceInTotal().Contains(' ');
+                var argument = GetArgumentOfFunction(prependTableName ? table.NameInTotals : string.Empty);
+                var code = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
+                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({code},{argument})");
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)
                 {
