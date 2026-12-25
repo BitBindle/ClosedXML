@@ -270,7 +270,7 @@ namespace ClosedXML.Excel.IO
         /// <summary>
         /// Delete the references in the extension list. Also delete each parent element that then has no child.
         /// </summary>
-        private static void DeleteReferences<TReference>(OpenXmlCompositeElement root, Func<TReference, bool> isDeleted)
+        internal static void DeleteReferences<TReference>(OpenXmlCompositeElement root, Func<TReference, bool> isDeleted)
             where TReference : OpenXmlElement
         {
             foreach (var reference in root.Descendants<TReference>().Where(isDeleted).ToList())
