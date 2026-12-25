@@ -14,6 +14,7 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
     private const string FuturePrefix = "_xlfn.";
     private const string WorksheetPrefix = "_xlws.";
     private const string SingleFunction = "SINGLE";
+    private const string ThisRow = "[#This Row]";
     private static readonly DisplayTextVisitor Instance = new();
 
     /// <summary>
@@ -26,9 +27,11 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
     /// and the errors are in upper case.
     /// </summary>
     /// <param name="formula">The formula in A1 form without the equals sign.</param>
-    internal static string GetText(string formula)
+    /// <param name="sheet">The sheet of the formula.</param>
+    /// <param name="point">The cell of the formula.</param>
+    internal static string GetText(string formula, XLWorksheet sheet, Point point)
     {
-        var changes = new Changes(formula);
+        var changes = new Changes(formula, sheet, point);
         try
         {
             FormulaParser<object?, object?, Changes>.CellFormulaA1(formula, changes, Instance);
@@ -75,6 +78,64 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
             context.Replace(range.Start, name.Length, $"[{LocalName.RemovePrefix(name.ToString())}]");
 
         return null;
+    }
+
+    public override object? StructureReference(Changes context, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        return AddStructuredReference(context, range, 0, area);
+    }
+
+    public override object? StructureReference(Changes context, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        return AddStructuredReference(context, range, table.Length, area);
+    }
+
+    /// <summary>
+    /// Excel shows <c>@</c> for this row, e.g. <c>T[@a]</c> for <c>T[[#This Row],[a]]</c>. In the table itself, it does not
+    /// show the name of the table.
+    /// </summary>
+    private static object? AddStructuredReference(Changes context, SymbolRange range, int tableLength, StructuredReferenceArea area)
+    {
+        var text = context.Formula.AsSpan(range.Start, range.End - range.Start).TrimEnd();
+        var table = text[..tableLength];
+        var specifier = text[tableLength..];
+
+        // Without brackets, or without a text in them, the reference needs the name.
+        if (specifier.Length <= "[]".Length)
+            return null;
+
+        if (context.IsCellIn(table))
+            context.Replace(range.Start, tableLength, string.Empty);
+
+        if (area != StructuredReferenceArea.ThisRow)
+            return null;
+
+        var position = range.Start + tableLength;
+        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
+        if (thisRow == 0)
+        {
+            context.Replace(position, specifier.Length, "[@]");
+        }
+        else if (thisRow > 0)
+        {
+            // The rest is a comma and a column or a range of columns, e.g. `,[a]]`.
+            var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim().TrimStart(',').Trim();
+            context.Replace(position, specifier.Length, HasSimpleName(columns) ? $"[@{columns[1..^1]}]" : $"[@{columns}]");
+        }
+
+        return null;
+
+        static bool HasSimpleName(ReadOnlySpan<char> column)
+        {
+            // A name with another character needs its own brackets.
+            foreach (var character in column[1..^1])
+            {
+                if (!char.IsLetterOrDigit(character))
+                    return false;
+            }
+
+            return true;
+        }
     }
 
     public override object? Function(Changes context, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<object?> arguments)
@@ -130,11 +191,20 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
     /// <summary>
     /// The texts that replace parts of a formula.
     /// </summary>
-    internal sealed class Changes(string formula)
+    internal sealed class Changes(string formula, XLWorksheet sheet, Point point)
     {
         private readonly SortedDictionary<int, (int Length, string Text)> _changes = [];
 
         internal string Formula { get; } = formula;
+
+        /// <summary>
+        /// Is the cell of the formula in the table with this name?
+        /// </summary>
+        internal bool IsCellIn(ReadOnlySpan<char> tableName)
+        {
+            return !tableName.IsEmpty && sheet.Tables.TryGetTable(tableName.ToString(), out var table) &&
+                   table.RangeAddress.IsValid && table.Area.Contains(point);
+        }
 
         internal void Replace(int start, int length, string text) => _changes[start] = (length, text);
 

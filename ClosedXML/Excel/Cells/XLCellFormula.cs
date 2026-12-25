@@ -165,13 +165,15 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the text that Excel shows for the formula, e.g. <c>=SUM(A1:A3)</c>. An array formula is in braces.
         /// </summary>
-        internal string GetDisplayText()
+        /// <param name="sheet">The sheet of the formula.</param>
+        /// <param name="point">The cell of the formula.</param>
+        internal string GetDisplayText(XLWorksheet sheet, Point point)
         {
             return Type switch
             {
-                FormulaType.Array => $"{{={DisplayTextVisitor.GetText(A1)}}}",
+                FormulaType.Array => $"{{={DisplayTextVisitor.GetText(A1, sheet, point)}}}",
                 FormulaType.DataTable => $"{{={GetDataTableText()}}}",
-                _ => $"={DisplayTextVisitor.GetText(A1)}"
+                _ => $"={DisplayTextVisitor.GetText(A1, sheet, point)}"
             };
 
             string GetDataTableText()

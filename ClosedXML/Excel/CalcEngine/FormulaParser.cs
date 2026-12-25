@@ -486,7 +486,7 @@ namespace ClosedXML.Excel.CalcEngine
                 name = node switch
                 {
                     NameNode { Prefix: null } nameNode when LocalName.HasOptionalPrefix(nameNode.Name) => LocalName.RemovePrefix(nameNode.Name),
-                    StructuredReferenceNode { Prefix: null, Table: null, Area: StructuredReferenceArea.None } column when column.FirstColumn == column.LastColumn => column.FirstColumn,
+                    StructuredReferenceNode { Prefix: null, Table: null, Area: StructuredReferenceArea.None } column when column.FirstColumn == column.LastColumn && LocalName.IsValid(column.FirstColumn) => column.FirstColumn,
                     _ => null
                 };
                 return name is not null;

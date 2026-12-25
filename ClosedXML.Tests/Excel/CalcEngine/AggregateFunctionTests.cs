@@ -134,6 +134,73 @@ public class AggregateFunctionTests
     }
 
     [Test]
+    public void Mark_of_dependents_after_hide_of_row_changes_result([Values(1, 3, 5, 7)] int option)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 10;
+        ws.Cell("A2").Value = 30;
+        ws.Cell("C10").FormulaA1 = $"AGGREGATE(9,{option},A1:A2)";
+        Assert.AreEqual(40, ws.Cell("C10").Value);
+
+        // A hide of a row does not set a value of a cell.
+        ws.Row(2).Hide();
+        Assert.AreEqual(40, ws.Cell("C10").Value);
+
+        wb.MarkDependentsDirty(ws.Row(2));
+        Assert.AreEqual(10, ws.Cell("C10").Value);
+    }
+
+    // The difference of the two numbers is more than the largest number.
+    [TestCase("AGGREGATE(16,4,A1:A2,{0.5;0.25})", 0, -8.5E+307)]
+    [TestCase("AGGREGATE(17,4,A1:A2,{2;1})", 0, -8.5E+307)]
+    [TestCase("AGGREGATE(18,4,A1:A2,{0.5;0.4})", 0, -1.02E+308)]
+    [TestCase("AGGREGATE(19,4,A1:A2,{2;2})", 0, 0)]
+    [TestCase("PERCENTILE.INC(A1:A2,{0.5;0.25})", 0, -8.5E+307)]
+    [TestCase("QUARTILE.INC(A1:A2,{2;1})", 0, -8.5E+307)]
+    [TestCase("MAP({0.5;0.25},LAMBDA(k,AGGREGATE(16,4,A1:A2,k)))", 0, -8.5E+307)]
+    public void Number_between_very_large_numbers_is_finite(string formula, double first, double second)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = -1.7E+308;
+        ws.Cell("A2").Value = 1.7E+308;
+        ws.Cell("C1").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(first, ws.Cell("C1").Value);
+        Assert.That(ws.Cell("C2").GetDouble(), Is.EqualTo(second).Within(1E-12).Percent);
+    }
+
+    [TestCase("MAP({1;2},LAMBDA(x,x*1E308*10))", "#NUM!;#NUM!")]
+    [TestCase("SCAN(1E308,{1;2},LAMBDA(a,b,a*10))", "#NUM!;#NUM!")]
+    [TestCase("BYROW({1;2},LAMBDA(x,EXP(x*1000)))", "#NUM!;#NUM!")]
+    [TestCase("MAKEARRAY(2,1,LAMBDA(r,c,SUM(1.7E308,1.7E308)))", "#NUM!;#NUM!")]
+    [TestCase("MAP({1;2},LAMBDA(x,MMULT(1E308,1E308)))", "#NUM!;#NUM!")]
+    [TestCase("MAP({1;2},LAMBDA(x,AGGREGATE(12,4,A1:A2)))", "#NUM!;#NUM!")]
+    [TestCase("GROUPBY({1;2},{1.7E308;1.7E308},_xleta.SUM)", "1|1.7E+308;2|1.7E+308;Total|#NUM!")]
+    public void Result_that_is_not_finite_is_error(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:A2").Value = 1.7E+308;
+        ws.Cell("K20").SetDynamicFormulaA1(formula);
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual(expected, SpilledText.Get(ws, "K20"));
+    }
+
+    [TestCase("RANDARRAY(100,10,-1.7E308,1.7E308,TRUE)")]
+    [TestCase("RANDARRAY(100,10,-1.7E308,1.7E308)")]
+    [TestCase("MAKEARRAY(100,10,LAMBDA(r,c,RANDBETWEEN(-1.7E308,1.7E308)))")]
+    public void Random_number_between_very_large_limits_has_different_values(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1(formula);
+        var numbers = ws.Range("A1:J100").Cells().Select(cell => cell.GetDouble()).ToList();
+        Assert.That(numbers.Distinct().Count(), Is.GreaterThan(900));
+        Assert.That(numbers.Count(number => number < 0), Is.InRange(300, 700));
+    }
+
+    [Test]
     public void Subtotal_ignores_cell_with_aggregate()
     {
         using var wb = new XLWorkbook();

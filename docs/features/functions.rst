@@ -56,6 +56,11 @@ ClosedXML can evaluate formula functions.
    The result is then ``#VALUE!``. Excel calculates such a criterion for each record.
 
 .. note::
+   A hide of a row does not mark ``SUBTOTAL`` with the numbers 101 to 111 as dirty. The same
+   applies to ``AGGREGATE`` with the options 1, 3, 5 and 7. Call ``IXLWorkbook.MarkDependentsDirty``
+   after the hide.
+
+.. note::
    The second argument of ``ROMAN`` can be a logical value. ``TRUE`` gives the classic form
    and ``FALSE`` gives the simplified form.
 

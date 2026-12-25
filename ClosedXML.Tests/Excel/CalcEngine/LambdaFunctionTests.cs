@@ -206,6 +206,45 @@ public class LambdaFunctionTests
         IEnumerable<int> GetValues() => Enumerable.Range(1, 5).Select(row => (int)ws.Cell(row, 13).Value);
     }
 
+    // Without an initial value, the first parameter is a reference to the first item. It can be the start of a range.
+    [TestCase("REDUCE(,C1:C2,LAMBDA(x,y,SUM(A1:x)+y))", 4, 8)]
+    [TestCase("SUM(SCAN(,C1:C2,LAMBDA(x,y,SUM(A1:x)+y)))", 5, 9)]
+    [TestCase("LET(last,REDUCE(,C1:C2,LAMBDA(x,y,IF(y>5,y,x))),SUM(A1:last))", 3, 7)]
+    [TestCase("REDUCE(A1,C1:C2,LAMBDA(x,y,IF(ROW(y)=1,D1,SUM(A1:x))))", 3, 7)]
+    [TestCase("SUM(MAP(C1:C2,LAMBDA(x,SUM(A1:x))))", 7, 15)]
+    [TestCase("SUM(MAP(C1:C2,A1:A2,LAMBDA(last,first,SUM(first:last))))", 4, 8)]
+    [TestCase("SUM(BYROW(C1:C2,LAMBDA(x,SUM(A1:x))))", 7, 15)]
+    [TestCase("BYCOL(C1:C2,LAMBDA(x,SUM(A1:x)))", 4, 8)]
+    [TestCase("SUM(MAKEARRAY(2,1,LAMBDA(r,c,SUM(A1:INDEX(C1:C2,r)))))", 7, 15)]
+    [TestCase("SUM(MAP(C1:C2,LAMBDA(x,INDEX(A1:C1,2))))", 2, 10)]
+    public void Change_of_cell_between_reference_and_item_changes_result(string formula, double before, double after)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Range("A1:C1").Value = 1;
+        ws.Cell("C2").Value = 1;
+        ws.Cell("M1").FormulaA1 = formula;
+        Assert.AreEqual(before, ws.Cell("M1").Value);
+
+        ws.Cell("B1").Value = 5;
+        Assert.AreEqual(after, ws.Cell("M1").Value);
+    }
+
+    // Only a valid name is an optional parameter. Other text in brackets is a column of a table.
+    [TestCase("LAMBDA(x,[a b],x)(1)", "_xlfn.LAMBDA(_xlpm.x,[a b],_xlpm.x)(1)")]
+    [TestCase("LAMBDA(x,[A1],x)(1)", "_xlfn.LAMBDA(_xlpm.x,[A1],_xlpm.x)(1)")]
+    [TestCase("LAMBDA(x,[1a],x)(1)", "_xlfn.LAMBDA(_xlpm.x,[1a],_xlpm.x)(1)")]
+    [TestCase("LAMBDA(x,[a+b],x)(1)", "_xlfn.LAMBDA(_xlpm.x,[a+b],_xlpm.x)(1)")]
+    [TestCase("LAMBDA(x,[true],x)(1)", "_xlfn.LAMBDA(_xlpm.x,[true],_xlpm.x)(1)")]
+    public void Text_in_brackets_that_is_not_name_is_not_parameter(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("M1").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Cell("M1").FormulaA1);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("M1").Value);
+    }
+
     [Test]
     public void Blank_cell_after_change_has_value()
     {

@@ -867,10 +867,19 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static double GetRandomWholeNumber(double lowerBound, double upperBound)
         {
-            // Each whole number has the same probability. The sum of large numbers can round up past the limit.
+            var random = _rnd.NextDouble();
             var count = upperBound - lowerBound + 1;
-            return Math.Min(lowerBound + Math.Floor(_rnd.NextDouble() * count), upperBound);
+            if (!double.IsFinite(count))
+                return Math.Round(Interpolate(lowerBound, upperBound, random));
+
+            // Each whole number has the same probability. The sum of large numbers can round up past the limit.
+            return Math.Min(lowerBound + Math.Floor(random * count), upperBound);
         }
+
+        /// <summary>
+        /// Get a number between two numbers. Their difference can be infinite.
+        /// </summary>
+        private static double Interpolate(double first, double second, double fraction) => first * (1 - fraction) + second * fraction;
 
         private static AnyValue RandArray(CalcContext ctx, Span<AnyValue> args)
         {
@@ -899,11 +908,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ctx.ThrowIfCancelled();
                 for (var column = 0; column < columns; ++column)
-                {
-                    // The difference of the limits can be infinite.
-                    var random = _rnd.NextDouble();
-                    numbers[row, column] = isWhole ? GetRandomWholeNumber(min, max) : min * (1 - random) + max * random;
-                }
+                    numbers[row, column] = isWhole ? GetRandomWholeNumber(min, max) : Interpolate(min, max, _rnd.NextDouble());
             }
 
             return new NumberArray(numbers);

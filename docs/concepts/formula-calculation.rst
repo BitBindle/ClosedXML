@@ -68,8 +68,8 @@ property. Cells without formulas are never dirty.
 Use ``IXLCell.InvalidateFormula()`` to mark the formula as dirty.
 
 Some changes don't set a value of a cell, so they don't mark a formula as
-dirty. Examples are a hide of a row for ``SUBTOTAL(109, ...)`` and a new time
-for ``NOW()``. Use ``IXLWorkbook.MarkDependentsDirty(range)`` to mark the
+dirty. Examples are a hide of a row for ``SUBTOTAL(109, ...)`` or for
+``AGGREGATE`` with the options 1, 3, 5 and 7, and a new time for ``NOW()``. Use ``IXLWorkbook.MarkDependentsDirty(range)`` to mark the
 formulas that read the range as dirty:
 
 .. code-block:: csharp

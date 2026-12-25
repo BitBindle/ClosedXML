@@ -390,18 +390,25 @@ namespace ClosedXML.Excel.CalcEngine
                 return isReduce ? itemArguments.SelectMany(static x => x.Areas ?? []).ToList() : null;
             }
 
+            // Without an initial value, the first parameter of REDUCE and SCAN gets the first item. It can be a reference.
+            var hasPreviousResult = isReduce || XLHelper.FunctionComparer.Equals(node.Name, "SCAN");
+            if (hasPreviousResult && itemArguments.Length > 1 && itemArguments[1].Areas is { } itemAreas)
+                itemArguments[0] = new LocalDependency([.. itemArguments[0].Areas ?? [], .. itemAreas], null);
+
             var lambda = GetKnownLambda(context, functionNode);
             var result = VisitLambdaCall(context, lambda, itemArguments);
 
             // The first parameter of the lambda also gets the previous result, and it can be a different reference.
-            var hasPreviousResult = isReduce || XLHelper.FunctionComparer.Equals(node.Name, "SCAN");
             if (hasPreviousResult && result is not null && !Covers(itemArguments[0].Areas, result))
             {
-                var firstAreas = itemArguments[0].Areas ?? [];
-                itemArguments[0] = new LocalDependency([.. firstAreas, .. result], null);
-                var nextResult = VisitLambdaCall(context, lambda, itemArguments);
-                if (nextResult is not null && !Covers(itemArguments[0].Areas, nextResult))
-                    context.AddAllCells();
+                itemArguments[0] = new LocalDependency([.. itemArguments[0].Areas ?? [], .. result], null);
+                if (VisitLambdaCall(context, lambda, itemArguments) is { } nextResult)
+                {
+                    if (!Covers(itemArguments[0].Areas, nextResult))
+                        context.AddAllCells();
+
+                    result.AddRange(nextResult);
+                }
             }
 
             if (result is not null)

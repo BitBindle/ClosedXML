@@ -91,7 +91,7 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     public override object? StructureReference(string context, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
         // An optional parameter has the text of a column in a table.
-        return area == StructuredReferenceArea.None && firstColumn.SequenceEqual(lastColumn)
+        return area == StructuredReferenceArea.None && firstColumn.SequenceEqual(lastColumn) && LocalName.IsValid(firstColumn)
             ? new Node(range.Start, firstColumn.ToString(), false, [], range.End - range.Start)
             : null;
     }

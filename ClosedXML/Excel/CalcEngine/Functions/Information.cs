@@ -237,7 +237,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 // Excel has no longer formulas.
                 const int maxLength = 8192;
-                var text = formula.GetDisplayText();
+                var text = formula.GetDisplayText(sheet, point);
                 return text.Length <= maxLength ? text : XLError.NoValueAvailable;
             }
         }

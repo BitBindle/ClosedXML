@@ -951,7 +951,13 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Don't interpolate at an exact position. The last number has no next number.
             var fraction = position - index;
-            return fraction == 0 ? number : number + fraction * (numbers[index + 1] - number);
+            if (fraction == 0)
+                return number;
+
+            // The difference can be infinite, e.g. between -1.7E308 and 1.7E308.
+            var next = numbers[index + 1];
+            var difference = next - number;
+            return double.IsFinite(difference) ? number + fraction * difference : number * (1 - fraction) + next * fraction;
         }
 
         private static AnyValue PercentRank(CalcContext ctx, AnyValue arrayParam, double x, double significance)

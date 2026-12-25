@@ -38,6 +38,45 @@ public class FormulaTextFunctionTests
         Assert.AreEqual(expected, ws.Cell("J1").Value);
     }
 
+    // Excel shows @ for this row and no name of the table that contains the cell.
+    [TestCase("T[[#This Row],[a]]*2", "=[@a]*2", "=T[@a]*2")]
+    [TestCase("T[[#This Row],[a b]]", "=[@[a b]]", "=T[@[a b]]")]
+    [TestCase("SUM(T[[#This Row],[a]:[a b]] )", "=SUM([@[a]:[a b]] )", "=SUM(T[@[a]:[a b]] )")]
+    [TestCase("COLUMNS(T[#This Row])", "=COLUMNS([@])", "=COLUMNS(T[@])")]
+    [TestCase("T[[#This Row],[c'#d]]", "=[@[c'#d]]", "=T[@[c'#d]]")]
+    [TestCase("COLUMNS([#This Row])", "=COLUMNS([@])", "=COLUMNS([@])")]
+    [TestCase("SUM(t[a],T[[#Headers],[a]])", "=SUM([a],[[#Headers],[a]])", "=SUM(t[a],T[[#Headers],[a]])")]
+    [TestCase("SUM(Other[a])+Other[[#This Row],[a]]", "=SUM(Other[a])+Other[@a]", "=SUM(Other[a])+Other[@a]")]
+    public void Structured_reference_has_short_form(string formula, string inTable, string outsideTable)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("a", "a b", "c#d", "e"), (1, 2, 3, 4), (5, 6, 7, 8) });
+        ws.Range("A1:D3").CreateTable("T");
+        ws.Cell("D3").FormulaA1 = formula;
+        ws.Cell("F3").FormulaA1 = formula;
+        ws.Cell("H1").FormulaA1 = "FORMULATEXT(D3)";
+        ws.Cell("H2").FormulaA1 = "FORMULATEXT(F3)";
+        Assert.AreEqual(inTable, ws.Cell("H1").Value);
+        Assert.AreEqual(outsideTable, ws.Cell("H2").Value);
+    }
+
+    [Test]
+    public void Change_of_table_changes_text()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("a", "b"), (1, 2), (5, 6) });
+        var table = ws.Range("A1:B3").CreateTable("T");
+        ws.Cell("C2").FormulaA1 = "T[[#This Row],[a]]";
+        var other = wb.AddWorksheet();
+        other.Cell("A1").FormulaA1 = "FORMULATEXT(Sheet1!C2)";
+        Assert.AreEqual("=T[@a]", other.Cell("A1").Value);
+
+        table.Resize("A1:C3");
+        Assert.AreEqual("=[@a]", other.Cell("A1").Value);
+    }
+
     [Test]
     public void Array_formula_is_in_braces()
     {
