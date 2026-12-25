@@ -277,6 +277,8 @@ overload with records to find the formula cells that use such an operation:
 
 * A pattern or a replacement of ``REGEXTEST``, ``REGEXEXTRACT`` or
   ``REGEXREPLACE`` with an item that .NET does not have.
+* A pattern of ``REGEXTEST``, ``REGEXEXTRACT`` or ``REGEXREPLACE`` that is too
+  long after the change to a pattern of .NET.
 * A text whose search with one of these functions needs too much time.
 * A ``MATCH`` lookup text or a criterion longer than 255 characters.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.

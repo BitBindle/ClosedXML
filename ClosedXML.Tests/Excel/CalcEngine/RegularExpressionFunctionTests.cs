@@ -389,13 +389,71 @@ public class RegularExpressionFunctionTests
         }
     }
 
-    // The set of a category is long, if it has the characters after U+FFFF.
+    // The boundary of a word is the longest item of a translated pattern.
     [Test]
-    public void Pattern_for_text_with_surrogate_pairs_that_is_too_long_is_error()
+    public void Pattern_that_is_too_long_after_translation_is_error()
     {
-        var pattern = string.Concat(Enumerable.Repeat("\\w", 5000));
+        var pattern = string.Concat(Enumerable.Repeat("\\b", 10000));
         Assert.AreEqual("#VALUE!", Replace("😀", pattern, "x"));
-        Assert.AreEqual("a", Replace("a", pattern, "x"));
+        Assert.AreEqual("xax", Replace("a", pattern, "x"));
+    }
+
+    [TestCase("😀 cat")]
+    [TestCase("½ cat")]
+    [TestCase("a\u200Db cat")]
+    [TestCase("𐐀𝟘𠮷🏽 cat")]
+    public void Text_with_special_character_accepts_long_pattern(string text)
+    {
+        var words = string.Join('|', "dog cow pig hen fox bee ant bat rat owl elk cat".Split(' ').Select(static x => $"\\b{x}\\b"));
+        Assert.AreEqual(text.Replace("cat", "x"), Replace(text, words, "x"));
+        Assert.AreEqual(text.Replace("cat", "x"), Replace(text, string.Concat(Enumerable.Repeat("\\b", 1000)) + "cat", "x"));
+        Assert.AreEqual(text.Replace("cat", "x"), Replace(text, string.Concat(Enumerable.Repeat("\\p{Lu}?", 2000)) + "cat", "x"));
+    }
+
+    // A pattern for one text must not give a wrong result for the next text.
+    [Test]
+    public void Texts_with_different_characters_have_own_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var texts = new[] { "😀", "𐐀", "𐐨", "𝟘", "😀𐐀", "𐐀😀", "🏽", "𠮷", "😀𝟘𠮷", "½", "a", "\U0010FFFF", "𐀀", "😁", "𐐀𐐨", "😀" };
+        ws.Cell("A1").InsertData(texts);
+        Assert.AreEqual("-|w|w|w|-w|w-|-|w|-ww|w|w|-|w|-|ww|-", GetResults("REGEXREPLACE(REGEXREPLACE(A1:A16,\"\\w\",\"w\"),\"[^w]\",\"-\")"));
+        Assert.AreEqual("x|𐐀|𐐨|𝟘|x𐐀|𐐀x|🏽|𠮷|x𝟘𠮷|½|a|\U0010FFFF|𐀀|😁|𐐀𐐨|x", GetResults("REGEXREPLACE(A1:A16,\"[😀𐀁-𐀂]\",\"x\")"));
+        Assert.AreEqual("😀|x|x|𝟘|😀x|x😀|🏽|𠮷|😀𝟘𠮷|½|a|\U0010FFFF|𐀀|😁|xx|😀", GetResults("REGEXREPLACE(A1:A16,\"[𐐀-𐐁]\",\"x\",0,1)"));
+        Assert.AreEqual("x|𐐀|𐐨|x|x𐐀|𐐀x|x|x|xxx|x|x|x|x|x|𐐀𐐨|x", GetResults("REGEXREPLACE(A1:A16,\"[^𐐨-𐐩]\",\"x\",0,1)"));
+
+        string GetResults(string formula)
+        {
+            ws.Cell("B1").SetDynamicFormulaA1($"TEXTJOIN(\"|\",FALSE,{formula})");
+            return ws.Cell("B1").Value.GetText();
+        }
+    }
+
+    [Test]
+    public void Text_with_many_different_characters_is_fast()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = string.Concat(Enumerable.Range(0x10000, 0x4000).Take(16000).Reverse().Select(char.ConvertFromUtf32));
+        ws.Cell("A2").FormulaA1 = "REPT(\"[^\\w𐀀]\",100)";
+        var watch = Stopwatch.StartNew();
+        Assert.AreEqual(false, ws.Evaluate("REGEXTEST(A1,A2&\"a\")"));
+        Assert.AreEqual(true, ws.Evaluate("REGEXTEST(A1,\"^\\W*\\b(\\w+\\b\\W*)+$\",1)"));
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)));
+    }
+
+    // The translation of a pattern with a class depends on the characters of the text.
+    [Test]
+    public void Column_with_different_characters_is_fast()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(Enumerable.Range(0, 10000).Select(static x => $"{char.ConvertFromUtf32(0x1F300 + x % 250)}{char.ConvertFromUtf32(0x20000 + x)} cat {x}"));
+        var watch = Stopwatch.StartNew();
+        ws.Cell("B1").SetDynamicFormulaA1("SUM(--REGEXTEST(A1:A10000,\"^\\p{So}\\w\\s\\bcat\\b\"))");
+        Assert.AreEqual(10000, ws.Cell("B1").Value);
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)));
     }
 
     // The allocated memory does not depend on the speed of the machine. The work for a class must not depend on the number of
@@ -407,6 +465,8 @@ public class RegularExpressionFunctionTests
     [TestCase("\"[\"&REPT(\"!-\uFFFD\",10000)&\"]\"", "a", true)]
     [TestCase("REPT(\"[😀-\U0010FFFD]\",4000)", "😀", false)]
     [TestCase("REPT(\"[^a]\",8000)", "😀", false)]
+    [TestCase("REPT(\"\\w|\",7000)&\"\\w\"", "1", true)]
+    [TestCase("REPT(\"\\W|\\d|\",2000)&\"\\w\"", "😀", true)]
     [TestCase("REPT(\"[[:^ascii:]]\",2700)", "😀", false)]
     public void Long_pattern_with_large_sets_needs_little_memory(string pattern, string text, bool expected)
     {

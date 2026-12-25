@@ -118,7 +118,6 @@ namespace ClosedXML.Excel.CalcEngine
                 if (array[0, 0].IsBlank)
                     return XLError.IncompatibleValue;
             }
-
             else
             {
                 // In Excel, the separators of the two formats depend on the language.

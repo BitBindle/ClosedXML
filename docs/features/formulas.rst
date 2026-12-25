@@ -308,8 +308,8 @@ the pattern to a pattern of .NET.
   then ``#VALUE!``. Excel has a limit for the number of steps.
 * The preparation of a pattern has no time limit, and a cancellation does not stop it. A pattern with 32,767 characters
   needs approximately 1 second or less. The calculation keeps at most 100 prepared patterns.
-* .NET needs a longer pattern for a text with a character above U+FFFF, e.g. an emoji, and for a large range without
-  case. If the pattern of .NET has more than 500,000 characters, the result is ``#VALUE!``.
+* The pattern of .NET is longer than the pattern of the formula. If it has more than 500,000 characters, the result is
+  ``#VALUE!``, e.g. for 3,000 times ``\b`` and a text with an emoji.
 * The language of the workbook does not change the result.
 
 Data table

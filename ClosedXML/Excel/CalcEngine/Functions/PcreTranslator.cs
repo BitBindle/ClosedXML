@@ -23,12 +23,17 @@ internal sealed class PcreTranslator
     /// </summary>
     private const int MaxDepth = 250;
 
+    /// <summary>
+    /// The largest length of a pattern whose classes .NET can join.
+    /// </summary>
+    private const int MaxLengthWithJoinedClasses = 1000;
+
     private const int LastUtf16Unit = 0xFFFF;
     private const string SurrogatePair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
     private const string Surrogates = @"[\uD800-\uDFFF]";
 
     /// <summary>
-    /// The largest length of a translated pattern. The set of a category is long, if it has characters above U+FFFF.
+    /// The largest length of a translated pattern. The translation of a class can be longer than the class.
     /// </summary>
     private const int MaxLength = 500_000;
 
@@ -40,18 +45,17 @@ internal sealed class PcreTranslator
     private readonly string _pattern;
 
     /// <summary>
-    /// Is the pattern correct for all texts? See <see cref="NeedsExactPattern"/>.
+    /// The characters above U+FFFF of the text for the exact pattern. See <see cref="NeedsExactPattern"/>.
     /// </summary>
-    private readonly bool _isExact;
+    private readonly SupplementaryCharacters? _supplementaryCharacters;
 
     /// <summary>
     /// The number of all groups in the pattern. It is not known when the translator reads the pattern the first time.
     /// </summary>
     private readonly int? _totalGroups;
 
-    private readonly Dictionary<string, int> _allNames;
+    private readonly IReadOnlyDictionary<string, int> _allNames;
     private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);
-    private readonly SupplementaryRanges _supplementaryRanges = new();
     private readonly StringBuilder _output = new();
     private readonly Stack<(int Start, PatternOptions Options)> _openGroups = new();
     private int _position;
@@ -64,34 +68,50 @@ internal sealed class PcreTranslator
     /// </summary>
     private int _itemStart = -1;
 
-    private PcreTranslator(string pattern, bool ignoresCase, bool isExact, int? totalGroups, Dictionary<string, int> allNames)
+    private PcreTranslator(string pattern, bool ignoresCase, SupplementaryCharacters? supplementaryCharacters, int? totalGroups, IReadOnlyDictionary<string, int> allNames)
     {
         _pattern = pattern;
         _options = new PatternOptions { IgnoresCase = ignoresCase };
-        _isExact = isExact;
+        _supplementaryCharacters = supplementaryCharacters;
         _totalGroups = totalGroups;
         _allNames = allNames;
     }
 
     private bool IsEnd => _position >= _pattern.Length;
 
+    private bool IsExact => _supplementaryCharacters is not null;
+
     /// <summary>
-    /// Translate a pattern.
+    /// Translate a pattern for the texts that do not need the exact pattern.
     /// </summary>
     /// <param name="pattern">The pattern of PCRE2.</param>
     /// <param name="ignoresCase">Does the pattern ignore the case of the letters at the start?</param>
-    /// <param name="isExact">Get the pattern for all texts? See <see cref="NeedsExactPattern"/>.</param>
     /// <exception cref="FormatException">The pattern is not correct.</exception>
     /// <exception cref="NotSupportedException">The pattern has an item without an equivalent in .NET.</exception>
-    internal static Result Translate(string pattern, bool ignoresCase, bool isExact)
+    internal static Result Translate(string pattern, bool ignoresCase)
     {
         // A reference can be before its group. So the first translation finds the number and the names of the groups.
         var names = new Dictionary<string, int>(StringComparer.Ordinal);
-        var first = new PcreTranslator(pattern, ignoresCase, isExact, null, names);
+        var first = new PcreTranslator(pattern, ignoresCase, null, null, names);
         first.Translate();
-        var translator = new PcreTranslator(pattern, ignoresCase, isExact, first._groupCount, first._names);
+        var translator = new PcreTranslator(pattern, ignoresCase, null, first._groupCount, first._names);
         translator.Translate();
         return new Result(translator._output.ToString(), translator._groupCount, translator._names, translator._keepsStart);
+    }
+
+    /// <summary>
+    /// Get the exact pattern for the texts with the same characters above U+FFFF. See <see cref="NeedsExactPattern"/>.
+    /// </summary>
+    /// <param name="pattern">The pattern of PCRE2.</param>
+    /// <param name="ignoresCase">Does the pattern ignore the case of the letters at the start?</param>
+    /// <param name="translation">The result of <see cref="Translate(string, bool)"/> for the pattern. It has the groups.</param>
+    /// <param name="characters">The characters above U+FFFF of the text.</param>
+    /// <exception cref="NotSupportedException">The translated pattern is too long.</exception>
+    internal static string TranslateExactly(string pattern, bool ignoresCase, Result translation, SupplementaryCharacters characters)
+    {
+        var translator = new PcreTranslator(pattern, ignoresCase, characters, translation.GroupCount, translation.Names);
+        translator.Translate();
+        return translator._output.ToString();
     }
 
     /// <summary>
@@ -159,7 +179,7 @@ internal sealed class PcreTranslator
                     break;
                 case '.':
                     _position++;
-                    AddItem(_isExact ? $"(?>{WithoutCase(SurrogatePair)}|.)" : ".");
+                    AddItem(IsExact ? $"(?>{WithoutCase(SurrogatePair)}|.)" : ".");
                     break;
                 case '^':
                     // In a text of several lines, PCRE2 has no line after a line break at the end.
@@ -226,7 +246,7 @@ internal sealed class PcreTranslator
             return;
         }
 
-        AddItem($"(?:{_supplementaryRanges.GetPattern(0, [(codePoint, codePoint)], _options.IgnoresCase, isNegated: false)})");
+        AddItem($"(?:{SupplementaryCharacters.GetPattern(codePoint, _options.IgnoresCase)})");
     }
 
     private static string Escape(int unit) => char.IsAsciiLetterOrDigit((char)unit) ? ((char)unit).ToString() : $@"\u{unit:X4}";
@@ -553,7 +573,7 @@ internal sealed class PcreTranslator
             case 'E':
                 _position++;
                 return;
-            case 'b' or 'B' when _isExact:
+            case 'b' or 'B' when IsExact:
                 _position++;
                 var word = GetSetPattern(PcreCharacterSet.GetEscape('w')!.Value);
                 AddPosition(c == 'b' ? $"(?:(?<={word})(?!{word})|(?<!{word})(?={word}))" : $"(?:(?<={word})(?={word})|(?<!{word})(?!{word}))");
@@ -577,7 +597,7 @@ internal sealed class PcreTranslator
                 if (!IsEnd && _pattern[_position] == '{' && !IsQuantifier())
                     throw new FormatException("The name of a character is not correct.");
 
-                AddItem(_isExact ? $@"(?>{WithoutCase(SurrogatePair)}|[^\n])" : @"[^\n]");
+                AddItem(IsExact ? $@"(?>{WithoutCase(SurrogatePair)}|[^\n])" : @"[^\n]");
                 return;
             case 'k':
                 _position++;
@@ -697,7 +717,7 @@ internal sealed class PcreTranslator
     /// <param name="isNegated">Get the pattern for one character that is not in the class.</param>
     private string GetClassPattern(string caseSet, int categories, List<(int First, int Last)> characters, bool isNegated)
     {
-        characters = SupplementaryRanges.Merge(characters);
+        characters = SupplementaryCharacters.Merge(characters);
         var set = GetSet(characters);
         if (!_options.IgnoresCase)
             (set, caseSet) = (caseSet + set, string.Empty);
@@ -705,7 +725,9 @@ internal sealed class PcreTranslator
             (set, caseSet) = (GetSet(GetCasedCharacters(characters)), caseSet + set);
 
         // A set can contain one half of a pair, e.g. \p{C} or [\x{100}-\x{FFFF}]. It must not match without the other half.
-        var end = _isExact ? $"-{Surrogates}]" : "]";
+        // .NET joins the classes of an alternation, e.g. \w|\d, and fails if the result has more than 65,535 items. It does not
+        // join classes with a subtraction. A text for the other pattern has no surrogates, so the subtraction changes nothing.
+        var end = IsExact || _pattern.Length > MaxLengthWithJoinedClasses ? $"-{Surrogates}]" : "]";
         string? basic;
         if (caseSet.Length > 0)
         {
@@ -721,7 +743,7 @@ internal sealed class PcreTranslator
             basic = isNegated ? $@"[\s\S{end}" : null;
         }
 
-        var pairs = _isExact ? _supplementaryRanges.GetPattern(categories, characters, _options.IgnoresCase, isNegated) : null;
+        var pairs = _supplementaryCharacters?.GetPattern(categories, characters, _options.IgnoresCase, isNegated);
         if (pairs is null)
             return basic is null ? "(?!)" : caseSet.Length > 0 ? $"(?>{basic})" : basic;
 
