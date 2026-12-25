@@ -12,124 +12,141 @@ using Xdr = DocumentFormat.OpenXml.Drawing.Spreadsheet;
 namespace ClosedXML.Excel.IO
 {
     /// <summary>
-    /// Deletes the slicers of the table columns that the workbook no longer has. Also deletes the caches that no slicer and
-    /// no timeline uses, for example after a delete of their sheet. The load does not read the slicers and the timelines.
+    /// Deletes the slicers and the timelines of the table columns and the pivot tables that the workbook no longer has. Also
+    /// deletes the caches that no slicer and no timeline uses, for example after a delete of their sheet. The load does not read
+    /// the slicers and the timelines.
     /// </summary>
     internal static class TableSlicerWriter
     {
         private const string SlicerDrawingNamespace = "http://schemas.microsoft.com/office/drawing/2010/slicer";
+        private const string TimelineDrawingNamespace = "http://schemas.microsoft.com/office/drawing/2012/timeslicer";
         private const string CompatibilityNamespace = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
         /// <summary>
-        /// Find the slicer caches without a table column or without a slicer. The package must not have the deleted sheets. A
-        /// save can fail after each step, and the next save can start from its result. Thus the save deletes a slicer in the
-        /// order shape, reference, slicer, cache. Each save finds the caches that are still in the package and does the
-        /// remaining steps.
+        /// Find the caches without a table column, without a pivot table or without a slicer or a timeline. The other caches lose
+        /// their references to deleted pivot tables. The package must not have the deleted sheets. A save can fail after each
+        /// step, and the next save can start from its result. Thus the save deletes a slicer in the order shape, reference,
+        /// slicer, cache. Each save finds the caches that are still in the package and does the remaining steps.
         /// </summary>
         internal static void FindCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
         {
-            context.SlicerCachesToDelete = GetCachesToDelete(workbookPart, workbook);
-            foreach (var cachePart in context.SlicerCachesToDelete)
+            var slicerCaches = workbookPart.GetPartsOfType<SlicerCachePart>().ToList();
+            var timelineCaches = workbookPart.GetPartsOfType<TimeLineCachePart>().ToList();
+            if (slicerCaches.Count == 0 && timelineCaches.Count == 0)
+                return;
+
+            var pivotTables = new SavedPivotTables(workbookPart, workbook);
+            var columns = workbook.WorksheetsInternal
+                .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
+                .SelectMany(table => table.Fields.Select(field => (TableId: table.Id, ColumnId: field.Id)))
+                .ToHashSet();
+            var usedNames = GetCacheNames(workbookPart.WorksheetParts.SelectMany(GetCachesOfSlicers));
+            context.SlicerCachesToDelete = slicerCaches
+                .Where(part => !IsUsed(part.SlicerCacheDefinition?.Name, usedNames) || !HasColumn(part) || !pivotTables.UpdateReferences(part.SlicerCacheDefinition))
+                .ToList();
+
+            usedNames = GetCacheNames(workbookPart.WorksheetParts.SelectMany(GetCachesOfTimelines));
+            context.TimelineCachesToDelete = timelineCaches
+                .Where(part => !IsUsed(part.TimelineCacheDefinition?.Name, usedNames) || !pivotTables.UpdateReferences(part.TimelineCacheDefinition))
+                .ToList();
+
+            var definedNames = context.SlicerCachesToDelete
+                .Select(part => part.SlicerCacheDefinition?.Name?.Value)
+                .Concat(context.TimelineCachesToDelete.Select(part => part.TimelineCacheDefinition?.Name?.Value));
+            foreach (var definedName in definedNames.OfType<string>())
+                DeleteDefinedName(workbook, definedName, context);
+
+            static bool IsUsed(StringValue? cacheName, IReadOnlySet<string> usedNames)
             {
-                if (cachePart.SlicerCacheDefinition?.Name?.Value is { } cacheName)
-                    DeleteDefinedName(workbook, cacheName, context);
+                return cacheName?.Value is not { } name || usedNames.Contains(name);
+            }
+
+            // The cache of a pivot table has no table column.
+            bool HasColumn(SlicerCachePart part)
+            {
+                return part.SlicerCacheDefinition?.Descendants<X15.TableSlicerCache>().FirstOrDefault() is not { } cache ||
+                       columns.Contains((cache.TableId?.Value, cache.Column?.Value));
             }
         }
 
         /// <summary>
-        /// Get the names of the slicers to delete from a sheet. A slicer name is unique in a workbook.
+        /// Get the names of the slicers and the timelines to delete from a sheet. The name of a slicer is unique in a workbook, and
+        /// also the name of a timeline.
         /// </summary>
-        internal static IReadOnlySet<string> GetSlicersToDelete(WorksheetPart worksheetPart, SaveContext context)
+        internal static (IReadOnlySet<string> Slicers, IReadOnlySet<string> Timelines) GetShapesToDelete(WorksheetPart worksheetPart, SaveContext context)
         {
-            return GetSlicerParts(worksheetPart, context)
-                .SelectMany(part => part.Slicers)
-                .Select(slicer => slicer.Name?.Value)
-                .OfType<string>()
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var elements = GetPartsToChange(worksheetPart, context).SelectMany(part => part.Elements).ToList();
+            return (GetNames(elements.OfType<X14.Slicer>().Select(slicer => slicer.Name)), GetNames(elements.OfType<X15.Timeline>().Select(timeline => timeline.Name)));
+
+            static HashSet<string> GetNames(IEnumerable<StringValue?> names)
+            {
+                return names.Select(name => name?.Value).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
         }
 
         /// <summary>
-        /// Delete the references of the sheet to the slicer parts that <see cref="DeleteSlicers"/> deletes.
+        /// Delete the references of the sheet to the parts that <see cref="DeleteSlicers"/> deletes.
         /// </summary>
         internal static void DeleteSlicerReferences(Worksheet worksheet, WorksheetPart worksheetPart, SaveContext context)
         {
-            var partIds = GetSlicerParts(worksheetPart, context)
+            var partIds = GetPartsToChange(worksheetPart, context)
                 .Where(part => part.IsPartDeleted)
-                .Select(part => worksheetPart.GetIdOfPart(part.SlicersPart))
+                .Select(part => worksheetPart.GetIdOfPart(part.Part))
                 .ToHashSet();
-            if (partIds.Count > 0)
-                DeleteReferences<X14.SlicerRef>(worksheet, reference => reference.Id?.Value is { } id && partIds.Contains(id));
+            if (partIds.Count == 0)
+                return;
+
+            DeleteReferences<X14.SlicerRef>(worksheet, reference => reference.Id?.Value is { } id && partIds.Contains(id));
+            DeleteReferences<X15.TimelineReference>(worksheet, reference => reference.Id?.Value is { } id && partIds.Contains(id));
         }
 
         /// <summary>
-        /// Delete the slicers of a sheet. The sheet part must not have their references.
+        /// Delete the slicers and the timelines of a sheet. The sheet part must not have their references.
         /// </summary>
         internal static void DeleteSlicers(WorksheetPart worksheetPart, SaveContext context)
         {
-            foreach (var (slicersPart, slicers, isPartDeleted) in GetSlicerParts(worksheetPart, context))
+            foreach (var (part, elements, isPartDeleted) in GetPartsToChange(worksheetPart, context))
             {
                 if (isPartDeleted)
-                    worksheetPart.DeletePart(slicersPart);
+                    worksheetPart.DeletePart(part);
                 else
-                    slicers.ForEach(slicer => slicer.Remove());
+                    elements.ForEach(element => element.Remove());
             }
         }
 
         /// <summary>
-        /// Delete the slicer caches. No sheet must have a slicer that uses them.
+        /// Delete the caches. No sheet must have a slicer or a timeline that uses them.
         /// </summary>
         internal static void DeleteCaches(WorkbookPart workbookPart, SaveContext context)
         {
             foreach (var cachePart in context.SlicerCachesToDelete)
+                DeleteCache<X14.SlicerCache>(cachePart, reference => reference.Id);
+
+            foreach (var cachePart in context.TimelineCachesToDelete)
+                DeleteCache<X15.TimelineCacheReference>(cachePart, reference => reference.Id);
+
+            void DeleteCache<TReference>(OpenXmlPart cachePart, Func<TReference, StringValue?> getId)
+                where TReference : OpenXmlElement
             {
                 var relId = workbookPart.GetIdOfPart(cachePart);
                 if (workbookPart.Workbook is { } workbook)
-                    DeleteReferences<X14.SlicerCache>(workbook, reference => reference.Id?.Value == relId);
+                    DeleteReferences<TReference>(workbook, reference => getId(reference)?.Value == relId);
 
                 workbookPart.DeletePart(cachePart);
             }
         }
 
         /// <summary>
-        /// Delete the timeline caches that no timeline uses. The package must not have the deleted sheets.
+        /// Delete the shapes of slicers and timelines. The other shapes of a group stay.
         /// </summary>
-        internal static void DeleteTimelineCaches(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
-        {
-            var cacheParts = workbookPart.GetPartsOfType<TimeLineCachePart>().ToList();
-            if (cacheParts.Count == 0)
-                return;
-
-            var usedNames = workbookPart.WorksheetParts
-                .SelectMany(sheetPart => sheetPart.TimeLineParts)
-                .SelectMany(part => part.Timelines?.Elements<X15.Timeline>() ?? [])
-                .Select(timeline => timeline.Cache?.Value)
-                .OfType<string>()
-                .ToHashSet(XLHelper.NameComparer);
-            foreach (var cachePart in cacheParts)
-            {
-                if (cachePart.TimelineCacheDefinition?.Name?.Value is not { } cacheName || usedNames.Contains(cacheName))
-                    continue;
-
-                DeleteDefinedName(workbook, cacheName, context);
-                var relId = workbookPart.GetIdOfPart(cachePart);
-                if (workbookPart.Workbook is { } root)
-                    DeleteReferences<X15.TimelineCacheReference>(root, reference => reference.Id?.Value == relId);
-
-                workbookPart.DeletePart(cachePart);
-            }
-        }
-
-        /// <summary>
-        /// Delete the shapes of slicers. The other shapes of a group stay.
-        /// </summary>
-        internal static void DeleteShapes(DrawingsPart drawingsPart, IReadOnlySet<string> slicerNames)
+        internal static void DeleteShapes(DrawingsPart drawingsPart, (IReadOnlySet<string> Slicers, IReadOnlySet<string> Timelines) names)
         {
             if (drawingsPart.WorksheetDrawing is not { } drawing)
                 return;
 
             var frames = drawing.Descendants()
-                .Where(IsSlicer)
-                .Select(slicer => slicer.Ancestors<Xdr.GraphicFrame>().FirstOrDefault())
+                .Where(IsDeleted)
+                .Select(element => element.Ancestors<Xdr.GraphicFrame>().FirstOrDefault())
                 .OfType<Xdr.GraphicFrame>()
                 .ToList();
             foreach (var frame in frames)
@@ -147,10 +164,16 @@ namespace ClosedXML.Excel.IO
                 otherForms.ForEach(DeleteShape);
             }
 
-            bool IsSlicer(OpenXmlElement element)
+            bool IsDeleted(OpenXmlElement element)
             {
-                return element is { LocalName: "slicer", NamespaceUri: SlicerDrawingNamespace } &&
-                       element.GetAttributes().Any(attribute => attribute is { LocalName: "name", Value: { } name } && slicerNames.Contains(name));
+                var deletedNames = element switch
+                {
+                    { LocalName: "slicer", NamespaceUri: SlicerDrawingNamespace } => names.Slicers,
+                    { LocalName: "timeslicer", NamespaceUri: TimelineDrawingNamespace } => names.Timelines,
+                    _ => null
+                };
+                return deletedNames is { Count: > 0 } &&
+                       element.GetAttributes().Any(attribute => attribute is { LocalName: "name", Value: { } name } && deletedNames.Contains(name));
             }
 
             static string? GetShapeId(Xdr.GraphicFrame frame)
@@ -174,7 +197,7 @@ namespace ClosedXML.Excel.IO
             if (parent is Xdr.WorksheetDrawing || parent.ChildElements.Any(IsShape))
                 return;
 
-            // Without its first choice, the alternate content has only the forms for programs that do not know slicers.
+            // Without its first choice, the alternate content has only the forms for programs that do not know slicers or timelines.
             if (parent is { LocalName: "Choice", NamespaceUri: CompatibilityNamespace, Parent: { } alternateContent })
                 DeleteShape(alternateContent);
             else if (parent is not { LocalName: "Fallback", NamespaceUri: CompatibilityNamespace })
@@ -194,58 +217,49 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Get the slicer parts of a sheet that have a slicer to delete.
+        /// Get the slicer parts and the timeline parts of a sheet that have an element to delete.
         /// </summary>
-        private static List<(SlicersPart SlicersPart, List<X14.Slicer> Slicers, bool IsPartDeleted)> GetSlicerParts(WorksheetPart worksheetPart, SaveContext context)
+        private static List<(OpenXmlPart Part, List<OpenXmlElement> Elements, bool IsPartDeleted)> GetPartsToChange(WorksheetPart worksheetPart, SaveContext context)
         {
-            var result = new List<(SlicersPart, List<X14.Slicer>, bool)>();
-            if (context.SlicerCachesToDelete.Count == 0)
-                return result;
-
-            var cacheNames = context.SlicerCachesToDelete
-                .Select(cachePart => cachePart.SlicerCacheDefinition?.Name?.Value)
-                .OfType<string>()
-                .ToHashSet(XLHelper.NameComparer);
-            foreach (var slicersPart in worksheetPart.SlicersParts)
+            var result = new List<(OpenXmlPart, List<OpenXmlElement>, bool)>();
+            var cacheNames = GetCacheNames(context.SlicerCachesToDelete.Select(part => part.SlicerCacheDefinition?.Name));
+            if (cacheNames.Count > 0)
             {
-                var slicers = slicersPart.Slicers?.Elements<X14.Slicer>().ToList() ?? [];
-                var slicersToDelete = slicers.Where(slicer => slicer.Cache?.Value is { } cacheName && cacheNames.Contains(cacheName)).ToList();
-                if (slicersToDelete.Count > 0)
-                    result.Add((slicersPart, slicersToDelete, slicersToDelete.Count == slicers.Count));
+                foreach (var part in worksheetPart.SlicersParts)
+                    AddPart(part, part.Slicers?.Elements<X14.Slicer>().ToList() ?? [], slicer => slicer.Cache);
+            }
+
+            cacheNames = GetCacheNames(context.TimelineCachesToDelete.Select(part => part.TimelineCacheDefinition?.Name));
+            if (cacheNames.Count > 0)
+            {
+                foreach (var part in worksheetPart.TimeLineParts)
+                    AddPart(part, part.Timelines?.Elements<X15.Timeline>().ToList() ?? [], timeline => timeline.Cache);
             }
 
             return result;
+
+            void AddPart<TElement>(OpenXmlPart part, List<TElement> elements, Func<TElement, StringValue?> getCache)
+                where TElement : OpenXmlElement
+            {
+                var elementsToDelete = elements.Where(element => getCache(element)?.Value is { } cacheName && cacheNames.Contains(cacheName)).ToList<OpenXmlElement>();
+                if (elementsToDelete.Count > 0)
+                    result.Add((part, elementsToDelete, elementsToDelete.Count == elements.Count));
+            }
         }
 
-        private static List<SlicerCachePart> GetCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook)
+        private static IEnumerable<StringValue?> GetCachesOfSlicers(WorksheetPart worksheetPart)
         {
-            var cacheParts = workbookPart.GetPartsOfType<SlicerCachePart>().ToList();
-            if (cacheParts.Count == 0)
-                return [];
+            return worksheetPart.SlicersParts.SelectMany(part => part.Slicers?.Elements<X14.Slicer>() ?? []).Select(slicer => slicer.Cache);
+        }
 
-            var columns = workbook.WorksheetsInternal
-                .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
-                .SelectMany(table => table.Fields.Select(field => (TableId: table.Id, ColumnId: field.Id)))
-                .ToHashSet();
-            var usedNames = workbookPart.WorksheetParts
-                .SelectMany(sheetPart => sheetPart.SlicersParts)
-                .SelectMany(part => part.Slicers?.Elements<X14.Slicer>() ?? [])
-                .Select(slicer => slicer.Cache?.Value)
-                .OfType<string>()
-                .ToHashSet(XLHelper.NameComparer);
-            return cacheParts.Where(part => !HasSlicer(part) || !HasColumn(part)).ToList();
+        private static IEnumerable<StringValue?> GetCachesOfTimelines(WorksheetPart worksheetPart)
+        {
+            return worksheetPart.TimeLineParts.SelectMany(part => part.Timelines?.Elements<X15.Timeline>() ?? []).Select(timeline => timeline.Cache);
+        }
 
-            bool HasSlicer(SlicerCachePart part)
-            {
-                return part.SlicerCacheDefinition?.Name?.Value is not { } cacheName || usedNames.Contains(cacheName);
-            }
-
-            // The cache of a pivot table has no table column.
-            bool HasColumn(SlicerCachePart part)
-            {
-                return part.SlicerCacheDefinition?.Descendants<X15.TableSlicerCache>().FirstOrDefault() is not { } cache ||
-                       columns.Contains((cache.TableId?.Value, cache.Column?.Value));
-            }
+        private static HashSet<string> GetCacheNames(IEnumerable<StringValue?> names)
+        {
+            return names.Select(name => name?.Value).OfType<string>().ToHashSet(XLHelper.NameComparer);
         }
 
         /// <summary>

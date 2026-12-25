@@ -174,7 +174,7 @@ namespace ClosedXML.Excel
         }
 
         // http://blogs.msdn.com/b/vsod/archive/2010/02/05/how-to-delete-a-worksheet-from-excel-using-open-xml-sdk-2-0.aspx
-        private void DeleteSheetAndDependencies(WorkbookPart wbPart, string sheetId)
+        private static void DeleteSheetAndDependencies(WorkbookPart wbPart, string sheetId, HashSet<string?> usedCacheRelIds)
         {
             // A workbook part without a workbook has no sheets to delete.
             if (wbPart.Workbook is not { } workbook)
@@ -196,7 +196,8 @@ namespace ClosedXML.Excel
                     continue;
 
                 //Check if this CacheSource is linked to SheetToDelete
-                if (pvtCacheDef.Descendants<CacheSource>().Any(cacheSource => cacheSource.WorksheetSource?.Sheet == sheetName))
+                if (pvtCacheDef.Descendants<CacheSource>().Any(cacheSource => cacheSource.WorksheetSource?.Sheet == sheetName) &&
+                    !usedCacheRelIds.Contains(wbPart.GetIdOfPart(Item)))
                 {
                     pvtTableCacheDefinitionParts.Add(Item);
                 }
@@ -296,10 +297,17 @@ namespace ClosedXML.Excel
                 .Where(s => s.OpenXmlPart is WorksheetPart && worksheets.Deleted.Contains(s.RelationshipId))
                 .ToList();
 
+            // A pivot table of a different sheet can use the same cache. A new part would not have the extensions of the old one,
+            // for example the id that a slicer cache refers to.
+            var usedCacheRelIds = worksheets
+                .SelectMany<XLWorksheet, XLPivotTable>(ws => ws.PivotTables)
+                .Select(pt => pt.PivotCache.WorkbookCacheRelId)
+                .ToHashSet();
             var pivotCacheDefinitionsToRemove = partsToRemove
                 .SelectMany(s => ((WorksheetPart)s.OpenXmlPart).PivotTableParts.Select(pt => pt.PivotTableCacheDefinitionPart))
                 .OfType<PivotTableCacheDefinitionPart>()
                 .Distinct()
+                .Where(pcd => !usedCacheRelIds.Contains(workbookPart.GetIdOfPart(pcd)))
                 .ToList();
             var removedCacheRelIds = pivotCacheDefinitionsToRemove.Select(pcd => workbookPart.GetIdOfPart(pcd)).ToHashSet();
             pivotCacheDefinitionsToRemove.ForEach(c => workbookPart.DeletePart(c));
@@ -313,14 +321,13 @@ namespace ClosedXML.Excel
                 pivotCachesToRemove.ForEach(c => workbookPivotCaches.RemoveChild(c));
             }
 
-            worksheets.Deleted.ToList().ForEach(ws => DeleteSheetAndDependencies(workbookPart, ws));
+            worksheets.Deleted.ToList().ForEach(ws => DeleteSheetAndDependencies(workbookPart, ws, usedCacheRelIds));
 
             // The next save must not delete the sheets again. A failed save to a different package does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);
 
             using var heldNames = CalculateHeaderCells();
             TableSlicerWriter.FindCachesToDelete(workbookPart, this, context);
-            TableSlicerWriter.DeleteTimelineCaches(workbookPart, this, context);
 
             // Ensure all RelId's have been added to the context
             context.RelIdGenerator.AddExistingValues(workbookPart, this);
