@@ -291,9 +291,12 @@ internal class StylesWriter
         {
             foreach (var column in autoFilter.Columns.Values)
             {
-                if (column.OtherFilterFormat is { } filterDxf)
-                    usedDxf.Add(filterDxf);
+                if (column.OtherFilter is { } filter)
+                    usedDxf.UnionWith(filter.Formats);
             }
+
+            if (autoFilter.SortState is { } sortState)
+                usedDxf.UnionWith(sortState.Formats);
         }
 
         void AddFillAsUsed(XLFillFormatValue format)
@@ -518,10 +521,10 @@ internal class StylesWriter
                 (patternColor, bgColor) = (bgColor, patternColor);
             }
 
-            if (patternColor.HasValue)
+            if (patternColor.HasValue || patternFill.HasAutomaticPatternColor)
                 xml.WriteColor("fgColor", _ns, patternColor);
 
-            if (bgColor.HasValue)
+            if (bgColor.HasValue || patternFill.HasAutomaticBackgroundColor)
                 xml.WriteColor("bgColor", _ns, bgColor);
 
             xml.WriteEndElement();

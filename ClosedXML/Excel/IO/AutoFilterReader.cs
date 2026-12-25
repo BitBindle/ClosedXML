@@ -1,6 +1,7 @@
 ﻿using ClosedXML.Utils;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.IO;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 using System;
 using System.Globalization;
@@ -18,7 +19,7 @@ internal class AutoFilterReader
             var range = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
             range.SetAutoFilter();
             var autoFilter = ws.AutoFilter;
-            LoadAutoFilterSort(af, ws, autoFilter);
+            LoadSortState(af.GetFirstChild<SortState>(), isInTable: false, autoFilter, ws.Workbook.Styles);
             LoadAutoFilterColumns(af, autoFilter, ws.Workbook.Styles);
         }
     }
@@ -29,7 +30,16 @@ internal class AutoFilterReader
         {
             Int32 column = (int)(filterColumn.ColumnId?.Value ?? throw PartStructureException.MissingAttribute("colId")) + 1;
             var xlFilterColumn = autoFilter.Column(column);
-            if (filterColumn.CustomFilters is { } customFilters)
+            xlFilterColumn.HiddenButton = OpenXmlHelper.GetBooleanValueAsBool(filterColumn.HiddenButton, false);
+            xlFilterColumn.ShowButton = OpenXmlHelper.GetBooleanValueAsBool(filterColumn.ShowButton, true);
+            if (GetOtherFilter(filterColumn) is { } otherFilter)
+            {
+                // Without its format, the filter has no color. Without a namespace that the filter requires, the saved file
+                // is not valid.
+                if (XLLoadedElement.TryLoad(otherFilter, styles, out var loadedFilter))
+                    xlFilterColumn.LoadOtherFilter(loadedFilter);
+            }
+            else if (filterColumn.CustomFilters is { } customFilters)
             {
                 xlFilterColumn.FilterType = XLFilterType.Custom;
                 var connector = OpenXmlHelper.GetBooleanValueAsBool(customFilters.And, false) ? XLConnector.And : XLConnector.Or;
@@ -161,24 +171,6 @@ internal class AutoFilterReader
                 xlFilterColumn.TopBottomValue = percentsOrItems;
                 xlFilterColumn.AddFilter(XLFilter.CreateTopBottom(takeTop, percentsOrItems));
             }
-            else if (filterColumn.DynamicFilter is { Type: { } otherType } otherFilter &&
-                     (!otherType.HasValue || (otherType.Value != DynamicFilterValues.AboveAverage && otherType.Value != DynamicFilterValues.BelowAverage)))
-            {
-                // A type without a value has a text that the specification does not have.
-                xlFilterColumn.LoadOtherFilter(otherFilter, null);
-            }
-            else if (filterColumn.ColorFilter is { } colorFilter)
-            {
-                // Without its format, the filter has no color. An id that is not a number does not have a value.
-                var formatId = colorFilter.FormatId;
-                XLDxfValue? format = null;
-                if (formatId is null || (formatId is { HasValue: true, Value: <= int.MaxValue } && styles.DifferentialFormats.TryGetValue((int)formatId.Value, out format)))
-                    xlFilterColumn.LoadOtherFilter(colorFilter, format);
-            }
-            else if (filterColumn.IconFilter is { } iconFilter)
-            {
-                xlFilterColumn.LoadOtherFilter(iconFilter, null);
-            }
             else if (filterColumn.DynamicFilter is { } dynamicFilter)
             {
                 xlFilterColumn.FilterType = XLFilterType.Dynamic;
@@ -195,22 +187,29 @@ internal class AutoFilterReader
         }
     }
 
-    private static void LoadAutoFilterSort(AutoFilter af, XLWorksheet ws, XLAutoFilter autoFilter)
+    /// <summary>
+    /// Load the sort state of an autofilter or of a table.
+    /// </summary>
+    internal static void LoadSortState(SortState? element, bool isInTable, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
-        var sort = af.Elements<SortState>().FirstOrDefault();
-        if (sort != null)
-        {
-            var condition = sort.Elements<SortCondition>().FirstOrDefault();
-            if (condition != null)
-            {
-                var reference = condition.Reference?.Value ?? throw PartStructureException.MissingAttribute("ref");
-                var sortRange = ws.Range(reference) ?? throw PartStructureException.InvalidAttributeFormat("ref", reference);
-                Int32 column = sortRange.FirstCell().Address.ColumnNumber - autoFilter.RequiredRange.FirstCell().Address.ColumnNumber + 1;
-                autoFilter.SortColumn = column;
-                autoFilter.Sorted = true;
-                autoFilter.SortOrder = condition.Descending != null && condition.Descending.Value ? XLSortOrder.Descending : XLSortOrder.Ascending;
-            }
-        }
+        if (element is not null && XLSortState.TryLoad(element, isInTable, styles, out var sortState))
+            autoFilter.SetSortState(sortState, Area.FromRangeAddress(autoFilter.RequiredRange.RangeAddress));
     }
 
+    /// <summary>
+    /// Get the filter that ClosedXML keeps, but does not apply. In [MS-XLSX], the <c>filterColumn</c> element and the
+    /// <c>filters</c> element can have an alternate content element.
+    /// </summary>
+    private static OpenXmlElement? GetOtherFilter(FilterColumn filterColumn)
+    {
+        return filterColumn.ChildElements.FirstOrDefault(static filter => filter switch
+        {
+            AlternateContent or ColorFilter or IconFilter => true,
+            Filters filters => filters.Elements<AlternateContent>().Any(),
+
+            // A type without a value has a text that the specification does not have.
+            DynamicFilter { Type: { } type } => !type.HasValue || (type.Value != DynamicFilterValues.AboveAverage && type.Value != DynamicFilterValues.BelowAverage),
+            _ => false
+        });
+    }
 }

@@ -42,13 +42,17 @@ namespace ClosedXML.Excel
 
         private long? _maxDateTicks;
 
-        internal XLPivotCacheValues(ValueSlice valueSlice, int column, Area area)
+        /// <param name="valueSlice">The values of the sheet.</param>
+        /// <param name="column">The column of the field in the sheet.</param>
+        /// <param name="firstRow">The row of the first record.</param>
+        /// <param name="lastRow">The row of the last record.</param>
+        internal XLPivotCacheValues(ValueSlice valueSlice, int column, int firstRow, int lastRow)
         {
             _sharedItems = new XLPivotCacheSharedItems();
             _values = new List<XLPivotCacheValue>();
             _stringStorage = new List<string>();
 
-            Initialize(valueSlice, column, area);
+            Initialize(valueSlice, column, firstRow, lastRow);
         }
 
         internal XLPivotCacheValues(XLPivotCacheSharedItems sharedItems, XLPivotCacheValuesStats stats)
@@ -276,10 +280,10 @@ namespace ClosedXML.Excel
             return false;
         }
 
-        private void Initialize(ValueSlice valueSlice, int column, Area area)
+        private void Initialize(ValueSlice valueSlice, int column, int firstRow, int lastRow)
         {
             var uniqueItems = new HashSet<XLCellValue>(XLCellValueComparer.OrdinalIgnoreCase);
-            for (var row = area.TopRow + 1; row <= area.BottomRow; ++row)
+            for (var row = firstRow; row <= lastRow; ++row)
             {
                 var value = valueSlice.GetCellValue(new Point(row, column));
 

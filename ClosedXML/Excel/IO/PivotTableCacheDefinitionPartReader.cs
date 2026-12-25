@@ -23,6 +23,10 @@ namespace ClosedXML.Excel.IO
             var pivotSourceReference = ParsePivotSourceReference(cacheSource);
             var pivotCache = workbook.PivotCachesInternal.Add(pivotSourceReference);
 
+            pivotCache.ExternalRelationships = pivotTableCacheDefinitionPart.ExternalRelationships
+                .Select(relationship => (relationship.Id, relationship.RelationshipType, relationship.Uri))
+                .ToList();
+
             // If WorkbookCacheRelId already has a value, it means the pivot source is being reused
             if (string.IsNullOrWhiteSpace(pivotCache.WorkbookCacheRelId))
             {

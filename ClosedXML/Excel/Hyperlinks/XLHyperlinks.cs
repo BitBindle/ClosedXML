@@ -162,6 +162,10 @@ internal class XLHyperlinks : IXLHyperlinks, ISheetListener
     /// </summary>
     internal void SetCellHyperlink(Point point, XLHyperlink? link)
     {
+        // A copy calls the method for each cell. Do not allocate for a sheet without hyperlinks.
+        if (link is null && _hyperlinks.Count == 0)
+            return;
+
         // We only care about links defined for individual cell, not any link that covers the cell
         var pointNodes = new List<RTree<XLHyperlink>.Node>();
         _areaIndex.GetNodes(point, pointNodes);

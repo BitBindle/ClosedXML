@@ -762,13 +762,24 @@ namespace ClosedXML.Excel
             if (newNames.Count == 0)
                 return;
 
+            targetSheet.RenameTablesInFormulas(targetSheet.Tables, Excel.Area.Full, newNames);
+        }
+
+        /// <summary>
+        /// Change the names of tables in the formulas of copied cells.
+        /// </summary>
+        /// <param name="tables">The copied tables. The formula of a hidden totals row is not in a cell.</param>
+        /// <param name="area">The area of the copied cells.</param>
+        /// <param name="newNames">The new names. The key is the old name.</param>
+        internal void RenameTablesInFormulas(IEnumerable<XLTable> tables, Area area, Dictionary<string, string> newNames)
+        {
             var tableRename = new RenameRefModVisitor { Tables = newNames };
-            foreach (var formula in targetSheet.Tables.SelectMany<XLTable, XLHiddenTotalsRowFormula>(table => table.HiddenTotalsRowFormulas))
+            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.Rename(tableRename);
 
-            var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;
+            var formulaSlice = Internals.CellsCollection.FormulaSlice;
             var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();
-            using (var enumerator = formulaSlice.GetForwardEnumerator(Excel.Area.Full))
+            using (var enumerator = formulaSlice.GetForwardEnumerator(area))
             {
                 while (enumerator.MoveNext())
                 {
@@ -776,7 +787,7 @@ namespace ClosedXML.Excel
                     if (enumerator.Current is not { } formula || (formula.Type == FormulaType.Array && formula.Range.FirstPoint != enumerator.Point))
                         continue;
 
-                    if (formula.GetCopyWithTableNames(enumerator.Point, targetSheet.Name, tableRename) is { } renamedFormula)
+                    if (formula.GetCopyWithTableNames(enumerator.Point, Name, tableRename) is { } renamedFormula)
                         renamedFormulas.Add((enumerator.Point, renamedFormula));
                 }
             }
@@ -784,7 +795,7 @@ namespace ClosedXML.Excel
             foreach (var (point, formula) in renamedFormulas)
             {
                 if (formula.Type == FormulaType.Array)
-                    targetSheet.SetArrayFormula(formula);
+                    SetArrayFormula(formula);
                 else
                     formulaSlice.Set(point, formula);
             }
@@ -1292,6 +1303,11 @@ namespace ClosedXML.Excel
 
         public XLColumn Column(Int32 columnNumber)
         {
+            return Column(columnNumber, true);
+        }
+
+        internal XLColumn Column(Int32 columnNumber, Boolean pingCells)
+        {
             if (columnNumber <= 0 || columnNumber > XLHelper.MaxColumnNumber)
                 throw new ArgumentOutOfRangeException(nameof(columnNumber), $"Column number must be between 1 and {XLHelper.MaxColumnNumber}");
 
@@ -1299,9 +1315,12 @@ namespace ClosedXML.Excel
                 return column;
             else
             {
-                // This is a new column so we're going to reference all
-                // cells in this column to preserve their formatting
-                Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
+                if (pingCells)
+                {
+                    // This is a new column so we're going to reference all
+                    // cells in this column to preserve their formatting
+                    Internals.RowsCollection.Keys.ForEach(r => Cell(r, columnNumber).PingStyle());
+                }
 
                 column = RangeFactory.CreateColumn(columnNumber);
                 if (Internals.ColumnsCollection.Tail is { } tail && tail.Contains(columnNumber))
@@ -1352,12 +1371,14 @@ namespace ClosedXML.Excel
                     .FromRangeAddress(range.RangeAddress)
                     .SliceFromLeft(1)
                     .ExtendRight(columnsShifted - 1);
+                ShiftSortStates(new XLCellShift(this, insertedArea, IsInsert: true, IsRowShift: false));
                 foreach (var listener in sheetListeners)
                     listener.OnInsertAreaAndShiftRight(range.Worksheet, insertedArea);
             }
             else if (columnsShifted < 0)
             {
                 var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                ShiftSortStates(new XLCellShift(this, area, IsInsert: false, IsRowShift: false));
                 foreach (var listener in sheetListeners)
                     listener.OnDeleteAreaAndShiftLeft(range.Worksheet, area);
             }
@@ -1420,12 +1441,14 @@ namespace ClosedXML.Excel
                     .FromRangeAddress(range.RangeAddress)
                     .SliceFromTop(1)
                     .ExtendBelow(rowsShifted - 1);
+                ShiftSortStates(new XLCellShift(this, insertedArea, IsInsert: true, IsRowShift: true));
                 foreach (var listener in sheetListeners)
                     listener.OnInsertAreaAndShiftDown(range.Worksheet, insertedArea);
             }
             else if (rowsShifted < 0)
             {
                 var area = Excel.Area.FromRangeAddress(range.RangeAddress);
+                ShiftSortStates(new XLCellShift(this, area, IsInsert: false, IsRowShift: true));
                 foreach (var listener in sheetListeners)
                     listener.OnDeleteAreaAndShiftUp(range.Worksheet, area);
             }
@@ -1466,7 +1489,7 @@ namespace ClosedXML.Excel
             if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
                 ShiftFilter(AutoFilter, filterRange.RangeAddress);
 
-            foreach (var table in Enumerable.Where<XLTable>(Tables, t => t.RangeAddress.IsValid))
+            foreach (var table in GetTablesToShift())
             {
                 if (table.ExistingAutoFilter is { } tableFilter)
                     ShiftFilter(tableFilter, table.RangeAddress);
@@ -1480,6 +1503,40 @@ namespace ClosedXML.Excel
                 else
                     filter.DeleteColumns(filterArea, area);
             }
+        }
+
+        /// <summary>
+        /// Move the references of the sort states. The ranges of the filters have not been shifted yet.
+        /// </summary>
+        private void ShiftSortStates(XLCellShift shift)
+        {
+            if (AutoFilter.Range is { RangeAddress.IsValid: true } filterRange)
+                AutoFilter.ShiftSortState(Excel.Area.FromRangeAddress(filterRange.RangeAddress), shift, hasHeaderRow: true);
+
+            foreach (var table in GetTablesToShift())
+                table.ExistingAutoFilter?.ShiftSortState(table.FilterArea, shift, table.ShowHeaderRow, table.Area);
+        }
+
+        /// <summary>
+        /// Remove the sort states of a file that the sort of an area changes.
+        /// </summary>
+        internal void OnSorted(Area sortedArea)
+        {
+            AutoFilter.OnSorted(sortedArea);
+            foreach (var table in GetTablesToShift())
+                table.ExistingAutoFilter?.OnSorted(sortedArea);
+        }
+
+        /// <summary>
+        /// Get the tables that move with their cells. A removed table is one of them, because it can come back to the sheet.
+        /// </summary>
+        private List<XLTable> GetTablesToShift()
+        {
+            return Tables
+                .Union(_rangesWithoutEntry.Select(pair => pair.Key).OfType<XLTable>(), ReferenceEqualityComparer.Instance)
+                .Cast<XLTable>()
+                .Where(table => table.RangeAddress.IsValid)
+                .ToList();
         }
 
         private List<ISheetListener> GetSheetListeners()
@@ -1993,6 +2050,8 @@ namespace ClosedXML.Excel
 
         public IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter = true)
         {
+            CheckRangeNotOverlappingOtherEntities(range);
+
             // The load does not use this method, so a file with such a table still loads.
             if (addToTables)
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
@@ -2002,7 +2061,8 @@ namespace ClosedXML.Excel
 
         internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean keepArea = false)
         {
-            CheckRangeNotOverlappingOtherEntities(range);
+            // The other callers already checked all cells. A file can have tables whose blank cells overlap, so the load permits them.
+            CheckRangeNotOverlappingOtherEntities(range, onlyCellsWithContent: true);
             XLRangeAddress rangeAddress;
 
             // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
@@ -2065,16 +2125,22 @@ namespace ClosedXML.Excel
             _rangeRepository.Store(ref key, table);
         }
 
-        private void CheckRangeNotOverlappingOtherEntities(XLRange range)
+        internal void CheckRangeNotOverlappingOtherEntities(XLRange range, bool onlyCellsWithContent = false)
         {
-            // Check that the range doesn't overlap with any existing tables
-            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeUsed() is { } tableRange && tableRange.Intersects(range));
-            if (firstOverlappingTable != null)
-                throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
+            CheckRangeNotOverlappingTables(range, onlyCellsWithContent);
 
             // Check that the range doesn't overlap with any filters
             if (AutoFilter.IsEnabled && this.AutoFilter.Range?.Intersects(range) == true)
                 throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} overlaps with the worksheet's autofilter.");
+        }
+
+        /// <param name="range">The range of the new table or filter.</param>
+        /// <param name="onlyCellsWithContent">Ignore the blank cells after the last cell with content of a table.</param>
+        internal void CheckRangeNotOverlappingTables(IXLRangeBase range, bool onlyCellsWithContent = false)
+        {
+            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeAddress.IsValid && (onlyCellsWithContent ? t.RangeUsed() : t)?.Intersects(range) == true);
+            if (firstOverlappingTable != null)
+                throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
         }
 
         private IXLRange GetRangeForSort()

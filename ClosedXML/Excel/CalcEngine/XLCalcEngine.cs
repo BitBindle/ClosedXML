@@ -102,7 +102,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <returns>An formula that can be evaluated.</returns>
         public Formula Parse(string expression)
         {
-            return _parser.GetAst(expression, isA1: true);
+            var formula = _parser.GetAst(expression, isA1: true);
+            formula.MarkLastOperation();
+            return formula;
         }
 
         /// <summary>
@@ -1051,7 +1053,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var formula = Parse(expression);
             var result = formula.AstRoot.Accept(ctx, _visitor);
-            return result;
+
+            // A cell can't have a lambda.
+            return result.IsLambda ? XLError.Calculation : result;
         }
 
         /// <summary>

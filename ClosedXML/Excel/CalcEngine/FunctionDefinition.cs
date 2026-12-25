@@ -108,6 +108,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!IsItemParameter(i) && arg.IsReference)
                     continue;
 
+                // Each item gets the lambda, not its error value.
+                if (arg.IsLambda)
+                    continue;
+
                 // A single value has no array.
                 arg.TryPickSingleOrMultiValue(out var single, out var multi, ctx);
                 if (IsItemParameter(i))
@@ -141,7 +145,7 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
                         ref var arg = ref args[i];
-                        if (!IsItemParameter(i))
+                        if (!IsItemParameter(i) || arg.IsLambda)
                         {
                             itemArg[i] = arg;
                             continue;
@@ -154,6 +158,12 @@ namespace ClosedXML.Excel.CalcEngine
                     }
 
                     var itemResult = Invoke(ctx, itemArg);
+                    if (itemResult.IsLambda)
+                    {
+                        // An array of values can't have a lambda.
+                        result[row, column] = XLError.Calculation;
+                        continue;
+                    }
 
                     // Even if function returns an array, only the top-left value of array is used
                     // as a result for the item, per tests with FILTERXML.
@@ -217,7 +227,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
+                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
                 if (isMultiValue && IsParameterSingleValue(i))
                     return true;
             }

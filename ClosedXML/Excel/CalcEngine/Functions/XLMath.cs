@@ -157,6 +157,23 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// Get zero if the result of an addition or a subtraction is almost zero, or else the result. Excel does this for the
+        /// last operation of a formula, e.g. <c>0.1+0.2-0.3</c>.
+        /// </summary>
+        /// <remarks>
+        /// The operands of an almost zero result differ by less than 8 units in the last place. The rule comes from the
+        /// results of Excel 16 for 406 pairs of numbers.
+        /// </remarks>
+        public static double ToZeroIfAlmostZero(double result, double left, double right)
+        {
+            // A number has 53 significant bits. The difference of 8 units in the last place uses the last four bits.
+            const int maxExponentDifference = 49;
+            return Math.ILogB(result) < Math.ILogB(Math.Max(Math.Abs(left), Math.Abs(right))) - maxExponentDifference
+                ? 0
+                : result;
+        }
+
+        /// <summary>
         /// The text of a number with 17 significant digits has at most 24 characters, e.g. <c>-1.2345678901234567E-308</c>.
         /// </summary>
         private const int MaxDoubleTextLength = 32;

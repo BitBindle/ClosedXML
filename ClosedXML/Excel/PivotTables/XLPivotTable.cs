@@ -300,6 +300,15 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// The <see cref="Name"/> from a file. Excel accepts names that the setter of <see cref="Name"/> refuses, e.g. a name
+        /// that starts with a digit.
+        /// </summary>
+        internal String LoadedName
+        {
+            init => _name = value;
+        }
+
         public IXLPivotTable SetName(String value)
         {
             Name = value; return this;
@@ -1359,6 +1368,10 @@ namespace ClosedXML.Excel
             if (customNameUsed)
                 throw new InvalidOperationException($"Custom name '{customName}' is already used.");
 
+            // The file has only one axis for a field.
+            if (IsFieldUsedOnAxis(fieldIndex))
+                throw new ArgumentException($"Field '{sourceName}' is already used on an axis.", nameof(sourceName));
+
             var field = _fields[fieldIndex];
             field.Name = customName;
             field.Axis = axis;
@@ -1489,10 +1502,14 @@ namespace ClosedXML.Excel
             return (isMoved ? -deletedAbove : 0, 0);
         }
 
-        /// <param name="rows">The number of rows.</param>
-        /// <param name="columns">The number of columns.</param>
-        /// <param name="movedFormats">The conditional formats that already moved. The method adds the formats that it moves.</param>
-        internal void Move(int rows, int columns, HashSet<XLConditionalFormat> movedFormats)
+        /// <param name="rows">The number of rows of the move.</param>
+        /// <param name="columns">The number of columns of the move.</param>
+        /// <param name="shift">
+        /// The insert or the delete that moves the cells of the sheet. The formulas of the conditional formats can refer to
+        /// cells outside the pivot table.
+        /// </param>
+        /// <param name="movedFormats">The formats that already have their new formula. The method adds its formats.</param>
+        internal void Move(int rows, int columns, XLAreaShift shift, HashSet<XLConditionalFormat> movedFormats)
         {
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
@@ -1501,12 +1518,13 @@ namespace ClosedXML.Excel
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
             var formats = _conditionalFormats.Select(cf => cf.Format).Where(movedFormats.Add).ToList();
-            var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns);
             foreach (var format in formats)
             {
-                format.ModifyFormulas(_worksheet.Name, format.Areas[0].FirstPoint, refMod);
-                var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area);
-                format.Areas = new XLAreaList(areas.ToList());
+                var origin = format.Areas[0].FirstPoint;
+                var areas = format.Areas.Select(area => area.ShiftRowsAndClip(rows)?.ShiftColumnsAndClip(columns) ?? area).ToList();
+                var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns, shift, origin, areas[0].FirstPoint);
+                format.ModifyFormulas(_worksheet.Name, origin, refMod);
+                format.Areas = new XLAreaList(areas);
             }
         }
 

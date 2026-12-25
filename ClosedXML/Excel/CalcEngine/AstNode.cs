@@ -122,6 +122,17 @@ namespace ClosedXML.Excel.CalcEngine
 
         public ValueNode RightExpression { get; }
 
+        /// <summary>
+        /// Is the operation in braces, e.g. <c>(A1-B1)</c>?
+        /// </summary>
+        internal bool IsInBraces { get; set; }
+
+        /// <summary>
+        /// Is the result of the operation the result of the formula? Then an addition or a subtraction gives zero if the
+        /// result is almost zero. See <see cref="Functions.XLMath.ToZeroIfAlmostZero"/>.
+        /// </summary>
+        internal bool IsLastOperation { get; set; }
+
         public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
     }
 

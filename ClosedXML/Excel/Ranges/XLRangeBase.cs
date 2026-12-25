@@ -971,7 +971,11 @@ namespace ClosedXML.Excel
             if (this is not XLRange range || RangeType != XLRangeType.Range)
             {
                 if (this is XLTable table)
+                {
                     table.ExpandFields(expandedAddress);
+                    table.ChangeColumns(expandedAddress);
+                    return;
+                }
 
                 RangeAddress = expandedAddress;
                 return;
@@ -1720,6 +1724,7 @@ namespace ClosedXML.Excel
             Array.Sort(rows, comparer);
 
             cellsCollection.RemapRows(rows, sortRange);
+            Worksheet.OnSorted(sortRange);
         }
 
         private void SortRangeColumns()
@@ -1756,6 +1761,7 @@ namespace ClosedXML.Excel
             // The move of the cells changes the array.
             var oldColumns = tables.Count > 0 ? columns.ToArray() : columns;
             cellsCollection.RemapColumns(columns, sortRange);
+            Worksheet.OnSorted(sortRange);
             foreach (var table in tables)
                 table.MoveFields(sortRange, oldColumns);
         }
