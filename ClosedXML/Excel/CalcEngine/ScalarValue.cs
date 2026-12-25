@@ -343,7 +343,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse a number. As for a number that a user writes in a cell, Excel replaces the digits after the first 15 with zeros.
         /// </summary>
-        private static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number)
+        internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number)
         {
             // The symbol of a currency in the text can be replaced by a longer one.
             number = default;
@@ -543,13 +543,20 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
 
             text = text.Trim(' ');
-            for (var i = text.IndexOf(' '); i >= 0; i = text.IndexOf(' ', i + 1))
+            var secondStart = 0;
+            for (var i = text.IndexOf(' '); i >= 0; i = text.IndexOf(' ', secondStart))
             {
                 // The time is the faster check, and it has no letter before its first digit.
+                secondStart = i + text.AsSpan(i).IndexOfAnyExcept(' ');
+                var canStartWithTime = char.IsAsciiDigit(text[0]);
+                var canEndWithTime = char.IsAsciiDigit(text[secondStart]);
+                if (!canStartWithTime && !canEndWithTime)
+                    continue;
+
                 var first = text[..i];
-                var second = text[(i + 1)..].TrimStart(' ');
-                if ((char.IsAsciiDigit(second[0]) && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, hasTime: false, out var date)) ||
-                    (char.IsAsciiDigit(first[0]) && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, hasTime: false, out date)))
+                var second = text[secondStart..];
+                if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, hasTime: false, out var date)) ||
+                    (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, hasTime: false, out date)))
                 {
                     serialDateTime = date + time;
                     return true;

@@ -55,7 +55,14 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     public override object? ErrorNode(Changes context, SymbolRange range, ReadOnlySpan<char> error)
     {
         // The error can have a sheet, e.g. `Sheet1!#REF!`.
-        return context.ToUpper(new SymbolRange(context.Formula.LastIndexOf('#', range.End - 1), range.End));
+        var start = context.Formula.LastIndexOf('#', range.End - 1);
+        if (start > range.Start)
+        {
+            var sheet = context.Formula[range.Start..(start - 1)].UnescapeSheetName();
+            context.ReplaceSheets(range, sheet, sheet);
+        }
+
+        return context.ToUpper(new SymbolRange(start, range.End));
     }
 
     public override object? ErrorValue(Changes context, SymbolRange range, ReadOnlySpan<char> error) => context.ToUpper(range);
@@ -70,6 +77,18 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     {
         context.ReplaceSheets(range, sheet, sheet);
         return context.ToUpperAfterSheet(range);
+    }
+
+    public override object? SheetName(Changes context, SymbolRange range, ReadOnlySpan<char> sheet, ReadOnlySpan<char> name)
+    {
+        context.ReplaceSheets(range, sheet, sheet);
+        return null;
+    }
+
+    public override object? Function(Changes context, SymbolRange range, ReadOnlySpan<char> sheetName, ReadOnlySpan<char> functionName, IReadOnlyList<object?> args)
+    {
+        context.ReplaceSheets(range, sheetName, sheetName);
+        return null;
     }
 
     public override object? BangReference(Changes context, SymbolRange range, ReferenceArea reference) => context.ToUpper(range);
@@ -340,11 +359,25 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
 
             var isQuoted = ShouldQuote(firstSheet.Name) || ShouldQuote(lastSheet.Name);
             var names = first == last ? firstSheet.Name : $"{firstSheet.Name}:{lastSheet.Name}";
-            var end = Formula.LastIndexOf('!', range.End - 1, range.End - range.Start);
-            Replace(range.Start, end - range.Start, isQuoted ? names.AlwaysEscapeSheetName() : names);
+            Replace(range.Start, GetSheetEnd(range.Start) - range.Start, isQuoted ? names.AlwaysEscapeSheetName() : names);
 
             // The parser package does not quote TRUE and FALSE. Excel does, because they are also logical values.
             static bool ShouldQuote(string name) => NameUtils.ShouldQuote(name.AsSpan()) || bool.TryParse(name, out _);
+        }
+
+        /// <summary>
+        /// Get the position after the names of the sheets. A name in apostrophes has two apostrophes for one in the name.
+        /// </summary>
+        private int GetSheetEnd(int start)
+        {
+            if (Formula[start] != '\'')
+                return Formula.IndexOf('!', start);
+
+            var end = Formula.IndexOf('\'', start + 1) + 1;
+            while (Formula[end] == '\'')
+                end = Formula.IndexOf('\'', end + 1) + 1;
+
+            return end;
         }
 
         internal LocalNameUse ReplaceLocalName(int start, string name, string format)

@@ -95,6 +95,13 @@ public class TextRuleTests
     }
 
     [Test]
+    public void Percent_in_parentheses_has_15_digits()
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(-99999999999999.9, wb.Evaluate("VALUE(\"(9999999999999999%)\")"));
+    }
+
+    [Test]
     public void Text_longer_than_255_characters_is_not_number()
     {
         using var wb = new XLWorkbook();

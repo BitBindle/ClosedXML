@@ -52,6 +52,9 @@ public class FormulaTextFunctionTests
     // Excel shows the name of the sheet from the workbook and the name of a parameter from its definition.
     [TestCase("oTHER!a1", "=Other!A1")]
     [TestCase("1+ 'other'!$a$2 +'my sheet'!a1", "=1+ Other!$A$2 +'My Sheet'!A1")]
+    [TestCase("OTHER!rate+ 'other'!rate +'my sheet'!Rate", "=Other!rate+ Other!rate +'My Sheet'!Rate")]
+    [TestCase("'other'!#ref!+OTHER!#REF!", "=Other!#REF!+Other!#REF!")]
+    [TestCase("'other'!myFunction(sheet1!a1)", "=Other!myFunction(Sheet1!A1)")]
     [TestCase("SUM(OTHER:sheet1!a2)", "=SUM(Other:Sheet1!A2)")]
     [TestCase("SUM('other:MY sheet'!a2)", "=SUM('Other:My Sheet'!A2)")]
     [TestCase("'it''s'!a1+'IT''S'!A1", "='It''s'!A1+'It''s'!A1")]

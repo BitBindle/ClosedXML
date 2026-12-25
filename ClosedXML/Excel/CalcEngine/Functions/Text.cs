@@ -845,7 +845,13 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // The format of a text is the last section of the format, e.g. ">@<".
                 if (value.IsText && !string.IsNullOrWhiteSpace(format))
+                {
+                    // The names of colors and the meaning of some letters depend on the language, e.g. in "[Rot]@".
+                    if (format.Any(char.IsLetter))
+                        CalculationRecorder.Current?.Locale();
+
                     return FormatValue(TextFormat.TryCreate(format, ctx.Culture), value.GetText());
+                }
 
                 return value
                     .ToText(ctx.Culture)
@@ -1142,8 +1148,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // Excel has no NaN or infinity, for example "1E999%", "NaN%" or "Infinity%". The parse refuses a second
                 // percent sign.
                 return !isSignBetweenDigits &&
-                       double.TryParse(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
-                       ScalarValue.HasValidGroups(text, ctx.Culture.NumberFormat) &&
+                       ScalarValue.TryParseNumber(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
                        double.IsFinite(percents)
                     ? ScalarValue.LimitNumber(percents / 100d, text)
                     : XLError.IncompatibleValue;

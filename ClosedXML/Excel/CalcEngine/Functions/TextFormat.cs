@@ -7,8 +7,8 @@ using ExcelNumberFormat;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// A number format of a formula. The library for the number formats does not know some characters that Excel accepts, so this
-/// class writes them in a form that the library knows.
+/// A number format of a formula. The library for the number formats does not know some characters that Excel accepts. This class
+/// writes them in a form that the library knows.
 /// </summary>
 internal sealed class TextFormat
 {
