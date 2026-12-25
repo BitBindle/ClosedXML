@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine.Functions;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -483,6 +484,21 @@ public class RegularExpressionFunctionTests
         }
 
         Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(60)));
+    }
+
+    [Test]
+    public void Kept_patterns_have_a_limit_for_the_total_length()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        for (var row = 1; row <= 40; ++row)
+        {
+            // Each pattern of .NET has approximately 100,000 characters, because each text has a different emoji.
+            ws.Cell(row, 1).Value = char.ConvertFromUtf32(0x1F600 + row);
+            ws.Cell(row, 2).FormulaA1 = $"REGEXTEST(A{row},REPT(\"\\p{{L}}|\",2000)&\"[\"&A{row}&\"]\")";
+            Assert.AreEqual(true, ws.Cell(row, 2).Value);
+            Assert.That(PcrePattern.CachedLength, Is.LessThan(PcrePattern.MaxCachedLength + 1_000_000));
+        }
     }
 
     [TestCase("\"a\",\"\\X\",\"x\"")] // The pattern

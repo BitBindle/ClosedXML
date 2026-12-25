@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
@@ -13,6 +14,12 @@ internal sealed class PcrePattern
 {
     private const int MaxCachedPatterns = 100;
     private const int MaxExactPatterns = 10;
+
+    /// <summary>
+    /// The largest total length of the patterns of .NET in the cache.
+    /// </summary>
+    internal const int MaxCachedLength = 2_000_000;
+
     private const int MaxExactPatternLength = 50_000;
 
     /// <summary>
@@ -25,6 +32,11 @@ internal sealed class PcrePattern
     /// A formula often uses one pattern for many cells. The value is <c>null</c> for a pattern that is not correct.
     /// </summary>
     private static readonly ConcurrentDictionary<(string Pattern, bool IgnoresCase), PcrePattern?> Cache = new();
+
+    /// <summary>
+    /// The total length of the patterns of .NET since the last clear of the cache. A replaced pattern also counts.
+    /// </summary>
+    private static long _cachedLength;
 
     private readonly string _pattern;
     private readonly RegexOptions _options;
@@ -46,8 +58,10 @@ internal sealed class PcrePattern
         _pattern = pattern;
         _options = RegexOptions.CultureInvariant | (ignoresCase ? RegexOptions.IgnoreCase : RegexOptions.None);
         _translation = PcreTranslator.Translate(pattern, ignoresCase);
-        _search = new SearchPattern(_translation.Pattern, _options);
+        _search = CreateSearch(_translation.Pattern);
     }
+
+    internal static long CachedLength => Interlocked.Read(ref _cachedLength);
 
     internal int GroupCount => _translation.GroupCount;
 
@@ -67,12 +81,22 @@ internal sealed class PcrePattern
         {
             // The patterns can come from cells, so the cache needs a limit.
             if (Cache.Count >= MaxCachedPatterns)
-                Cache.Clear();
+                ClearCache();
 
             Cache[key] = result = Create(pattern, ignoresCase);
         }
 
+        // The exact patterns for the texts also need memory.
+        if (CachedLength > MaxCachedLength)
+            ClearCache();
+
         return result is not null;
+    }
+
+    private static void ClearCache()
+    {
+        Cache.Clear();
+        Interlocked.Exchange(ref _cachedLength, 0);
     }
 
     private static PcrePattern? Create(string pattern, bool ignoresCase)
@@ -159,7 +183,7 @@ internal sealed class PcrePattern
         var pattern = $@"(?!(?<=[\uD800-\uDBFF])[\uDC00-\uDFFF])(?:{translation})";
         if (!_exactSearches.TryGetValue(pattern, out var search))
         {
-            search = new SearchPattern(pattern, _options);
+            search = CreateSearch(pattern);
             if (_exactSearches.Count >= MaxExactPatterns)
                 _exactSearches.Clear();
 
@@ -169,6 +193,12 @@ internal sealed class PcrePattern
 
         _lastExactSearch = Tuple.Create(characters, search);
         return search;
+    }
+
+    private SearchPattern CreateSearch(string pattern)
+    {
+        Interlocked.Add(ref _cachedLength, pattern.Length);
+        return new SearchPattern(pattern, _options);
     }
 
     /// <summary>
