@@ -642,8 +642,8 @@ namespace ClosedXML.Excel
                 var number = GetUnifiedNumber();
 
                 // The date 1900-02-29 does not exist, so a DateTime cannot have it. A serial date before it is one day less than
-                // the OLE Automation date.
-                if ((number < 60 ? number + 1 : number).IsValidOADateNumber() && number is not (>= 60 and < 61))
+                // the OLE Automation date, so a value that comes from the first possible DateTime has a smaller number.
+                if ((IsDateTime && number < 60 ? number + 1 : number).IsValidOADateNumber() && number is not (>= 60 and < 61))
                 {
                     value = number.ToSerialDateTime();
                     return true;
