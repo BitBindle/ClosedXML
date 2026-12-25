@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using ClosedXML.Excel.CalcEngine.Functions;
+using ClosedXML.Extensions;
 using ExcelNumberFormat;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
@@ -35,6 +36,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public static void Register(FunctionRegistry ce)
         {
+            ce.RegisterFunction("ARRAYTOTEXT", 1, 2, ArrayToText, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0); // Returns the values of an array as one text
             ce.RegisterFunction("ASC", 1, 1, Adapt(Asc), FunctionFlags.Scalar); // Changes full-width (double-byte) English letters or katakana within a character string to half-width (single-byte) characters
             ce.RegisterFunction("BAHTTEXT", 1, 1, Adapt(static (double number) => ThaiBaht.ToText(number)), FunctionFlags.Scalar); // Converts a number to Thai text with the word baht
             ce.RegisterFunction("CHAR", 1, 1, Adapt(Char), FunctionFlags.Scalar); // Returns the character specified by the code number
@@ -43,6 +45,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("CONCAT", 1, 255, Adapt(Concat), FunctionFlags.Future | FunctionFlags.Range, AllowRange.All); // Joins several text items into one text item
             ce.RegisterFunction("CONCATENATE", 1, 255, Adapt(Concatenate), FunctionFlags.Scalar); //	Joins several text items into one text item
             ce.RegisterFunction("DOLLAR", 1, 2, AdaptLastOptional(Dollar, 2), FunctionFlags.Scalar); // Converts a number to text, using the $ (dollar) currency format
+            ce.RegisterFunction("ENCODEURL", 1, 1, Adapt(EncodeUrl), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a text with the escapes of a URL
             ce.RegisterFunction("EXACT", 2, 2, Adapt(Exact), FunctionFlags.Scalar); // Checks to see if two text values are identical
             ce.RegisterFunction("FIND", 2, 3, AdaptLastOptional(Find), FunctionFlags.Scalar); //Finds one text value within another (case-sensitive)
             ce.RegisterFunction("FINDB", 2, 3, AdaptBytes(AdaptLastOptional(Find)), FunctionFlags.Scalar); // The same as FIND, because a character is one byte
@@ -73,7 +76,9 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
             ce.RegisterFunction("UNICODE", 1, 1, Adapt(Unicode), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the Unicode code point of the first character of a text
             ce.RegisterFunction("UPPER", 1, 1, Adapt(Upper), FunctionFlags.Scalar); // Converts text to uppercase
+            ce.RegisterFunction("USDOLLAR", 1, 2, AdaptLastOptional(Dollar, 2), FunctionFlags.Scalar); // The same as DOLLAR
             ce.RegisterFunction("VALUE", 1, 1, Adapt(Value), FunctionFlags.Scalar); // Converts a text argument to a number
+            ce.RegisterFunction("VALUETOTEXT", 1, 2, ValueToText, FunctionFlags.Scalar | FunctionFlags.Future); // Returns a value as a text
         }
 
         /// <summary>
@@ -96,6 +101,96 @@ namespace ClosedXML.Excel.CalcEngine
 
                 return function(ctx, args);
             };
+        }
+
+        private static AnyValue ArrayToText(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!DynamicArrays.TryGetArray(args[0], ctx, out var array, out var error) ||
+                !TryGetTextFormat(ctx, args, out var isStrict, out error))
+                return error;
+
+            // One cell without a value or with an error is not an array.
+            if (array is { Width: 1, Height: 1 })
+            {
+                if (array[0, 0].TryPickError(out error))
+                    return error;
+
+                if (array[0, 0].IsBlank)
+                    return XLError.IncompatibleValue;
+            }
+            else
+            {
+                // In Excel, the separators of the two formats depend on the language.
+                CalculationRecorder.Current?.Locale();
+            }
+
+            // The strict format is an array in a formula, e.g. {1,"a";2,"b"}. A list has the separator of the language.
+            var separator = isStrict ? "," : ctx.Culture.NumberFormat.NumberDecimalSeparator == "," ? "; " : ", ";
+            var rowSeparator = isStrict ? ";" : separator;
+            var result = new StringBuilder(isStrict ? "{" : string.Empty);
+            for (var row = 0; row < array.Height; ++row)
+            {
+                for (var column = 0; column < array.Width; ++column)
+                {
+                    ctx.ThrowIfCancelled();
+                    if (column > 0)
+                        result.Append(separator);
+                    else if (row > 0)
+                        result.Append(rowSeparator);
+
+                    result.Append(ToText(ctx, array[row, column], isStrict));
+                    if (result.Length > XLHelper.CellTextLimit)
+                        return XLError.IncompatibleValue;
+                }
+            }
+
+            if (isStrict)
+                result.Append('}');
+
+            return result.Length <= XLHelper.CellTextLimit ? result.ToString() : XLError.IncompatibleValue;
+        }
+
+        private static AnyValue ValueToText(CalcContext ctx, Span<AnyValue> args)
+        {
+            // An error of the format has priority over an error of the value.
+            if (!TryGetTextFormat(ctx, args, out var isStrict, out var error) ||
+                !ToScalarValue(args[0], ctx).TryPickT0(out var value, out error) ||
+                value.TryPickError(out error))
+                return error;
+
+            var text = ToText(ctx, value, isStrict);
+            return text.Length <= XLHelper.CellTextLimit ? text : XLError.IncompatibleValue;
+        }
+
+        /// <summary>
+        /// Get the format of <c>ARRAYTOTEXT</c> and <c>VALUETOTEXT</c>: 0 is concise and 1 is strict.
+        /// </summary>
+        private static bool TryGetTextFormat(CalcContext ctx, Span<AnyValue> args, out bool isStrict, out XLError error)
+        {
+            isStrict = false;
+            if (!DynamicArrays.TryGetNumber(args, 1, 0, ctx, out var format, out error))
+                return false;
+
+            format = Math.Truncate(format);
+            isStrict = format == 1;
+            error = XLError.IncompatibleValue;
+            return format is 0 or 1;
+        }
+
+        /// <summary>
+        /// Get the text of a value. The strict format is the text in a formula, so it does not depend on the language.
+        /// </summary>
+        private static string ToText(CalcContext ctx, ScalarValue value, bool isStrict)
+        {
+            if (value.TryPickError(out var error))
+                return error.ToDisplayString();
+
+            if (isStrict && value.TryPickText(out var text, out _))
+                return $"\"{text.Replace("\"", "\"\"")}\"";
+
+            // Only an error has no text.
+            _ = value.ToText(isStrict ? CultureInfo.InvariantCulture : ctx.Culture).TryPickT0(out var result, out _);
+            return result!;
         }
 
         private static ScalarValue Asc(CalcContext ctx, string text)
@@ -886,7 +981,27 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Round as ROUND and FIXED do. The format of .NET uses the binary fraction, e.g. 2.67 for 2.675.
             var rounded = XLMath.Round(number, decimals);
-            return rounded.ToString("C" + Math.Max(decimals, 0), ctx.Culture);
+
+            // A negative number that has no other digits than zeros keeps its sign, e.g. ($0.00).
+            if (rounded == 0 && number < 0 && decimals >= 0)
+                rounded = -0d;
+
+            // The format of .NET for the language en-US has a minus sign, but Excel has parentheses.
+            var format = ctx.Culture.NumberFormat;
+            if (ctx.Culture.Name == "en-US" && format.CurrencyNegativePattern == 1)
+            {
+                format = (NumberFormatInfo)format.Clone();
+                format.CurrencyNegativePattern = 0;
+            }
+
+            return rounded.ToString("C" + Math.Max(decimals, 0), format);
+        }
+
+        private static ScalarValue EncodeUrl(CalcContext ctx, string text)
+        {
+            // Excel also escapes the tilde, but the method of .NET does not.
+            var url = Uri.EscapeDataString(text).Replace("~", "%7E");
+            return url.Length <= XLHelper.CellTextLimit ? url : XLError.IncompatibleValue;
         }
 
         private static ScalarValue Exact(string lhs, string rhs)
