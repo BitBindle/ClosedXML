@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Parser;
 
@@ -103,7 +104,7 @@ namespace ClosedXML.Excel
             }
             set
             {
-                // A cell does not keep the quote prefix of a text. The table and the cell use the same name.
+                // A cell does not keep the quote prefix of a text. The table, the cell and the formulas use the same name.
                 var newName = XLTable.GetHeaderText(value);
 
                 // A calculation of a header formula could replace the name again, so the name also replaces an equal result.
@@ -118,16 +119,18 @@ namespace ClosedXML.Excel
                 // The conversion throws for a text that is too long. The rename throws for the name of another field.
                 // Thus both are before the change of the cell.
                 XLCellValue cellValue = value;
-                table.RenameField(name, newName);
+                var oldName = name;
+                table.RenameField(oldName, newName);
 
                 if (table.ShowHeaderRow)
                     ((XLCell)table.ShownHeadersRow(false).Cell(Index + 1)).SetValue(cellValue, setTableHeader: false, checkMergedRanges: true);
 
                 SetNameFromCell(newName);
+                table.RenameFieldsInFormulas([(this, oldName)]);
             }
         }
 
-        private bool HasHeaderFormula()
+        internal bool HasHeaderFormula()
         {
             return table.ShowHeaderRow && XLTable.IsCalculated((XLCell)table.ShownHeadersRow(false).Cell(Index + 1));
         }
@@ -522,12 +525,6 @@ namespace ClosedXML.Excel
             return distinctStyles.Count() == 1;
         }
 
-        /// <summary>
-        /// The characters of a field name that need a <c>'</c> before them in a structured reference. The first one is
-        /// <c>'</c>, so the replacement does not change the new <c>'</c> characters.
-        /// </summary>
-        private static readonly String[] QuotedTableFieldCharacters = { "'", "#", "[", "]" };
-
         private (string FunctionCode, string ColumnReference) GetTotalsRowFunctionArguments()
         {
             var functionCode = totalsRowFunction switch
@@ -543,13 +540,7 @@ namespace ClosedXML.Excel
                 _ => string.Empty,
             };
 
-            var modifiedName = LastReadName;
-            QuotedTableFieldCharacters.ForEach(c => modifiedName = modifiedName.Replace(c, "'" + c));
-
-            if (modifiedName.StartsWith(" ") || modifiedName.EndsWith(" "))
-                modifiedName = "[" + modifiedName + "]";
-
-            return (functionCode, $"[{modifiedName}]");
+            return (functionCode, ColumnReferenceVisitor.GetColumnReference(LastReadName));
         }
 
         /// <summary>

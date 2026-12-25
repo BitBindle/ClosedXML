@@ -209,23 +209,23 @@ internal class StructuredReferenceDependencyTests
             {
                 table.Worksheet.Cell("D4").Value = "Old";
                 table.Worksheet.Cell("E4").Value = "Second";
-            }, 600);
+            }, 60, 600);
             yield return Change("Field name", (_, table) =>
             {
                 table.Field("Second").Name = "Old";
                 table.Field("Third").Name = "Second";
-            }, 600);
+            }, 60, 600);
             yield return Change("Header cells swap names", (_, table) =>
             {
                 table.Worksheet.Cell("D4").InsertData(new object[] { new object[] { "Third", "Second" } });
-            }, 600);
-            yield return Change("Header cell with number", (_, table) => table.Worksheet.Cell("D4").Value = 5, XLError.CellReference);
+            }, 60, 600);
+            yield return Change("Header cell with number", (_, table) => table.Worksheet.Cell("D4").Value = 5, 60, XLError.CellReference);
             yield return Change("Header row again", (_, table) =>
             {
                 table.ShowHeaderRow = false;
                 table.ShowHeaderRow = true;
                 table.Field("Second").Name = "Old";
-            }, XLError.CellReference);
+            }, 60, XLError.CellReference);
             yield return Change("Insert column without header row", (_, table) =>
             {
                 table.ShowHeaderRow = false;
@@ -266,13 +266,14 @@ internal class StructuredReferenceDependencyTests
             yield return Change("Delete sheet", (wb, _) => wb.Worksheets.Delete("Table"), XLError.CellReference);
             yield return Change("Delete all cells", (_, table) => table.Worksheet.Columns("C:E").Delete(), XLError.CellReference);
 
-            static TestCaseData Change(string name, Action<XLWorkbook, IXLTable> change, XLCellValue expected)
-                => new TestCaseData(change, expected).SetArgDisplayNames(name);
+            // A new name of a field changes the references of the formulas, but not the text for INDIRECT.
+            static TestCaseData Change(string name, Action<XLWorkbook, IXLTable> change, XLCellValue expected, XLCellValue? expectedOfText = null)
+                => new TestCaseData(change, expected, expectedOfText ?? expected).SetArgDisplayNames(name);
         }
     }
 
     [TestCaseSource(nameof(TableChanges))]
-    public void Changed_table_recalculates_formula(Action<XLWorkbook, IXLTable> change, XLCellValue expected)
+    public void Changed_table_recalculates_formula(Action<XLWorkbook, IXLTable> change, XLCellValue expected, XLCellValue expectedOfText)
     {
         using var wb = CreateWorkbook(out var table, out var formulas);
         formulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
@@ -284,17 +285,18 @@ internal class StructuredReferenceDependencyTests
         change(wb, table);
 
         Assert.AreEqual(expected, formulas.Cell("A2").Value);
-        Assert.AreEqual(expected, formulas.Cell("A3").Value);
+        Assert.AreEqual(expectedOfText, formulas.Cell("A3").Value);
     }
 
     [TestCaseSource(nameof(TableChanges))]
-    public void Changed_table_after_load_recalculates_formula_with_loaded_value(Action<XLWorkbook, IXLTable> change, XLCellValue expected)
+    public void Changed_table_after_load_recalculates_formula_with_loaded_value(Action<XLWorkbook, IXLTable> change, XLCellValue expected, XLCellValue expectedOfText)
     {
         using var ms = new MemoryStream();
         using (var source = CreateWorkbook(out _, out var sourceFormulas))
         {
             sourceFormulas.Cell("A1").FormulaA1 = "SUM(Data[Second])";
             sourceFormulas.Cell("A2").FormulaA1 = "A1";
+            sourceFormulas.Cell("A3").FormulaA1 = "SUM(INDIRECT(\"Data[Second]\"))";
             Assert.AreEqual(60, sourceFormulas.Cell("A2").Value);
             source.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = true });
         }
@@ -308,6 +310,7 @@ internal class StructuredReferenceDependencyTests
 
         Assert.True(formulas.Cell("A2").NeedsRecalculation);
         Assert.AreEqual(expected, formulas.Cell("A2").Value);
+        Assert.AreEqual(expectedOfText, formulas.Cell("A3").Value);
     }
 
     [Test]
@@ -329,7 +332,8 @@ internal class StructuredReferenceDependencyTests
         formulas.Cell("B1").CopyTo(wb.Worksheet("Table").Cell("D4"));
 
         Assert.True(formulas.Cell("A1").NeedsRecalculation);
-        Assert.AreEqual(XLError.CellReference, formulas.Cell("A1").Value);
+        Assert.AreEqual("SUM(Data[Other])", formulas.Cell("A1").FormulaA1);
+        Assert.AreEqual(60, formulas.Cell("A1").Value);
     }
 
     [Test]
@@ -488,7 +492,10 @@ internal class StructuredReferenceDependencyTests
 
         copy.Table("Data1").Field("Second").Name = "Old";
         Assert.False(ws.Cell("G5").NeedsRecalculation);
-        Assert.AreEqual(XLError.CellReference, copy.Cell("G5").Value);
+        CollectionAssert.AreEqual(new[] { "SUM(Data1[Old])", "SUM(Data1[Old])", "SUM(name)" }, copy.Range("G2:G4").Cells().Select(cell => cell.FormulaA1));
+        Assert.AreEqual("Data1[Old]", copy.DefinedName("name")!.RefersTo);
+        copy.Cell("D5").Value = 12;
+        Assert.AreEqual(186, copy.Cell("G5").Value);
 
         table.Name = "Other";
         Assert.False(copy.Cell("G5").NeedsRecalculation);

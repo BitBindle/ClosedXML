@@ -528,6 +528,15 @@ namespace ClosedXML.Excel
                 _dateRange = null;
         }
 
+        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        {
+            foreach (var (location, sourceData) in _sparklines.ToList())
+            {
+                if (sourceData is { } formula)
+                    _sparklines[location] = new SparklineFormula(rename.Rename(formula.Text));
+            }
+        }
+
         private void ShiftLocation(SheetArea shiftedRange, Func<Point, Area, Point?> shiftLocation)
         {
             // If shift was on another worksheet, there is no way to affect sparklines for this worksheet of this group

@@ -158,6 +158,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Change the formula of the cells after a rename of fields. The formula of the column gets the names from its fields.
+        /// </summary>
+        internal void RenameFields(XLFieldRename rename)
+        {
+            if (_cellText is not null)
+                _cellText = rename.Rename(_cellText, Table);
+        }
+
+        /// <summary>
         /// Move the formula with its field after a change of the position of the field in the table.
         /// </summary>
         internal void MoveToField()
@@ -413,7 +422,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Replaces the names with the structured references.
         /// </summary>
-        private sealed class ShowVisitor : CopyVisitor
+        private sealed class ShowVisitor : ColumnReferenceVisitor
         {
             private readonly Dictionary<string, ColumnReference> _references;
 

@@ -89,6 +89,25 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Change the structured references to the new names of the fields.
+        /// </summary>
+        internal void RenameFields(XLFieldRename rename)
+        {
+            // The formula can become longer than the limit of the setter, so set the fields.
+            var origin = Areas.Count > 0 ? Areas[0].FirstPoint : new Point(1, 1);
+            minValue = RenameFormula(minValue);
+            maxValue = RenameFormula(maxValue);
+
+            string RenameFormula(string formula)
+            {
+                // A user can write the formula with an equal sign. The parser does not accept it.
+                var formulaA1 = formula.TrimFormulaEqual();
+                var renamedFormula = rename.Rename(formulaA1, _worksheet, origin);
+                return renamedFormula == formulaA1 ? formula : renamedFormula;
+            }
+        }
+
+        /// <summary>
         /// Get the formulas in the R1C1 notation. Two data validations with the same texts do the same check, although
         /// they have different cells.
         /// </summary>

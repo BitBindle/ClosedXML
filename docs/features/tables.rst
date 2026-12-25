@@ -255,6 +255,12 @@ Field names must be of type `string`. Field name can be changed either through
 `IXLTableField.Name` property or by setting a cell value, provided header column
 is shown. Cell value is converted to string though.
 
+A new name also goes to all structured references of the workbook. This applies to cells, defined names, conditional
+formats, data validations and totals. Each reference stays at its column, also if two fields swap their names. For
+example, `InsertData` can write the names *B* and *A* over the names *A* and *B*. A load does not change a formula. If
+the parser cannot read a reference with the new name, the formula keeps the old name and gets the error `#REF!`. This
+applies to a name with a colon and to a name that has only white space.
+
 A field can't have the name of another field. If a header cell, `IXLTableField.Name`, `IXLCell.InsertData`
 or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
 header cell gets a blank value or an empty text, the field gets a name such as *Column1*.
@@ -274,7 +280,9 @@ A new table can have equal names in its header row. The fields get their names w
 
 A header cell can have a formula. The name of the field is then the text of the last result. If the result is
 equal to the text of a different header cell, the name gets a number, for example *Sales2*. The formula of a
-`TotalsRowFunction` follows the new name. Other formulas with the old name get the error `#REF!`.
+`TotalsRowFunction` follows the new name. Other formulas keep the old name and get the error `#REF!`, because a
+calculation does not change formulas. If you replace the formula with a text, the references to its last result get
+the text.
 
 In Excel, a header cell of a table has a text and no formula. So a save writes the name of the field into the
 cell of the file. If a header cell needs a calculation, the save first calculates the changed formulas of the

@@ -247,6 +247,16 @@ namespace ClosedXML.Excel
             ChangeNames(new DeletedSheetVisitor(sheetName));
         }
 
+        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        {
+            var tables = GetAllTables();
+            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.RenameFields(rename);
+
+            foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
+                formula.RenameFields(rename);
+        }
+
         private void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
             var tables = GetAllTables();

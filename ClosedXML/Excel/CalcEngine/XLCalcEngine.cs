@@ -1236,6 +1236,11 @@ namespace ClosedXML.Excel.CalcEngine
         {
             // The method OnDeletingSheet already makes all formulas dirty.
         }
+
+        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        {
+            // The table already calls OnTableChanged for each change of its fields.
+        }
     }
 
     /// <summary>

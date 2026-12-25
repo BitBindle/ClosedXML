@@ -603,6 +603,11 @@ namespace ClosedXML.Excel
             });
         }
 
+        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        {
+            ChangeFormulas((formula, origin) => formula.RenameFields(rename, _ws, origin));
+        }
+
         /// <summary>
         /// Change each formula of the sheet one time.
         /// </summary>

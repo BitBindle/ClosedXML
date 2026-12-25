@@ -2142,6 +2142,10 @@ namespace ClosedXML.Excel
                 }
 
                 Tables.Add(table);
+
+                // The other callers add the fields with their names after this method.
+                if (checkExcelNameRules)
+                    table.ReadNewFieldNames();
             }
 
             if (setAutofilter && !table.ShowAutoFilter)

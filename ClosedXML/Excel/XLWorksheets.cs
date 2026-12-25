@@ -235,6 +235,15 @@ namespace ClosedXML.Excel
                 listener.OnSheetRenamed(oldSheetName, newSheetName);
         }
 
+        /// <summary>
+        /// Change the structured references of all formulas in the workbook to the new names of the fields.
+        /// </summary>
+        internal void OnFieldsRenamed(XLFieldRename rename)
+        {
+            foreach (var listener in GetWorkbookListeners(_worksheets.Values))
+                listener.OnFieldsRenamed(rename);
+        }
+
         #region Private members
 
         private IEnumerable<IWorkbookListener> GetWorkbookListeners(IReadOnlyCollection<XLWorksheet> sheets)

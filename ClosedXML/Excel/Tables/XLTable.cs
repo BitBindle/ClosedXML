@@ -140,6 +140,7 @@ namespace ClosedXML.Excel
 
             // The next read finds each field by its position.
             var isHeaderRowChanged = IsHeaderRowIn(changedArea);
+            var oldNames = GetNamesInFormulas(changedArea);
             if (isHeaderRowChanged)
             {
                 ForgetFieldNames();
@@ -158,6 +159,7 @@ namespace ClosedXML.Excel
             }
 
             ReadTotals(changedArea);
+            RenameFieldsInFormulas(oldNames);
         }
 
         /// <summary>
@@ -191,6 +193,37 @@ namespace ClosedXML.Excel
         private static string GetHeaderValue(string name) => name.StartsWith('\'') ? "'" + name : name;
 
         /// <summary>
+        /// Gets the names that the formulas of the workbook use now. Call the method before the user changes the names.
+        /// </summary>
+        /// <param name="changedArea">The changed cells. The names of the other header cells can change only by a calculation.</param>
+        private List<(XLTableField Field, string Name)> GetNamesInFormulas(Area changedArea)
+        {
+            if (!IsHeaderRowIn(changedArea))
+                return [];
+
+            return _fieldNames.Values
+                .Where(field => changedArea.LeftColumn <= Area.LeftColumn + field.Index && changedArea.RightColumn >= Area.LeftColumn + field.Index)
+                .Select(field => (field, field.LastReadName))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Put the new names of the fields in all formulas of the workbook. A new result of a header formula does not change a
+        /// formula, because the calculation reads the formulas at the same time.
+        /// </summary>
+        /// <param name="oldNames">The fields and their names before the change by the user.</param>
+        internal void RenameFieldsInFormulas(IEnumerable<(XLTableField Field, string Name)> oldNames)
+        {
+            var renamedFields = oldNames
+                .Where(x => x.Field.LastReadName != x.Name && _fieldNames.GetValueOrDefault(x.Field.LastReadName) == x.Field && !x.Field.HasHeaderFormula())
+                .ToList();
+
+            // Formulas do not use the object from IXLRange.AsTable.
+            if (renamedFields.Count > 0 && IsInTables)
+                Worksheet.Workbook.WorksheetsInternal.OnFieldsRenamed(new XLFieldRename(this, renamedFields));
+        }
+
+        /// <summary>
         /// Give the fields the names of the header cells now, because a later read can start in a calculation. The next read
         /// puts the names in the empty cells and in the cells with a formula.
         /// </summary>
@@ -199,6 +232,20 @@ namespace ClosedXML.Excel
             ReadHeaderRow(headerCells, changeCells: false);
             if (headerCells.All(cell => !IsCalculated(cell) && cell.CachedValue.IsText && cell.CachedValue.GetText().Length > 0))
                 _lastRangeAddress = RangeAddress;
+        }
+
+        /// <summary>
+        /// Read the names of a new table now. A formula can use a name before the first read of the fields. A write of the header
+        /// cell then needs the old name.
+        /// </summary>
+        internal void ReadNewFieldNames()
+        {
+            if (!ShowHeaderRow || !RangeAddress.IsValid)
+                return;
+
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+            if (HasUniqueNames(headerCells))
+                ReadFieldNamesWithoutCellChange(headerCells);
         }
 
         /// <summary>
@@ -2647,6 +2694,7 @@ namespace ClosedXML.Excel
             if (!RangeAddress.IsValid)
                 return;
 
+            var oldNames = GetNamesInFormulas(refreshArea);
             var tableArea = Area;
             if (ShowTotalsRow)
             {
@@ -2698,6 +2746,7 @@ namespace ClosedXML.Excel
                     }
 
                     RenameFieldsFromCells(changedNames);
+                    RenameFieldsInFormulas(oldNames);
                 }
             }
         }
@@ -2751,6 +2800,7 @@ namespace ClosedXML.Excel
                 ReadFieldNamesWithoutCellChange(headerCells);
             }
 
+            var oldNames = GetNamesInFormulas(new Area(point));
             if (_fieldNames.TryGetValue(text, out var fieldWithName))
             {
                 if (fieldWithName.Index != fieldIndex)
@@ -2762,6 +2812,7 @@ namespace ClosedXML.Excel
 
             var field = _fieldNames.Values.First(f => f.Index == fieldIndex);
             RenameFieldsFromCells([(field, text)], changeCells: false);
+            RenameFieldsInFormulas(oldNames);
             return field.LastReadName;
         }
 
