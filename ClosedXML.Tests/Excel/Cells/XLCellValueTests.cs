@@ -506,6 +506,14 @@ namespace ClosedXML.Tests.Excel.Cells
             Assert.True(value.TryConvert(out number, c));
             Assert.AreEqual(1.25, number);
 
+            // A separator of thousands needs three digits after it.
+            value = "1,500";
+            Assert.True(value.TryConvert(out number, CultureInfo.InvariantCulture));
+            Assert.AreEqual(1500, number);
+
+            value = "1,50";
+            Assert.False(value.TryConvert(out number, CultureInfo.InvariantCulture));
+
             value = "3.1.1900";
             Assert.True(value.TryConvert(out number, c));
             Assert.AreEqual(3, number);

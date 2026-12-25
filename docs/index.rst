@@ -53,6 +53,7 @@ ClosedXML allows you to create Excel files without the Excel application. The ty
    features/functions
    features/graphic-engine
    features/themes
+   features/strict-format
 
 .. toctree::
    :maxdepth: 3

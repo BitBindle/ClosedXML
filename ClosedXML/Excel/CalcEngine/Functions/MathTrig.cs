@@ -12,6 +12,11 @@ namespace ClosedXML.Excel.CalcEngine
     internal static class MathTrig
     {
         /// <summary>
+        /// The trigonometric functions have no result for this angle and for larger angles.
+        /// </summary>
+        private const double MaxAngle = 1 << 27;
+
+        /// <summary>
         /// Maximum integer number that can be precisely represented in a double.
         /// Calculated as <c>Math.Pow(2, 53) - 1</c>, but use literal to make it
         /// constant (=usable in pattern matching).
@@ -56,7 +61,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("BASE", 2, 3, AdaptLastOptional(Base, 1), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("CEILING", 2, 2, Adapt(Ceiling), FunctionFlags.Scalar);
             ce.RegisterFunction("CEILING.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number up, also a negative number
-            ce.RegisterFunction("CEILING.MATH", 1, 3, AdaptLastTwoOptional(CeilingMath, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future);
+            ce.RegisterFunction("CEILING.MATH", 1, 3, WithDefaults(AdaptLastTwoOptional(CeilingMath, 1, 0), 1, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("COMBIN", 2, 2, Adapt(Combin), FunctionFlags.Scalar);
             ce.RegisterFunction("COMBINA", 2, 2, Adapt(CombinA), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("COS", 1, 1, Adapt(Cos), FunctionFlags.Scalar);
@@ -71,14 +76,14 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("EVEN", 1, 1, Adapt(Even), FunctionFlags.Scalar);
             ce.RegisterFunction("EXP", 1, 1, Adapt(Exp), FunctionFlags.Scalar);
             ce.RegisterFunction("FACT", 1, 1, Adapt(Fact), FunctionFlags.Scalar);
-            ce.RegisterFunction("FACTDOUBLE", 1, 1, Adapt(FactDouble), FunctionFlags.Scalar);
+            ce.RegisterFunction("FACTDOUBLE", 1, 1, AdaptWithoutLogical(1, static (_, x) => FactDouble(x[0])), FunctionFlags.Scalar);
             ce.RegisterFunction("FLOOR", 2, 2, Adapt(Floor), FunctionFlags.Scalar);
             ce.RegisterFunction("FLOOR.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => FloorMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number down, also a negative number
-            ce.RegisterFunction("FLOOR.MATH", 1, 3, AdaptLastTwoOptional(FloorMath, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("GCD", 1, 255, Adapt(Gcd), FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("FLOOR.MATH", 1, 3, WithDefaults(AdaptLastTwoOptional(FloorMath, 1, 0), 1, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
+            ce.RegisterFunction("GCD", 1, 255, WithoutOmitted(Adapt(Gcd)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("INT", 1, 1, Adapt(Int), FunctionFlags.Scalar);
             ce.RegisterFunction("ISO.CEILING", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar);
-            ce.RegisterFunction("LCM", 1, 255, Adapt(Lcm), FunctionFlags.Range, AllowRange.All);
+            ce.RegisterFunction("LCM", 1, 255, WithoutOmitted(Adapt(Lcm)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("LN", 1, 1, Adapt(Ln), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG", 1, 2, AdaptLastOptional(Log, 10), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG10", 1, 1, Adapt(Log10), FunctionFlags.Scalar);
@@ -86,31 +91,31 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MINVERSE", 1, 1, Adapt(MInverse), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("MMULT", 2, 2, MMult, FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("MOD", 2, 2, Adapt(Mod), FunctionFlags.Scalar);
-            ce.RegisterFunction("MROUND", 2, 2, Adapt(MRound), FunctionFlags.Scalar);
-            ce.RegisterFunction("MULTINOMIAL", 1, 255, AdaptMultinomial(Multinomial), FunctionFlags.Scalar, AllowRange.All);
+            ce.RegisterFunction("MROUND", 2, 2, WithoutOmitted(AdaptWithoutLogical(MRound), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue);
+            ce.RegisterFunction("MULTINOMIAL", 1, 255, WithoutOmitted(AdaptMultinomial(Multinomial)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("MUNIT", 1, 1, MUnit, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.Future); // Returns the unit matrix
             ce.RegisterFunction("ODD", 1, 1, Adapt(Odd), FunctionFlags.Scalar);
             ce.RegisterFunction("PERCENTOF", 2, 2, PercentOf, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("PI", 0, 0, Adapt(Pi), FunctionFlags.Scalar);
             ce.RegisterFunction("POWER", 2, 2, Adapt(Power), FunctionFlags.Scalar);
             ce.RegisterFunction("PRODUCT", 1, 255, Product, FunctionFlags.Range, AllowRange.All);
-            ce.RegisterFunction("QUOTIENT", 2, 2, Adapt(Quotient), FunctionFlags.Scalar);
+            ce.RegisterFunction("QUOTIENT", 2, 2, WithoutOmitted(AdaptWithoutLogical(Quotient), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("RADIANS", 1, 1, Adapt(Radians), FunctionFlags.Scalar);
             ce.RegisterFunction("RAND", 0, 0, Adapt(Rand), FunctionFlags.Scalar | FunctionFlags.Volatile);
             ce.RegisterFunction("RANDARRAY", 0, 5, RandArray, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.KeepsSingleValue | FunctionFlags.Future | FunctionFlags.Volatile); // Returns an array of random numbers
-            ce.RegisterFunction("RANDBETWEEN", 2, 2, Adapt(RandBetween), FunctionFlags.Scalar | FunctionFlags.Volatile);
+            ce.RegisterFunction("RANDBETWEEN", 2, 2, WithoutOmitted(AdaptWithoutLogical(RandBetween), 2), FunctionFlags.Scalar | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("ROMAN", 1, 2, AdaptLastOptional(Roman, (ScalarValue)0), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUND", 2, 2, Adapt(Round), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDDOWN", 2, 2, Adapt(RoundDown), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDUP", 2, 2, Adapt(RoundUp), FunctionFlags.Scalar);
             ce.RegisterFunction("SEC", 1, 1, Adapt(Sec), FunctionFlags.Scalar | FunctionFlags.Future);
             ce.RegisterFunction("SECH", 1, 1, Adapt(Sech), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("SERIESSUM", 4, 4, AdaptSeriesSum(SeriesSum), FunctionFlags.Range, AllowRange.Only, 3);
+            ce.RegisterFunction("SERIESSUM", 4, 4, WithoutOmitted(AdaptSeriesSum(SeriesSum), 4), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3);
             ce.RegisterFunction("SIGN", 1, 1, Adapt(Sign), FunctionFlags.Scalar);
             ce.RegisterFunction("SIN", 1, 1, Adapt(Sin), FunctionFlags.Scalar);
             ce.RegisterFunction("SINH", 1, 1, Adapt(Sinh), FunctionFlags.Scalar);
             ce.RegisterFunction("SQRT", 1, 1, Adapt(Sqrt), FunctionFlags.Scalar);
-            ce.RegisterFunction("SQRTPI", 1, 1, Adapt(SqrtPi), FunctionFlags.Scalar);
+            ce.RegisterFunction("SQRTPI", 1, 1, AdaptWithoutLogical(1, static (_, x) => SqrtPi(x[0])), FunctionFlags.Scalar);
             ce.RegisterFunction("SUBTOTAL", 2, 255, Adapt(Subtotal), FunctionFlags.Range, AllowRange.Except, 0);
             ce.RegisterFunction("SUM", 1, 255, Sum, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("SUMIF", 2, 3, AdaptLastOptional(SumIf), FunctionFlags.Range, AllowRange.Only, 0, 2);
@@ -366,6 +371,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Cos(double number)
         {
+            if (Math.Abs(number) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             return Math.Cos(number);
         }
 
@@ -380,6 +388,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Cot(double angle)
         {
+            if (Math.Abs(angle) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             var tan = Math.Tan(angle);
             if (tan == 0)
                 return XLError.DivisionByZero;
@@ -399,6 +410,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (angle == 0)
                 return XLError.DivisionByZero;
+
+            if (Math.Abs(angle) >= MaxAngle)
+                return XLError.NumberInvalid;
 
             return 1 / Math.Sin(angle);
         }
@@ -470,10 +484,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Fact(double n)
         {
-            if (n is < 0 or >= 171)
+            if (n < 0)
                 return XLError.NumberInvalid;
 
-            return XLMath.Factorial((int)Math.Floor(n));
+            n = XLMath.ToWholeNumber(n);
+            return n >= 171 ? XLError.NumberInvalid : XLMath.Factorial((int)n);
         }
 
         private static ScalarValue FactDouble(double n)
@@ -574,6 +589,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             for (var row = 0; row < rows; row++)
             {
+                ctx.ThrowIfCancelled();
                 for (var col = 0; col < cols; col++)
                 {
                     if (!array[row, col].TryPickNumber(out var number, out var error))
@@ -594,6 +610,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static ScalarValue Lcm(CalcContext ctx, List<Array> arrays)
         {
             var result = 1d;
+            var isTooLarge = false;
             foreach (var array in arrays)
             {
                 foreach (var scalar in array)
@@ -608,11 +625,15 @@ namespace ClosedXML.Excel.CalcEngine
                     if (number is < 0 or > MaxDoubleInt)
                         return XLError.NumberInvalid;
 
-                    result = Lcm(result, Math.Truncate(number));
+                    // The result is 0 if one number is 0, also after a multiple that is too large.
+                    if (!isTooLarge || number < 1)
+                        result = Lcm(result, Math.Truncate(number));
+
+                    isTooLarge = result > MaxDoubleInt;
                 }
             }
 
-            return result;
+            return isTooLarge ? XLError.NumberInvalid : result;
         }
 
         private static double Lcm(double a, double b)
@@ -717,10 +738,17 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Mod(CalcContext ctx, double number, double divisor)
         {
+            // Excel has no result for a quotient that is this large.
+            const double maxQuotient = 1125900000000;
+
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return number - Math.Floor(number / divisor) * divisor;
+            var quotient = number / divisor;
+            if (Math.Abs(quotient) >= maxQuotient)
+                return XLError.NumberInvalid;
+
+            return number - Math.Floor(quotient) * divisor;
         }
 
         private static ScalarValue MRound(CalcContext ctx, double number, double multiple)
@@ -734,7 +762,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Sign(number) != Math.Sign(multiple))
                 return XLError.NumberInvalid;
 
-            return Math.Round(number / multiple, MidpointRounding.AwayFromZero) * multiple;
+            // The quotient of two decimal numbers has a small error, e.g. 0.145/0.01 is 14.499999999999998. The largest
+            // difference to a half that Excel still rounds up is between 90 and 91 parts of 2^54.
+            const double maxDifference = 5e-15;
+            var quotient = number / multiple;
+            var lower = Math.Floor(quotient);
+            return (0.5 - (quotient - lower) <= maxDifference ? lower + 1 : lower) * multiple;
         }
 
         private static AnyValue MUnit(CalcContext ctx, Span<AnyValue> args)
@@ -807,18 +840,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Power(CalcContext ctx, double x, double y)
         {
-            // The value of x is negative and y is not a whole number, #NUM! is returned.
-            var isPowerFraction = y % 1 != 0;
-            if (x < 0 && isPowerFraction)
-                return XLError.NumberInvalid;
-
             if (x == 0 && y == 0)
                 return XLError.NumberInvalid;
 
             if (x == 0 && y < 0)
                 return XLError.DivisionByZero;
 
-            var power = Math.Pow(x, y);
+            var power = XLMath.Pow(x, y);
             if (double.IsInfinity(power) || double.IsNaN(power))
                 return XLError.NumberInvalid;
 
@@ -955,7 +983,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Round(CalcContext ctx, double value, double digits)
         {
-            return XLMath.Round(value, digits);
+            return XLMath.Round(value, XLMath.ToWholeNumber(digits));
         }
 
         private static ScalarValue RoundDown(CalcContext ctx, double value, double digits)
@@ -970,6 +998,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sec(double angle)
         {
+            if (Math.Abs(angle) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             // Cos is actually never 0, because PI/2 can't be represented
             // as a double. It's just a really small number and the result
             // is thus never infinity.
@@ -1008,6 +1039,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sin(double radians)
         {
+            if (Math.Abs(radians) >= MaxAngle)
+                return XLError.NumberInvalid;
+
             return Math.Sin(radians);
         }
 
@@ -1356,10 +1390,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Tan(double radians)
         {
-            // Cutoff point for Excel. .NET Core allows all values and .NET Fx ~< 1e+19.
-            // To ensure consistent behavior for all platforms, respect Excel limit. It's
-            // lower than both the .NET Core and the .NET Fx one.
-            if (Math.Abs(radians) >= 134217728)
+            if (Math.Abs(radians) >= MaxAngle)
                 return XLError.NumberInvalid;
 
             return Math.Tan(radians);

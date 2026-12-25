@@ -18,6 +18,82 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return (_, _) => f().ToAnyValue();
         }
 
+        /// <summary>
+        /// Adapt a function that gives <c>#N/A</c> for an omitted argument. A blank cell is still 0. The function needs the
+        /// flag <see cref="FunctionFlags.KeepsSingleValue"/>, because without it a blank cell can be the same value.
+        /// </summary>
+        /// <param name="function">The function.</param>
+        /// <param name="count">The number of the first arguments that the formula can't omit.</param>
+        public static CalcEngineFunction WithoutOmitted(CalcEngineFunction function, int count = 255)
+        {
+            return (ctx, args) =>
+            {
+                foreach (var arg in args[..Math.Min(count, args.Length)])
+                {
+                    if (arg.IsBlank)
+                        return XLError.NoValueAvailable;
+                }
+
+                return function(ctx, args);
+            };
+        }
+
+        /// <summary>
+        /// Adapt a function that uses the default value for an omitted argument, e.g. in <c>FIXED(1.234,,TRUE)</c>. As in
+        /// <see cref="WithoutOmitted"/>, the function needs the flag <see cref="FunctionFlags.KeepsSingleValue"/>.
+        /// </summary>
+        /// <param name="function">The function.</param>
+        /// <param name="first">The index of the first argument that has a default value.</param>
+        /// <param name="defaults">The default values of this argument and of the next arguments.</param>
+        public static CalcEngineFunction WithDefaults(CalcEngineFunction function, int first, params AnyValue[] defaults)
+        {
+            return (ctx, args) =>
+            {
+                for (var i = 0; i < defaults.Length && first + i < args.Length; i++)
+                {
+                    ref var arg = ref args[first + i];
+                    if (arg.IsBlank)
+                        arg = defaults[i];
+                }
+
+                return function(ctx, args);
+            };
+        }
+
+        /// <summary>
+        /// Adapt a function that has a different calculation without its last argument. An omitted last argument, e.g. in
+        /// <c>DEC2BIN(5,)</c>, is the same as no argument. As in <see cref="WithoutOmitted"/>, the function needs the flag
+        /// <see cref="FunctionFlags.KeepsSingleValue"/>.
+        /// </summary>
+        public static CalcEngineFunction WithoutLastOmitted(CalcEngineFunction function, int minArgs)
+        {
+            return (ctx, args) => function(ctx, args.Length > minArgs && args[^1].IsBlank ? args[..^1] : args);
+        }
+
+        /// <summary>
+        /// Adapt a function that does not convert a logical value of some of its arguments to a number.
+        /// </summary>
+        public static CalcEngineFunction WithoutLogical(CalcEngineFunction function, params int[] indexes)
+        {
+            return (ctx, args) =>
+            {
+                foreach (var index in indexes)
+                {
+                    if (index >= args.Length)
+                        break;
+
+                    // The first error is the result, also before a logical value.
+                    if (!ToScalarValue(args[index], ctx).TryPickT0(out var value, out _) || value.IsError)
+                        break;
+
+                    if (value.IsLogical)
+                        return XLError.IncompatibleValue;
+                }
+
+                return function(ctx, args);
+            };
+        }
+
         public static CalcEngineFunction Adapt(Func<CalcContext, ScalarValue> f)
         {
             return (ctx, _) => f(ctx).ToAnyValue();
@@ -973,7 +1049,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     if (!ToNumber(args[i], ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    numbers.Add((int)number);
+                    numbers.Add((int)XLMath.ToWholeNumber(number));
                 }
 
                 return f(ctx, arg0, numbers);
@@ -1001,25 +1077,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             return (ctx, args) =>
             {
-                // SERIESSUM doesn't convert logical values to number...
-                if (args[0].IsLogical)
-                    return XLError.IncompatibleValue;
-
-                var arg0Converted = ToNumber(args[0], ctx);
+                var arg0Converted = ToNumberWithoutLogical(args[0], ctx);
                 if (!arg0Converted.TryPickT0(out var arg0, out var err0))
                     return err0;
 
-                if (args[1].IsLogical)
-                    return XLError.IncompatibleValue;
-
-                var arg1Converted = ToNumber(args[1], ctx);
+                var arg1Converted = ToNumberWithoutLogical(args[1], ctx);
                 if (!arg1Converted.TryPickT0(out var arg1, out var err1))
                     return err1;
 
-                if (args[2].IsLogical)
-                    return XLError.IncompatibleValue;
-
-                var arg2Converted = ToNumber(args[2], ctx);
+                var arg2Converted = ToNumberWithoutLogical(args[2], ctx);
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))
                     return err2;
 
@@ -1470,18 +1536,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Adapt ACCRINT.
         /// </summary>
-        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f, double defaultPar)
+        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f)
         {
-            const int parIndex = 4;
             const int calcMethodIndex = 7;
             var adapted = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], true));
             var adaptedWithoutIssue = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], false));
             return (ctx, args) =>
             {
                 // Only an omitted argument is blank. The argument for a blank cell is an array.
-                if (args[parIndex].IsBlank)
-                    args[parIndex] = defaultPar;
-
                 if (args.Length <= calcMethodIndex || args[calcMethodIndex].IsBlank)
                     return adapted(ctx, args[..Math.Min(args.Length, calcMethodIndex)]);
 
@@ -1489,23 +1551,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return error;
 
                 return (fromIssue ? adapted : adaptedWithoutIssue)(ctx, args[..calcMethodIndex]);
-            };
-        }
-
-        /// <summary>
-        /// Adapt ACCRINTM.
-        /// </summary>
-        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, ScalarValue> f, double defaultPar)
-        {
-            const int parIndex = 3;
-            var adapted = AdaptWithoutLogical(5, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4]));
-            return (ctx, args) =>
-            {
-                // Only an omitted argument is blank. The argument for a blank cell is an array.
-                if (args[parIndex].IsBlank)
-                    args[parIndex] = defaultPar;
-
-                return adapted(ctx, args);
             };
         }
 
