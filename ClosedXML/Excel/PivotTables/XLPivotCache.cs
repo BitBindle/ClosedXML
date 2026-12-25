@@ -74,6 +74,7 @@ namespace ClosedXML.Excel
                 throw new InvalidReferenceException();
 
             Debug.Assert(sheet is not null && foundArea is not null);
+            _workbook.SlicerPivotTables.Synchronize(_workbook);
             var oldCacheFields = GetFields();
 
             // A calculated field uses names of other fields in its formula. The source doesn't
@@ -239,6 +240,25 @@ namespace ClosedXML.Excel
         internal XLPivotCacheValues GetFieldValues(int fieldIndex)
         {
             return _values[fieldIndex];
+        }
+
+        /// <summary>
+        /// Add a shared item for each value of the records of a field. The items of the field in the pivot tables must agree with the
+        /// shared items, so each pivot table with items for the field also gets the new ones.
+        /// </summary>
+        internal void AddSharedItemsOfRecords(int fieldIndex)
+        {
+            if (!_values[fieldIndex].AddSharedItemsOfRecords())
+                return;
+
+            foreach (var worksheet in _workbook.WorksheetsInternal)
+            {
+                foreach (var pivotTable in worksheet.PivotTables)
+                {
+                    if (pivotTable.PivotCache == this)
+                        pivotTable.AddMissingItems(fieldIndex);
+                }
+            }
         }
 
         internal XLPivotCacheSharedItems GetFieldSharedItems(int fieldIndex)

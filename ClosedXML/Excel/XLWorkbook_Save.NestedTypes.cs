@@ -23,8 +23,8 @@ namespace ClosedXML.Excel
             public RelIdGenerator RelIdGenerator { get; }
 
             /// <summary>
-            /// The actions that make the workbook agree with the saved package. Do them only if the package is the source
-            /// of the workbook. A package in place is the source also after a save that fails.
+            /// The actions that make the workbook agree with the saved package. Do them after the last step that can fail. A package
+            /// in place is the source also after a save that fails, except a package with slicers.
             /// </summary>
             public List<Action> SourceActions { get; } = [];
 
@@ -45,6 +45,11 @@ namespace ClosedXML.Excel
             /// shapes of the timelines.
             /// </summary>
             public IReadOnlyList<TimeLineCachePart> TimelineCachesToDelete { get; set; } = [];
+
+            /// <summary>
+            /// The defined names of the slicer caches and the timeline caches to delete. The save does not write them.
+            /// </summary>
+            public HashSet<string> DefinedNamesToDelete { get; } = new(XLHelper.NameComparer);
 
             /// <summary>
             /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
@@ -75,6 +80,12 @@ namespace ClosedXML.Excel
             /// upper case. The extension of a pivot table must have the same priority.
             /// </summary>
             internal Dictionary<(IXLWorksheet Sheet, string RuleId), int> ExtensionRulePriorities { get; } = new();
+
+            /// <summary>
+            /// The new values of <c>x14:pivotCacheDefinition/@pivotCacheId</c>. A pivot cache gets one, if a slicer or a timeline starts
+            /// to use it and the cache has no id.
+            /// </summary>
+            internal Dictionary<XLPivotCache, uint> PivotCacheIds { get; } = new();
 
             /// <summary>
             /// The ids of the worksheets with a selected tab.

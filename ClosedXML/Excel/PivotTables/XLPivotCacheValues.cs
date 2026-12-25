@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using ClosedXML.Excel.Cells;
 using ClosedXML.Extensions;
 using DocumentFormat.OpenXml;
@@ -47,6 +48,17 @@ namespace ClosedXML.Excel
         /// <inheritdoc cref="XLPivotCacheValuesStats.ContainsNonDate"/>
         private bool _containsNonDate;
 
+        /// <summary>
+        /// The number of the first records that have a shared item for their value. The next records can also have one.
+        /// </summary>
+        private int _recordsWithSharedItem;
+
+        /// <summary>
+        /// Can an old ClosedXML version have written the field? It wrote a shared item for each value, and each shared item before
+        /// 1900-03-01 was one day too late. Excel wrote the field if a record has the index of a shared item.
+        /// </summary>
+        private bool _canHaveLateDates;
+
         /// <param name="valueSlice">The values of the sheet.</param>
         /// <param name="column">The column of the field in the sheet.</param>
         /// <param name="firstRow">The row of the first record.</param>
@@ -79,12 +91,15 @@ namespace ClosedXML.Excel
             _minDateTicks = stats.MinDate?.Ticks;
             _maxDateTicks = stats.MaxDate?.Ticks;
             _containsNonDate = stats.ContainsNonDate;
+            _canHaveLateDates = sharedItems is { Count: > 0, HasElements: false };
         }
 
         private XLPivotCacheValues(XLPivotCacheValues original, XLWorkbookStyles targetStyles)
             : this(original._sharedItems.Copy(), original.Stats)
         {
             _values.AddRange(original._values);
+            _recordsWithSharedItem = original._recordsWithSharedItem;
+            _canHaveLateDates = original._canHaveLateDates;
             _stringStorage.AddRange(original._stringStorage);
             Formula = original.Formula;
             IsDatabaseField = original.IsDatabaseField;
@@ -245,6 +260,7 @@ namespace ClosedXML.Excel
                 throw new ArgumentException("Index is referencing non-existent shared item.");
 
             _values.Add(XLPivotCacheValue.ForIndex(index));
+            _canHaveLateDates = false;
 
             // Get value referenced by added index value, so stats can be updated.
             var cacheValue = _sharedItems.GetValue(index);
@@ -302,17 +318,126 @@ namespace ClosedXML.Excel
         /// <returns>Index in shared items.</returns>
         internal int GetOrAddSharedItem(XLCellValue value)
         {
-            var sharedItemsIndex = _sharedItems.IndexOf(value);
-            if (sharedItemsIndex >= 0)
-                return sharedItemsIndex;
+            var candidates = GetCandidates(value);
+            foreach (var candidate in candidates)
+            {
+                var sharedItemsIndex = _sharedItems.IndexOf(candidate);
+                if (sharedItemsIndex >= 0)
+                    return sharedItemsIndex;
+            }
 
             // Not in shared items, make sure it actually is present.
-            if (!ContainsRecord(value))
-                throw new ArgumentException($"Value '{value}' not among cache field values.");
+            foreach (var candidate in candidates)
+            {
+                if (!ContainsRecord(candidate))
+                    continue;
 
-            _sharedItems.Add(value);
+                _sharedItems.Add(candidate);
+                return _sharedItems.Count - 1;
+            }
 
-            return _sharedItems.Count - 1;
+            throw new ArgumentException($"Value '{value}' not among cache field values.");
+        }
+
+        /// <summary>
+        /// Get the values of the field that can mean the <paramref name="value"/>. The best one is first.
+        /// </summary>
+        private List<XLCellValue> GetCandidates(XLCellValue value)
+        {
+            if (!value.IsDateTime && !value.IsTimeSpan)
+                return [value];
+
+            // The pivot cache has a time as a date.
+            var pivotDate = XLPivotCacheValue.ToPivotDate(value);
+            var candidates = new List<XLCellValue> { XLPivotCacheValue.FromPivotDate(pivotDate) };
+
+            // A user can use the date 1899-12-30T14:30 of the file for the time 14:30.
+            var isFileDate = value.IsDateTime && value.GetUnifiedNumber() < 0;
+            if (isFileDate || (_canHaveLateDates && XLPivotCacheValue.ForDateTime(pivotDate).CanBeLate))
+                candidates.Add(XLPivotCacheValue.FromPivotDate(pivotDate.AddDays(1)));
+
+            return candidates;
+        }
+
+        /// <summary>
+        /// Correct the dates of an old ClosedXML version after the load of the records. The old version wrote the time 14:30 as
+        /// 1899-12-30T14:30 to the records, but as 1899-12-31T14:30 to the shared items. Without a time, both dates are equal. Then
+        /// <see cref="GetSharedValues"/> finds the difference.
+        /// </summary>
+        internal void CorrectLateDates()
+        {
+            if (!_canHaveLateDates)
+                return;
+
+            var sharedDates = _sharedItems.GetEarlyDates().ToHashSet();
+            if (sharedDates.Count == 0)
+                return;
+
+            var recordDates = _values
+                .Where(static value => value.CanBeLate)
+                .Select(static value => value.GetDateTime())
+                .ToHashSet();
+            if (recordDates.IsSubsetOf(sharedDates) || !recordDates.All(date => sharedDates.Contains(date) || sharedDates.Contains(date.AddDays(1))))
+                return;
+
+            _sharedItems.MoveEarlyDates();
+            _canHaveLateDates = false;
+
+            // The records with a date and not a time have the same error as the shared items.
+            sharedDates = _sharedItems.GetEarlyDates().ToHashSet();
+            _minDateTicks = null;
+            _maxDateTicks = null;
+            for (var i = 0; i < _values.Count; ++i)
+            {
+                if (_values[i].CanBeLate && _values[i].GetDateTime() is var date && !sharedDates.Contains(date))
+                    _values[i] = XLPivotCacheValue.ForDateTime(date.AddDays(-1));
+
+                if (_values[i].Type == XLPivotCacheValueType.DateTime)
+                    AdjustStats(_values[i].GetDateTime());
+            }
+        }
+
+        /// <summary>
+        /// Get the values of the shared items for a comparison with the <paramref name="newValues"/> of the same field. The values from
+        /// an old ClosedXML version can be one day too late. They are, if more of them are equal to a new value one day earlier.
+        /// </summary>
+        internal IEnumerable<XLCellValue> GetSharedValues(XLPivotCacheValues newValues)
+        {
+            if (_canHaveLateDates && this != newValues)
+            {
+                var newDates = newValues._sharedItems.GetEarlyDates().ToHashSet();
+                var dates = _sharedItems.GetEarlyDates().ToList();
+                if (dates.Count(date => newDates.Contains(date.AddDays(-1))) > dates.Count(newDates.Contains))
+                    return _sharedItems.CopyWithEarlierDates().GetCellValues();
+            }
+
+            return _sharedItems.GetCellValues();
+        }
+
+        /// <summary>
+        /// Add a shared item for each value of the records that has none. A loaded field can have such values. An example is a field with
+        /// numbers that no pivot table has on an axis.
+        /// </summary>
+        /// <returns>Does the field have new shared items?</returns>
+        internal bool AddSharedItemsOfRecords()
+        {
+            if (_recordsWithSharedItem == _values.Count)
+                return false;
+
+            var oldCount = _sharedItems.Count;
+            var uniqueItems = new HashSet<XLCellValue>(_sharedItems.GetCellValues(), XLCellValueComparer.OrdinalIgnoreCase);
+            for (; _recordsWithSharedItem < _values.Count; ++_recordsWithSharedItem)
+            {
+                var record = _values[_recordsWithSharedItem];
+                if (record.Type == XLPivotCacheValueType.Index)
+                    continue;
+
+                var value = record.GetCellValue(_stringStorage, _sharedItems);
+                if (uniqueItems.Add(value))
+                    _sharedItems.Add(value);
+            }
+
+            return _sharedItems.Count > oldCount;
         }
 
         /// <summary>
@@ -342,6 +467,14 @@ namespace ClosedXML.Excel
                 if (value.IsError)
                     value = value.GetError().ToFileError();
 
+                // A date and a time with the same number are one value of the pivot cache.
+                var pivotDate = default(DateTime);
+                if (value.IsDateTime || value.IsTimeSpan)
+                {
+                    pivotDate = XLPivotCacheValue.ToPivotDate(value);
+                    value = XLPivotCacheValue.FromPivotDate(pivotDate);
+                }
+
                 // Add to shared items first, because value can be an index to shared items.
                 if (uniqueItems.Add(value))
                     _sharedItems.Add(value);
@@ -364,17 +497,14 @@ namespace ClosedXML.Excel
                         AddError(value.GetError());
                         break;
                     case XLDataType.DateTime:
-                        AddDateTime(value.GetDateTime());
-                        break;
-                    case XLDataType.TimeSpan:
-                        // TimeSpan is represented as datetime in pivot cache, e.g. 14:30 into 1899-12-30T14:30:00
-                        var adjustedTimeSpan = DateTime.FromOADate(0).Add(value.GetTimeSpan());
-                        AddDateTime(adjustedTimeSpan);
+                        AddDateTime(pivotDate);
                         break;
                     default:
                         throw new UnreachableException();
                 }
             }
+
+            _recordsWithSharedItem = _values.Count;
         }
 
         [SuppressMessage("ReSharper", "CompareOfFloatsByEqualityOperator", Justification = "double.IsInteger() in NET7 uses same method.")]

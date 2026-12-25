@@ -3,6 +3,7 @@ using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.IO;
 using ClosedXML.Graphics;
 using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -611,7 +612,7 @@ namespace ClosedXML.Excel
             else if (_saveStream is not null)
             {
                 if (_loadSource == XLLoadSource.Stream && _originalStream == _saveStream)
-                    CreatePackage(_saveStream, false, _spreadsheetDocumentType, options);
+                    SaveToSource(_saveStream, options);
                 else
                     SaveAs(_saveStream, options);
             }
@@ -765,23 +766,32 @@ namespace ClosedXML.Excel
             if (_loadSource == XLLoadSource.Stream && stream == _originalStream && !_originalStreamIsCopy)
             {
                 // The stream is the source of the workbook. The save changes the package in the stream.
-                SavePackage(stream, options);
+                stream.Position = 0;
+                SaveToSource(stream, options);
                 return;
             }
 
-            var package = SaveToMemory(options);
-            UseAsSource(package);
-            if (stream == _saveStream)
+            var (package, context) = SaveToMemory(options);
+            try
             {
-                // A save to the same stream replaces the workbook from the last save.
-                stream.Position = 0;
-                stream.SetLength(0);
+                if (stream == _saveStream)
+                {
+                    // A save to the same stream replaces the workbook from the last save.
+                    stream.Position = 0;
+                    stream.SetLength(0);
+                }
+
+                package.CopyTo(stream);
+                RemoveDataAfterPackage(stream);
+                stream.Flush();
+            }
+            catch
+            {
+                Run(context.UndoActions);
+                throw;
             }
 
-            package.CopyTo(stream);
-            RemoveDataAfterPackage(stream);
-            stream.Flush();
-            SetSaveStream(stream);
+            OnSaved(package, context, stream);
         }
 
         /// <summary>
@@ -823,11 +833,30 @@ namespace ClosedXML.Excel
             }
 
             checkForWorksheetsPresent();
-            var package = SaveToMemory(options);
+            var (package, context) = SaveToMemory(options);
+            try
+            {
+                await package.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
+                RemoveDataAfterPackage(stream);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                Run(context.UndoActions);
+                throw;
+            }
+
+            OnSaved(package, context, stream);
+        }
+
+        /// <summary>
+        /// Change the state of the workbook after the last step of a save to a <paramref name="stream"/>. Before this step, a save can
+        /// fail, and then the workbook must keep its old source.
+        /// </summary>
+        private void OnSaved(MemoryStream package, SaveContext context, Stream stream)
+        {
+            Run(context.SourceActions);
             UseAsSource(package);
-            await package.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
-            RemoveDataAfterPackage(stream);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             SetSaveStream(stream);
         }
 
@@ -888,45 +917,30 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Save the workbook to a new memory stream. The position of the returned stream is 0.
+        /// Save the workbook to a new memory stream. The position of the returned stream is 0. A loaded workbook first copies its source
+        /// to the stream, because the save keeps the parts that ClosedXML does not change.
         /// </summary>
-        private MemoryStream SaveToMemory(SaveOptions options)
+        /// <returns>The package and the context of the save. The caller must run the actions of the context.</returns>
+        private (MemoryStream Package, SaveContext Context) SaveToMemory(SaveOptions options)
         {
-            var ms = new MemoryStream();
-            SavePackage(ms, options);
-            ms.Position = 0;
-            return ms;
-        }
-
-        /// <summary>
-        /// Save the workbook to a stream that can read, seek and write. A loaded workbook first copies
-        /// its source to the <paramref name="stream"/>, because the save keeps the parts that ClosedXML
-        /// does not change.
-        /// </summary>
-        private void SavePackage(Stream stream, SaveOptions options)
-        {
-            switch (_loadSource)
+            var stream = new MemoryStream();
+            if (_loadSource == XLLoadSource.File)
             {
-                case XLLoadSource.New:
-                    CreatePackage(stream, true, _spreadsheetDocumentType, options);
-                    break;
-
-                case XLLoadSource.File:
-                    using (var fileStream = new FileStream(OriginalFile, FileMode.Open, FileAccess.Read))
-                    {
-                        fileStream.CopyTo(stream);
-                    }
-                    CreatePackage(stream, false, _spreadsheetDocumentType, options);
-                    break;
-
-                case XLLoadSource.Stream:
-                    OriginalStream.Position = 0;
-                    if (OriginalStream != stream)
-                        OriginalStream.CopyTo(stream);
-
-                    CreatePackage(stream, false, _spreadsheetDocumentType, options);
-                    break;
+                using var fileStream = new FileStream(OriginalFile, FileMode.Open, FileAccess.Read);
+                fileStream.CopyTo(stream);
             }
+            else if (_loadSource == XLLoadSource.Stream)
+            {
+                OriginalStream.Position = 0;
+                OriginalStream.CopyTo(stream);
+            }
+
+            var package = _loadSource == XLLoadSource.New
+                ? SpreadsheetDocument.Create(stream, _spreadsheetDocumentType)
+                : SpreadsheetDocument.Open(stream, true);
+            var context = WriteParts(package, isSource: false, options);
+            stream.Position = 0;
+            return (stream, context);
         }
 
         public IXLTable Table(string tableName, StringComparison comparisonType = StringComparison.OrdinalIgnoreCase)
