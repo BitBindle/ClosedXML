@@ -829,7 +829,9 @@ internal class XLPivotTableChangeTests
         var table = AddData(wb).CreateTable("Sales");
         var ws = wb.AddWorksheet("P");
         var pt = ws.PivotTables.Add("pt", ws.Cell("A5"), table);
-        table.CopyTo(wb.AddWorksheet("Data2"));
+
+        // The API gives each table a unique name, but a file can have two tables with the same name.
+        ((XLTable)table).CopyTo((XLWorksheet)wb.AddWorksheet("Data2"), copyData: true, "Sales");
         Assert.AreEqual("Sales", wb.Worksheet("Data2").Tables.Single().Name);
 
         wb.Worksheet(renamedSheet).Tables.Single().Name = "Orders";

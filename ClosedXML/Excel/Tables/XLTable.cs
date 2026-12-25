@@ -1576,12 +1576,22 @@ namespace ClosedXML.Excel
 
         public IXLTable CopyTo(IXLWorksheet targetSheet)
         {
-            // The copy of a worksheet does not do this check, because its target is a new sheet.
+            // The copy of a worksheet does not do these checks, because its target is a new sheet.
             var sheet = (XLWorksheet)targetSheet;
             if (sheet != Worksheet)
+            {
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(sheet, Area);
+                sheet.CheckRangeNotOverlappingOtherEntities(sheet.Range(Area));
+            }
 
-            return CopyTo(sheet, copyData: true);
+            var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
+            var copy = CopyTo(sheet, copyData: true, name);
+
+            // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
+            if (name != Name)
+                sheet.RenameTablesInFormulas([copy], copy.Area, new Dictionary<string, string> { { Name, name } });
+
+            return copy;
         }
 
         /// <summary>
@@ -1594,8 +1604,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="targetSheet">The sheet of the copy.</param>
         /// <param name="copyData">
-        /// If false, the sheet already has the cells of the table and the visibility of its rows. Then the method also
-        /// copies the conditions of the filter.
+        /// If false, the sheet already has the cells of the table and the visibility of its rows.
         /// </param>
         /// <param name="name">The name of the copy. The copy keeps the name of the table when it is <c>null</c>.</param>
         internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string? name = null)
@@ -1649,6 +1658,8 @@ namespace ClosedXML.Excel
 
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
+            else
+                CopyFilterTo(newTable);
 
             newTable.OnChanged();
             return newTable;
@@ -1657,6 +1668,47 @@ namespace ClosedXML.Excel
             XLDxfValue? GetTargetFormat(XLDxfValue? format)
             {
                 return format is null ? null : targetSheet.Workbook.Styles.RegisterDxFormat(format);
+            }
+        }
+
+        /// <summary>
+        /// Copy the conditions and the hidden rows of the filter. A hidden row also hides the cells beside the table. If
+        /// such a cell has a content, copy nothing, because conditions without their hidden rows are not consistent.
+        /// </summary>
+        private void CopyFilterTo(XLTable newTable)
+        {
+            var targetSheet = newTable.Worksheet;
+            var hiddenRows = new List<int>();
+            if (HasFilterCondition)
+            {
+                var rows = Worksheet.Internals.RowsCollection;
+                var filterArea = ((XLRange)AutoFilter.RequiredRange).SheetRange;
+                for (var rowNumber = filterArea.TopRow + 1; rowNumber <= filterArea.BottomRow; ++rowNumber)
+                {
+                    if (rows.TryGetValue(rowNumber, out var row) && row.IsHidden)
+                        hiddenRows.Add(rowNumber);
+                }
+            }
+
+            var area = newTable.Area;
+            if (hiddenRows.Any(HasContentBesideTable))
+                return;
+
+            newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
+            foreach (var rowNumber in hiddenRows)
+                targetSheet.Row(rowNumber).Hide();
+
+            newTable.AutoFilter.OnHiddenRowsChanged();
+
+            bool HasContentBesideTable(int rowNumber)
+            {
+                return (area.LeftColumn > 1 && HasContent(rowNumber, 1, area.LeftColumn - 1)) ||
+                       (area.RightColumn < XLHelper.MaxColumnNumber && HasContent(rowNumber, area.RightColumn + 1, XLHelper.MaxColumnNumber));
+            }
+
+            bool HasContent(int rowNumber, int firstColumn, int lastColumn)
+            {
+                return !targetSheet.Range(rowNumber, firstColumn, rowNumber, lastColumn).IsEmpty(XLCellsUsedOptions.AllContents);
             }
         }
 

@@ -1,0 +1,179 @@
+using System;
+using System.IO;
+using System.Linq;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.Tables;
+
+[TestFixture]
+public class TableCopyTests
+{
+    [Test]
+    [Issue("235")]
+    public void Copy_in_the_same_workbook_gets_a_unique_name()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        wb.DefinedNames.Add("Sales1", "Data!$A$1");
+
+        var first = table.CopyTo(wb.AddWorksheet());
+        var second = table.CopyTo(wb.AddWorksheet());
+
+        Assert.AreEqual(("Sales", "Sales2", "Sales3"), (table.Name, first.Name, second.Name));
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        CollectionAssert.AreEqual(new[] { "Sales", "Sales2", "Sales3" }, loaded.Worksheets.Select(ws => ws.Tables.Single().Name).ToList());
+    }
+
+    [TestCase(false, "Sales")]
+    [TestCase(true, "Sales1")]
+    [Issue("235")]
+    public void Copy_in_a_different_workbook_keeps_a_name_that_is_not_used(bool isUsed, string expectedName)
+    {
+        using var wb = new XLWorkbook();
+        using var otherWorkbook = new XLWorkbook();
+        if (isUsed)
+            AddTable(otherWorkbook);
+
+        var copy = AddTable(wb).CopyTo(otherWorkbook.AddWorksheet());
+
+        Assert.AreEqual(expectedName, copy.Name);
+    }
+
+    [Test]
+    [Issue("235")]
+    public void Copied_formulas_use_the_new_name_of_the_table([Values] bool isTotalsRowHidden)
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        table.Worksheet.Range("D1:E3").CreateTable("Other");
+        table.Worksheet.Cell("B2").FormulaA1 = "SUM(Sales[A])+ROWS(Other[])";
+        table.Worksheet.Range("B3:B3").FormulaArrayA1 = "SUM(Sales[A]*2)";
+        table.ShowTotalsRow = true;
+        table.Field("B").TotalsRowFormulaA1 = "MAX(Sales[A])";
+        table.ShowTotalsRow = !isTotalsRowHidden;
+        var target = wb.AddWorksheet();
+        target.Cell("H1").FormulaA1 = "SUM(Sales[A])";
+
+        var copy = table.CopyTo(target);
+        copy.ShowTotalsRow = true;
+        target.Cell("A2").Value = 100;
+
+        Assert.AreEqual("SUM(Sales1[A])+ROWS(Other[])", target.Cell("B2").FormulaA1);
+        Assert.AreEqual("SUM(Sales1[A]*2)", target.Cell("B3").FormulaA1);
+        Assert.AreEqual("MAX(Sales1[A])", copy.Field("B").TotalsRowFormulaA1);
+        Assert.AreEqual((212, 420, 100), (target.Cell("B2").Value, target.Cell("B3").Value, target.Cell("B7").Value));
+
+        // The other cells of the target and the first table do not change.
+        Assert.AreEqual("SUM(Sales[A])", target.Cell("H1").FormulaA1);
+        Assert.AreEqual("SUM(Sales[A])+ROWS(Other[])", table.Worksheet.Cell("B2").FormulaA1);
+    }
+
+    [Test]
+    [Issue("235")]
+    public void Copy_hides_the_rows_that_the_filter_hides([Values] bool isOtherWorkbook)
+    {
+        using var wb = new XLWorkbook();
+        using var otherWorkbook = new XLWorkbook();
+        var table = AddTable(wb);
+        table.AutoFilter.Column(1).AddFilter(20);
+        var target = (isOtherWorkbook ? otherWorkbook : wb).AddWorksheet();
+        target.Cell("D1").FormulaA1 = "SUBTOTAL(9,A2:A6)";
+        target.Cell("D2").Value = "Beside a visible row";
+        Assert.AreEqual(0, target.Cell("D1").Value);
+
+        var copy = table.CopyTo(target);
+
+        CollectionAssert.AreEqual(new[] { 3, 4, 5, 6 }, GetHiddenRows(target));
+        Assert.AreEqual(XLFilterType.Regular, copy.AutoFilter.Column(1).FilterType);
+        Assert.AreEqual(20, target.Cell("D1").Value);
+
+        target.Row(4).Unhide();
+        copy.AutoFilter.Reapply();
+        CollectionAssert.AreEqual(new[] { 3, 4, 5, 6 }, GetHiddenRows(target));
+    }
+
+    [TestCase("D3", true)]
+    [TestCase("D2", false)]
+    [TestCase("D7", false)]
+    [Issue("235")]
+    public void Copy_does_not_hide_a_cell_beside_the_table(string otherCell, bool isBesideHiddenRow)
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        table.AutoFilter.Column(1).AddFilter(20);
+        var target = wb.AddWorksheet();
+        target.Cell(otherCell).Value = "x";
+
+        var copy = table.CopyTo(target);
+
+        CollectionAssert.AreEqual(isBesideHiddenRow ? Array.Empty<int>() : new[] { 3, 4, 5, 6 }, GetHiddenRows(target));
+        Assert.AreEqual(isBesideHiddenRow ? XLFilterType.None : XLFilterType.Regular, copy.AutoFilter.Column(1).FilterType);
+        Assert.IsTrue(copy.ShowAutoFilter);
+    }
+
+    [Test]
+    [Issue("235")]
+    public void Copy_does_not_hide_a_cell_before_the_first_column_of_the_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1").InsertData(new object[] { ("A", "B"), (20, 1), (30, 2) });
+        var table = ws.Range("B1:C3").CreateTable("Sales");
+        table.AutoFilter.Column(1).AddFilter(20);
+        var target = wb.AddWorksheet();
+        target.Cell("A3").Value = "x";
+
+        var copy = table.CopyTo(target);
+
+        Assert.IsEmpty(GetHiddenRows(target));
+        Assert.AreEqual(XLFilterType.None, copy.AutoFilter.Column(1).FilterType);
+    }
+
+    [Test]
+    [Issue("235")]
+    public void Copy_does_not_hide_a_row_that_no_filter_hides()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        table.Worksheet.Row(3).Hide();
+        var target = wb.AddWorksheet();
+
+        table.CopyTo(target);
+
+        Assert.IsEmpty(GetHiddenRows(target));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Copy_that_overlaps_another_entity_does_not_change_the_target([Values] bool isTable)
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        var target = wb.AddWorksheet();
+        target.Cell("B3").InsertData(new object[] { ("C", "D"), ("x", "y") });
+        if (isTable)
+            target.Range("B3:C4").CreateTable("Other");
+        else
+            target.Range("B3:C4").SetAutoFilter();
+
+        Assert.Throws<InvalidOperationException>(() => table.CopyTo(target));
+
+        CollectionAssert.AreEqual(new[] { "C", "D", "x", "y" }, target.CellsUsed().Select(cell => cell.GetText()).ToList());
+        CollectionAssert.AreEqual(isTable ? new[] { "C", "D" } : Array.Empty<string>(), target.Tables.SelectMany(t => t.Fields).Select(field => field.Name).ToList());
+    }
+
+    private static IXLTable AddTable(XLWorkbook wb)
+    {
+        var ws = wb.AddWorksheet("Data");
+        ws.Cell("A1").InsertData(new object[] { ("A", "B"), (20, 1), (30, 2), (40, 3), (30, 4), (10, 5) });
+        return ws.Range("A1:B6").CreateTable("Sales");
+    }
+
+    private static int[] GetHiddenRows(IXLWorksheet ws)
+    {
+        return ws.Rows(1, 10).Where(row => row.IsHidden).Select(row => row.RowNumber()).ToArray();
+    }
+}
