@@ -70,6 +70,9 @@ namespace ClosedXML.Excel
         /// If the header cell has a formula, the name is the text of its last result. A read of the name does not calculate.
         /// A result that is equal to the text of a different header cell gets a number. A set name replaces
         /// the formula, also if the result has the same text.
+        /// <para>
+        /// A <c>'</c> at the start of a set name is a quote prefix, as in <see cref="IXLCell.Value"/>. The name does not have it.
+        /// </para>
         /// </remarks>
         /// <value>
         /// The name.
@@ -106,7 +109,10 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row function.
         /// </value>
-        /// <remarks>The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>.</remarks>
+        /// <remarks>
+        /// The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>.
+        /// <see cref="XLTotalsRowFunction.None"/> removes the formula of the cell, also a formula of the user. A label stays.
+        /// </remarks>
         XLTotalsRowFunction TotalsRowFunction { get; set; }
 
         /// <summary>

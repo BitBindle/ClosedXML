@@ -264,6 +264,12 @@ renames the field and keeps the formats. If another field has the new text, the 
 `ArgumentException`. This includes the text after each `AddText`. After `ClearText`, the field and the
 cell get a name such as *Column1*. The next `AddText` of the same object replaces this name.
 
+A copy over a header cell does not throw. If another field has the copied text, the cell and the field get the text with
+a number, for example *Sales2*.
+
+A `'` at the start of a set name is a quote prefix, as in the value of a cell. The cell and the field have the name
+without it.
+
 A new table can have equal names in its header row. The fields get their names when all names are unique.
 
 A header cell can have a formula. The name of the field is then the text of the last result. If the result is
@@ -366,7 +372,8 @@ property. Formula should reference table fields through structured
 references to ensure correctness even after table resizing.
 
 A field has a label or a formula in the totals row. If you set one, ClosedXML removes the other one.
-The formula of a `TotalsRowFunction` follows a new name of its field.
+The formula of a `TotalsRowFunction` follows a new name of its field. The function `None` removes the formula from
+the cell.
 
 If you hide the totals row and show it again, ClosedXML writes the labels and the formulas again. This applies
 only to labels and formulas from `IXLTableField`, not to a formula that you set in a cell. A cell reference to

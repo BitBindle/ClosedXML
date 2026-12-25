@@ -1578,11 +1578,7 @@ namespace ClosedXML.Excel
         /// </summary>
         private List<XLTable> GetTablesToShift()
         {
-            return Tables
-                .Union(_rangesWithoutEntry.Select(pair => pair.Key).OfType<XLTable>(), ReferenceEqualityComparer.Instance)
-                .Cast<XLTable>()
-                .Where(table => table.RangeAddress.IsValid)
-                .ToList();
+            return Tables.GetAllTables().Where(table => table.RangeAddress.IsValid).ToList();
         }
 
         private List<ISheetListener> GetSheetListeners()
@@ -2131,6 +2127,9 @@ namespace ClosedXML.Excel
 
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);
+
+            if (!addToTables)
+                Tables.AddUnlisted(table);
 
             if (addToTables && !Tables.Contains(table))
             {

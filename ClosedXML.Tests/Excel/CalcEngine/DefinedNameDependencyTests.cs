@@ -454,7 +454,8 @@ internal class DefinedNameDependencyTests
     [Test]
     public void Name_with_too_many_nesting_levels_can_change()
     {
-        const int count = 1000;
+        // Optimized code uses less stack for each level. This number of levels is also too large for it.
+        const int count = 5000;
         using var source = CreateWorkbook();
         for (var i = 0; i < count; ++i)
             source.DefinedNames.Add($"Alias_{i}", $"Alias_{i + 1}");

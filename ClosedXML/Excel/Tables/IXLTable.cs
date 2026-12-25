@@ -297,6 +297,9 @@ namespace ClosedXML.Excel
         /// <paramref name="range"/>. After the resize, <paramref name="range"/> can have one row more
         /// or one row fewer. The table gets the address that <paramref name="range"/> had before the
         /// resize.
+        /// The labels and the formulas of the old totals row move to the new one. A reference to a cell of
+        /// the old totals row does not follow them. If the resize removes a column, it also removes the
+        /// formula of its <see cref="IXLTableField.TotalsRowFunction"/>.
         /// </remarks>
         /// <param name="range">The new table range.</param>
         /// <exception cref="InvalidOperationException">
