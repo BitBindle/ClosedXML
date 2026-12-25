@@ -45,7 +45,7 @@ namespace ClosedXML.Excel
         {
             get
             {
-                if (HasCurrentFieldNames)
+                if (HasCurrentFieldNames || HasHeldFieldNames)
                     return _fieldNames;
 
                 RescanFieldNames();
@@ -63,6 +63,29 @@ namespace ClosedXML.Excel
         /// Are the names the same as the texts of the header row? The value is always <c>false</c> if a formula gives a text.
         /// </summary>
         private Boolean HasCurrentFieldNames => _lastRangeAddress is { } lastRangeAddress && lastRangeAddress.Equals(RangeAddress);
+
+        /// <summary>
+        /// The number of the <see cref="FieldNameHold"/> objects of the table.
+        /// </summary>
+        private int _fieldNameHolds;
+
+        private Boolean HasHeldFieldNames => _fieldNameHolds > 0;
+
+        /// <summary>
+        /// Keep the names until <see cref="ReleaseFieldNames"/>, also if a header formula gets a new result.
+        /// </summary>
+        /// <returns><c>false</c> if the table has no names to keep.</returns>
+        internal bool TryHoldFieldNames()
+        {
+            if (!RangeAddress.IsValid || (ShowHeaderRow && !HasUniqueHeaderNames()))
+                return false;
+
+            _ = FieldNames;
+            _fieldNameHolds++;
+            return true;
+        }
+
+        internal void ReleaseFieldNames() => _fieldNameHolds--;
 
         /// <summary>
         /// Read the header row again at the next read of the names.
@@ -151,7 +174,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ReadChangedFieldNames()
         {
-            if (HasCurrentFieldNames || !ShowHeaderRow || !RangeAddress.IsValid)
+            if (HasCurrentFieldNames || HasHeldFieldNames || !ShowHeaderRow || !RangeAddress.IsValid)
                 return;
 
             // A caller can read the names of all fields one after the other. Without a change of a cell, one read is sufficient.
@@ -352,18 +375,25 @@ namespace ClosedXML.Excel
         /// Replace each formula that has cells in the header row and below it with its results. The file can't have the texts of
         /// the header cells and the formula of the other cells. Call the method after the calculation of the header cells.
         /// </summary>
-        internal void ReplaceFormulasAcrossHeaderRow()
+        /// <returns><c>true</c> if the method replaced a formula.</returns>
+        internal bool ReplaceFormulasAcrossHeaderRow()
         {
             if (!HasFieldNameFromFormula() || !HasUniqueHeaderNames())
-                return;
+                return false;
 
+            var isReplaced = false;
             var headerRow = Area.SliceFromTop(1);
             foreach (var field in Fields)
             {
                 var cell = Worksheet.Cell(headerRow.TopRow, headerRow.LeftColumn + field.Index);
-                if (GetFormulaArea(cell) is { } formulaArea && !headerRow.Covers(formulaArea))
-                    cell.SetValue(field.LastReadName, false, false);
+                if (GetFormulaArea(cell) is not { } formulaArea || headerRow.Covers(formulaArea))
+                    continue;
+
+                cell.SetValue(field.LastReadName, false, false);
+                isReplaced = true;
             }
+
+            return isReplaced;
         }
 
         private bool HasTotalWithFunction()
@@ -1767,18 +1797,16 @@ namespace ClosedXML.Excel
                     ReadCalculatedFieldNames();
                     var headersRow = ShownHeadersRow(true);
                     var headerCells = headersRow.Cells().ToList();
-                    var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
-                    Int32 co = 1;
-                    foreach (var c in headerCells)
+                    var headerTexts = GetHeaderTexts(headerCells);
+                    var usedNames = CreateNameSet(headerTexts);
+                    for (var i = 0; i < headerCells.Count; ++i)
                     {
-                        if (String.IsNullOrWhiteSpace(c.GetString()))
-                        {
-                            var name = GetUniqueName(usedNames, co);
-                            ((XLCell)c).SetValue(name, setTableHeader: true, checkMergedRanges: true);
-                            usedNames.Add(name);
-                        }
+                        if (!String.IsNullOrWhiteSpace(headerTexts[i]))
+                            continue;
 
-                        co++;
+                        var name = GetUniqueName(usedNames, i + 1);
+                        ((XLCell)headerCells[i]).SetValue(name, setTableHeader: true, checkMergedRanges: true);
+                        usedNames.Add(name);
                     }
 
                     // After the clear, no cell has the new results.
@@ -1887,7 +1915,7 @@ namespace ClosedXML.Excel
             if (DataRange is not { } dataRange)
                 yield break;
 
-            var fieldNames = GetFieldsAfterCalculation().Select(field => field.LastReadName).ToList();
+            var fieldNames = GetFieldsAfterCalculation().Select(field => field.Name).ToList();
             foreach (var row in dataRange.Rows())
             {
                 var expando = new ExpandoObject();
@@ -1908,7 +1936,7 @@ namespace ClosedXML.Excel
             var table = new DataTable(this.Name);
 
             // The types of the columns also need the new results.
-            foreach (var f in GetFieldsAfterCalculation())
+            foreach (var (f, fieldName) in GetFieldsAfterCalculation())
             {
                 Type type = typeof(object);
                 if (f.IsConsistentDataType())
@@ -1938,7 +1966,7 @@ namespace ClosedXML.Excel
                     }
                 }
 
-                table.Columns.Add(f.LastReadName, type);
+                table.Columns.Add(fieldName, type);
             }
 
             // A table without data rows gives a data table without rows.
@@ -1962,12 +1990,13 @@ namespace ClosedXML.Excel
         /// Gets the fields in the order of the columns, for code that then reads the data cells. The read of a data cell can
         /// calculate the workbook, and a new result in a header cell changes the name of a field. So calculate before.
         /// </summary>
-        private List<XLTableField> GetFieldsAfterCalculation()
+        private List<(XLTableField Field, String Name)> GetFieldsAfterCalculation()
         {
             // The names in the empty header cells come first, because a data cell can also read them.
             _ = GetCalculatedFieldNames();
+            var fields = Fields.Cast<XLTableField>().Select(field => (field, field.LastReadName)).ToList();
             CalculateCells(Area);
-            return Fields.Cast<XLTableField>().ToList();
+            return fields;
         }
 
         /// <summary>
@@ -1979,7 +2008,7 @@ namespace ClosedXML.Excel
         {
             // The calculation itself can run code that searches a name.
             var canCalculate = !Worksheet.Workbook.CalcEngine.IsRecalculating;
-            if (HasCurrentFieldNames || HasCurrentCalculatedFieldNames(canCalculate))
+            if (HasCurrentFieldNames || HasHeldFieldNames || HasCurrentCalculatedFieldNames(canCalculate))
                 return true;
 
             // The read below replaces the other formulas, so their results are not necessary.
@@ -2176,8 +2205,10 @@ namespace ClosedXML.Excel
 
             var targetRange = targetSheet.Range(RangeAddress.WithoutWorksheet());
 
-            // The creation of the copy calculates its header cells. So the names and the formulas of the totals must be new.
+            // The creation of the copy calculates its header cells. So the names and the formulas of the totals must be new, and
+            // the table keeps them until the copy also has them.
             ReadCalculatedFieldNames();
+            using var heldNames = new FieldNameHold([this]);
 
             // Copy all cells of the table, because its first row and its first column can be blank. The copy of a
             // sheet copies the cells before the tables, so it does not copy the data.

@@ -654,6 +654,8 @@ namespace ClosedXML.Excel
                     table.ReadCalculatedFieldNames();
             }
 
+            using var heldNames = new FieldNameHold(Tables);
+
             var targetSheet = (XLWorksheet)workbook.WorksheetsInternal.Add(newSheetName, position);
 
             // A new row or column gets the format and the size of the sheet, so set them first.

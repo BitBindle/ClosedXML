@@ -21,6 +21,7 @@ namespace ClosedXML.Excel
         internal static List<(Int32 Column, XLSortOrder Order)> Read(XLTable table, String text, XLSortOrder defaultOrder)
         {
             var parts = text.Split(',');
+            var fields = table.GetCalculatedFieldNames();
 
             // Each element has the item that starts at the part, and the index of the part after the item. The element is
             // null if the text from the part to the end has no meaning. Thus the loop starts at the last part.
@@ -32,7 +33,7 @@ namespace ClosedXML.Excel
                     if (next < parts.Length && items[next] is null)
                         continue;
 
-                    if (ReadItem(table, string.Join(',', parts, first, next - first), defaultOrder) is var (column, order))
+                    if (ReadItem(table, fields, string.Join(',', parts, first, next - first), defaultOrder) is var (column, order))
                         items[first] = (column, order, next);
                 }
             }
@@ -43,7 +44,7 @@ namespace ClosedXML.Excel
                 // The sort of the cells checks a number that is not in the table.
                 foreach (var part in parts)
                 {
-                    if (ReadItem(table, part, defaultOrder) is not { } item)
+                    if (ReadItem(table, fields, part, defaultOrder) is not { } item)
                     {
                         var (name, order) = SplitOrder(part, defaultOrder);
                         name = name.Trim();
@@ -67,9 +68,8 @@ namespace ClosedXML.Excel
         /// method looks for the complete text first. The spaces around the text are a part of a name only if the text has no
         /// meaning without them.
         /// </summary>
-        private static (Int32 Column, XLSortOrder Order)? ReadItem(XLTable table, String item, XLSortOrder defaultOrder)
+        private static (Int32 Column, XLSortOrder Order)? ReadItem(XLTable table, IReadOnlyDictionary<String, XLTableField> fields, String item, XLSortOrder defaultOrder)
         {
-            var fields = table.GetCalculatedFieldNames();
             if (fields.TryGetValue(item.Trim(), out var field))
                 return (field.Index + 1, defaultOrder);
 

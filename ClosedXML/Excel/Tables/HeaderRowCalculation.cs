@@ -16,8 +16,8 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Write the names to the empty header cells, calculate the header cells and read the names of the results. After the
-        /// method, only a formula that fails or that changes after each calculation needs a calculation. A second call changes
-        /// nothing.
+        /// method, only a formula that fails or that changes after each calculation needs a calculation. Without such a formula, a
+        /// second call changes nothing.
         /// </summary>
         /// <param name="workbook">The workbook with the tables. The header formulas of a table can read a different table.</param>
         /// <param name="table">A table that can be missing in the tables of its sheet, for example from <see cref="IXLRange.AsTable()"/>.</param>

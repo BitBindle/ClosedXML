@@ -869,6 +869,81 @@ internal class TableHeaderFormulaTests
 
     [Test]
     [Issue("256")]
+    public void Save_writes_one_name_when_an_earlier_sheet_calculates_the_header_cell(
+        [Values("RAND()", "RAND()&B5", "NOW()&RAND()")] string formula, [Values] bool evaluate, [Values] bool hyperlink)
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, formula);
+        var first = wb.AddWorksheet("First", 1);
+        first.Cell("A1").FormulaA1 = "Sheet1!B1";
+        if (hyperlink)
+            first.Cell("A1").SetHyperlink(new XLHyperlink("Sheet1!A1"));
+
+        for (var i = 0; i < 2; ++i)
+        {
+            using var file = new MemoryStream();
+            wb.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = evaluate, ValidatePackage = true });
+
+            AssertFileHasOneName(file, "Data");
+            Assert.AreEqual(formula, table.Worksheet.Cell("B1").FormulaA1);
+        }
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Copy_has_one_name_for_a_header_formula_that_changes_after_each_calculation(
+        [Values("RAND()", "RAND()&SUM(C2:C4)")] string formula, [Values] bool isSheet, [Values] bool isOtherWorkbook)
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, formula);
+        using var otherWorkbook = new XLWorkbook();
+        var target = isOtherWorkbook ? otherWorkbook : wb;
+
+        var sheet = isSheet
+            ? isOtherWorkbook ? table.Worksheet.CopyTo(target, "Copy") : table.Worksheet.CopyTo("Copy")
+            : table.CopyTo(target.AddWorksheet("Copy")).Worksheet;
+
+        var copy = (XLTable)sheet.Tables.Single();
+        var name = copy.Field(1).Name;
+        Assert.AreEqual($"SUBTOTAL(109,[{name}])", sheet.Cell("B5").FormulaA1);
+        Assert.AreEqual(XLTotalsRowFunction.Sum, copy.Field(1).TotalsRowFunction);
+        Assert.AreEqual(9, sheet.Cell("B5").Value);
+        Assert.AreEqual($"SUBTOTAL(109,[{table.Field(1).Name}])", table.Worksheet.Cell("B5").FormulaA1);
+        using var file = PackageEditor.Save(target);
+        AssertFileHasOneName(file, copy.Name);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Copy_of_a_range_does_not_change_the_names_of_the_table([Values] bool isOtherSheet)
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, "RAND()");
+        var ws = table.Worksheet;
+
+        table.AsRange().CopyTo(isOtherSheet ? wb.AddWorksheet("Copy").Cell("A1") : ws.Cell("K1"));
+
+        Assert.AreEqual($"SUBTOTAL(109,[{table.Field(1).Name}])", ws.Cell("B5").FormulaA1);
+        Assert.AreEqual(9, ws.Cell("B5").Value);
+        using var file = PackageEditor.Save(wb);
+        AssertFileHasOneName(file, "Data");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Data_table_and_hidden_header_row_have_one_name_for_a_header_formula_that_changes_after_each_calculation()
+    {
+        using var wb = CreateWorkbookWithTotal(out var table, "RAND()");
+        var ws = table.Worksheet;
+
+        var dataTable = table.AsNativeDataTable();
+
+        Assert.AreEqual(table.Field(1).Name, dataTable.Columns[1].ColumnName);
+        ws.Cell("B1").FormulaA1 = "RAND()&B5";
+        table.ShowHeaderRow = false;
+        Assert.AreEqual($"SUBTOTAL(109,[{table.Field(1).Name}])", ws.Cell("B5").FormulaA1);
+        Assert.AreEqual(9, ws.Cell("B5").Value);
+    }
+
+    [Test]
+    [Issue("256")]
     public void Hidden_header_row_has_the_same_names_as_a_search([Values] bool search)
     {
         using var wb = CreateWorkbook(out var table, "\"b\"");
@@ -930,6 +1005,34 @@ internal class TableHeaderFormulaTests
     private static List<XLTableField> GetFields(XLTable table) => table.Fields.ToList();
 
     private static string GetNames(XLTable table) => string.Join(",", table.Fields.Select(field => field.Name));
+
+    /// <summary>
+    /// Create a workbook with a sum in <c>B5</c>. The table has a formula in <c>B1</c>.
+    /// </summary>
+    private static XLWorkbook CreateWorkbookWithTotal(out XLTable table, string formula)
+    {
+        var wb = CreateWorkbook(out table, "\"b\"");
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        table.Worksheet.Cell("B1").FormulaA1 = formula;
+        return wb;
+    }
+
+    /// <summary>
+    /// The table part, the header cell and the total of the second column must have the same name.
+    /// </summary>
+    private static void AssertFileHasOneName(Stream file, string tableName)
+    {
+        using var loaded = new XLWorkbook(file);
+        var table = loaded.Table(tableName);
+        var name = table.HeadersRow()!.Cell(2).Value.GetText();
+        Assert.AreEqual($"SUBTOTAL(109,[{name}])", table.TotalsRow()!.Cell(2).FormulaA1);
+        using var document = SpreadsheetDocument.Open(file, false);
+        var columns = document.WorkbookPart!.WorksheetParts
+            .SelectMany(part => part.TableDefinitionParts)
+            .Single(part => part.Table!.Name == tableName).Table!.TableColumns!;
+        Assert.AreEqual(name, columns.Elements<TableColumn>().ElementAt(1).Name!.Value);
+    }
 
     private static void AssertSavedNames(XLWorkbook wb, string names)
     {

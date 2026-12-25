@@ -261,21 +261,27 @@ namespace ClosedXML.Excel
         /// Calculate the formulas in the header rows of the tables, because the file has their results and not the formulas. A
         /// formula that fails keeps its old value.
         /// </summary>
-        private void CalculateHeaderCells()
+        /// <returns>
+        /// The hold of the names until the end of the save. The save can calculate the workbook, and all parts of the file must
+        /// have the same names.
+        /// </returns>
+        private FieldNameHold CalculateHeaderCells()
         {
-            var tablesWithFormula = WorksheetsInternal
-                .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
-                .Where(table => table.HasFieldNameFromFormula())
-                .ToList();
-            if (tablesWithFormula.Count == 0)
-                return;
+            var tables = WorksheetsInternal.SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables).ToList();
+            var tablesWithFormula = tables.Where(table => table.HasFieldNameFromFormula()).ToList();
+            if (tablesWithFormula.Count > 0)
+            {
+                HeaderRowCalculation.Calculate(this);
+                var isReplaced = false;
+                foreach (var table in tablesWithFormula)
+                    isReplaced |= table.ReplaceFormulasAcrossHeaderRow();
 
-            HeaderRowCalculation.Calculate(this);
-            foreach (var table in tablesWithFormula)
-                table.ReplaceFormulasAcrossHeaderRow();
+                // A header formula can read a cell that lost its formula.
+                if (isReplaced)
+                    HeaderRowCalculation.Calculate(this);
+            }
 
-            // A header formula can read a cell that lost its formula.
-            HeaderRowCalculation.Calculate(this);
+            return new FieldNameHold(tables);
         }
 
         // Adds child parts and generates content of the specified part.
@@ -312,7 +318,7 @@ namespace ClosedXML.Excel
             // The next save must not delete the sheets again. A failed save to a different package does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);
 
-            CalculateHeaderCells();
+            using var heldNames = CalculateHeaderCells();
             TableSlicerWriter.FindCachesToDelete(workbookPart, this, context);
             TableSlicerWriter.DeleteTimelineCaches(workbookPart, this, context);
 
