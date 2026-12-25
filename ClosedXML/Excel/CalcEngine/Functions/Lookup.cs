@@ -29,11 +29,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             //ce.RegisterFunction("GETPIVOTDATA", , Getpivotdata); // Returns data stored in a PivotTable report
             ce.RegisterFunction("HLOOKUP", 3, 4, AdaptLastOptional(Hlookup, true), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the top row of an array and returns the value of the indicated cell
             ce.RegisterFunction("HYPERLINK", 1, 2, Adapt(Hyperlink), FunctionFlags.Scalar | FunctionFlags.SideEffect); // Creates a shortcut or jump that opens a document stored on a network server, an intranet, or the Internet
-            ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
+            ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
             ce.RegisterFunction("INDIRECT", 1, 2, AdaptLastOptional(Indirect, true), FunctionFlags.Scalar | FunctionFlags.Volatile); // Returns a reference indicated by a text value
             ce.RegisterFunction("LOOKUP", 2, 3, AdaptLastOptional(LookupFunction), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0); // Looks up values in a vector or array
             ce.RegisterFunction("MATCH", 2, 3, AdaptMatch(Match), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks up values in a reference or array
-            ce.RegisterFunction("OFFSET", 3, 5, AdaptOffset(Offset), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.Volatile, AllowRange.Only, 0); // Returns a reference offset from a given reference
+            ce.RegisterFunction("OFFSET", 3, 5, AdaptOffset(Offset), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Returns a reference offset from a given reference
             ce.RegisterFunction("ROW", 0, 1, Row, FunctionFlags.Range | FunctionFlags.ReturnsArray, AllowRange.All); // Returns the row number of a reference
             ce.RegisterFunction("ROWS", 1, 1, Adapt(Rows), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the number of rows in a reference
             //ce.RegisterFunction("RTD", , Rtd); // Retrieves real-time data from a program that supports COM automation
@@ -180,11 +180,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // There must be two paths, one for array and one for reference. Reference path
             // must return reference, so it behaves correctly with implicit intersection.
             OneOf<XLRangeAddress, Array> data;
+            if (value.IsBlank || FunctionDefinition.IsBlankResult(value))
+                return XLError.IncompatibleValue;
+
             if (value.TryPickScalar(out var scalar, out var collection))
             {
-                if (scalar.IsBlank)
-                    return XLError.IncompatibleValue;
-
                 // An error value has no position. An error in a cell or in an array has one.
                 if (scalar.IsError)
                     return scalar.ToAnyValue();

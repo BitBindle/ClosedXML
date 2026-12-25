@@ -158,6 +158,19 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             wb.RecalculateAllFormulas(new List<IXLCell>(), records);
 
             Assert.That(records, Has.One.Matches<XLCalculationRecord>(r => r.Kind == XLCalculationRecordKind.EngineDifference));
+
+            // The formula can give a logical value for another record. A constant text can't.
+            ws.Cell("G2").FormulaA1 = "IF(B6>20,TRUE,\"no\")";
+            records.Clear();
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+            Assert.That(ws.Cell("J1").Value, Is.EqualTo((XLCellValue)XLError.IncompatibleValue));
+            Assert.That(records, Has.One.Matches<XLCalculationRecord>(r => r.Kind == XLCalculationRecordKind.EngineDifference));
+
+            ws.Cell("G2").Value = "no";
+            records.Clear();
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+            Assert.That(ws.Cell("J1").Value, Is.EqualTo((XLCellValue)0));
+            Assert.That(records, Has.None.Matches<XLCalculationRecord>(r => r.Kind == XLCalculationRecordKind.EngineDifference));
         }
 
         private static XLWorkbook CreateWorkbook()

@@ -97,6 +97,11 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsArrayParameter(int paramIndex, int argCount) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex, argCount);
 
         /// <summary>
+        /// Is the argument the blank result of a function, e.g. of <c>IF(TRUE,)</c>? A blank cell is a reference.
+        /// </summary>
+        public static bool IsBlankResult(AnyValue argument) => argument.TryPickArray(out var array) && array == BlankArgument;
+
+        /// <summary>
         /// Get the argument of the function for a result of the argument expression. Only the caller knows if the
         /// formula omits the argument.
         /// </summary>

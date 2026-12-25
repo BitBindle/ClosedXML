@@ -260,6 +260,30 @@ internal class ArrayLookupTests
         Assert.AreEqual(expected, SpilledText.Get(ws, "G9"));
     }
 
+    // An error value has no position, also with an array of positions.
+    [TestCase("INDEX(1/0,{1;2})", "#DIV/0!;#DIV/0!")]
+    [TestCase("INDEX(1/0,{1,2},1)", "#DIV/0!|#DIV/0!")]
+    [TestCase("INDEX({#DIV/0!},{1;2})", "#DIV/0!;#REF!")]
+    [TestCase("INDEX(5,{1;2})", "5;#REF!")]
+    [TestCase("INDEX({5;6;7},Y1:Y2)", "5;5")] // A blank cell is the position 0
+    [TestCase("INDEX({5;6;7},{3;1},)", "7;5")]
+    [TestCase("INDEX(,{1;2})", "#VALUE!;#VALUE!")]
+    [TestCase("INDEX(Z1,{1;1})", "0;0")]
+    [TestCase("INDEX(IF(TRUE,),{1;1})", "#VALUE!;#VALUE!")]
+    [TestCase("OFFSET(1/0,{0;1},0)", "#DIV/0!;#DIV/0!")]
+    [TestCase("CHOOSECOLS(1/0,{1;2})", "#DIV/0!")]
+    [TestCase("DSUM(1/0,{1;2},E1:E2)", "#DIV/0!;#DIV/0!")]
+    [TestCase("DSUM(E1:E3,{1;2},1/0)", "#DIV/0!;#DIV/0!")]
+    public void Array_of_positions_keeps_error_value(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E1").InsertData(new[] { 5, 6, 7 });
+        ws.Cell("G9").SetDynamicFormulaA1(formula);
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual(expected, SpilledText.Get(ws, "G9"));
+    }
+
     [TestCase("MATCH(\"c3\",\"c3\",0)", XLError.IncompatibleValue)] // A text is not an array
     [TestCase("MATCH(\"c3\",\"c\"&\"3\",0)", XLError.IncompatibleValue)]
     [TestCase("MATCH(\"x\",A3&\"\",1)", XLError.IncompatibleValue)]

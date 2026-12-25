@@ -33,7 +33,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             void RegisterDatabaseFunction(string name, CalcEngineFunction function)
             {
-                ce.RegisterCellFunction(name, 3, 3, function, FunctionFlags.Range, 1, AllowRange.Except, 1);
+                ce.RegisterCellFunction(name, 3, 3, function, FunctionFlags.Range | FunctionFlags.KeepsSingleValue, 1, AllowRange.Except, 1);
             }
         }
 
@@ -105,7 +105,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!GetFieldColumn(ctx, args[1], database).TryPickT0(out var fieldColumn, out var fieldError))
                 return fieldError;
 
-            if (!GetCriteriaRows(ctx, criteria, database).TryPickT0(out var criteriaRows, out var rowsError))
+            if (!GetCriteriaRows(ctx, args[2], criteria, database).TryPickT0(out var criteriaRows, out var rowsError))
                 return rowsError;
 
             var values = new List<ScalarValue>();
@@ -149,7 +149,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// Get the criteria of each row of the criteria range. A blank cell has no criterion. The list does not have a row that
         /// can't match a record.
         /// </summary>
-        private static OneOf<List<List<(int Column, Criteria Criteria)>>, XLError> GetCriteriaRows(CalcContext ctx, Array criteria, Array database)
+        private static OneOf<List<List<(int Column, Criteria Criteria)>>, XLError> GetCriteriaRows(CalcContext ctx, AnyValue criteriaArgument, Array criteria, Array database)
         {
             // There must be a row below the labels.
             if (criteria.Height < 2)
@@ -173,8 +173,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                     if (databaseColumns[column] is not { } databaseColumn)
                     {
-                        // The criterion is a condition, not a value of a column. A text is not a true condition.
-                        if (criterion.IsText)
+                        // The criterion is a condition, not a value of a column. A constant text is not a true condition.
+                        if (criterion.IsText && IsConstantCell(ctx, criteriaArgument, row, column))
                         {
                             canMatch = false;
                             continue;
@@ -194,6 +194,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return rows;
+        }
+
+        /// <summary>
+        /// Is the item of the argument a cell without a formula?
+        /// </summary>
+        private static bool IsConstantCell(CalcContext ctx, AnyValue argument, int row, int column)
+        {
+            if (!argument.TryPickArea(out var area, out _))
+                return false;
+
+            var sheet = area.Worksheet ?? ctx.Worksheet;
+            var first = area.FirstAddress;
+            return sheet.Internals.CellsCollection.FormulaSlice.Get(new Point(first.RowNumber + row, first.ColumnNumber + column)) is null;
         }
 
         private static bool IsSelected(Array database, int row, List<List<(int Column, Criteria Criteria)>> criteriaRows)

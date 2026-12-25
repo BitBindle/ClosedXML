@@ -355,6 +355,11 @@ internal static class DynamicArrays
         var nearestIndex = -1;
         var nearest = target;
         var usedHeight = items.UsedHeight;
+
+        // The items after the used height are blank.
+        if (fromLast && target.IsBlank && usedHeight < items.Height)
+            return items.Height - 1;
+
         for (var index = fromLast ? usedHeight - 1 : 0; fromLast ? index >= 0 : index < usedHeight; index += fromLast ? -1 : 1)
         {
             ctx.ThrowIfCancelled();
@@ -377,13 +382,7 @@ internal static class DynamicArrays
 
             var comparison = comparer.Compare(item, target);
             if (comparison == 0)
-            {
-                // The blank items at the end are after this item.
-                if (fromLast && target.IsBlank && usedHeight < items.Height)
-                    break;
-
                 return index;
-            }
 
             // The mode -1 needs a smaller item and the mode 1 a larger one.
             if (Math.Sign(comparison) != matchMode)
@@ -399,7 +398,7 @@ internal static class DynamicArrays
         if (usedHeight == items.Height)
             return nearestIndex;
 
-        // The items after the used height are blank. A blank value is the largest one, so another larger item is nearer.
+        // A blank value is the largest one, so another larger item is nearer.
         var isBlankFound = target.IsBlank || (matchMode == 1 && (nearestIndex < 0 || (fromLast && nearest.IsBlank)));
         if (!isBlankFound)
             return nearestIndex;
