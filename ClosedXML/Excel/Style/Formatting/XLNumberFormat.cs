@@ -63,15 +63,18 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
     }
 
     /// <summary>
-    /// Does the format show a time or an elapsed time (for example <c>[h]:mm</c>), but no day, month name or year?
+    /// Does the format show a time or an elapsed time (for example <c>[h]:mm</c>), but no day, month name or year? The elapsed time
+    /// can be in each section of the format, but <see cref="GetNumberDataType"/> uses the first section with a value.
     /// </summary>
     internal bool HasTimeWithoutDate()
     {
-        return GetNumberDataType() == XLDataType.TimeSpan && !DateRegex().IsMatch(_format);
+        return (GetNumberDataType() == XLDataType.TimeSpan || ElapsedTimeRegex().IsMatch(_format)) && !DateRegex().IsMatch(_format);
     }
 
-    // The regex skips a text in quotation marks, a text in brackets and the character after a backslash, an underscore or
-    // an asterisk.
+    // Each regex skips a text in quotation marks and the character after a backslash, an underscore or an asterisk.
+    [GeneratedRegex("""\A([^"\\_*\[]|"[^"]*"|[\\_*].|\[(?!(h+|m+|s+)\]))*\[(h+|m+|s+)\]""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
+    private static partial Regex ElapsedTimeRegex();
+
     [GeneratedRegex("""\A((?!mmm)[^"\\_*\[dy]|"[^"]*"|[\\_*].|\[[^\]]*\])*(d|y|mmm)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
     private static partial Regex DateRegex();
 
@@ -141,6 +144,14 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
                 {
                     switch (f[j])
                     {
+                        case '\\' or '_' or '*':
+                            j++;
+                            continue;
+                        case '"':
+                            j = f.IndexOf('"', j + 1);
+                            if (j == -1)
+                                return XLDataType.DateTime;
+                            continue;
                         case 'm':
                             continue;
                         case 's':

@@ -86,7 +86,7 @@ internal class ElapsedTimeFormatTests
         Assert.AreEqual(1500.5, cell.CachedValue.GetUnifiedNumber());
         using var third = SaveResults(loaded);
         CollectionAssert.Contains(PackageEditor.ReadElements(third, SheetPath, "v"), "<v>1500.5</v>");
-    
+
         static MemoryStream SaveResults(XLWorkbook workbook)
         {
             var stream = new MemoryStream();
@@ -174,6 +174,47 @@ internal class ElapsedTimeFormatTests
             using var part = archive.Entries.Single(entry => entry.Name.StartsWith(partName) && entry.Name.EndsWith(".xml")).Open();
             return XElement.Load(part).Descendants(XName.Get("d", PackageEditor.Main)).Select(element => element.Attribute("v")!.Value).ToArray();
         }
+    }
+
+    [Test]
+    public void Pivot_table_accepts_the_value_of_a_loaded_cell([Values("[h]:mm", "[h]", "h:mm")] string format)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("Time", "Sold"), (0.75, 1), (1.25, 2), (-0.5, 3) });
+        ws.Cells("A2:A4").Style.NumberFormat.SetFormat(format);
+        using var source = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(source);
+        ws = loaded.Worksheet(1);
+        var pivotTable = loaded.AddWorksheet().PivotTables.Add("pivot", ws.Cell("A1"), ws.Range("A1:B4"));
+        var filter = pivotTable.ReportFilters.Add("Time");
+        var baseItem = pivotTable.Values.Add("Sold").ShowAsDifferenceFrom("Time").And(ws.Cell("A4").Value);
+
+        filter.AddSelectedValue(ws.Cell("A2").Value);
+        filter.AddSelectedValue(ws.Cell("A3").Value);
+
+        Assert.AreEqual(new XLCellValue[] { new DateTime(1899, 12, 30, 18, 0, 0), new DateTime(1899, 12, 31, 6, 0, 0) }, filter.SelectedValues);
+        Assert.AreEqual(new DateTime(1899, 12, 29, 12, 0, 0), baseItem.BaseItemValue);
+        Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(TimeSpan.FromHours(1)));
+
+        using var saved = PackageEditor.Save(loaded);
+        using var reloaded = new XLWorkbook(saved);
+        Assert.AreEqual(filter.SelectedValues, reloaded.Worksheet(2).PivotTable("pivot").ReportFilters.Single().SelectedValues);
+    }
+
+    [Test]
+    public void Pivot_cache_has_one_item_for_a_time_span_and_its_date()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "Time";
+        ws.Cell("A2").Value = TimeSpan.FromHours(18);
+        ws.Cell("A3").Value = new DateTime(1899, 12, 30, 18, 0, 0);
+        var pivotTable = ws.PivotTables.Add("pivot", ws.Cell("D1"), ws.Range("A1:A3"));
+
+        var filter = pivotTable.ReportFilters.Add("Time");
+
+        Assert.AreEqual(new XLCellValue[] { new DateTime(1899, 12, 30, 18, 0, 0) }, filter.SelectedValues);
     }
 
     [Test]

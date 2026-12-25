@@ -89,8 +89,8 @@ namespace ClosedXML.Excel
                     AddDateTime(value.GetDateTime());
                     break;
                 case XLDataType.TimeSpan:
-                    // The records use the same first day.
-                    AddDateTime(DateTime.FromOADate(0).Add(value.GetTimeSpan()));
+                    var timeSpan = value.GetTimeSpan().ToSerialDateTime().ToSerialDateTime();
+                    AddDateTime(timeSpan);
                     break;
                 default:
                     throw new UnreachableException();
