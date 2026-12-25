@@ -69,15 +69,19 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expected, XLMath.MultiplyStep(count, step));
         }
 
-        // The expected values are ln(n!)-ln(sqrt(2*pi*n)*(n/e)^n) with 20 digits.
+        // The expected values are ln(n!)-ln(sqrt(2*pi*n)*(n/e)^n) with 17 digits or more. The factorial of a number with a
+        // fraction is gamma(n+1).
+        [TestCase(0.5, 0.15342640972002735)]
         [TestCase(1, 0.081061466795327258)]
+        [TestCase(2.5, 0.033162873519936287)]
+        [TestCase(12.3, 0.0067735778227818271)]
         [TestCase(15, 0.0055547335519628014)]
         [TestCase(16, 0.0052076559196096404)]
         [TestCase(1000, 0.000083333330555556349)]
         [Issue("189")]
         public void StirlingError_is_the_error_of_the_approximation(double n, double expected)
         {
-            Assert.AreEqual(expected, XLMath.StirlingError(n), 2e-14);
+            Assert.AreEqual(expected, XLMath.StirlingError(n), 2e-15);
         }
     }
 }

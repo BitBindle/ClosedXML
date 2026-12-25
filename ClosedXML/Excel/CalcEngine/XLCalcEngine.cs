@@ -1078,6 +1078,8 @@ namespace ClosedXML.Excel.CalcEngine
             MathTrig.Register(fr);
             Text.Register(fr);
             Statistical.Register(fr);
+            Distributions.Register(fr);
+            Regression.Register(fr);
             DateAndTime.Register(fr);
             Financial.Register(fr);
 
