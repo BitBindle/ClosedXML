@@ -71,7 +71,7 @@ namespace ClosedXML.Excel
                 throw new UnauthorizedAccessException($"Access to the path '{filePath}' is denied, the file is read-only.");
 
             // Without its source file, the workbook writes a new file from its model.
-            var hasSource = exists || !IsSourceFile(filePath);
+            var hasSource = !IsSourceFile(filePath) || File.Exists(OriginalFile);
             var (package, context) = SaveToMemory(options, documentType, hasSource);
             using (package)
             {
@@ -87,7 +87,7 @@ namespace ClosedXML.Excel
                     }
                     else
                     {
-                        CreateFile(filePath, package);
+                        CreateFile(filePath, package, hasSource && _loadSource == XLLoadSource.File ? OriginalFile : null);
                     }
                 }
                 catch
@@ -105,11 +105,30 @@ namespace ClosedXML.Excel
             return _loadSource == XLLoadSource.File && String.Equals(OriginalFile.Trim(), filePath.Trim(), StringComparison.CurrentCultureIgnoreCase);
         }
 
-        private static void CreateFile(String filePath, MemoryStream package)
+        /// <summary>
+        /// Write the <paramref name="package"/> to a new file. If the write fails, the method deletes the file.
+        /// </summary>
+        /// <param name="filePath">The path of the new file.</param>
+        /// <param name="package">The content.</param>
+        /// <param name="sourcePath">The file that gives its permissions to the new file on Unix, or <c>null</c>.</param>
+        internal static void CreateFile(String filePath, MemoryStream package, String? sourcePath)
         {
-            using var file = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            UnixFileMode? permissions = null;
+            if (!OperatingSystem.IsWindows() && sourcePath is not null)
+            {
+                // The new file must never have more permissions than its source, also not before the end of the write.
+                permissions = File.GetUnixFileMode(sourcePath) | UnixFileMode.UserWrite;
+                options.UnixCreateMode = permissions;
+            }
+
+            using var file = new FileStream(filePath, options);
             try
             {
+                // The mask of the process can remove permissions from the new file.
+                if (!OperatingSystem.IsWindows() && permissions is not null)
+                    File.SetUnixFileMode(file.SafeFileHandle, permissions.Value);
+
                 package.CopyTo(file);
                 file.Flush();
             }
@@ -497,7 +516,6 @@ namespace ClosedXML.Excel
                 {
                     GeneratePivotTables(workbookPart, worksheetPart, worksheet, context);
                 }
-
             }
 
             TableSlicerWriter.DeleteCaches(workbookPart, context);

@@ -741,14 +741,15 @@ namespace ClosedXML.Excel
             {
                 if (stream == _saveStream)
                 {
-                    // A save to the same stream replaces the workbook from the last save.
-                    stream.Position = 0;
-                    stream.SetLength(0);
+                    // A save to the same stream replaces the workbook from the load or from the last save.
+                    ReplaceContent(stream, package, isSource: false);
                 }
-
-                package.CopyTo(stream);
-                RemoveDataAfterPackage(stream);
-                stream.Flush();
+                else
+                {
+                    package.CopyTo(stream);
+                    RemoveDataAfterPackage(stream);
+                    stream.Flush();
+                }
             }
             catch
             {
@@ -1150,6 +1151,9 @@ namespace ClosedXML.Excel
         public XLWorkbook(String file, LoadOptions loadOptions)
             : this(loadOptions)
         {
+            // A save to a file with a different extension throws. So throw before the user changes the workbook.
+            GetSpreadsheetDocumentType(file);
+
             _loadSource = XLLoadSource.File;
             _originalFile = file;
             _saveFile = file;

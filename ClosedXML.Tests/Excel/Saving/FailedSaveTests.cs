@@ -89,6 +89,121 @@ public class FailedSaveTests
     }
 
     [Test]
+    public void Failed_write_keeps_the_content_of_the_stream_of_the_last_save()
+    {
+        using var stream = new FailingStream();
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Old");
+        wb.SaveAs(stream);
+        var content = stream.ToArray();
+        wb.AddWorksheet("New");
+        stream.Failures = 1;
+        Assert.Throws<IOException>(() => wb.Save());
+        CollectionAssert.AreEqual(content, stream.ToArray());
+
+        wb.Save(validate: true);
+        using var saved = new XLWorkbook(stream);
+        CollectionAssert.AreEqual(new[] { "Old", "New" }, saved.Worksheets.Select(ws => ws.Name));
+    }
+
+    [Test]
+    public void Save_to_a_stream_with_a_fixed_size_keeps_the_content_of_the_last_save()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Old");
+        var buffer = new byte[20_000];
+        using var stream = new MemoryStream(buffer);
+        wb.SaveAs(stream);
+        var content = stream.ToArray();
+        var random = new Random(1);
+        ws.Cell("A1").InsertData(Enumerable.Range(0, 5_000).Select(_ => random.NextDouble()));
+        Assert.Throws<NotSupportedException>(() => wb.Save());
+        CollectionAssert.AreEqual(content, stream.ToArray());
+    }
+
+    /// <summary>
+    /// A strict package has a transitional copy as the source of the save, but the save writes to the stream of the user.
+    /// </summary>
+    [Test]
+    public void Failed_write_keeps_the_content_of_a_strict_stream()
+    {
+        using var stream = new FailingStream();
+        using (var resource = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"TryToLoad\LO\xlsx\universal-content-strict.xlsx")))
+            resource.CopyTo(stream);
+
+        var content = stream.ToArray();
+        using var wb = new XLWorkbook(stream);
+        wb.AddWorksheet("New");
+        stream.Failures = 1;
+        Assert.Throws<IOException>(() => wb.Save());
+        CollectionAssert.AreEqual(content, stream.ToArray());
+
+        wb.Save(validate: true);
+        using var saved = new XLWorkbook(stream);
+        Assert.True(saved.Worksheets.Contains("New"));
+    }
+
+    [Test]
+    public void Failed_write_deletes_the_new_file()
+    {
+        using var file = new TemporaryFile();
+        File.Delete(file.Path);
+        using var package = new FailingPackage();
+        Assert.Throws<IOException>(() => XLWorkbook.CreateFile(file.Path, package, sourcePath: null));
+        Assert.False(File.Exists(file.Path));
+    }
+
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite)]
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)]
+    [TestCase(UnixFileMode.UserRead)]
+    [Platform("Linux,Unix,MacOsX")]
+    public void New_file_has_the_permissions_of_its_source(UnixFileMode mode)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        using var file = new TemporaryFile();
+        using var target = new TemporaryFile();
+        File.WriteAllBytes(file.Path, CreatePackage());
+        File.SetUnixFileMode(file.Path, mode);
+        File.Delete(target.Path);
+        using (var wb = new XLWorkbook(file.Path))
+            wb.SaveAs(target.Path);
+
+        // The next save writes to the new file, so it is never read-only.
+        Assert.AreEqual(mode | UnixFileMode.UserWrite, File.GetUnixFileMode(target.Path));
+    }
+
+    /// <summary>
+    /// ClosedXML does not know the parts of the source that it keeps. A file system can have two names that differ only in the case.
+    /// </summary>
+    [Test]
+    public void Save_to_a_name_with_a_different_case_keeps_the_unknown_parts()
+    {
+        using var file = new TemporaryFile(Path.ChangeExtension(Path.GetTempFileName(), null) + "a.xlsx");
+        using var target = new TemporaryFile(file.Path[..^6] + "A.xlsx");
+        File.WriteAllBytes(file.Path, CreatePackage());
+        using (var document = SpreadsheetDocument.Open(file.Path, true))
+            document.WorkbookPart!.AddCustomXmlPart(CustomXmlPartType.CustomXml).FeedData(new MemoryStream("<a/>"u8.ToArray()));
+
+        using (var wb = new XLWorkbook(file.Path))
+            wb.SaveAs(target.Path);
+
+        using var saved = SpreadsheetDocument.Open(target.Path, false);
+        Assert.AreEqual(1, saved.WorkbookPart!.CustomXmlParts.Count());
+    }
+
+    [TestCase("txt")]
+    [TestCase("xls")]
+    public void Load_of_a_file_with_a_wrong_extension_throws(string extension)
+    {
+        using var file = new TemporaryFile(Path.ChangeExtension(Path.GetTempFileName(), extension));
+        File.WriteAllBytes(file.Path, CreatePackage());
+        var exception = Assert.Throws<ArgumentException>(() => _ = new XLWorkbook(file.Path))!;
+        StringAssert.Contains($"'{extension}'", exception.Message);
+    }
+
+    [Test]
     public void Save_after_a_failed_write_of_the_old_content_uses_the_old_package()
     {
         using var stream = new FailingStream();
@@ -213,5 +328,14 @@ public class FailedSaveTests
         ws.Cell("A1").InsertData(new[] { "h", "1" });
         ws.Range("A1:A2").CreateTable();
         ws.Row(2).Delete();
+    }
+
+    private sealed class FailingPackage : MemoryStream
+    {
+        public override void CopyTo(Stream destination, int bufferSize)
+        {
+            destination.Write([1, 2, 3]);
+            throw new IOException("The disk has no space.");
+        }
     }
 }
