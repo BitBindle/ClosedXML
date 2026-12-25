@@ -82,23 +82,27 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
 
     public override object? StructureReference(Changes context, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
-        return AddStructuredReference(context, range, 0, area);
+        return AddStructuredReference(context, range, 0, area, firstColumn, lastColumn);
     }
 
     public override object? StructureReference(Changes context, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
-        return AddStructuredReference(context, range, table.Length, area);
+        return AddStructuredReference(context, range, table.Length, area, firstColumn, lastColumn);
     }
 
     /// <summary>
     /// Excel shows <c>@</c> for this row, e.g. <c>T[@a]</c> for <c>T[[#This Row],[a]]</c>. In the table itself, it does not
-    /// show the name of the table.
+    /// show the name of the table. A file has <c>T[]</c> for a reference to the full table, and Excel shows <c>T</c>.
     /// </summary>
-    private static object? AddStructuredReference(Changes context, SymbolRange range, int tableLength, StructuredReferenceArea area)
+    private static object? AddStructuredReference(Changes context, SymbolRange range, int tableLength, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
         var text = context.Formula.AsSpan(range.Start, range.End - range.Start).TrimEnd();
         var table = text[..tableLength];
         var specifier = text[tableLength..];
+
+        var position = range.Start + tableLength;
+        if (specifier is "[]" && tableLength > 0)
+            context.Replace(position, specifier.Length, string.Empty);
 
         // Without brackets, or without a text in them, the reference needs the name.
         if (specifier.Length <= "[]".Length)
@@ -110,25 +114,37 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
         if (area != StructuredReferenceArea.ThisRow)
             return null;
 
-        var position = range.Start + tableLength;
-        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
-        if (thisRow == 0)
+        if (firstColumn.IsEmpty)
         {
             context.Replace(position, specifier.Length, "[@]");
-        }
-        else if (thisRow > 0)
-        {
-            // The rest is a comma and a column or a range of columns, e.g. `,[a]]`.
-            var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim().TrimStart(',').Trim();
-            context.Replace(position, specifier.Length, HasSimpleName(columns) ? $"[@{columns[1..^1]}]" : $"[@{columns}]");
+            return null;
         }
 
+        // The end is a comma and a column or a range of columns, e.g. `,[a]]`.
+        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
+        var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim().TrimStart(',').Trim();
+
+        // Excel writes the brackets of each column, but the grammar accepts a column without them, e.g. `T[[#This Row],a:b]`.
+        if (columns[0] != '[' || columns[^1] != ']')
+        {
+            columns = firstColumn.SequenceEqual(lastColumn)
+                ? $"[{Escape(firstColumn)}]"
+                : $"[{Escape(firstColumn)}]:[{Escape(lastColumn)}]";
+        }
+
+        var name = columns[1..^1];
+        context.Replace(position, specifier.Length, IsSimpleName(name) ? $"[@{name}]" : $"[@{columns}]");
         return null;
 
-        static bool HasSimpleName(ReadOnlySpan<char> column)
+        static string Escape(ReadOnlySpan<char> column)
+        {
+            return column.ToString().Replace("'", "''").Replace("[", "'[").Replace("]", "']").Replace("#", "'#");
+        }
+
+        static bool IsSimpleName(ReadOnlySpan<char> column)
         {
             // A name with another character needs its own brackets.
-            foreach (var character in column[1..^1])
+            foreach (var character in column)
             {
                 if (!char.IsLetterOrDigit(character))
                     return false;
