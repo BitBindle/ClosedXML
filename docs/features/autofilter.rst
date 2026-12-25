@@ -62,6 +62,23 @@ the cells of the column. If a formula fails, the filter uses the stored value of
   filter can calculate them again. If a cancellation stops this second calculation, the cells are sorted, but the
   filter is not applied.
 
+Filter of a full column
+-----------------------
+
+The range of an autofilter can end at the last row of the sheet, e.g. ``ws.Column(1).AsRange()`` or ``A3:C1048576``.
+The filter then checks only the rows up to the last used row. This is the last row of the sheet with a value or a
+formula in any column.
+
+* A blank row above the last used row is a data row. A condition can hide it.
+* The blank rows below the last used row are visible after a reapply. This also applies to rows that the user hid.
+* ``IXLAutoFilter.VisibleRows`` does not have the blank rows below the last used row.
+* ``IXLAutoFilter.Sort()`` does not move the blank rows below the last used row.
+
+If the range ends at a different row, e.g. ``A1:A100``, all its rows are data rows, also the blank rows at the end.
+A delete of a row changes ``A3:C1048576`` to ``A3:C1048575``, so the blank rows then are data rows. A full column
+keeps its range.
+The same rules apply to the autofilter of a table.
+
 Removing autofilter
 -------------------
 
@@ -155,7 +172,7 @@ original filter is replaced.
 All methods to specify filter have a parameter ``reapply`` with default value ``true``. The parameter
 determines whether the filter should be immediately reapplied or not. In cases where multiple
 filters are specified, it's better to apply only the last change of filter configuration to
-avoid multiple filter evaluations. Each evaluation checks all rows of the autofilter.
+avoid multiple filter evaluations. Each evaluation checks all data rows of the autofilter.
 
 To add many values, set ``reapply`` to ``false`` and call ``IXLAutoFilter.Reapply()`` after the last value:
 

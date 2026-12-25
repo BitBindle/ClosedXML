@@ -106,7 +106,8 @@ namespace ClosedXML.Excel
         /// conditions during last filtering.
         /// </summary>
         /// <remarks>
-        /// Visibility is not updated on filter change.
+        /// Visibility is not updated on filter change. If the <see cref="Range"/> ends at the last row of the sheet, the result
+        /// doesn't have the blank rows below the last used row. See <see cref="Reapply"/>.
         /// </remarks>
         IEnumerable<IXLRangeRow> VisibleRows { get; }
 
@@ -153,6 +154,12 @@ namespace ClosedXML.Excel
         /// they set the <see cref="IXLFilterColumn.DynamicValue"/>. A calculation, a load and a save do not apply the filter.
         /// </para>
         /// <para>
+        /// The <see cref="Range"/> can end at the last row of the sheet, for example the range of a full column. The filter then
+        /// checks the rows up to the last used row. This is the last row of the sheet with a value or a formula in any column.
+        /// The blank rows below it are visible after the call, also if the user hid them. A range with a different end has all
+        /// its rows as data rows, also the blank ones.
+        /// </para>
+        /// <para>
         /// If a cancellation stops the calculation, the rows and the condition of the column stay as they were before the call.
         /// </para>
         /// </remarks>
@@ -168,6 +175,10 @@ namespace ClosedXML.Excel
         /// <para>
         /// The method applies the filter after the sort. The sort changes the formulas that it moves, so the filter can calculate
         /// them again. If a cancellation stops this second calculation, the cells are sorted, but the filter is not applied.
+        /// </para>
+        /// <para>
+        /// If the <see cref="Range"/> ends at the last row of the sheet, the blank rows below the last used row stay at their
+        /// place. This also applies if <paramref name="ignoreBlanks"/> is <c>false</c>.
         /// </para>
         /// </remarks>
         /// <param name="columnToSortBy">
