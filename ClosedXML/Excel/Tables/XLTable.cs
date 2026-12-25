@@ -2723,37 +2723,6 @@ namespace ClosedXML.Excel
         internal IEnumerable<XLCalculatedColumnFormula> CalculatedColumnFormulas => _fieldNames.Values.Select(f => f.CalculatedColumnFormula).OfType<XLCalculatedColumnFormula>();
 
         /// <summary>
-        /// Get the fields from the first name to the last name. The method does not read the header row.
-        /// </summary>
-        /// <returns>
-        /// The fields in the order of the columns, or <c>null</c> if the table does not have a field with one of the names.
-        /// The list is empty if the names are empty.
-        /// </returns>
-        internal IReadOnlyList<XLTableField>? GetFieldsBetween(string firstName, string lastName)
-        {
-            if (firstName.Length == 0)
-                return [];
-
-            if (!_fieldNames.TryGetValue(firstName, out var first) || !_fieldNames.TryGetValue(lastName, out var last))
-                return null;
-
-            if (first == last)
-                return [first];
-
-            var firstIndex = Math.Min(first.Index, last.Index);
-            var lastIndex = Math.Max(first.Index, last.Index);
-            return _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index <= lastIndex).OrderBy(f => f.Index).ToList();
-        }
-
-        /// <summary>
-        /// Does the table still have the field? A delete can remove it.
-        /// </summary>
-        internal bool HasField(XLTableField field)
-        {
-            return FieldNames.TryGetValue(field.LastReadName, out var tableField) && tableField == field && field.Index < ColumnCount();
-        }
-
-        /// <summary>
         /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
         /// </summary>
         internal IEnumerable<XLHiddenTotalsRowFormula> HiddenTotalsRowFormulas => _fieldNames.Values.Select(f => f.HiddenTotalsRowFormula).OfType<XLHiddenTotalsRowFormula>();
@@ -2763,8 +2732,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="targetSheet">The sheet of the copy.</param>
         /// <param name="copyData">
-        /// If false, the sheet already has the cells of the table and the visibility of its rows. The caller copies the
-        /// formulas of the columns, because they can refer to a table that has no copy yet.
+        /// If false, the sheet already has the cells of the table and the visibility of its rows.
         /// </param>
         /// <param name="name">The name of the copy.</param>
         internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string name)
@@ -2802,6 +2770,7 @@ namespace ClosedXML.Excel
             {
                 var copiedField = newTable.AddField(field.LastReadName);
                 copiedField.CopyTotalsRowFrom(field);
+                copiedField.CalculatedColumnFormula = field.CalculatedColumnFormula?.CopyTo(copiedField);
                 copiedField.HeaderFormatValue = GetTargetFormat(field.HeaderFormatValue);
                 copiedField.DataFormatValue = GetTargetFormat(field.DataFormatValue);
                 copiedField.TotalFormatValue = GetTargetFormat(field.TotalFormatValue);
@@ -2821,13 +2790,6 @@ namespace ClosedXML.Excel
             newTable.CellStyles = CellStyles;
             newTable.Comment = Comment;
             newTable.Extensions = Extensions;
-
-            if (copyData)
-            {
-                var copies = new XLTableCopies();
-                copies.Add(this, newTable);
-                copies.CopyCalculatedColumnFormulas();
-            }
 
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);

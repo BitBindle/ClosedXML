@@ -833,16 +833,14 @@ namespace ClosedXML.Excel
 
             // The copy gets the defined names of this sheet after the tables.
             usedNames.UnionWith(DefinedNames.Select<XLDefinedName, string>(definedName => definedName.Name));
-            var copies = new XLTableCopies();
             foreach (var table in Tables)
             {
                 var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);
-                copies.Add(table, table.CopyTo(targetSheet, copyData: false, newName, copiedNames));
+                table.CopyTo(targetSheet, copyData: false, newName, copiedNames);
                 if (newName != table.Name)
                     newNames.Add(table.Name, newName);
             }
 
-            copies.CopyCalculatedColumnFormulas();
             if (newNames.Count > 0)
                 targetSheet.RenameTablesInFormulas(targetSheet.Tables, Excel.Area.Full, newNames);
 

@@ -321,6 +321,77 @@ public class TableRenameTests
 
     [Test]
     [Issue("317")]
+    public void Formula_of_a_column_and_its_cells_stay_equal_when_two_tables_have_equal_names([Values("S", "S2")] string columnSheet, [Values("S", "S2")] string renamedSheet, [Values] bool renamesField)
+    {
+        const string formula = "T[[#This Row],[A]]*2+SUM(T[A])";
+        using var file = CreateFileWithEqualNames(columnSheet, formula);
+        using var wb = new XLWorkbook(file);
+
+        // The calculation uses the table of the first sheet with the name, so a new name of the second table does not change it.
+        var table = wb.Worksheet(renamedSheet).Tables.Single();
+        if (renamesField)
+            table.Field("A").Name = "X";
+        else
+            table.Name = "V";
+
+        var newFormula = (renamedSheet, renamesField) switch
+        {
+            ("S", true) => "T[[#This Row],[X]]*2+SUM(T[X])",
+            ("S", false) => "V[[#This Row],[A]]*2+SUM(V[A])",
+            _ => formula,
+        };
+        using var savedFile = new MemoryStream();
+        wb.SaveAs(savedFile);
+        using var loaded = new XLWorkbook(savedFile);
+        foreach (var workbook in new[] { wb, loaded })
+        {
+            var field = (XLTableField)workbook.Worksheet(columnSheet).Tables.Single().Field(1);
+            CollectionAssert.AreEqual(Enumerable.Repeat(newFormula, 3), field.DataCells.Select(cell => cell.FormulaA1));
+            Assert.AreEqual(newFormula, field.GetCalculatedColumnFormula()?.Text);
+        }
+    }
+
+    private static readonly TestCaseData[] ChangesOfReferences =
+    [
+        ColumnChange("New field name with a colon", ws => ws.Table("T").Field("A").Name = "x:y", "SUM(#REF!)+SUM(Other[X])"),
+        ColumnChange("Delete of a column", ws => ws.Table("T").Field("A").Delete(), "SUM(#REF!)+SUM(Other[X])"),
+        ColumnChange("Resize without a column", ws => ws.Table("T").Resize("B1:C4"), "SUM(#REF!)+SUM(Other[X])"),
+        ColumnChange("Remove of a table", ws => ws.Tables.Remove("Other"), "SUM(T[[#This Row],[A]:[B]])+SUM(Other[X])"),
+        ColumnChange("New name of a removed table", ws =>
+        {
+            var other = ws.Table("Other");
+            ws.Tables.Remove("Other");
+            other.Name = "New";
+            ws.Tables.Add(other);
+        }, "SUM(T[[#This Row],[A]:[B]])+SUM(Other[X])"),
+    ];
+
+    private static TestCaseData ColumnChange(string name, Action<IXLWorksheet> change, string expected) => new TestCaseData(change, expected).SetArgDisplayNames(name);
+
+    [TestCaseSource(nameof(ChangesOfReferences))]
+    [Issue("317")]
+    public void Formula_of_a_column_and_its_cells_stay_equal_after_a_change(Action<IXLWorksheet> change, string expected)
+    {
+        using var file = new MemoryStream();
+        using (var source = new XLWorkbook())
+        {
+            var sheet = source.AddWorksheet("S");
+            sheet.Cell("A1").InsertData(new object[] { ("A", "B", "C"), (1, 2, 3), (4, 5, 6), (7, 8, 9) }).CreateTable("T");
+            sheet.Cell("H1").InsertData(new object[] { ("X", "Y"), (1, 2) }).CreateTable("Other");
+            sheet.Range("C2:C4").FormulaA1 = "SUM(T[[#This Row],[A]:[B]])+SUM(Other[X])";
+            source.SaveAs(file);
+        }
+
+        using var wb = new XLWorkbook(file);
+        change(wb.Worksheet("S"));
+
+        var field = (XLTableField)wb.Table("T").Fields.Last();
+        CollectionAssert.AreEqual(Enumerable.Repeat(expected, 3), field.DataCells.Select(cell => cell.FormulaA1));
+        Assert.AreEqual(expected, field.GetCalculatedColumnFormula()?.Text);
+    }
+
+    [Test]
+    [Issue("317")]
     public void Table_cannot_get_the_name_of_two_equal_names([Values("T", "t")] string name)
     {
         using var file = CreateFileWithEqualNames();
@@ -824,7 +895,9 @@ public class TableRenameTests
     /// <summary>
     /// Creates a file whose sheets <c>S</c> and <c>S2</c> have a table with the name <c>T</c>. The API does not permit equal names.
     /// </summary>
-    private static MemoryStream CreateFileWithEqualNames()
+    /// <param name="columnSheet">The sheet of the table that gets a formula in its second column.</param>
+    /// <param name="columnFormula">The formula of the column. It uses the name <c>T</c>.</param>
+    private static MemoryStream CreateFileWithEqualNames(string? columnSheet = null, string? columnFormula = null)
     {
         var file = new MemoryStream();
         using (var wb = new XLWorkbook())
@@ -836,6 +909,9 @@ public class TableRenameTests
             }
 
             wb.Worksheet("S2").Cell("B2").Value = 100;
+            if (columnSheet is not null)
+                wb.Worksheet(columnSheet).Range("B2:B4").FormulaA1 = columnFormula!;
+
             wb.DefinedNames.Add("Name", "T[A]");
             var ws = wb.AddWorksheet("Other");
             ws.Cell("A1").FormulaA1 = "SUM(T[A])";

@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Parser;
 
@@ -14,11 +12,6 @@ namespace ClosedXML.Excel
     {
         private readonly XLTableField _field;
         private readonly bool _isArray;
-
-        /// <summary>
-        /// The structured references of the formula. The key is the name that replaces the reference in the text.
-        /// </summary>
-        private readonly Dictionary<string, ColumnReference> _references;
 
         private string _text;
 
@@ -39,20 +32,19 @@ namespace ClosedXML.Excel
         /// </summary>
         private bool _readCellsAfterShift;
 
-        private XLCalculatedColumnFormula(XLTableField field, Point origin, string text, bool isArray, string? cellText, Dictionary<string, ColumnReference> references)
+        private XLCalculatedColumnFormula(XLTableField field, Point origin, string text, bool isArray, string? cellText)
         {
             _field = field;
             _origin = origin;
             _text = text;
             _isArray = isArray;
             _cellText = cellText;
-            _references = references;
         }
 
         private XLTable Table => _field.OwnerTable;
 
         /// <summary>
-        /// Create the formula of a loaded table. All tables of the workbook must have their columns.
+        /// Create the formula of a loaded table.
         /// </summary>
         /// <param name="field">The field of the formula.</param>
         /// <param name="text">The A1 formula of the file. Its relative references belong to the first data cell.</param>
@@ -60,38 +52,14 @@ namespace ClosedXML.Excel
         internal static XLCalculatedColumnFormula Create(XLTableField field, string text, bool isArray)
         {
             var origin = field.FirstDataPoint;
-            return Create(field, origin, text, isArray, GetCellText(field.OwnerTable, GetDataRows(field), origin));
-        }
-
-        private static XLCalculatedColumnFormula Create(XLTableField field, Point origin, string text, bool isArray, string? cellText)
-        {
-            var references = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
-            var boundText = Modify(text, field, origin, new BindVisitor(field.OwnerTable, references));
-            return new XLCalculatedColumnFormula(field, origin, boundText, isArray, cellText, references);
+            return new XLCalculatedColumnFormula(field, origin, text, isArray, GetCellText(field.OwnerTable, GetDataRows(field), origin));
         }
 
         /// <summary>
         /// Get the formula for the field of a copy of the table. The copy has the same cells in a different sheet.
         /// </summary>
         /// <param name="copy">The field of the copy.</param>
-        /// <param name="copies">The copies of the tables. The copy of the table is one of them.</param>
-        internal XLCalculatedColumnFormula CopyTo(XLTableField copy, XLTableCopies copies)
-        {
-            var isInOtherWorkbook = copy.OwnerTable.Worksheet.Workbook != Table.Worksheet.Workbook;
-            var references = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
-            var otherReferences = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
-            foreach (var (name, reference) in _references)
-            {
-                if (copies.TryGetTable(reference.Table, out var copiedTable))
-                    references.Add(name, reference with { Table = copiedTable, Fields = copies.GetFields(reference.Fields) });
-                else
-                    (isInOtherWorkbook ? otherReferences : references).Add(name, reference);
-            }
-
-            // The other workbook does not have these tables. The formula keeps the names, like the formula of a copied cell.
-            var text = otherReferences.Count > 0 ? Modify(_text, _field, _origin, new ShowVisitor(otherReferences)) : _text;
-            return new XLCalculatedColumnFormula(copy, _origin, text, _isArray, _cellText, references);
-        }
+        internal XLCalculatedColumnFormula CopyTo(XLTableField copy) => new(copy, _origin, _text, _isArray, _cellText);
 
         /// <summary>
         /// Change the references after an insert or a delete of cells. Call the method before the table gets its new area.
@@ -147,8 +115,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the references after a rename of a sheet or a table, or after a delete of a sheet. A structured reference
-        /// gets its names from its table.
+        /// Change the references after a rename of a sheet, after a delete of a sheet, or after a new name of a copied table.
         /// </summary>
         internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
@@ -158,8 +125,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the names in both texts. The formula of the column gets the other names from its tables and fields. Its text
-        /// has only the names that no table or field had when the formula was created.
+        /// Change the names of the tables and of the fields. The cells of the column use the same rename, so the formula of the
+        /// column and the formulas of the cells stay equal.
         /// </summary>
         internal void RenameReferences(XLReferenceRename rename)
         {
@@ -192,7 +159,7 @@ namespace ClosedXML.Excel
                     return null;
 
                 var firstCell = Table.Worksheet.Cell(_field.FirstDataPoint.Row, _origin.Column);
-                formula = Create(_field, _origin, cellText, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, cellText);
+                formula = new XLCalculatedColumnFormula(_field, _origin, cellText, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, cellText);
             }
 
             formula._readCellsAfterShift = isBeforeRemoval;
@@ -213,8 +180,7 @@ namespace ClosedXML.Excel
         internal (string Text, bool IsArray) GetFormula()
         {
             var firstPoint = _field.FirstDataPoint;
-            var text = Modify(MoveText(_text, _origin, firstPoint), _field, firstPoint, new ShowVisitor(_references));
-            return (text, _isArray);
+            return (MoveText(_text, _origin, firstPoint), _isArray);
         }
 
         /// <summary>
@@ -339,112 +305,6 @@ namespace ClosedXML.Excel
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
             return text.Length == 0 ? text : XLCellFormula.ShiftText(text, field.OwnerTable.Worksheet.Name, origin, visitor);
-        }
-
-        /// <summary>
-        /// A structured reference to a table or to some of its columns.
-        /// </summary>
-        /// <param name="Table">The table of the reference.</param>
-        /// <param name="HasTable">Does the reference have the name of the table?</param>
-        /// <param name="Rows">The rows of the reference.</param>
-        /// <param name="HasColumns">Does the reference have columns? The table can have lost them.</param>
-        /// <param name="Fields">The columns of the reference.</param>
-        private sealed record ColumnReference(XLTable Table, bool HasTable, StructuredReferenceArea Rows, bool HasColumns, IReadOnlyList<XLTableField> Fields)
-        {
-            /// <summary>
-            /// Get the first and the last column that the table still has.
-            /// </summary>
-            /// <returns><c>false</c> if the workbook does not have the table or all columns of the reference.</returns>
-            internal bool TryGetColumns(out string firstColumn, out string lastColumn)
-            {
-                firstColumn = lastColumn = string.Empty;
-                var isInWorkbook = !Table.Worksheet.IsDeleted && Table.Worksheet.Tables.TryGetTable(Table.Name, out var table) && table == Table;
-                if (!isInWorkbook || !Table.RangeAddress.IsValid)
-                    return false;
-
-                if (!HasColumns)
-                    return true;
-
-                if (Fields.FirstOrDefault(Table.HasField) is not { } firstField)
-                    return false;
-
-                firstColumn = firstField.Name;
-                lastColumn = Fields.Last(Table.HasField).Name;
-                return true;
-            }
-        }
-
-        /// <summary>
-        /// Replaces the structured references with names. No insert or delete changes a name.
-        /// </summary>
-        private sealed class BindVisitor : CopyVisitor
-        {
-            private readonly XLTable _table;
-            private readonly Dictionary<string, ColumnReference> _references;
-            private int _lastNameNumber;
-
-            internal BindVisitor(XLTable table, Dictionary<string, ColumnReference> references)
-            {
-                _table = table;
-                _references = references;
-            }
-
-            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
-            {
-                return Replace(ctx, range, _table, false, area, firstColumn, lastColumn);
-            }
-
-            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
-            {
-                var name = table.ToString();
-                XLTable? referencedTable = XLHelper.NameComparer.Equals(name, _table.Name) ? _table : null;
-                if (referencedTable is null && !_table.Worksheet.Workbook.TryGetTable(name, out referencedTable))
-                    return TransformedSymbol.CopyOriginal(ctx.Formula, range);
-
-                return Replace(ctx, range, referencedTable, true, area, firstColumn, lastColumn);
-            }
-
-            private TransformedSymbol Replace(ModContext ctx, SymbolRange range, XLTable table, bool hasTable, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
-            {
-                if (table.GetFieldsBetween(firstColumn.ToString(), lastColumn.ToString()) is not { } fields)
-                    return TransformedSymbol.CopyOriginal(ctx.Formula, range);
-
-                // The formula can have a defined name with the same text.
-                string name;
-                do
-                {
-                    name = $"_ClosedXML.Column.{++_lastNameNumber}";
-                } while (ctx.Formula.Contains(name, StringComparison.OrdinalIgnoreCase));
-
-                _references.Add(name, new ColumnReference(table, hasTable, area, fields.Count > 0, fields));
-                return TransformedSymbol.ToText(ctx.Formula, range, name);
-            }
-        }
-
-        /// <summary>
-        /// Replaces the names with the structured references.
-        /// </summary>
-        private sealed class ShowVisitor : ColumnReferenceVisitor
-        {
-            private readonly Dictionary<string, ColumnReference> _references;
-
-            internal ShowVisitor(Dictionary<string, ColumnReference> references)
-            {
-                _references = references;
-            }
-
-            public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
-            {
-                if (!_references.TryGetValue(name.ToString(), out var reference))
-                    return base.Name(ctx, range, name);
-
-                if (!reference.TryGetColumns(out var firstColumn, out var lastColumn))
-                    return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
-
-                return reference.HasTable
-                    ? base.StructureReference(ctx, range, reference.Table.Name, reference.Rows, firstColumn, lastColumn)
-                    : base.StructureReference(ctx, range, reference.Rows, firstColumn, lastColumn);
-            }
         }
     }
 }

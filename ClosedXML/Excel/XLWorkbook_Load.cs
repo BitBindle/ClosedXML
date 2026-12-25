@@ -526,7 +526,7 @@ namespace ClosedXML.Excel
             }
             LoadDefinedNames(workbook);
 
-            // A formula can refer to a table of a different sheet, so all tables must have their columns.
+            // The formula of a column also needs the formulas of the data cells, so the table must have its rows.
             foreach (var (field, formula) in calculatedColumnFormulas)
             {
                 var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(formula.Text.Trim()).TrimFormulaEqual());
