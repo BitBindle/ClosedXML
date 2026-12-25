@@ -112,6 +112,8 @@ namespace ClosedXML.Excel
 
         internal readonly List<UnsupportedSheet> UnsupportedSheets = [];
 
+        internal XLChartReferences ChartReferences { get; } = new();
+
         private readonly IXLGraphicEngine? _graphicEngine;
 
         private double _columnWidth;

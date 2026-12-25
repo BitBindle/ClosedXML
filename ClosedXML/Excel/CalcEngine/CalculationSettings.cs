@@ -12,7 +12,7 @@ internal enum CalculationSettings
     None = 0,
 
     /// <summary>
-    /// The rows that a filter hides. <c>SUBTOTAL</c> ignores them.
+    /// The rows that a filter hides. <c>SUBTOTAL</c> and <c>AGGREGATE</c> ignore them.
     /// </summary>
     FilteredRows = 1,
 
@@ -26,5 +26,11 @@ internal enum CalculationSettings
     /// </summary>
     FileName = 4,
 
-    All = FilteredRows | CalculationMode | FileName
+    /// <summary>
+    /// The text of a formula is the result of <c>FORMULATEXT</c>. The new name of a sheet changes the text without a change
+    /// of the value.
+    /// </summary>
+    FormulaText = 8,
+
+    All = FilteredRows | CalculationMode | FileName | FormulaText
 }
