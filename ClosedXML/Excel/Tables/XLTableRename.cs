@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
@@ -52,7 +53,7 @@ namespace ClosedXML.Excel
 
         protected override CopyVisitor CreateVisitor(bool isInTable) => new RenameVisitor(this);
 
-        private sealed class RenameVisitor(XLTableRename rename) : CopyVisitor
+        private sealed class RenameVisitor(XLTableRename rename) : ColumnKeepingVisitor
         {
             public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
             {

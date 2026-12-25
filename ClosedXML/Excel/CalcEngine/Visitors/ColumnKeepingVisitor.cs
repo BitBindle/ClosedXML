@@ -18,4 +18,9 @@ internal abstract class ColumnKeepingVisitor : CopyVisitor
     {
         return TransformedSymbol.CopyOriginal(ctx.Formula, range);
     }
+
+    public override TransformedSymbol ExternalStructureReference(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+    }
 }

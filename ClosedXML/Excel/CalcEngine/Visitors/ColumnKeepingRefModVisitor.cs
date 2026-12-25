@@ -23,4 +23,9 @@ internal abstract class ColumnKeepingRefModVisitor : RefModVisitor, IAstFactory<
         var columns = ctx.Formula.AsSpan(range.Start, range.End - range.Start)[table.Length..];
         return TransformedSymbol.ToText(ctx.Formula, range, string.Concat(newTable, columns));
     }
+
+    public new TransformedSymbol ExternalStructureReference(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+    }
 }

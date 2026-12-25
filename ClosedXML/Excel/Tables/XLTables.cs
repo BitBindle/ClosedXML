@@ -46,10 +46,16 @@ namespace ClosedXML.Excel
             return false;
         }
 
-        public void Add(IXLTable table)
+        public void Add(IXLTable table) => Add((XLTable)table, readCells: true);
+
+        /// <param name="xlTable">The table.</param>
+        /// <param name="readCells">
+        /// Calculate the header row and read the fields from the cells? If not, the caller sets the fields. A calculation before
+        /// the fields have their totals gives wrong results.
+        /// </param>
+        internal void Add(XLTable xlTable, bool readCells)
         {
-            var xlTable = (XLTable)table;
-            _tables.Add(table.Name, xlTable);
+            _tables.Add(xlTable.Name, xlTable);
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.RememberTable(xlTable);
 
@@ -61,7 +67,9 @@ namespace ClosedXML.Excel
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.Internals.CellsCollection.FormulaSlice.Spills.RetractAll(xlTable.Area);
 
-            xlTable.OnAddedToTables();
+            if (readCells)
+                xlTable.OnAddedToTables();
+
             xlTable.OnFilteredRowsChanged();
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.InvalidateSpills(xlTable.Area);

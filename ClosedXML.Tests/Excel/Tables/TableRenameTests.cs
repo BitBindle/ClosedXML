@@ -22,6 +22,9 @@ public class TableRenameTests
     [TestCase("SUM(TT[A])+T(S!T1)", "SUM(TT[A])+T(S!T1)")]
     [TestCase("SUM(T[Missing])", "SUM(V.2[Missing])")]
     [TestCase("[1]!T[A]", "[1]!T[A]", Description = "The table is in a different workbook.")]
+    [TestCase("SUM(T[[ z]])+SUM(Other[[ z]])", "SUM(V.2[[ z]])+SUM(Other[[ z]])")]
+    [TestCase("SUM(T[A] T[#Data])", "SUM(V.2[A] V.2[#Data])")]
+    [TestCase("SUM([1]!T[[ z]] [1]!T[#Data])", "SUM([1]!T[[ z]] [1]!T[#Data])")]
     [Issue("317")]
     public void Only_the_name_of_the_table_changes(string formula, string expected)
     {
@@ -369,6 +372,23 @@ public class TableRenameTests
         Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("First Name").TotalsRowFunction);
         Assert.AreEqual(("SUBTOTAL(109,V[First Name])", (XLCellValue)60), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
         Assert.AreEqual("SUM(T[A])", ws.Cell("A5").FormulaA1);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void References_without_the_name_of_the_table_stay()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("First Name").Name = " z";
+        ws.Cell("B5").FormulaA1 = "SUBTOTAL(109,[[ z]])";
+        ws.Cell("A5").FormulaA1 = "SUM([[ z]] [#Data])+ROWS(T[A])";
+
+        table.Name = "Other";
+
+        Assert.AreEqual(("SUBTOTAL(109,[[ z]])", (XLCellValue)60), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
+        Assert.AreEqual(("SUM([[ z]] [#Data])+ROWS(Other[A])", (XLCellValue)63), (ws.Cell("A5").FormulaA1, ws.Cell("A5").Value));
     }
 
     [Test]
