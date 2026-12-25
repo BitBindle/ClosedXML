@@ -45,6 +45,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The name of the range.
         /// </value>
+        /// <remarks>A new name of a deleted object changes only the object. It doesn't add the name again.</remarks>
         /// <exception cref="ArgumentException">Set value is not a valid name.</exception>
         /// <exception cref="InvalidOperationException">The name is colliding with a different name
         /// that is already defined in the collection.</exception>
@@ -64,6 +65,7 @@ namespace ClosedXML.Excel
         /// local cell references (i.e. references without a sheet like <c>A5</c>).
         /// The value can't be empty and it must be a valid formula.
         /// </summary>
+        /// <remarks>A new formula marks each cell formula that uses the name as dirty.</remarks>
         /// <exception cref="ArgumentException">When passed formula is empty.</exception>
         String RefersTo { get; set; }
 
@@ -97,6 +99,9 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes this named range (not the cells).
         /// </summary>
+        /// <remarks>
+        /// A second call has no effect. It doesn't delete a new defined name with the same text.
+        /// </remarks>
         void Delete();
 
         /// <inheritdoc cref="RefersTo"/>
