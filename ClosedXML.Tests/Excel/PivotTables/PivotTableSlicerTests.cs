@@ -1654,19 +1654,6 @@ internal class PivotTableSlicerTests
     }
 
     /// <summary>
-    /// Creates a file with a pivot table <c>PT</c>, a slicer of the field <c>a</c> and a timeline of the field <c>d</c>.
-    /// </summary>
-    /// <param name="selection">The selected values of the slicer.</param>
-    /// <param name="fieldValues">The values of the field <c>a</c>.</param>
-    /// <param name="axis">The axis of the field <c>a</c>: <c>row</c>, <c>column</c>, <c>filter</c> or <c>none</c>.</param>
-    /// <param name="hasPivotFilter">
-    /// Does the pivot table have the filter of the slicer? If not, only the slicer has it, for example in a file of a different program.
-    /// </param>
-    /// <param name="hasTimelineFilter">Does the pivot table have a filter for the timeline?</param>
-    /// <param name="hasTwoPivotTables">Do the slicer and the timeline have a second pivot table <c>PT2</c>?</param>
-    /// <param name="hasOtherCache">Has the file a pivot table <c>Other</c> without a slicer and with a different cache?</param>
-    /// <param name="otherCacheId">The id in the extension list of the cache of <c>Other</c>.</param>
-    /// <summary>
     /// Change the field <c>a</c>. The records have the value of its last item, but the field has no shared item for it.
     /// </summary>
     private static void RemoveLastSharedItem(MemoryStream file, params string[] pivotTables)
@@ -1691,6 +1678,19 @@ internal class PivotTableSlicerTests
         }
     }
 
+    /// <summary>
+    /// Creates a file with a pivot table <c>PT</c>, a slicer of the field <c>a</c> and a timeline of the field <c>d</c>.
+    /// </summary>
+    /// <param name="selection">The selected values of the slicer.</param>
+    /// <param name="fieldValues">The values of the field <c>a</c>.</param>
+    /// <param name="axis">The axis of the field <c>a</c>: <c>row</c>, <c>column</c>, <c>filter</c> or <c>none</c>.</param>
+    /// <param name="hasPivotFilter">
+    /// Does the pivot table have the filter of the slicer? If not, only the slicer has it, for example in a file of a different program.
+    /// </param>
+    /// <param name="hasTimelineFilter">Does the pivot table have a filter for the timeline?</param>
+    /// <param name="hasTwoPivotTables">Do the slicer and the timeline have a second pivot table <c>PT2</c>?</param>
+    /// <param name="hasOtherCache">Has the file a pivot table <c>Other</c> without a slicer and with a different cache?</param>
+    /// <param name="otherCacheId">The id in the extension list of the cache of <c>Other</c>.</param>
     private static MemoryStream CreateFile(
         string selection,
         string[] fieldValues = null,
