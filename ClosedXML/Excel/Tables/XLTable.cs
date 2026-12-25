@@ -1078,7 +1078,6 @@ namespace ClosedXML.Excel
 
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
-            ReadColumnFormulas(isRemoval: false);
 
             var existingHeaders = this.FieldNames.Keys;
             var newHeaders = new HashSet<string>();
@@ -1086,6 +1085,7 @@ namespace ClosedXML.Excel
             // Force evaluation of f.Column field
             var tempArray = this.Fields.Select(f => f.Column).ToArray();
 
+            ReadColumnFormulas(isRemoval: false);
             var movedFormulas = GetMovedTotalsRowFormulas(range, totalsRowChanged);
 
             var firstRow = range.Row(1);
