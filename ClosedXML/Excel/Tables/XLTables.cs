@@ -256,7 +256,7 @@ namespace ClosedXML.Excel
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             var tables = GetAllTables();
-            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
+            foreach (var formula in tables.SelectMany(table => table.TotalsRowFormulasWithoutCell))
                 formula.RenameReferences(rename);
 
             foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))

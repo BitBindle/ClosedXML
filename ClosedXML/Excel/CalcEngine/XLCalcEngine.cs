@@ -711,32 +711,34 @@ namespace ClosedXML.Excel.CalcEngine
         /// </remarks>
         internal void Recalculate(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed = null, ICollection<XLCalculationRecord>? records = null)
         {
-            RecalculateOneTime(wb, recalculateSheetName, failed, records);
+            RecalculateOneTime(wb, recalculateSheetName, failed, records, results: null);
+            if (_isRecalculating || _changedTables.Count == 0)
+                return;
 
             // A new result of a header formula can be a name that a reference cannot have. Then the formulas of the column have
             // new results, and they can change a header of a different table. Two names can replace each other without an end.
-            for (var i = GetTableCount(wb); i > 0 && !_isRecalculating && _changedTables.Count > 0; --i)
+            var results = CellResults.Create(failed, records);
+            try
             {
-                var newFailed = failed is null ? null : new List<IXLCell>();
-                var newRecords = records is null ? null : new List<XLCalculationRecord>();
-                RecalculateOneTime(wb, recalculateSheetName, newFailed, newRecords);
-                AddMissing(failed, newFailed);
-                AddMissing(records, newRecords);
+                var tableCount = wb.WorksheetsInternal.Sum<XLWorksheet>(sheet => sheet.Tables.Count<XLTable>());
+                for (var i = 0; i < tableCount && _changedTables.Count > 0; ++i)
+                    RecalculateOneTime(wb, recalculateSheetName, failed, records, results);
             }
-
-            static int GetTableCount(XLWorkbook wb) => wb.WorksheetsInternal.Sum<XLWorksheet>(sheet => sheet.Tables.Count<XLTable>());
-
-            static void AddMissing<T>(ICollection<T>? target, List<T>? items)
+            finally
             {
-                foreach (var item in items ?? [])
-                {
-                    if (!target!.Contains(item))
-                        target.Add(item);
-                }
+                // The caller needs the failed cells also after an exception, because they are no longer dirty.
+                results?.ReplaceIn(failed, records);
             }
         }
 
-        private void RecalculateOneTime(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records)
+        /// <param name="wb">The workbook.</param>
+        /// <param name="recalculateSheetName">If set, only the formulas of this sheet are recalculated.</param>
+        /// <param name="failed">The collection for the failed cells.</param>
+        /// <param name="records">The collection for the records.</param>
+        /// <param name="results">
+        /// If not <c>null</c>, the method adds the failed cells and the records to this object and not to the collections.
+        /// </param>
+        private void RecalculateOneTime(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records, CellResults? results)
         {
             ReadFieldNamesBeforeCalculation(wb);
 
@@ -751,7 +753,16 @@ namespace ClosedXML.Excel.CalcEngine
             try
             {
                 var dynamicFormulaCount = wb.WorksheetsInternal.Sum<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count);
-                RecalculateChain(wb, recalculateSheetName, failed, records, dynamicFormulaCount == 0 ? null : new SpillPasses(dynamicFormulaCount));
+                var passes = dynamicFormulaCount == 0 ? null : new SpillPasses(dynamicFormulaCount);
+                var ownResults = passes is null || results is not null ? null : CellResults.Create(failed, records);
+                try
+                {
+                    RecalculateChain(wb, recalculateSheetName, failed, records, passes, results ?? ownResults);
+                }
+                finally
+                {
+                    ownResults?.CopyTo(failed, records);
+                }
             }
             finally
             {
@@ -792,7 +803,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
-        private void RecalculateChain(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records, SpillPasses? passes)
+        private void RecalculateChain(XLWorkbook wb, string? recalculateSheetName, ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records, SpillPasses? passes, CellResults? results)
         {
             // A formula of the file that the parser can't read keeps its value. It throws only if it is dirty.
             EnsureChainAndTree(wb, skipUnparsable: failed is not null || _hasLoadedResults);
@@ -844,7 +855,7 @@ namespace ClosedXML.Excel.CalcEngine
                             if (failed is null)
                                 throw new InvalidOperationException($"Formula in a cell {current} is part of a cycle.");
 
-                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point, passes);
+                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point, results);
                             break;
                         }
 
@@ -886,14 +897,14 @@ namespace ClosedXML.Excel.CalcEngine
                             // The records go to the collection after the cell is no longer dirty. An exception
                             // of a collection is not a failure of the formula, so it stops the recalculation.
                             var failedKinds = recorder?.TakeCell() ?? default;
-                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point, passes);
+                            AddFailedCell(failed, cellFormula, sheetInfo.Sheet, current.Point, results);
                             WriteRecords(failedKinds);
 
                             break;
                         }
 
                         _formulasCalculatedInLoad?.Add((sheetInfo.Sheet, current.Point, cellFormula));
-                        passes?.Failed.Remove(GetFormulaCell(cellFormula, current));
+                        results?.OnCalculated(GetFormulaCell(cellFormula, current));
                         if (recorder is not null)
                             WriteRecords(recorder.TakeCell());
 
@@ -911,22 +922,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // Chain contains shared data and not cleaning it would cause hard
                 // to diagnose issues.
                 _chain.Reset();
-
-                // The recalculation can calculate a formula more than once, so only the last result counts. The caller
-                // needs the failed cells also after a cancellation, because they are no longer dirty.
-                if (passes is not null && failed is not null)
-                {
-                    foreach (var cell in passes.Failed.Values)
-                        failed.Add(cell);
-                }
             }
-
-            if (passes is null)
-                return;
-
-            // Only the last result counts, as for the failed cells.
-            foreach (var kinds in passes.Records.Values)
-                recorder?.Write(kinds);
 
             bool TryStartNextPass()
             {
@@ -940,22 +936,22 @@ namespace ClosedXML.Excel.CalcEngine
 
             void WriteRecords(CalculationRecorder.CellKinds kinds)
             {
-                if (passes is null)
+                if (results is null)
                     recorder?.Write(kinds);
                 else if (kinds.Sheet is not null)
-                    passes.Records[new SheetPoint(kinds.Sheet.Name, kinds.Point)] = kinds;
+                    results.Records[new SheetPoint(kinds.Sheet.Name, kinds.Point)] = kinds;
             }
         }
 
-        private static void AddFailedCell(ICollection<IXLCell> failed, XLCellFormula formula, XLWorksheet sheet, Point point, SpillPasses? passes)
+        private static void AddFailedCell(ICollection<IXLCell> failed, XLCellFormula formula, XLWorksheet sheet, Point point, CellResults? results)
         {
             // The cell keeps its value. Its dependents use that value, because the cell is no longer dirty.
             formula.IsDirty = false;
             var cell = sheet.Cell(point.Row, point.Column);
-            if (passes is null)
+            if (results is null)
                 failed.Add(cell);
             else
-                passes.Failed[GetFormulaCell(formula, new SheetPoint(sheet.Name, point))] = cell;
+                results.OnFailed(GetFormulaCell(formula, new SheetPoint(sheet.Name, point)), cell);
         }
 
         /// <summary>
@@ -1360,10 +1356,6 @@ namespace ClosedXML.Excel.CalcEngine
             _maxRangeChanges = 2 * dynamicFormulaCount + 10;
         }
 
-        internal OrderedDictionary<SheetPoint, IXLCell> Failed { get; } = new();
-
-        internal OrderedDictionary<SheetPoint, CalculationRecorder.CellKinds> Records { get; } = new();
-
         /// <summary>
         /// Did the change of a spill range mark a formula as dirty? The recalculation can already be after it.
         /// </summary>
@@ -1387,6 +1379,64 @@ namespace ClosedXML.Excel.CalcEngine
             if (_rangeChanges.GetValueOrDefault(formula) > _maxRangeChanges)
                 throw new InvalidOperationException($"Formula in a cell {point} is part of a cycle, because its spill range never stops changing.");
         }
+    }
+
+    /// <summary>
+    /// The failed cells and the records of a recalculation that can calculate a formula more than once. Only the last result
+    /// of a formula counts.
+    /// </summary>
+    internal sealed class CellResults
+    {
+        /// <summary>
+        /// The calculated formulas. The value is the cell, if the calculation failed.
+        /// </summary>
+        private readonly OrderedDictionary<SheetPoint, IXLCell?> _cells = new();
+
+        internal OrderedDictionary<SheetPoint, CalculationRecorder.CellKinds> Records { get; } = new();
+
+        /// <returns>The object, or <c>null</c> if the caller needs no results.</returns>
+        internal static CellResults? Create(ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records)
+        {
+            return failed is null && records is null ? null : new CellResults();
+        }
+
+        internal void OnCalculated(SheetPoint point) => _cells[point] = null;
+
+        internal void OnFailed(SheetPoint point, IXLCell cell) => _cells[point] = cell;
+
+        /// <summary>
+        /// Replace the results that the collections already have for the calculated formulas.
+        /// </summary>
+        internal void ReplaceIn(ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records)
+        {
+            RemoveCalculated(failed, static cell => cell);
+            RemoveCalculated(records, static record => record.Cell);
+            CopyTo(failed, records);
+        }
+
+        internal void CopyTo(ICollection<IXLCell>? failed, ICollection<XLCalculationRecord>? records)
+        {
+            if (failed is not null)
+            {
+                foreach (var cell in _cells.Values.OfType<IXLCell>())
+                    failed.Add(cell);
+            }
+
+            if (records is not null)
+            {
+                var recorder = new CalculationRecorder(records);
+                foreach (var kinds in Records.Values)
+                    recorder.Write(kinds);
+            }
+        }
+
+        private void RemoveCalculated<T>(ICollection<T>? items, Func<T, IXLCell> getCell)
+        {
+            foreach (var item in items?.Where(item => IsCalculated((XLCell)getCell(item))).ToList() ?? [])
+                items!.Remove(item);
+        }
+
+        private bool IsCalculated(XLCell cell) => _cells.ContainsKey(new SheetPoint(cell.Worksheet.Name, cell.Point));
     }
 
     internal delegate AnyValue CalcEngineFunction(CalcContext ctx, Span<AnyValue> arg);
