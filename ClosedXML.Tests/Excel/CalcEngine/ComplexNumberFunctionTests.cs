@@ -238,6 +238,15 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSUM(Data!A1:XFD1048576)", "6+2i")]
     [TestCase("IFERROR(IMPRODUCT(Data!A1:XFD1048576,1/0),\"error\")", "error")]
     [TestCase("ERROR.TYPE(IMPRODUCT(Data!A1:XFD1048576,Errors!A1:XFD1048576))", 2)]
+    [TestCase("IMPRODUCT(TRANSPOSE(Few!A1:XFD1048576))", "0")]
+    [TestCase("IMSUM(TRANSPOSE(Few!A1:XFD1048576))", "2+2i")]
+    [TestCase("IMSUM(TAKE(TRANSPOSE(Few!A1:XFD1048576),2))", "2+2i")]
+    [TestCase("IMPRODUCT(DROP(TRANSPOSE(Few!A1:XFD1048576),1))", "0")]
+    [TestCase("IMSUM(CHOOSECOLS(TRANSPOSE(Few!A1:XFD1048576),1,2))", "2+2i")]
+    [TestCase("SUM(TRANSPOSE(Few!A1:XFD1048576))", 2)]
+    [TestCase("AVERAGEA(TRANSPOSE(Few!A1:XFD1048576))", 1)]
+    [TestCase("TEXTJOIN(\",\",TRUE,TRANSPOSE(Few!A1:XFD1048576))", "2,2i")]
+    [TestCase("MULTINOMIAL(TRANSPOSE(Few!A1:XFD1),3)", 10)]
     [TestCase("AREAS(Data!A1:XFD1048576)", 1)]
     [TestCase("CELL(\"address\",Data!A1:XFD1048576)", "Data!$A$1")]
     public void Full_sheet_can_be_argument(string formula, object expected)
@@ -250,9 +259,28 @@ public class ComplexNumberFunctionTests
         data.Cell("B2").Value = "2i";
         data.Cell("XFD1048576").Value = 2;
         data.Cell("C1").Value = 2;
+        var few = wb.AddWorksheet("Few");
+        few.Cell("B1").Value = 2;
+        few.Cell("B2").Value = "2i";
         wb.AddWorksheet("Errors").Cell("XFD1048576").FormulaA1 = "1/0";
         ws.Cell("A1").FormulaA1 = formula;
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("A1").Value);
+    }
+
+    [TestCase("IMSUM(TRANSPOSE(Data!B1:XFD1048576))")]
+    [TestCase("IMPRODUCT(TRANSPOSE(Data!B1:XFD1048576))")]
+    [CancelAfter(60_000)]
+    public void Cancellation_stops_read_of_blank_items(string formula, CancellationToken testTimeout)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+        var ws = wb.AddWorksheet();
+        wb.AddWorksheet("Data").Cell("XFD1048576").Value = 2;
+        ws.Cell("A1").FormulaA1 = formula;
+        cts.CancelAfter(TimeSpan.FromMilliseconds(200));
+
+        Assert.Throws<OperationCanceledException>(() => _ = ws.Cell("A1").Value);
+        Assert.IsFalse(testTimeout.IsCancellationRequested);
     }
 
     // Excel uses the decimal separator of the culture, but the sign is always the same.

@@ -88,7 +88,8 @@ internal class TallyAll : ITally
                 IEnumerable<ScalarValue> valuesIterator;
                 if (collection.TryPickT0(out var array, out var reference))
                 {
-                    valuesIterator = array;
+                    // Only COUNTA counts a blank item.
+                    valuesIterator = _includeErrors ? array : ctx.GetNonBlankValues(array);
                     isArray = true;
                 }
                 else

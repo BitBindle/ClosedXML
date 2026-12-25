@@ -23,9 +23,11 @@ internal static class ThaiBaht
 
     internal static string ToText(double number)
     {
-        // The text has only the digits that Excel shows. 1 baht is 100 satang.
-        var rounded = Math.Abs(XLMath.Round(number, 2));
-        var digits = rounded < 1e13
+        // The text has only the 15 digits that Excel shows. 1 baht is 100 satang. A number from 1E15 has no satang, and a
+        // round to 2 decimal places can change its digits.
+        const double limit = 1e15;
+        var rounded = Math.Abs(number) < limit ? Math.Abs(XLMath.Round(number, 2)) : Math.Abs(number);
+        var digits = rounded < limit
             ? XLMath.ToDecimalAt15Digits(rounded).ToString("0.00", CultureInfo.InvariantCulture)
             : GetWholeNumber(rounded) + ".00";
         var baht = digits.AsSpan(0, digits.Length - 3).TrimStart('0');

@@ -1099,11 +1099,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 }
                 else if (collection.TryPickT0(out var array, out var reference))
                 {
-                    foreach (var element in array)
-                    {
-                        if (!element.IsBlank)
-                            yield return element;
-                    }
+                    foreach (var element in ctx.GetNonBlankValues(array))
+                        yield return element;
                 }
                 else
                 {
