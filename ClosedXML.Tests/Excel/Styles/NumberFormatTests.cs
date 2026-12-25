@@ -200,10 +200,11 @@ namespace ClosedXML.Tests.Excel.Styles
 
         /// <summary>
         /// Excel accepts a different format code for a predefined id, for example the code of a language. Other programs write their own
-        /// formats from the id 0.
+        /// formats from the id 0. No id is larger than the largest id.
         /// </summary>
-        [Test]
-        public void File_can_replace_predefined_number_formats()
+        [TestCase("164")]
+        [TestCase("2147483647")]
+        public void File_can_replace_predefined_number_formats(string integerId)
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
@@ -218,10 +219,12 @@ namespace ClosedXML.Tests.Excel.Styles
             {
                 xml = xml.Replace("numFmtId=\"0\"", "numFmtId=\"general\"").Replace("numFmtId=\"1\"", "numFmtId=\"integer\"");
                 xml = xml.Replace("numFmtId=\"164\"", "numFmtId=\"0\"").Replace("numFmtId=\"165\"", "numFmtId=\"1\"");
-                return xml.Replace("numFmtId=\"general\"", "numFmtId=\"2\"").Replace("numFmtId=\"integer\"", "numFmtId=\"164\"")
-                    .Replace("</numFmts>", "<numFmt numFmtId=\"164\" formatCode=\"0\"/></numFmts>").Replace("<numFmts count=\"2\"", "<numFmts count=\"3\"");
+                return xml.Replace("numFmtId=\"general\"", "numFmtId=\"2\"").Replace("numFmtId=\"integer\"", $"numFmtId=\"{integerId}\"")
+                    .Replace("</numFmts>", $"<numFmt numFmtId=\"{integerId}\" formatCode=\"0\"/></numFmts>").Replace("<numFmts count=\"2\"", "<numFmts count=\"3\"");
             });
             using var loaded = new XLWorkbook(file);
+            loaded.Worksheets.Single().Cell("A2").SetValue(1).Style.NumberFormat.Format = "0.000000";
+            loaded.Worksheets.Single().Cell("A3").SetValue(1).Style.NumberFormat.Format = "0.0000000";
             using var savedAgain = PackageEditor.Save(loaded);
             using var loadedAgain = new XLWorkbook(savedAgain);
 
@@ -229,6 +232,7 @@ namespace ClosedXML.Tests.Excel.Styles
             {
                 var cells = workbook.Worksheets.Single().Row(1);
                 CollectionAssert.AreEqual(formats, Enumerable.Range(1, formats.Length).Select(column => cells.Cell(column).Style.NumberFormat.Format));
+                Assert.AreEqual("0.0000000", workbook.Worksheets.Single().Cell("A3").Style.NumberFormat.Format);
             }
         }
     }

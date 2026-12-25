@@ -232,6 +232,34 @@ public class DrawingLinkTests
     }
 
     /// <summary>
+    /// The characters of the name are not known in this encoding, so the text must stay. A link in ASCII is known.
+    /// </summary>
+    [Test]
+    [Issue("274")]
+    public void Link_in_vml_with_unknown_encoding_keeps_its_characters()
+    {
+        const string name = "Лист";
+        const string bytes = "\u00CB\u00E8\u00F1\u00F2";
+        using var file = DrawingLinkFile.Create(
+            [$"({name}!$B$2,Other!$B$2)", "$C$5"],
+            workbook => workbook.Worksheet("Data").Name = name,
+            vml => "<?xml version=\"1.0\" encoding='windows-1251'?>" + vml.Replace(name, bytes),
+            Encoding.Latin1);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(name).Row(1).InsertRowsAbove(1);
+        wb.Worksheet("Form").Row(1).InsertRowsAbove(1);
+        wb.Worksheet("Other").Row(1).InsertRowsAbove(1);
+
+        using var saved = PackageEditor.Save(wb);
+        using var document = SpreadsheetDocument.Open(saved, false);
+        using var reader = new StreamReader(DrawingLinkFile.GetSheetPart(document.WorkbookPart, "Form").VmlDrawingParts.Single().GetStream(), Encoding.Latin1);
+        var text = reader.ReadToEnd();
+        StringAssert.Contains($"({bytes}!$B$2,Other!$B$2)<", text);
+        StringAssert.Contains("$C$6<", text);
+    }
+
+    /// <summary>
     /// Some programs write a picture of cells without an alternate content. ClosedXML loads it as a picture. A copy of the picture must
     /// have the link after the changes before and after a save.
     /// </summary>

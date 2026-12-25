@@ -67,8 +67,8 @@ namespace ClosedXML.Excel
             foreach (var pc in PivotCachesInternal)
                 pc.WorkbookCacheRelId = null;
 
-            // The new package does not have the parts of the charts, the shapes, the controls and of the other sheets, for example of a
-            // chart sheet. It has the pictures.
+            // The new package has the pictures. It does not have the parts of the charts, the shapes and the controls. It also does not
+            // have the parts of the other sheets, for example of a chart sheet.
             DrawingReferences.HasReferences = false;
             UnsupportedSheets.Clear();
             var position = 1;

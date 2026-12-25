@@ -164,16 +164,21 @@ namespace ClosedXML.Excel.IO
         internal static bool HasFormula(string text) => FormulaRegex().IsMatch(text);
 
         /// <summary>
-        /// Updates the links to cells. The other text stays.
+        /// Updates the links to cells. The other text stays. A link also stays if it has characters in an encoding that is not
+        /// UTF-8 or Windows-1252.
         /// </summary>
         /// <param name="text">The text of the part.</param>
         /// <param name="updateFormula">Gets the new formula from the old formula.</param>
         /// <returns>The new text. It is equal to the old text, if no formula is different.</returns>
         internal static string UpdateFormulas(string text, Func<string, string> updateFormula)
         {
+            var hasOtherEncoding = OtherEncodingRegex().IsMatch(text);
             return FormulaRegex().Replace(text, element =>
             {
                 var content = element.Groups["formula"];
+                if (hasOtherEncoding && !Ascii.IsValid(content.Value))
+                    return element.Value;
+
                 if (Decode(content.Value) is not { } formula || updateFormula(formula) is var newFormula && newFormula == formula)
                     return element.Value;
 
@@ -437,6 +442,10 @@ namespace ClosedXML.Excel.IO
         // Excel can write a new line before the formula.
         [GeneratedRegex("""<(?<name>(?:[\w.\x80-\xFF-]+:)?Fmla(?:Link|Range|Group|Txbx|Pict))(?:[ \t\r\n][^<>]*)?>[ \t\r\n]*(?<formula>[^< \t\r\n](?:[^<]*[^< \t\r\n])?)[ \t\r\n]*</\k<name>[ \t\r\n]*>""", RegexOptions.CultureInvariant)]
         private static partial Regex FormulaRegex();
+
+        // The characters of a formula in one of these encodings are known.
+        [GeneratedRegex("""\A<\?xml[^>]*[ \t\r\n]encoding[ \t\r\n]*=[ \t\r\n]*["'](?!(?:utf-8|us-ascii|iso-8859-1|windows-1252)["'])""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+        private static partial Regex OtherEncodingRegex();
 
         [GeneratedRegex("""[ \t\r\n]type[ \t\r\n]*=[ \t\r\n]*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
         private static partial Regex TypeRegex();
