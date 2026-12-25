@@ -11,8 +11,9 @@ using System.Xml.Linq;
 namespace ClosedXML.Excel.IO
 {
     /// <summary>
-    /// The text of a VML part that is not valid XML. Excel writes some shapes with tags that are not valid XML, for
-    /// example <c>&lt;br&gt;</c>. The class changes only the comment shapes. The other text stays as it is.
+    /// The text of a VML part. The class has two functions. The first function finds, removes and adds comment shapes in a part that is not
+    /// valid XML. Excel writes some shapes with tags that are not valid XML, for example <c>&lt;br&gt;</c>. The second function updates the
+    /// links of the shapes to cells in each VML part, also in valid XML. The other text stays as it is.
     /// </summary>
     /// <remarks>
     /// The text has one character for each byte (Latin-1). So the text that stays keeps its bytes in each encoding that
@@ -20,6 +21,12 @@ namespace ClosedXML.Excel.IO
     /// </remarks>
     internal static partial class VmlDrawingText
     {
+        /// <summary>
+        /// The characters of Windows-1252 for the bytes 0x80 to 0x9F. Latin-1 has control characters there. Five bytes have no character
+        /// in Windows-1252, so they stay.
+        /// </summary>
+        private const string Windows1252Characters = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ";
+
         internal static string Read(Stream stream)
         {
             using var copy = new MemoryStream();
@@ -186,8 +193,12 @@ namespace ClosedXML.Excel.IO
             }
             catch (DecoderFallbackException)
             {
-                // The part has a different encoding, for example Windows-1252.
-                text = latin1Text;
+                // The part has a different encoding. Usually, it is Windows-1252 or its subset Latin-1.
+                text = string.Create(latin1Text.Length, latin1Text, static (characters, source) =>
+                {
+                    for (var i = 0; i < source.Length; i++)
+                        characters[i] = source[i] is >= '\u0080' and <= '\u009F' ? Windows1252Characters[source[i] - 0x80] : source[i];
+                });
             }
 
             try

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using ClosedXML.Excel.Drawings;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -45,16 +46,17 @@ internal static class DrawingReferenceWriter
     };
 
     /// <summary>
-    /// Does the package have parts of charts or controls? The load finds the links of the other shapes, because it reads their parts.
+    /// Does the package have parts of charts or controls, or a drawing of a different kind of sheet? The load reads the drawings of the
+    /// worksheets and the VML parts, so it finds the links of their shapes.
     /// </summary>
     internal static bool HasParts(WorkbookPart workbookPart)
     {
-        return workbookPart.Parts.SelectMany(static sheet => sheet.OpenXmlPart.Parts).Any(static part => part.OpenXmlPart switch
+        return workbookPart.Parts.Any(static sheet => sheet.OpenXmlPart.Parts.Any(part => part.OpenXmlPart switch
         {
-            DrawingsPart drawingsPart => drawingsPart.Parts.Any(static drawing => drawing.OpenXmlPart is ChartPart or ExtendedChartPart),
+            DrawingsPart drawingsPart => sheet.OpenXmlPart is not WorksheetPart || drawingsPart.Parts.Any(static drawing => drawing.OpenXmlPart is ChartPart or ExtendedChartPart),
             ControlPropertiesPart or EmbeddedControlPersistencePart => true,
             _ => false
-        });
+        }));
     }
 
     /// <summary>
@@ -78,15 +80,31 @@ internal static class DrawingReferenceWriter
 
         // The controls are in an alternate content for the programs that don't know the parts of the form controls.
         var updater = references.CreateUpdater(sheet);
-        foreach (var element in worksheet.ChildElements.Where(static element => element is AlternateContent or Controls).SelectMany(static element => element.Descendants()))
+        foreach (var element in worksheet.ChildElements.Where(static element => element is AlternateContent or Controls))
+            UpdateLinks(element, updater);
+    }
+
+    /// <summary>
+    /// Update the links in the element and its descendants.
+    /// </summary>
+    /// <returns>Is a link different?</returns>
+    internal static bool UpdateLinks(OpenXmlElement root, XLDrawingReferences.FormulaUpdater updater)
+    {
+        var isChanged = false;
+        foreach (var element in root.Descendants())
         {
             foreach (var link in GetLinks(element).ToList())
             {
                 var newLink = updater.Update(link.Value!);
-                if (newLink != link.Value)
-                    element.SetAttribute(new OpenXmlAttribute(link.LocalName, string.Empty, newLink));
+                if (newLink == link.Value)
+                    continue;
+
+                element.SetAttribute(new OpenXmlAttribute(link.LocalName, string.Empty, newLink));
+                isChanged = true;
             }
         }
+
+        return isChanged;
     }
 
     private static IEnumerable<OpenXmlAttribute> GetLinks(OpenXmlElement element)
@@ -100,8 +118,9 @@ internal static class DrawingReferenceWriter
     /// Update the references after changes of the workbook. The parts of the sheets must have their references from
     /// <see cref="UpdateControls"/>.
     /// </summary>
-    internal static void UpdateReferences(WorkbookPart workbookPart, XLDrawingReferences references, XLWorkbook.SaveContext context)
+    internal static void UpdateReferences(WorkbookPart workbookPart, XLWorkbook workbook, XLWorkbook.SaveContext context)
     {
+        var references = workbook.DrawingReferences;
         if (!references.HasChanges)
             return;
 
@@ -113,6 +132,11 @@ internal static class DrawingReferenceWriter
             // A chart sheet, for example, can also have shapes.
             var sheetName = workbookPart.Workbook?.Sheets?.Elements<Sheet>().FirstOrDefault(sheet => sheet.Id?.Value == sheetPart.RelationshipId)?.Name?.Value;
             var updater = references.CreateUpdater(sheetName ?? string.Empty);
+
+            // ClosedXML has no model of a dialog sheet, so the part can have controls with an old link.
+            if (sheetPart.OpenXmlPart is DialogsheetPart)
+                Update(sheetPart.OpenXmlPart, document => UpdateLinks(document, updater));
+
             foreach (var part in sheetPart.OpenXmlPart.Parts.Select(static part => part.OpenXmlPart))
             {
                 switch (part)
@@ -138,7 +162,11 @@ internal static class DrawingReferenceWriter
         }
 
         writeActions.ForEach(static write => write());
-        context.SourceActions.Add(references.Clear);
+        context.SourceActions.Add(() =>
+        {
+            UpdatePictureTemplates(workbook);
+            references.Clear();
+        });
 
         void Update(OpenXmlPart part, Func<XDocument, bool> update)
         {
@@ -166,6 +194,22 @@ internal static class DrawingReferenceWriter
                 using var newStream = part.GetStream(FileMode.Create, FileAccess.Write);
                 VmlDrawingText.Write(newStream, newText);
             });
+        }
+    }
+
+    /// <summary>
+    /// Update the links that the pictures keep for their copies. The next save applies only the later changes to a new copy.
+    /// </summary>
+    private static void UpdatePictureTemplates(XLWorkbook workbook)
+    {
+        foreach (var sheet in workbook.WorksheetsInternal)
+        {
+            XLDrawingReferences.FormulaUpdater? updater = null;
+            foreach (var picture in sheet.Pictures.Cast<XLPicture>())
+            {
+                if (picture.Template is { HasLink: true } template)
+                    picture.Template = template.WithNewLinks(updater ??= workbook.DrawingReferences.CreateUpdater(sheet.Name));
+            }
         }
     }
 

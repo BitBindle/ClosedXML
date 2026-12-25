@@ -68,7 +68,7 @@ namespace ClosedXML.Excel
                 pc.WorkbookCacheRelId = null;
 
             // The new package does not have the parts of the charts, the shapes, the controls and of the other sheets, for example of a
-            // chart sheet.
+            // chart sheet. It has the pictures.
             DrawingReferences.HasReferences = false;
             UnsupportedSheets.Clear();
             var position = 1;
@@ -101,6 +101,7 @@ namespace ClosedXML.Excel
 
                     // The workbook does not have the VBA project of the template.
                     picture.Template = picture.Template?.WithoutMacro();
+                    DrawingReferences.HasReferences |= picture.Template is { HasLink: true };
                 }
 
                 foreach (var table in ws.Tables.Cast<XLTable>())

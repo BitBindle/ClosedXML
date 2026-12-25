@@ -348,6 +348,11 @@ namespace ClosedXML.Excel.Drawings
         {
             var targetSheet = newPicture.Worksheet;
             newPicture.Template = targetSheet.Workbook == Worksheet.Workbook ? Template : Template?.WithoutMacro();
+
+            // The other workbook can have no links before this copy.
+            if (newPicture.Template is { HasLink: true })
+                targetSheet.Workbook.DrawingReferences.HasReferences = true;
+
             newPicture
                     .WithPlacement(XLPicturePlacement.FreeFloating)
                     .WithSize(Width, Height)

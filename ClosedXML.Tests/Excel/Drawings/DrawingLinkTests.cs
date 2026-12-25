@@ -145,6 +145,94 @@ public class DrawingLinkTests
     }
 
     /// <summary>
+    /// A VML part in Windows-1252 has characters in the range of the control characters of Latin-1. The other bytes must stay.
+    /// </summary>
+    [TestCase("")]
+    [TestCase("<?xml version=\"1.0\" encoding=\"windows-1252\"?>")]
+    [Issue("274")]
+    public void Link_in_vml_with_windows_1252_follows_its_cells(string declaration)
+    {
+        // The bytes 0x80 to 0x9F without the five bytes that have no character.
+        const string name = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ é";
+        const string bytes = "\u0080\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008A\u008B\u008C\u008E\u0091\u0092\u0093\u0094\u0095\u0096\u0097\u0098\u0099\u009A\u009B\u009C\u009E\u009F é";
+        using var file = DrawingLinkFile.Create(
+            [$"'{name}'!$B$2"],
+            workbook => workbook.Worksheet("Data").Name = name,
+            vml => declaration + vml.Replace("<x:ClientData", $"<v:textbox>{name}</v:textbox><x:ClientData").Replace(name, bytes),
+            Encoding.Latin1);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(name).Row(1).InsertRowsAbove(1);
+
+        using var saved = PackageEditor.Save(wb);
+        foreach (var (place, links) in DrawingLinkFile.ReadLinks(saved))
+            CollectionAssert.AreEqual(new[] { $"'{name}'!$B$3" }, links, place);
+
+        using var document = SpreadsheetDocument.Open(saved, false);
+        using var reader = new StreamReader(DrawingLinkFile.GetSheetPart(document.WorkbookPart, "Form").VmlDrawingParts.Single().GetStream(), Encoding.Latin1);
+        var text = reader.ReadToEnd();
+        StringAssert.StartsWith(declaration + "<xml", text);
+        StringAssert.Contains($"<v:textbox>{bytes}</v:textbox>", text);
+    }
+
+    /// <summary>
+    /// Some programs write a picture of cells without an alternate content. ClosedXML loads it as a picture. A copy of the picture must
+    /// have the link after the changes before and after a save.
+    /// </summary>
+    [Test]
+    [Issue("274")]
+    public void Copy_of_a_picture_of_cells_has_the_current_link([Values] bool isTemplate, [Values] bool isCopyToOtherSheet, [Values] bool isSavedInPlace)
+    {
+        using var file = DrawingLinkFile.CreateCameraPicture("Data!$B$2");
+        using var temporaryFile = new TemporaryFile();
+        File.WriteAllBytes(temporaryFile.Path, file.ToArray());
+        using var wb = isTemplate ? XLWorkbook.OpenFromTemplate(temporaryFile.Path) : new XLWorkbook(file);
+        using var output = new MemoryStream();
+        wb.Worksheet("Data").Row(1).InsertRowsAbove(1);
+        wb.SaveAs(output);
+        var links = new[] { "Data!$B$3" };
+        CollectionAssert.AreEqual(links, ReadCameraLinks(output));
+
+        for (var row = 4; row < 7; row++)
+        {
+            var picture = wb.Worksheet("Form").Pictures.First();
+            if (isCopyToOtherSheet)
+                picture.CopyTo(wb.AddWorksheet($"Copy {row}"));
+            else
+                picture.Duplicate();
+
+            wb.Worksheet("Data").Row(1).InsertRowsAbove(1);
+            if (isSavedInPlace)
+                wb.Save();
+            else
+                wb.SaveAs(output);
+
+            CollectionAssert.AreEqual(Enumerable.Repeat($"Data!$B${row}", row - 2), ReadCameraLinks(output));
+        }
+    }
+
+    [Test]
+    [Issue("274")]
+    public void Copy_of_a_picture_of_cells_in_a_different_workbook_follows_the_cells_of_that_workbook()
+    {
+        using var file = DrawingLinkFile.CreateCameraPicture("Data!$B$2");
+        using var source = new XLWorkbook(file);
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Data");
+        source.Worksheet("Form").Pictures.Single().CopyTo(wb.AddWorksheet("Form"));
+        using var output = new MemoryStream();
+        wb.SaveAs(output);
+
+        wb.Worksheet("Data").Name = "New";
+
+        wb.SaveAs(output);
+        CollectionAssert.AreEqual(new[] { "New!$B$2" }, ReadCameraLinks(output));
+        using var sourceOutput = new MemoryStream();
+        source.SaveAs(sourceOutput);
+        CollectionAssert.AreEqual(new[] { "Data!$B$2" }, ReadCameraLinks(sourceOutput));
+    }
+
+    /// <summary>
     /// The save writes the part of the sheet with the ActiveX controls before the other parts. A save that fails between them must not
     /// apply the changes two times.
     /// </summary>
@@ -265,6 +353,39 @@ public class DrawingLinkTests
         Assert.IsNotEmpty(links);
         foreach (var (place, actual) in links)
             CollectionAssert.AreEqual(new[] { "Data!$B$3" }, actual, place);
+    }
+
+    /// <summary>
+    /// ClosedXML does not load these sheets. The shape is the only link in the file.
+    /// </summary>
+    [TestCase("chart sheet", "drawing")]
+    [TestCase("dialog sheet", "drawing")]
+    [TestCase("macro sheet", "drawing")]
+    [TestCase("international macro sheet", "drawing")]
+    [TestCase("chart sheet", "VML")]
+    [TestCase("dialog sheet", "VML")]
+    [TestCase("macro sheet", "VML")]
+    [TestCase("international macro sheet", "VML")]
+    [TestCase("dialog sheet", "control")]
+    [Issue("274")]
+    public void Link_on_a_sheet_that_is_not_a_worksheet_follows_its_cells(string sheetKind, string linkKind)
+    {
+        using var file = DrawingLinkFile.CreateOtherSheet(sheetKind, linkKind, "Data!$B$2");
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet("Data").Row(1).InsertRowsAbove(1);
+        wb.Worksheet("Data").Name = "New";
+
+        using var saved = PackageEditor.Save(wb, validate: false);
+        var links = DrawingLinkFile.ReadLinks(saved);
+        Assert.IsNotEmpty(links);
+        foreach (var (place, actual) in links)
+            CollectionAssert.AreEqual(new[] { "New!$B$3" }, actual, place);
+    }
+
+    private static List<string> ReadCameraLinks(MemoryStream stream)
+    {
+        return DrawingLinkFile.ReadLinks(new MemoryStream(stream.ToArray())).Single().Value;
     }
 
     private static string[] ReadTexts(MemoryStream stream)

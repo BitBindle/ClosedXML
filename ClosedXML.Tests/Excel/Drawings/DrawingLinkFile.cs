@@ -144,6 +144,77 @@ internal static class DrawingLinkFile
     }
 
     /// <summary>
+    /// Create a file with the sheets <c>Data</c> and <c>Form</c>. The sheet <c>Form</c> has a picture of cells without an alternate
+    /// content.
+    /// </summary>
+    internal static MemoryStream CreateCameraPicture(string link)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Data");
+        using var image = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Images\ImageHandling.png"));
+        wb.AddWorksheet("Form").AddPicture(image);
+        var stream = PackageEditor.Save(wb);
+        using (var document = SpreadsheetDocument.Open(stream, true))
+        {
+            var drawingsPart = GetSheetPart(document.WorkbookPart!, "Form").DrawingsPart!;
+            Write(drawingsPart, ReadText(drawingsPart).Replace("</xdr:cNvPicPr>", $"<a:extLst><a:ext uri='{{84589F7E-364E-4C9E-8A38-B11213B215E9}}'><a14:cameraTool xmlns:a14='{Drawing2010}' cellRange='{link}'/></a:ext></a:extLst></xdr:cNvPicPr>"));
+        }
+
+        stream.Position = 0;
+        return stream;
+    }
+
+    /// <summary>
+    /// Create a file with the sheet <c>Data</c> and a sheet that is not a worksheet. That sheet has the only link.
+    /// </summary>
+    internal static MemoryStream CreateOtherSheet(string sheetKind, string linkKind, string link)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("Data");
+        var stream = PackageEditor.Save(wb);
+        using (var document = SpreadsheetDocument.Open(stream, true))
+        {
+            var workbookPart = document.WorkbookPart!;
+            var (sheetPart, rootName) = sheetKind switch
+            {
+                "chart sheet" => ((OpenXmlPart)workbookPart.AddNewPart<ChartsheetPart>(), "chartsheet"),
+                "dialog sheet" => (workbookPart.AddNewPart<DialogsheetPart>(), "dialogsheet"),
+                "macro sheet" => (workbookPart.AddNewPart<MacroSheetPart>(), "xm:macrosheet"),
+                "international macro sheet" => (workbookPart.AddNewPart<InternationalMacroSheetPart>(), "xm:macrosheet"),
+                _ => throw new ArgumentOutOfRangeException(nameof(sheetKind))
+            };
+            string content;
+            switch (linkKind)
+            {
+                case "drawing":
+                    var drawingsPart = sheetPart.AddNewPart<DrawingsPart>();
+                    Write(drawingsPart, $"<xdr:wsDr xmlns:xdr='{SheetDrawing}'><xdr:absoluteAnchor><xdr:pos x='0' y='0'/><xdr:ext cx='900' cy='900'/><xdr:sp macro='' textlink='{link}'><xdr:nvSpPr><xdr:cNvPr id='2' name='Shape'/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>");
+                    content = $"<drawing r:id='{sheetPart.GetIdOfPart(drawingsPart)}'/>";
+                    break;
+                case "VML":
+                    var vmlPart = sheetPart.AddNewPart<VmlDrawingPart>();
+                    Write(vmlPart, $"<xml xmlns:v='urn:schemas-microsoft-com:vml' xmlns:x='urn:schemas-microsoft-com:office:excel'><v:shape id='_x0000_s1025'><x:ClientData ObjectType='Drop'><x:FmlaLink>{link}</x:FmlaLink></x:ClientData></v:shape></xml>");
+                    content = $"<legacyDrawing r:id='{sheetPart.GetIdOfPart(vmlPart)}'/>";
+                    break;
+                case "control":
+                    // The SDK reads this part as a ControlPropertiesPart, but it can't create that part here.
+                    var controlPart = sheetPart.AddExtendedPart($"{Relationships}/ctrlProp", "application/vnd.ms-excel.controlproperties+xml", ".xml", "rIdX");
+                    Write(controlPart, $"<formControlPr xmlns='{Spreadsheet2010}' objectType='Drop' fmlaLink='{link}'/>");
+                    content = $"<controls><control shapeId='1025' r:id='rIdX'><controlPr linkedCell='{link}' listFillRange='{link}'/></control></controls>";
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(linkKind));
+            }
+
+            Write(sheetPart, $"<{rootName} xmlns='{PackageEditor.Main}' xmlns:xm='http://schemas.microsoft.com/office/excel/2006/main' xmlns:r='{Relationships}'><sheetViews><sheetView workbookViewId='0'/></sheetViews>{content}</{rootName}>");
+            workbookPart.Workbook!.Sheets!.Append(new Sheet { Name = "Sheet", SheetId = 100, Id = workbookPart.GetIdOfPart(sheetPart) });
+        }
+
+        stream.Position = 0;
+        return stream;
+    }
+
+    /// <summary>
     /// Read the links of each place. The method also checks that the macros and the link of the OLE object are the same as before.
     /// </summary>
     internal static Dictionary<string, List<string>> ReadLinks(MemoryStream stream)
@@ -153,7 +224,7 @@ internal static class DrawingLinkFile
         foreach (var (relId, sheetPart) in document.WorkbookPart!.Parts.Select(part => (part.RelationshipId, part.OpenXmlPart)))
         {
             var isChartSheet = sheetPart is ChartsheetPart;
-            foreach (var part in GetParts(sheetPart).Append(sheetPart).Where(part => part is WorksheetPart or DrawingsPart or ChartDrawingPart or ControlPropertiesPart or VmlDrawingPart))
+            foreach (var part in GetParts(sheetPart).Append(sheetPart).Where(part => part is WorksheetPart or DialogsheetPart or DrawingsPart or ChartDrawingPart or ControlPropertiesPart or VmlDrawingPart))
             {
                 var text = ReadText(part);
                 foreach (var element in XElement.Parse(text.Replace("<br>", "")).DescendantsAndSelf())

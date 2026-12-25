@@ -436,7 +436,7 @@ namespace ClosedXML.Excel
             }
 
             TableSlicerWriter.DeleteCaches(workbookPart, context);
-            DrawingReferenceWriter.UpdateReferences(workbookPart, DrawingReferences, context);
+            DrawingReferenceWriter.UpdateReferences(workbookPart, this, context);
 
             if (options.GenerateCalculationChain)
             {
