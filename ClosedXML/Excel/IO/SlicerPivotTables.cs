@@ -14,8 +14,8 @@ namespace ClosedXML.Excel.IO
     /// <summary>
     /// The pivot tables that the slicer caches and the timeline caches of the source package refer to. A reference has the id of
     /// a sheet and the name of a pivot table. A name can change its meaning, because the user can delete or rename a pivot table.
-    /// Thus the workbook keeps the pivot table of each reference from the load on. For the
-    /// same reason, it keeps the pivot cache and the selected values of each slicer in <see cref="XLPivotSlicer"/>.
+    /// Thus the workbook keeps the pivot table of each reference from the load on. For the same reason, it keeps the pivot cache and
+    /// the selected values of each slicer in <see cref="XLPivotSlicer"/>.
     /// </summary>
     internal sealed class SlicerPivotTables
     {

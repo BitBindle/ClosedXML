@@ -26,6 +26,7 @@ internal class PivotCacheDateTests
         ("duration of 60 days", TimeSpan.FromDays(60), "1900-02-28T00:00:00"),
         ("duration of 61 days", TimeSpan.FromDays(61), "1900-03-01T00:00:00"),
         ("negative duration", TimeSpan.FromHours(-6), "1899-12-29T18:00:00"),
+        ("negative duration of days", new TimeSpan(-50, -6, 0, 0), "1899-11-09T18:00:00"),
         ("date below one", new DateTime(1899, 12, 31, 14, 30, 0), "1899-12-30T14:30:00"),
         ("first date", new DateTime(1900, 1, 1), "1899-12-31T00:00:00"),
         ("date in January", new DateTime(1900, 1, 5), "1900-01-04T00:00:00"),
@@ -318,6 +319,141 @@ internal class PivotCacheDateTests
         filter.AddSelectedValue(value);
 
         Assert.AreEqual((XLCellValue)value, filter.SelectedValues.Single());
+    }
+
+    /// <summary>
+    /// Excel has no dates before 1900. The pivot cache has a negative duration as a date before 1899-12-30, and a file of a different
+    /// program can also have such a date.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Filter_accepts_the_date_of_the_file([Values] bool isLoaded)
+    {
+        using var wb = CreateWorkbook(TimeSpan.FromHours(-6), TimeSpan.FromHours(-30), new TimeSpan(14, 30, 0));
+        using var file = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(file);
+        var filter = GetFilter(isLoaded ? loaded : wb);
+
+        filter.AddSelectedValue(new DateTime(1899, 12, 29, 18, 0, 0));
+
+        Assert.AreEqual(new DateTime(1899, 12, 29, 18, 0, 0), filter.SelectedValues.Single().GetDateTime());
+        Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(new DateTime(1899, 12, 30, 18, 0, 0)));
+    }
+
+    /// <summary>
+    /// The number of an early <see cref="DateTime"/> has a negative day and a positive time of day.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Filter_selects_a_date_before_1899_and_not_the_day_before([Values] bool isLoaded)
+    {
+        var dates = new[] { new DateTime(1850, 5, 4), new DateTime(1850, 5, 5), new DateTime(1850, 5, 5, 6, 0, 0), new DateTime(1850, 5, 7, 18, 0, 0) };
+        var cellDates = isLoaded ? Enumerable.Range(1, dates.Length).Select(day => new DateTime(2024, 1, day)).ToArray() : dates;
+        foreach (var date in dates)
+        {
+            using var wb = CreateWorkbook(cellDates.Select(value => (XLCellValue)value).ToArray());
+            using var file = PackageEditor.Save(wb);
+            foreach (var part in new[] { "pivotCache/pivotCacheDefinition1.xml", "pivotCache/pivotCacheRecords1.xml" })
+                PackageEditor.Edit(file, part, xml => dates.Zip(cellDates).Aggregate(xml, (text, pair) => text.Replace(pair.Second.ToString("s"), pair.First.ToString("s"))));
+
+            CollectionAssert.AreEqual(dates.Select(value => value.ToString("s")), ReadRecords(file, 0));
+            using var loaded = new XLWorkbook(file);
+            var filter = GetFilter(isLoaded ? loaded : wb);
+
+            filter.AddSelectedValue(date);
+
+            Assert.AreEqual(date, filter.SelectedValues.Single().GetDateTime());
+        }
+    }
+
+    /// <summary>
+    /// Each date of a file has a different value in the API, and the API finds the date again by this value.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Each_date_of_the_file_has_its_own_value()
+    {
+        var times = new[] { TimeSpan.Zero, new TimeSpan(0, 0, 0, 0, 1), new TimeSpan(6, 0, 0), new TimeSpan(14, 30, 0), new TimeSpan(0, 23, 59, 59, 999) };
+        var firstDays = new[] { new DateTime(1, 1, 1), new DateTime(1, 1, 2), new DateTime(99, 12, 31), new DateTime(100, 1, 1), new DateTime(100, 1, 2) };
+        var days = Enumerable.Range(0, (new DateTime(1900, 3, 6) - new DateTime(1800, 1, 1)).Days).Select(day => new DateTime(1800, 1, 1).AddDays(day));
+        var dates = firstDays.Concat(days).SelectMany(day => times.Select(time => day + time)).ToList();
+        var items = new XLPivotCacheSharedItems();
+        dates.ForEach(items.AddDateTime);
+
+        var values = items.GetCellValues().ToList();
+
+        CollectionAssert.AllItemsAreUnique(values.Select(value => value.GetUnifiedNumber()));
+        for (var i = 0; i < dates.Count; i++)
+        {
+            var date = dates[i];
+            Assert.AreEqual(date, XLPivotCacheValue.ToPivotDate(values[i]));
+            if (date.Year < 100)
+                continue;
+
+            // The value of the file has the same meaning. A time and an early date of a cell are one day later.
+            var isCellDate = date >= new DateTime(1899, 12, 30) && date < new DateTime(1900, 3, 1);
+            if (!isCellDate)
+                Assert.AreEqual((XLCellValue)date, values[i]);
+            else if (date < new DateTime(1900, 2, 28))
+                Assert.AreEqual((XLCellValue)date.AddDays(1), values[i]);
+
+            if (date < new DateTime(1899, 12, 31) || !isCellDate)
+                Assert.AreEqual(date, XLPivotCacheValue.ToPivotDate(date));
+
+            Assert.AreEqual(date, XLPivotCacheValue.ToPivotDate(date - new DateTime(1899, 12, 30)));
+        }
+    }
+
+    /// <summary>
+    /// The filter gets the same values after a save and a load.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Selected_values_select_the_same_dates_again()
+    {
+        var random = new Random(3);
+        for (var i = 0; i < 25; i++)
+        {
+            var values = Enumerable.Range(0, 8).Select(_ => GetValue()).ToArray();
+            using var wb = CreateWorkbook(values);
+            using var file = PackageEditor.Save(wb);
+            CollectionAssert.AreEqual(values.Select(value => GetPivotDate(value).ToString("s")), ReadRecords(file, 0));
+            AssertNoChange(file);
+            using var loaded = new XLWorkbook(file);
+            GetFilter(loaded).AddSelectedValues(values.Take(3));
+            var selected = GetFilter(loaded).SelectedValues;
+            GetPivotTable(loaded).ReportFilters.Remove("a");
+            GetPivotTable(loaded).ReportFilters.Add("a").AddSelectedValues(selected);
+            using var saved = PackageEditor.Save(loaded);
+            using var loadedAgain = new XLWorkbook(saved);
+
+            CollectionAssert.AreEquivalent(selected, GetFilter(loadedAgain).SelectedValues);
+            CollectionAssert.AreEquivalent(values.Take(3).Select(GetPivotDate).Distinct(), selected.Select(XLPivotCacheValue.ToPivotDate));
+            Assert.AreEqual(ReadSharedItems(file, 0), ReadSharedItems(saved, 0));
+            Assert.AreEqual(ReadRecords(file, 0), ReadRecords(saved, 0));
+        }
+
+        XLCellValue GetValue()
+        {
+            // Many values have the same time on a different day.
+            var time = TimeSpan.FromHours(random.Next(4) * 6);
+            return random.Next(4) switch
+            {
+                0 => new DateTime(1800, 1, 1).AddDays(random.Next(36588)) + time,
+                1 => new DateTime(1899, 12, 27).AddDays(random.Next(8)) + time,
+                2 => new DateTime(1900, 2, 26).AddDays(random.Next(8)) + time,
+                _ => TimeSpan.FromDays(random.Next(-4, 64)) + time
+            };
+        }
+
+        static DateTime GetPivotDate(XLCellValue value)
+        {
+            if (value.IsTimeSpan)
+                return new DateTime(1899, 12, 30) + value.GetTimeSpan();
+
+            var date = value.GetDateTime();
+            return date >= new DateTime(1899, 12, 31) && date < new DateTime(1900, 3, 1) ? date.AddDays(-1) : date;
+        }
     }
 
     /// <summary>

@@ -309,44 +309,21 @@ namespace ClosedXML.Excel
         /// <returns>Index in shared items.</returns>
         internal int GetOrAddSharedItem(XLCellValue value)
         {
-            var candidates = GetCandidates(value);
-            foreach (var candidate in candidates)
-            {
-                var sharedItemsIndex = _sharedItems.IndexOf(candidate);
-                if (sharedItemsIndex >= 0)
-                    return sharedItemsIndex;
-            }
+            // The pivot cache has a time as a date. A user can also use the date of the file.
+            if (value.IsDateTime || value.IsTimeSpan)
+                value = XLPivotCacheValue.FromPivotDate(XLPivotCacheValue.ToPivotDate(value));
+
+            var sharedItemsIndex = _sharedItems.IndexOf(value);
+            if (sharedItemsIndex >= 0)
+                return sharedItemsIndex;
 
             // Not in shared items, make sure it actually is present.
-            foreach (var candidate in candidates)
-            {
-                if (!ContainsRecord(candidate))
-                    continue;
+            if (!ContainsRecord(value))
+                throw new ArgumentException($"Value '{value}' not among cache field values.");
 
-                _sharedItems.Add(candidate);
-                return _sharedItems.Count - 1;
-            }
+            _sharedItems.Add(value);
 
-            throw new ArgumentException($"Value '{value}' not among cache field values.");
-        }
-
-        /// <summary>
-        /// Get the values of the field that can mean the <paramref name="value"/>. The best one is first.
-        /// </summary>
-        private List<XLCellValue> GetCandidates(XLCellValue value)
-        {
-            if (!value.IsDateTime && !value.IsTimeSpan)
-                return [value];
-
-            // The pivot cache has a time as a date.
-            var pivotDate = XLPivotCacheValue.ToPivotDate(value);
-            var candidates = new List<XLCellValue> { XLPivotCacheValue.FromPivotDate(pivotDate) };
-
-            // A user can use the date 1899-12-30T14:30 of the file for the time 14:30.
-            if (value.IsDateTime && value.GetUnifiedNumber() < 0)
-                candidates.Add(XLPivotCacheValue.FromPivotDate(pivotDate.AddDays(1)));
-
-            return candidates;
+            return _sharedItems.Count - 1;
         }
 
         /// <summary>
