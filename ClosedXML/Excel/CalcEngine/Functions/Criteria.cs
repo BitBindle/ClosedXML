@@ -201,7 +201,7 @@ internal class Criteria
     private bool CompareText(ScalarValue value, string actual)
     {
         // A text criterion can be the name of a logical or an error value in another language. The order of two
-        // texts depends on the language. Wildcard.Matches records the equality of two texts.
+        // texts depends on the language. EqualsText records the equality of two texts.
         if (CalculationRecorder.Current is { } recorder &&
             (value.IsLogical || value.IsError || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
             recorder.Locale();
@@ -228,7 +228,11 @@ internal class Criteria
 
         // A criterion without a wildcard also matches the texts that the operator = matches, for example ß and ss. A
         // longer criterion never matches.
-        return actual.Length <= 255 && !actual.AsSpan().ContainsAny('*', '?', '~') && XLTextComparer.Equals(text, actual, _culture);
+        if (actual.Length > 255 || actual.AsSpan().ContainsAny('*', '?', '~'))
+            return false;
+
+        CalculationRecorder.Current?.LocaleOfEquality(text, actual);
+        return XLTextComparer.Equals(text, actual, _culture);
     }
 
     private int CompareOrder(string text, string actual)

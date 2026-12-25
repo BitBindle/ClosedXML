@@ -30,6 +30,18 @@ internal sealed class CalculationRecorder
         XLCalculationRecordKind.EngineDifference,
     };
 
+    /// <summary>
+    /// The letters that some languages have in their alphabet, with the two letters that replace them in other languages. The
+    /// Danish <c>å</c> is the same as <c>aa</c>.
+    /// </summary>
+    private static readonly (string Letter, string Replacement)[] LettersOfAlphabets =
+    {
+        ("æÆ", "ae"),
+        ("œŒ", "oe"),
+        ("þÞ", "th"),
+        ("åÅ\u212B\u030A", "aa"),
+    };
+
     private readonly ICollection<XLCalculationRecord> _records;
     private XLWorksheet? _sheet;
     private Point _point;
@@ -171,13 +183,53 @@ internal sealed class CalculationRecorder
     }
 
     /// <summary>
-    /// Records a locale operation for an equality of two texts when both texts have the letter i in one of its forms.
-    /// Only these letters are equal without case in one language and not equal in another.
+    /// Records a locale operation for a match of two texts character by character, when both texts have the letter i in
+    /// one of its forms. The upper case of only these letters depends on the language.
     /// </summary>
     internal void LocaleIfBothHaveLetterI(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
     {
         if (HasLetterI(first) && HasLetterI(second))
             Locale();
+    }
+
+    /// <summary>
+    /// Records a locale operation for an equality of two texts that <see cref="XLTextComparer"/> compares. The result can depend
+    /// on the language in these cases:
+    /// <list type="bullet">
+    ///   <item>Both texts have the letter i in one of its forms.</item>
+    ///   <item>One text has a letter such as <c>æ</c>, and the other text has the two letters that replace it, for example
+    ///   <c>ae</c>. In a language with <c>æ</c> in its alphabet, these texts are different.</item>
+    /// </list>
+    /// </summary>
+    internal void LocaleOfEquality(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
+    {
+        if ((HasLetterI(first) && HasLetterI(second)) || HasReplacement(first, second) || HasReplacement(second, first))
+            Locale();
+
+        static bool HasReplacement(ReadOnlySpan<char> text, ReadOnlySpan<char> otherText)
+        {
+            foreach (var (letter, replacement) in LettersOfAlphabets)
+            {
+                if (text.IndexOfAny(letter) >= 0 && otherText.Contains(replacement, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Records a locale operation for a text that a set compares with other texts, when the text has a letter from
+    /// <see cref="LocaleOfEquality"/>.
+    /// </summary>
+    internal void LocaleOfSetItem(ReadOnlySpan<char> text)
+    {
+        LocaleIfLetterI(text);
+        foreach (var (letter, _) in LettersOfAlphabets)
+        {
+            if (text.IndexOfAny(letter) >= 0)
+                Locale();
+        }
     }
 
     private static bool HasLetterI(ReadOnlySpan<char> text) => text.IndexOfAny("iIıİ") >= 0;

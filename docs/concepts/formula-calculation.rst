@@ -226,14 +226,22 @@ overload with records to find the formula cells that use such an operation:
    foreach (var (cell, kind) in records)
        Console.WriteLine($"{cell.Address}: {kind}");
 
-``XLCalculationRecordKind.LocaleOperation`` marks a conversion of a text with a
-digit to a number or a date, a conversion of a number or a logical value to a
-text, a text read as a logical value, a criterion with the name of a logical or
-an error value in English or German, a text criterion on a logical or an error
-value, an order comparison of two texts, an equality of two texts that both
-have ``i``, ``I``, ``ı`` or ``İ``, ``TEXT``, ``FIXED`` and ``DOLLAR`` of a
-number, and ``UPPER``, ``LOWER`` and ``PROPER`` of a text with one of these
-letters.
+``XLCalculationRecordKind.LocaleOperation`` marks these operations:
+
+* A conversion of a text with a digit to a number or a date.
+* A conversion of a number or a logical value to a text.
+* A text read as a logical value.
+* A criterion with the name of a logical or an error value in English or German.
+* A text criterion on a logical or an error value.
+* An order comparison of two texts.
+* An equality of two texts that both have ``i``, ``I``, ``ı`` or ``İ``.
+* An equality of a text with ``æ``, ``œ``, ``þ`` or ``å`` and a text with
+  ``ae``, ``oe``, ``th`` or ``aa``.
+* ``UNIQUE`` of a text with ``i``, ``I``, ``ı``, ``İ``, ``æ``, ``œ``, ``þ`` or
+  ``å``.
+* ``TEXT``, ``FIXED`` and ``DOLLAR`` of a number.
+* ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
+  ``İ``.
 
 ``XLCalculationRecordKind.EngineDifference`` marks these texts:
 

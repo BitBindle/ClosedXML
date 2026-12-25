@@ -358,7 +358,7 @@ internal static class DynamicArrays
             if (matchMode == 0 && item.TryPickText(out var text, out _) && target.TryPickText(out var targetText, out _))
             {
                 // The equality of two texts depends on the language less often than their order.
-                CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, targetText);
+                CalculationRecorder.Current?.LocaleOfEquality(text, targetText);
                 if (XLTextComparer.Equals(text, targetText, ctx.Culture))
                     return index;
 
@@ -590,8 +590,8 @@ internal static class DynamicArrays
                 var value = _lines[line, column];
                 if (value.TryPickText(out var text, out _))
                 {
-                    // The equality of texts with this letter depends on the language.
-                    CalculationRecorder.Current?.LocaleIfLetterI(text);
+                    // The equality of texts with some letters depends on the language.
+                    CalculationRecorder.Current?.LocaleOfSetItem(text);
                     hash.Add(text, _textComparer);
                 }
                 else if (value.IsNumber)

@@ -73,6 +73,19 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"kiwi\"=\"pear\"")]
         [TestCase("\"a\"<>\"\u0130\"")]
         [TestCase("1<2")]
+        // An equality of a letter that only some languages have in their alphabet, and the two letters that replace it.
+        [TestCase("\"\u00E6\"=\"ae\"", Locale)]
+        [TestCase("\"OE\"<>\"\u0153\"", Locale)]
+        [TestCase("\"\u00DEor\"=\"thor\"", Locale)]
+        [TestCase("\"\u00E5\"=\"aa\"", Locale)]
+        [TestCase("\"\u00E6\"=\"\u00C6\"")]
+        [TestCase("\"\u00E6\"=\"b\"")]
+        [TestCase("\"\u00DF\"=\"ss\"")]
+        [TestCase("COUNTIF(F1,\"ae\")", Locale)]
+        [TestCase("COUNTIF(F1,\"<>AE\")", Locale)]
+        [TestCase("COUNTIF(F1,\"b\")")]
+        [TestCase("COUNTIF(F1,\"ae*\")")]
+        [TestCase("DCOUNTA(F1:F2,\"AE\",F1:F2)", Locale)]
         // An approximate lookup of a text.
         [TestCase("MATCH(\"b\",A1:A3,1)", Locale)]
         [TestCase("VLOOKUP(\"b\",A1:B3,2)", Locale)]
@@ -346,6 +359,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("B3").Value = 3;
             ws.Cell("C1").Value = true;
             ws.Cell("D1").Value = "kiwi";
+            ws.Cell("F1").Value = "\u00E6";
             ws.Cell("E1").FormulaA1 = formula;
             return wb;
         }

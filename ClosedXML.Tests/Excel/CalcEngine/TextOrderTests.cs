@@ -92,6 +92,25 @@ internal class TextOrderTests
         Assert.AreEqual("a!b,a_b,coop,co-op,Coop,Co-op,coops", string.Join(",", ws.Cells("A1:A7").Select(cell => cell.Value)));
     }
 
+    [TestCase("\u304B\u304D,\u304B\u304D!,\u30AB\u30A2")]
+    [TestCase("ad,ad!,\uFF41c")]
+    [TestCase("a,A,a!,A!,B")]
+    [Issue("253")]
+    public void Sort_with_case_does_not_depend_on_the_order_of_the_input(string expected)
+    {
+        var texts = expected.Split(',');
+        for (var i = 0; i < texts.Length; ++i)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(texts.Skip(i).Concat(texts.Take(i)).ToArray());
+
+            ws.Range(1, 1, texts.Length, 1).Sort(1, XLSortOrder.Ascending, matchCase: true);
+
+            Assert.AreEqual(expected, string.Join(",", ws.CellsUsed().Select(cell => cell.Value)));
+        }
+    }
+
     [Test]
     [Issue("253")]
     public void Operators_and_exact_search_have_the_equality_of_Excel()
@@ -214,25 +233,43 @@ internal class TextOrderTests
 
     [Test]
     [Issue("253")]
-    public void Comparer_gives_one_order_for_all_texts([Values("en-US", "de-DE", "cs-CZ", "")] string culture)
+    public void Comparer_gives_one_order_for_all_texts(
+        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "es-ES", "is-IS", "ja-JP", "hu-HU", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
     {
-        // The comparer does not have the order of ≤, but the order must stay the same with each other text.
-        var texts = Groups.SelectMany(group => group)
-            .Concat(["\u22645", "\u2264 5", "x\u2264", "x!", "a\u2009b", "a\nb", "m\u00B2", "m2", "m\u00B2a", "m2b", "\u00E9-a", "e\u0301-a", "\u00E9a-", "Ma\u00DF", "MASS", "\u1E9E", ""])
-            .ToArray();
-        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture));
+        // The comparer does not have the order of all these texts, but the order must stay the same with each other text.
+        string[] letters =
+        [
+            "\u22645", "\u2264 5", "x\u2264", "x!", "a\u2009b", "a\nb", "a\u0001", "a\u0001b", "\u00E9-a", "e\u0301-a", "\u00E9a-",
+            "Ma\u00DF", "MASS", "\u1E9E", "", "\u0131", "\u0130", "\u00E5", "\u00C5", "A\u030A", "aa!", "AA-", "\u00C6!", "ccs", "cscs",
+            "\u00E9 b", "e c", "E b", "\u00E9!b", "e!c", "a!", "B", "B!", "B-", "ad!", "AD", "Ad", "A-d",
+        ];
+        string[] digits =
+        [
+            "m2", "M2", "\u33A1", "m\u00B2", "m\u2082", "m\u00B2a", "m2b", "\u33A1b", "m-2", "m-\u00B2", "\u33A1-", "2\u00B2", "\u00B22", "22",
+            "H1", "H\u2460", "H\u00B9", "\u2460", "\u00B9", "\u2116", "No", "\u338F", "kg", "\u00AA", "TM", "\u00BD",
+        ];
+        string[] japanese =
+        [
+            "\uFF41", "\uFF41c", "\uFF21c", "\uFF41!", "\u304B\u304D", "\u304B\u304D!", "\u30AB\u30A2", "\u30AB\u30AD", "\uFF76\uFF77",
+            "\u30AB\u30FC", "\u304C", "\u304B\u3099", "\u6F22", "\u6F22-", "\u3005",
+        ];
+        var texts = Groups.SelectMany(group => group).Concat(letters).Concat(digits).Concat(japanese).ToArray();
+        var comparer = new XLTextComparer(CultureInfo.GetCultureInfo(culture), ignoreCase);
         System.Array.Sort(texts, comparer);
+        var ranks = new int[texts.Length];
+        for (var i = 1; i < texts.Length; ++i)
+            ranks[i] = ranks[i - 1] + (comparer.Compare(texts[i - 1], texts[i]) == 0 ? 0 : 1);
 
         for (var i = 0; i < texts.Length; ++i)
         {
             for (var j = i; j < texts.Length; ++j)
             {
-                var result = comparer.Compare(texts[i], texts[j]);
-                Assert.LessOrEqual(result, 0, $"{texts[i]} {texts[j]}");
-                Assert.AreEqual(Math.Sign(result), -Math.Sign(comparer.Compare(texts[j], texts[i])), $"{texts[i]} {texts[j]}");
-                Assert.AreEqual(result == 0, comparer.Equals(texts[i], texts[j]), $"{texts[i]} {texts[j]}");
-                if (result == 0)
-                    Assert.AreEqual(comparer.GetHashCode(texts[i]), comparer.GetHashCode(texts[j]), $"{texts[i]} {texts[j]}");
+                var expected = Math.Sign(ranks[i] - ranks[j]);
+                if (Math.Sign(comparer.Compare(texts[i], texts[j])) != expected ||
+                    Math.Sign(comparer.Compare(texts[j], texts[i])) != -expected ||
+                    comparer.Equals(texts[i], texts[j]) != (expected == 0) ||
+                    (expected == 0 && comparer.GetHashCode(texts[i]) != comparer.GetHashCode(texts[j])))
+                    Assert.Fail($"{texts[i]} {texts[j]} {expected}");
             }
         }
     }
@@ -245,7 +282,11 @@ internal class TextOrderTests
     [TestCase("is-IS", "\u00FE", "z", 1)]
     [TestCase("sv-SE", "a-\u00E4", "az", 1)]
     [TestCase("cs-CZ", "c-h", "h", 1)]
+    [TestCase("hu-HU", "ccs", "cscs", 0)]
     [TestCase("en-US", "2\u2082", "2\u00B2", -1)]
+    [TestCase("en-US", "m2", "\u33A1", 0)]
+    [TestCase("en-US", "\u33A1", "m\u00B2", -1)]
+    [TestCase("en-US", "a-m\u00B2", "am\u00B2", 1)]
     [TestCase("en-US", "\uFB00\uFB01\uFB02", "fffifl", 0)]
     [TestCase("en-US", "\u00E9-a", "e\u0301-a", 0)]
     [Issue("253")]
@@ -291,6 +332,7 @@ internal class TextOrderTests
         Assert.AreEqual(comparer.GetHashCode(sharp), comparer.GetHashCode(letters));
         Assert.Less(comparer.Compare(sharp, letters + "-"), 0);
     }
+
     /// <summary>
     /// A cell removes the first apostrophe of a text, because it is the quote prefix.
     /// </summary>

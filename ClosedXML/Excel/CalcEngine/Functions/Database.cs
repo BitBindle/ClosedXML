@@ -219,7 +219,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!database[0, column].ToText(ctx.Culture).TryPickT0(out var text, out _))
                     continue;
 
-                CalculationRecorder.Current?.LocaleIfBothHaveLetterI(text, labelText);
+                CalculationRecorder.Current?.LocaleOfEquality(text, labelText);
                 if (XLTextComparer.Equals(text, labelText, ctx.Culture))
                     return column;
             }

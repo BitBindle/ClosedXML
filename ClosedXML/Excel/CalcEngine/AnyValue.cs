@@ -625,8 +625,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// </returns>
         private static OneOf<int, XLError> CompareValues(ScalarValue left, ScalarValue right, CultureInfo culture, bool order)
         {
-            // The order of two texts depends on the language. The equality of two texts depends on the language
-            // only when both texts have the letter i, e.g. in Turkish.
+            // The order of two texts depends on the language. The equality of two texts depends on the language only for
+            // some letters, e.g. i in Turkish and æ in Danish.
             if (left.IsText && right.IsText)
             {
                 if (order)
@@ -635,7 +635,7 @@ namespace ClosedXML.Excel.CalcEngine
                 }
                 else
                 {
-                    CalculationRecorder.Current?.LocaleIfBothHaveLetterI(left.GetText(), right.GetText());
+                    CalculationRecorder.Current?.LocaleOfEquality(left.GetText(), right.GetText());
 
                     // An equality is faster than an order.
                     return XLTextComparer.Equals(left.GetText(), right.GetText(), culture) ? 0 : 1;
