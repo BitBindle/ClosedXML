@@ -25,6 +25,50 @@ namespace ClosedXML.Excel.IO
             return $"rId{number}";
         }
 
+        /// <summary>
+        /// Write a changed source to the part of a cache that no pivot table on a worksheet uses. The other content of the part
+        /// stays the same. If the source has no change, the method does not change the part.
+        /// </summary>
+        internal static void UpdateSource(PivotTableCacheDefinitionPart cachePart, IXLPivotSource source)
+        {
+            if (cachePart.PivotCacheDefinition?.CacheSource is not { } cacheSource)
+                return;
+
+            if (source is XLPivotSourceReference reference && cacheSource.WorksheetSource is { } worksheetSource)
+            {
+                if (reference.Equals(PivotTableCacheDefinitionPartReader.ParsePivotSourceReference(cacheSource)))
+                    return;
+
+                if (reference.UsesName)
+                {
+                    worksheetSource.Name = reference.Name;
+                }
+                else
+                {
+                    worksheetSource.Reference = reference.Area.Value.Area.ToString();
+                    worksheetSource.Sheet = reference.Area.Value.Name;
+                }
+            }
+            else if (source is XLPivotSourceConsolidation consolidation &&
+                     PivotTableCacheDefinitionPartReader.ParsePivotSourceReference(cacheSource) is XLPivotSourceConsolidation oldConsolidation)
+            {
+                var elements = cacheSource.Consolidation!.RangeSets!.Elements<RangeSet>();
+                foreach (var (element, rangeSet, oldRangeSet) in elements.Zip(consolidation.RangeSets, oldConsolidation.RangeSets))
+                {
+                    if (rangeSet.UsesName)
+                    {
+                        if (rangeSet.TableOrName != oldRangeSet.TableOrName)
+                            element.Name = rangeSet.TableOrName;
+                    }
+                    else if (rangeSet.Area != oldRangeSet.Area)
+                    {
+                        element.Reference = rangeSet.Area.Value.Area.ToString();
+                        element.Sheet = rangeSet.Area.Value.Name;
+                    }
+                }
+            }
+        }
+
         internal static void GenerateContent(
             PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart,
             XLPivotCache pivotCache,
