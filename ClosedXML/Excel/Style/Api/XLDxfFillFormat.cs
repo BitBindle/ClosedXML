@@ -79,6 +79,13 @@ internal class XLDxfFillFormat : IXLFill
 
     internal void SetValue(IXLFill value)
     {
+        // The fill of a differential format can have automatic colors.
+        if (value is XLDxfFillFormat original)
+        {
+            Modify(static (_, pattern) => new XLDifferentialFillValue(pattern), original.Resolve(static fill => fill.Pattern, _default));
+            return;
+        }
+
         // The original should be valid and consistent.
         Modify(static (_, patternFill) => new XLDifferentialFillValue(new XLPatternFill
         {

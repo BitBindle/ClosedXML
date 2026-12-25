@@ -1137,6 +1137,23 @@ public class FilterSettingsTests
 
     [Test]
     [Issue("248")]
+    public void Copy_of_a_differential_fill_keeps_the_automatic_colors()
+    {
+        const string fill = """<patternFill patternType="solid"><fgColor auto="1" /><bgColor auto="1" /></patternFill>""";
+        using var file = CreateFileWithFill(fill);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var style = ws.ConditionalFormats.Single().Style;
+
+        ws.Range("K1:K2").AddConditionalFormat().WhenIsBlank().Fill = style.Fill;
+        ws.ConditionalFormats.Remove(format => format.Range.RangeAddress.ToString() == "H1:H2");
+
+        Assert.AreEqual("K1:K2", ws.ConditionalFormats.Single().Range.RangeAddress.ToString());
+        AssertFill(fill, wb);
+    }
+
+    [Test]
+    [Issue("248")]
     public void New_pattern_replaces_an_automatic_background()
     {
         using var file = CreateFileWithFill("""<patternFill patternType="none"><bgColor auto="1" /></patternFill>""");

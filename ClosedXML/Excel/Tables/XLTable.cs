@@ -1868,7 +1868,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Gets the rows that the insert of the data writes, and their count. A transposed record is a column. A
-        /// record can allow only one read, so the insert uses the rows that gave the count.
+        /// transposed record can allow only one read, so the insert uses the rows that gave the count.
         /// </summary>
         /// <exception cref="ArgumentException">The sheet has no space for all columns of the data.</exception>
         private (IEnumerable<IEnumerable<XLCellValue>> Rows, int PropCount, int RowCount) GetInsertedRows<T>(T[] data, bool transpose)
@@ -1881,6 +1881,10 @@ namespace ClosedXML.Excel
             if (!transpose && data.All(static record => record is ICollection))
             {
                 columnCount = data.Cast<ICollection>().Aggregate(columnCount, static (max, record) => Math.Max(max, record.Count));
+            }
+            else if (!transpose && data.All(static record => record is DataRow))
+            {
+                columnCount = data.Cast<DataRow>().Aggregate(columnCount, static (max, row) => Math.Max(max, row.Table.Columns.Count));
             }
             else if (!transpose && !HaveSameWidth(data))
             {
