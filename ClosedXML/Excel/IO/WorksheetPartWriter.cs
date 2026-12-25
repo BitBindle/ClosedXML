@@ -40,7 +40,10 @@ namespace ClosedXML.Excel.IO
             SaveContext context)
         {
             var worksheetDom = GetWorksheetDom(partIsEmpty, worksheetPart, xlWorksheet, options, context);
+            DrawingReferenceWriter.UpdateControls(worksheetDom, worksheetPart, xlWorksheet, context);
             StreamToPart(worksheetDom, worksheetPart, xlWorksheet, context, options);
+            var partUri = worksheetPart.Uri;
+            context.SourceActions.Add(() => xlWorksheet.Workbook.DrawingReferences.SetApplied(partUri));
         }
 
         /// <summary>
@@ -2131,6 +2134,15 @@ namespace ClosedXML.Excel.IO
 
                 if (pictures.Count > 0 && worksheetPart.DrawingsPart?.WorksheetDrawing is { } worksheetDrawing)
                     shapeIds.SetUniqueIds(worksheetDrawing);
+
+                // The ids of the shapes are unique now. Two sheets can have the same drawing part.
+                foreach (var picture in pictures.Cast<Drawings.XLPicture>().Where(picture => picture.LinkChangeCount > 0))
+                {
+                    if (!context.PictureLinkChangeCounts.TryGetValue(worksheetPart.DrawingsPart!, out var linkChangeCounts))
+                        context.PictureLinkChangeCounts.Add(worksheetPart.DrawingsPart!, linkChangeCounts = []);
+
+                    linkChangeCounts[GetPictureFromAnchor(anchors[picture])!.NonVisualPictureProperties!.NonVisualDrawingProperties!.Id!.Value] = picture.LinkChangeCount;
+                }
             }
             finally
             {

@@ -403,11 +403,11 @@ public class ChartReferenceTests
         foreach (var workbook in new[] { template, created, wb })
             workbook.Worksheet("Data").Row(1).InsertRowsAbove(1);
 
-        Assert.IsFalse(template.ChartReferences.HasChanges);
-        Assert.IsFalse(created.ChartReferences.HasChanges);
-        Assert.IsTrue(wb.ChartReferences.HasChanges);
+        Assert.IsFalse(template.DrawingReferences.HasChanges);
+        Assert.IsFalse(created.DrawingReferences.HasChanges);
+        Assert.IsTrue(wb.DrawingReferences.HasChanges);
         wb.Save();
-        Assert.IsFalse(wb.ChartReferences.HasChanges);
+        Assert.IsFalse(wb.DrawingReferences.HasChanges);
     }
 
     /// <summary>

@@ -154,6 +154,14 @@ namespace ClosedXML.Excel
             Delete(_worksheets[sheetName].Position);
         }
 
+        /// <summary>
+        /// Does the workbook still have the sheet of an element in the package?
+        /// </summary>
+        internal bool Contains(DocumentFormat.OpenXml.Spreadsheet.Sheet element)
+        {
+            return _worksheets.Values.Any(sheet => sheet.SheetId == element.SheetId?.Value && sheet.RelId == element.Id?.Value);
+        }
+
         public void Delete(Int32 position)
         {
             int wsCount = _worksheets.Values.Count(w => w.Position == position);
@@ -246,7 +254,7 @@ namespace ClosedXML.Excel
             // be enumerated here.
             yield return _workbook.CalcEngine;
             yield return _workbook.PivotCachesInternal;
-            yield return _workbook.ChartReferences;
+            yield return _workbook.DrawingReferences;
 
             foreach (var sheet in sheets)
             {

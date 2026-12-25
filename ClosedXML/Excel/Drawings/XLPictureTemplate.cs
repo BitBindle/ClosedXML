@@ -31,7 +31,13 @@ namespace ClosedXML.Excel.Drawings
             Width = width;
             Height = height;
             _relationships = relationships;
+            HasLink = DrawingReferenceWriter.HasLink(picture);
         }
+
+        /// <summary>
+        /// Does the picture have a link to cells? An example is a picture of the camera tool.
+        /// </summary>
+        internal Boolean HasLink { get; }
 
         /// <summary>
         /// The width of the loaded picture in pixels.
@@ -79,6 +85,17 @@ namespace ClosedXML.Excel.Drawings
             var picture = (Xdr.Picture)_picture.CloneNode(true);
             picture.Macro = null;
             return new XLPictureTemplate(picture, _clientData, Width, Height, _relationships);
+        }
+
+        /// <summary>
+        /// Get the template after changes of the workbook. The other template stays, because pictures of a different workbook can use it.
+        /// </summary>
+        internal XLPictureTemplate WithNewLinks(XLDrawingReferences.FormulaUpdater updater)
+        {
+            var picture = (Xdr.Picture)_picture.CloneNode(true);
+            return DrawingReferenceWriter.UpdateLinks(picture, updater)
+                ? new XLPictureTemplate(picture, _clientData, Width, Height, _relationships)
+                : this;
         }
 
         /// <summary>
