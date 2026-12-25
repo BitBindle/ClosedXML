@@ -59,6 +59,7 @@ namespace ClosedXML.Excel
             KeepsResults = isAfterCalculation && fieldsWithoutReferences.Count == 0 && !_newNames.ContainsValue(null);
             _columnsWithNewTotal = table.FieldsWithFunction
                 .Where(field => !isAfterCalculation || fieldsWithoutReferences.Contains(field) || !ColumnReferenceVisitor.CanReferTo(field.LastReadName))
+                .Where(field => field.HasFormulaOfFunction())
                 .Select(field => table.Area.LeftColumn + field.Index)
                 .ToHashSet();
         }

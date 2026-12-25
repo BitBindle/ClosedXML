@@ -390,6 +390,17 @@ namespace ClosedXML.Excel
         internal bool HasTotalWithFunction => totalsRowFunction is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom);
 
         /// <summary>
+        /// Does the totals cell have the formula of the function with the last read name? The user can replace the total of a
+        /// removed table, and the table does not see this change.
+        /// </summary>
+        internal bool HasFormulaOfFunction()
+        {
+            return HasTotalWithFunction &&
+                   table.ShownTotalsRow().Cell(Index + 1) is { HasFormula: true } cell &&
+                   GetFunctionOfFormula(cell.FormulaA1) == totalsRowFunction;
+        }
+
+        /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
         internal void KeepTotalsRowFormula() => HiddenTotalsRowFormula = GetCustomTotalsRowFormula();

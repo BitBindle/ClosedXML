@@ -273,10 +273,6 @@ namespace ClosedXML.Excel
             if (renamedFields.Count == 0 || !HasFormulas)
                 return;
 
-            // The rename skips the totals with a function, but the user can replace the total of a removed table.
-            if (IsRemoved && !isAfterCalculation)
-                ReadTotals();
-
             var rename = new XLFieldRename(this, renamedFields, isAfterCalculation);
             var workbook = Worksheet.Workbook;
             workbook.WorksheetsInternal.OnReferencesRenamed(rename);
