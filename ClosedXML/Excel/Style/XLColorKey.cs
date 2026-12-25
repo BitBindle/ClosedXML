@@ -16,11 +16,11 @@ namespace ClosedXML.Excel
 
         public override int GetHashCode()
         {
+            // Two equal keys can have a small difference between their tints, so the hash code does not use the tint.
             var hashCode = -331517974;
             hashCode = hashCode * -1521134295 + (int)ColorType;
             hashCode = hashCode * -1521134295 + (ColorType == XLColorType.Indexed ? Indexed : 0);
             hashCode = hashCode * -1521134295 + (ColorType == XLColorType.Theme ? (int)ThemeColor : 0);
-            hashCode = hashCode * -1521134295 + (ColorType == XLColorType.Theme ? ThemeTint.GetHashCode() : 0);
             hashCode = hashCode * -1521134295 + (ColorType == XLColorType.Color ? Color.ToArgb() : 0);
             return hashCode;
         }
