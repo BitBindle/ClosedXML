@@ -67,10 +67,16 @@ namespace ClosedXML.Excel
         {
             var documentType = GetSpreadsheetDocumentType(filePath);
 
-            filePath = GetRealPath(filePath);
+            filePath = Path.GetFullPath(filePath);
+            var attributes = GetFileAttributes(filePath);
+            var exists = attributes is not null;
+
+            // The system follows the links to an existing file, but it does not make a file or a directory behind a link.
+            if (!exists && (new FileInfo(filePath).LinkTarget is not null || !Directory.Exists(Path.GetDirectoryName(filePath))))
+                filePath = GetRealPath(filePath);
+
             // A new workbook does not replace a read-only file. In the other cases, the access rights of the process decide.
-            var exists = File.Exists(filePath);
-            if (exists && _loadSource == XLLoadSource.New && (File.GetAttributes(filePath) & FileAttributes.ReadOnly) != 0)
+            if (_loadSource == XLLoadSource.New && attributes?.HasFlag(FileAttributes.ReadOnly) == true)
                 throw new UnauthorizedAccessException($"Access to the path '{filePath}' is denied, the file is read-only.");
 
             // Without its source file, the workbook writes a new file from its model.
@@ -101,6 +107,23 @@ namespace ClosedXML.Excel
             }
 
             Run(context.SourceActions);
+        }
+
+        /// <summary>
+        /// Get the attributes of the file that the system finds for the path, or <c>null</c> if there is no file. On Linux,
+        /// <see cref="File.Exists"/> is also true for a link without a target.
+        /// </summary>
+        private static FileAttributes? GetFileAttributes(String filePath)
+        {
+            try
+            {
+                using var file = File.OpenHandle(filePath, share: FileShare.ReadWrite | FileShare.Delete);
+                return File.GetAttributes(file);
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
+            }
         }
 
         private Boolean IsSourceFile(String filePath)
@@ -138,7 +161,7 @@ namespace ClosedXML.Excel
                 }
 
                 var path = Path.Join(realPath, name);
-                if (links < maxLinks && new FileInfo(path).LinkTarget is { } target)
+                if (links < maxLinks && new FileInfo(path).LinkTarget is { } target && !IsVolume(target))
                 {
                     links++;
                     AddNames(target);
@@ -151,11 +174,15 @@ namespace ClosedXML.Excel
 
             return realPath;
 
+            // Windows can show a volume in a directory. The target is then the name of the volume, and not a path.
+            static Boolean IsVolume(String target) => OperatingSystem.IsWindows() && target.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase);
+
             void AddNames(String path)
             {
                 var root = Path.GetPathRoot(path)!;
+                // On Windows, a target such as \dir\file.xlsx starts at the root of the drive with the link.
                 if (root.Length > 0)
-                    realPath = Path.GetFullPath(root);
+                    realPath = realPath.Length > 0 ? Path.GetFullPath(root, realPath) : root;
 
                 foreach (var name in path[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Reverse())
                 {
