@@ -451,7 +451,7 @@ internal partial class StylesReader
 
     private XLFillFormatValue OnGradientFillParsed(List<(FractionOfOne Value, XLColor Color)> stop, XLGradientType type, double degree, double left, double right, double top, double bottom)
     {
-        var stops = stop.ToDictionary(x => x.Value, x => x.Color);
+        var stops = new XLGradientStops(stop.ToDictionary(x => x.Value, x => x.Color));
         switch (type)
         {
             case XLGradientType.Linear:

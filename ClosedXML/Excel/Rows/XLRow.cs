@@ -154,6 +154,9 @@ namespace ClosedXML.Excel
             var cellFormats = Worksheet.Internals.ColumnsCollection.Keys
                 .Select(column => (Column: column, Format: Worksheet.GetStyleValue(new Point(rowNum, column))))
                 .ToList();
+
+            // No filter can show a new row below the filter.
+            var isHidden = IsHidden && !Worksheet.IsLastFilteredRow(rowNum);
             foreach (var newRow in newRows)
             {
                 var internalRow = Worksheet.Internals.RowsCollection[newRow.RowNumber()];
@@ -161,7 +164,7 @@ namespace ClosedXML.Excel
                 internalRow.HeightChanged = HeightChanged;
                 internalRow.FormatValue = FormatValue; // Is within a worbook
                 internalRow.Collapsed = Collapsed;
-                internalRow.IsHidden = IsHidden;
+                internalRow.IsHidden = isHidden;
                 internalRow._outlineLevel = OutlineLevel;
 
                 // A new row gives a format to its cells in the columns that the sheet has. At that time, the row has no format.
@@ -497,11 +500,11 @@ namespace ClosedXML.Excel
             var source = AsRange();
             var target = (XLCell)row.FirstCell();
             var prepared = target.PrepareRangeCopy(source);
-            row.Clear();
             var newRow = (XLRow)row;
+            using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([newRow]);
             CopyPropertiesTo(newRow);
 
-            // The clear keeps the format of the target row, and a row without a format has the formats of its columns.
+            // The copy keeps the format of the target row, and a row without a format has the formats of its columns.
             if (FormatValue is null)
                 newRow.FormatValue = null;
 

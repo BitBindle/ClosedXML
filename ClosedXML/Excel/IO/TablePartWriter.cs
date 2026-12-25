@@ -90,8 +90,19 @@ namespace ClosedXML.Excel.IO
         {
             var reference = xlTable.RangeAddress.FirstAddress + ":" + xlTable.RangeAddress.LastAddress;
             var tableName = GetTableName(xlTable, context);
+            var workbook = xlTable.Worksheet.Workbook;
+
+            // A copy of a table and a table from a template have no old part. They have no connection with the data of a query.
+            var loadedTable = tableDefinitionPart.Table;
             var table = new Table
             {
+                TableType = loadedTable?.TableType,
+                ConnectionId = loadedTable?.ConnectionId,
+                Published = loadedTable?.Published,
+                Comment = xlTable.Comment is { } comment ? new StringValue(comment) : null,
+                HeaderRowCellStyle = GetStyleName(xlTable.CellStyles.HeaderRow, workbook),
+                DataCellStyle = GetStyleName(xlTable.CellStyles.Data, workbook),
+                TotalsRowCellStyle = GetStyleName(xlTable.CellStyles.TotalsRow, workbook),
                 Id = xlTable.Id,
                 Name = tableName,
                 DisplayName = tableName,
@@ -113,6 +124,7 @@ namespace ClosedXML.Excel.IO
                 table.TotalsRowShown = false;
 
             var tableColumns = new TableColumns { Count = (UInt32)xlTable.ColumnCount() };
+            var loadedColumns = loadedTable?.TableColumns?.Elements<TableColumn>().ToLookup(column => column.Id?.Value);
 
             foreach (var xlField in xlTable.Fields)
             {
@@ -120,8 +132,14 @@ namespace ClosedXML.Excel.IO
                 var tableColumn = new TableColumn
                 {
                     Id = xlField.Id,
-                    Name = XmlEncoder.EncodeString(fieldName, escapeLineFeed: true)
+                    Name = XmlEncoder.EncodeString(fieldName, escapeLineFeed: true),
+                    HeaderRowCellStyle = GetStyleName(xlField.CellStyles.HeaderRow, workbook),
+                    DataCellStyle = GetStyleName(xlField.CellStyles.Data, workbook),
+                    TotalsRowCellStyle = GetStyleName(xlField.CellStyles.TotalsRow, workbook)
                 };
+                var loadedColumn = loadedColumns?[xlField.Id].FirstOrDefault();
+                tableColumn.UniqueName = loadedColumn?.UniqueName;
+                tableColumn.QueryTableFieldId = loadedColumn?.QueryTableFieldId;
 
                 // OI-29500: the headerRowDxfId attribute shall be absent if the enclosing table element's headerRow
                 // attribute value is greater than or equal to 1. The header dxf stores the format while the table
@@ -151,12 +169,9 @@ namespace ClosedXML.Excel.IO
                     tableColumn.DataFormatId = null;
                 */
 
-                if (xlField.IsConsistentFormula())
+                if (xlField.GetCalculatedColumnFormula() is { } columnFormula)
                 {
-                    var formulaCell = (XLCell)xlField.Column.Cells()
-                        .Skip(xlTable.ShowHeaderRow ? 1 : 0)
-                        .First();
-                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(formulaCell.FormulaA1);
+                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(columnFormula.Text);
 
                     while (formula.StartsWith("=") && formula.Length > 1)
                         formula = formula.Substring(1);
@@ -166,12 +181,10 @@ namespace ClosedXML.Excel.IO
                         tableColumn.CalculatedColumnFormula = new CalculatedColumnFormula
                         {
                             Text = XmlEncoder.EncodeString(formula),
-                            Array = IsArrayFormula(formulaCell)
+                            Array = columnFormula.IsArray ? true : null
                         };
                     }
                 }
-                else
-                    tableColumn.CalculatedColumnFormula = null;
 
                 if (xlTable.ShowTotalsRow)
                 {
@@ -194,6 +207,13 @@ namespace ClosedXML.Excel.IO
                     if (xlField.GetLabelOfTotalsCell() is { } totalsRowLabel)
                         tableColumn.TotalsRowLabel = XmlEncoder.EncodeString(totalsRowLabel, escapeLineFeed: true);
                 }
+
+                if (loadedColumn?.XmlColumnProperties is { } xmlColumnProperties)
+                    tableColumn.XmlColumnProperties = (XmlColumnProperties)xmlColumnProperties.CloneNode(true);
+
+                if (loadedColumn?.GetFirstChild<ExtensionList>() is { } columnExtensions)
+                    tableColumn.AppendChild(columnExtensions.CloneNode(true));
+
                 tableColumns.AppendChild(tableColumn);
             }
 
@@ -222,15 +242,56 @@ namespace ClosedXML.Excel.IO
             table.AppendChild(tableColumns);
             table.AppendChild(tableStyleInfo1);
 
-            // Keep the comment and the extensions of a loaded table, for example the alternative text.
-            if (tableDefinitionPart.Table is { } loadedTable)
-            {
-                table.Comment = loadedTable.Comment;
-                if (loadedTable.GetFirstChild<TableExtensionList>() is { } extensions)
-                    table.AppendChild(extensions.CloneNode(true));
-            }
+            if (xlTable.Extensions is { } extensions)
+                table.AppendChild(extensions.CloneNode(true));
+
+            foreach (var queryTablePart in tableDefinitionPart.QueryTableParts)
+                RemoveQueryTableFields(queryTablePart, table);
 
             tableDefinitionPart.Table = table;
+        }
+
+        /// <summary>
+        /// Remove the fields of a query table that refer to a deleted column. The query must not add the column again, so
+        /// the query table gets the name of the deleted field.
+        /// </summary>
+        private static void RemoveQueryTableFields(QueryTablePart queryTablePart, Table table)
+        {
+            if (queryTablePart.QueryTable?.QueryTableRefresh is not { QueryTableFields: { } fields } refresh)
+                return;
+
+            var columnIds = table.TableColumns!.Elements<TableColumn>().Select(column => column.Id?.Value).ToHashSet();
+            var removedFields = fields.Elements<QueryTableField>()
+                .Where(field => field.TableColumnId?.Value is { } id && id != 0 && !columnIds.Contains(id))
+                .ToList();
+            if (removedFields.Count == 0)
+                return;
+
+            foreach (var field in removedFields)
+            {
+                field.Remove();
+                if (field.Name?.Value is not { } name)
+                    continue;
+
+                refresh.QueryTableDeletedFields ??= new QueryTableDeletedFields();
+                refresh.QueryTableDeletedFields.AppendChild(new DeletedField { Name = name });
+            }
+
+            fields.Count = (UInt32)fields.Elements<QueryTableField>().Count();
+            if (refresh.QueryTableDeletedFields is { } deletedFields)
+                deletedFields.Count = (UInt32)deletedFields.Elements<DeletedField>().Count();
+        }
+
+        /// <summary>
+        /// Get the name of a cell style for the file. A table refers to a cell style by its name, so the workbook must have
+        /// a style with this name.
+        /// </summary>
+        private static StringValue? GetStyleName(string? name, XLWorkbook workbook)
+        {
+            if (name is null || !workbook.Styles.CellStyles.Values.Any(style => style.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                return null;
+
+            return XmlEncoder.EncodeString(name);
         }
 
         private static UInt32Value? GetDxfId(XLDxfValue? format, SaveContext context)

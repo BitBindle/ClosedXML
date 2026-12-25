@@ -184,7 +184,17 @@ internal class XLCells : IXLCells, IEnumerable<XLCell>
         // Read the cells one time, so the check and the clear use the same cells.
         var cells = this.ToList<XLCell>();
         using (ArrayFormulaShiftCheck.BeginClear(cells, clearOptions))
-            cells.ForEach(c => c.Clear(clearOptions));
+            cells.ForEach(c => c.Clear(clearOptions, calledFromRange: false, readTableFields: false));
+
+        if (!clearOptions.HasFlag(XLClearOptions.Contents))
+            return this;
+
+        foreach (var sheetCells in cells.GroupBy(c => c.Worksheet))
+        {
+            var points = sheetCells.Select(c => c.Point).ToList();
+            sheetCells.Key.ReadTableFields(new Area(
+                points.Min(p => p.Row), points.Min(p => p.Column), points.Max(p => p.Row), points.Max(p => p.Column)));
+        }
 
         return this;
     }

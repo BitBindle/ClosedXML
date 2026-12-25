@@ -704,8 +704,8 @@ internal class TableIdTests
         var savedTable = document.WorkbookPart!.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Single().Table!;
         Assert.NotNull(savedTable.DataFormatId);
 
-        // The first save deletes the part with the comment.
-        Assert.AreEqual(saveBetween ? null : "note", savedTable.Comment?.Value);
+        // The first save deletes the part with the comment, but the table keeps the comment.
+        Assert.AreEqual("note", savedTable.Comment?.Value);
     }
 
     [Test]
