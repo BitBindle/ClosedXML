@@ -79,7 +79,7 @@ public class ComplexNumberFunctionTests
     [TestCase("COMPLEX(1.5,-0.25,\"j\")", "1.5-0.25j")]
     [TestCase("COMPLEX(1/3,1E-20)", "0.333333333333333+1E-20i")]
     [TestCase("COMPLEX(1E300,-1E300)", "1E+300-1E+300i")]
-    [TestCase("COMPLEX(,2)", "2i")]
+    [TestCase("COMPLEX(1,2,\"\")", "1+2i")]
     [TestCase("COMPLEX(\"3\",\"4\")", "3+4i")]
     [TestCase("COMPLEX(Z1,1,Z1)", "i")] // Z1 is a blank cell
     [TestCase("COMPLEX(1,1,)", "1+i")]
@@ -95,9 +95,17 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSUM({1,\"2i\";\"3+i\",4})", "8+3i")]
     [TestCase("IMSUM(A1:A3)", "4+6i")]
     [TestCase("IMSUM(A1:A3,3,\"-6i\")", "7")]
-    [TestCase("IMSUM(1,)", "1")]
     [TestCase("IMPRODUCT(A1:A3)", "-8+12i")]
-    [TestCase("IMPRODUCT(\"2i\",)", "0")]
+    [TestCase("IMPRODUCT(\"2i\",Z1)", "0")]
+    [TestCase("IMPRODUCT(A1:A4)", "0")] // A4 is a blank cell
+    [TestCase("IMPRODUCT(Z1)", "0")]
+    [TestCase("IMPOWER(IFERROR(Z1,1),2)", "0")]
+    [TestCase("IMSUM(\" 3 + 4 i \")", "3+4i")] // A space can be next to a number and a sign
+    [TestCase("IMSUM(\"3 + i\")", "3+i")]
+    [TestCase("IMSUM(\"3+-4i\")", "3-4i")] // The second number can have a sign of its own
+    [TestCase("IMSUM(\"3--4i\")", "3+4i")]
+    [TestCase("IMSUM(\"3 - + 4i\")", "3-4i")]
+    [TestCase("IMSUM(\"3+-i\")", "3-i")]
     [TestCase("IMPRODUCT(\"i\",\"i\")", "-1")]
     [TestCase("IMPRODUCT(\"5+j\")", "5+j")]
     [TestCase("IMSUB(1,\"j\")", "1-j")]
@@ -145,7 +153,13 @@ public class ComplexNumberFunctionTests
 
     [TestCase("COMPLEX(1,2,\"k\")", XLError.IncompatibleValue)]
     [TestCase("COMPLEX(1,2,\"I\")", XLError.IncompatibleValue)]
-    [TestCase("COMPLEX(1,2,\"\")", XLError.IncompatibleValue)]
+    [TestCase("COMPLEX(,2)", XLError.NoValueAvailable)] // An omitted argument is not a blank cell
+    [TestCase("COMPLEX(2,)", XLError.NoValueAvailable)]
+    [TestCase("IMSUM(,1)", XLError.NoValueAvailable)]
+    [TestCase("IMPRODUCT(\"2i\",)", XLError.NoValueAvailable)]
+    [TestCase("IMSUB(,1)", XLError.NoValueAvailable)]
+    [TestCase("IMDIV(,1)", XLError.NoValueAvailable)]
+    [TestCase("IMPOWER(,2)", XLError.NoValueAvailable)]
     [TestCase("COMPLEX(1,2,TRUE)", XLError.IncompatibleValue)]
     [TestCase("COMPLEX(\"text\",2)", XLError.IncompatibleValue)]
     [TestCase("COMPLEX(1,\"text\")", XLError.IncompatibleValue)]
@@ -157,11 +171,14 @@ public class ComplexNumberFunctionTests
     [TestCase("IMABS(\"text\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"3+4\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"3+4k\")", XLError.NumberInvalid)]
-    [TestCase("IMABS(\"3 + 4i\")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"1 3+4i\")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"  \")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"3 +\")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"3+-\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"i3\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"4i+3\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"3+4ii\")", XLError.NumberInvalid)]
-    [TestCase("IMABS(\"3++4i\")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"3+--4i\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"+\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\".\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"1e\")", XLError.NumberInvalid)]
@@ -169,18 +186,18 @@ public class ComplexNumberFunctionTests
     [TestCase("IMABS(\"1E999\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"1E999+i\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"NaN\")", XLError.NumberInvalid)]
-    [TestCase("IMABS(\"3+4I\")", XLError.IncompatibleValue)] // The suffix has a lower case
-    [TestCase("IMABS(\"3+4J\")", XLError.IncompatibleValue)]
+    [TestCase("IMABS(\"3+4I\")", XLError.NumberInvalid)] // The suffix has a lower case
+    [TestCase("IMABS(\"3+4J\")", XLError.NumberInvalid)]
     [TestCase("IMABS(TRUE)", XLError.IncompatibleValue)]
     [TestCase("IMABS(#DIV/0!)", XLError.DivisionByZero)]
     [TestCase("IMABS(\"1.5E308+1.5E308i\")", XLError.NumberInvalid)]
     [TestCase("IMARGUMENT(0)", XLError.DivisionByZero)]
     [TestCase("IMDIV(\"1+i\",0)", XLError.NumberInvalid)]
-    [TestCase("IMDIV(\"1+i\",\"1+j\")", XLError.IncompatibleValue)]
+    [TestCase("IMDIV(\"1+i\",\"1+j\")", XLError.NumberInvalid)]
     [TestCase("IMDIV(\"x\",1)", XLError.NumberInvalid)]
     [TestCase("IMDIV(1,\"x\")", XLError.NumberInvalid)]
     [TestCase("IMDIV(1E300,1E-300)", XLError.NumberInvalid)]
-    [TestCase("IMSUB(\"1+i\",\"1+j\")", XLError.IncompatibleValue)]
+    [TestCase("IMSUB(\"1+i\",\"1+j\")", XLError.NumberInvalid)]
     [TestCase("IMSUM(\"1+i\",2,\"1+j\")", XLError.IncompatibleValue)]
     [TestCase("IMSUM(\"1+i\",TRUE)", XLError.IncompatibleValue)]
     [TestCase("IMSUM(1,\"x\")", XLError.NumberInvalid)]
@@ -243,6 +260,13 @@ public class ComplexNumberFunctionTests
         Assert.AreEqual("-5", ws.Cell("D1").GetString());
         Assert.AreEqual("1+3i", ws.Cell("F1").GetString());
         Assert.AreEqual("2+3i", ws.Cell("G1").GetString());
+
+        // A blank cell of an array is 0, but an omitted argument is not.
+        ws.Range("H1:H2").FormulaArrayA1 = "IMSUB(A3:A4,1)";
+        ws.Range("I1:I2").FormulaArrayA1 = "IMSUB(A3:A4,)";
+        Assert.AreEqual("5i", ws.Cell("H1").GetString());
+        Assert.AreEqual("-1", ws.Cell("H2").GetString());
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("I2").Value);
     }
 
     private static XLCellValue Evaluate(string formula)

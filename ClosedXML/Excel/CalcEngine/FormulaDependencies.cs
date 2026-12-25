@@ -50,10 +50,10 @@ namespace ClosedXML.Excel.CalcEngine
         internal bool HasAllCells { get; set; }
 
         /// <summary>
-        /// Can the formula call <c>SUBTOTAL</c>? The function ignores the rows that a filter hides, so a change of a
-        /// filter changes its result.
+        /// The settings of the workbook that the functions of the formula can read. For example, <c>SUBTOTAL</c> ignores the
+        /// rows that a filter hides, so a change of a filter changes its result.
         /// </summary>
-        internal bool UsesFilteredRows { get; set; }
+        internal CalculationSettings Settings { get; set; }
 
         /// <summary>
         /// Can a change of a table change the dependencies? If not, the formula can still have a new result, for example
@@ -65,7 +65,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return HasTableOfCell == other.HasTableOfCell &&
                    HasAllCells == other.HasAllCells &&
-                   UsesFilteredRows == other.UsesFilteredRows &&
+                   Settings == other.Settings &&
                    _areas.SetEquals(other._areas) &&
                    _names.SetEquals(other._names) &&
                    Tables.Count == other.Tables.Count &&

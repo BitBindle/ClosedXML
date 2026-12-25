@@ -312,7 +312,11 @@ namespace ClosedXML.Excel.CalcEngine
                 return node.Parameters[0].Accept(context, this);
 
             if (XLHelper.FunctionComparer.Equals(node.Name, "SUBTOTAL"))
-                context.Dependencies.UsesFilteredRows = true;
+                context.Dependencies.Settings |= CalculationSettings.FilteredRows;
+            else if (XLHelper.FunctionComparer.Equals(node.Name, "INFO"))
+                context.Dependencies.Settings |= CalculationSettings.CalculationMode;
+            else if (XLHelper.FunctionComparer.Equals(node.Name, "CELL"))
+                context.Dependencies.Settings |= CalculationSettings.FileName;
 
             // All other functions can have references as arguments, but not as an output value.
             foreach (var parameterNode in node.Parameters)

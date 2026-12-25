@@ -206,13 +206,37 @@ public class CellAndInfoFunctionTests
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet("Report");
             ws.Cell("A1").FormulaA1 = "CELL(\"filename\",B1)";
-            wb.SaveAs(path);
+            ws.Cell("A2").FormulaA1 = "A1&\"!\"";
+            ws.Cell("A3").FormulaA1 = "file";
+            ws.Cell("A4").FormulaA1 = "SUM(B1:B2)";
+            wb.DefinedNames.Add("file", "CELL(\"filename\",Report!$B$1)");
             wb.RecalculateAllFormulas();
+            Assert.AreEqual("!", ws.Cell("A2").Value);
+            Assert.AreEqual(string.Empty, ws.Cell("A3").Value);
+
+            // A save to a new file changes the result.
+            wb.SaveAs(path);
+            Assert.IsFalse(ws.Cell("A4").NeedsRecalculation);
+            Assert.AreEqual(ws.Cell("A1").GetString() + "!", ws.Cell("A2").Value);
+            Assert.AreEqual(ws.Cell("A1").Value, ws.Cell("A3").Value);
             Assert.AreEqual($"{folder.FullName}{Path.DirectorySeparatorChar}[My file.xlsx]Report", ws.Cell("A1").Value);
 
+            // A save to the same file does not.
+            wb.Save(new SaveOptions { EvaluateFormulasBeforeSaving = true });
+            Assert.IsFalse(ws.Cell("A1").NeedsRecalculation);
+
             using var loaded = new XLWorkbook(path);
-            loaded.RecalculateAllFormulas();
-            Assert.AreEqual(ws.Cell("A1").Value, loaded.Worksheet(1).Cell("A1").Value);
+            var loadedSheet = loaded.Worksheet(1);
+            Assert.IsFalse(loadedSheet.Cell("A1").NeedsRecalculation);
+            Assert.AreEqual(ws.Cell("A1").Value, loadedSheet.Cell("A1").Value);
+
+            // The workbook has no file after a save to a stream.
+            using var stream = new MemoryStream();
+            loaded.SaveAs(stream);
+            Assert.IsTrue(loadedSheet.Cell("A1").NeedsRecalculation);
+            Assert.IsFalse(loadedSheet.Cell("A4").NeedsRecalculation);
+            Assert.AreEqual("!", loadedSheet.Cell("A2").Value);
+            Assert.AreEqual(string.Empty, loadedSheet.Cell("A3").Value);
         }
         finally
         {
@@ -249,6 +273,111 @@ public class CellAndInfoFunctionTests
         using var wb = new XLWorkbook();
         wb.CalculateMode = mode;
         Assert.AreEqual((XLCellValue)expected, wb.AddWorksheet().Evaluate("INFO(\"recalc\")"));
+    }
+
+    [Test]
+    public void New_calculation_mode_changes_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddInfoFormulas(wb);
+        wb.RecalculateAllFormulas();
+        AssertResults(ws, "Automatic");
+
+        wb.CalculateMode = XLCalculateMode.Manual;
+        AssertResults(ws, "Manual");
+
+        // The result is the same for all modes that are not manual.
+        wb.CalculateMode = XLCalculateMode.Auto;
+        AssertResults(ws, "Automatic");
+        wb.CalculateMode = XLCalculateMode.AutoNoTable;
+        Assert.IsFalse(ws.Cell("A1").NeedsRecalculation);
+    }
+
+    [Test]
+    public void New_calculation_mode_changes_result_after_load()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            AddInfoFormulas(wb);
+            wb.CalculateMode = XLCalculateMode.Manual;
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        // The load sets the mode, but the results of the file stay.
+        using var loaded = new XLWorkbook(stream);
+        var ws = loaded.Worksheet(1);
+        Assert.AreEqual(XLCalculateMode.Manual, loaded.CalculateMode);
+        foreach (var cell in ws.CellsUsed(x => x.HasFormula))
+            Assert.IsFalse(cell.NeedsRecalculation, cell.Address.ToString());
+
+        loaded.CalculateMode = XLCalculateMode.Auto;
+        Assert.IsTrue(ws.Cell("A2").NeedsRecalculation);
+        AssertResults(ws, "Automatic");
+    }
+
+    [TestCase("INFO(\"recalc\")", "1", false)]
+    [TestCase("INFO(\"recalc\")", "1", true)]
+    [TestCase("sheetName", "info(\"recalc\")", false)]
+    [TestCase("sheetName", "info(\"recalc\")", true)]
+    public void New_calculation_mode_finds_info_in_cell_or_name_of_sheet(string formula, string refersTo, bool isLoaded)
+    {
+        using var stream = new MemoryStream();
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.DefinedNames.Add("sheetName", refersTo);
+        ws.Cell("A1").FormulaA1 = "A2";
+        ws.Cell("A2").FormulaA1 = formula;
+        wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(stream);
+        var changed = isLoaded ? loaded : wb;
+        Assert.IsFalse(changed.Worksheet(1).Cell("A1").NeedsRecalculation);
+
+        changed.CalculateMode = XLCalculateMode.Manual;
+
+        Assert.AreEqual("Manual", changed.Worksheet(1).Cell("A1").Value);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void New_calculation_mode_keeps_results_without_info(bool isLoaded)
+    {
+        using var stream = new MemoryStream();
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "SUM(B1:B2)";
+        ws.Cell("A2").FormulaA1 = "INDIRECT(\"B1\")+1"; // The dependencies are known only after the calculation
+        wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(stream);
+        var changed = isLoaded ? loaded : wb;
+
+        changed.CalculateMode = XLCalculateMode.Manual;
+
+        Assert.IsFalse(changed.Worksheet(1).Cell("A1").NeedsRecalculation);
+        Assert.IsFalse(changed.Worksheet(1).Cell("A2").NeedsRecalculation);
+    }
+
+    private static IXLWorksheet AddInfoFormulas(XLWorkbook wb)
+    {
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("mode", "INFO(\"recalc\")");
+        ws.DefinedNames.Add("sheetMode", "mode");
+        ws.Cell("A1").FormulaA1 = "INFO(\"recalc\")";
+        ws.Cell("A2").FormulaA1 = "A1";
+        ws.Cell("A3").FormulaA1 = "mode";
+        ws.Cell("A4").FormulaA1 = "sheetMode";
+        ws.Cell("A5").FormulaA1 = "LAMBDA(x,INFO(x))(\"recalc\")";
+        ws.Cell("C1").SetDynamicFormulaA1("INFO({\"recalc\";\"RECALC\"})");
+        ws.Cell("A6").FormulaA1 = "C2";
+        ws.Cell("B1").FormulaA1 = "SUM(D1:D2)";
+        return ws;
+    }
+
+    private static void AssertResults(IXLWorksheet ws, string expected)
+    {
+        Assert.IsFalse(ws.Cell("B1").NeedsRecalculation);
+        for (var row = 6; row > 0; --row)
+            Assert.AreEqual((XLCellValue)expected, ws.Cell(row, 1).Value, $"A{row}");
     }
 
     private static XLCellValue Evaluate(string formula)

@@ -42,7 +42,7 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELJ(200,230)", 7.046643836201943e-7)]
     [TestCase("BESSELJ(2000,1990)", 0.0535920158047281)]
     [TestCase("BESSELJ(-2.5,3)", -0.2166003910391135)]
-    [TestCase("BESSELJ(-2.5,-0.9)", -0.04838377646819794)] // The order is truncated to 0
+    [TestCase("BESSELJ(-2.5,0.9)", -0.04838377646819794)] // The order is truncated to 0
     [TestCase("BESSELJ(1E10,2)", -2.175591751782193e-6)]
     [TestCase("BESSELJ(0.00001,5)", 2.604166666655817e-29)]
     [TestCase("BESSELJ(50,1000)", 0)] // The result is smaller than the smallest number
@@ -55,7 +55,8 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELI(1000,900)", 1.452670503001565e+266)]
     [TestCase("BESSELI(-3,1)", -3.953370217402609)]
     [TestCase("BESSELI(-3,2)", 2.245212440929951)]
-    [TestCase("BESSELI(1,1000000)", 0)]
+    [TestCase("BESSELI(1,10000000)", 0)]
+    [TestCase("BESSELJ(1,10000000.9)", 0)]
     [TestCase("BESSELK(5E-324,0)", 744.55600343703967)]
     [TestCase("BESSELK(1E-10,0)", 23.14178244559887)]
     [TestCase("BESSELK(1E-10,1)", 10000000000)]
@@ -115,7 +116,15 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELI(1,-1)", XLError.NumberInvalid)]
     [TestCase("BESSELK(1,-1)", XLError.NumberInvalid)]
     [TestCase("BESSELY(1,-1)", XLError.NumberInvalid)]
-    [TestCase("BESSELJ(1,1000001)", XLError.NumberInvalid)]
+    [TestCase("BESSELJ(1,-0.5)", XLError.NumberInvalid)]
+    [TestCase("BESSELJ(1,10000001)", XLError.NumberInvalid)]
+    [TestCase("BESSELJ(,1)", XLError.NoValueAvailable)] // An omitted argument is not a blank cell
+    [TestCase("BESSELJ(1,)", XLError.NoValueAvailable)]
+    [TestCase("BESSELI(,1)", XLError.NoValueAvailable)]
+    [TestCase("BESSELK(,1)", XLError.NoValueAvailable)]
+    [TestCase("BESSELY(,1)", XLError.NoValueAvailable)]
+    [TestCase("ERF(,1)", XLError.NoValueAvailable)]
+    [TestCase("ERF(1,)", XLError.NoValueAvailable)]
     [TestCase("BESSELK(0,1)", XLError.NumberInvalid)]
     [TestCase("BESSELK(-1,1)", XLError.NumberInvalid)]
     [TestCase("BESSELY(0,1)", XLError.NumberInvalid)]

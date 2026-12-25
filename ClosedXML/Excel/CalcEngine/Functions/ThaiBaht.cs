@@ -40,8 +40,7 @@ internal static class ThaiBaht
         for (var i = 0; i < baht.Length; ++i)
         {
             var unit = (baht.Length - i - 1) % BlockLength;
-            var hasTens = unit == 0 && i > 0 && baht[i - 1] != '0';
-            AppendDigit(text, baht[i] - '0', unit, hasTens);
+            AppendDigit(text, baht[i] - '0', unit, i > 0);
             if (unit == 0 && i < baht.Length - 1)
                 text.Append("ล้าน");
         }
@@ -63,15 +62,16 @@ internal static class ThaiBaht
         return text.ToString();
     }
 
-    private static void AppendDigit(StringBuilder text, int digit, int unit, bool hasTens)
+    private static void AppendDigit(StringBuilder text, int digit, int unit, bool hasLargerDigit)
     {
         if (digit == 0)
             return;
 
-        // The number 1 has no word before 10 and a different word after 10. The number 2 has a different word before 10.
+        // The number 1 has no word before 10, and a different word as the last digit of a larger number. The number 2 has a
+        // different word before 10.
         text.Append((digit, unit) switch
         {
-            (1, 0) when hasTens => "เอ็ด",
+            (1, 0) when hasLargerDigit => "เอ็ด",
             (1, 1) => "",
             (2, 1) => "ยี่",
             _ => Digits[digit],

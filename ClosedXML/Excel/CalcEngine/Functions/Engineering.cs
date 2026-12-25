@@ -14,7 +14,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// The largest number of the functions for bits.
         /// </summary>
-        private const double MaxBits = (1L << 48) - 1;
+        private const double MaxBits = (1L << BitCount) - 1;
+
+        /// <summary>
+        /// The number of bits of <see cref="MaxBits"/>.
+        /// </summary>
+        private const int BitCount = 48;
 
         /// <summary>
         /// The largest number of bits of a shift.
@@ -23,10 +28,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         public static void Register(FunctionRegistry ce)
         {
-            ce.RegisterFunction("BESSELI", 2, 2, AdaptBessel(BesselFunctions.I), FunctionFlags.Scalar); // Returns the modified Bessel function In(x)
-            ce.RegisterFunction("BESSELJ", 2, 2, AdaptBessel(BesselFunctions.J), FunctionFlags.Scalar); // Returns the Bessel function Jn(x)
-            ce.RegisterFunction("BESSELK", 2, 2, AdaptBessel(BesselFunctions.K, onlyPositive: true), FunctionFlags.Scalar); // Returns the modified Bessel function Kn(x)
-            ce.RegisterFunction("BESSELY", 2, 2, AdaptBessel(BesselFunctions.Y, onlyPositive: true), FunctionFlags.Scalar); // Returns the Bessel function Yn(x)
+            ce.RegisterFunction("BESSELI", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.I)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the modified Bessel function In(x)
+            ce.RegisterFunction("BESSELJ", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.J)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Jn(x)
+            ce.RegisterFunction("BESSELK", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.K, onlyPositive: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the modified Bessel function Kn(x)
+            ce.RegisterFunction("BESSELY", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.Y, onlyPositive: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Yn(x)
             ce.RegisterFunction("BIN2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 2)), FunctionFlags.Scalar); // Converts a binary number to decimal
             ce.RegisterFunction("BIN2HEX", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 16, places)), FunctionFlags.Scalar); // Converts a binary number to hexadecimal
             ce.RegisterFunction("BIN2OCT", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 8, places)), FunctionFlags.Scalar); // Converts a binary number to octal
@@ -35,17 +40,17 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("BITOR", 2, 2, AdaptBits(static (x, y) => x | y), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a bitwise 'Or' of two numbers
             ce.RegisterFunction("BITRSHIFT", 2, 2, Adapt(static (_, number, shift) => ShiftLeft(number, -shift)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a number shifted right by shift_amount bits
             ce.RegisterFunction("BITXOR", 2, 2, AdaptBits(static (x, y) => x ^ y), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a bitwise 'Exclusive Or' of two numbers
-            ce.RegisterFunction("COMPLEX", 2, 3, Complex, FunctionFlags.Scalar); // Converts real and imaginary coefficients into a complex number
+            ce.RegisterFunction("COMPLEX", 2, 3, WithoutOmitted(Complex, 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts real and imaginary coefficients into a complex number
             ce.RegisterFunction("CONVERT", 3, 3, AdaptWithoutLogical(Convert), FunctionFlags.Scalar); // Converts a number from one measurement system to another
             ce.RegisterFunction("DEC2BIN", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 2, places)), FunctionFlags.Scalar); // Converts a decimal number to binary
             ce.RegisterFunction("DEC2HEX", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 16, places)), FunctionFlags.Scalar); // Converts a decimal number to hexadecimal
             ce.RegisterFunction("DEC2OCT", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 8, places)), FunctionFlags.Scalar); // Converts a decimal number to octal
-            ce.RegisterFunction("DELTA", 1, 2, AdaptNumbers(static (x, y) => x == (y ?? 0) ? 1 : 0), FunctionFlags.Scalar); // Tests whether two values are equal
-            ce.RegisterFunction("ERF", 1, 2, AdaptNumbers(static (x, y) => y is null ? ErrorFunction.Erf(x) : ErrorFunction.Erf(x, y.Value)), FunctionFlags.Scalar); // Returns the error function
+            ce.RegisterFunction("DELTA", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => x == (y ?? 0) ? 1 : 0)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether two values are equal
+            ce.RegisterFunction("ERF", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => y is null ? ErrorFunction.Erf(x) : ErrorFunction.Erf(x, y.Value))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the error function
             ce.RegisterFunction("ERF.PRECISE", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erf(x)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the error function
             ce.RegisterFunction("ERFC", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erfc(x)), FunctionFlags.Scalar); // Returns the complementary error function
             ce.RegisterFunction("ERFC.PRECISE", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erfc(x)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the complementary ERF function integrated between x and infinity
-            ce.RegisterFunction("GESTEP", 1, 2, AdaptNumbers(static (x, y) => x >= (y ?? 0) ? 1 : 0), FunctionFlags.Scalar); // Tests whether a number is greater than a threshold value
+            ce.RegisterFunction("GESTEP", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => x >= (y ?? 0) ? 1 : 0)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether a number is greater than a threshold value
             ce.RegisterFunction("HEX2BIN", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 2, places)), FunctionFlags.Scalar); // Converts a hexadecimal number to binary
             ce.RegisterFunction("HEX2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 16)), FunctionFlags.Scalar); // Converts a hexadecimal number to decimal
             ce.RegisterFunction("HEX2OCT", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 8, places)), FunctionFlags.Scalar); // Converts a hexadecimal number to octal
@@ -58,21 +63,21 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMCOT", 1, 1, AdaptComplex(static z => z.Cot()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cotangent of a complex number
             ce.RegisterFunction("IMCSC", 1, 1, AdaptComplex(static z => z.Csc()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cosecant of a complex number
             ce.RegisterFunction("IMCSCH", 1, 1, AdaptComplex(static z => z.Csch()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic cosecant of a complex number
-            ce.RegisterFunction("IMDIV", 2, 2, AdaptComplex(static (x, y, suffix) => y.IsZero ? null : x.Divide(y, suffix)), FunctionFlags.Scalar); // Returns the quotient of two complex numbers
+            ce.RegisterFunction("IMDIV", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => y.IsZero ? null : x.Divide(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the quotient of two complex numbers
             ce.RegisterFunction("IMEXP", 1, 1, AdaptComplex(static z => z.Exp()), FunctionFlags.Scalar); // Returns the exponential of a complex number
             ce.RegisterFunction("IMLN", 1, 1, AdaptComplex(static z => z.IsZero ? null : z.Log(1)), FunctionFlags.Scalar); // Returns the natural logarithm of a complex number
             ce.RegisterFunction("IMLOG10", 1, 1, AdaptComplex(static z => z.IsZero ? null : z.Log(Math.Log(10))), FunctionFlags.Scalar); // Returns the base - 10 logarithm of a complex number
             ce.RegisterFunction("IMLOG2", 1, 1, AdaptComplex(static z => z.IsZero ? null : z.Log(Math.Log(2))), FunctionFlags.Scalar); // Returns the base - 2 logarithm of a complex number
-            ce.RegisterFunction("IMPOWER", 2, 2, ImPower, FunctionFlags.Scalar); // Returns a complex number raised to an integer power
-            ce.RegisterFunction("IMPRODUCT", 1, 255, AdaptComplexList(static (x, y, suffix) => x.Multiply(y, suffix)), FunctionFlags.Range, AllowRange.All); // Returns the product of from 2 to 255 complex numbers
+            ce.RegisterFunction("IMPOWER", 2, 2, WithoutOmitted(ImPower), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns a complex number raised to an integer power
+            ce.RegisterFunction("IMPRODUCT", 1, 255, WithoutOmitted(AdaptComplexList(static (x, y, suffix) => x.Multiply(y, suffix))), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the product of from 2 to 255 complex numbers
             ce.RegisterFunction("IMREAL", 1, 1, AdaptComplex(static z => z.Real), FunctionFlags.Scalar); // Returns the real coefficient of a complex number
             ce.RegisterFunction("IMSEC", 1, 1, AdaptComplex(static z => z.Sec()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the secant of a complex number
             ce.RegisterFunction("IMSECH", 1, 1, AdaptComplex(static z => z.Sech()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic secant of a complex number
             ce.RegisterFunction("IMSIN", 1, 1, AdaptComplex(static z => z.Sin()), FunctionFlags.Scalar); // Returns the sine of a complex number
             ce.RegisterFunction("IMSINH", 1, 1, AdaptComplex(static z => z.Sinh()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic sine of a complex number
             ce.RegisterFunction("IMSQRT", 1, 1, AdaptComplex(static z => z.Sqrt()), FunctionFlags.Scalar); // Returns the square root of a complex number
-            ce.RegisterFunction("IMSUB", 2, 2, AdaptComplex(static (x, y, suffix) => x.Subtract(y, suffix)), FunctionFlags.Scalar); // Returns the difference between two complex numbers
-            ce.RegisterFunction("IMSUM", 1, 255, AdaptComplexList(static (x, y, suffix) => x.Add(y, suffix)), FunctionFlags.Range, AllowRange.All); // Returns the sum of complex numbers
+            ce.RegisterFunction("IMSUB", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => x.Subtract(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the difference between two complex numbers
+            ce.RegisterFunction("IMSUM", 1, 255, WithoutOmitted(AdaptComplexList(static (x, y, suffix) => x.Add(y, suffix), ignoresBlank: true)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the sum of complex numbers
             ce.RegisterFunction("IMTAN", 1, 1, AdaptComplex(static z => z.Tan()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the tangent of a complex number
             ce.RegisterFunction("OCT2BIN", 1, 2, AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 2, places)), FunctionFlags.Scalar); // Converts an octal number to binary
             ce.RegisterFunction("OCT2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 8)), FunctionFlags.Scalar); // Converts an octal number to decimal
@@ -80,6 +85,26 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         #region Adapters
+
+        /// <summary>
+        /// Adapt a function that gives <c>#N/A</c> for an omitted argument. A blank cell is still 0. The function needs the
+        /// flag <see cref="FunctionFlags.KeepsSingleValue"/>, because without it a blank cell can be the same value.
+        /// </summary>
+        /// <param name="function">The function.</param>
+        /// <param name="count">The number of the first arguments that the formula can't omit.</param>
+        private static CalcEngineFunction WithoutOmitted(CalcEngineFunction function, int count = 255)
+        {
+            return (ctx, args) =>
+            {
+                foreach (var arg in args[..Math.Min(count, args.Length)])
+                {
+                    if (arg.IsBlank)
+                        return XLError.NoValueAvailable;
+                }
+
+                return function(ctx, args);
+            };
+        }
 
         /// <summary>
         /// Adapt a function of a number and an optional number. A logical value is not a number.
@@ -102,8 +127,12 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return AdaptWithoutLogical((ctx, x, order) =>
             {
+                // A negative order is an error, also if its integer part is 0.
+                if (order < 0)
+                    return XLError.NumberInvalid;
+
                 order = Math.Truncate(order);
-                if (order is < 0 or > BesselFunctions.MaxOrder || (onlyPositive && x <= 0))
+                if (order > BesselFunctions.MaxOrder || (onlyPositive && x <= 0))
                     return XLError.NumberInvalid;
 
                 return f(ctx, x, (int)order);
@@ -136,26 +165,29 @@ namespace ClosedXML.Excel.CalcEngine
             return (ctx, args) =>
             {
                 if (!TryGetComplex(args[0], ctx, out var x, out var error) ||
-                    !TryGetComplex(args[1], ctx, out var y, out error) ||
-                    !TryGetSuffix(x, y, out var suffix, out error))
+                    !TryGetComplex(args[1], ctx, out var y, out error))
                     return error;
+
+                if (!TryGetSuffix(x, y, out var suffix))
+                    return XLError.NumberInvalid;
 
                 return ToResult(f(x, y, suffix), ctx);
             };
         }
 
         /// <summary>
-        /// Adapt a function that combines all complex numbers of the arguments. It ignores blank cells.
+        /// Adapt a function that combines all complex numbers of the arguments. A blank cell is 0.
         /// </summary>
-        private static CalcEngineFunction AdaptComplexList(Func<ComplexNumber, ComplexNumber, char?, ComplexNumber> f)
+        /// <param name="f">The function of two complex numbers and the suffix of the result.</param>
+        /// <param name="ignoresBlank">Does a blank cell not change the result?</param>
+        private static CalcEngineFunction AdaptComplexList(Func<ComplexNumber, ComplexNumber, char?, ComplexNumber> f, bool ignoresBlank = false)
         {
             return (ctx, args) =>
             {
                 ComplexNumber? result = null;
                 foreach (var arg in args)
                 {
-                    // An omitted argument is 0.
-                    foreach (var value in arg.IsBlank ? ctx.GetAllValues(arg) : ctx.GetNonBlankValues(arg))
+                    foreach (var value in ignoresBlank ? ctx.GetNonBlankValues(arg) : ctx.GetAllValues(arg))
                     {
                         ctx.ThrowIfCancelled();
                         if (!TryGetComplex(value, ctx, out var number, out var error))
@@ -167,8 +199,8 @@ namespace ClosedXML.Excel.CalcEngine
                             continue;
                         }
 
-                        if (!TryGetSuffix(previous, number, out var suffix, out error))
-                            return error;
+                        if (!TryGetSuffix(previous, number, out var suffix))
+                            return XLError.IncompatibleValue;
 
                         result = f(previous, number, suffix);
                     }
@@ -197,7 +229,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // The decimal separator depends on the culture.
                 CalculationRecorder.Current?.LocaleIfDigit(text);
-                return ComplexNumber.TryParse(text, ctx.Culture, out number, out error);
+                error = XLError.NumberInvalid;
+                return ComplexNumber.TryParse(text, ctx.Culture, out number);
             }
 
             if (value.IsError)
@@ -210,10 +243,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the suffix for a result. The complex numbers must have the same suffix. A real number has none.
         /// </summary>
-        private static bool TryGetSuffix(ComplexNumber x, ComplexNumber y, out char? suffix, out XLError error)
+        private static bool TryGetSuffix(ComplexNumber x, ComplexNumber y, out char? suffix)
         {
             suffix = x.Suffix ?? y.Suffix;
-            error = XLError.IncompatibleValue;
             return y.Suffix is null || y.Suffix == suffix;
         }
 
@@ -230,10 +262,22 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="shift">The number of bits. A negative number is a shift to the right.</param>
         private static ScalarValue ShiftLeft(double number, double shift)
         {
-            if (!IsBits(number) || Math.Abs(shift) > MaxShift || shift != Math.Truncate(shift))
+            if (!IsBits(number))
                 return XLError.NumberInvalid;
 
-            return Math.Floor(Math.ScaleB(number, (int)shift));
+            if (number == 0)
+                return 0;
+
+            shift = Math.Truncate(shift);
+            if (Math.Abs(shift) > MaxShift)
+                return XLError.NumberInvalid;
+
+            // No bit of the number stays in the 48 bits of the result.
+            if (shift > BitCount)
+                return 0;
+
+            var result = Math.Floor(Math.ScaleB(number, (int)shift));
+            return result <= MaxBits ? result : XLError.NumberInvalid;
         }
 
         private static AnyValue Complex(CalcContext ctx, Span<AnyValue> args)
@@ -250,16 +294,17 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!ToScalarValue(args[2], ctx).TryPickT0(out var suffixValue, out error))
                     return error;
 
-                // An omitted suffix or a blank cell is the default.
+                // An omitted suffix, a blank cell or an empty text is the default.
                 if (!suffixValue.IsBlank)
                 {
                     if (!suffixValue.ToText(ctx.Culture).TryPickT0(out var suffixText, out error))
                         return error;
 
-                    if (suffixText is not ("i" or "j"))
+                    if (suffixText is not ("" or "i" or "j"))
                         return XLError.IncompatibleValue;
 
-                    suffix = suffixText[0];
+                    if (suffixText == "j")
+                        suffix = 'j';
                 }
             }
 

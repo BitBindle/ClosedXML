@@ -40,9 +40,9 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
 
         /// <summary>
-        /// Did a filter change after the load of a workbook, before the dependency tree exists?
+        /// The settings that changed after the load of a workbook, before the dependency tree exists.
         /// </summary>
-        private bool _hasPendingFilterChange;
+        private CalculationSettings _pendingSettings;
 
         /// <summary>
         /// The number of items in <see cref="_pendingChanges"/> that starts a search for areas that can be joined.
@@ -304,10 +304,69 @@ namespace ClosedXML.Excel.CalcEngine
         internal void OnFilterChanged()
         {
             OnContentChanged();
+            OnSettingChanged(CalculationSettings.FilteredRows);
+        }
+
+        /// <summary>
+        /// Call after a change of the calculation mode. Each formula that can call <c>INFO</c> becomes dirty.
+        /// </summary>
+        internal void OnCalculationModeChanged(XLWorkbook wb)
+        {
+            OnFunctionSettingChanged(wb, CalculationSettings.CalculationMode, "INFO");
+        }
+
+        /// <summary>
+        /// Call after the workbook has a new file. Each formula that can call <c>CELL</c> becomes dirty.
+        /// </summary>
+        internal void OnFileNameChanged(XLWorkbook wb)
+        {
+            OnFunctionSettingChanged(wb, CalculationSettings.FileName, "CELL");
+        }
+
+        private void OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, string functionName)
+        {
+            // Few workbooks have the function. Without it, a loaded workbook does not need the dependency tree, and a
+            // formula with unknown dependencies keeps its result.
+            if (!HasCleanFormulas || !ContainsText(wb, functionName))
+                return;
+
+            OnContentChanged();
+            OnSettingChanged(setting);
+        }
+
+        private void OnSettingChanged(CalculationSettings setting)
+        {
             if (_dependencyTree is not null)
-                _dependencyTree.MarkFilterDependentsDirty();
+                _dependencyTree.MarkSettingDependentsDirty(setting);
             else if (_hasLoadedResults)
-                _hasPendingFilterChange = true;
+                _pendingSettings |= setting;
+        }
+
+        /// <summary>
+        /// Does the text of a formula or of a defined name contain the <paramref name="functionName"/>? The text can also be
+        /// a part of a different name.
+        /// </summary>
+        private static bool ContainsText(XLWorkbook wb, string functionName)
+        {
+            if (NamesContainText(wb.DefinedNamesInternal))
+                return true;
+
+            foreach (var sheet in wb.WorksheetsInternal)
+            {
+                if (NamesContainText(sheet.DefinedNames))
+                    return true;
+
+                using var enumerator = sheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(Area.Full);
+                while (enumerator.MoveNext())
+                {
+                    if (enumerator.Current?.A1.Contains(functionName, StringComparison.OrdinalIgnoreCase) == true)
+                        return true;
+                }
+            }
+
+            return false;
+
+            bool NamesContainText(XLDefinedNames names) => names.Any<XLDefinedName>(x => x.RefersTo.Contains(functionName, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -337,7 +396,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _changedTables.Count > 0 || _hasPendingFilterChange;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _changedTables.Count > 0 || _pendingSettings != CalculationSettings.None;
 
         /// <summary>
         /// Mark the formulas that depend on a change after the load or on a change of a table as dirty. Call it before code reads
@@ -416,7 +475,7 @@ namespace ClosedXML.Excel.CalcEngine
         private void ForgetPendingChanges()
         {
             _hasLoadedResults = false;
-            _hasPendingFilterChange = false;
+            _pendingSettings = CalculationSettings.None;
             _pendingChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
             ForgetChangedTables();
@@ -491,7 +550,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
-        internal static Area GetResultArea(XLCellFormula formula, Point point)
+        private static Area GetResultArea(XLCellFormula formula, Point point)
         {
             return formula switch
             {
@@ -528,8 +587,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if (_changedTables.Count > 0)
                     tree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
 
-                if (_hasPendingFilterChange)
-                    tree.MarkFilterDependentsDirty();
+                if (_pendingSettings != CalculationSettings.None)
+                    tree.MarkSettingDependentsDirty(_pendingSettings);
 
                 // If an exception occurs before, the engine keeps the changes for the next build of the tree.
                 _chain = chain;

@@ -67,10 +67,10 @@ ClosedXML can evaluate formula functions.
 
 .. note::
    The engineering functions for complex numbers, for example ``IMSUM``, use the decimal separator of the
-   current culture. The text of a complex number must not have spaces.
+   current culture.
 
 .. note::
-   The order of a Bessel function, for example ``BESSELJ``, can't be more than 1 000 000. The result is then
+   The order of a Bessel function, for example ``BESSELJ``, can't be more than 10 000 000. The result is then
    ``#NUM!``.
 
 .. note::
@@ -79,7 +79,9 @@ ClosedXML can evaluate formula functions.
    * Without the second argument, the result is ``#N/A``. Excel uses the selected cell of its window.
    * ``"filename"`` gives the path that the workbook was loaded from or saved to. It is an empty text for a new
      workbook and for a workbook from a stream.
-   * A change of a format, of a column width or of the file name does not calculate the formula again. Call
+   * A save calculates the formula before the workbook has the new file name. So the saved file has the result for
+     the previous name. A load keeps the result of the file.
+   * A change of a format or of a column width does not calculate the formula again. Call
      ``XLWorkbook.RecalculateAllFormulas``.
 
 .. note::

@@ -10,9 +10,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
     {
         public static void Register(FunctionRegistry ce)
         {
-            ce.RegisterFunction("CELL", 1, 2, Cell, FunctionFlags.Range, AllowRange.Only, 1);
+            ce.RegisterFunction("CELL", 1, 2, Cell, FunctionFlags.Range | FunctionFlags.Volatile, AllowRange.Only, 1);
             ce.RegisterFunction("ERROR.TYPE", 1, 1, ErrorType, FunctionFlags.Scalar);
-            ce.RegisterFunction("INFO", 1, 1, Adapt(Info), FunctionFlags.Scalar);
+            ce.RegisterFunction("INFO", 1, 1, Adapt(Info), FunctionFlags.Scalar | FunctionFlags.Volatile);
             ce.RegisterFunction("ISBLANK", 1, 1, AdaptPredicate(IsBlank), FunctionFlags.Scalar);
             ce.RegisterFunction("ISERR", 1, 1, AdaptPredicate(IsErr), FunctionFlags.Scalar);
             ce.RegisterFunction("ISERROR", 1, 1, AdaptPredicate(IsError), FunctionFlags.Scalar);

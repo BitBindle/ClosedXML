@@ -123,7 +123,17 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("BITLSHIFT(4,2)", 16)]
         [TestCase("BITLSHIFT(4,-2)", 1)] // A negative shift has the other direction
         [TestCase("BITLSHIFT(5,-53)", 0)]
-        [TestCase("BITLSHIFT(1,53)", 9007199254740992)]
+        [TestCase("BITLSHIFT(1,47)", 140737488355328)]
+        [TestCase("BITLSHIFT(1,49)", 0)] // No bit stays in the 48 bits of the result
+        [TestCase("BITLSHIFT(2^48-1,53)", 0)]
+        [TestCase("BITLSHIFT(0,60)", 0)]
+        [TestCase("BITLSHIFT(1,1.9)", 2)] // The shift is truncated
+        [TestCase("BITLSHIFT(1,0.5)", 1)]
+        [TestCase("BITLSHIFT(1,-0.9)", 1)]
+        [TestCase("BITLSHIFT(1,-1.9)", 0)]
+        [TestCase("BITRSHIFT(6,-1.5)", 12)]
+        [TestCase("BITRSHIFT(1,-53)", 0)]
+        [TestCase("BITLSHIFT(,1)", 0)]
         [TestCase("BITRSHIFT(13,2)", 3)]
         [TestCase("BITRSHIFT(13,-2)", 52)]
         [TestCase("BITRSHIFT(2^48-1,47)", 1)]
@@ -161,12 +171,17 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("BITLSHIFT(1,-54)", XLError.NumberInvalid)]
         [TestCase("BITLSHIFT(-1,1)", XLError.NumberInvalid)]
         [TestCase("BITLSHIFT(1,1E300)", XLError.NumberInvalid)]
-        [TestCase("BITLSHIFT(1,0.5)", XLError.NumberInvalid)]
+        [TestCase("BITLSHIFT(1,48)", XLError.NumberInvalid)] // The result has more than 48 bits
+        [TestCase("BITLSHIFT(255,47)", XLError.NumberInvalid)]
+        [TestCase("BITLSHIFT(1.5,1)", XLError.NumberInvalid)]
+        [TestCase("BITRSHIFT(1,-48)", XLError.NumberInvalid)]
         [TestCase("BITRSHIFT(1,54)", XLError.NumberInvalid)]
         [TestCase("BITRSHIFT(2^48,1)", XLError.NumberInvalid)]
         [TestCase("BITRSHIFT(\"text\",1)", XLError.IncompatibleValue)]
         [TestCase("DELTA(\"text\")", XLError.IncompatibleValue)]
         [TestCase("DELTA(TRUE,1)", XLError.IncompatibleValue)]
+        [TestCase("DELTA(,1)", XLError.NoValueAvailable)] // An omitted argument is not a blank cell
+        [TestCase("GESTEP(,1)", XLError.NoValueAvailable)]
         [TestCase("DELTA(1,#DIV/0!)", XLError.DivisionByZero)]
         [TestCase("GESTEP(\"text\")", XLError.IncompatibleValue)]
         [TestCase("GESTEP(1,\"text\")", XLError.IncompatibleValue)]

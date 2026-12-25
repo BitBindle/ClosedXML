@@ -253,8 +253,6 @@ namespace ClosedXML.Excel
 
                 Workbook.WorksheetsInternal.Rename(_name, value);
                 _name = value;
-                foreach (var sheet in Workbook.WorksheetsInternal)
-                    sheet.Internals.CellsCollection.MarkCellFunctionsDirty();
             }
         }
 

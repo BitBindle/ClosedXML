@@ -353,7 +353,18 @@ namespace ClosedXML.Excel
         /// <summary>
         ///   Gets or sets the workbook's calculation mode.
         /// </summary>
-        public XLCalculateMode CalculateMode { get; set; }
+        public XLCalculateMode CalculateMode
+        {
+            get;
+            set
+            {
+                // INFO has the same result for the other modes.
+                var hasNewResult = (field == XLCalculateMode.Manual) != (value == XLCalculateMode.Manual);
+                field = value;
+                if (hasNewResult)
+                    _calcEngine?.OnCalculationModeChanged(this);
+            }
+        }
 
         public Boolean CalculationOnSave { get; set; }
         public Boolean ForceFullCalculation { get; set; }
@@ -672,7 +683,7 @@ namespace ClosedXML.Excel
 
             ReleaseSourceCopy();
             _loadSource = XLLoadSource.File;
-            _originalFile = file;
+            SetOriginalFile(file);
             _originalStream = null;
             _saveFile = file;
             _saveStream = null;
@@ -819,7 +830,15 @@ namespace ClosedXML.Excel
             _loadSource = XLLoadSource.Stream;
             _originalStream = package;
             _originalStreamIsCopy = true;
-            _originalFile = null;
+            SetOriginalFile(null);
+        }
+
+        private void SetOriginalFile(string? file)
+        {
+            var hasNewName = file != _originalFile;
+            _originalFile = file;
+            if (hasNewName)
+                _calcEngine?.OnFileNameChanged(this);
         }
 
         /// <summary>

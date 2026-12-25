@@ -56,16 +56,15 @@ internal readonly struct ComplexNumber
     #region Text
 
     /// <summary>
-    /// Convert a text to a complex number.
+    /// Convert a text to a complex number. A space can be before and after a number and a sign.
     /// </summary>
     /// <param name="text">The text.</param>
     /// <param name="culture">The culture with the decimal separator.</param>
     /// <param name="number">The number.</param>
-    /// <param name="error"><c>#VALUE!</c> for a suffix with an upper case, or else <c>#NUM!</c>.</param>
-    internal static bool TryParse(ReadOnlySpan<char> text, CultureInfo culture, out ComplexNumber number, out XLError error)
+    internal static bool TryParse(ReadOnlySpan<char> text, CultureInfo culture, out ComplexNumber number)
     {
         number = default;
-        error = XLError.NumberInvalid;
+        text = text.Trim(' ');
         if (text.IsEmpty)
             return false;
 
@@ -81,20 +80,27 @@ internal readonly struct ComplexNumber
         var (real, imaginary) = (0d, first);
         if (position < text.Length - 1)
         {
-            if (!hasFirst || text[position] is not ('+' or '-') || !TryReadNumber(text, culture, ref position, out imaginary))
+            if (!hasFirst || text[position] is not ('+' or '-'))
+                return false;
+
+            // The second number can have a sign of its own, e.g. 3+-4i.
+            var signPosition = position + 1;
+            SkipSpaces(text, ref signPosition);
+            var hasOwnSign = text[signPosition] is '+' or '-';
+            var isSubtracted = hasOwnSign && text[position] == '-';
+            if (hasOwnSign)
+                position = signPosition;
+
+            if (!TryReadNumber(text, culture, ref position, out imaginary))
                 return false;
 
             real = first;
+            if (isSubtracted)
+                imaginary = -imaginary;
         }
 
-        if (position != text.Length - 1 || text[position] is not ('i' or 'j' or 'I' or 'J') || !double.IsFinite(real) || !double.IsFinite(imaginary))
+        if (position != text.Length - 1 || text[position] is not ('i' or 'j') || !double.IsFinite(real) || !double.IsFinite(imaginary))
             return false;
-
-        if (text[position] is 'I' or 'J')
-        {
-            error = XLError.IncompatibleValue;
-            return false;
-        }
 
         number = new ComplexNumber(real, imaginary, text[position]);
         return true;
@@ -110,6 +116,7 @@ internal readonly struct ComplexNumber
             position++;
 
         var isNegative = position > start && text[start] == '-';
+        SkipSpaces(text, ref position);
         var digitsStart = position;
         SkipDigits(text, ref position);
         var digitCount = position - digitsStart;
@@ -151,7 +158,14 @@ internal readonly struct ComplexNumber
         if (isNegative)
             number = -number;
 
+        SkipSpaces(text, ref position);
         return true;
+    }
+
+    private static void SkipSpaces(ReadOnlySpan<char> text, ref int position)
+    {
+        while (position < text.Length && text[position] == ' ')
+            position++;
     }
 
     private static void SkipDigits(ReadOnlySpan<char> text, ref int position)

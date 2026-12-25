@@ -13,7 +13,7 @@ internal static class BesselFunctions
     /// <summary>
     /// The largest order. The number of steps of the calculation grows with the order.
     /// </summary>
-    internal const int MaxOrder = 1_000_000;
+    internal const int MaxOrder = 10_000_000;
 
     private const double EulerGamma = 0.57721566490153286061;
 
