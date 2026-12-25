@@ -310,7 +310,7 @@ the hidden totals row becomes `#REF!`, as in Excel. A structured reference stays
 row does not write its labels and formulas.
 
 If you delete the full totals row, for example with its sheet row, the table does not keep its labels and
-formulas.
+formulas. An insert that moves the full totals row out of the sheet has the same result.
 
 Auto Filter
 ===========

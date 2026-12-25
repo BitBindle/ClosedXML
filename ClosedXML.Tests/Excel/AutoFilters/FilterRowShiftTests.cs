@@ -254,6 +254,57 @@ public class FilterRowShiftTests
         CollectionAssert.AreEqual(new[] { 3, 4, 5 }, GetHiddenRows(ws));
     }
 
+    // The filter has the last four rows of the sheet. The condition hides the second row and the last row of these rows. The
+    // other filter has the first three of these rows, and its condition hides the second row. The user hides a row above. The
+    // numbers of the hidden rows are relative to the last row of the sheet.
+    private static readonly TestCaseData[] InsertsAtTheEndOfTheSheet = new (string Name, Action<IXLWorksheet> Insert, int FilterRows, int[] HiddenRows)[]
+    {
+        ("one cell", ws => ws.Range("B1").InsertRowsAbove(1), 3, [-10, -2, 0]),
+        ("two cells", ws => ws.Range("B1").InsertRowsAbove(2), 2, [-10, -2, 0]),
+        ("three cells", ws => ws.Range("B1").InsertRowsAbove(3), 1, [-10, -2]),
+        ("four cells", ws => ws.Range("B1").InsertRowsAbove(4), 0, [-10, -2]),
+        ("one row of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(1), 3, [-10, 0]),
+        ("two rows of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(2), 2, [-10, 0]),
+        ("three rows of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(3), 1, [-10]),
+        ("four rows of the two filters", ws => ws.Range("B1:D1").InsertRowsAbove(4), 0, [-10]),
+        ("cells of full rows, partly", ws => ws.Range("A1:XFD1").InsertRowsAbove(2), 2, [-10, 0]),
+        ("cells of full rows, fully", ws => ws.Range("A1:XFD1").InsertRowsAbove(4), 0, [-10]),
+        ("one sheet row", ws => ws.Row(1).InsertRowsAbove(1), 3, [-9, -1]),
+        ("two sheet rows", ws => ws.Row(1).InsertRowsAbove(2), 2, [-8, 0]),
+        ("four sheet rows", ws => ws.Row(1).InsertRowsAbove(4), 0, [-6]),
+        ("eight sheet rows", ws => ws.Row(1).InsertRowsAbove(8), 0, [-2]),
+        ("columns to the right, one filter", ws => ws.Range("D1:D1048576").InsertColumnsBefore(XLHelper.MaxColumnNumber - 3), 4, [-10, -2, 0]),
+        ("columns to the right, two filters", ws => ws.Range("B1:B1048576").InsertColumnsBefore(XLHelper.MaxColumnNumber - 1), 0, [-10])
+    }.SelectMany(x => new[] { "sheet", "table", "table without a header row" }.Select(kind =>
+        new TestCaseData(kind, x.Insert, x.FilterRows, x.HiddenRows).SetArgDisplayNames(kind, x.Name))).ToArray();
+
+    [TestCaseSource(nameof(InsertsAtTheEndOfTheSheet))]
+    [Issue("205")]
+    public void Row_of_a_filter_that_an_insert_moves_out_of_the_sheet_is_visible(string kind, Action<IXLWorksheet> insert, int filterRows, int[] expectedHiddenRows)
+    {
+        const int last = XLHelper.MaxRowNumber;
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell(last - 3, 2).InsertData(new[] { "Name", "b", "a", "b" });
+        var range = ws.Range(last - 3, 2, last, 2);
+        var table = kind == "sheet" ? null : range.CreateTable("T");
+        var filter = table?.AutoFilter ?? range.SetAutoFilter();
+        filter.Column(1).EqualTo("a");
+        ws.Cell(last - 3, 4).InsertData(new[] { "Name", "b", "a" });
+        ws.Range(last - 3, 4, last - 1, 4).CreateTable("Other").AutoFilter.Column(1).EqualTo("a");
+        ws.Row(last - 10).Hide();
+        table?.SetShowHeaderRow(kind == "table");
+        CollectionAssert.AreEqual(new[] { -10, -2, 0 }, GetHiddenRowsAtTheEnd());
+
+        insert(ws);
+
+        var filterRange = table is null ? ws.AutoFilter.Range : ws.Tables.SingleOrDefault(t => t.Name == "T")?.AsRange();
+        Assert.AreEqual(kind == "table without a header row" ? Math.Max(filterRows - 1, 0) : filterRows, filterRange?.RowCount() ?? 0);
+        CollectionAssert.AreEqual(expectedHiddenRows, GetHiddenRowsAtTheEnd());
+
+        int[] GetHiddenRowsAtTheEnd() => Enumerable.Range(-20, 21).Where(row => ws.Row(last + row).IsHidden).ToArray();
+    }
+
     [Test]
     public void New_header_row_is_visible()
     {

@@ -776,16 +776,15 @@ namespace ClosedXML.Excel
             var right = left + columnCount - 1;
             var check = ArrayFormulaShiftCheck.CheckOperation(Worksheet);
 
-            // The insert moves the cells after the range. At the edge of the sheet, it moves the cells of the last line.
-            var firstColumnAfter = Math.Min(right + 1, XLHelper.MaxColumnNumber);
-            var firstRowAfter = Math.Min(bottom + 1, XLHelper.MaxRowNumber);
-
             // The first step empties the cells of the square outside the range. It moves them away, or it clears them.
             if (rowCount > columnCount)
             {
                 var count = rowCount - columnCount;
                 if (transposeOption == XLTransposeOptions.MoveCells)
-                    check.Insert(false, firstColumnAfter, count, top, bottom);
+                {
+                    XLWorksheet.ThrowIfInsertDoesNotFit(right + 1, count, rows: false);
+                    check.Insert(false, right + 1, count, top, bottom);
+                }
                 else
                     check.Clear(new Area(top, right + 1, bottom, right + count));
             }
@@ -793,7 +792,10 @@ namespace ClosedXML.Excel
             {
                 var count = columnCount - rowCount;
                 if (transposeOption == XLTransposeOptions.MoveCells)
-                    check.Insert(true, firstRowAfter, count, left, right);
+                {
+                    XLWorksheet.ThrowIfInsertDoesNotFit(bottom + 1, count, rows: true);
+                    check.Insert(true, bottom + 1, count, left, right);
+                }
                 else
                     check.Clear(new Area(bottom + 1, left, bottom + count, right));
             }
