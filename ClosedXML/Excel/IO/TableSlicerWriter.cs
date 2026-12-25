@@ -14,7 +14,7 @@ namespace ClosedXML.Excel.IO
     /// <summary>
     /// Deletes the slicers and the timelines of the table columns and the pivot tables that the workbook no longer has. Also
     /// deletes the caches that no slicer and no timeline uses, for example after a delete of their sheet. The load does not read
-    /// the slicers and the timelines.
+    /// the slicers and the timelines, but it reads the caches of pivot tables. See <see cref="SlicerPivotTables"/>.
     /// </summary>
     internal static class TableSlicerWriter
     {
@@ -24,21 +24,22 @@ namespace ClosedXML.Excel.IO
 
         /// <summary>
         /// Find the caches without a table column, without a pivot table or without a slicer or a timeline. The other caches lose
-        /// their references to deleted pivot tables. The package must not have the deleted sheets. A save can fail after each
-        /// step, and the next save can start from its result. Thus the save deletes a slicer in the order shape, reference,
-        /// slicer, cache. Each save finds the caches that are still in the package and does the remaining steps.
+        /// their references to deleted pivot tables and take the changes of the other pivot tables. The package must not have the
+        /// deleted sheets. After this method, the save deletes a slicer in the order shape, reference, slicer, cache. A failed save
+        /// does not change the source of the workbook, because the save in place of a package with these caches uses a copy.
         /// </summary>
         internal static void FindCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
         {
-            var slicerCaches = workbookPart.GetPartsOfType<SlicerCachePart>().ToList();
-            var timelineCaches = workbookPart.GetPartsOfType<TimeLineCachePart>().ToList();
+            var slicerCaches = workbookPart.GetPartsOfType<SlicerCachePart>().Distinct().ToList();
+            var timelineCaches = workbookPart.GetPartsOfType<TimeLineCachePart>().Distinct().ToList();
             if (slicerCaches.Count == 0 && timelineCaches.Count == 0)
                 return;
 
-            // A save to the source changes the caches of the source also if it fails later.
             var links = workbook.SlicerPivotTables.Copy();
-            context.SourceActions.Add(() => workbook.SlicerPivotTables = links);
-            var pivotTables = workbook.WorksheetsInternal.SelectMany<XLWorksheet, XLPivotTable>(sheet => sheet.PivotTables).ToHashSet();
+            var deletedCacheRelIds = new HashSet<string>();
+            context.SourceActions.Add(() => workbook.SlicerPivotTables = links.OnSaved(deletedCacheRelIds));
+            links.Synchronize(workbook);
+            var pivotTables = SlicerPivotTables.GetPivotTables(workbook);
             var columns = workbook.WorksheetsInternal
                 .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
                 .SelectMany(table => table.Fields.Select(field => (TableId: table.Id, ColumnId: field.Id)))
@@ -53,13 +54,14 @@ namespace ClosedXML.Excel.IO
                 .Where(part => !IsUsed(part.TimelineCacheDefinition?.Name, usedNames) || !UpdateReferences(part, part.TimelineCacheDefinition))
                 .ToList();
 
+            deletedCacheRelIds.UnionWith(context.SlicerCachesToDelete.Concat<OpenXmlPart>(context.TimelineCachesToDelete).Select(part => SlicerPivotTables.GetCacheRelId(workbookPart, part)));
             var definedNames = context.SlicerCachesToDelete
                 .Select(part => part.SlicerCacheDefinition?.Name?.Value)
                 .Concat(context.TimelineCachesToDelete.Select(part => part.TimelineCacheDefinition?.Name?.Value));
             foreach (var definedName in definedNames.OfType<string>())
                 DeleteDefinedName(workbook, definedName, context);
 
-            bool UpdateReferences(OpenXmlPart part, OpenXmlElement? definition) => links.UpdateReferences(workbookPart.GetIdOfPart(part), definition, pivotTables);
+            bool UpdateReferences(OpenXmlPart part, OpenXmlElement? definition) => links.UpdateReferences(SlicerPivotTables.GetCacheRelId(workbookPart, part), definition, pivotTables, workbookPart, context);
 
             static bool IsUsed(StringValue? cacheName, IReadOnlySet<string> usedNames)
             {
@@ -96,7 +98,7 @@ namespace ClosedXML.Excel.IO
         {
             var partIds = GetPartsToChange(worksheetPart, context)
                 .Where(part => part.IsPartDeleted)
-                .Select(part => worksheetPart.GetIdOfPart(part.Part))
+                .SelectMany(part => GetRelationshipIds(worksheetPart, part.Part))
                 .ToHashSet();
             if (partIds.Count == 0)
                 return;
@@ -113,7 +115,7 @@ namespace ClosedXML.Excel.IO
             foreach (var (part, elements, isPartDeleted) in GetPartsToChange(worksheetPart, context))
             {
                 if (isPartDeleted)
-                    worksheetPart.DeletePart(part);
+                    GetRelationshipIds(worksheetPart, part).ForEach(relId => worksheetPart.DeletePart(relId));
                 else
                     elements.ForEach(element => element.Remove());
             }
@@ -133,11 +135,11 @@ namespace ClosedXML.Excel.IO
             void DeleteCache<TReference>(OpenXmlPart cachePart, Func<TReference, StringValue?> getId)
                 where TReference : OpenXmlElement
             {
-                var relId = workbookPart.GetIdOfPart(cachePart);
+                var relIds = GetRelationshipIds(workbookPart, cachePart);
                 if (workbookPart.Workbook is { } workbook)
-                    DeleteReferences<TReference>(workbook, reference => getId(reference)?.Value == relId);
+                    DeleteReferences<TReference>(workbook, reference => getId(reference)?.Value is { } id && relIds.Contains(id));
 
-                workbookPart.DeletePart(cachePart);
+                relIds.ForEach(relId => workbookPart.DeletePart(relId));
             }
         }
 
@@ -230,14 +232,14 @@ namespace ClosedXML.Excel.IO
             var cacheNames = GetCacheNames(context.SlicerCachesToDelete.Select(part => part.SlicerCacheDefinition?.Name));
             if (cacheNames.Count > 0)
             {
-                foreach (var part in worksheetPart.SlicersParts)
+                foreach (var part in worksheetPart.SlicersParts.Distinct())
                     AddPart(part, part.Slicers?.Elements<X14.Slicer>().ToList() ?? [], slicer => slicer.Cache);
             }
 
             cacheNames = GetCacheNames(context.TimelineCachesToDelete.Select(part => part.TimelineCacheDefinition?.Name));
             if (cacheNames.Count > 0)
             {
-                foreach (var part in worksheetPart.TimeLineParts)
+                foreach (var part in worksheetPart.TimeLineParts.Distinct())
                     AddPart(part, part.Timelines?.Elements<X15.Timeline>().ToList() ?? [], timeline => timeline.Cache);
             }
 
@@ -265,6 +267,14 @@ namespace ClosedXML.Excel.IO
         private static HashSet<string> GetCacheNames(IEnumerable<StringValue?> names)
         {
             return names.Select(name => name?.Value).OfType<string>().ToHashSet(XLHelper.NameComparer);
+        }
+
+        /// <summary>
+        /// Get the relationship ids of a part. A container can have two relationships to one part. The part goes with the last one.
+        /// </summary>
+        internal static List<string> GetRelationshipIds(OpenXmlPartContainer container, OpenXmlPart part)
+        {
+            return container.Parts.Where(pair => pair.OpenXmlPart == part).Select(static pair => pair.RelationshipId).ToList();
         }
 
         /// <summary>
@@ -296,10 +306,9 @@ namespace ClosedXML.Excel.IO
             if (!definedNames.TryGetScopedValue(cacheName, out var definedName) || definedName.RefersTo != "#N/A")
                 return;
 
-            definedNames.Delete(cacheName);
-
-            // The source of the workbook still has the cache after a failed save to a different package.
-            context.UndoActions.Add(() => definedNames.Add(cacheName, definedName));
+            // The workbook still has the cache after a failed save.
+            if (context.DefinedNamesToDelete.Add(cacheName))
+                context.SourceActions.Add(() => definedNames.Delete(cacheName));
         }
     }
 }
