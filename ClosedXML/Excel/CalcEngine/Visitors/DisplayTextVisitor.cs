@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine.Visitors;
@@ -9,7 +10,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// <summary>
 /// Gets the text of a formula that Excel shows to the user, e.g. <c>SORT(A1:A9)</c> for <c>_xlfn._xlws.sort(a1:a9)</c>.
 /// </summary>
-internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Changes>
+internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Changes>
 {
     private const string FuturePrefix = "_xlfn.";
     private const string WorksheetPrefix = "_xlws.";
@@ -31,6 +32,7 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
     /// <param name="point">The cell of the formula.</param>
     internal static string GetText(string formula, XLWorksheet sheet, Point point)
     {
+        formula = FormulaTransformation.RestoreSpillOperator(formula);
         var changes = new Changes(formula, sheet, point);
         try
         {
@@ -120,12 +122,10 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
             return null;
         }
 
-        // The end is a comma and a column or a range of columns, e.g. `,[a]]`.
-        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
-        var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim().TrimStart(',').Trim();
-
         // Excel writes the brackets of each column, but the grammar accepts a column without them, e.g. `T[[#This Row],a:b]`.
-        if (columns[0] != '[' || columns[^1] != ']')
+        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
+        var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim(" ,");
+        if (!ColumnsInBrackets().IsMatch(columns))
         {
             columns = firstColumn.SequenceEqual(lastColumn)
                 ? $"[{Escape(firstColumn)}]"
@@ -153,6 +153,12 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
             return true;
         }
     }
+
+    /// <summary>
+    /// A column or a range of columns, e.g. <c>[a]:[b]</c>. An apostrophe escapes the next character of a name.
+    /// </summary>
+    [GeneratedRegex(@"^\[([^\[\]#']|'.)+\](:\[([^\[\]#']|'.)+\])?\z", RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
+    private static partial Regex ColumnsInBrackets();
 
     public override object? Function(Changes context, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<object?> arguments)
     {
