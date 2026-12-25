@@ -170,8 +170,8 @@ namespace ClosedXML.Tests.Excel.Tables
         [Issue("ClosedXML/ClosedXML#1951")]
         public void Copy_keeps_table_name_from_file()
         {
-            // The copy takes the name of an existing table. The name rules apply only to a new name. The copy of a
-            // sheet adds a number, because the name of a table is unique in a workbook.
+            // The copy takes the name of an existing table. The name rules apply only to a new name. A copy in the same
+            // workbook adds a number, because the name of a table is unique in a workbook.
             using var ms = CreateFileWithTableName("My sales");
             using var wb = new XLWorkbook(ms);
             var source = wb.Worksheets.Single();
@@ -184,8 +184,8 @@ namespace ClosedXML.Tests.Excel.Tables
             using var addWorkbook = new XLWorkbook();
             addWorkbook.AddWorksheet(source);
 
-            Assert.AreEqual("My sales", tableCopy.Name);
-            Assert.AreEqual("My sales1", sheetCopy.Tables.Single().Name);
+            Assert.AreEqual("My sales1", tableCopy.Name);
+            Assert.AreEqual("My sales2", sheetCopy.Tables.Single().Name);
             Assert.AreEqual("My sales", otherSheet.Tables.Single().Name);
             Assert.AreEqual("My sales", addWorkbook.Worksheets.Single().Tables.Single().Name);
         }

@@ -1780,18 +1780,22 @@ namespace ClosedXML.Excel.IO
 
             foreach (var (columnNumber, xlFilterColumn) in xlAutoFilter.Columns)
             {
-                // ClosedXML has no data to save for a column without a filter condition.
-                if (xlFilterColumn.FilterType == XLFilterType.None)
+                var hasButtonSetting = xlFilterColumn.HiddenButton || !xlFilterColumn.ShowButton;
+
+                // A smaller range can have fewer columns. ClosedXML has no data to save for a column without settings.
+                if (columnNumber > filterRange.ColumnCount() || (xlFilterColumn.FilterType == XLFilterType.None && !hasButtonSetting))
                     continue;
 
-                var filterColumn = new FilterColumn { ColumnId = (UInt32)columnNumber - 1 };
-
-                if (xlFilterColumn.OtherFilter?.CloneNode(true) is { } otherFilter)
+                var filterColumn = new FilterColumn
                 {
-                    if (otherFilter is ColorFilter colorFilter)
-                        colorFilter.FormatId = xlFilterColumn.OtherFilterFormat is { } format ? context.GetDxfId(format) : null;
+                    ColumnId = (UInt32)columnNumber - 1,
+                    HiddenButton = OpenXmlHelper.GetBooleanValue(xlFilterColumn.HiddenButton, false),
+                    ShowButton = OpenXmlHelper.GetBooleanValue(xlFilterColumn.ShowButton, true)
+                };
 
-                    filterColumn.Append(otherFilter);
+                if (xlFilterColumn.OtherFilter is { } otherFilter)
+                {
+                    filterColumn.Append(otherFilter.ToElement(context));
                     autoFilter.Append(filterColumn);
                     continue;
                 }
@@ -1879,13 +1883,22 @@ namespace ClosedXML.Excel.IO
                         filterColumn.Append(filters);
                         break;
 
+                    case XLFilterType.None:
+                        break;
+
                     default:
                         throw new NotSupportedException();
                 }
                 autoFilter.Append(filterColumn);
             }
 
-            if (xlAutoFilter.Sorted)
+            if (xlAutoFilter.SortState is { } sortStateOfFile)
+            {
+                // The table has the element if the autofilter does not.
+                if (!sortStateOfFile.IsInTable)
+                    autoFilter.Append(sortStateOfFile.ToElement(context));
+            }
+            else if (xlAutoFilter.Sorted)
             {
                 string? reference;
 

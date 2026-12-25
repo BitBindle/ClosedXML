@@ -418,11 +418,16 @@ internal partial class StylesReader
         // OI-29500 is silent, but Excel uses solid fill for dxf and none for cell fill.
         if (_reader.Context[^2] == "dxf")
         {
+            var pattern = patternType ?? XLFillPatternValues.Solid;
             var patternFill = new XLPatternFill
             {
                 PatternColor = fgColor ?? XLColor.Automatic,
                 BackgroundColor = bgColor ?? XLColor.Automatic,
-                PatternType = patternType ?? XLFillPatternValues.Solid,
+                PatternType = pattern,
+
+                // A solid fill with a background color does not show the pattern color.
+                HasAutomaticPatternColor = fgColor is { IsAuto: true } && (pattern != XLFillPatternValues.Solid || bgColor is not { HasValue: true }),
+                HasAutomaticBackgroundColor = bgColor is { IsAuto: true },
             };
             return new XLFillFormatValue(patternFill);
         }

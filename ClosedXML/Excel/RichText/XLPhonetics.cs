@@ -7,7 +7,7 @@ namespace ClosedXML.Excel
 {
     internal class XLPhonetics : IXLPhonetics
     {
-        private readonly List<IXLPhonetic> _phonetics = new();
+        private List<IXLPhonetic> _phonetics = new();
         private readonly XLWorkbookStyles _styles;
         private readonly XLFontFormatValue _defaultFont;
         private readonly Action _onChange;
@@ -102,21 +102,13 @@ namespace ClosedXML.Excel
         public XLPhoneticAlignment Alignment
         {
             get => _alignment;
-            set
-            {
-                _alignment = value;
-                _onChange();
-            }
+            set => Change(ref _alignment, value);
         }
 
         public XLPhoneticType Type
         {
             get => _type;
-            set
-            {
-                _type = value;
-                _onChange();
-            }
+            set => Change(ref _type, value);
         }
 
         internal XLFontFormatValue Font => _font;
@@ -162,21 +154,28 @@ namespace ClosedXML.Excel
         public IXLPhonetics Add(String text, Int32 start, Int32 end)
         {
             _phonetics.Add(new XLPhonetic(text, start, end));
-            _onChange();
+            try
+            {
+                _onChange();
+            }
+            catch
+            {
+                _phonetics.RemoveAt(_phonetics.Count - 1);
+                throw;
+            }
+
             return this;
         }
 
         public IXLPhonetics ClearText()
         {
-            _phonetics.Clear();
-            _onChange();
+            Change(ref _phonetics, new List<IXLPhonetic>());
             return this;
         }
 
         public IXLPhonetics ClearFont()
         {
-            _font = _defaultFont;
-            _onChange();
+            Change(ref _font, _defaultFont);
             return this;
         }
 
@@ -211,8 +210,26 @@ namespace ClosedXML.Excel
 
         private void ChangeFont(Func<XLFontFormatValue, XLFontFormatValue> modifyFont)
         {
-            _font = _styles.GetRegisteredFontFormat(_font, modifyFont);
-            _onChange();
+            Change(ref _font, _styles.GetRegisteredFontFormat(_font, modifyFont));
+        }
+
+        /// <summary>
+        /// Set a field and use the change. If the owner refuses the change, for example because a run is outside the text,
+        /// the field keeps its value.
+        /// </summary>
+        private void Change<TValue>(ref TValue field, TValue value)
+        {
+            var oldValue = field;
+            field = value;
+            try
+            {
+                _onChange();
+            }
+            catch
+            {
+                field = oldValue;
+                throw;
+            }
         }
     }
 }

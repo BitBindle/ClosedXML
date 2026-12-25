@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -29,7 +30,7 @@ internal class PivotTableDefinitionPartWriter2
         xml.WriteStartElement("pivotTableDefinition", Main2006SsNs);
         xml.WriteAttributeString("xmlns", Main2006SsNs);
 
-        xml.WriteAttribute("name", pt.Name);
+        xml.WriteAttribute("name", EncodeText(pt.Name));
         xml.WriteAttribute("cacheId", pt.PivotCache.CacheId!.Value); // TODO: Maybe not nullable?
         xml.WriteAttributeDefault("dataOnRows", pt.DataOnRows, false);
         xml.WriteAttributeOptional("dataPosition", pt.DataPosition);
@@ -43,16 +44,16 @@ internal class PivotTableDefinitionPartWriter2
         xml.WriteAttribute("applyAlignmentFormats", pt.ApplyAlignmentFormats);
         xml.WriteAttribute("applyWidthHeightFormats", pt.ApplyWidthHeightFormats);
 
-        xml.WriteAttribute("dataCaption", pt.DataCaption);
-        xml.WriteAttributeOptional("grandTotalCaption", pt.GrandTotalCaption);
-        xml.WriteAttributeOptional("errorCaption", pt.ErrorValueReplacement);
+        xml.WriteAttribute("dataCaption", EncodeText(pt.DataCaption));
+        xml.WriteAttributeOptional("grandTotalCaption", EncodeText(pt.GrandTotalCaption));
+        xml.WriteAttributeOptional("errorCaption", EncodeText(pt.ErrorValueReplacement));
         xml.WriteAttributeDefault("showError", pt.ShowError, false);
-        xml.WriteAttributeOptional("missingCaption", pt.MissingCaption);
+        xml.WriteAttributeOptional("missingCaption", EncodeText(pt.MissingCaption));
         xml.WriteAttributeDefault("showMissing", pt.ShowMissing, true);
-        xml.WriteAttributeOptional("pageStyle", pt.PageStyle);
-        xml.WriteAttributeOptional("pivotTableStyle", pt.PivotTableStyleName);
-        xml.WriteAttributeOptional("vacatedStyle", pt.VacatedStyle);
-        xml.WriteAttributeOptional("tag", pt.Tag);
+        xml.WriteAttributeOptional("pageStyle", EncodeText(pt.PageStyle));
+        xml.WriteAttributeOptional("pivotTableStyle", EncodeText(pt.PivotTableStyleName));
+        xml.WriteAttributeOptional("vacatedStyle", EncodeText(pt.VacatedStyle));
+        xml.WriteAttributeOptional("tag", EncodeText(pt.Tag));
         xml.WriteAttributeDefault("updatedVersion", pt.UpdatedVersion, 0);
         xml.WriteAttributeDefault("minRefreshableVersion", pt.MinRefreshableVersion, 0);
         xml.WriteAttributeDefault("asteriskTotals", pt.AsteriskTotals, false);
@@ -95,8 +96,8 @@ internal class PivotTableDefinitionPartWriter2
         xml.WriteAttributeDefault("immersive", pt.StopImmersiveUi, true);
         xml.WriteAttributeDefault("multipleFieldFilters", pt.AllowMultipleFilters, true);
         xml.WriteAttributeDefault("chartFormat", pt.ChartFormat, 0);
-        xml.WriteAttributeOptional("rowHeaderCaption", pt.RowHeaderCaption);
-        xml.WriteAttributeOptional("colHeaderCaption", pt.ColumnHeaderCaption);
+        xml.WriteAttributeOptional("rowHeaderCaption", EncodeText(pt.RowHeaderCaption));
+        xml.WriteAttributeOptional("colHeaderCaption", EncodeText(pt.ColumnHeaderCaption));
         xml.WriteAttributeDefault("fieldListSortAscending", pt.SortFieldsAtoZ, false);
         xml.WriteAttributeDefault(@"mdxSubqueries", pt.MdxSubQueries, false);
         xml.WriteAttributeDefault("customListSort", pt.UseCustomListsForSorting, true);
@@ -120,7 +121,7 @@ internal class PivotTableDefinitionPartWriter2
         foreach (var pf in pt.PivotFields)
         {
             xml.WriteStartElement("pivotField", Main2006SsNs);
-            xml.WriteAttributeOptional("name", EncodeName(pf.Name));
+            xml.WriteAttributeOptional("name", EncodeText(pf.Name));
 
             if (pf.Axis is not null)
             {
@@ -129,10 +130,10 @@ internal class PivotTableDefinitionPartWriter2
             }
 
             xml.WriteAttributeDefault("dataField", pf.DataField, false);
-            xml.WriteAttributeOptional("subtotalCaption", pf.SubtotalCaption);
+            xml.WriteAttributeOptional("subtotalCaption", EncodeText(pf.SubtotalCaption));
             xml.WriteAttributeDefault("showDropDowns", pf.ShowDropDowns, true);
             xml.WriteAttributeDefault("hiddenLevel", pf.HiddenLevel, false);
-            xml.WriteAttributeOptional("uniqueMemberProperty", pf.UniqueMemberProperty);
+            xml.WriteAttributeOptional("uniqueMemberProperty", EncodeText(pf.UniqueMemberProperty));
             xml.WriteAttributeDefault("compact", pf.Compact, true);
             xml.WriteAttributeDefault("allDrilled", pf.AllDrilled, false);
             xml.WriteAttributeOptional("numFmtId", context.GetNumberFormatId(pf.NumberFormatValue));
@@ -194,7 +195,7 @@ internal class PivotTableDefinitionPartWriter2
                 foreach (var pfItem in pf.Items)
                 {
                     xml.WriteStartElement("item", Main2006SsNs);
-                    xml.WriteAttributeOptional("n", pfItem.ItemUserCaption);
+                    xml.WriteAttributeOptional("n", EncodeText(pfItem.ItemUserCaption));
                     if (pfItem.ItemType != XLPivotItemType.Data)
                     {
                         var itemTypeAttr = GetItemTypeAttr(pfItem.ItemType);
@@ -249,8 +250,8 @@ internal class PivotTableDefinitionPartWriter2
                 xml.WriteAttribute("fld", filterField.Field);
                 xml.WriteAttributeOptional("item", filterField.ItemIndex);
                 xml.WriteAttributeOptional("hier", filterField.HierarchyIndex);
-                xml.WriteAttributeOptional("name", filterField.HierarchyUniqueName);
-                xml.WriteAttributeOptional("cap", filterField.HierarchyDisplayName);
+                xml.WriteAttributeOptional("name", EncodeText(filterField.HierarchyUniqueName));
+                xml.WriteAttributeOptional("cap", EncodeText(filterField.HierarchyDisplayName));
                 xml.WriteEndElement(); // pageField
             }
 
@@ -264,7 +265,7 @@ internal class PivotTableDefinitionPartWriter2
             foreach (var dataField in pt.DataFields)
             {
                 xml.WriteStartElement("dataField", Main2006SsNs);
-                xml.WriteAttributeOptional("name", EncodeName(dataField.DataFieldName));
+                xml.WriteAttributeOptional("name", EncodeText(dataField.DataFieldName));
                 xml.WriteAttribute("fld", dataField.Field);
                 if (dataField.Subtotal != XLPivotSummary.Sum)
                 {
@@ -577,12 +578,12 @@ internal class PivotTableDefinitionPartWriter2
     }
 
     /// <summary>
-    /// Encode a field name. The default name of a field is a text from a cell, so it can contain a
-    /// character that XML doesn't allow.
+    /// Encode a name or a caption. It can contain a character that XML doesn't allow, e.g. because it is a text from a cell.
     /// </summary>
-    private static string? EncodeName(string? name)
+    [return: NotNullIfNotNull(nameof(text))]
+    private static string? EncodeText(string? text)
     {
-        return name is not null ? XmlEncoder.EncodeString(name, escapeLineFeed: true) : null;
+        return text is not null ? XmlEncoder.EncodeString(text, escapeLineFeed: true) : null;
     }
 
     private static string GetItemTypeAttr(XLPivotItemType itemType)

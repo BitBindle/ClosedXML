@@ -1,13 +1,15 @@
 namespace ClosedXML.Excel.CalcEngine;
 
 /// <summary>
-/// The value of a <c>LAMBDA</c> that a formula did not call. Each function and operator reads it as <c>#CALC!</c>, and
-/// a cell shows this error too. <c>LET</c>, a defined name and an argument of a lambda keep the lambda.
+/// The value of a <c>LAMBDA</c> that a formula did not call. An operator or a function that needs a number, a text or
+/// a logical value reads it as <c>#VALUE!</c>. A function that selects a value, e.g. <c>IF</c>, keeps the lambda.
+/// <c>LET</c>, a defined name and an argument of a lambda also keep it. The lambda itself is not an error, so
+/// <c>ISERROR</c> is <c>FALSE</c>. If it is the result of the formula, the cell shows <c>#CALC!</c>.
 /// </summary>
 internal sealed class LambdaArray : ScalarArray
 {
     internal LambdaArray(LambdaNode node, LocalNames<AnyValue>? localNames, CalcContext context)
-        : base(XLError.Calculation, 1, 1)
+        : base(XLError.IncompatibleValue, 1, 1)
     {
         Node = node;
         LocalNames = localNames;

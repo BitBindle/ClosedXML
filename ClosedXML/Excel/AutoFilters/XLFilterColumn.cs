@@ -2,8 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using ClosedXML.Excel.Formatting;
-using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
@@ -33,7 +31,6 @@ namespace ClosedXML.Excel
             _filters.Clear();
             FilterType = XLFilterType.None;
             OtherFilter = null;
-            OtherFilterFormat = null;
             if (reapply)
                 _autoFilter.Reapply();
         }
@@ -170,22 +167,36 @@ namespace ClosedXML.Excel
         #endregion IXLFilterColumn Members
 
         /// <summary>
+        /// Is the button of the column hidden?
+        /// </summary>
+        internal Boolean HiddenButton { get; set; }
+
+        /// <summary>
+        /// Does the column show its button? The specification has this attribute and the <see cref="HiddenButton"/>.
+        /// </summary>
+        internal Boolean ShowButton { get; set; } = true;
+
+        /// <summary>
+        /// Remove the condition and show the button.
+        /// </summary>
+        internal void Reset()
+        {
+            Clear(false);
+            HiddenButton = false;
+            ShowButton = true;
+        }
+
+        /// <summary>
         /// The filter from the file, if the <see cref="FilterType"/> is <see cref="XLFilterType.Other"/> or the
         /// <see cref="DynamicType"/> is <see cref="XLFilterDynamicType.Other"/>.
         /// </summary>
-        internal OpenXmlElement? OtherFilter { get; private set; }
+        internal XLLoadedElement? OtherFilter { get; private set; }
 
-        /// <summary>
-        /// The format with the color of a color filter. The save can change the id of the format.
-        /// </summary>
-        internal XLDxfValue? OtherFilterFormat { get; private set; }
-
-        internal void LoadOtherFilter(OpenXmlElement filter, XLDxfValue? format)
+        internal void LoadOtherFilter(XLLoadedElement filter)
         {
-            FilterType = filter is DynamicFilter ? XLFilterType.Dynamic : XLFilterType.Other;
+            FilterType = filter.Element is DynamicFilter ? XLFilterType.Dynamic : XLFilterType.Other;
             DynamicType = XLFilterDynamicType.Other;
-            OtherFilter = filter.CloneNode(true);
-            OtherFilterFormat = format;
+            OtherFilter = filter;
         }
 
         /// <summary>
@@ -303,6 +314,8 @@ namespace ClosedXML.Excel
         /// <param name="styles">The styles of the workbook of this column. The other column can be in a different workbook.</param>
         internal void CopyFrom(XLFilterColumn other, XLWorkbookStyles styles)
         {
+            HiddenButton = other.HiddenButton;
+            ShowButton = other.ShowButton;
             _filters.Clear();
             _filters.AddRange(other._filters.Select(static filter => filter.GetCopy()));
             FilterType = other.FilterType;
@@ -312,8 +325,7 @@ namespace ClosedXML.Excel
             TopBottomFilterValue = other.TopBottomFilterValue;
             DynamicType = other.DynamicType;
             DynamicValue = other.DynamicValue;
-            OtherFilter = other.OtherFilter?.CloneNode(true);
-            OtherFilterFormat = other.OtherFilterFormat is { } format ? styles.RegisterDxFormat(format) : null;
+            OtherFilter = other.OtherFilter?.Copy(styles);
         }
 
         internal void AddFilter(XLFilter filter, bool reapply = false)

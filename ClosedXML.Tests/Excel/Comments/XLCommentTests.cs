@@ -360,6 +360,25 @@ internal class XLCommentTests
     }
 
     [Test]
+    [Issue("224")]
+    public void Copy_of_cell_gives_the_comment_the_default_position_and_keeps_its_size()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var comment = ws.Cell("A1").CreateComment();
+        comment.Position.SetRow(8).SetColumn(5);
+        comment.Style.Size.SetHeight(90).Size.SetWidth(40);
+        var newComment = ws.Cell("D1").CreateComment();
+        var expected = (newComment.Position.Row, newComment.Position.RowOffset, newComment.Position.Column, newComment.Position.ColumnOffset);
+
+        ws.Cell("A1").CopyTo("D1");
+
+        var copy = ws.Cell("D1").GetComment();
+        Assert.AreEqual(expected, (copy.Position.Row, copy.Position.RowOffset, copy.Position.Column, copy.Position.ColumnOffset));
+        Assert.AreEqual((90, 40), (copy.Style.Size.Height, copy.Style.Size.Width));
+    }
+
+    [Test]
     [Issue("179")]
     public void Copy_of_cell_and_of_sheet_copies_author_visibility_and_alternate_text()
     {
