@@ -35,9 +35,16 @@ namespace ClosedXML.Excel
             public List<Action> UndoActions { get; } = [];
 
             /// <summary>
-            /// The slicer caches without a slicer, and the slicer caches of the table columns that the workbook no longer has.
+            /// The slicer caches without a slicer, and the slicer caches of the table columns and the pivot tables that the workbook
+            /// no longer has.
             /// </summary>
             public IReadOnlyList<SlicerCachePart> SlicerCachesToDelete { get; set; } = [];
+
+            /// <summary>
+            /// The timeline caches without a pivot table or without a timeline. The save deletes them, their timelines and the
+            /// shapes of the timelines.
+            /// </summary>
+            public IReadOnlyList<TimeLineCachePart> TimelineCachesToDelete { get; set; } = [];
 
             /// <summary>
             /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.

@@ -37,6 +37,41 @@ namespace ClosedXML.Excel
             return new FieldNameHold(changedTables);
         }
 
+        /// <summary>
+        /// Create an object without tables. See <see cref="AddCopy"/>.
+        /// </summary>
+        internal FieldNameHold()
+        {
+            _tables = new List<XLTable>();
+        }
+
+        /// <summary>
+        /// Hold the names of the copy of a table. The copy already has its fields, so the method does not read the header row.
+        /// </summary>
+        internal void AddCopy(XLTable copy)
+        {
+            copy.HoldFieldNames();
+            _tables.Add(copy);
+        }
+
+        /// <summary>
+        /// Replace each header formula that does not give the name of its field with the name. A formula can have a different
+        /// result in the sheet of a copy. All copies must be complete, because a header formula can read the total of each table.
+        /// </summary>
+        internal void ReplaceChangedHeaderFormulas()
+        {
+            // A header formula can read a cell that lost its formula. Each repetition changes a cell to a
+            // constant, so the loop ends.
+            bool isReplaced;
+            do
+            {
+                isReplaced = false;
+                foreach (var table in _tables)
+                    isReplaced |= table.ReplaceChangedHeaderFormulas();
+            }
+            while (isReplaced);
+        }
+
         public void Dispose() => _tables.ForEach(table => table.ReleaseFieldNames());
     }
 }

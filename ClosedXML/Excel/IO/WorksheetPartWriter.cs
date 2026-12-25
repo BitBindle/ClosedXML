@@ -2114,8 +2114,8 @@ namespace ClosedXML.Excel.IO
         private static void WritePictures(WorksheetPart worksheetPart, Drawings.XLPictures pictures, SaveContext context)
         {
             // Do not load the DOM of the drawing part without a need. A loaded DOM makes the save write the part again.
-            var slicersToDelete = TableSlicerWriter.GetSlicersToDelete(worksheetPart, context);
-            if (pictures.Count == 0 && pictures.Deleted.Count == 0 && slicersToDelete.Count == 0)
+            var shapesToDelete = TableSlicerWriter.GetShapesToDelete(worksheetPart, context);
+            if (pictures.Count == 0 && pictures.Deleted.Count == 0 && shapesToDelete is { Slicers.Count: 0, Timelines.Count: 0 })
                 return;
 
             // Find the anchors before the first change, because a change of the part can change the index of an anchor.
@@ -2127,7 +2127,7 @@ namespace ClosedXML.Excel.IO
                 if (worksheetPart.DrawingsPart is { } drawingsPart)
                 {
                     DeletePictures(drawingsPart, pictures.Deleted, anchors);
-                    TableSlicerWriter.DeleteShapes(drawingsPart, slicersToDelete);
+                    TableSlicerWriter.DeleteShapes(drawingsPart, shapesToDelete);
                 }
 
                 foreach (var picture in pictures)
