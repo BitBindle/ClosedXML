@@ -190,7 +190,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY,
             // LET, LAMBDA, TAKE, DROP, IFS, SWITCH, TRIMRANGE. Only these functions and a call of a lambda are allowed to
-            // return references, per grammar. The calculation does not have TRIMRANGE.
+            // return references, per grammar.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
             if (XLHelper.FunctionComparer.Equals(node.Name, "INDIRECT") ||
@@ -258,7 +258,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return VisitResultFunction(context, node, static (i, count) => i > 0 && (i % 2 == 0 || i == count - 1));
 
             // The result is a reference to a part of the array.
-            if (XLHelper.FunctionComparer.Equals(node.Name, "TAKE") || XLHelper.FunctionComparer.Equals(node.Name, "DROP"))
+            if (XLHelper.FunctionComparer.Equals(node.Name, "TAKE") || XLHelper.FunctionComparer.Equals(node.Name, "DROP") ||
+                XLHelper.FunctionComparer.Equals(node.Name, "TRIMRANGE"))
                 return VisitResultFunction(context, node, static (i, _) => i == 0);
 
             if (node.Parameters.Count == 3 &&
@@ -311,6 +312,19 @@ namespace ClosedXML.Excel.CalcEngine
             if (XLHelper.FunctionComparer.Equals(node.Name, "SINGLE") && node.Parameters.Count == 1)
                 return node.Parameters[0].Accept(context, this);
 
+            if (context.Workbook.CalcEngine.GetLambdaParameter(node.Name) is { } lambdaParameter)
+            {
+                for (var i = 0; i < node.Parameters.Count; ++i)
+                {
+                    if (i == lambdaParameter)
+                        VisitFunctions(context, node.Parameters[i]);
+                    else if (node.Parameters[i].Accept(context, this) is { } areas)
+                        context.AddAreas(areas);
+                }
+
+                return null;
+            }
+
             if (XLHelper.FunctionComparer.Equals(node.Name, "SUBTOTAL"))
                 context.Dependencies.Settings |= CalculationSettings.FilteredRows;
             else if (XLHelper.FunctionComparer.Equals(node.Name, "INFO"))
@@ -327,6 +341,43 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Visit the argument with the functions that another function calls. The arguments of the calls are values.
+        /// </summary>
+        private void VisitFunctions(DependenciesContext context, ValueNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            if (node is NameNode { Prefix: null } name && FunctionLambda.HasPrefix(name.Name))
+                return;
+
+            if (node is FunctionNode { Prefix: null } stack)
+            {
+                // The second argument of VSTACK has the labels of the functions.
+                var isLabeled = XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK");
+                if (isLabeled || XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK"))
+                {
+                    for (var i = 0; i < stack.Parameters.Count; ++i)
+                    {
+                        if (!isLabeled || i == 0)
+                            VisitFunctions(context, stack.Parameters[i]);
+                        else if (stack.Parameters[i].Accept(context, this) is { } labelAreas)
+                            context.AddAreas(labelAreas);
+                    }
+
+                    return;
+                }
+            }
+
+            if (node.Accept(context, this) is { } areas)
+                context.AddAreas(areas);
+
+            var lambda = GetKnownLambda(context, node);
+            var arguments = new LocalDependency[lambda?.Node.Parameters.Count ?? 0];
+            System.Array.Fill(arguments, new LocalDependency(null, null));
+            if (VisitLambdaCall(context, lambda, arguments) is { } resultAreas)
+                context.AddAreas(resultAreas);
         }
 
         /// <summary>

@@ -300,7 +300,10 @@ namespace ClosedXML.Excel
                     if (hasHeaderRow && tableRange.RowCount() == 1)
                         tableRange = AddFreeDataRow(worksheetPart, tableDefinitionPart, ws, tableRange);
 
-                    var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false, hasHeaderRow, keepArea: true);
+                    var xlTable = (XLTable)ws.Table(tableRange, tableName, addToTables: true, setAutofilter: false, checkExcelNameRules: false, hasHeaderRow, hasOwnFields: true);
+                    if (hasHeaderRow)
+                        xlTable.WriteNamesToEmptyHeaderCells();
+
                     var tableColumns = dTable.TableColumns ?? throw PartStructureException.RequiredElementIsMissing("tableColumns");
                     xlTable.RelId = relId;
                     xlTable.Id = GetId(dTable.Id);
@@ -325,7 +328,12 @@ namespace ClosedXML.Excel
                         .ToList();
 
                     if (hasHeaderRow)
+                    {
+                        // The file can have a header formula without a result. The field has the name of the table part until a
+                        // calculation. The load does not calculate, because it did not read all sheets yet.
+                        xlTable.SetMissingHeaderResults();
                         xlTable.InitializeAutoFilter();
+                    }
 
                     // The load finds each field by its position, because the name of a field can be
                     // different from the name in the table part.
@@ -563,6 +571,7 @@ namespace ClosedXML.Excel
             }
 
             ChartReferences.HasCharts = ChartPartWriter.HasCharts(workbookPart);
+            SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);
         }
 

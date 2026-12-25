@@ -63,6 +63,11 @@ namespace ClosedXML.Excel.CalcEngine
         public bool HasDefaultResult { get; init; }
 
         /// <summary>
+        /// The index of the parameter that accepts one or more functions, e.g. <c>GROUPBY(A1:A9,B1:B9,HSTACK(SUM,COUNT))</c>.
+        /// </summary>
+        public int? LambdaParameter { get; init; }
+
+        /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
         public bool IsArrayParameter(int paramIndex, int argCount) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex, argCount);
@@ -234,7 +239,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
+                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray and not LambdaVector) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
                 if (isMultiValue && IsParameterSingleValue(i, args.Length))
                     return true;
             }

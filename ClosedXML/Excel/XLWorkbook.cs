@@ -1,5 +1,6 @@
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Excel.IO;
 using ClosedXML.Graphics;
 using DocumentFormat.OpenXml;
 using System;
@@ -451,6 +452,11 @@ namespace ClosedXML.Excel
         /// this theme shows which colors changed.
         /// </summary>
         private XLTheme SavedTheme { get; set; }
+
+        /// <summary>
+        /// The pivot tables of the slicers and the timelines in the source package.
+        /// </summary>
+        internal SlicerPivotTables SlicerPivotTables { get; set; } = new();
 
         [MemberNotNull(nameof(Theme), nameof(SavedTheme))]
         private void InitializeTheme()
