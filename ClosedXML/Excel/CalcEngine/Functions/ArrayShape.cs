@@ -451,7 +451,7 @@ internal static class ArrayShape
     /// Does an array of this size fit in a sheet and in the limit of a spill range? An operator on the array allocates
     /// memory for each item.
     /// </summary>
-    private static bool IsValidSize(double rows, double columns, bool isTransposed = false)
+    internal static bool IsValidSize(double rows, double columns, bool isTransposed = false)
     {
         if (isTransposed)
             (rows, columns) = (columns, rows);

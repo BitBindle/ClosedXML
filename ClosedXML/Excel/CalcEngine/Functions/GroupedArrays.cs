@@ -1,0 +1,875 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using static ClosedXML.Excel.CalcEngine.Functions.DynamicArrays;
+
+namespace ClosedXML.Excel.CalcEngine.Functions;
+
+/// <summary>
+/// The functions that put the rows of an array in groups and calculate a function for each group.
+/// </summary>
+internal static class GroupedArrays
+{
+    /// <summary>
+    /// The value of the argument <c>field_headers</c>. A negative number is not a value of the argument.
+    /// </summary>
+    private enum Headers
+    {
+        /// <summary>The function finds out if the first row has the headers. The result does not have them.</summary>
+        Automatic = -1,
+
+        /// <summary>The arrays have no headers.</summary>
+        None = 0,
+
+        /// <summary>The first row has the headers, but the result does not have them.</summary>
+        Hidden = 1,
+
+        /// <summary>The arrays have no headers, but the result has headers such as <c>Value 1</c>.</summary>
+        Generated = 2,
+
+        /// <summary>The first row has the headers, and the result has them too.</summary>
+        Shown = 3
+    }
+
+    public static void Register(FunctionRegistry ce)
+    {
+        ce.RegisterLambdaFunction("GROUPBY", 3, 8, GroupBy, ArrayFlags, 2, AllowRange.Except, 3, 4, 7); // Calculates a function for each group of rows
+        ce.RegisterLambdaFunction("PIVOTBY", 4, 11, PivotBy, ArrayFlags, 3, AllowRange.Except, 4, 5, 7, 10); // Calculates a function for each group of rows and columns
+    }
+
+    private static AnyValue GroupBy(CalcContext ctx, Span<AnyValue> args)
+    {
+        // Excel returns the error of the values or of the function first.
+        if (!TryGetArray(args[1], ctx, out var values, out var error) ||
+            !TryGetColumns(args[2], values.Width, out var columns, out error) ||
+            !TryGetArray(args[0], ctx, out var rowKeys, out error) ||
+            !TryGetHeaders(args, 3, ctx, out var headers, out error) ||
+            !TryGetDepth(args, 4, ctx, rowKeys.Width, out var totalDepth, out error) ||
+            !TryGetSortOrder(args, 5, ctx, rowKeys.Width, columns.Items.Length, out var sortOrder, out error) ||
+            !TryGetRows(args, 6, ctx, headers, values, [rowKeys, values], out var source, out error) ||
+            !TryGetNumber(args, 7, 0, ctx, out var relationship, out error))
+            return error;
+
+        relationship = Math.Truncate(relationship);
+        var isTable = relationship == 1;
+        if (relationship is not (0 or 1) || (isTable && Math.Abs(totalDepth) > 1))
+            return XLError.IncompatibleValue;
+
+        var rowAxis = new Axis(ctx, rowKeys, source, totalDepth);
+        var headerRows = (columns.HasLabels ? 1 : 0) + (source.ShowsHeaders ? 1 : 0);
+        var width = rowKeys.Width + (long)columns.Items.Length;
+        if (!ArrayShape.IsValidSize(headerRows + rowAxis.LineCount, width))
+            return XLError.NumberInvalid;
+
+        var calculator = new Calculator(ctx, values, source, rowAxis, new Axis(ctx, null, source, totalDepth: 1), columns.Items, relativeTo: 0);
+        rowAxis.Sort(ctx, sortOrder, isTable, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
+
+        var result = ctx.AllocateArray<ScalarValue>(headerRows + rowAxis.LineCount, (int)width);
+        var row = 0;
+        if (columns.HasLabels)
+            FillRow(result, row++, rowKeys.Width, i => columns.GetLabel(i));
+
+        if (source.ShowsHeaders)
+            FillHeaders(result, row++, rowKeys, values, columns, source);
+
+        foreach (var line in rowAxis.Lines)
+        {
+            rowAxis.FillLabels(line, (i, label) => result[row, i] = label);
+            for (var i = 0; i < columns.Items.Length; ++i)
+                result[row, rowKeys.Width + i] = calculator.Calculate(line, default, i);
+
+            row++;
+        }
+
+        return new ConstArray(result);
+    }
+
+    private static AnyValue PivotBy(CalcContext ctx, Span<AnyValue> args)
+    {
+        if (!TryGetArray(args[2], ctx, out var values, out var error) ||
+            !TryGetColumns(args[3], values.Width, out var columns, out error) ||
+            !TryGetArray(args[0], ctx, out var rowKeys, out error) ||
+            !TryGetArray(args[1], ctx, out var columnKeys, out error) ||
+            !TryGetHeaders(args, 4, ctx, out var headers, out error) ||
+            !TryGetDepth(args, 5, ctx, rowKeys.Width, out var rowTotalDepth, out error) ||
+            !TryGetSortOrder(args, 6, ctx, rowKeys.Width, columns.Items.Length, out var rowSortOrder, out error) ||
+            !TryGetDepth(args, 7, ctx, columnKeys.Width, out var columnTotalDepth, out error) ||
+            !TryGetSortOrder(args, 8, ctx, columnKeys.Width, columns.Items.Length, out var columnSortOrder, out error) ||
+            !TryGetRows(args, 9, ctx, headers, values, [rowKeys, columnKeys, values], out var source, out error) ||
+            !TryGetNumber(args, 10, 0, ctx, out var relativeTo, out error))
+            return error;
+
+        relativeTo = Math.Truncate(relativeTo);
+        if (relativeTo is < 0 or > 4)
+            return XLError.IncompatibleValue;
+
+        var rowAxis = new Axis(ctx, rowKeys, source, rowTotalDepth);
+        var columnAxis = new Axis(ctx, columnKeys, source, columnTotalDepth);
+        var headerRows = (source.ShowsHeaders ? 2 : 0) + columnKeys.Width + (columns.HasLabels ? 1 : 0);
+        var height = headerRows + (long)rowAxis.LineCount;
+        var width = rowKeys.Width + (long)columnAxis.LineCount * columns.Items.Length;
+        if (!ArrayShape.IsValidSize(height, width))
+            return XLError.NumberInvalid;
+
+        var calculator = new Calculator(ctx, values, source, rowAxis, columnAxis, columns.Items, (int)relativeTo);
+        rowAxis.Sort(ctx, rowSortOrder, isTable: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
+        columnAxis.Sort(ctx, columnSortOrder, isTable: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: false));
+
+        var result = ctx.AllocateArray<ScalarValue>((int)height, (int)width);
+        var row = 0;
+        if (source.ShowsHeaders)
+        {
+            // The headers of the column fields are next to each other.
+            FillRow(result, row++, rowKeys.Width, i => i >= columnKeys.Width ? string.Empty : source.GetHeader(columnKeys, i, "Column Field"));
+        }
+
+        for (var i = 0; i < columnKeys.Width; ++i)
+            FillRow(result, row + i, rowKeys.Width, _ => ScalarValue.Blank);
+
+        for (var column = rowKeys.Width; column < width; ++column)
+        {
+            var line = columnAxis.Lines[(column - rowKeys.Width) / columns.Items.Length];
+            columnAxis.FillLabels(line, (i, label) => result[row + i, column] = label);
+        }
+
+        row += columnKeys.Width;
+        if (columns.HasLabels)
+            FillRow(result, row++, rowKeys.Width, i => columns.GetLabel(i % columns.Items.Length));
+
+        if (source.ShowsHeaders)
+            FillHeaders(result, row++, rowKeys, values, columns, source);
+
+        foreach (var line in rowAxis.Lines)
+        {
+            rowAxis.FillLabels(line, (i, label) => result[row, i] = label);
+            var column = rowKeys.Width;
+            foreach (var columnLine in columnAxis.Lines)
+            {
+                for (var i = 0; i < columns.Items.Length; ++i)
+                {
+                    // Excel does not calculate the total of all columns if there are several columns with values.
+                    result[row, column++] = columnLine.Level == 0 && values.Width > 1
+                        ? string.Empty
+                        : calculator.Calculate(line, columnLine, i);
+                }
+            }
+
+            row++;
+        }
+
+        return new ConstArray(result);
+    }
+
+    /// <summary>
+    /// Fill a row above the results. The cells above the keys of the rows are empty texts.
+    /// </summary>
+    private static void FillRow(ScalarValue[,] result, int row, int firstColumn, Func<int, ScalarValue> getValue)
+    {
+        for (var column = 0; column < result.GetLength(1); ++column)
+            result[row, column] = column < firstColumn ? string.Empty : getValue(column - firstColumn);
+    }
+
+    private static void FillHeaders(ScalarValue[,] result, int row, Array rowKeys, Array values, Columns columns, Source source)
+    {
+        for (var column = 0; column < result.GetLength(1); ++column)
+        {
+            result[row, column] = column < rowKeys.Width
+                ? source.GetHeader(rowKeys, column, "Row Field")
+                : source.GetHeader(values, columns.Items[(column - rowKeys.Width) % columns.Items.Length].Value, "Value");
+        }
+    }
+
+    /// <summary>
+    /// Get the columns of the result from the argument with the functions.
+    /// </summary>
+    private static bool TryGetColumns(in AnyValue argument, int valueCount, out Columns columns, out XLError error)
+    {
+        columns = default;
+        if (argument.TryPickError(out error))
+            return false;
+
+        error = XLError.IncompatibleValue;
+        if (!argument.TryPickArray(out var array))
+            return false;
+
+        var vector = array as LambdaVector;
+        var functions = vector?.Functions ?? (array is LambdaArray lambda ? [lambda] : []);
+        if (functions.Length == 0)
+            return false;
+
+        // A function gets the values of the group. A function that needs two arguments also gets the values of the total.
+        foreach (var function in functions)
+        {
+            if (function.MinArguments > 2 || function.MaxArguments < 1)
+                return false;
+        }
+
+        // One function is for all columns, and one column is for all functions. If not, each column has its function.
+        if (functions.Length > 1 && valueCount > 1 && functions.Length != valueCount)
+            return false;
+
+        var labels = vector?.Labels;
+        if (labels is not null && (labels.Height != 1 || labels.Width != functions.Length))
+            return false;
+
+        var items = new Column[Math.Max(functions.Length, valueCount)];
+        for (var i = 0; i < items.Length; ++i)
+            items[i] = new Column(valueCount == 1 ? 0 : i, functions[functions.Length == 1 ? 0 : i]);
+
+        columns = new Columns(items, vector is not null, labels);
+        return true;
+    }
+
+    private static bool TryGetHeaders(Span<AnyValue> args, int index, CalcContext ctx, out Headers headers, out XLError error)
+    {
+        headers = Headers.Automatic;
+        if (index >= args.Length || args[index].IsBlank)
+        {
+            error = default;
+            return true;
+        }
+
+        if (!TryGetNumber(args, index, 0, ctx, out var number, out error))
+            return false;
+
+        number = Math.Truncate(number);
+        headers = number is >= 0 and <= 3 ? (Headers)number : default;
+        error = XLError.IncompatibleValue;
+        return number is >= 0 and <= 3;
+    }
+
+    /// <summary>
+    /// Get the depth of the totals: 1 is the grand total, 2 also has the subtotals of the first key and so on. The totals
+    /// of a negative depth are before their groups.
+    /// </summary>
+    private static bool TryGetDepth(Span<AnyValue> args, int index, CalcContext ctx, int keyCount, out int depth, out XLError error)
+    {
+        depth = 0;
+        if (!TryGetNumber(args, index, 1, ctx, out var number, out error))
+            return false;
+
+        // Excel does not round the depth.
+        error = XLError.IncompatibleValue;
+        if (Math.Abs(number) > keyCount || number != Math.Truncate(number))
+            return false;
+
+        depth = (int)number;
+        return true;
+    }
+
+    /// <summary>
+    /// Get the numbers of the columns that sort the groups. The first columns are the keys, and the columns with the
+    /// results are after them. A negative number is for the descending order.
+    /// </summary>
+    private static bool TryGetSortOrder(Span<AnyValue> args, int index, CalcContext ctx, int keyCount, int resultCount, out List<int> sortOrder, out XLError error)
+    {
+        sortOrder = [];
+        error = default;
+        if (index >= args.Length || args[index].IsBlank)
+            return true;
+
+        if (!TryGetArray(args[index], ctx, out var array, out error))
+            return false;
+
+        // A column with results can sort the groups only without other columns.
+        var maxColumn = array is { Width: 1, Height: 1 } ? keyCount + resultCount : keyCount;
+        foreach (var item in array)
+        {
+            ctx.ThrowIfCancelled();
+            if (!item.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out error))
+                return false;
+
+            number = Math.Truncate(number);
+            error = XLError.IncompatibleValue;
+            if (number == 0 || Math.Abs(number) > maxColumn)
+                return false;
+
+            // The first number of a column decides its order.
+            if (!sortOrder.Exists(x => Math.Abs(x) == Math.Abs((int)number)))
+                sortOrder.Add((int)number);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Get the rows of the arrays that have a value and that the filter includes.
+    /// </summary>
+    private static bool TryGetRows(Span<AnyValue> args, int filterIndex, CalcContext ctx, Headers headers, Array values, Array[] arrays, out Source source, out XLError error)
+    {
+        source = default;
+        error = XLError.IncompatibleValue;
+        var height = values.Height;
+        if (System.Array.Exists(arrays, x => x.Height != height))
+            return false;
+
+        // The first row has headers if a text is above a number.
+        if (headers == Headers.Automatic)
+            headers = height > 1 && values[0, 0].IsText && values[1, 0].IsNumber ? Headers.Hidden : Headers.None;
+
+        var first = headers is Headers.Hidden or Headers.Shown ? 1 : 0;
+        int[] rows;
+        var lastRowCount = 1;
+        if (filterIndex >= args.Length || args[filterIndex].IsBlank)
+        {
+            // All rows after the last row with a value are equal. One row represents them, so a full column is fast.
+            var used = Math.Clamp(arrays.Max(static x => x.UsedHeight), first, height);
+            rows = ctx.AllocateArray<int>(Math.Min(used + 1, height) - first);
+            for (var i = 0; i < rows.Length; ++i)
+                rows[i] = first + i;
+
+            lastRowCount = Math.Max(height - used, 1);
+        }
+        else
+        {
+            if (!TryGetArray(args[filterIndex], ctx, out var filter, out error))
+                return false;
+
+            error = XLError.IncompatibleValue;
+            if (filter.Width != 1 || filter.Height != height)
+                return false;
+
+            var included = new List<int>();
+            for (var row = first; row < filter.UsedHeight; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                if (!filter[row, 0].TryCoerceLogicalOrBlankOrNumberOrText(out var isIncluded, out error))
+                    return false;
+
+                if (isIncluded)
+                    included.Add(row);
+            }
+
+            rows = included.ToArray();
+            error = XLError.IncompatibleValue;
+        }
+
+        source = new Source(rows, lastRowCount, headers);
+        return rows.Length > 0;
+    }
+
+    /// <param name="Value">The index of the column with the values.</param>
+    /// <param name="Function">The function that calculates the results.</param>
+    private readonly record struct Column(int Value, LambdaArray Function);
+
+    /// <param name="Items">The columns with results.</param>
+    /// <param name="HasLabels">Does the result have a row with the names of the functions?</param>
+    /// <param name="Labels">The texts that replace the names of the functions.</param>
+    private readonly record struct Columns(Column[] Items, bool HasLabels, Array? Labels)
+    {
+        internal ScalarValue GetLabel(int column) => Labels is null
+            ? Items[column].Function.Label
+            : Labels[0, Labels.Width == 1 ? 0 : column];
+    }
+
+    /// <param name="Rows">The rows of the arrays that belong to a group.</param>
+    /// <param name="LastRowCount">The number of rows that the last item of the rows represents.</param>
+    /// <param name="Headers">The kind of the headers.</param>
+    private readonly record struct Source(int[] Rows, int LastRowCount, Headers Headers)
+    {
+        internal bool ShowsHeaders => Headers is Headers.Generated or Headers.Shown;
+
+        internal ScalarValue GetHeader(Array array, int column, string name)
+        {
+            if (Headers == Headers.Shown)
+                return array[0, column];
+
+            // Excel translates the text to its language.
+            CalculationRecorder.Current?.Locale();
+            return FormattableString.Invariant($"{name} {column + 1}");
+        }
+
+        /// <summary>
+        /// Copy a column of an array, because the function that finds the groups reads a value several times.
+        /// </summary>
+        internal ScalarValue[] ReadColumn(CalcContext ctx, Array array, int column)
+        {
+            var values = ctx.AllocateArray<ScalarValue>(Rows.Length);
+            for (var i = 0; i < values.Length; ++i)
+            {
+                ctx.ThrowIfCancelled();
+                values[i] = array[Rows[i], column];
+            }
+
+            return values;
+        }
+    }
+
+    /// <summary>
+    /// A line of the result.
+    /// </summary>
+    /// <param name="Level">The number of keys that the rows of the group have in common. The grand total has no key.</param>
+    /// <param name="Group">The number of the group of the level.</param>
+    private readonly record struct Line(int Level, int Group);
+
+    /// <summary>
+    /// The groups for the rows or for the columns of the result.
+    /// </summary>
+    private sealed class Axis
+    {
+        private readonly int _keyCount;
+        private readonly int _totalDepth;
+
+        /// <summary>
+        /// The group of each row, for each level.
+        /// </summary>
+        private readonly int[][] _groups;
+
+        /// <summary>
+        /// The key of each group, for each level. The key of the level 1 is the first key.
+        /// </summary>
+        private readonly ScalarValue[][] _keys;
+
+        /// <summary>
+        /// The group of the previous level that contains each group, for each level.
+        /// </summary>
+        private readonly int[][] _parents;
+
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="keys">The keys, or <c>null</c> if all rows are in one group.</param>
+        /// <param name="source">The rows.</param>
+        /// <param name="totalDepth">The depth of the totals.</param>
+        internal Axis(CalcContext ctx, Array? keys, Source source, int totalDepth)
+        {
+            _keyCount = keys?.Width ?? 0;
+            _totalDepth = totalDepth;
+            _groups = new int[_keyCount + 1][];
+            _keys = new ScalarValue[_keyCount + 1][];
+            _parents = new int[_keyCount + 1][];
+            _groups[0] = ctx.AllocateArray<int>(source.Rows.Length);
+            _keys[0] = [ScalarValue.Blank];
+            _parents[0] = [0];
+            for (var level = 1; level <= _keyCount; ++level)
+            {
+                ctx.ThrowIfCancelled();
+                if (level <= keys!.UsedWidth)
+                    FindGroups(ctx, source.ReadColumn(ctx, keys, level - 1), level);
+                else
+                    CopyGroups(ctx, level, isCopy: level - 1 > keys.UsedWidth);
+            }
+
+            var lineCount = (long)GetGroupCount(_keyCount);
+            for (var level = 0; level < Math.Abs(totalDepth) && level < _keyCount; ++level)
+                lineCount += GetGroupCount(level);
+
+            LineCount = (int)Math.Min(lineCount, int.MaxValue / 2);
+        }
+
+        internal int LineCount { get; }
+
+        /// <summary>
+        /// The lines of the result. The property has a value after the sort.
+        /// </summary>
+        internal Line[] Lines { get; private set; } = [];
+
+        internal int GetGroupCount(int level) => _keys[level].Length;
+
+        internal int[] GetGroups(int level) => _groups[level];
+
+        internal Line GetParent(Line line) => line.Level == 0 ? line : new Line(line.Level - 1, _parents[line.Level][line.Group]);
+
+        /// <summary>
+        /// Set the texts and the keys that describe a line in the result. A total has an empty text for each other key.
+        /// </summary>
+        internal void FillLabels(Line line, Action<int, ScalarValue> setLabel)
+        {
+            for (var i = line.Level; i < _keyCount; ++i)
+                setLabel(i, string.Empty);
+
+            if (line.Level == 0 && _keyCount > 0)
+            {
+                // Excel translates the text to its language.
+                CalculationRecorder.Current?.Locale();
+                setLabel(0, Math.Abs(_totalDepth) > 1 ? "Grand Total" : "Total");
+            }
+
+            for (; line.Level > 0; line = GetParent(line))
+                setLabel(line.Level - 1, _keys[line.Level][line.Group]);
+        }
+
+        private ScalarValue GetKey(Line line, int level)
+        {
+            while (line.Level > level)
+                line = GetParent(line);
+
+            return _keys[level][line.Group];
+        }
+
+        /// <summary>
+        /// Divide each group of the previous level by the next key. The first row of a group gives its key.
+        /// </summary>
+        private void FindGroups(CalcContext ctx, ScalarValue[] column, int level)
+        {
+            var comparer = new LineComparer(new LiteralArray(column.Length, 1, column), ctx.Culture);
+            var outerGroups = _groups[level - 1];
+            var groups = ctx.AllocateArray<int>(column.Length);
+
+            // The groups with the same hash are a linked list. A number is a group plus one.
+            var size = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)column.Length);
+            var firstGroups = ctx.AllocateArray<int>(size);
+            var nextGroups = ctx.AllocateArray<int>(column.Length);
+            var firstRows = new List<int>();
+            for (var row = 0; row < column.Length; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                ref var firstGroup = ref firstGroups[HashCode.Combine(outerGroups[row], comparer.GetHashCode(row)) & (size - 1)];
+                var group = firstGroup - 1;
+                while (group >= 0 && (outerGroups[firstRows[group]] != outerGroups[row] || !comparer.Equals(firstRows[group], row)))
+                    group = nextGroups[group] - 1;
+
+                if (group < 0)
+                {
+                    group = firstRows.Count;
+                    firstRows.Add(row);
+                    nextGroups[group] = firstGroup;
+                    firstGroup = group + 1;
+                }
+
+                groups[row] = group;
+            }
+
+            _groups[level] = groups;
+            _keys[level] = firstRows.ConvertAll(x => column[x]).ToArray();
+            _parents[level] = firstRows.ConvertAll(x => outerGroups[x]).ToArray();
+        }
+
+        /// <summary>
+        /// A blank column of keys does not divide the groups of the previous level.
+        /// </summary>
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="level">The level of the blank column.</param>
+        /// <param name="isCopy">Is the previous column also blank? A full sheet has many of them.</param>
+        private void CopyGroups(CalcContext ctx, int level, bool isCopy)
+        {
+            _groups[level] = _groups[level - 1];
+            if (isCopy)
+            {
+                _keys[level] = _keys[level - 1];
+                _parents[level] = _parents[level - 1];
+                return;
+            }
+
+            _keys[level] = ctx.AllocateArray<ScalarValue>(GetGroupCount(level - 1));
+            _parents[level] = ctx.AllocateArray<int>(GetGroupCount(level - 1));
+            for (var group = 0; group < _parents[level].Length; ++group)
+                _parents[level][group] = group;
+        }
+
+        /// <summary>
+        /// Sort the groups and set the lines of the result.
+        /// </summary>
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="sortOrder">The columns that sort the groups.</param>
+        /// <param name="isTable">
+        /// If <c>true</c>, the sort does not keep the groups with the same first key together.
+        /// </param>
+        /// <param name="getTotals">Gets the results of a column for all groups of a level.</param>
+        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, Func<int, int, ScalarValue[]> getTotals)
+        {
+            var resultOrder = sortOrder.Find(x => Math.Abs(x) > _keyCount);
+            if (isTable)
+            {
+                SortTable(ctx, sortOrder, resultOrder, getTotals);
+                return;
+            }
+
+            // The order of the groups with the same outer group.
+            var sorted = new[] { 0 };
+            for (var level = 1; level <= _keyCount; ++level)
+            {
+                // Each group has one key, so the order is the same as before.
+                if (GetGroupCount(level) == sorted.Length)
+                    continue;
+
+                var ranks = ctx.AllocateArray<ScalarValue>(sorted.Length);
+                for (var i = 0; i < sorted.Length; ++i)
+                    ranks[sorted[i]] = i;
+
+                var outerRanks = System.Array.ConvertAll(_parents[level], x => ranks[x]);
+                var sortKeys = new List<SortKey> { ToSortKey(outerRanks) };
+                if (resultOrder != 0)
+                    sortKeys.Add(ToSortKey(getTotals(level, Math.Abs(resultOrder) - _keyCount - 1), resultOrder < 0));
+
+                sortKeys.Add(ToSortKey(_keys[level], sortOrder.Contains(-level)));
+                sorted = GetSortedLines(ctx, GetGroupCount(level), sortKeys.ToArray());
+            }
+
+            Lines = GetLines(ctx, sorted);
+        }
+
+        private void SortTable(CalcContext ctx, List<int> sortOrder, int resultOrder, Func<int, int, ScalarValue[]> getTotals)
+        {
+            var sortKeys = new List<SortKey>();
+            if (resultOrder != 0)
+                sortKeys.Add(ToSortKey(getTotals(_keyCount, Math.Abs(resultOrder) - _keyCount - 1), resultOrder < 0));
+
+            // The keys without an order are the last ones, and their order is ascending.
+            var keyOrder = sortOrder.FindAll(x => Math.Abs(x) <= _keyCount);
+            for (var key = 1; key <= _keyCount; ++key)
+            {
+                if (!keyOrder.Contains(key) && !keyOrder.Contains(-key))
+                    keyOrder.Add(key);
+            }
+
+            foreach (var key in keyOrder)
+            {
+                var keys = ctx.AllocateArray<ScalarValue>(GetGroupCount(_keyCount));
+                for (var group = 0; group < keys.Length; ++group)
+                    keys[group] = GetKey(new Line(_keyCount, group), Math.Abs(key));
+
+                sortKeys.Add(ToSortKey(keys, key < 0));
+            }
+
+            Lines = GetLines(ctx, GetSortedLines(ctx, GetGroupCount(_keyCount), sortKeys.ToArray()));
+        }
+
+        private static SortKey ToSortKey(ScalarValue[] values, bool descending = false)
+        {
+            return new SortKey(new LiteralArray(values.Length, 1, values), 0, descending);
+        }
+
+        /// <summary>
+        /// Add the totals to the sorted groups.
+        /// </summary>
+        private Line[] GetLines(CalcContext ctx, int[] sorted)
+        {
+            var lines = ctx.AllocateArray<Line>(LineCount);
+            var count = 0;
+            var isTotalFirst = _totalDepth < 0;
+            var totalLevels = Math.Min(Math.Abs(_totalDepth), _keyCount);
+            for (var i = 0; i < sorted.Length; ++i)
+            {
+                ctx.ThrowIfCancelled();
+                var line = new Line(_keyCount, sorted[i]);
+                if (isTotalFirst)
+                    AddTotals(line, i > 0 ? new Line(_keyCount, sorted[i - 1]) : null);
+
+                lines[count++] = line;
+                if (!isTotalFirst)
+                    AddTotals(line, i + 1 < sorted.Length ? new Line(_keyCount, sorted[i + 1]) : null);
+            }
+
+            return lines;
+
+            // Add the totals of the groups that contain the line, but not the neighbor.
+            void AddTotals(Line line, Line? neighbor)
+            {
+                var start = count;
+                while (line.Level > 0)
+                {
+                    line = GetParent(line);
+                    neighbor = neighbor is { } next ? GetParent(next) : null;
+                    if (line == neighbor)
+                        break;
+
+                    if (line.Level < totalLevels)
+                        lines[count++] = line;
+                }
+
+                if (isTotalFirst)
+                    lines.AsSpan(start, count - start).Reverse();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Calculates the functions for the groups.
+    /// </summary>
+    private sealed class Calculator
+    {
+        /// <summary>
+        /// The maximum number of lists of rows in the memory. A cell of the result needs one or two of them.
+        /// </summary>
+        private const int MaxBuckets = 8;
+
+        private readonly CalcContext _ctx;
+        private readonly Array _values;
+        private readonly Source _source;
+        private readonly Axis _rowAxis;
+        private readonly Axis _columnAxis;
+        private readonly Column[] _columns;
+        private readonly int _relativeTo;
+        private readonly Dictionary<(int RowLevel, int ColumnLevel), Buckets> _buckets = new();
+
+        /// <summary>
+        /// The results that the sort needed. The result of the function also has them.
+        /// </summary>
+        private readonly Dictionary<(Line Row, Line Column, int Index), ScalarValue> _totals = new();
+
+        /// <summary>
+        /// The sums of the totals for <c>PERCENTOF</c>.
+        /// </summary>
+        private readonly Dictionary<(Line Row, Line Column, int Value), AnyValue> _sums = new();
+
+        internal Calculator(CalcContext ctx, Array values, Source source, Axis rowAxis, Axis columnAxis, Column[] columns, int relativeTo)
+        {
+            _ctx = ctx;
+            _values = values;
+            _source = source;
+            _rowAxis = rowAxis;
+            _columnAxis = columnAxis;
+            _columns = columns;
+            _relativeTo = relativeTo;
+        }
+
+        internal ScalarValue[] GetTotals(int level, int columnIndex, bool isRowAxis)
+        {
+            var totals = _ctx.AllocateArray<ScalarValue>((isRowAxis ? _rowAxis : _columnAxis).GetGroupCount(level));
+            for (var group = 0; group < totals.Length; ++group)
+            {
+                var line = new Line(level, group);
+                var (row, column) = isRowAxis ? (line, default(Line)) : (default, line);
+                _totals[(row, column, columnIndex)] = totals[group] = Calculate(row, column, columnIndex);
+            }
+
+            return totals;
+        }
+
+        /// <summary>
+        /// Calculate one cell of the result. A cell without a row is an empty text.
+        /// </summary>
+        internal ScalarValue Calculate(Line row, Line column, int columnIndex)
+        {
+            _ctx.ThrowIfCancelled();
+            if (_totals.Count > 0 && _totals.TryGetValue((row, column, columnIndex), out var total))
+                return total;
+
+            var (value, function) = _columns[columnIndex];
+            if (GetGroup(value, row, column) is not { } group)
+                return string.Empty;
+
+            if (function.MinArguments <= 1)
+                return Call(function, [group]);
+
+            var (totalRow, totalColumn) = _relativeTo switch
+            {
+                0 => (default, column),
+                1 => (row, default),
+                2 => (default, default),
+                3 => (row, _columnAxis.GetParent(column)),
+                _ => (_rowAxis.GetParent(row), column)
+            };
+
+            // The total contains the group, so it has a row.
+            if (function is not FunctionLambda { Label: "PERCENTOF" })
+                return Call(function, [group, GetGroup(value, totalRow, totalColumn)!]);
+
+            // Many cells have the same total, so calculate its sum only one time.
+            if (!_sums.TryGetValue((totalRow, totalColumn, value), out var sum))
+            {
+                sum = MathTrig.Sum(_ctx, [GetGroup(value, totalRow, totalColumn)!]);
+                _sums.Add((totalRow, totalColumn, value), sum);
+            }
+
+            return Call(function, [group, sum]);
+        }
+
+        private ScalarValue Call(LambdaArray function, AnyValue[] args)
+        {
+            var isArrayCalculation = _ctx.IsArrayCalculation;
+            _ctx.IsArrayCalculation = true;
+            try
+            {
+                var result = function.Call(_ctx, args);
+                if (result.IsLambda)
+                    return XLError.Calculation;
+
+                if (result.TryPickScalar(out var scalar, out var collection))
+                    return scalar;
+
+                // A cell of the result has one value, so an array is an error, also with one item.
+                return !collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx)
+                    ? scalar
+                    : XLError.IncompatibleValue;
+            }
+            finally
+            {
+                _ctx.IsArrayCalculation = isArrayCalculation;
+            }
+        }
+
+        private GroupArray? GetGroup(int value, Line row, Line column)
+        {
+            if (!_buckets.TryGetValue((row.Level, column.Level), out var buckets))
+            {
+                if (_buckets.Count == MaxBuckets)
+                    _buckets.Clear();
+
+                buckets = CreateBuckets(row.Level, column.Level);
+                _buckets.Add((row.Level, column.Level), buckets);
+            }
+
+            var bucket = row.Group * _columnAxis.GetGroupCount(column.Level) + column.Group;
+            var start = buckets.Starts[bucket];
+            var count = buckets.Starts[bucket + 1] - start;
+            if (count == 0)
+                return null;
+
+            // The last row can represent many blank rows.
+            var hasLastRow = buckets.Rows[start + count - 1] == _source.Rows[^1];
+            return new GroupArray(_values, value, buckets.Rows, start, count, hasLastRow ? _source.LastRowCount - 1 : 0);
+        }
+
+        /// <summary>
+        /// Sort the rows by their group with a counting sort. The rows of a group keep their order.
+        /// </summary>
+        private Buckets CreateBuckets(int rowLevel, int columnLevel)
+        {
+            var rowGroups = _rowAxis.GetGroups(rowLevel);
+            var columnGroups = _columnAxis.GetGroups(columnLevel);
+            var columnCount = _columnAxis.GetGroupCount(columnLevel);
+
+            // The size of the result has a limit, so the number of groups is not too large.
+            var starts = _ctx.AllocateArray<int>(_rowAxis.GetGroupCount(rowLevel) * columnCount + 2);
+            for (var i = 0; i < rowGroups.Length; ++i)
+                starts[rowGroups[i] * columnCount + columnGroups[i] + 2]++;
+
+            for (var i = 2; i < starts.Length; ++i)
+                starts[i] += starts[i - 1];
+
+            _ctx.ThrowIfCancelled();
+            var rows = _ctx.AllocateArray<int>(rowGroups.Length);
+            for (var i = 0; i < rows.Length; ++i)
+                rows[starts[rowGroups[i] * columnCount + columnGroups[i] + 1]++] = _source.Rows[i];
+
+            return new Buckets(rows, starts);
+        }
+
+        /// <param name="Rows">The rows of the array, sorted by their bucket.</param>
+        /// <param name="Starts">The index of the first row of each bucket. The next item is the end.</param>
+        private readonly record struct Buckets(int[] Rows, int[] Starts);
+    }
+
+    /// <summary>
+    /// The values of a group in one column.
+    /// </summary>
+    private sealed class GroupArray : Array
+    {
+        private readonly Array _values;
+        private readonly int _column;
+        private readonly int[] _rows;
+        private readonly int _start;
+        private readonly int _count;
+        private readonly int _blankCount;
+
+        internal GroupArray(Array values, int column, int[] rows, int start, int count, int blankCount)
+        {
+            _values = values;
+            _column = column;
+            _rows = rows;
+            _start = start;
+            _count = count;
+            _blankCount = blankCount;
+        }
+
+        public override int Width => 1;
+
+        public override int Height => _count + _blankCount;
+
+        public override int UsedHeight => _count;
+
+        public override int ViewDepth => _values.ViewDepth + 1;
+
+        public override ScalarValue this[int y, int x] => y < _count ? _values[_rows[_start + y], _column] : ScalarValue.Blank;
+    }
+}

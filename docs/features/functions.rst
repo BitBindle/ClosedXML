@@ -1282,7 +1282,7 @@ Future functions
      - _xlfn.SINGLE
      - **Yes**
 
-   * - :rspan:`19` Lookup and Reference
+   * - :rspan:`21` Lookup and Reference
      - _xlfn.ANCHORARRAY
      - **Yes**
 
@@ -1301,7 +1301,13 @@ Future functions
    * - _xlfn._xlws.FILTER
      - **Yes**
 
+   * - _xlfn.GROUPBY
+     - **Yes**
+
    * - _xlfn.HSTACK
+     - **Yes**
+
+   * - _xlfn.PIVOTBY
      - **Yes**
 
    * - _xlfn.SEQUENCE

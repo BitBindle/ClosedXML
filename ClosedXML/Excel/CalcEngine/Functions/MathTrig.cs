@@ -1023,7 +1023,7 @@ namespace ClosedXML.Excel.CalcEngine
             return all.IsError ? all : AnyValue.BinaryDiv(subset, all, ctx);
         }
 
-        private static AnyValue Sum(CalcContext ctx, Span<AnyValue> args)
+        internal static AnyValue Sum(CalcContext ctx, Span<AnyValue> args)
         {
             return Sum(ctx, args, TallyNumbers.Default);
         }

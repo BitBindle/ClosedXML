@@ -62,6 +62,14 @@ namespace ClosedXML.Excel.CalcEngine
             _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { ResultParameters = resultParameters, HasDefaultResult = true });
         }
 
+        /// <summary>
+        /// Register a function with a <see cref="FunctionDefinition.LambdaParameter"/>.
+        /// </summary>
+        public void RegisterLambdaFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, int lambdaParameter, AllowRange allowRanges, params int[] markedParams)
+        {
+            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { LambdaParameter = lambdaParameter });
+        }
+
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)
         {
             if (_func.TryGetValue(name, out var func))

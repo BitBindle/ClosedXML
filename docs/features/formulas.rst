@@ -274,6 +274,24 @@ Local names and lambdas
   ``(LAMBDA(x,x+1))(5)`` and ``(Factorial)(5)``. A call directly after ``IFERROR`` or ``IFNA`` is not
   a valid formula.
 
+GROUPBY and PIVOTBY
+===================
+
+The argument ``function`` accepts the name of a function or a lambda.
+
+.. code-block:: csharp
+
+   ws.Cell("E1").SetDynamicFormulaA1("GROUPBY(A1:A9,B1:B9,SUM)");
+   ws.Cell("H1").SetDynamicFormulaA1("GROUPBY(A1:A9,B1:B9,LAMBDA(x,MAX(x)-MIN(x)))");
+
+* A file has the prefix ``_xleta.`` for the name of a function as an argument, e.g.
+  ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A set of a cell formula or of a defined name adds the prefix. If a
+  defined name has the same name as a function, the formula uses the function.
+* ``LET`` needs the prefix, e.g. ``LET(f,_xleta.SUM,GROUPBY(A1:A9,B1:B9,f))``.
+* ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
+  texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
+* The texts of the totals and of the generated headers are always English, e.g. ``Total`` and ``Row Field 1``.
+
 Regular expressions
 ===================
 

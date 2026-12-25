@@ -1169,6 +1169,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal bool HasFunction(string name) => _functions.TryGetFunc(name, out _);
 
+        /// <summary>
+        /// Get the index of the argument that accepts functions. It is <c>null</c> for most functions.
+        /// </summary>
+        internal int? GetLambdaParameter(string name) => _functions.TryGetFunc(name, out var function) ? function.LambdaParameter : null;
+
         // build/get static keyword table
         internal static FunctionRegistry GetFunctionTable()
         {
@@ -1185,6 +1190,7 @@ namespace ClosedXML.Excel.CalcEngine
             MathTrig.Register(fr);
             Text.Register(fr);
             RegularExpressions.Register(fr);
+            GroupedArrays.Register(fr);
             Statistical.Register(fr);
             Distributions.Register(fr);
             Regression.Register(fr);

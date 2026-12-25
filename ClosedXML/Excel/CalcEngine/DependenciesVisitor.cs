@@ -312,6 +312,19 @@ namespace ClosedXML.Excel.CalcEngine
             if (XLHelper.FunctionComparer.Equals(node.Name, "SINGLE") && node.Parameters.Count == 1)
                 return node.Parameters[0].Accept(context, this);
 
+            if (context.Workbook.CalcEngine.GetLambdaParameter(node.Name) is { } lambdaParameter)
+            {
+                for (var i = 0; i < node.Parameters.Count; ++i)
+                {
+                    if (i == lambdaParameter)
+                        VisitFunctions(context, node.Parameters[i]);
+                    else if (node.Parameters[i].Accept(context, this) is { } areas)
+                        context.AddAreas(areas);
+                }
+
+                return null;
+            }
+
             if (XLHelper.FunctionComparer.Equals(node.Name, "SUBTOTAL"))
                 context.Dependencies.Settings |= CalculationSettings.FilteredRows;
             else if (XLHelper.FunctionComparer.Equals(node.Name, "INFO"))
@@ -328,6 +341,43 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Visit the argument with the functions that another function calls. The arguments of the calls are values.
+        /// </summary>
+        private void VisitFunctions(DependenciesContext context, ValueNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            if (node is NameNode { Prefix: null } name && FunctionLambda.HasPrefix(name.Name))
+                return;
+
+            if (node is FunctionNode { Prefix: null } stack)
+            {
+                // The second argument of VSTACK has the labels of the functions.
+                var isLabeled = XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK");
+                if (isLabeled || XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK"))
+                {
+                    for (var i = 0; i < stack.Parameters.Count; ++i)
+                    {
+                        if (!isLabeled || i == 0)
+                            VisitFunctions(context, stack.Parameters[i]);
+                        else if (stack.Parameters[i].Accept(context, this) is { } labelAreas)
+                            context.AddAreas(labelAreas);
+                    }
+
+                    return;
+                }
+            }
+
+            if (node.Accept(context, this) is { } areas)
+                context.AddAreas(areas);
+
+            var lambda = GetKnownLambda(context, node);
+            var arguments = new LocalDependency[lambda?.Node.Parameters.Count ?? 0];
+            System.Array.Fill(arguments, new LocalDependency(null, null));
+            if (VisitLambdaCall(context, lambda, arguments) is { } resultAreas)
+                context.AddAreas(resultAreas);
         }
 
         /// <summary>
