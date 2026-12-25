@@ -108,6 +108,9 @@ namespace ClosedXML.Excel
                     }
 
                     if (options.ValidatePackage) Validate(package);
+
+                    // A failed save can write to the source, and the source must keep its signature.
+                    RemoveSignatures(package);
                 }
 
                 isSaved = true;
@@ -118,6 +121,17 @@ namespace ClosedXML.Excel
                 var actions = isSaved || isSource ? context.SourceActions : context.UndoActions;
                 actions.ForEach(action => action());
             }
+        }
+
+        /// <summary>
+        /// Remove the digital signatures of the package. The save writes the parts again and does not compare them with the
+        /// signed hashes. The signature of a VBA project belongs to the VBA project, and the save does not change that
+        /// project.
+        /// </summary>
+        private static void RemoveSignatures(SpreadsheetDocument package)
+        {
+            if (package.DigitalSignatureOriginPart is { } originPart)
+                package.DeletePart(originPart);
         }
 
         /// <summary>

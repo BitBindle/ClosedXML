@@ -597,6 +597,13 @@ namespace ClosedXML.Excel
             });
         }
 
+        /// <summary>
+        /// Saves the current workbook with the options.
+        /// </summary>
+        /// <remarks>
+        /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
+        /// signature of a VBA project stays.
+        /// </remarks>
         public void Save(SaveOptions options)
         {
             ThrowIfDisposed();
