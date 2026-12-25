@@ -719,6 +719,28 @@ public class TableRenameTests
         Assert.AreEqual(((XLCellValue)$"=SUM({name}[A])", (XLCellValue)$"=SUM({name}[A])!"), (ws.Cell("F2").Value, ws.Cell("F3").Value));
     }
 
+    [Test]
+    [Issue("317")]
+    public void Reference_stays_at_its_column_when_the_header_cells_swap_their_texts([Values] bool isRemoved)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("F1").FormulaA1 = "SUM(T[A])";
+        var value = ws.Cell("F1").Value;
+
+        // The fields of a table keep their positions. A removed table reads its header cells when the sheet gets it again.
+        if (isRemoved)
+            ws.Tables.Remove("T");
+
+        ws.Cell("A1").InsertData(new object[] { ("First Name", "A") });
+        if (isRemoved)
+            ws.Tables.Add(table);
+
+        CollectionAssert.AreEqual(new[] { "First Name", "A" }, table.Fields.Take(2).Select(field => field.Name));
+        Assert.AreEqual(("SUM(T[First Name])", value), (ws.Cell("F1").FormulaA1, ws.Cell("F1").Value));
+    }
+
     [TestCase("SUM(T[A])")]
     [TestCase("SUBTOTAL(109,Other[First Name])")]
     [TestCase("SUBTOTAL(109,T[First Name])+1")]
