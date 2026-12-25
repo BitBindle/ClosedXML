@@ -166,8 +166,8 @@ internal class XLPivotTableAxis : IXLPivotFields
 
     internal void Clear()
     {
-        foreach (var fieldIndex in _fields)
-            _pivotTable.RemoveFieldFromAxis(fieldIndex);
+        for (var position = _fields.Count - 1; position >= 0; --position)
+            _pivotTable.RemoveFieldFromAxis(_fields[position], _axis, position);
 
         _axisItems.Clear();
         _fields.Clear();
@@ -198,6 +198,15 @@ internal class XLPivotTableAxis : IXLPivotFields
             _axisItems.Clear();
     }
 
+    /// <summary>
+    /// Remove the axis items after a change of the items of a field. The axis items have the old indexes of the items.
+    /// </summary>
+    internal void OnItemsMoved(FieldIndex fieldIndex)
+    {
+        if (_fields.Contains(fieldIndex))
+            _axisItems.Clear();
+    }
+
     internal void RemoveDataField()
     {
         var index = _fields.IndexOf(FieldIndex.DataField);
@@ -207,7 +216,7 @@ internal class XLPivotTableAxis : IXLPivotFields
 
     private void RemoveAt(int index)
     {
-        _pivotTable.RemoveFieldFromAxis(_fields[index]);
+        _pivotTable.RemoveFieldFromAxis(_fields[index], _axis, index);
         _fields.RemoveAt(index);
 
         // The position of the 'data' field changes, when the removed field was before it.

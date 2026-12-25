@@ -58,7 +58,7 @@ internal class XLPivotStyleFormats : IXLPivotStyleFormats
 
     private XLPivotStyleFormat GetPivotStyleFormatFor(XLPivotStyleFormatElement element)
     {
-        return new XLPivotStyleFormat(_pivotTable, FilterElement, ElementFactory)
+        return new XLPivotStyleFormat(_pivotTable, ElementFactory, FilterElement)
         {
             AppliesTo = element
         };

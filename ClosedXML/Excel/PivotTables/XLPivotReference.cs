@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel;
 
@@ -28,7 +29,7 @@ internal class XLPivotReference
     /// indicates the 'data' field. It can represent pivot field or cache field, depending on
     /// <see cref="XLPivotArea.CacheIndex"/>.
     /// </summary>
-    internal uint? Field { get; init; }
+    internal uint? Field { get; set; }
 
     /// <summary>
     /// Flag indicating whether this field has selection. This attribute is used when the
@@ -55,5 +56,52 @@ internal class XLPivotReference
     {
         // TODO: Check value by area.CacheIndex and ByPosition
         _fieldItems.Add(fieldItem);
+    }
+
+    /// <summary>
+    /// Update the indexes after a change of the pivot table.
+    /// </summary>
+    /// <param name="map">The new indexes.</param>
+    /// <param name="cacheIndex">The value of <see cref="XLPivotArea.CacheIndex"/>.</param>
+    /// <returns><c>false</c>, if one of the objects is gone. The reference is not valid then.</returns>
+    internal bool TryUpdateIndexes(XLPivotIndexMap map, bool cacheIndex)
+    {
+        if (Field is not { } fieldValue)
+            return true;
+
+        var field = unchecked((int)fieldValue);
+        var isDataField = field == FieldIndex.DataField.Value;
+
+        // A pivot table with one data field has no 'data' field on an axis, but a reference can still select the data field.
+        if (!isDataField || _fieldItems.Count == 0)
+        {
+            if (map.Field(field) is not { } newField)
+                return false;
+
+            Field = unchecked((uint)newField);
+        }
+
+        var newItems = new List<uint>(_fieldItems.Count);
+        for (var i = 0; i < _fieldItems.Count; ++i)
+        {
+            var item = unchecked((int)_fieldItems[i]);
+            var newItem = isDataField ? map.DataField(item)
+                : ByPosition || Relative ? map.ItemPosition(field, item)
+                : cacheIndex ? map.SharedItem(field, item)
+                : map.Item(field, item);
+            if (newItem is null)
+                return false;
+
+            newItems.Add(unchecked((uint)newItem.Value));
+        }
+
+        // The items have the order of the field. Two old items with the same value can have one new item.
+        if (!newItems.SequenceEqual(_fieldItems))
+        {
+            _fieldItems.Clear();
+            _fieldItems.AddRange(newItems.Distinct().Order());
+        }
+
+        return true;
     }
 }
