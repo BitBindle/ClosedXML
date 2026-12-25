@@ -189,9 +189,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (scalar.IsError)
                     return scalar.ToAnyValue();
 
-                if (scalar.TryPickError(out var argumentError))
-                    return argumentError;
-
                 data = new ScalarArray(scalar, 1, 1);
             }
             else if (collection.TryPickT0(out var valueArray, out var reference))

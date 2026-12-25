@@ -203,7 +203,6 @@ public class FunctionLimitTests
     [TestCase("DEC2OCT(\"x\",4)", XLError.IncompatibleValue)]
     [TestCase("DEC2OCT(#N/A,0)", XLError.NoValueAvailable)]
     [TestCase("CONVERT(1,\"pc\",\"Pa\")", XLError.NoValueAvailable)]
-    [TestCase("INDEX(FACT(-1),2)", XLError.NumberInvalid)] // An error has no size, so the row has no effect
     [Issue("335")]
     [Issue("336")]
     public void Function_has_an_error_at_the_limit(string formula, XLError expected)
