@@ -174,6 +174,18 @@ namespace ClosedXML.Tests.Excel.AutoFilters
             Assert.IsEmpty(((XLWorksheet)ws).Internals.RowsCollection.Keys);
         }
 
+        [Test]
+        public void Sort_uses_the_rows_of_a_spill_range_that_is_not_calculated()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddData(wb, 2, Blank.Value, 1);
+            ws.Cell("C2").SetDynamicFormulaA1("SEQUENCE(5)");
+
+            ws.Column(1).AsRange().SetAutoFilter().Sort(1, XLSortOrder.Descending, ignoreBlanks: false);
+
+            Assert.AreEqual(",,,2,1", string.Join(",", ws.Range("A2:A6").Cells().Select(cell => cell.Value.ToString())));
+        }
+
         private static IXLWorksheet AddData(XLWorkbook wb, params XLCellValue[] values)
         {
             var ws = wb.AddWorksheet("Data");

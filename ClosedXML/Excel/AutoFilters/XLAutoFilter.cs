@@ -212,11 +212,14 @@ namespace ClosedXML.Excel
                 return;
 
             // The spill range of a dynamic array formula in a different column can fill a cell without a formula.
-            var sheet = range.Worksheet;
+            CalculateSpills(range.Worksheet);
+            range.CalculateFormulasIn(columnAreas);
+        }
+
+        private static void CalculateSpills(XLWorksheet sheet)
+        {
             if (sheet.Internals.CellsCollection.FormulaSlice.Spills.Count > 0)
                 sheet.Workbook.CalcEngine.CalculateSpills(sheet.Workbook);
-
-            range.CalculateFormulasIn(columnAreas);
         }
 
         /// <summary>
@@ -509,6 +512,11 @@ namespace ClosedXML.Excel
             if (range.RowCount() > 1)
             {
                 var area = Area.FromRangeAddress(range.RangeAddress);
+
+                // The last used row can be in a spill range.
+                if (area.BottomRow == XLHelper.MaxRowNumber)
+                    CalculateSpills(Sheet);
+
                 var lastRow = Math.Max(GetLastFilteredRow(area), area.TopRow + 1);
                 Sheet.Range(area.TopRow + 1, area.LeftColumn, lastRow, area.RightColumn)
                     .Sort(columnToSortBy, sortOrder, matchCase, ignoreBlanks);
