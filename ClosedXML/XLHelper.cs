@@ -358,13 +358,19 @@ namespace ClosedXML.Excel
             var ws = tableRange.Worksheet;
             var table = tableRange.Table;
             var firstAddress = table.RangeAddress.FirstAddress;
-            var rowCount = table.RowCount();
+            var oldArea = table.RangeAddress.IsValid ? table.Area : (Area?)null;
             var rows = new XLTableRows(ws);
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 
             // The insert can move all rows of the table out of the sheet.
-            if (!table.RangeAddress.IsValid)
+            if (oldArea is not { } area || !table.RangeAddress.IsValid)
+                return rows;
+
+            // The caller can hold a row that was in the table before the table moved. The new rows are then not rows of the table.
+            var newRow = Area.FromRangeAddress(inserted.First().RangeAddress);
+            var firstDataRow = area.TopRow + (table.ShowHeaderRow ? 1 : 0);
+            if (newRow.TopRow < firstDataRow || newRow.TopRow > area.BottomRow + 1 || newRow.RightColumn < area.LeftColumn || newRow.LeftColumn > area.RightColumn)
                 return rows;
 
             // An insert above the first row moves a table without a header row. The new rows are also rows of the table.
@@ -372,7 +378,7 @@ namespace ClosedXML.Excel
                 table.ExpandToFirstCell(firstAddress);
 
             // An insert between the rows of the table already expands the table.
-            var missingRows = rowCount + numberOfRows - table.RowCount();
+            var missingRows = area.Height + numberOfRows - table.RowCount();
             if (expandTable && missingRows > 0)
                 table.ExpandTableRows(missingRows);
 

@@ -35,7 +35,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Check an insert of full rows or full columns. Then suspend the check until you dispose the
+        /// Check an insert of full rows or full columns that fits in the sheet. Then suspend the check until you dispose the
         /// returned object, because the insert of the range inside checks the same lines again.
         /// </summary>
         /// <param name="sheet">The sheet of the insert.</param>
@@ -46,14 +46,8 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The insert moves only part of an array formula.</exception>
         internal static IDisposable BeginInsertOfLines(XLWorksheet sheet, bool rows, int firstLine, int numberOfLines)
         {
-            // The insert inside throws for an incorrect number of lines. Do not throw a different exception first.
-            var lastLine = rows ? XLHelper.MaxRowNumber : XLHelper.MaxColumnNumber;
-            if (numberOfLines <= 0 || numberOfLines > lastLine)
-                return SuspendChecks(sheet);
-
-            // The range insert moves the last line when the first line is after the sheet. Check the same line.
             var crossLast = rows ? XLHelper.MaxColumnNumber : XLHelper.MaxRowNumber;
-            ThrowIfInsertSplits(sheet, rows, Math.Min(firstLine, lastLine), numberOfLines, 1, crossLast);
+            ThrowIfInsertSplits(sheet, rows, firstLine, numberOfLines, 1, crossLast);
             return SuspendChecks(sheet);
         }
 

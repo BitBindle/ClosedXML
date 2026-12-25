@@ -1220,9 +1220,9 @@ internal class OtherProducerTests
         using var saved = PackageEditor.Save(wb);
         var part = PackageEditor.Read(saved, TablePart);
         Assert.AreEqual(("A1048576:B1048576", "0"), (part.Attribute("ref")!.Value, part.Attribute("totalsRowCount")?.Value ?? "0"));
-        }
+    }
 
-        [Test]
+    [Test]
     [Issue("209")]
     public void Table_without_data_rows_can_be_saved_after_the_delete_of_its_totals_row([Values] bool isSheetRow)
     {

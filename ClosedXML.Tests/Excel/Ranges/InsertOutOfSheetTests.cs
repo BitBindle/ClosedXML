@@ -505,8 +505,9 @@ namespace ClosedXML.Tests.Excel.Ranges
             var table = ws.Range("XFC1048574:XFD1048576").CreateTable("T");
             ws.Cell("A1").FormulaA1 = "SUM(XFC1048575:XFD1048576)";
 
-            Assert.Throws<ArgumentOutOfRangeException>(() => insert(ws));
+            var exception = Assert.Throws<ArgumentOutOfRangeException>(() => insert(ws));
 
+            StringAssert.DoesNotContain("no more than 0", exception.Message);
             Assert.AreEqual("XFC1048574:XFD1048576", GetAddress(table));
             CollectionAssert.AreEqual(new XLCellValue[] { "a", "b", 1, 2, 3, 4 }, table.Cells().Select(cell => cell.Value));
             Assert.AreEqual("SUM(XFC1048575:XFD1048576)", ws.Cell("A1").FormulaA1);

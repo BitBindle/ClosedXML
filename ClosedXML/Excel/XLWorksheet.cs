@@ -1585,8 +1585,15 @@ namespace ClosedXML.Excel
         internal static void ThrowIfInsertDoesNotFit(Int32 firstNew, Int32 count, Boolean rows)
         {
             var maxCount = (rows ? XLHelper.MaxRowNumber : XLHelper.MaxColumnNumber) - firstNew + 1;
-            if (count <= 0 || count > maxCount)
-                throw new ArgumentOutOfRangeException(rows ? "numberOfRows" : "numberOfColumns", $"The number of {(rows ? "rows" : "columns")} to insert must be positive and no more than {maxCount}.");
+            if (count > 0 && count <= maxCount)
+                return;
+
+            var lines = rows ? "rows" : "columns";
+            throw new ArgumentOutOfRangeException(
+                rows ? "numberOfRows" : "numberOfColumns",
+                maxCount > 0
+                    ? $"The number of {lines} to insert must be positive and no more than {maxCount}."
+                    : $"The sheet has no space for new {lines} after its last {(rows ? "row" : "column")}.");
         }
 
         /// <summary>
