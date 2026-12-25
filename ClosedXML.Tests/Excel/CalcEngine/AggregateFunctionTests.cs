@@ -95,6 +95,7 @@ public class AggregateFunctionTests
     [TestCase("ROWS(RANDARRAY())", "1")]
     [TestCase("RANDARRAY(2,2,5,5,TRUE)", "5|5;5|5")]
     [TestCase("AND(RANDARRAY(100,10,2,4)>=2,RANDARRAY(100,10,2,4)<=4)", "TRUE")]
+    [TestCase("SUM(--(RANDARRAY(1000,1,0.1,0.1)-0.1<>0))", "0", Description = "The calculation of a number can round past a limit.")]
     [TestCase("SUM(--(MOD(RANDARRAY(100,1,-3,3,TRUE),1)<>0))", "0")]
     [TestCase("AND(ABS(RANDARRAY(100,10,-1E308,1E308))<=1E308)", "TRUE")]
     [TestCase("RANDARRAY(1,1,2,1)", "#VALUE!")]

@@ -877,9 +877,12 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Get a number between two numbers. Their difference can be infinite.
+        /// Get a number between two numbers. Their difference can be infinite. The sum can round past a limit.
         /// </summary>
-        private static double Interpolate(double first, double second, double fraction) => first * (1 - fraction) + second * fraction;
+        private static double Interpolate(double lowerBound, double upperBound, double fraction)
+        {
+            return Math.Clamp(lowerBound * (1 - fraction) + upperBound * fraction, lowerBound, upperBound);
+        }
 
         private static AnyValue RandArray(CalcContext ctx, Span<AnyValue> args)
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine.Visitors;
@@ -9,7 +10,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// <summary>
 /// Gets the text of a formula that Excel shows to the user, e.g. <c>SORT(A1:A9)</c> for <c>_xlfn._xlws.sort(a1:a9)</c>.
 /// </summary>
-internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Changes>
+internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Changes>
 {
     private const string FuturePrefix = "_xlfn.";
     private const string WorksheetPrefix = "_xlws.";
@@ -18,7 +19,7 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
     private static readonly DisplayTextVisitor Instance = new();
 
     /// <summary>
-    /// The result of an operation. The operator <c>@</c> needs parentheses before it.
+    /// The result of an operation that binds less than the operator <c>@</c>. The operator needs parentheses before it.
     /// </summary>
     private static readonly object Operation = new();
 
@@ -31,6 +32,7 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
     /// <param name="point">The cell of the formula.</param>
     internal static string GetText(string formula, XLWorksheet sheet, Point point)
     {
+        formula = FormulaTransformation.RestoreSpillOperator(formula);
         var changes = new Changes(formula, sheet, point);
         try
         {
@@ -82,23 +84,27 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
 
     public override object? StructureReference(Changes context, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
-        return AddStructuredReference(context, range, 0, area);
+        return AddStructuredReference(context, range, 0, area, firstColumn, lastColumn);
     }
 
     public override object? StructureReference(Changes context, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
-        return AddStructuredReference(context, range, table.Length, area);
+        return AddStructuredReference(context, range, table.Length, area, firstColumn, lastColumn);
     }
 
     /// <summary>
     /// Excel shows <c>@</c> for this row, e.g. <c>T[@a]</c> for <c>T[[#This Row],[a]]</c>. In the table itself, it does not
-    /// show the name of the table.
+    /// show the name of the table. A file has <c>T[]</c> for a reference to the full table, and Excel shows <c>T</c>.
     /// </summary>
-    private static object? AddStructuredReference(Changes context, SymbolRange range, int tableLength, StructuredReferenceArea area)
+    private static object? AddStructuredReference(Changes context, SymbolRange range, int tableLength, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {
         var text = context.Formula.AsSpan(range.Start, range.End - range.Start).TrimEnd();
         var table = text[..tableLength];
         var specifier = text[tableLength..];
+
+        var position = range.Start + tableLength;
+        if (specifier is "[]" && tableLength > 0)
+            context.Replace(position, specifier.Length, string.Empty);
 
         // Without brackets, or without a text in them, the reference needs the name.
         if (specifier.Length <= "[]".Length)
@@ -110,25 +116,35 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
         if (area != StructuredReferenceArea.ThisRow)
             return null;
 
-        var position = range.Start + tableLength;
-        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
-        if (thisRow == 0)
+        if (firstColumn.IsEmpty)
         {
             context.Replace(position, specifier.Length, "[@]");
-        }
-        else if (thisRow > 0)
-        {
-            // The rest is a comma and a column or a range of columns, e.g. `,[a]]`.
-            var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim().TrimStart(',').Trim();
-            context.Replace(position, specifier.Length, HasSimpleName(columns) ? $"[@{columns[1..^1]}]" : $"[@{columns}]");
+            return null;
         }
 
+        // Excel writes the brackets of each column, but the grammar accepts a column without them, e.g. `T[[#This Row],a:b]`.
+        var thisRow = specifier.IndexOf(ThisRow, StringComparison.Ordinal);
+        var columns = specifier[(thisRow + ThisRow.Length)..^1].Trim(" ,");
+        if (!ColumnsInBrackets().IsMatch(columns))
+        {
+            columns = firstColumn.SequenceEqual(lastColumn)
+                ? $"[{Escape(firstColumn)}]"
+                : $"[{Escape(firstColumn)}]:[{Escape(lastColumn)}]";
+        }
+
+        var name = columns[1..^1];
+        context.Replace(position, specifier.Length, IsSimpleName(name) ? $"[@{name}]" : $"[@{columns}]");
         return null;
 
-        static bool HasSimpleName(ReadOnlySpan<char> column)
+        static string Escape(ReadOnlySpan<char> column)
+        {
+            return column.ToString().Replace("'", "''").Replace("[", "'[").Replace("]", "']").Replace("#", "'#");
+        }
+
+        static bool IsSimpleName(ReadOnlySpan<char> column)
         {
             // A name with another character needs its own brackets.
-            foreach (var character in column[1..^1])
+            foreach (var character in column)
             {
                 if (!char.IsLetterOrDigit(character))
                     return false;
@@ -137,6 +153,12 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
             return true;
         }
     }
+
+    /// <summary>
+    /// A column or a range of columns, e.g. <c>[a]:[b]</c>. An apostrophe escapes the next character of a name.
+    /// </summary>
+    [GeneratedRegex(@"^\[([^\[\]#']|'.)+\](:\[([^\[\]#']|'.)+\])?\z", RegexOptions.Singleline | RegexOptions.ExplicitCapture)]
+    private static partial Regex ColumnsInBrackets();
 
     public override object? Function(Changes context, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<object?> arguments)
     {
@@ -154,15 +176,10 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
             // A file has the function for the operator, e.g. _xlfn.SINGLE(A1:A3) for @A1:A3.
             var end = context.Formula.LastIndexOf(')', range.End - 1);
             var start = context.Formula.IndexOf('(', range.Start);
-            if (arguments[0] == Operation)
-            {
-                context.Replace(range.Start, start - range.Start, "@");
-            }
-            else
-            {
-                context.Replace(range.Start, start + 1 - range.Start, "@");
-                context.Replace(end, 1, string.Empty);
-            }
+            var single = new SingleCall(range.Start, start + 1 - range.Start, end, arguments[0] == Operation ? "(" : string.Empty);
+            context.Replace(single.Start, single.Length, "@" + single.OpenBrace);
+            context.Replace(single.End, 1, single.CloseBrace);
+            return single;
         }
         else if (isFuture || FunctionNames.IsFunction(name))
         {
@@ -172,9 +189,37 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
         return null;
     }
 
-    public override object? BinaryNode(Changes context, SymbolRange range, BinaryOperation operation, object? leftNode, object? rightNode) => Operation;
+    public override object? BinaryNode(Changes context, SymbolRange range, BinaryOperation operation, object? leftNode, object? rightNode)
+    {
+        if (operation is not (BinaryOperation.Range or BinaryOperation.Intersection))
+            return Operation;
 
-    public override object? Unary(Changes context, SymbolRange range, UnaryOperation operation, object? node) => Operation;
+        AddBraces(context, leftNode);
+        AddBraces(context, rightNode);
+        return null;
+    }
+
+    public override object? Unary(Changes context, SymbolRange range, UnaryOperation operation, object? node)
+    {
+        if (operation != UnaryOperation.SpillRange)
+            return Operation;
+
+        AddBraces(context, node);
+        return null;
+    }
+
+    /// <summary>
+    /// The operators <c>:</c>, <c>#</c> and the space bind more than <c>@</c>. So <c>_xlfn.SINGLE(A1):A3</c> is
+    /// <c>(@A1):A3</c>, because <c>@A1:A3</c> is a different formula.
+    /// </summary>
+    private static void AddBraces(Changes context, object? operand)
+    {
+        if (operand is not SingleCall single)
+            return;
+
+        context.Replace(single.Start, single.Length, "(@" + single.OpenBrace);
+        context.Replace(single.End, 1, single.CloseBrace + ")");
+    }
 
     /// <summary>
     /// Excel stores the value of a number and not its text. The numbers with an exponent in the result keep their text.
@@ -186,6 +231,18 @@ internal sealed class DisplayTextVisitor : CollectVisitor<DisplayTextVisitor.Cha
             context.ReplaceTrimmed(range, text);
 
         return null;
+    }
+
+    /// <summary>
+    /// A call of the function for the operator <c>@</c>.
+    /// </summary>
+    /// <param name="Start">The position of the function name.</param>
+    /// <param name="Length">The length of the function name with the opening brace.</param>
+    /// <param name="End">The position of the closing brace.</param>
+    /// <param name="OpenBrace">The opening brace of the argument, or an empty text if the argument needs no braces.</param>
+    private sealed record SingleCall(int Start, int Length, int End, string OpenBrace)
+    {
+        internal string CloseBrace => OpenBrace.Length == 0 ? string.Empty : ")";
     }
 
     /// <summary>
