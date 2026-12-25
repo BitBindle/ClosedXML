@@ -53,7 +53,34 @@ internal static class LocalName
 {
     internal const string Prefix = "_xlpm.";
 
+    /// <summary>
+    /// The prefix of an optional parameter in the list of the parameters. The result of the lambda uses <see cref="Prefix"/>
+    /// for the parameter, e.g. <c>_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.x+_xlpm.y)</c>. Both prefixes have the same length.
+    /// </summary>
+    internal const string OptionalPrefix = "_xlop.";
+
     internal static bool HasPrefix(string name) => name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 
-    internal static string RemovePrefix(string name) => HasPrefix(name) ? name[Prefix.Length..] : name;
+    internal static bool HasOptionalPrefix(string name) => name.StartsWith(OptionalPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Can a text in brackets be the name of an optional parameter? If not, it is a column of a table. The text can't have
+    /// characters that are not in a name, and it can't be a cell or a logical value.
+    /// </summary>
+    internal static bool IsValid(ReadOnlySpan<char> name)
+    {
+        if (name.IsEmpty || !(char.IsLetter(name[0]) || name[0] is '_' or '\\'))
+            return false;
+
+        foreach (var character in name)
+        {
+            if (!char.IsLetterOrDigit(character) && character is not ('_' or '.' or '?' or '\\'))
+                return false;
+        }
+
+        return !name.Equals("TRUE", StringComparison.OrdinalIgnoreCase) && !name.Equals("FALSE", StringComparison.OrdinalIgnoreCase) &&
+               !XLHelper.IsValidA1Address(name);
+    }
+
+    internal static string RemovePrefix(string name) => HasPrefix(name) || HasOptionalPrefix(name) ? name[Prefix.Length..] : name;
 }

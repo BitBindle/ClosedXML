@@ -394,7 +394,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var isLet = XLHelper.FunctionComparer.Equals(functionName, "LET");
                 var isWrongCount = (minParams != -1 && argumentNodes.Count < minParams) ||
                                    (maxParams != -1 && argumentNodes.Count > maxParams) ||
-                                   HasIncompletePair(functionName, argumentNodes.Count);
+                                   FunctionNames.HasIncompletePair(functionName, argumentNodes.Count);
                 if (isWrongCount && _argumentCount == ArgumentCount.Signal)
                     throw new WrongArgumentCountException();
 
@@ -423,22 +423,6 @@ namespace ClosedXML.Excel.CalcEngine
                 return new FunctionNode(prefixNode, functionName, argumentNodes);
             }
 
-            private static bool HasIncompletePair(string functionName, int argumentCount)
-            {
-                return functionName.ToUpperInvariant() switch
-                {
-                    // Pairs of a condition and a value, or of a range and a criterion.
-                    "IFS" or "COUNTIFS" => argumentCount % 2 != 0,
-
-                    // Pairs of a name and a value, and then the result.
-                    "LET" => argumentCount % 2 == 0,
-
-                    // The range with the values, and then pairs of a range and a criterion.
-                    "SUMIFS" or "AVERAGEIFS" or "MAXIFS" or "MINIFS" => argumentCount % 2 == 0,
-                    _ => false
-                };
-            }
-
             private static ValueNode CreateLet(IReadOnlyList<ValueNode> argumentNodes)
             {
                 var names = new (string, ValueNode)[argumentNodes.Count / 2];
@@ -456,15 +440,40 @@ namespace ClosedXML.Excel.CalcEngine
             private static ValueNode CreateLambda(IReadOnlyList<ValueNode> argumentNodes)
             {
                 var parameters = new string[argumentNodes.Count - 1];
+                var requiredCount = 0;
                 for (var i = 0; i < parameters.Length; ++i)
                 {
-                    if (!TryGetLocalName(argumentNodes[i], out var name))
+                    var isOptional = TryGetOptionalName(argumentNodes[i], out var name);
+                    if (!isOptional && !TryGetLocalName(argumentNodes[i], out name))
                         return new ScalarNode(XLError.IncompatibleValue);
 
-                    parameters[i] = name;
+                    parameters[i] = name!;
+                    if (isOptional)
+                        continue;
+
+                    // Excel does not accept a required parameter after an optional one.
+                    if (requiredCount != i)
+                        return new ScalarNode(XLError.IncompatibleValue);
+
+                    ++requiredCount;
                 }
 
-                return new LambdaNode(parameters, argumentNodes[^1]);
+                return new LambdaNode(parameters, requiredCount, argumentNodes[^1]);
+            }
+
+            /// <summary>
+            /// Get the name of an optional parameter. A file has a prefix, e.g. <c>LAMBDA(_xlpm.x,_xlop.y,_xlpm.x)</c>. A
+            /// user writes <c>LAMBDA(x,[y],x)</c>, and the parser reads <c>[y]</c> as a column of a table.
+            /// </summary>
+            private static bool TryGetOptionalName(ValueNode node, [NotNullWhen(true)] out string? name)
+            {
+                name = node switch
+                {
+                    NameNode { Prefix: null } nameNode when LocalName.HasOptionalPrefix(nameNode.Name) => LocalName.RemovePrefix(nameNode.Name),
+                    StructuredReferenceNode { Prefix: null, Table: null, Area: StructuredReferenceArea.None } column when column.FirstColumn == column.LastColumn && LocalName.IsValid(column.FirstColumn) => column.FirstColumn,
+                    _ => null
+                };
+                return name is not null;
             }
 
             private static bool TryGetLocalName(ValueNode node, [NotNullWhen(true)] out string? name)

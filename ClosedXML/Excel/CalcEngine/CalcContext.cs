@@ -392,23 +392,23 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Get the values of a reference for <c>SUBTOTAL</c>. Skip the cells that call the <paramref name="function"/> and the
-    /// rows that a filter of the sheet or of a table hides.
+    /// Get the values of a reference for <c>SUBTOTAL</c> and <c>AGGREGATE</c>.
     /// </summary>
     /// <param name="reference">The reference.</param>
-    /// <param name="function">The name of a function. A cell with a formula that calls it has no value.</param>
-    /// <param name="skipHiddenRows">Skip also the other hidden rows.</param>
-    internal IEnumerable<ScalarValue> GetFilteredNonBlankValues(Reference reference, string function, bool skipHiddenRows = false)
+    /// <param name="skipHiddenRows">Skip all hidden rows.</param>
+    /// <param name="skipFilteredRows">Skip the rows that a filter of the sheet or of a table hides.</param>
+    /// <param name="skipSubtotals">Skip the cells with a formula that calls <c>SUBTOTAL</c> or <c>AGGREGATE</c>.</param>
+    internal IEnumerable<ScalarValue> GetFilteredNonBlankValues(Reference reference, bool skipHiddenRows = false, bool skipFilteredRows = true, bool skipSubtotals = true)
     {
         // Allocate one per call, because visitor holds info whether function was found in a formula.
-        var visitor = new FunctionVisitor(function);
+        var visitor = new SubtotalVisitor();
         foreach (var area in reference.Areas)
         {
             var sheet = area.Worksheet ?? Worksheet;
             var range = Area.FromRangeAddress(area);
             var currentRow = 0;
             var skipRow = false;
-            var filteredRows = skipHiddenRows ? null : GetFilteredRows(sheet);
+            var filteredRows = skipHiddenRows || !skipFilteredRows ? null : GetFilteredRows(sheet);
 
             // A value can be either in a non-empty value slice or a empty cell with a formula.
             var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(range);
@@ -430,8 +430,9 @@ internal sealed class CalcContext
                         continue;
                 }
 
-                var formula = sheet.Internals.CellsCollection.FormulaSlice.Get(point);
-                if (CallsFunction(formula, visitor))
+                // The values of a dynamic array formula are in cells without a formula.
+                var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+                if (skipSubtotals && CallsSubtotal(formulas.Get(point) ?? formulas.Spills.GetOwner(point), visitor))
                     continue;
 
                 var scalarValue = GetCellValue(sheet, point.Row, point.Column);
@@ -472,15 +473,15 @@ internal sealed class CalcContext
             return rows is not null && rows.Exists(x => x.First <= row && row <= x.Last);
         }
 
-        static bool CallsFunction(XLCellFormula? formula, FunctionVisitor visitor)
+        static bool CallsSubtotal(XLCellFormula? formula, SubtotalVisitor visitor)
         {
             if (formula is null)
                 return false;
 
-            if (!formula.A1.Contains(visitor.FunctionName, StringComparison.OrdinalIgnoreCase))
+            if (!formula.A1.Contains("SUBTOTAL", StringComparison.OrdinalIgnoreCase) && !formula.A1.Contains("AGGREGATE", StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            FormulaParser<object?, object?, FunctionVisitor>.CellFormulaA1(formula.A1, visitor, visitor);
+            FormulaParser<object?, object?, SubtotalVisitor>.CellFormulaA1(formula.A1, visitor, visitor);
             if (!visitor.Found)
                 return false;
 
@@ -553,22 +554,19 @@ internal sealed class CalcContext
         }
     }
 
-    private class FunctionVisitor : CollectVisitor<FunctionVisitor>
+    /// <summary>
+    /// Finds a call of <c>SUBTOTAL</c> or <c>AGGREGATE</c>.
+    /// </summary>
+    private class SubtotalVisitor : CollectVisitor<SubtotalVisitor>
     {
-        public FunctionVisitor(string function)
-        {
-            FunctionName = function;
-        }
-
-        internal string FunctionName { get; }
-
         public bool Found { get; private set; }
 
         public void Clear() => Found = false;
 
-        public override object? Function(FunctionVisitor context, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<object?> arguments)
+        public override object? Function(SubtotalVisitor context, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<object?> arguments)
         {
-            Found = Found || functionName.Equals(FunctionName.AsSpan(), StringComparison.OrdinalIgnoreCase);
+            Found = Found || functionName.Equals("SUBTOTAL", StringComparison.OrdinalIgnoreCase) ||
+                    functionName.Equals("_xlfn.AGGREGATE", StringComparison.OrdinalIgnoreCase) || functionName.Equals("AGGREGATE", StringComparison.OrdinalIgnoreCase);
             return default;
         }
     }

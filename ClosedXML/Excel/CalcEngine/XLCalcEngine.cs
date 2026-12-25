@@ -350,6 +350,15 @@ namespace ClosedXML.Excel.CalcEngine
             OnFunctionSettingChanged(wb, CalculationSettings.FileName, "CELL");
         }
 
+        /// <summary>
+        /// Call after the text of formulas changed, but not their values. Each formula that can call <c>FORMULATEXT</c>
+        /// becomes dirty.
+        /// </summary>
+        internal void OnFormulaTextChanged(XLWorkbook wb)
+        {
+            OnFunctionSettingChanged(wb, CalculationSettings.FormulaText, "FORMULATEXT");
+        }
+
         private void OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, string functionName)
         {
             // Few workbooks have the function. Without it, a loaded workbook does not need the dependency tree, and a
@@ -625,7 +634,12 @@ namespace ClosedXML.Excel.CalcEngine
                     tree.MarkDirty(new SheetArea(sheet.Name, area));
 
                 if (_changedTables.Count > 0)
+                {
                     tree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
+
+                    // The text of a structured reference depends on the table that contains the cell.
+                    tree.MarkSettingDependentsDirty(CalculationSettings.FormulaText);
+                }
 
                 if (_changedNames.Count > 0)
                     tree.MarkNameDependentsDirty(_changedNames, wb);
@@ -641,7 +655,10 @@ namespace ClosedXML.Excel.CalcEngine
             else if (_changedTables.Count > 0 || _changedNames.Count > 0)
             {
                 if (_changedTables.Count > 0)
+                {
                     _dependencyTree.OnTablesChanged(_changedTables, _changedTableSheets, wb);
+                    _dependencyTree.MarkSettingDependentsDirty(CalculationSettings.FormulaText);
+                }
 
                 if (_changedNames.Count > 0)
                     _dependencyTree.OnNamesChanged(_changedNames, wb);
@@ -1221,9 +1238,9 @@ namespace ClosedXML.Excel.CalcEngine
         internal bool HasFunction(string name) => _functions.TryGetFunc(name, out _);
 
         /// <summary>
-        /// Get the index of the argument that accepts functions. It is <c>null</c> for most functions.
+        /// Get the definition of a function, or <c>null</c> if the calculation does not have the function.
         /// </summary>
-        internal int? GetLambdaParameter(string name) => _functions.TryGetFunc(name, out var function) ? function.LambdaParameter : null;
+        internal FunctionDefinition? GetFunction(string name) => _functions.TryGetFunc(name, out var function) ? function : null;
 
         // build/get static keyword table
         internal static FunctionRegistry GetFunctionTable()
@@ -1242,6 +1259,7 @@ namespace ClosedXML.Excel.CalcEngine
             Text.Register(fr);
             RegularExpressions.Register(fr);
             GroupedArrays.Register(fr);
+            LambdaFunctions.Register(fr);
             Statistical.Register(fr);
             Distributions.Register(fr);
             Regression.Register(fr);
