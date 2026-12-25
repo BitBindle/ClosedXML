@@ -263,6 +263,10 @@ namespace ClosedXML.Excel
         /// Inserts X number of columns to the right of this range.
         /// <para>All cells to the right of this range will be shifted X number of columns.</para>
         /// </summary>
+        /// <remarks>
+        /// A new cell gets the visible format of the cell to the left of it. A moved cell keeps its visible format. An insert through
+        /// a range of full columns moves the columns with their properties.
+        /// </remarks>
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         IXLRangeColumns InsertColumnsAfter(int numberOfColumns);
 
@@ -280,6 +284,10 @@ namespace ClosedXML.Excel
         /// Inserts X number of columns to the left of this range.
         /// <para>This range and all cells to the right of this range will be shifted X number of columns.</para>
         /// </summary>
+        /// <remarks>
+        /// A new cell gets the visible format of the cell to the left of it. A moved cell keeps its visible format. An insert through
+        /// a range of full columns moves the columns with their properties.
+        /// </remarks>
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         IXLRangeColumns InsertColumnsBefore(int numberOfColumns);
 
@@ -297,6 +305,10 @@ namespace ClosedXML.Excel
         /// Inserts X number of rows on top of this range.
         /// <para>This range and all cells below this range will be shifted X number of rows.</para>
         /// </summary>
+        /// <remarks>
+        /// A new cell gets the visible format of the cell above it. A moved cell keeps its visible format. An insert through
+        /// a range of full rows moves the rows with their properties.
+        /// </remarks>
         /// <param name="numberOfRows">Number of rows to insert.</param>
         IXLRangeRows InsertRowsAbove(int numberOfRows);
 
@@ -314,6 +326,10 @@ namespace ClosedXML.Excel
         /// Inserts X number of rows below this range.
         /// <para>All cells below this range will be shifted X number of rows.</para>
         /// </summary>
+        /// <remarks>
+        /// A new cell gets the visible format of the cell above it. A moved cell keeps its visible format. An insert through
+        /// a range of full rows moves the rows with their properties.
+        /// </remarks>
         /// <param name="numberOfRows">Number of rows to insert.</param>
         IXLRangeRows InsertRowsBelow(int numberOfRows);
 

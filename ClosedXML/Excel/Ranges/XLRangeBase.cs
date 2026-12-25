@@ -1087,37 +1087,24 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(numberOfColumns),
                     $"Number of columns to insert must be a positive number no more than {XLHelper.MaxColumnNumber}");
 
+            // An insert of sheet columns moves the columns and sets this parameter. An insert through a range of full columns is the same.
+            var areColumnsMoved = IsEntireColumn();
+            if (areColumnsMoved && !onlyUsedCells)
+                return SheetLineInsert.InsertColumns(Worksheet, RangeAddress.FirstAddress.ColumnNumber, numberOfColumns, formatFromLeft);
+
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(Worksheet, rows: false, RangeAddress.FirstAddress.ColumnNumber, numberOfColumns,
                 RangeAddress.FirstAddress.RowNumber, RangeAddress.LastAddress.RowNumber);
 
             var insertedColumns = Area.FromRangeAddress(RangeAddress).SliceFromLeft(1).ExtendRight(numberOfColumns - 1);
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedColumns), shiftDown: false));
 
-            // Inserting and shifting of whole columns is rather inconsistent across the codebase. In some places, the columns collection
-            // is shifted before this method is called and thus the we can't shift column properties again. In others, the code relies on
-            // shifting in this method.
-            if (!onlyUsedCells)
-            {
-                int lastColumn = Worksheet.Internals.CellsCollection.MaxColumnUsed;
-                if (lastColumn > 0)
-                {
-                    int firstColumn = RangeAddress.FirstAddress.ColumnNumber;
-                    for (int co = lastColumn; co >= firstColumn; co--)
-                    {
-                        int newColumn = co + numberOfColumns;
-                        if (this.IsEntireColumn())
-                        {
-                            Worksheet.Column(newColumn).Width = Worksheet.Column(co).Width;
-                        }
-                    }
-                }
-            }
-
             var insertedRange = new Area(
                 Point.FromAddress(RangeAddress.FirstAddress),
                 new Point(RangeAddress.LastAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber + numberOfColumns - 1));
 
             Worksheet.Internals.CellsCollection.InsertAreaAndShiftRight(insertedRange);
+            if (!areColumnsMoved)
+                InsertedCellFormats.KeepMovedRight(Worksheet, insertedRange);
 
             Int32 firstRowReturn = RangeAddress.FirstAddress.RowNumber;
             Int32 lastRowReturn = RangeAddress.LastAddress.RowNumber;
@@ -1135,21 +1122,7 @@ namespace ClosedXML.Excel
 
             if (formatFromLeft && rangeToReturn.RangeAddress.FirstAddress.ColumnNumber > 1)
             {
-                var firstColumnUsed = rangeToReturn.FirstColumn();
-                var model = firstColumnUsed.ColumnLeft();
-                var modelFirstRow = (model as IXLRangeBase).FirstCellUsed(contentFlags);
-                var modelLastRow = (model as IXLRangeBase).LastCellUsed(contentFlags);
-                if (modelFirstRow != null && modelLastRow != null)
-                {
-                    Int32 firstRoReturned = modelFirstRow.Address.RowNumber
-                                            - model.RangeAddress.FirstAddress.RowNumber + 1;
-                    Int32 lastRoReturned = modelLastRow.Address.RowNumber
-                                           - model.RangeAddress.FirstAddress.RowNumber + 1;
-                    for (Int32 ro = firstRoReturned; ro <= lastRoReturned; ro++)
-                    {
-                        rangeToReturn.Row(ro).Style = model.Cell(ro).Style;
-                    }
-                }
+                InsertedCellFormats.CopyFromLeft(Worksheet, insertedRange, areColumnsMoved);
             }
             else
             {
@@ -1271,35 +1244,25 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(numberOfRows),
                     $"Number of rows to insert must be a positive number no more than {XLHelper.MaxRowNumber}");
 
+            // An insert of sheet rows moves the rows and sets this parameter. An insert through a range of full rows is the same.
+            var areRowsMoved = IsEntireRow();
+            if (areRowsMoved && !onlyUsedCells)
+                return SheetLineInsert.InsertRows(Worksheet, RangeAddress.FirstAddress.RowNumber, numberOfRows, formatFromAbove);
+
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(Worksheet, rows: true, RangeAddress.FirstAddress.RowNumber, numberOfRows,
                 RangeAddress.FirstAddress.ColumnNumber, RangeAddress.LastAddress.ColumnNumber);
 
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
-            if (!onlyUsedCells)
-            {
-                int lastRow = Worksheet.Internals.CellsCollection.MaxRowUsed;
-                if (lastRow > 0)
-                {
-                    int firstRow = RangeAddress.FirstAddress.RowNumber;
-                    for (var ro = lastRow; ro >= firstRow; ro--)
-                    {
-                        var newRow = ro + numberOfRows;
-                        if (this.IsEntireRow())
-                        {
-                            Worksheet.Row(newRow).Height = Worksheet.Row(ro).Height;
-                        }
-                    }
-                }
-            }
-
             var insertedRange = new Area(
                 Point.FromAddress(RangeAddress.FirstAddress),
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
 
-            // Only an insert of sheet rows sets this parameter. The new rows get their heights after this move.
-            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange, areRowsMoved: onlyUsedCells);
+            // The new rows get their heights after this move.
+            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange, areRowsMoved);
+            if (!areRowsMoved)
+                InsertedCellFormats.KeepMovedDown(Worksheet, insertedRange);
 
             Int32 firstRowReturn = RangeAddress.FirstAddress.RowNumber;
             Int32 lastRowReturn = RangeAddress.FirstAddress.RowNumber + numberOfRows - 1;
@@ -1317,21 +1280,7 @@ namespace ClosedXML.Excel
 
             if (formatFromAbove && rangeToReturn.RangeAddress.FirstAddress.RowNumber > 1)
             {
-                var fr = rangeToReturn.FirstRow();
-                var model = fr.RowAbove();
-                var modelFirstColumn = (model as IXLRangeBase).FirstCellUsed(contentFlags);
-                var modelLastColumn = (model as IXLRangeBase).LastCellUsed(contentFlags);
-                if (modelFirstColumn != null && modelLastColumn != null)
-                {
-                    Int32 firstCoReturned = modelFirstColumn.Address.ColumnNumber
-                                            - model.RangeAddress.FirstAddress.ColumnNumber + 1;
-                    Int32 lastCoReturned = modelLastColumn.Address.ColumnNumber
-                                            - model.RangeAddress.FirstAddress.ColumnNumber + 1;
-                    for (Int32 co = firstCoReturned; co <= lastCoReturned; co++)
-                    {
-                        rangeToReturn.Column(co).Style = model.Cell(co).Style;
-                    }
-                }
+                InsertedCellFormats.CopyFromAbove(Worksheet, insertedRange, areRowsMoved);
             }
             else
             {
