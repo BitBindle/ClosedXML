@@ -12,7 +12,8 @@ namespace ClosedXML.Excel;
 /// <see cref="XLPivotDataField.Extensions"/>.
 /// </summary>
 /// <remarks>
-/// A refresh of the cache and a new cache make new fields, items and data fields, so an element that refers to one of them is gone.
+/// A refresh of the cache and a new cache make new fields and items, so an element that refers to one of them is gone. A data field
+/// stays, if the new cache has its field.
 /// </remarks>
 internal sealed class XLPivotTableOtherContent
 {

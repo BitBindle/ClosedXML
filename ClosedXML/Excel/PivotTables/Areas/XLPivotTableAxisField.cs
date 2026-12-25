@@ -11,42 +11,33 @@ namespace ClosedXML.Excel;
 internal class XLPivotTableAxisField : IXLPivotField
 {
     private readonly XLPivotTable _pivotTable;
-    private readonly FieldIndex _index;
+    private readonly XLPivotFieldLink _link;
 
     internal XLPivotTableAxisField(XLPivotTable pivotTable, FieldIndex index)
     {
         _pivotTable = pivotTable;
-        _index = index;
+        _link = new XLPivotFieldLink(pivotTable, index);
     }
 
     #region IXLPivotField memebers
 
-    public string SourceName
-    {
-        get
-        {
-            if (_index.IsDataField)
-                return XLConstants.PivotTable.ValuesSentinalLabel;
-
-            return _pivotTable.PivotCache.FieldNames[_index];
-        }
-    }
+    public string SourceName => _link.SourceName;
 
     public string? CustomName
     {
         get => GetFieldValue(f => f.Name, _pivotTable.DataCaption);
         set
         {
-            if (_index.IsDataField)
+            if (Index.IsDataField)
             {
                 _pivotTable.DataCaption = value ?? throw new ArgumentNullException(nameof(value), "The data field must have a custom name.");
                 return;
             }
 
-            if (value is not null && _pivotTable.TryGetCustomNameFieldIndex(value, out var idx) && idx != _index)
+            if (value is not null && _pivotTable.TryGetCustomNameFieldIndex(value, out var idx) && idx != Index)
                 throw new ArgumentException($"Custom name '{value}' is already used by another field.");
 
-            _pivotTable.PivotFields[_index].Name = value;
+            _pivotTable.PivotFields[Index].Name = value;
         }
     }
 
@@ -149,7 +140,7 @@ internal class XLPivotTableAxisField : IXLPivotField
 
     public bool IsInFilterList => false;
 
-    public int Offset => _index;
+    public int Offset => Index;
 
     public IXLPivotField SetCustomName(string? value)
     {
@@ -229,6 +220,8 @@ internal class XLPivotTableAxisField : IXLPivotField
 
     #endregion IXLPivotField members
 
+    private FieldIndex Index => _link.Index;
+
     internal XLPivotAxis Axis => IsOnColumnAxis ? XLPivotAxis.AxisCol : XLPivotAxis.AxisRow;
 
     /// <summary>
@@ -239,7 +232,7 @@ internal class XLPivotTableAxisField : IXLPivotField
         get
         {
             var axis = IsOnColumnAxis ? _pivotTable.ColumnAxis : _pivotTable.RowAxis;
-            var position = axis.IndexOf(_index);
+            var position = axis.IndexOf(Index);
             if (position == -1)
                 throw new InvalidOperationException("Field is not on the axis.");
 
@@ -249,17 +242,17 @@ internal class XLPivotTableAxisField : IXLPivotField
 
     private XLPivotTableField GetField()
     {
-        if (_index.IsDataField)
+        if (Index.IsDataField)
             throw new InvalidOperationException("Can't set this property on a data field.");
 
-        return _pivotTable.PivotFields[_index];
+        return _pivotTable.PivotFields[Index];
     }
 
     private T GetFieldValue<T>(Func<XLPivotTableField, T> getter, T dataFieldValue)
     {
-        if (_index.IsDataField)
+        if (Index.IsDataField)
             return dataFieldValue;
-        var field = _pivotTable.PivotFields[_index];
+        var field = _pivotTable.PivotFields[Index];
         return getter(field);
     }
 }

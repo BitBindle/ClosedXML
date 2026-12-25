@@ -47,7 +47,7 @@ internal class XLPivotDataField : IXLPivotValue
     /// Unlike axis, this field index can't be <c>-2</c> for data fields. That field can't be in
     /// the data area.
     /// </remarks>
-    internal int Field { get; }
+    internal int Field { get; private set; }
 
     /// <summary>
     /// An aggregation function that calculates the value to display in the data cells of pivot area.
@@ -141,7 +141,7 @@ internal class XLPivotDataField : IXLPivotValue
         {
             if (value is null)
             {
-                _baseField = BaseFieldDefaultValue;
+                SetBaseField(BaseFieldDefaultValue);
                 RemovePivotShowAs();
                 return;
             }
@@ -151,7 +151,7 @@ internal class XLPivotDataField : IXLPivotValue
                 throw new ArgumentOutOfRangeException($"Source name '{value}' not found.");
             }
 
-            _baseField = index;
+            SetBaseField(index);
         }
     }
 
@@ -339,6 +339,39 @@ internal class XLPivotDataField : IXLPivotValue
     }
 
     #endregion IXPivotValue
+
+    /// <summary>
+    /// Set the field and remove the properties that belong to the old fields and items of the cache. The object stays the same,
+    /// because the user can have it.
+    /// </summary>
+    internal void OnCacheFieldsChanged(int field)
+    {
+        Field = field;
+        _showDataAsFormat = XLPivotCalculation.Normal;
+        _baseField = BaseFieldDefaultValue;
+        _baseItem = BaseItemDefaultValue;
+        NumberFormatValue = null;
+        Extensions = [];
+    }
+
+    /// <summary>
+    /// Update the <see cref="BaseItem"/> after a change of the items of the <see cref="BaseField"/>.
+    /// </summary>
+    /// <param name="getNewIndex">A function that returns the new index, or null if the item is gone.</param>
+    internal void UpdateBaseItem(Func<int, int?> getNewIndex)
+    {
+        if (HasBaseItemValue)
+            _baseItem = (uint?)getNewIndex(checked((int)_baseItem)) ?? BaseItemDefaultValue;
+    }
+
+    private void SetBaseField(int baseField)
+    {
+        // The base item is an index into the items of the old base field.
+        if (baseField != _baseField && HasBaseItemValue)
+            _baseItem = BaseItemDefaultValue;
+
+        _baseField = baseField;
+    }
 
     private void RemovePivotShowAs()
     {

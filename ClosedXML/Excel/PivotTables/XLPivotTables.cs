@@ -39,7 +39,7 @@ namespace ClosedXML.Excel
                 Area = new Area(Point.FromAddress(targetCell.Address)),
             };
             Add(pivotTable);
-            pivotTable.UpdateCacheFields(Array.Empty<string>());
+            pivotTable.UpdateCacheFields([]);
             return pivotTable;
         }
 

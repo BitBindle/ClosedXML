@@ -42,6 +42,10 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataFiel
     {
         var removedFields = _fields.ToArray();
         _fields.Clear();
+        _pivotTable.UpdateFormatIndexes(new XLPivotIndexMap
+        {
+            DataField = dataField => dataField < removedFields.Length ? null : dataField
+        });
         foreach (var pivotField in _pivotTable.PivotFields)
             RemoveRank(pivotField);
 
@@ -92,6 +96,10 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataFiel
 
         var dataField = _fields[index];
         _fields.RemoveAt(index);
+        _pivotTable.UpdateFormatIndexes(new XLPivotIndexMap
+        {
+            DataField = oldIndex => oldIndex == index ? null : oldIndex > index ? oldIndex - 1 : oldIndex
+        });
 
         // The rank of a field has the index of a data field. Excel repairs a file with a wrong index.
         foreach (var pivotField in _pivotTable.PivotFields)
@@ -132,13 +140,17 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataFiel
         {
             DataFieldName = customName,
         };
+        AddFieldAndUpdateAxes(dataField);
+        return dataField;
+    }
+
+    internal void AddFieldAndUpdateAxes(XLPivotDataField dataField)
+    {
         AddField(dataField);
 
         _pivotTable.EnsureDataFieldOnAxis();
         _pivotTable.RowAxis.OnDataFieldAdded();
         _pivotTable.ColumnAxis.OnDataFieldAdded();
-
-        return dataField;
     }
 
     internal void AddField(XLPivotDataField dataField)

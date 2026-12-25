@@ -97,7 +97,7 @@ public class PivotTableOtherContentTests
         ("no base field", pt => pt.Values.Get("V2").SetBaseFieldName(null), ["V2 as rankDescending"], []),
         ("new subtotal", pt => pt.ColumnLabels.Get("Col").AddSubtotal(XLSubtotalFunction.Sum), [], []),
         ("refresh of the cache", pt => pt.PivotCache.Refresh(),
-            ["sort of Row by -2:1", "sort of Col by -2:0 0:1", "rank of Row by 1", "measure filter of Col", "chart format 0: -2:0 1:0", "chart format 1: -2:1", "pivotHierarchies", "filter 1 of Row", "filter 2 of Col by 1", "filter 3 of Page", "rowHierarchiesUsage", "colHierarchiesUsage", "V2 as rankDescending"], []),
+            ["sort of Row by -2:1", "sort of Col by -2:0 0:1", "rank of Row by 1", "measure filter of Col", "chart format 0: -2:0 1:0", "pivotHierarchies", "filter 1 of Row", "filter 2 of Col by 1", "filter 3 of Page", "rowHierarchiesUsage", "colHierarchiesUsage", "V2 as rankDescending"], []),
         ("move of the pivot table", pt => pt.Worksheet.Row(1).InsertRowsAbove(3), [], []),
         ("new name", pt => pt.Name = "Renamed", [], []),
     }.Select(data => new TestCaseData(data.Change, data.Removed, data.Added).SetArgDisplayNames(data.Name)).ToArray();

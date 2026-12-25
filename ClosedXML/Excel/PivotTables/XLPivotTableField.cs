@@ -266,7 +266,7 @@ internal class XLPivotTableField
     {
         Subtotals.Remove(value);
         var subtotalItemType = GetItemTypeForSubtotal(value);
-        _items.RemoveAll(item => item.ItemType == subtotalItemType);
+        ChangeItems(() => _items.RemoveAll(item => item.ItemType == subtotalItemType));
     }
 
     /// <summary>
@@ -275,7 +275,9 @@ internal class XLPivotTableField
     /// use the position of an item.
     /// </summary>
     /// <param name="sharedItemsCount">Number of shared items of the field in the pivot cache.</param>
-    internal void SynchronizeItems(int sharedItemsCount)
+    internal void SynchronizeItems(int sharedItemsCount) => ChangeItems(() => SetItemsForSharedItems(sharedItemsCount));
+
+    private void SetItemsForSharedItems(int sharedItemsCount)
     {
         _items.RemoveAll(static item => item.ItemType != XLPivotItemType.Data);
 
@@ -365,8 +367,9 @@ internal class XLPivotTableField
         if (existingItem is not null)
             return existingItem;
 
+        // Excel requires the subtotal items at the end of the items.
         var newItem = new XLPivotFieldItem(this, sharedItemIndex);
-        InsertDataItem(newItem);
+        ChangeItems(() => _items.Insert(GetDataItemInsertIndex(), newItem));
         return newItem;
     }
 
@@ -398,7 +401,7 @@ internal class XLPivotTableField
                 pivotFieldItems.Add((uint)itemIndex, fieldItem);
         }
 
-        var insertIndex = GetDataItemInsertIndex();
+        var addedItems = new List<XLPivotFieldItem>();
         var filteredItems = new List<XLPivotFieldItem>();
         for (uint sharedItemIndex = 0; sharedItemIndex < sharedItems.Count; ++sharedItemIndex)
         {
@@ -415,20 +418,27 @@ internal class XLPivotTableField
             else
             {
                 var addedItem = new XLPivotFieldItem(this, (int)sharedItemIndex);
-                _items.Insert(insertIndex++, addedItem);
+                addedItems.Add(addedItem);
                 filteredItems.Add(addedItem);
             }
         }
+
+        if (addedItems.Count > 0)
+            ChangeItems(() => _items.InsertRange(GetDataItemInsertIndex(), addedItems));
 
         return filteredItems;
     }
 
     /// <summary>
-    /// Insert a data item before the subtotal items. Excel requires the subtotal items at the end of the items.
+    /// Change the items. Other objects have the index of an item, for example a format or the selected item of a filter. The method
+    /// updates these indexes, if an item gets a different index.
     /// </summary>
-    private void InsertDataItem(XLPivotFieldItem item)
+    private void ChangeItems(Action change)
     {
-        _items.Insert(GetDataItemInsertIndex(), item);
+        var oldItems = _items.ToArray();
+        change();
+        if (_items.Count < oldItems.Length || !oldItems.SequenceEqual(_items.Take(oldItems.Length)))
+            _pivotTable.OnItemsMoved(this, oldItems);
     }
 
     /// <summary>
