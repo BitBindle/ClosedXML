@@ -52,9 +52,9 @@ namespace ClosedXML.Excel
         internal void Shift(XLCellShift shift) => Modify(shift.CreateVisitor());
 
         /// <summary>
-        /// Change the name of a sheet or a table.
+        /// Change the references after a rename of a sheet or a table, or after a delete of a sheet.
         /// </summary>
-        internal void Rename(RenameRefModVisitor visitor) => Modify(visitor);
+        internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor) => Modify(visitor);
 
         /// <summary>
         /// Change the references after a move of the totals row to a different row. The references to the row follow it.
@@ -121,7 +121,7 @@ namespace ClosedXML.Excel
             {
                 // The spill of a removed reference is the error, not the error and a spill operator.
                 if (operation == UnaryOperation.SpillRange && arg.AsSpan().SequenceEqual(XLHelper.RefError))
-                    return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+                    return FormulaTransformation.ReplaceUnary(ctx, range, XLHelper.RefError);
 
                 return base.Unary(ctx, range, operation, arg);
             }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Utils;
 
@@ -566,6 +567,28 @@ namespace ClosedXML.Excel
 
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
         {
+            ChangeFormulas((formula, origin) => formula.RenameSheet(origin, oldSheetName, newSheetName));
+        }
+
+        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        {
+            var visitor = new DeletedSheetVisitor(sheetName);
+
+            // Most formulas do not use the sheet, so do not parse them. A quoted name has two apostrophes for each apostrophe.
+            var nameInFormula = sheetName.Replace("'", "''");
+            ChangeFormulas((formula, origin) =>
+            {
+                if (formula.A1.Contains(nameInFormula, StringComparison.OrdinalIgnoreCase))
+                    formula.DeleteSheet(origin, _ws.Name, visitor);
+            });
+        }
+
+        /// <summary>
+        /// Change each formula of the sheet one time.
+        /// </summary>
+        /// <param name="change">The change of a formula. The second parameter is the first cell of the formula.</param>
+        private void ChangeFormulas(Action<XLCellFormula, Point> change)
+        {
             using var enumerator = FormulaSlice.GetForwardEnumerator(Area.Full);
             while (enumerator.MoveNext())
             {
@@ -584,7 +607,7 @@ namespace ClosedXML.Excel
                     }
                 }
 
-                cellFormula.RenameSheet(currentPoint, oldSheetName, newSheetName);
+                change(cellFormula, currentPoint);
             }
         }
     }
