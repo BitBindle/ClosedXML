@@ -1,0 +1,246 @@
+using System;
+using System.Globalization;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// Tests of <c>AMORDEGRC</c>, <c>AMORLINC</c> and <c>VDB</c>.
+/// </summary>
+[TestFixture]
+[Issue("20")]
+public class DepreciationFunctionTests
+{
+    [TestCase("AMORDEGRC(2400,39679,39813,300,1,0.15,1)", 776, 0)]
+    [TestCase("AMORLINC(2400,39679,39813,300,1,0.15,1)", 360, 0)]
+    [TestCase("VDB(2400,300,3650,0,1)", 1.32, 5e-3)]
+    [TestCase("VDB(2400,300,120,0,1)", 40, 1e-10)]
+    [TestCase("VDB(2400,300,10,0,1)", 480, 1e-10)]
+    [TestCase("VDB(2400,300,120,6,18)", 396.31, 5e-3)]
+    [TestCase("VDB(2400,300,120,6,18,1.5)", 311.81, 5e-3)]
+    [TestCase("VDB(2400,300,10,0,0.875,1.5)", 315, 1e-10)]
+    public void Functions_give_the_results_of_the_Microsoft_documentation(string formula, double expected, double tolerance)
+    {
+        Assert.AreEqual(expected, Evaluate(formula), tolerance);
+    }
+
+    // The expected values are results of Excel.
+    [TestCase("AMORDEGRC(200,DATE(1977,5,4),DATE(2002,5,14),50,1.7,0.07,3)", 9)]
+    [TestCase("AMORDEGRC(200,DATE(1998,2,28),DATE(2003,3,31),10,1.7,0.07,4)", 4)]
+    [TestCase("AMORDEGRC(100,DATE(1977,5,4),DATE(2000,2,29),0,0,0.15,0)", 100)]
+    [TestCase("AMORDEGRC(100,DATE(1992,11,30),DATE(2000,2,29),10,0,0.07,1)", 90)]
+    [TestCase("AMORDEGRC(100,DATE(1998,2,28),DATE(2003,3,31),10,1.7,0.3,4)", 5)]
+    [TestCase("AMORDEGRC(200,DATE(1992,11,30),DATE(2003,3,31),10,1.7,0.15,4)", 4)]
+    [TestCase("AMORDEGRC(200,DATE(1977,5,4),DATE(2003,3,31),50,1.7,0.3,1)", 23)]
+    [TestCase("AMORDEGRC(100,DATE(1977,5,4),DATE(1979,5,4),10,1,0.3,3)", 5)]
+    [TestCase("AMORDEGRC(100,DATE(1998,2,28),DATE(1999,2,28),10,2,0.3,1)", 15)]
+    [TestCase("AMORDEGRC(200,DATE(2001,3,31),DATE(2003,3,31),0,2,0.3,3)", 6)]
+    [TestCase("AMORDEGRC(100,DATE(1997,2,28),DATE(1999,2,28),50,1.7,0.3,4)", 23)]
+    [TestCase("AMORDEGRC(100,DATE(1997,2,28),DATE(1999,2,28),10,1.7,0.1,0)", 13)]
+    [TestCase("AMORDEGRC(100,DATE(1998,2,28),DATE(2002,5,14),50,1,0.1,3)", 13)]
+    [TestCase("AMORDEGRC(100,DATE(2007,6,30),DATE(2009,6,30),10,1,0.07,3)", 11)]
+    [TestCase("AMORDEGRC(100,DATE(2001,3,31),DATE(2002,5,14),50,1.7,0.3,0)", 23)]
+    [TestCase("AMORDEGRC(100,DATE(1998,2,28),DATE(2009,6,30),0,0,0.15,3)", 100)]
+    [TestCase("AMORLINC(200,DATE(1997,2,28),DATE(1999,2,28),50,1,0.1,3)", 20)]
+    [TestCase("AMORLINC(100,DATE(2001,3,31),DATE(2009,6,30),0,0.3,0.1,3)", 10)]
+    [TestCase("AMORLINC(200,DATE(1997,2,28),DATE(2000,2,29),10,0.3,0.1,3)", 20)]
+    [TestCase("AMORLINC(200,DATE(1977,5,4),DATE(1999,2,28),10,0,0.07,1)", 190)]
+    [TestCase("AMORLINC(100,DATE(1992,11,30),DATE(2002,5,14),0,1,0.1,3)", 5.424657534247)]
+    [TestCase("AMORLINC(200,DATE(1992,11,30),DATE(2000,2,29),50,1.7,0.07,3)", 14)]
+    [TestCase("AMORLINC(100,DATE(1977,5,4),DATE(1979,5,4),50,2,0.07,4)", 7)]
+    [TestCase("AMORLINC(200,DATE(2007,6,30),DATE(2009,6,30),10,1.7,0.07,1)", 14)]
+    [TestCase("AMORLINC(100,DATE(2000,5,14),DATE(2002,5,14),50,1.7,0.07,1)", 7)]
+    [TestCase("AMORLINC(200,DATE(1997,2,28),DATE(2003,3,31),10,1.7,0.07,4)", 14)]
+    [TestCase("VDB(200,0,12.7,1,3.3,3,TRUE)", 69.95934004268)]
+    [TestCase("VDB(200,10,13,1,4.2,4.5,FALSE)", 96.74609742171)]
+    [TestCase("VDB(200,10,40,0,13,1,FALSE)", 62.02592905405)]
+    [TestCase("VDB(100,10,13,0,1,4.5,FALSE)", 34.61538461538)]
+    [TestCase("VDB(200,50,1,0,0.8,4.5,FALSE)", 120)]
+    [TestCase("VDB(200,50,13,1,3.3,1,TRUE)", 30.94009313399)]
+    [TestCase("VDB(100,0,12.7,1,3,4.5,FALSE)", 37.64969734664)]
+    [TestCase("VDB(100,0,12.7,0,3.3,50.3,TRUE)", 100)]
+    [TestCase("VDB(200,10,40,0,20,4.5,FALSE)", 181.6178108674)]
+    [TestCase("VDB(100,10,13,0,1,1,FALSE)", 7.692307692308)]
+    [TestCase("VDB(200,10,40,2,3.3,3,TRUE)", 16.3959140625)]
+    [TestCase("VDB(100,10,12.7,0,3.3,1,FALSE)", 24.22462471093)]
+    [TestCase("VDB(100,10,12.7,1,4.2,4.5,TRUE)", 48.41892648192)]
+    [TestCase("VDB(100,10,12.7,2,3.3,1,FALSE)", 9.096594454871)]
+    [TestCase("VDB(200,50,13,0,3,3,FALSE)", 108.9667728721)]
+    [TestCase("VDB(100,10,40,0,3.3,50.3,TRUE)", 90)]
+    [TestCase("AMORDEGRC(100,DATE(2014,1,1),DATE(2016,1,1),50,1,0.3,1)", 23)] // The product is a half with a rounding error.
+    [TestCase("VDB(35000,7500,36,10,20,2,1)", 8603.80245372397)]
+    [TestCase("VDB(35000,7500,36,0,20,2,1)", 23841.74274636413)]
+    public void Functions_give_the_results_of_Excel(string formula, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula), 1e-10 * Math.Max(1, Math.Abs(expected)));
+    }
+
+    // The documentation has the error #NUM! for a life between 2 and 3 years and between 4 and 5 years. Excel has it only
+    // for a life of 2 years or less.
+    [TestCase("0.5", null)]
+    [TestCase("1/2.5", 2009)]
+    [TestCase("1/3", 2507)]
+    [TestCase("0.25", 2348)]
+    [TestCase("1/4.5", 2475)]
+    [TestCase("0.2", 2404)]
+    [TestCase("1/6", 2225)]
+    [TestCase("0.1", 1877)]
+    public void AmorDegrc_accepts_an_asset_life_of_more_than_two_years(string rate, double? expected)
+    {
+        var actual = XLWorkbook.EvaluateExpr($"AMORDEGRC(10000,43831,44196,1000,1,{rate},4)");
+        Assert.AreEqual(expected ?? (XLCellValue)XLError.NumberInvalid, actual);
+    }
+
+    [Test]
+    public void AmorDegrc_depreciates_the_full_value_until_the_last_period()
+    {
+        // The rate is 50% in the period before the last one and 100% in the last one.
+        var expected = new[] { 3989, 2404, 1443, 1082, 1082, 0, 0 };
+        for (var period = 0; period < expected.Length; period++)
+            Assert.AreEqual(expected[period], Evaluate($"AMORDEGRC(10000,43831,44196,1000,{period},0.2,4)"));
+    }
+
+    [Test]
+    public void AmorDegrc_has_one_period_less_if_the_first_period_is_a_full_year()
+    {
+        // There are no days from the purchase to the end of the first period.
+        var expected = new[] { 4000, 2400, 1800, 1800, 0 };
+        for (var period = 0; period < expected.Length; period++)
+            Assert.AreEqual(expected[period], Evaluate($"AMORDEGRC(10000,43831,43831,1000,{period},0.2,4)"));
+    }
+
+    [Test]
+    public void AmorLinc_depreciates_until_the_salvage_value()
+    {
+        // The first period has 134 of 366 days, because the year of the purchase is a leap year.
+        const double first = 2400 * 0.15 * 134 / 366;
+        var expected = new[] { first, 360, 360, 360, 360, 360, 2100 - first - 5 * 360, 0, 0 };
+        for (var period = 0; period < expected.Length; period++)
+            Assert.AreEqual(expected[period], Evaluate($"AMORLINC(2400,39679,39813,300,{period},0.15,1)"), 1e-10);
+    }
+
+    [TestCase("AMORDEGRC(1000,39679,39813,1000,1,0.15)")]
+    [TestCase("AMORLINC(1000,39679,39813,1000,1,0.15)")]
+    [TestCase("AMORDEGRC(2400,39679,39813,300,0.5,0.15)")]
+    [TestCase("VDB(2400,300,10,10,10)")]
+    [TestCase("VDB(300,2400,10,0,10)")]
+    [TestCase("VDB(0,0,10,0,10)")]
+    public void Depreciation_can_be_zero(string formula)
+    {
+        Assert.AreEqual(0, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("AMORDEGRC", ",1,0.15,2")] // The French accounting system does not have the basis 2.
+    [TestCase("AMORDEGRC", ",1,0.15,5")]
+    [TestCase("AMORDEGRC", ",-1,0.15,1")]
+    [TestCase("AMORDEGRC", ",1,0,1")]
+    [TestCase("AMORLINC", ",1,0.15,2")]
+    [TestCase("AMORLINC", ",1,0.15,-1")]
+    [TestCase("AMORLINC", ",-1,0.15,1")]
+    [TestCase("AMORLINC", ",1,-0.15,1")]
+    public void French_depreciation_has_a_number_error_for_invalid_numbers(string function, string arguments)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,300{arguments})"));
+    }
+
+    [TestCase("AMORDEGRC")]
+    [TestCase("AMORLINC")]
+    public void French_depreciation_checks_the_dates_and_the_values(string function)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(2400,39813,39679,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(-2400,39679,39813,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,-300,1,0.15,1)"));
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(300,39679,39813,2400,1,0.15,1)"));
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,-1,39813,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,39679,2958466,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,300,TRUE,0.15,1)"));
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,\"text\",39813,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,300,1,1/0,1)"));
+    }
+
+    [TestCase("VDB(-1,300,10,0,1)")]
+    [TestCase("VDB(2400,-1,10,0,1)")]
+    [TestCase("VDB(2400,300,0,0,0)")]
+    [TestCase("VDB(2400,300,10,-1,1)")]
+    [TestCase("VDB(2400,300,10,2,1)")]
+    [TestCase("VDB(2400,300,10,0,11)")]
+    [TestCase("VDB(2400,300,10,0,1,0)")]
+    [TestCase("VDB(2400,300,10,0,1,)")]
+    public void Vdb_has_a_number_error_for_invalid_numbers(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("VDB(2400,300,10,0,TRUE)", "VDB(2400,300,10,0,1)")]
+    [TestCase("VDB(\"2400\",300,10,0,1)", "VDB(2400,300,10,0,1)")]
+    [TestCase("VDB(2400,D5,10,0,10)", "VDB(2400,0,10,0,10)")] // A blank cell is 0.
+    [TestCase("VDB(35000,7500,36,10,20,2,\"TRUE\")", "VDB(35000,7500,36,10,20,2,TRUE)")]
+    [TestCase("VDB(35000,7500,36,10,20,2,-1)", "VDB(35000,7500,36,10,20,2,TRUE)")]
+    [TestCase("VDB(35000,7500,36,10,20,2,)", "VDB(35000,7500,36,10,20)")]
+    public void Vdb_converts_its_arguments(string formula, string sameFormula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        Assert.AreEqual(ws.Evaluate(sameFormula), ws.Evaluate(formula));
+    }
+
+    [TestCase("VDB(2400,\"text\",10,0,1)", XLError.IncompatibleValue)]
+    [TestCase("VDB(2400,300,10,0,1,2,\"text\")", XLError.IncompatibleValue)]
+    [TestCase("VDB(2400,300,10,#N/A,1)", XLError.NoValueAvailable)]
+    [TestCase("VDB(2400,300,10,0,1,2,#N/A)", XLError.NoValueAvailable)]
+    public void Vdb_keeps_the_error_of_an_argument(string formula, XLError expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    // A start in the middle of a period starts a new sequence of periods. So Excel gives less for 0.5 to 1 than the
+    // difference of 0 to 1 and 0 to 0.5.
+    [Test]
+    public void Vdb_starts_the_periods_at_the_start_period()
+    {
+        Assert.AreEqual(0.1479, Evaluate("VDB(100,10,13,0,1,1)-VDB(100,10,13,0,0.5,1)-VDB(100,10,13,0.5,1,1)"), 5e-5);
+        Assert.AreEqual(0, Evaluate("VDB(100,10,13,0,1,1,TRUE)-VDB(100,10,13,0,0.5,1,TRUE)-VDB(100,10,13,0.5,1,1,TRUE)"), 1e-12);
+    }
+
+    // The function has no loop through the periods, so compare it with a loop.
+    [Test]
+    public void Vdb_is_the_sum_of_the_periods([Values(0, 300, 2000)] double salvage, [Values(1, 5, 12.7, 60)] double life, [Values(0.5, 1, 2, 7.5)] double factor, [Values] bool noSwitch)
+    {
+        using var wb = new XLWorkbook();
+        const double cost = 2400;
+        var value = cost;
+        for (var period = 0; period < life; period++)
+        {
+            var part = Math.Min(1, life - period);
+            var declining = Math.Min(value * Math.Min(factor / life, 1), value - salvage);
+            var depreciation = noSwitch ? declining : Math.Max(declining, (value - salvage) / (life - period));
+            foreach (var end in new[] { 0.3 * part, part })
+            {
+                var formula = FormattableString.Invariant($"VDB({cost},{salvage},{life},{period},{period + end},{factor},{noSwitch})");
+                Assert.AreEqual(depreciation * end, (double)wb.Evaluate(formula), 1e-9, formula);
+            }
+
+            value -= depreciation;
+        }
+
+        var total = FormattableString.Invariant($"VDB({cost},{salvage},{life},0,{life},{factor})");
+        Assert.AreEqual(cost - salvage, (double)wb.Evaluate(total), 1e-9, total);
+    }
+
+    [TestCase("VDB(2400,300,1E9,0,1E9)", 2100)]
+    [TestCase("VDB(2400,300,1E300,0,1E300)", 2100)]
+    [TestCase("VDB(2400,300,1E-300,0,1E-300)", 2100)]
+    [TestCase("VDB(2400,300,10,0,10,1E308)", 2100)]
+    [TestCase("VDB(1E308,0,10,0,10,1E308)", 1e308)]
+    [TestCase("AMORLINC(2400,39679,39813,300,1E9,1E-12,1)", 2.4e-9)]
+    [TestCase("AMORDEGRC(2400,39679,39813,300,1E9,1E-12,1)", 0)]
+    [TestCase("AMORDEGRC(2400,39679,39813,300,1E300,1E-320,1)", 0)]
+    [CancelAfter(30_000)]
+    public void Depreciation_of_many_periods_has_no_long_loop(string formula, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula), 1e-9 * Math.Abs(expected));
+    }
+
+    private static double Evaluate(string formula) => (double)XLWorkbook.EvaluateExpr(formula);
+}

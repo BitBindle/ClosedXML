@@ -1081,6 +1081,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("YEARFRAC(0,-0.1)"));
         }
 
+        [TestCase("YEARFRAC(FALSE,TRUE)")]
+        [TestCase("YEARFRAC(DATE(2024,1,1),DATE(2024,12,31),TRUE)")]
+        [Issue("20")]
+        public void YearFrac_does_not_accept_logical_values(string formula)
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(formula));
+        }
+
         [Test]
         public void YearFrac_basis_must_be_between_0_and_4()
         {
@@ -1163,6 +1171,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DATE(2012,1,1),DATE(2012,2,1),1", 31 / 366d)]
         [TestCase("DATE(2011,1,1),DATE(2011,2,1),1", 31 / 365d)]
         [TestCase("DATE(2011,3,1),DATE(2012,3,2),1", 367 / 365.5)] // More than one year
+        [TestCase("DATE(2024,2,29),DATE(2025,2,28),0", 1)] // The end of February is the day 30, also at the end
+        [TestCase("DATE(2023,2,28),DATE(2024,2,29),0", 1)]
+        [TestCase("DATE(1998,2,28),DATE(2000,2,28),0", 718 / 360d)] // The end is not the last day of February
+        [TestCase("DATE(1993,2,28),DATE(1996,3,31),0", 1111 / 360d)]
+        [TestCase("DATE(2024,2,29),DATE(2025,2,28),4", 359 / 360d)]
         [Issue("189")]
         public void YearFrac_uses_the_length_of_the_year_of_the_period(string arguments, double expected)
         {

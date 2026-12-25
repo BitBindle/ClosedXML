@@ -101,6 +101,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// The value of <c>exp(x)-1</c>. It is also exact for a value that is so small that the subtraction loses digits.
+        /// </summary>
+        internal static double ExpMinusOne(double x)
+        {
+            // The quotient removes the rounding error of the exponential.
+            var exponential = Math.Exp(x);
+            if (exponential == 1)
+                return x;
+
+            return exponential is 0 or double.PositiveInfinity ? exponential - 1 : (exponential - 1) * x / Math.Log(exponential);
+        }
+
+        /// <summary>
         /// The difference between the logarithm of a factorial and Stirling's approximation <c>ln(sqrt(2*pi*n)*(n/e)^n)</c>
         /// for a whole number greater than 0.
         /// </summary>

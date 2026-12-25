@@ -103,6 +103,30 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
+        /// <summary>
+        /// A function with only numbers as arguments.
+        /// </summary>
+        internal delegate ScalarValue NumbersFunction(CalcContext ctx, ReadOnlySpan<double> args);
+
+        /// <summary>
+        /// Adapt a function that does not convert logical to number. An optional argument that is not in the formula is 0.
+        /// </summary>
+        public static CalcEngineFunction AdaptWithoutLogical(int maxArgs, NumbersFunction f)
+        {
+            return (ctx, args) =>
+            {
+                Span<double> numbers = stackalloc double[maxArgs];
+                numbers.Clear();
+                for (var i = 0; i < args.Length; i++)
+                {
+                    if (!ToNumberWithoutLogical(args[i], ctx).TryPickT0(out numbers[i], out var error))
+                        return error;
+                }
+
+                return f(ctx, numbers).ToAnyValue();
+            };
+        }
+
         public static CalcEngineFunction Adapt(Func<CalcContext, double, double, double, ScalarValue> f)
         {
             return (ctx, args) =>
@@ -150,6 +174,20 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// An adapter for <c>CONVERT</c>. The number can't be a logical.
         /// </summary>
+        /// <summary>
+        /// Adapt FVSCHEDULE.
+        /// </summary>
+        public static CalcEngineFunction AdaptFvSchedule(Func<CalcContext, double, AnyValue, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                if (!ToNumberWithoutLogical(args[0], ctx).TryPickT0(out var arg0, out var error))
+                    return error;
+
+                return f(ctx, arg0, args[1]).ToAnyValue();
+            };
+        }
+
         public static CalcEngineFunction AdaptWithoutLogical(Func<CalcContext, double, string, string, ScalarValue> f)
         {
             return (ctx, args) =>
@@ -1261,6 +1299,72 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 }
 
                 return f(ctx, values[0], values[1], values[2], values[3], values[4], values[5]);
+            };
+        }
+
+        /// <summary>
+        /// Adapt VDB.
+        /// </summary>
+        public static CalcEngineFunction AdaptVdb(Func<CalcContext, double, double, double, double, double, double, bool, ScalarValue> f, double defaultFactor)
+        {
+            const int factorIndex = 5;
+            const int noSwitchIndex = 6;
+            return (ctx, args) =>
+            {
+                Span<double> numbers = stackalloc double[noSwitchIndex];
+                numbers[factorIndex] = defaultFactor;
+                for (var i = 0; i < Math.Min(args.Length, noSwitchIndex); i++)
+                {
+                    if (!ToNumber(args[i], ctx).TryPickT0(out numbers[i], out var numberError))
+                        return numberError;
+                }
+
+                if (!CoerceToLogical(args.Length > noSwitchIndex ? args[noSwitchIndex] : false, ctx).TryPickT0(out var noSwitch, out var logicalError))
+                    return logicalError;
+
+                return f(ctx, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], noSwitch).ToAnyValue();
+            };
+        }
+
+        /// <summary>
+        /// Adapt ACCRINT.
+        /// </summary>
+        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f, double defaultPar)
+        {
+            const int parIndex = 4;
+            const int calcMethodIndex = 7;
+            var adapted = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], true));
+            var adaptedWithoutIssue = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], false));
+            return (ctx, args) =>
+            {
+                // Only an omitted argument is blank. The argument for a blank cell is an array.
+                if (args[parIndex].IsBlank)
+                    args[parIndex] = defaultPar;
+
+                if (args.Length <= calcMethodIndex || args[calcMethodIndex].IsBlank)
+                    return adapted(ctx, args[..Math.Min(args.Length, calcMethodIndex)]);
+
+                if (!CoerceToLogical(args[calcMethodIndex], ctx).TryPickT0(out var fromIssue, out var error))
+                    return error;
+
+                return (fromIssue ? adapted : adaptedWithoutIssue)(ctx, args[..calcMethodIndex]);
+            };
+        }
+
+        /// <summary>
+        /// Adapt ACCRINTM.
+        /// </summary>
+        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, ScalarValue> f, double defaultPar)
+        {
+            const int parIndex = 3;
+            var adapted = AdaptWithoutLogical(5, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4]));
+            return (ctx, args) =>
+            {
+                // Only an omitted argument is blank. The argument for a blank cell is an array.
+                if (args[parIndex].IsBlank)
+                    args[parIndex] = defaultPar;
+
+                return adapted(ctx, args);
             };
         }
 

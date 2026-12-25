@@ -318,34 +318,34 @@ Standard functions
 
    * - :rspan:`52` Financial
      - ACCRINT
-     - No
+     - **Yes**
 
    * - ACCRINTM
-     - No
+     - **Yes**
 
    * - AMORDEGRC
-     - No
+     - **Yes**
 
    * - AMORLINC
-     - No
+     - **Yes**
 
    * - COUPDAYBS
-     - No
+     - **Yes**
 
    * - COUPDAYS
-     - No
+     - **Yes**
 
    * - COUPDAYSNC
-     - No
+     - **Yes**
 
    * - COUPNCD
-     - No
+     - **Yes**
 
    * - COUPNUM
-     - No
+     - **Yes**
 
    * - COUPPCD
-     - No
+     - **Yes**
 
    * - CUMIPMT
      - **Yes**
@@ -360,16 +360,16 @@ Standard functions
      - **Yes**
 
    * - DISC
-     - No
+     - **Yes**
 
    * - DOLLARDE
-     - No
+     - **Yes**
 
    * - DOLLARFR
-     - No
+     - **Yes**
 
    * - DURATION
-     - No
+     - **Yes**
 
    * - EFFECT
      - **Yes**
@@ -378,10 +378,10 @@ Standard functions
      - YES
 
    * - FVSCHEDULE
-     - No
+     - **Yes**
 
    * - INTRATE
-     - No
+     - **Yes**
 
    * - IPMT
      - YES
@@ -390,10 +390,10 @@ Standard functions
      - **Yes**
 
    * - ISPMT
-     - No
+     - **Yes**
 
    * - MDURATION
-     - No
+     - **Yes**
 
    * - MIRR
      - **Yes**
@@ -408,16 +408,16 @@ Standard functions
      - **Yes**
 
    * - ODDFPRICE
-     - No
+     - **Yes**
 
    * - ODDFYIELD
-     - No
+     - **Yes**
 
    * - ODDLPRICE
-     - No
+     - **Yes**
 
    * - ODDLYIELD
-     - No
+     - **Yes**
 
    * - PMT
      - **Yes**
@@ -426,13 +426,13 @@ Standard functions
      - **Yes**
 
    * - PRICE
-     - No
+     - **Yes**
 
    * - PRICEDISC
-     - No
+     - **Yes**
 
    * - PRICEMAT
-     - No
+     - **Yes**
 
    * - PV
      - **Yes**
@@ -441,7 +441,7 @@ Standard functions
      - **Yes**
 
    * - RECEIVED
-     - No
+     - **Yes**
 
    * - SLN
      - **Yes**
@@ -450,16 +450,16 @@ Standard functions
      - **Yes**
 
    * - TBILLEQ
-     - No
+     - **Yes**
 
    * - TBILLPRICE
-     - No
+     - **Yes**
 
    * - TBILLYIELD
-     - No
+     - **Yes**
 
    * - VDB
-     - No
+     - **Yes**
 
    * - XIRR
      - **Yes**
@@ -468,13 +468,13 @@ Standard functions
      - **Yes**
 
    * - YIELD
-     - No
+     - **Yes**
 
    * - YIELDDISC
-     - No
+     - **Yes**
 
    * - YIELDMAT
-     - No
+     - **Yes**
 
    * - :rspan:`16` Information
      - CELL
@@ -1161,6 +1161,13 @@ Future functions
      - **Yes**
 
    * - _xlfn.ISOWEEKNUM
+     - **Yes**
+
+   * - :rspan:`1` Financial
+     - _xlfn.PDURATION
+     - **Yes**
+
+   * - _xlfn.RRI
      - **Yes**
 
    * - :rspan:`2` Information

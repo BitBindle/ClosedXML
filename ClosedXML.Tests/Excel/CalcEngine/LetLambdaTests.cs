@@ -362,12 +362,12 @@ public class LetLambdaTests
 
     [TestCase("LET(trend,1,TREND(trend))")]
     [TestCase("_xlfn.LET(_xlpm.trend,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),TREND(4))")]
-    [TestCase("PRICE(4)")]
+    [TestCase("CUBESET(4)")]
     public void Function_without_calculation_is_not_a_call_of_a_name(string formula)
     {
         using var wb = new XLWorkbook();
         var ws = AddNumbers(wb);
-        wb.DefinedNames.Add("Price", "LAMBDA(x,x*2)");
+        wb.DefinedNames.Add("CubeSet", "LAMBDA(x,x*2)");
         ws.Cell("C1").FormulaA1 = formula;
         Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C1").Value);
         Assert.AreEqual(XLError.NameNotRecognized, ws.Evaluate(formula));
