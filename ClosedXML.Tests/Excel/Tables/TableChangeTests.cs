@@ -1472,14 +1472,50 @@ namespace ClosedXML.Tests.Excel
             Assert.Throws<ArgumentOutOfRangeException>(() => table.Sort(sortBy));
         }
 
-        [Test]
-        public void Sort_by_a_number_that_is_not_in_the_table_throws()
+        [Issue("230")]
+        [TestCase("A", "B, C", "A, B", "C", "A, B, C", "1 2")]
+        [TestCase("A", "B", " B DESC", "C", "A, B DESC", "1 2D")]
+        [TestCase("A", "B", " B DESC", "C", "B,  B DESC", "2 2D")]
+        [TestCase("A", " 4", "B", "C", "A, 4", "1 4")]
+        [TestCase("A", " B", "C", "D", "A, B DESC, C", "1 2D 3")]
+        [TestCase("A", " B DESC", "C", "D", "A, B DESC, C", "1 2 3")]
+        public void Sort_uses_the_shortest_names_first_and_then_the_spaces_around_them(string name1, string name2, string name3, string name4, string sortBy, string expected)
         {
             using var wb = new XLWorkbook();
-            var table = AddTable(wb, "First", "Second");
+            var table = AddTable(wb, name1, name2, name3, name4);
 
-            Assert.Throws<ArgumentException>(() => table.Sort("3"));
-            Assert.Throws<ArgumentException>(() => table.Sort(3));
+            table.Sort(sortBy);
+
+            var columns = table.SortColumns.Select(column => column.ElementNumber + (column.SortOrder == XLSortOrder.Descending ? "D" : ""));
+            Assert.AreEqual(expected, string.Join(' ', columns));
+        }
+
+        [Test]
+        public void Sort_by_a_number_that_is_not_in_the_table_throws_and_changes_nothing([Values(-1, 0, 3)] int column)
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddTableToSort(wb, "First", "Second").Worksheet;
+            ws.Column(1).InsertColumnsBefore(2);
+            ws.Cell("B2").InsertData(new[] { 3, 2, 1 });
+            var table = ws.Tables.Single();
+            table.SortColumns.Add(2);
+
+            Assert.Throws<ArgumentException>(() => table.Sort(column.ToString()));
+            Assert.Throws<ArgumentException>(() => table.Sort(column));
+
+            Assert.AreEqual("40,20,30", GetFirstDataColumn(table));
+            Assert.AreEqual(2, table.SortColumns.Single().ElementNumber);
+        }
+
+        [Test]
+        public void Sort_by_a_number_returns_the_range_of_the_table()
+        {
+            using var wb = new XLWorkbook();
+            var table = AddTableToSort(wb, "First", "Second");
+
+            Assert.AreEqual("A1:B4", table.Sort(1).RangeAddress.ToString());
+            Assert.AreEqual("A1:B4", table.Sort().RangeAddress.ToString());
+            Assert.AreEqual("A2:B4", table.Sort("First").RangeAddress.ToString());
         }
 
         [TestCase(1, "20,30,40")]
@@ -1511,6 +1547,7 @@ namespace ClosedXML.Tests.Excel
             table.Sort();
             Assert.AreEqual("20,30,40", GetFirstDataColumn(table));
 
+            table.SortColumns.Clear();
             table.SortColumns.Add(2, XLSortOrder.Descending);
             table.Sort();
 

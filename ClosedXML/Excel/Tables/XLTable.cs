@@ -1218,35 +1218,46 @@ namespace ClosedXML.Excel
                                  Boolean matchCase = false, Boolean ignoreBlanks = true)
         {
             var columns = XLTableSortReader.Read(this, columnsToSortBy, sortOrder);
-            SortColumns.Clear();
-            foreach (var (column, order) in columns)
-                SortColumns.Add(column, order, ignoreBlanks, matchCase);
-
-            return Sort();
+            return SortDataRows(columns.Select(column => new XLSortElement(column.Column, column.Order, ignoreBlanks, matchCase)).ToList());
         }
 
         public new IXLRange Sort(Int32 columnToSortBy, XLSortOrder sortOrder = XLSortOrder.Ascending,
                                  Boolean matchCase = false, Boolean ignoreBlanks = true)
         {
-            SortColumns.Clear();
-            SortColumns.Add(columnToSortBy, sortOrder, ignoreBlanks, matchCase);
-            return Sort();
+            SortDataRows([new XLSortElement(columnToSortBy, sortOrder, ignoreBlanks, matchCase)]);
+            return this;
+        }
+
+        public new IXLRange Sort()
+        {
+            SortDataRows(SortColumns.ToList());
+            return this;
         }
 
         /// <summary>
         /// Sort only the data rows. The header row and the totals row stay at their place.
         /// </summary>
-        public new IXLRange Sort()
+        /// <returns>The range of the data rows.</returns>
+        private IXLRange SortDataRows(IReadOnlyList<IXLSortElement> columns)
         {
             // The table of the file has no data rows to sort.
             if (IsLoadedWithoutData)
                 return this;
 
             var dataRange = DataRangeOrThrow();
-            foreach (var column in SortColumns)
-                dataRange.SortColumns.Add(column.ElementNumber, column.SortOrder, column.IgnoreBlanks, column.MatchCase);
+            CopyColumns(columns, dataRange.SortColumns);
+            var sortedRange = dataRange.Sort();
 
-            return dataRange.Sort();
+            // The sort throws for a wrong column number, so the table gets the columns after the sort.
+            SortColumns.Clear();
+            CopyColumns(dataRange.SortColumns, SortColumns);
+            return sortedRange;
+
+            static void CopyColumns(IEnumerable<IXLSortElement> source, IXLSortElements target)
+            {
+                foreach (var column in source)
+                    target.Add(column.ElementNumber, column.SortOrder, column.IgnoreBlanks, column.MatchCase);
+            }
         }
 
         public new IXLTable Clear(XLClearOptions clearOptions = XLClearOptions.All)

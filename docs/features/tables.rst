@@ -222,9 +222,9 @@ can have the order *ASC* or *DESC* after it, for example *First Name DESC, Age*.
 
 If a field has the name *2024*, the text *2024* means this field and not a column number.
 
-A field name can have commas, for example *Name, First DESC, Age*. If a text has more than one meaning, ClosedXML
-splits it at each comma. For example, a table has the fields *A*, *B* and *A, B*. The text *A, B* then means the
-fields *A* and *B*. To sort by the third field, use its column number:
+A field name can have commas, for example *Name, First DESC, Age*. If a text has more than one meaning, the first
+names or numbers are as short as possible. For example, a table has the fields *A*, *B* and *A, B*. The text *A, B*
+then means the fields *A* and *B*. To sort by the third field, use its column number:
 
 .. code-block:: csharp
 

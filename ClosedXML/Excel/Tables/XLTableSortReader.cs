@@ -32,12 +32,8 @@ namespace ClosedXML.Excel
                     if (next < parts.Length && items[next] is null)
                         continue;
 
-                    var (name, order) = FindField(table, string.Join(',', parts, first, next - first), defaultOrder, out var column);
-                    if (column is null && Int32.TryParse(name, out var number) && number >= 1 && number <= table.ColumnCount())
-                        column = number;
-
-                    if (column is not null)
-                        items[first] = (column.Value, order, next);
+                    if (ReadItem(table, string.Join(',', parts, first, next - first), defaultOrder) is var (column, order))
+                        items[first] = (column, order, next);
                 }
             }
 
@@ -47,30 +43,54 @@ namespace ClosedXML.Excel
                 // The sort of the cells checks a number that is not in the table.
                 foreach (var part in parts)
                 {
-                    var (name, order) = FindField(table, part, defaultOrder, out var column);
-                    result.Add((column ?? (Int32.TryParse(name, out var number) ? number : table.GetFieldIndex(name) + 1), order));
+                    if (ReadItem(table, part, defaultOrder) is not { } item)
+                    {
+                        var (name, order) = SplitOrder(part, defaultOrder);
+                        name = name.Trim();
+                        item = (Int32.TryParse(name, out var number) ? number : table.GetFieldIndex(name) + 1, order);
+                    }
+
+                    result.Add(item);
                 }
 
                 return result;
             }
 
-            for (var item = items[0]; item is var (column, order, next); item = next < items.Length ? items[next] : null)
-                result.Add((column, order));
+            for (var index = 0; index < items.Length; index = items[index]!.Value.Next)
+                result.Add((items[index]!.Value.Column, items[index]!.Value.Order));
 
             return result;
         }
 
         /// <summary>
-        /// Find the field of an item. A field name can end with the text of an order, so the method looks for the complete
-        /// text first.
+        /// Read a field name or the number of a column of the table. A field name can end with the text of an order, so the
+        /// method looks for the complete text first. The spaces around the text are a part of a name only if the text has no
+        /// meaning without them.
         /// </summary>
-        /// <returns>The text of the item without the order, and the order.</returns>
-        private static (String Name, XLSortOrder Order) FindField(XLTable table, String item, XLSortOrder defaultOrder, out Int32? column)
+        private static (Int32 Column, XLSortOrder Order)? ReadItem(XLTable table, String item, XLSortOrder defaultOrder)
         {
-            column = FindColumn(table, item);
-            if (column is not null)
-                return (item, defaultOrder);
+            var fields = table.FieldNames;
+            if (fields.TryGetValue(item.Trim(), out var field))
+                return (field.Index + 1, defaultOrder);
 
+            var (name, order) = SplitOrder(item, defaultOrder);
+            if (fields.TryGetValue(name.Trim(), out field))
+                return (field.Index + 1, order);
+
+            if (Int32.TryParse(name, out var number) && number >= 1 && number <= table.ColumnCount())
+                return (number, order);
+
+            if (fields.TryGetValue(item, out field))
+                return (field.Index + 1, defaultOrder);
+
+            return fields.TryGetValue(name, out field) ? (field.Index + 1, order) : null;
+        }
+
+        /// <summary>
+        /// Split the text of an item into the name and the order. The name keeps the spaces around it.
+        /// </summary>
+        private static (String Name, XLSortOrder Order) SplitOrder(String item, XLSortOrder defaultOrder)
+        {
             var trimmedItem = item.TrimEnd();
             var nameLength = Math.Max(trimmedItem.LastIndexOf(' '), 0);
             var name = trimmedItem.Substring(0, nameLength);
@@ -78,20 +98,9 @@ namespace ClosedXML.Excel
             var isAscending = lastWord.Equals("ASC", StringComparison.OrdinalIgnoreCase);
             var hasOrder = isAscending || lastWord.Equals("DESC", StringComparison.OrdinalIgnoreCase);
             if (!hasOrder || String.IsNullOrWhiteSpace(name))
-                return (item.Trim(), defaultOrder);
+                return (item, defaultOrder);
 
-            column = FindColumn(table, name);
-            return (name.Trim(), isAscending ? XLSortOrder.Ascending : XLSortOrder.Descending);
-        }
-
-        /// <summary>
-        /// Find the column of a field name. The spaces around the text are a part of the name only if there is no field
-        /// without them.
-        /// </summary>
-        private static Int32? FindColumn(XLTable table, String name)
-        {
-            var fields = table.FieldNames;
-            return fields.TryGetValue(name.Trim(), out var field) || fields.TryGetValue(name, out field) ? field.Index + 1 : null;
+            return (name, isAscending ? XLSortOrder.Ascending : XLSortOrder.Descending);
         }
     }
 }
