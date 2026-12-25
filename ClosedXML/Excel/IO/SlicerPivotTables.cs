@@ -54,7 +54,7 @@ namespace ClosedXML.Excel.IO
             foreach (var cachePart in cacheParts)
             {
                 var cacheRelId = workbookPart.GetIdOfPart(cachePart);
-                foreach (var reference in GetReferences(cachePart.RootElement))
+                foreach (var reference in ReadReferences(cachePart))
                 {
                     if (GetKey(cacheRelId, reference) is { } key && pivotTables.TryGetValue((key.SheetId, key.Name), out var pivotTable))
                         result._links[key] = (pivotTable, pivotTable.Name);
@@ -120,16 +120,27 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
+        /// Read the same references as <see cref="GetReferences(OpenXmlElement?)"/>. The list is the first element of the part.
+        /// The items of a slicer come after it. A cache can have thousands of items, so the method does not read them.
+        /// </summary>
+        private static List<OpenXmlElement> ReadReferences(OpenXmlPart cachePart)
+        {
+            using var reader = new OpenXmlPartReader(cachePart);
+            return reader.Read() && reader.ReadFirstChild() && reader.LoadCurrentElement() is { } list ? GetReferencesOfList(list) : [];
+        }
+
+        /// <summary>
         /// Get the references that can have a pivot table of a worksheet. The extension list of a slicer cache can have a second
         /// list. It has only the pivot tables that are not on a worksheet, and their sheet ids have no meaning.
         /// </summary>
         private static List<OpenXmlElement> GetReferences(OpenXmlElement? cacheDefinition)
         {
-            return cacheDefinition?.ChildElements
-                .Where(element => element is X14.SlicerCachePivotTables or X15.TimelineCachePivotTables)
-                .SelectMany(list => list.ChildElements)
-                .Where(IsReference)
-                .ToList() ?? [];
+            return cacheDefinition?.ChildElements.SelectMany(GetReferencesOfList).ToList() ?? [];
+        }
+
+        private static List<OpenXmlElement> GetReferencesOfList(OpenXmlElement list)
+        {
+            return list is X14.SlicerCachePivotTables or X15.TimelineCachePivotTables ? list.ChildElements.Where(IsReference).ToList() : [];
         }
 
         private static bool IsReference(OpenXmlElement element) => element is X14.SlicerCachePivotTable or X15.TimelineCachePivotTable;
@@ -138,11 +149,13 @@ namespace ClosedXML.Excel.IO
         {
             var (sheetId, name) = reference switch
             {
-                X14.SlicerCachePivotTable slicerReference => (slicerReference.TabId?.Value, slicerReference.Name?.Value),
-                X15.TimelineCachePivotTable timelineReference => (timelineReference.TabId?.Value, timelineReference.Name?.Value),
+                X14.SlicerCachePivotTable slicerReference => (slicerReference.TabId, slicerReference.Name?.Value),
+                X15.TimelineCachePivotTable timelineReference => (timelineReference.TabId, timelineReference.Name?.Value),
                 _ => (null, null)
             };
-            return sheetId is { } id && XStringConvert.Decode(name) is { } text ? new Key(cacheRelId, id, text.ToUpperInvariant()) : null;
+
+            // An invalid number in a file has no value.
+            return sheetId is { HasValue: true, Value: var id } && XStringConvert.Decode(name) is { } text ? new Key(cacheRelId, id, text.ToUpperInvariant()) : null;
         }
 
         private static void SetName(OpenXmlElement reference, string name)

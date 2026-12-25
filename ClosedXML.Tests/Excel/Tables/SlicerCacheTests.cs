@@ -65,7 +65,7 @@ internal class SlicerCacheTests
         using var saved = PackageEditor.Save(wb);
         AssertCaches(saved, caches, slicers);
 
-        // The next save starts again from the loaded file.
+        // The next save starts from the result of the last save.
         using var savedAgain = PackageEditor.Save(wb);
         AssertCaches(savedAgain, caches, slicers);
 
@@ -160,7 +160,7 @@ internal class SlicerCacheTests
         using var saved = PackageEditor.Save(wb);
         AssertPivotTables(saved, references);
 
-        // The next save starts again from the loaded file.
+        // The next save starts from the result of the last save.
         using var savedAgain = PackageEditor.Save(wb);
         AssertPivotTables(savedAgain, references);
 
@@ -372,6 +372,23 @@ internal class SlicerCacheTests
         using var file = CreateFile();
         using (var document = SpreadsheetDocument.Open(file, true))
             document.WorkbookPart!.GetPartsOfType<SlicerCachePart>().SelectMany(part => part.SlicerCacheDefinition!.Elements<X14.SlicerCachePivotTables>()).Single().Remove();
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Pivot").PivotTables.Delete("PT");
+
+        AssertCaches(PackageEditor.Save(wb), ["a", "x", "pivot"], ["a", "pivot", "a2", "x"]);
+    }
+
+    [Test]
+    [Issue("298")]
+    public void Load_ignores_a_reference_with_an_invalid_sheet_id()
+    {
+        using var file = CreateFile();
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            var reference = document.WorkbookPart!.GetPartsOfType<SlicerCachePart>().SelectMany(part => part.SlicerCacheDefinition!.Descendants<X14.SlicerCachePivotTable>()).Single();
+            reference.TabId = new UInt32Value { InnerText = "x" };
+        }
 
         using var wb = new XLWorkbook(file);
         wb.Worksheet("Pivot").PivotTables.Delete("PT");
