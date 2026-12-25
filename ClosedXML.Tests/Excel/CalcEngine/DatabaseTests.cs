@@ -171,6 +171,26 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             wb.RecalculateAllFormulas(new List<IXLCell>(), records);
             Assert.That(ws.Cell("J1").Value, Is.EqualTo((XLCellValue)0));
             Assert.That(records, Has.None.Matches<XLCalculationRecord>(r => r.Kind == XLCalculationRecordKind.EngineDifference));
+
+            // A dynamic array formula gives the text.
+            ws.Cell("G2").Value = Blank.Value;
+            ws.Cell("G1").SetDynamicFormulaA1("{\"Unknown\";\"no\"}");
+            records.Clear();
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+            Assert.That(ws.Cell("G2").Value, Is.EqualTo((XLCellValue)"no"));
+            Assert.That(ws.Cell("J1").Value, Is.EqualTo((XLCellValue)XLError.IncompatibleValue));
+            Assert.That(records, Has.One.Matches<XLCalculationRecord>(r => r.Kind == XLCalculationRecordKind.EngineDifference));
+        }
+
+        [Test]
+        public void Field_of_two_cells_gives_one_error_in_dynamic_array_formula()
+        {
+            using var wb = CreateWorkbook();
+            var ws = wb.Worksheet(1);
+            ws.Cell("J1").SetDynamicFormulaA1("DSUM(A5:E11,D5:E5,A1:A2)");
+            ws.RecalculateAllFormulas();
+            Assert.That(ws.Cell("J1").Value, Is.EqualTo((XLCellValue)XLError.IncompatibleValue));
+            Assert.That(ws.Cell("K1").Value.IsBlank);
         }
 
         private static XLWorkbook CreateWorkbook()

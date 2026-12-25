@@ -206,7 +206,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var sheet = area.Worksheet ?? ctx.Worksheet;
             var first = area.FirstAddress;
-            return sheet.Internals.CellsCollection.FormulaSlice.Get(new Point(first.RowNumber + row, first.ColumnNumber + column)) is null;
+            var point = new Point(first.RowNumber + row, first.ColumnNumber + column);
+
+            // The values of a dynamic array formula are in cells without a formula.
+            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+            return formulas.Get(point) is null && formulas.Spills.GetOwner(point) is null;
         }
 
         private static bool IsSelected(Array database, int row, List<List<(int Column, Criteria Criteria)>> criteriaRows)

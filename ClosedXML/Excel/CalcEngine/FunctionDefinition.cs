@@ -63,8 +63,8 @@ namespace ClosedXML.Excel.CalcEngine
         public bool HasDefaultResult { get; init; }
 
         /// <summary>
-        /// Do the <see cref="ResultParameters"/> accept only one value, when the function is calculated for each item of
-        /// another argument? Then a larger range or array is <c>#VALUE!</c>, e.g. <c>XLOOKUP({1;9},{1;2},{3;4},{5;6})</c> is
+        /// Do the <see cref="ResultParameters"/> accept only one value, when the function is calculated for more than one
+        /// item of another argument? Then a larger range or array is <c>#VALUE!</c>, e.g. <c>XLOOKUP({1;9},{1;2},{3;4},{5;6})</c> is
         /// <c>{3;#VALUE!}</c>.
         /// </summary>
         public bool HasSingleResults { get; init; }
@@ -141,7 +141,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return Invoke(ctx, args);
             }
 
-            if (HasSingleResults)
+            if (HasSingleResults && HasManyItems(args))
                 RejectLargeResults(args);
 
             // Step 1: For scalar parameters of function, determine maximum size of scalar
@@ -259,6 +259,17 @@ namespace ClosedXML.Excel.CalcEngine
             return CellParameter < args.Length &&
                    args[CellParameter.Value].TryPickReference(out var reference, out _) &&
                    !reference.IsSingleCell();
+        }
+
+        private bool HasManyItems(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (IsParameterSingleValue(i, args.Length) && !IsResultParameter(i) && args[i].GetArraySize() != (1, 1))
+                    return true;
+            }
+
+            return false;
         }
 
         private void RejectLargeResults(Span<AnyValue> args)

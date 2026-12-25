@@ -39,6 +39,9 @@ internal class ArrayLookupTests
     [TestCase("XMATCH(9,{TRUE;\"a\";3},-1,-2)", 3)]
     [TestCase("XMATCH(2,{1;2;2;2;3},0,2)", 2)]
     [TestCase("XMATCH(2,{3;2;2;2;1},0,-2)", 2)]
+    [TestCase("XMATCH(Z1,{3;2;1},-1,-2)", 1)] // All values are smaller than a blank value
+    [TestCase("XMATCH(Z1,{3;2;1},1,-2)", XLError.NoValueAvailable)]
+    [TestCase("XMATCH(Z1,{3;2;1},0,-2)", XLError.NoValueAvailable)]
     public void Nearest_item_can_have_different_type(string formula, object expected)
     {
         using var wb = new XLWorkbook();
@@ -239,6 +242,7 @@ internal class ArrayLookupTests
     [TestCase("XLOOKUP({1;9},{1;2;3},{10;20;30},)", "10;#N/A")]
     [TestCase("XLOOKUP({1;9},{1;2;3},{10;20;30},Z1)", "10;0")]
     [TestCase("XLOOKUP(9,{1;2;3},{10;20;30},{7;8;9})", "7;8;9")]
+    [TestCase("XLOOKUP({9},{1;2;3},{10;20;30},{7;8;9})", "7;8;9")]
     [TestCase("XLOOKUP(1,{1;2;3},{10;20;30},{7;8;9})", "10")]
     // A single value is not an array.
     [TestCase("MATCH({\"a\";\"b\"},\"a\",0)", "#VALUE!;#VALUE!")]

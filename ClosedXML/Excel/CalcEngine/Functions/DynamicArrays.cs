@@ -450,7 +450,8 @@ internal static class DynamicArrays
             return found;
 
         // The items before the target are smaller in the ascending order and larger in the descending order.
-        var nearest = (matchMode < 0) == descending ? low : low - 1;
+        // A blank target is larger than all items, also when it is after them. So the first item is the nearest one.
+        var nearest = target.IsBlank && descending ? 0 : (matchMode < 0) == descending ? low : low - 1;
         if (nearest < 0 || nearest >= items.Height)
             return -1;
 
