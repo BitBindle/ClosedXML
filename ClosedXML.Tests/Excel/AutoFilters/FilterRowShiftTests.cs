@@ -8,7 +8,8 @@ namespace ClosedXML.Tests.Excel.AutoFilters;
 
 /// <summary>
 /// A filter hides only the rows below its header row. A shift of cells can move the filter, but not the rows. A row that
-/// is no longer in the filter must be visible, because no filter can show it again.
+/// is no longer in the filter must be visible, because no filter can show it again. An insert through a range of full rows
+/// also moves the rows, so the hidden rows move with the filter.
 /// </summary>
 [TestFixture]
 [Issue("198")]
