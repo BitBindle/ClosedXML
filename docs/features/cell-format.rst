@@ -144,6 +144,9 @@ a cell. The value stays the same, only presentation of the value changes.
 It is possible to get formatted string ``IXLCell.GetFormattedString()``
 method.
 
+The text uses the calendar and the digits of a locale code. For example, the format ``[$-D07041E]d mmmm yyyy``
+gives a date in the Thai calendar with Thai digits. A negative number has no date, so a date format gives the number.
+
 .. warning::
    The format code in the xlsx file must be in some cases escaped, but
    ClosedXML doesn't do that at the moment. If you encounter a problem

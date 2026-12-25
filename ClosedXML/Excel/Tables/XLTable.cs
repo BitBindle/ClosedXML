@@ -11,6 +11,7 @@ using ClosedXML.Excel.Formatting;
 using ClosedXML.Excel.InsertData;
 using ClosedXML.Parser;
 using CalcContext = ClosedXML.Excel.CalcEngine.CalcContext;
+using TableExtensionList = DocumentFormat.OpenXml.Spreadsheet.TableExtensionList;
 
 namespace ClosedXML.Excel
 {
@@ -93,31 +94,31 @@ namespace ClosedXML.Excel
         private bool HasFieldPositions => !ShowHeaderRow || !_hasMovedFields;
 
         /// <summary>
-        /// Read the header row and the totals row after a copy to their cells. After a change of the columns, a read cannot
-        /// find the field of a new name.
+        /// Read the header row and the totals row after a copy, a clear or a sort of their cells. After a change of the
+        /// columns, a read cannot find the field of a new name.
         /// </summary>
-        internal void ReadFieldsAfterCopy(Area writtenArea)
+        internal void ReadFieldsAfterChange(Area changedArea)
         {
             if (!RangeAddress.IsValid)
                 return;
 
             // The next read finds each field by its position.
-            var isHeaderRowWritten = IsHeaderRowIn(writtenArea);
-            if (isHeaderRowWritten)
+            var isHeaderRowChanged = IsHeaderRowIn(changedArea);
+            if (isHeaderRowChanged)
             {
                 _lastRangeAddress = null;
                 OnChanged();
             }
 
-            var isTotalsRowWritten = ShowTotalsRow && Area.SliceFromBottom(1).Intersect(writtenArea) is not null;
-            if (isHeaderRowWritten || (isTotalsRowWritten && !HasFieldPositions))
+            var isTotalsRowChanged = ShowTotalsRow && Area.SliceFromBottom(1).Intersect(changedArea) is not null;
+            if (isHeaderRowChanged || (isTotalsRowChanged && !HasFieldPositions))
             {
                 var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
                 if (HasUniqueNames(headerCells))
                     ReadFieldNamesWithoutCellChange(headerCells);
             }
 
-            ReadTotals(writtenArea);
+            ReadTotals(changedArea);
         }
 
         /// <summary>
@@ -242,6 +243,54 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the new formulas of the columns before an insert or a delete of cells.
+        /// </summary>
+        internal void ReadColumnFormulas(XLCellShift shift)
+        {
+            if (!RangeAddress.IsValid || !ChangesRows(shift))
+                return;
+
+            // An insert in only a part of the table moves cells out of the table.
+            ReadColumnFormulas(isRemoval: !shift.IsInsert || !IsMovedBy(shift));
+        }
+
+        private void ReadColumnFormulas(Boolean isRemoval)
+        {
+            foreach (var field in _fieldNames.Values)
+                field.ReadCalculatedColumnFormula(isRemoval);
+        }
+
+        /// <summary>
+        /// Can the columns of the table have other data cells after the shift?
+        /// </summary>
+        private Boolean ChangesRows(XLCellShift shift)
+        {
+            var area = Area;
+            var shiftArea = shift.Area;
+            if (!shift.IsRowShift)
+            {
+                return !IsMovedBy(shift) && shiftArea.LeftColumn <= area.RightColumn &&
+                       shiftArea.TopRow <= area.BottomRow && shiftArea.BottomRow >= area.TopRow;
+            }
+
+            // An insert below the last data row can also add rows to the table.
+            if (shiftArea.TopRow > area.BottomRow + 1 || shiftArea.LeftColumn > area.RightColumn || shiftArea.RightColumn < area.LeftColumn)
+                return false;
+
+            return !IsMovedBy(shift) || shiftArea.BottomRow >= area.TopRow;
+        }
+
+        /// <summary>
+        /// Does the shift change all columns or all rows of the table? If not, the table keeps its area.
+        /// </summary>
+        internal Boolean IsMovedBy(XLCellShift shift)
+        {
+            return shift.IsRowShift
+                ? shift.Area.LeftColumn <= Area.LeftColumn && shift.Area.RightColumn >= Area.RightColumn
+                : shift.Area.TopRow <= Area.TopRow && shift.Area.BottomRow >= Area.BottomRow;
+        }
+
+        /// <summary>
         /// Move the fields with their header cells after a sort moved the cells to other columns.
         /// </summary>
         /// <param name="sortedArea">The sorted area. It has the header row.</param>
@@ -260,9 +309,14 @@ namespace ClosedXML.Excel
                     foreach (var (name, field) in fieldsByColumn[oldColumns[i]])
                     {
                         if (isInTable)
+                        {
                             field.Index = newColumn - area.LeftColumn;
+                            field.CalculatedColumnFormula?.MoveToField();
+                        }
                         else
+                        {
                             _fieldNames.Remove(name);
+                        }
                     }
                 }
 
@@ -338,6 +392,7 @@ namespace ClosedXML.Excel
                 var name = names[i];
                 var field = newFieldNames[name];
                 field.Index = i;
+                field.CalculatedColumnFormula?.MoveToField();
                 if (field.Name != name)
                     field.SetNameFromCell(name);
                 else if (isNewField[i] && ShowTotalsRow)
@@ -616,6 +671,21 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLTableFormats Formats { get; set; } = XLTableFormats.None;
 
+        /// <summary>
+        /// The cell styles of the table elements. The load sets them, and the save writes them without a change.
+        /// </summary>
+        internal XLTableCellStyles CellStyles { get; set; } = XLTableCellStyles.None;
+
+        /// <summary>
+        /// The comment of the loaded table.
+        /// </summary>
+        internal String? Comment { get; set; }
+
+        /// <summary>
+        /// The extensions of the loaded table, for example the alternative text. The element is not in a document.
+        /// </summary>
+        internal TableExtensionList? Extensions { get; set; }
+
         public IXLTableRange? DataRange
         {
             get
@@ -664,6 +734,12 @@ namespace ClosedXML.Excel
         /// Does the table show an autofilter with a condition that can hide a row?
         /// </summary>
         internal bool HasFilterCondition => ShowAutoFilter && _autoFilter is { HasCondition: true };
+
+        /// <summary>
+        /// Can the autofilter have hidden a data row? A table without a header row shows no autofilter, but keeps the condition
+        /// and the hidden rows.
+        /// </summary>
+        internal bool CanHaveFilteredRows => _showAutoFilter && _autoFilter is { HasCondition: true };
 
         public override IXLAutoFilter SetAutoFilter()
         {
@@ -856,6 +932,9 @@ namespace ClosedXML.Excel
             set
             {
                 var isChanged = _showTotalsRow != value;
+
+                // The table can insert a data row and the totals row.
+                using var filterChange = value && isChanged ? Worksheet.BeginFilterChange() : null;
                 if (value && isChanged)
                 {
                     AddMissingDataRow(1);
@@ -1008,6 +1087,7 @@ namespace ClosedXML.Excel
 
             // Check the insert and the delete of the totals row before the first change to the sheet.
             using var resumer = CheckResize(range, totalsRowChanged).Begin();
+            using var filterChange = Worksheet.BeginFilterChange();
 
             var existingHeaders = this.FieldNames.Keys;
             var newHeaders = new HashSet<string>();
@@ -1015,6 +1095,7 @@ namespace ClosedXML.Excel
             // Force evaluation of f.Column field
             var tempArray = this.Fields.Select(f => f.Column).ToArray();
 
+            ReadColumnFormulas(isRemoval: false);
             var movedFormulas = GetMovedTotalsRowFormulas(range, totalsRowChanged);
 
             var firstRow = range.Row(1);
@@ -1076,6 +1157,8 @@ namespace ClosedXML.Excel
             // The new range can have other columns, so a header without a field is a new field.
             _hasMovedFields = true;
             RescanFieldNames();
+            foreach (var formula in CalculatedColumnFormulas)
+                formula.OnResized();
 
             // The scan can find new names when the address stays the same.
             OnChanged();
@@ -1378,6 +1461,7 @@ namespace ClosedXML.Excel
 
                 // The address changes before the header row does, so the property is not correct between the two changes.
                 var isLoadedWithoutData = IsLoadedWithoutData;
+                using var filterChange = Worksheet.BeginFilterChange();
                 if (_showHeaderRow)
                 {
                     AddMissingDataRow(0);
@@ -1400,7 +1484,7 @@ namespace ClosedXML.Excel
                         co++;
                     }
 
-                    headersRow.Clear();
+                    headersRow.ClearCells();
                     RangeAddress = new XLRangeAddress(
                         new XLAddress(Worksheet, RangeAddress.FirstAddress.RowNumber + 1,
                                       RangeAddress.FirstAddress.ColumnNumber,
@@ -1704,6 +1788,39 @@ namespace ClosedXML.Excel
             return formulas;
         }
 
+        internal IEnumerable<XLCalculatedColumnFormula> CalculatedColumnFormulas => _fieldNames.Values.Select(f => f.CalculatedColumnFormula).OfType<XLCalculatedColumnFormula>();
+
+        /// <summary>
+        /// Get the fields from the first name to the last name. The method does not read the header row.
+        /// </summary>
+        /// <returns>
+        /// The fields in the order of the columns, or <c>null</c> if the table does not have a field with one of the names.
+        /// The list is empty if the names are empty.
+        /// </returns>
+        internal IReadOnlyList<XLTableField>? GetFieldsBetween(string firstName, string lastName)
+        {
+            if (firstName.Length == 0)
+                return [];
+
+            if (!_fieldNames.TryGetValue(firstName, out var first) || !_fieldNames.TryGetValue(lastName, out var last))
+                return null;
+
+            if (first == last)
+                return [first];
+
+            var firstIndex = Math.Min(first.Index, last.Index);
+            var lastIndex = Math.Max(first.Index, last.Index);
+            return _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index <= lastIndex).OrderBy(f => f.Index).ToList();
+        }
+
+        /// <summary>
+        /// Does the table still have the field? A delete can remove it.
+        /// </summary>
+        internal bool HasField(XLTableField field)
+        {
+            return FieldNames.TryGetValue(field.Name, out var tableField) && tableField == field && field.Index < ColumnCount();
+        }
+
         /// <summary>
         /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
         /// </summary>
@@ -1714,7 +1831,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="targetSheet">The sheet of the copy.</param>
         /// <param name="copyData">
-        /// If false, the sheet already has the cells of the table and the visibility of its rows.
+        /// If false, the sheet already has the cells of the table and the visibility of its rows. The caller copies the
+        /// formulas of the columns, because they can refer to a table that has no copy yet.
         /// </param>
         /// <param name="name">The name of the copy. The copy keeps the name of the table when it is <c>null</c>.</param>
         internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string? name = null)
@@ -1741,6 +1859,10 @@ namespace ClosedXML.Excel
             newTable.Theme = Theme;
             newTable._showTotalsRow = ShowTotalsRow;
             newTable.IsLoadedWithoutData = IsLoadedWithoutData;
+            newTable.Formats = Formats.CopyTo(targetSheet.Workbook);
+            newTable.CellStyles = CellStyles;
+            newTable.Comment = Comment;
+            newTable.Extensions = Extensions;
 
             // The cells do not have the names of a table without a header row.
             if (!ShowHeaderRow)
@@ -1764,6 +1886,14 @@ namespace ClosedXML.Excel
                 tableField.HeaderFormatValue = GetTargetFormat(tField.HeaderFormatValue);
                 tableField.DataFormatValue = GetTargetFormat(tField.DataFormatValue);
                 tableField.TotalFormatValue = GetTargetFormat(tField.TotalFormatValue);
+                tableField.CellStyles = tField.CellStyles;
+            }
+
+            if (copyData)
+            {
+                var copies = new XLTableCopies();
+                copies.Add(this, newTable);
+                copies.CopyCalculatedColumnFormulas();
             }
 
             if (!copyData)
@@ -1790,11 +1920,10 @@ namespace ClosedXML.Excel
         {
             var targetSheet = newTable.Worksheet;
             var hiddenRows = new List<int>();
-            if (HasFilterCondition)
+            if (CanHaveFilteredRows && DataRange is { RangeAddress: var dataAddress })
             {
                 var rows = Worksheet.Internals.RowsCollection;
-                var filterArea = ((XLRange)AutoFilter.RequiredRange).SheetRange;
-                for (var rowNumber = filterArea.TopRow + 1; rowNumber <= filterArea.BottomRow; ++rowNumber)
+                for (var rowNumber = dataAddress.FirstAddress.RowNumber; rowNumber <= dataAddress.LastAddress.RowNumber; ++rowNumber)
                 {
                     if (rows.TryGetValue(rowNumber, out var row) && row.IsHidden)
                         hiddenRows.Add(rowNumber);
@@ -1840,6 +1969,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 return null;
 
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
@@ -1865,6 +1995,7 @@ namespace ClosedXML.Excel
                 return null;
 
             var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
@@ -1889,6 +2020,7 @@ namespace ClosedXML.Excel
             if (numberOfNewRows == 0)
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
@@ -1935,6 +2067,7 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException("Cannot replace table data with empty enumerable.");
 
             var (rows, propCount, numberOfNewRows) = GetInsertedRows(materializedData, transpose: false);
+            using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows - (DataRange?.RowCount() ?? 1));
             var firstDataRowNumber = DataRangeOrThrow().FirstRow().RowNumber();
             var lastDataRowNumber = DataRangeOrThrow().LastRow().RowNumber();
