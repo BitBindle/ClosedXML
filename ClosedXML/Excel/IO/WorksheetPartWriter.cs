@@ -1681,22 +1681,11 @@ namespace ClosedXML.Excel.IO
             }
             else if (dataType == XLDataType.DateTime)
             {
-                var use1904DateSystem = xlCell.Worksheet.Workbook.Use1904DateSystem;
-                var serialDate = xlCell.Value.GetUnifiedNumber();
-                if (!use1904DateSystem && serialDate is >= 60 and < 61)
-                {
-                    // The day 1900-02-29 is not a DateTime.
-                    WriteNumberValue(w, serialDate);
-                    return;
-                }
-
                 // OpenXML SDK validator requires a specific format, in addition to the spec, but can reads many more
-                var date = xlCell.GetDateTime();
-
                 // The 1904 date system has no day 1900-02-29, so its serial date needs no correction.
-                WriteNumberValue(w, use1904DateSystem
-                    ? date.AddDays(-XLHelper.Calendar1904Offset).ToOADate()
-                    : date.ToSerialDateTime());
+                WriteNumberValue(w, xlCell.Worksheet.Workbook.Use1904DateSystem
+                    ? xlCell.GetDateTime().AddDays(-XLHelper.Calendar1904Offset).ToOADate()
+                    : xlCell.Value.GetSerialDateTime());
             }
             else if (dataType == XLDataType.Boolean)
             {

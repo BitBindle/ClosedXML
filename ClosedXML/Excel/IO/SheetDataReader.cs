@@ -504,16 +504,20 @@ internal partial class SheetDataReader
     }
 
     /// <summary>
-    /// A larger or smaller number of the 1904 date system has no date in the 1900 date system.
+    /// Is the number in the range of <see cref="DateTime"/>? A transitional file with the 1900 date system can have a different
+    /// number in a date cell, as it can have it in a number cell.
     /// </summary>
     private bool IsSerialDate(double number)
     {
-        return double.IsFinite(number) &&
-               (!_ws.Workbook.Use1904DateSystem || number is > -657435 and < 2958466 - XLHelper.Calendar1904Offset);
+        if (!_context.IsStrict && !_ws.Workbook.Use1904DateSystem)
+            return double.IsFinite(number);
+
+        return number > -657435 && number < 2958466 - (_ws.Workbook.Use1904DateSystem ? XLHelper.Calendar1904Offset : 0);
     }
 
     /// <summary>
-    /// Excel writes a duration to a strict file, although ECMA-376 does not define it for a cell.
+    /// ECMA-376 does not define a duration for a cell. According to the source code of openpyxl, Excel writes it to a
+    /// strict file.
     /// </summary>
     private static bool TryParseDuration(ReadOnlySpan<char> text, out TimeSpan duration)
     {

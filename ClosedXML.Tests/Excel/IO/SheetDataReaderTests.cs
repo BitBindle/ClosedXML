@@ -539,6 +539,22 @@ internal class SheetDataReaderTests
             });
     }
 
+    [Issue("330")]
+    [TestCase("99999999")]
+    [TestCase("60.25")]
+    public void Date_cell_can_have_a_number_that_is_not_a_date(string number)
+    {
+        AssertSheetData(
+            $"""
+             <sheetData>
+               <row r="1">
+                 <c r="A1" t="d"><v>{number}</v></c>
+               </row>
+             </sheetData>
+             """,
+            (ws, _) => Assert.AreEqual(double.Parse(number, CultureInfo.InvariantCulture), ws.Cell("A1").Value.GetUnifiedNumber()));
+    }
+
     [Issue("ClosedXML/ClosedXML#1378")]
     [TestCase("yesterday")]
     [TestCase("PT")]

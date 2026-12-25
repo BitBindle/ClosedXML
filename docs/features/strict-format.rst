@@ -36,3 +36,5 @@ A workbook has no time zone. The load ignores the ``Z`` or the offset of a
 value and keeps its date and time.
 
 The load of a strict file makes a transitional copy of the file in memory.
+The limit for this copy is 2 GB. The limit for each XML part without
+compression is also 2 GB.

@@ -90,7 +90,7 @@ namespace ClosedXML.Excel.CalcEngine
                 XLDataType.Number => cellValue.GetNumber(),
                 XLDataType.Text => cellValue.GetText(),
                 XLDataType.Error => cellValue.GetError(),
-                XLDataType.DateTime => cellValue.GetDateTime().ToSerialDateTime(),
+                XLDataType.DateTime => cellValue.GetSerialDateTime(),
                 XLDataType.TimeSpan => cellValue.GetTimeSpan().ToSerialDateTime(),
                 _ => throw new InvalidOperationException()
             };

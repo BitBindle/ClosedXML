@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
+using System.Xml.Linq;
 
 namespace ClosedXML.Excel.IO;
 
@@ -33,11 +35,12 @@ internal static class StrictPackageConverter
         using var target = new ZipArchive(transitionalPackage, ZipArchiveMode.Create, leaveOpen: true);
         using var content = new MemoryStream();
         using var converted = new MemoryStream();
+        var xmlNames = GetXmlNames(source);
         foreach (var sourceEntry in source.Entries)
         {
             using var sourceStream = sourceEntry.Open();
             using var targetStream = target.CreateEntry(sourceEntry.FullName).Open();
-            if (!IsXml(sourceEntry.Name))
+            if (!xmlNames.Contains("/" + sourceEntry.FullName) && !xmlNames.Contains(Path.GetExtension(sourceEntry.Name)))
             {
                 sourceStream.CopyTo(targetStream);
                 continue;
@@ -70,12 +73,24 @@ internal static class StrictPackageConverter
     }
 
     /// <summary>
-    /// A VML part (<c>.vml</c>) has no strict form, and it is not always valid XML.
+    /// Get the extensions and the names of the parts that have an XML content type. A VML part (<c>.vml</c>) does not
+    /// have one. It has no strict form, and it is not always valid XML.
     /// </summary>
-    private static bool IsXml(string fileName)
+    private static HashSet<string> GetXmlNames(ZipArchive package)
     {
-        return fileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
-               fileName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".xml", ".rels" };
+        if (package.GetEntry("[Content_Types].xml") is not { } entry)
+            return names;
+
+        using var stream = entry.Open();
+        using var reader = XmlReader.Create(stream);
+        foreach (var type in XElement.Load(reader).Elements())
+        {
+            if (type.Attribute("ContentType")?.Value.EndsWith("xml", StringComparison.OrdinalIgnoreCase) == true)
+                names.Add(type.Attribute("PartName")?.Value ?? "." + type.Attribute("Extension")?.Value);
+        }
+
+        return names;
     }
 
     private static bool HasStrictNamespace(ReadOnlySpan<byte> content)

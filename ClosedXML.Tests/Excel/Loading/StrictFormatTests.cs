@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using ClosedXML.Excel;
@@ -128,7 +129,7 @@ internal class StrictFormatTests
     [TestCase("1", "[h]:mm", "1900-02-29T12:00:00", 60.5)]
     // A format with a day or a year shows a date.
     [TestCase("0", "hh:mm dd/mm/yyyy", "1900-01-01T12:00:00", 1.5)]
-    // Excel writes a duration, although ECMA-376 does not define it.
+    // ECMA-376 does not define a duration. According to the source code of openpyxl, Excel writes it.
     [TestCase("0", "[h]:mm", "PT30H", 1.25)]
     public void Iso_date_has_the_serial_number_of_the_date_range(string dateCompatibility, string numberFormat, string isoDate, double serialNumber)
     {
@@ -162,7 +163,10 @@ internal class StrictFormatTests
     [TestCase("0", false, "+02:00")]
     [TestCase("0", false, "Z")]
     [TestCase("0", false, "1E+999")]
+    [TestCase("0", false, "99999999")]
+    [TestCase("0", false, "-99999999")]
     [TestCase("0", true, "99999999")]
+    [TestCase("0", true, "-99999999")]
     public void Date_cell_of_strict_file_without_a_date_is_text(string dateCompatibility, bool use1904DateSystem, string text)
     {
         AssertText(dateCompatibility, use1904DateSystem, "yyyy-mm-dd", text);
@@ -179,6 +183,33 @@ internal class StrictFormatTests
     }
 
     [Test]
+    public void Xml_part_with_a_different_extension_is_converted([Values] bool hasDefaultContentType)
+    {
+        using var strict = CreateStrictFile();
+        using (var archive = new ZipArchive(strict, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var part = archive.GetEntry("xl/styles.xml")!;
+            using (var source = part.Open())
+            using (var target = archive.CreateEntry("xl/styles.part").Open())
+                source.CopyTo(target);
+
+            part.Delete();
+        }
+
+        const string contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
+        PackageEditor.Edit(strict, "xl/_rels/workbook.xml.rels", xml => xml.Replace("styles.xml", "styles.part"));
+        PackageEditor.Edit(strict, "[Content_Types].xml", xml => hasDefaultContentType
+            ? Regex.Replace(xml, "<Override[^>]*/xl/styles.xml[^>]*>", "").Replace("</Types>", $"<Default Extension=\"part\" ContentType=\"{contentType}\"/></Types>")
+            : xml.Replace("/xl/styles.xml", "/xl/styles.part"));
+
+        using var wb = new XLWorkbook(strict);
+
+        Assert.AreEqual(XLBorderStyleValues.Thick, wb.Worksheet(1).Cell("A1").Style.Border.LeftBorder);
+        using var saved = PackageEditor.Save(wb);
+        Assert.IsEmpty(StrictPackage.GetStrictParts(saved));
+    }
+
+    [Test]
     public void Leap_day_of_1900_keeps_its_serial_number([Values(60, 60.25)] double serialNumber)
     {
         using var wb = new XLWorkbook();
@@ -188,6 +219,7 @@ internal class StrictFormatTests
         using var first = PackageEditor.Save(wb);
         using var loaded = new XLWorkbook(first);
         Assert.AreEqual(XLDataType.DateTime, loaded.Worksheet(1).Cell("A1").DataType);
+        Assert.AreEqual(serialNumber + 1, loaded.Worksheet(1).Evaluate("A1+1"));
 
         using var second = PackageEditor.Save(loaded);
 
