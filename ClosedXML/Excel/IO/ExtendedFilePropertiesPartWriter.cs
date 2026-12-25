@@ -10,7 +10,7 @@ namespace ClosedXML.Excel.IO
 {
     internal class ExtendedFilePropertiesPartWriter
     {
-        internal static void GenerateContent(ExtendedFilePropertiesPart extendedFilePropertiesPart, XLWorkbook workbook)
+        internal static void GenerateContent(ExtendedFilePropertiesPart extendedFilePropertiesPart, XLWorkbook workbook, XLWorkbook.SaveContext context)
         {
             if (extendedFilePropertiesPart.Properties == null)
                 extendedFilePropertiesPart.Properties = new Properties();
@@ -49,7 +49,7 @@ namespace ClosedXML.Excel.IO
 
             var modifiedWorksheets =
                 ((IEnumerable<XLWorksheet>)workbook.WorksheetsInternal).Select(w => new { w.Name, Order = w.Position }).ToList();
-            var modifiedNamedRanges = GetModifiedNamedRanges(workbook);
+            var modifiedNamedRanges = GetModifiedNamedRanges(workbook, context);
             var modifiedWorksheetsCount = modifiedWorksheets.Count;
             var modifiedNamedRangesCount = modifiedNamedRanges.Count;
 
@@ -127,7 +127,7 @@ namespace ClosedXML.Excel.IO
             }
         }
 
-        private static List<string> GetModifiedNamedRanges(XLWorkbook workbook)
+        private static List<string> GetModifiedNamedRanges(XLWorkbook workbook, XLWorkbook.SaveContext context)
         {
             var namedRanges = new List<String>();
             foreach (var sheet in workbook.WorksheetsInternal)
@@ -136,7 +136,7 @@ namespace ClosedXML.Excel.IO
                 namedRanges.Add(sheet.Name + "!Print_Area");
                 namedRanges.Add(sheet.Name + "!Print_Titles");
             }
-            namedRanges.AddRange(workbook.DefinedNamesInternal.Select<XLDefinedName, string>(n => n.Name));
+            namedRanges.AddRange(workbook.DefinedNamesInternal.Select<XLDefinedName, string>(n => n.Name).Where(name => !context.DefinedNamesToDelete.Contains(name)));
             return namedRanges;
         }
     }
