@@ -16,6 +16,9 @@ namespace ClosedXML.Excel
             _sst = sst;
         }
 
+        /// <inheritdoc cref="Slice{TElement}.ChangeCount"/>
+        internal long ChangeCount => _values.ChangeCount;
+
         public bool IsEmpty => _values.IsEmpty;
 
         public int MaxColumn => _values.MaxColumn;

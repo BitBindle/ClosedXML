@@ -88,15 +88,23 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// The name after the last read of the header row. It can be different from the header cell after a calculation. The
+        /// table uses it to find the field, because a read of <see cref="Name"/> can change the names of all fields.
+        /// </summary>
+        internal String LastReadName => name;
+
         public String Name
         {
             get
             {
+                table.ReadChangedFieldNames();
                 return name;
             }
             set
             {
-                if (name == value) return;
+                // A calculation of a header formula could replace the name again, so the name also replaces an equal result.
+                if (Name == value && !HasHeaderFormula()) return;
 
                 if (string.IsNullOrEmpty(value))
                     throw new ArgumentException("The name of a field must have at least one character.", nameof(value));
@@ -116,13 +124,20 @@ namespace ClosedXML.Excel
             }
         }
 
+        private bool HasHeaderFormula()
+        {
+            return table.ShowHeaderRow && XLTable.IsCalculated((XLCell)table.ShownHeadersRow(false).Cell(Index + 1));
+        }
+
         /// <summary>
         /// Sets the name when the header cell and the table already have it.
         /// </summary>
-        internal void SetNameFromCell(string newName)
+        /// <param name="newName">The new name.</param>
+        /// <param name="hasTotalsCell">Does the totals cell have the total? If not, the field keeps its total.</param>
+        internal void SetNameFromCell(string newName, bool hasTotalsCell = true)
         {
             // A method can write the totals cell and not change the field. Do not write the old function over that cell.
-            if (table.ShowTotalsRow)
+            if (table.ShowTotalsRow && hasTotalsCell)
                 ReadTotalFromCell();
 
             name = newName;
@@ -205,14 +220,25 @@ namespace ClosedXML.Excel
             get { return totalsRowFunction; }
             set
             {
-                totalsRowFunction = value;
-
-                // The totals cell has a label or a formula, not both.
-                if (value != XLTotalsRowFunction.None)
-                    totalsRowLabel = null;
-
-                UpdateTableFieldTotalsRowFormula();
+                // The formula of the total refers to the name.
+                table.ReadChangedFieldNames();
+                LoadTotalsRowFunction(value);
             }
+        }
+
+        /// <summary>
+        /// Set the function of the table part. The method does not read the header row, because the other fields do not have
+        /// their totals yet.
+        /// </summary>
+        internal void LoadTotalsRowFunction(XLTotalsRowFunction value)
+        {
+            totalsRowFunction = value;
+
+            // The totals cell has a label or a formula, not both.
+            if (value != XLTotalsRowFunction.None)
+                totalsRowLabel = null;
+
+            UpdateTableFieldTotalsRowFormula();
         }
 
         public String? TotalsRowLabel
@@ -492,7 +518,7 @@ namespace ClosedXML.Excel
                 _ => string.Empty,
             };
 
-            var modifiedName = Name;
+            var modifiedName = LastReadName;
             QuotedTableFieldCharacters.ForEach(c => modifiedName = modifiedName.Replace(c, "'" + c));
 
             if (modifiedName.StartsWith(" ") || modifiedName.EndsWith(" "))

@@ -1111,6 +1111,13 @@ internal class TableIdTests
                 SourceName = "a"
             };
 
+            // The save deletes a cache without a slicer.
+            var worksheetPart = workbookPart.WorksheetParts.Single(p => p.TableDefinitionParts.Any(t => t.Table!.Name == "T"));
+            var slicersPart = worksheetPart.AddNewPart<SlicersPart>();
+            slicersPart.Slicers = new X14.Slicers(new X14.Slicer { Name = "a", Cache = "Slicer_a", RowHeight = 241300 });
+            worksheetPart.Worksheet!.AppendChild(new WorksheetExtensionList(
+                new WorksheetExtension(new X14.SlicerList(new X14.SlicerRef { Id = worksheetPart.GetIdOfPart(slicersPart) })) { Uri = "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}" }));
+
             var table = workbookPart.WorksheetParts.SelectMany(p => p.TableDefinitionParts).Select(p => p.Table!).Single(t => t.Name == "T");
             table.Id = 7;
             var columns = table.TableColumns!.Elements<TableColumn>().ToList();

@@ -255,8 +255,8 @@ Field names must be of type `string`. Field name can be changed either through
 `IXLTableField.Name` property or by setting a cell value, provided header column
 is shown. Cell value is converted to string though.
 
-A field can't have the name of another field. If a header cell, `IXLTableField.Name` or `IXLCell.InsertData`
-gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
+A field can't have the name of another field. If a header cell, `IXLTableField.Name`, `IXLCell.InsertData`
+or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
 header cell gets a blank value or an empty text, the field gets a name such as *Column1*.
 
 The text of a rich text in a header cell is also the name of the field. Each change of the rich text
@@ -265,6 +265,34 @@ renames the field and keeps the formats. If another field has the new text, the 
 cell get a name such as *Column1*. The next `AddText` of the same object replaces this name.
 
 A new table can have equal names in its header row. The fields get their names when all names are unique.
+
+A header cell can have a formula. The name of the field is then the text of the last result. If the result is
+equal to the text of a different header cell, the name gets a number, for example *Sales2*. The formula of a
+`TotalsRowFunction` follows the new name. Other formulas with the old name get the error `#REF!`.
+
+In Excel, a header cell of a table has a text and no formula. So a save writes the name of the field into the
+cell of the file. If a header cell needs a calculation, the save first calculates the changed formulas of the
+workbook. The workbook in memory keeps its formulas. The exception is an array formula with cells in the header row
+and below it. A save or a hide of the header row replaces it with its results. A read of the fields also does this, if
+a result is not a text.
+
+A read of `IXLTableField.Name` does not calculate the formula. Some operations first calculate the header cells
+that need it. Examples are `AsNativeDataTable`, `AsDynamicEnumerable`, a hide of the header row, and a copy of
+the table or of its sheet. A pivot table that uses the table also does this.
+
+A search by name also calculates first, for example `Field("Sales")` or `Sort("Sales")`. A name always means the
+column that has this name now. So a search for the old name of a header formula throws
+`ArgumentOutOfRangeException`. If you keep a name from `IXLTableField.Name` in a variable, calculate the workbook
+before you read the name.
+
+Before the calculation, each empty header cell gets its name, for example *Column1*. A header formula can read this
+cell. A formula that fails, for example with a circular reference, keeps its last result as the name.
+
+A formula such as `RAND()` can get a new result during a save or a copy. All parts of the file or of the copy have the
+name from the start of the operation.
+
+A copy has the same field names as the table. If a header formula has a different result in the new sheet, the name
+replaces the formula in the copy.
 
 Individual table fields can be accessed through `IXLTable.Field(string name)` method
 or by `IXLTable.Fields` collection. There isn't an indexer.

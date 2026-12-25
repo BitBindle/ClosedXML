@@ -527,14 +527,28 @@ internal class StructuredReferenceDependencyTests
             second.Cell("A1").Value = "Name";
             second.Cell("A2").Value = 2;
             second.Range("A1:A2").CreateTable("Table_2");
-            first.Cell("A1").FormulaA1 = "\"N\"&\"ame\"";
             first.Cell("C1").FormulaA1 = "SUM(Table_2[Name])";
             source.SaveAs(ms);
         }
 
-        ms.Position = 0;
-        using var wb = new XLWorkbook(ms);
+        using var file = AddFormulaToHeaderCell(ms, "\"N\"&amp;\"ame\"");
+        using var wb = new XLWorkbook(file);
+        Assert.AreEqual("\"N\"&\"ame\"", wb.Worksheet("First").Cell("A1").FormulaA1);
         Assert.AreEqual(2, wb.Worksheet("First").Cell("C1").Value);
+    }
+
+    /// <summary>
+    /// Replace the text of the cell A1 with a formula without a value. The save writes no formula to a header cell, but a
+    /// different program or an older version can write it.
+    /// </summary>
+    private static MemoryStream AddFormulaToHeaderCell(MemoryStream file, string formula)
+    {
+        return PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml =>
+        {
+            var changed = Regex.Replace(xml, "<x:c r=\"A1\"[^>]*>.*?</x:c>", $"<x:c r=\"A1\"><x:f>{formula}</x:f></x:c>");
+            Assert.AreNotEqual(xml, changed);
+            return changed;
+        });
     }
 
     [Test]
@@ -548,7 +562,6 @@ internal class StructuredReferenceDependencyTests
         ws.Cell("D3").FormulaA1 = "A1&A2";
         ws.Cell("A1").Value = "Name";
         ws.Range("A1:A2").CreateTable("Data");
-        ws.Cell("A1").FormulaA1 = "D1";
         var otherSheet = source.AddWorksheet();
         otherSheet.Cell("A1").FormulaA1 = "Sheet1!A2";
         otherSheet.Cell("A2").FormulaA1 = "Sheet1!A1";
@@ -556,7 +569,7 @@ internal class StructuredReferenceDependencyTests
         source.SaveAs(saved, new SaveOptions { EvaluateFormulasBeforeSaving = true });
 
         // Without a value, the load of the table calculates the header cell.
-        using var file = PackageEditor.Edit(saved, "xl/worksheets/sheet1.xml", xml => Regex.Replace(xml, "(<x:f>D1</x:f>)<x:v>[^<]*</x:v>", "$1"));
+        using var file = AddFormulaToHeaderCell(saved, "D1");
         using var wb = new XLWorkbook(file);
         var loaded = wb.Worksheet(1);
 

@@ -89,6 +89,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal bool SpillsAreCurrent { get; private set; }
 
+        /// <summary>
+        /// The number of changes that can make a formula of the workbook dirty.
+        /// </summary>
+        internal long ContentVersion { get; private set; }
+
+        /// <inheritdoc cref="_isRecalculating"/>
+        internal bool IsRecalculating => _isRecalculating;
+
         /// <param name="culture">The culture of the conversions in formulas.</param>
         /// <param name="wrongArgumentCountAsErrorValue">See <see cref="LoadOptions.WrongArgumentCountAsErrorValue"/>.</param>
         public XLCalcEngine(CultureInfo culture, bool wrongArgumentCountAsErrorValue = false)
@@ -509,7 +517,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// A formula or a value changed, so <see cref="CalculateSpills"/> can have a different result.
         /// </summary>
-        internal void OnContentChanged() => SpillsAreCurrent = false;
+        internal void OnContentChanged()
+        {
+            SpillsAreCurrent = false;
+            ContentVersion++;
+        }
 
         /// <summary>
         /// Calculate the workbook, if it has a dirty dynamic array formula, so the cells have the values of the

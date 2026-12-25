@@ -208,6 +208,7 @@ namespace ClosedXML.Excel
 
             // Check all steps before the first step changes the sheet.
             using var resumer = CheckTranspose(transposeOption, rowCount, columnCount, squareSide).Begin();
+            ThrowIfTransposeRepeatsFieldName(new Transposition(Worksheet, SheetRange, transposeOption));
             MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
             TransposeMerged();
             TransposeRange(squareSide);
@@ -245,6 +246,10 @@ namespace ClosedXML.Excel
                     RangeAddress.LastAddress.ColumnNumber + (columnCount - rowCount));
                 rng.Delete(XLShiftDeletedCells.ShiftCellsLeft);
             }
+
+            // The shifts can also move cells outside the square to a header row.
+            var square = new Area(firstCell.Address.RowNumber, firstCell.Address.ColumnNumber, firstCell.Address.RowNumber + squareSide - 1, firstCell.Address.ColumnNumber + squareSide - 1);
+            Worksheet.ReadTableFields(rowCount == columnCount ? square : new Area(square.FirstPoint, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber)));
 
             foreach (IXLCell c in Range(1, 1, columnCount, rowCount).Cells())
             {
@@ -820,6 +825,29 @@ namespace ClosedXML.Excel
                 check.Delete(false, new Area(top, left + rowCount, top + columnCount - 1, right));
 
             return check;
+        }
+
+        /// <summary>
+        /// Throws when the transpose moves two equal texts to the header row of a table.
+        /// </summary>
+        private void ThrowIfTransposeRepeatsFieldName(Transposition transposition)
+        {
+            foreach (var table in Worksheet.Tables)
+            {
+                if (!table.ShowHeaderRow || !table.RangeAddress.IsValid)
+                    continue;
+
+                // A table that transposes itself gets the new range. A different table only follows the shifts.
+                if ((ReferenceEquals(table, this) ? transposition.NewRange : transposition.ShiftTable(table.Area)) is not { } newArea)
+                    continue;
+
+                var newHeaderRow = newArea.SliceFromTop(1);
+                var newHeaderCells = newHeaderRow.Select(transposition.GetSource).ToList();
+                if (newHeaderCells.Zip(newHeaderRow).All(pair => pair.First == pair.Second))
+                    continue;
+
+                table.ThrowIfHeaderCellsRepeatName(newHeaderCells.OfType<Point>().Select(point => Worksheet.Cell(point.Row, point.Column)));
+            }
         }
 
         private void TransposeRange(int squareSide)

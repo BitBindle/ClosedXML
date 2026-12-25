@@ -120,7 +120,9 @@ internal class RichTextOfTableHeaderTests
             cell.FormulaA1 = "\"b\"";
             Assert.Throws<ArgumentException>(() => cell.CreateRichText());
             Assert.Throws<ArgumentException>(() => cell.GetRichText().SetBold());
-            Assert.AreEqual("a", table.Field(0).Name);
+
+            // The name follows the result of the formula and gets a number, because the other field has the name.
+            Assert.AreEqual("b2", table.Field(0).Name);
         }
 
         cell.FormulaA1 = "1+1";

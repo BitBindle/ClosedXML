@@ -87,17 +87,21 @@ namespace ClosedXML.Excel
             var valueSlice = sheet.Internals.CellsCollection.ValueSlice;
             var area = foundArea.Value;
 
-            // The first row of a table without a header row is a record. The table has the names of its fields.
-            var headerlessTable = Source is XLPivotSourceReference { UsesName: true, Name: { } tableName } &&
-                                  _workbook.TryGetTable(tableName, out var table) && !table.ShowHeaderRow
+            // The first row of a table without a header row is a record. The table has the names of its fields. The name of a
+            // field can also be different from the result of a formula in its header cell.
+            var sourceTable = Source is XLPivotSourceReference { UsesName: true, Name: { } tableName } &&
+                              _workbook.TryGetTable(tableName, out var table)
                 ? table
                 : null;
-            var firstRow = headerlessTable is null ? area.TopRow + 1 : area.TopRow;
+            var fieldNames = sourceTable?.ReadCalculatedFieldNames() == true
+                ? sourceTable.Fields.Select(field => field.LastReadName).ToList()
+                : null;
+            var firstRow = sourceTable is { ShowHeaderRow: false } ? area.TopRow : area.TopRow + 1;
             for (var column = area.LeftColumn; column <= area.RightColumn; ++column)
             {
-                var header = headerlessTable is null
+                var header = fieldNames is null
                     ? sheet.Cell(area.TopRow, column).GetFormattedString()
-                    : headerlessTable.Field(column - area.LeftColumn).Name;
+                    : fieldNames[column - area.LeftColumn];
 
                 var fieldRecords = new XLPivotCacheValues(valueSlice, column, firstRow, area.BottomRow);
 

@@ -184,15 +184,19 @@ internal class TableResizeCheckTests
 
     [Test]
     [Issue("267")]
-    public void Resize_to_a_header_cell_whose_formula_gives_an_existing_name_throws_before_the_first_change()
+    public void Resize_to_a_header_cell_whose_formula_gives_an_existing_name_gives_the_new_field_a_number()
     {
         using var wb = CreateWorkbook(out var ws);
         var table = ws.Range("A1:B4").CreateTable("T");
         ws.Cell("C1").FormulaA1 = "\"v1_\"&1";
 
-        Assert.Throws<ArgumentException>(() => table.Resize("A1:C3"));
+        table.Resize("A1:C3");
 
-        Assert.AreEqual("A1:B4", table.RangeAddress.ToString());
+        // A new table with the same cells gives the same names.
+        Assert.AreEqual("A1:C3", table.RangeAddress.ToString());
+        CollectionAssert.AreEqual(new[] { "v1_1", "v1_2", "v1_12" }, table.Fields.Select(field => field.Name));
+        ws.Tables.Remove("T");
+        CollectionAssert.AreEqual(new[] { "v1_1", "v1_2", "v1_12" }, ws.Range("A1:C3").CreateTable("U").Fields.Select(field => field.Name));
     }
 
     private static void AssertThrowsWithoutChange(IXLTable table, string range, string expectedMessage)

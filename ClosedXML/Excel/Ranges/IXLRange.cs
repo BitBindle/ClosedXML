@@ -360,7 +360,11 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Transposes the contents and styles of all cells in this range.
         /// </summary>
+        /// <remarks>
+        /// If the method moves a text to the header row of a table, the field of the column gets this name.
+        /// </remarks>
         /// <param name="transposeOption">How to handle the surrounding cells when transposing the range.</param>
+        /// <exception cref="ArgumentException">Two fields of a table would get the same name. The method does not change the sheet.</exception>
         void Transpose(XLTransposeOptions transposeOption);
 
         /// <summary>

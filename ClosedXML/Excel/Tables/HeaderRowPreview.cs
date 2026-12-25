@@ -12,7 +12,12 @@ namespace ClosedXML.Excel;
 internal sealed class HeaderRowPreview
 {
     private readonly int _firstColumn;
-    private List<string> _names;
+    private readonly List<string> _texts;
+
+    /// <summary>
+    /// Does a formula give the text? Its name depends on the other texts, so the class does not keep that name.
+    /// </summary>
+    private readonly List<bool> _isCalculated;
 
     /// <param name="table">The table whose header row gets new values.</param>
     /// <param name="newCells">The new rows. Their cells are blank before the write of the values.</param>
@@ -21,8 +26,12 @@ internal sealed class HeaderRowPreview
         _firstColumn = table.Area.LeftColumn;
 
         // The insert of the rows does not change the names that the table already read. Else the table reads the new cells.
-        _names = table.CachedFieldNames ?? table.Area.SliceFromTop(1)
+        var headerRow = table.Area.SliceFromTop(1);
+        _texts = table.CachedFieldNames ?? headerRow
             .Select(point => newCells.Contains(point) ? string.Empty : table.Worksheet.Cell(point).CachedValue.ToString(CultureInfo.CurrentCulture))
+            .ToList();
+        _isCalculated = headerRow
+            .Select(point => !newCells.Contains(point) && XLTable.IsCalculated(table.Worksheet.Cell(point)))
             .ToList();
     }
 
@@ -35,19 +44,38 @@ internal sealed class HeaderRowPreview
     internal void Write(int firstColumn, IReadOnlyList<XLCellValue> values)
     {
         // A header row can already have equal texts. The write does not check such a table, because it can correct the texts.
-        var hasUniqueNames = XLTable.HasUniqueNames(_names);
-        if (hasUniqueNames)
-            _names = XLTable.GetFieldNames(_names);
-
+        var hasUniqueNames = XLTable.HasUniqueNames(_texts.Where((_, i) => !_isCalculated[i]).ToList());
+        var names = hasUniqueNames ? XLTable.GetFieldNames(_texts, _isCalculated) : _texts;
         for (var i = 0; i < values.Count; ++i)
         {
             var index = firstColumn + i - _firstColumn;
-            if (index >= 0 && index < _names.Count)
-                _names[index] = XLTable.GetHeaderText(values[i]);
+            if (index < 0 || index >= names.Count)
+                continue;
+
+            names[index] = XLTable.GetHeaderText(values[i]);
+            _texts[index] = names[index];
+            _isCalculated[index] = false;
         }
 
-        // The method throws if two names are equal.
-        if (hasUniqueNames)
-            _names = XLTable.GetFieldNames(_names);
+        if (!hasUniqueNames)
+            return;
+
+        // The method throws if two names are equal. A new value also can't be the name of a formula result.
+        names = XLTable.GetFieldNames(names);
+        for (var i = 0; i < names.Count; ++i)
+        {
+            if (!_isCalculated[i])
+                _texts[i] = names[i];
+        }
+    }
+
+    /// <summary>
+    /// Writes a formula to a cell. The cell keeps its text until the next calculation.
+    /// </summary>
+    internal void WriteFormula(int column)
+    {
+        var index = column - _firstColumn;
+        if (index >= 0 && index < _isCalculated.Count)
+            _isCalculated[index] = true;
     }
 }

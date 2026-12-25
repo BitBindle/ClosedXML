@@ -396,7 +396,7 @@ namespace ClosedXML.Excel
                         foreach (var (xlField, tableColumn) in fieldsAndColumns)
                         {
                             if (tableColumn.TotalsRowFunction != null)
-                                xlField.TotalsRowFunction = tableColumn.TotalsRowFunction.Value.ToClosedXml();
+                                xlField.LoadTotalsRowFunction(tableColumn.TotalsRowFunction.Value.ToClosedXml());
 
                             if (tableColumn.TotalsRowFormula != null)
                                 xlField.LoadTotalsRowFormula(FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));

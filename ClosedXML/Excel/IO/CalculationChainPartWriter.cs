@@ -52,7 +52,7 @@ namespace ClosedXML.Excel.IO
                     var sheetId = (int)worksheet.SheetId;
                     foreach (var c in worksheet.Internals.CellsCollection.GetCells())
                     {
-                        if (c.Formula is not { } formula)
+                        if (c.Formula is not { } formula || context.HeaderCellsWithFormula.ContainsKey(new SheetPoint(worksheet.Name, c.Point)))
                             continue;
 
                         if (formula.Type == FormulaType.DataTable)

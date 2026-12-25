@@ -12,7 +12,8 @@ using Xdr = DocumentFormat.OpenXml.Drawing.Spreadsheet;
 namespace ClosedXML.Excel.IO
 {
     /// <summary>
-    /// Deletes the slicers of the table columns that the workbook no longer has. The load does not read the slicers.
+    /// Deletes the slicers of the table columns that the workbook no longer has. Also deletes the caches that no slicer and
+    /// no timeline uses, for example after a delete of their sheet. The load does not read the slicers and the timelines.
     /// </summary>
     internal static class TableSlicerWriter
     {
@@ -20,13 +21,14 @@ namespace ClosedXML.Excel.IO
         private const string CompatibilityNamespace = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
         /// <summary>
-        /// Find the slicer caches without a table column. A save can fail after each step, and the next save can start from
-        /// its result. Thus the save deletes a slicer in the order shape, reference, slicer, cache. Each save finds the
-        /// caches that are still in the package and does the remaining steps.
+        /// Find the slicer caches without a table column or without a slicer. The package must not have the deleted sheets. A
+        /// save can fail after each step, and the next save can start from its result. Thus the save deletes a slicer in the
+        /// order shape, reference, slicer, cache. Each save finds the caches that are still in the package and does the
+        /// remaining steps.
         /// </summary>
-        internal static void FindCachesWithoutColumn(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
+        internal static void FindCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
         {
-            context.SlicerCachesToDelete = GetCachesWithoutColumn(workbookPart, workbook);
+            context.SlicerCachesToDelete = GetCachesToDelete(workbookPart, workbook);
             foreach (var cachePart in context.SlicerCachesToDelete)
             {
                 if (cachePart.SlicerCacheDefinition?.Name?.Value is { } cacheName)
@@ -83,6 +85,35 @@ namespace ClosedXML.Excel.IO
                 var relId = workbookPart.GetIdOfPart(cachePart);
                 if (workbookPart.Workbook is { } workbook)
                     DeleteReferences<X14.SlicerCache>(workbook, reference => reference.Id?.Value == relId);
+
+                workbookPart.DeletePart(cachePart);
+            }
+        }
+
+        /// <summary>
+        /// Delete the timeline caches that no timeline uses. The package must not have the deleted sheets.
+        /// </summary>
+        internal static void DeleteTimelineCaches(WorkbookPart workbookPart, XLWorkbook workbook, SaveContext context)
+        {
+            var cacheParts = workbookPart.GetPartsOfType<TimeLineCachePart>().ToList();
+            if (cacheParts.Count == 0)
+                return;
+
+            var usedNames = workbookPart.WorksheetParts
+                .SelectMany(sheetPart => sheetPart.TimeLineParts)
+                .SelectMany(part => part.Timelines?.Elements<X15.Timeline>() ?? [])
+                .Select(timeline => timeline.Cache?.Value)
+                .OfType<string>()
+                .ToHashSet(XLHelper.NameComparer);
+            foreach (var cachePart in cacheParts)
+            {
+                if (cachePart.TimelineCacheDefinition?.Name?.Value is not { } cacheName || usedNames.Contains(cacheName))
+                    continue;
+
+                DeleteDefinedName(workbook, cacheName, context);
+                var relId = workbookPart.GetIdOfPart(cachePart);
+                if (workbookPart.Workbook is { } root)
+                    DeleteReferences<X15.TimelineCacheReference>(root, reference => reference.Id?.Value == relId);
 
                 workbookPart.DeletePart(cachePart);
             }
@@ -186,7 +217,7 @@ namespace ClosedXML.Excel.IO
             return result;
         }
 
-        private static List<SlicerCachePart> GetCachesWithoutColumn(WorkbookPart workbookPart, XLWorkbook workbook)
+        private static List<SlicerCachePart> GetCachesToDelete(WorkbookPart workbookPart, XLWorkbook workbook)
         {
             var cacheParts = workbookPart.GetPartsOfType<SlicerCachePart>().ToList();
             if (cacheParts.Count == 0)
@@ -196,10 +227,25 @@ namespace ClosedXML.Excel.IO
                 .SelectMany<XLWorksheet, XLTable>(sheet => sheet.Tables)
                 .SelectMany(table => table.Fields.Select(field => (TableId: table.Id, ColumnId: field.Id)))
                 .ToHashSet();
-            return cacheParts
-                .Where(part => part.SlicerCacheDefinition?.Descendants<X15.TableSlicerCache>().FirstOrDefault() is { } cache &&
-                               !columns.Contains((cache.TableId?.Value, cache.Column?.Value)))
-                .ToList();
+            var usedNames = workbookPart.WorksheetParts
+                .SelectMany(sheetPart => sheetPart.SlicersParts)
+                .SelectMany(part => part.Slicers?.Elements<X14.Slicer>() ?? [])
+                .Select(slicer => slicer.Cache?.Value)
+                .OfType<string>()
+                .ToHashSet(XLHelper.NameComparer);
+            return cacheParts.Where(part => !HasSlicer(part) || !HasColumn(part)).ToList();
+
+            bool HasSlicer(SlicerCachePart part)
+            {
+                return part.SlicerCacheDefinition?.Name?.Value is not { } cacheName || usedNames.Contains(cacheName);
+            }
+
+            // The cache of a pivot table has no table column.
+            bool HasColumn(SlicerCachePart part)
+            {
+                return part.SlicerCacheDefinition?.Descendants<X15.TableSlicerCache>().FirstOrDefault() is not { } cache ||
+                       columns.Contains((cache.TableId?.Value, cache.Column?.Value));
+            }
         }
 
         /// <summary>
@@ -223,7 +269,7 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Excel makes a defined name without a reference for each slicer cache.
+        /// Excel makes a defined name without a reference for each slicer cache and each timeline cache.
         /// </summary>
         private static void DeleteDefinedName(XLWorkbook workbook, string cacheName, SaveContext context)
         {
@@ -233,7 +279,7 @@ namespace ClosedXML.Excel.IO
 
             definedNames.Delete(cacheName);
 
-            // The source of the workbook still has the slicer cache after a failed save to a different package.
+            // The source of the workbook still has the cache after a failed save to a different package.
             context.UndoActions.Add(() => definedNames.Add(cacheName, definedName));
         }
     }

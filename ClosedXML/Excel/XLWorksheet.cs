@@ -647,6 +647,15 @@ namespace ClosedXML.Excel
             if (this.IsDeleted)
                 throw new InvalidOperationException($"`{this.Name}` has been deleted and cannot be copied.");
 
+            // A new name changes the formula of a total, so read the names before the copy of the cells.
+            foreach (var table in Tables)
+            {
+                if (table.RangeAddress.IsValid)
+                    table.ReadCalculatedFieldNames();
+            }
+
+            using var heldNames = new FieldNameHold(Tables);
+
             var targetSheet = (XLWorksheet)workbook.WorksheetsInternal.Add(newSheetName, position);
 
             // A new row or column gets the format and the size of the sheet, so set them first.
@@ -757,6 +766,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Call after the area gets a new formula. A new formula does not change the fields. The calculation can change them.
+        /// </summary>
+        internal void OnFormulaSet(Area changedArea)
+        {
+            foreach (var table in Tables)
+                table.OnFormulaSet(changedArea);
+        }
+
+        /// <summary>
         /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
         /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
         /// </summary>
@@ -839,6 +857,7 @@ namespace ClosedXML.Excel
             // All cells of the range share the formula, so this marks all cells.
             arrayFormula.IsDirty = true;
             Workbook.CalcEngine.MarkDirty(this, range);
+            OnFormulaSet(range);
         }
 
         /// <summary>

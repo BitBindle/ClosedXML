@@ -6,6 +6,11 @@ namespace ClosedXML.Excel
     {
         IXLCell Field(Int32 index);
 
+        /// <summary>
+        /// Get the cell of a field in this row.
+        /// </summary>
+        /// <param name="name">The name of the field. The search is the same as in <see cref="IXLTable.Field(string)"/>.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The table does not have a field with the name.</exception>
         IXLCell Field(String name);
 
         new IXLTableRow Sort();
