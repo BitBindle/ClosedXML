@@ -338,6 +338,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal static bool HasValidGroups(ReadOnlySpan<char> text, NumberFormatInfo format)
         {
+            // .NET also reads a text without a digit as a number, e.g. "NaN". A culture can have no separator.
+            if (format.NumberGroupSeparator.Length == 0 || text.IndexOfAnyInRange('0', '9') < 0)
+                return true;
+
             // The symbol of a currency can also have the character of a separator, e.g. "kr." in Danish.
             var number = text[text.IndexOfAnyInRange('0', '9')..(text.LastIndexOfAnyInRange('0', '9') + 1)];
             var end = number.IndexOf(format.NumberDecimalSeparator, StringComparison.Ordinal);
