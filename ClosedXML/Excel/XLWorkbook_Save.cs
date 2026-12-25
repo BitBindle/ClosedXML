@@ -66,8 +66,8 @@ namespace ClosedXML.Excel
         private void SaveToFile(String filePath, SaveOptions options)
         {
             var documentType = GetSpreadsheetDocumentType(filePath);
-            filePath = ResolveLink(filePath);
 
+            filePath = GetRealPath(filePath);
             // A new workbook does not replace a read-only file. In the other cases, the access rights of the process decide.
             var exists = File.Exists(filePath);
             if (exists && _loadSource == XLLoadSource.New && (File.GetAttributes(filePath) & FileAttributes.ReadOnly) != 0)
@@ -111,16 +111,58 @@ namespace ClosedXML.Excel
             // The other systems can have two files with names that differ only by their case.
             var ignoresCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
             var comparison = ignoresCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            return String.Equals(ResolveLink(OriginalFile), ResolveLink(filePath), comparison);
+            return String.Equals(GetRealPath(OriginalFile), GetRealPath(filePath), comparison);
         }
 
         /// <summary>
-        /// Get the full path of a file, or of the file behind a symbolic link. This file can be missing.
+        /// Get the full path of a file without symbolic links, as the system finds the file. The file can be missing.
         /// </summary>
-        private static String ResolveLink(String filePath)
+        /// <remarks>
+        /// The target of a link can be relative to the real path of its directory, and this directory can also be a link. The
+        /// methods of .NET remove <c>..</c> from the text of the path and then get a different file.
+        /// </remarks>
+        private static String GetRealPath(String filePath)
         {
-            var file = new FileInfo(filePath);
-            return file.LinkTarget is null ? file.FullName : file.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
+            // A link can refer to itself. Then the open of the file throws. Linux has the same limit.
+            const Int32 maxLinks = 40;
+            var links = 0;
+            var realPath = String.Empty;
+            var names = new Stack<String>();
+            AddNames(Path.GetFullPath(filePath));
+            while (names.TryPop(out var name))
+            {
+                if (name == "..")
+                {
+                    realPath = Path.GetDirectoryName(realPath) ?? realPath;
+                    continue;
+                }
+
+                var path = Path.Join(realPath, name);
+                if (links < maxLinks && new FileInfo(path).LinkTarget is { } target)
+                {
+                    links++;
+                    AddNames(target);
+                }
+                else
+                {
+                    realPath = path;
+                }
+            }
+
+            return realPath;
+
+            void AddNames(String path)
+            {
+                var root = Path.GetPathRoot(path)!;
+                if (root.Length > 0)
+                    realPath = Path.GetFullPath(root);
+
+                foreach (var name in path[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Reverse())
+                {
+                    if (name != ".")
+                        names.Push(name);
+                }
+            }
         }
 
         /// <summary>
@@ -210,6 +252,7 @@ namespace ClosedXML.Excel
         /// source.</param>
         private void ReplaceContent(Stream target, MemoryStream package, Boolean isSource)
         {
+            // The save already read the source, but a kept copy needs memory during the full save.
             var oldContent = new Byte[target.Length];
             target.Position = 0;
             target.ReadExactly(oldContent);

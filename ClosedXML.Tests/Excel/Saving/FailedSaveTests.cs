@@ -244,6 +244,59 @@ public class FailedSaveTests
     }
 
     /// <summary>
+    /// The system reads a relative link from the real path of its directory. The directory can also be a link.
+    /// </summary>
+    [Test]
+    [Platform("Linux,Unix,MacOsX")]
+    public void Save_uses_a_relative_link_in_a_linked_directory([Values] bool isLoaded, [Values] bool hasTarget)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var release = Directory.CreateDirectory(Path.Combine(root.FullName, "app", "releases", "42")).FullName;
+            var shared = Directory.CreateDirectory(Path.Combine(root.FullName, "app", "shared")).FullName;
+            var target = Path.Combine(shared, "report.xlsx");
+            var current = Path.Combine(root.FullName, "app", "current");
+            Directory.CreateSymbolicLink(current, release);
+            File.CreateSymbolicLink(Path.Combine(release, "report.xlsx"), Path.Combine("..", "..", "shared", "report.xlsx"));
+            var source = isLoaded && hasTarget ? target : Path.Combine(root.FullName, "source.xlsx");
+            File.WriteAllBytes(source, CreatePackage());
+            if (hasTarget)
+                File.WriteAllBytes(target, CreatePackage());
+
+            using (var wb = isLoaded ? new XLWorkbook(source) : new XLWorkbook())
+            {
+                wb.AddWorksheet("New");
+                wb.SaveAs(Path.Combine(current, "report.xlsx"));
+                wb.AddWorksheet("Second");
+                wb.Save();
+            }
+
+            using var saved = new XLWorkbook(target);
+            Assert.True(saved.Worksheets.Contains("New"));
+            Assert.True(saved.Worksheets.Contains("Second"));
+            Assert.False(Directory.Exists(Path.Combine(root.FullName, "shared")));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    [Platform("Linux,Unix,MacOsX")]
+    public void Save_to_a_link_to_itself_throws()
+    {
+        using var link = new TemporaryFile();
+        File.Delete(link.Path);
+        File.CreateSymbolicLink(link.Path, link.Path);
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet();
+
+        Assert.Throws(Is.InstanceOf<IOException>(), () => wb.SaveAs(link.Path));
+    }
+
+    /// <summary>
     /// The workbook knows its source also by a different path, so it does not need the deleted file.
     /// </summary>
     [Test]
