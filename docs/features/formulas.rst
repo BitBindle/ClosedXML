@@ -263,10 +263,11 @@ The functions read their arguments as Excel does:
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
-  ``WEEKNUM``, ``WORKDAY``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical value. The result is
-  ``#VALUE!``.
-* A text with a separator of thousands is a number only if three digits or more are after the last separator. For
-  example, ``"2,500"*1`` gives ``2500``, but ``"3,7"*1`` gives ``#VALUE!`` in the culture ``en-US``.
+  ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
+  value. The result is ``#VALUE!``.
+* A text with separators of thousands is a number only if three digits are between two separators, and three digits
+  or more are after the last one. For example, ``"2,500"*1`` gives ``2500``, but ``"3,7"*1`` and ``"1,23,456"*1`` give
+  ``#VALUE!`` in the culture ``en-US``. A culture with groups of a different size also accepts this size.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 

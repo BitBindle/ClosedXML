@@ -275,6 +275,7 @@ public class StatisticalSampleTests
     [TestCase("FREQUENCY({1,TRUE;\"3\",4},{2,\"x\";TRUE,3})", "1;0;1")]
     [TestCase("FREQUENCY({TRUE},{2;3})", "0;0;0")]
     [TestCase("FREQUENCY({1;2;3},{TRUE})", "0;3")]
+    [TestCase("FREQUENCY({1;2;3},Z1:Z3)", "0;3")] // Blank cells are not bins
     [TestCase("FREQUENCY(5,3)", "0;1")]
     [TestCase("MODE.MULT({1;2;3;4;3;2;1;2;3;5;6;1})", "1;2;3")]
     [TestCase("MODE.MULT({3;1;1;3;7},7)", "3;1;7")]

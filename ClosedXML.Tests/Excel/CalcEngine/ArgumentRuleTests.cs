@@ -187,6 +187,7 @@ public class ArgumentRuleTests
     [TestCase("WEEKNUM(45000,TRUE)")]
     [TestCase("WEEKNUM(45000,A1)")]
     [TestCase("WORKDAY(45000,TRUE)")]
+    [TestCase("WORKDAY.INTL(45000,TRUE)")]
     [TestCase("RANDBETWEEN(FALSE,1)")]
     [TestCase("CUMIPMT(TRUE,5,100,1,1,0)")]
     [TestCase("CUMPRINC(0.1,5,100,1,1,TRUE)")]
@@ -208,7 +209,7 @@ public class ArgumentRuleTests
         Assert.AreEqual(XLError.DivisionByZero, Evaluate(formula));
     }
 
-    // Three digits or more are after the separator of the thousands.
+    // Three digits are between two separators of thousands, and three digits or more are after the last one.
     [TestCase("en-US", "2,500", 2500)]
     [TestCase("en-US", "3,7000", 37000)]
     [TestCase("en-US", "0450,000", 450000)]
@@ -219,6 +220,27 @@ public class ArgumentRuleTests
     [TestCase("it-IT", "2.500", 2500)]
     [TestCase("it-IT", "2,5", 2.5)]
     [TestCase("da-DK", "1.250 kr.", 1250)]
+    [TestCase("en-US", "2,500,125", 2500125)]
+    [TestCase("en-US", "2,500,1250.5", 25001250.5)]
+    [TestCase("en-US", "$2,500,125", 2500125)]
+    [TestCase("en-US", "2,500,125%", 25001.25)]
+    [TestCase("fr-FR", "2\u202F500\u202F125", 2500125)]
+    [TestCase("en-IN", "25,00,125", 2500125)] // The culture has groups of two digits
+    [TestCase("en-IN", "2,500,125", 2500125)]
+    [TestCase("en-IN", "2,5,125", XLError.IncompatibleValue)]
+    [TestCase("en-US", "25,00,125", XLError.IncompatibleValue)]
+    [TestCase("en-US", "2,5,125", XLError.IncompatibleValue)]
+    [TestCase("en-US", "2,,125", XLError.IncompatibleValue)]
+    [TestCase("en-IN", "2,,125", XLError.IncompatibleValue)]
+    [TestCase("en-US", "2,5000,125", XLError.IncompatibleValue)]
+    [TestCase("en-US", "2,500,125,1,500", XLError.IncompatibleValue)]
+    [TestCase("en-US", "25,00,125%", XLError.IncompatibleValue)]
+    // A text with points is a date in German.
+    [TestCase("de-DE", "17.5.2024", 45429)]
+    [TestCase("de-DE", "3.4.2025", 45750)]
+    [TestCase("de-DE", "2.500.125", 2500125)]
+    [TestCase("it-IT", "17.5.2024", XLError.IncompatibleValue)]
+    [TestCase("nl-NL", "3.4.2025", XLError.IncompatibleValue)]
     [TestCase("en-US", "3,7", XLError.IncompatibleValue)]
     [TestCase("en-US", "12,50", XLError.IncompatibleValue)]
     [TestCase("en-US", "2,500,1", XLError.IncompatibleValue)]
