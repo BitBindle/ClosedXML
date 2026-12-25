@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Threading;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -99,6 +101,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMPRODUCT(\"2i\",Z1)", "0")]
     [TestCase("IMPRODUCT(A1:A4)", "0")] // A4 is a blank cell
     [TestCase("IMPRODUCT(Z1)", "0")]
+    [TestCase("IMPRODUCT({2,\"i\";3,1})", "6i")]
     [TestCase("IMPOWER(IFERROR(Z1,1),2)", "0")]
     [TestCase("IMSUM(\" 3 + 4 i \")", "3+4i")] // A space can be next to a number and a sign
     [TestCase("IMSUM(\"3 + i\")", "3+i")]
@@ -205,6 +208,8 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSUM(\"1.5E308\",\"1.5E308\")", XLError.NumberInvalid)]
     [TestCase("IMSUM(B1:B2)", XLError.IncompatibleValue)] // A cell with a logical value
     [TestCase("IMPRODUCT(\"1E200\",\"1E200\")", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT((A1,A2))", XLError.IncompatibleValue)] // Excel does not accept a union
+    [TestCase("IMSUM(1,(A1,A2))", XLError.IncompatibleValue)]
     [TestCase("IMLN(0)", XLError.NumberInvalid)]
     [TestCase("IMLOG10(0)", XLError.NumberInvalid)]
     [TestCase("IMLOG2(0)", XLError.NumberInvalid)]
@@ -224,6 +229,30 @@ public class ComplexNumberFunctionTests
     public void Invalid_argument_is_error(string formula, XLError expected)
     {
         Assert.That(Evaluate(formula), Is.EqualTo((XLCellValue)expected));
+    }
+
+    // A sheet has 17 billion cells, so the functions must not read the blank cells.
+    [TestCase("IMPRODUCT(Data!A1:XFD1048576)", "0")]
+    [TestCase("IMPRODUCT(2,Data!A:A)", "0")]
+    [TestCase("IMPRODUCT(Data!B1:B2,Data!XFD1048576)", "8i")]
+    [TestCase("IMSUM(Data!A1:XFD1048576)", "6+2i")]
+    [TestCase("IFERROR(IMPRODUCT(Data!A1:XFD1048576,1/0),\"error\")", "error")]
+    [TestCase("ERROR.TYPE(IMPRODUCT(Data!A1:XFD1048576,Errors!A1:XFD1048576))", 2)]
+    [TestCase("AREAS(Data!A1:XFD1048576)", 1)]
+    [TestCase("CELL(\"address\",Data!A1:XFD1048576)", "Data!$A$1")]
+    public void Full_sheet_can_be_argument(string formula, object expected)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+        var ws = wb.AddWorksheet();
+        var data = wb.AddWorksheet("Data");
+        data.Cell("B1").Value = 2;
+        data.Cell("B2").Value = "2i";
+        data.Cell("XFD1048576").Value = 2;
+        data.Cell("C1").Value = 2;
+        wb.AddWorksheet("Errors").Cell("XFD1048576").FormulaA1 = "1/0";
+        ws.Cell("A1").FormulaA1 = formula;
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("A1").Value);
     }
 
     // Excel uses the decimal separator of the culture, but the sign is always the same.

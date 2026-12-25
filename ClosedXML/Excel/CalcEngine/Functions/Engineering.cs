@@ -179,17 +179,25 @@ namespace ClosedXML.Excel.CalcEngine
         /// Adapt a function that combines all complex numbers of the arguments. A blank cell is 0.
         /// </summary>
         /// <param name="f">The function of two complex numbers and the suffix of the result.</param>
-        /// <param name="ignoresBlank">Does a blank cell not change the result?</param>
+        /// <param name="ignoresBlank">Does a blank cell not change the result? If not, a blank cell is 0 for the function.</param>
         private static CalcEngineFunction AdaptComplexList(Func<ComplexNumber, ComplexNumber, char?, ComplexNumber> f, bool ignoresBlank = false)
         {
             return (ctx, args) =>
             {
                 ComplexNumber? result = null;
+                var blankCount = 0L;
                 foreach (var arg in args)
                 {
-                    foreach (var value in ignoresBlank ? ctx.GetNonBlankValues(arg) : ctx.GetAllValues(arg))
+                    // Excel does not accept a union, e.g. IMSUM((A1,B1)).
+                    if (arg.TryPickReference(out var union, out _) && union is { Areas.Count: > 1, IsThreeDimensional: false })
+                        return XLError.IncompatibleValue;
+
+                    // A reference can have all cells of a sheet, so read only the cells with a value and count the others.
+                    blankCount += CountValues(arg);
+                    foreach (var value in ctx.GetNonBlankValues(arg))
                     {
                         ctx.ThrowIfCancelled();
+                        blankCount--;
                         if (!TryGetComplex(value, ctx, out var number, out var error))
                             return error;
 
@@ -206,8 +214,19 @@ namespace ClosedXML.Excel.CalcEngine
                     }
                 }
 
+                if (blankCount > 0 && !ignoresBlank && result is { } product)
+                    result = f(product, default, product.Suffix);
+
                 return ToResult(result ?? default(ComplexNumber), ctx);
             };
+
+            static long CountValues(in AnyValue arg)
+            {
+                if (arg.TryPickScalar(out _, out var collection))
+                    return 1;
+
+                return collection.TryPickT0(out var array, out var reference) ? (long)array.Width * array.Height : reference.NumberOfCells;
+            }
         }
 
         private static bool TryGetComplex(in AnyValue value, CalcContext ctx, out ComplexNumber number, out XLError error)
