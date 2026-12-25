@@ -29,11 +29,6 @@ namespace ClosedXML.Excel
         private readonly List<string> _stringStorage = new();
 
         /// <summary>
-        /// Strings in a pivot table are case-insensitive.
-        /// </summary>
-        private readonly Dictionary<string, int> _stringMap = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>
         /// The elements of the items that have more than a value. The key is the index of the item.
         /// </summary>
         private Dictionary<int, OpenXmlElement>? _elements;
@@ -47,8 +42,6 @@ namespace ClosedXML.Excel
             var copy = new XLPivotCacheSharedItems();
             copy._values.AddRange(_values);
             copy._stringStorage.AddRange(_stringStorage);
-            foreach (var (text, index) in _stringMap)
-                copy._stringMap.Add(text, index);
 
             // The copies never change the elements, so they can share them.
             if (_elements is not null)
@@ -126,13 +119,9 @@ namespace ClosedXML.Excel
 
         internal void AddString(string text)
         {
-            // Shared items doesn't distinguish between two texts that differ only in case.
-            if (!_stringMap.ContainsKey(text))
-            {
-                var index = _stringStorage.Count;
-                _values.Add(XLPivotCacheValue.ForText(text, _stringStorage));
-                _stringMap.Add(text, index);
-            }
+            // A file can have a text two times, or two texts that differ only in case. The records have the indexes of the items, so the
+            // load must keep each item. ClosedXML adds only new texts.
+            _values.Add(XLPivotCacheValue.ForText(text, _stringStorage));
         }
 
         internal void AddDateTime(DateTime dateTime)

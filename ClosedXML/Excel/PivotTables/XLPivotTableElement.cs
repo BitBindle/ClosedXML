@@ -257,6 +257,9 @@ internal sealed class XLPivotTableElement
                 return;
 
             var field = fields[position];
+            if (!field.IsDataField)
+                KeepOnlyWithField(field);
+
             _references.Add(new Reference(pivotArea, "fieldPosition",
                 () => GetPosition(getFields(_pivotTable), field),
                 target => GetPosition(getFields(target), field)));

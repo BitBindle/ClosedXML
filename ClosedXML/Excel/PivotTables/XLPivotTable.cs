@@ -71,9 +71,9 @@ namespace ClosedXML.Excel
             get => _cache;
             set
             {
-                var oldNames = _cache.FieldNames;
+                var oldFields = _cache.GetFields();
                 _cache = Worksheet.Workbook.PivotCachesInternal.GetOrCopy(value);
-                UpdateCacheFields(oldNames);
+                UpdateCacheFields(oldFields);
             }
         }
 
@@ -872,6 +872,56 @@ namespace ClosedXML.Excel
             _conditionalFormats.Add(conditionalFormat);
         }
 
+        /// <summary>
+        /// Update the indexes in the <see cref="Formats"/> and the <see cref="ConditionalFormats"/> after a change of the pivot table.
+        /// A format is gone, if one of its objects is gone, because Excel repairs a file with a wrong index.
+        /// </summary>
+        internal void UpdateFormatIndexes(XLPivotIndexMap map)
+        {
+            _formats.RemoveAll(format => !format.PivotArea.TryUpdateIndexes(map));
+            _conditionalFormats.RemoveAll(format => !format.TryUpdateIndexes(map));
+        }
+
+        /// <summary>
+        /// Update the indexes of the items after a change of the items of a field.
+        /// </summary>
+        /// <param name="field">The field with the new items.</param>
+        /// <param name="oldItems">The items before the change.</param>
+        internal void OnItemsMoved(XLPivotTableField field, IReadOnlyList<XLPivotFieldItem> oldItems)
+        {
+            var fieldIndex = _fields.IndexOf(field);
+            if (fieldIndex < 0)
+                return;
+
+            var newIndexes = new Dictionary<XLPivotFieldItem, int>();
+            for (var i = 0; i < field.Items.Count; ++i)
+                newIndexes[field.Items[i]] = i;
+
+            UpdateFormatIndexes(new XLPivotIndexMap { Item = (index, item) => index == fieldIndex ? GetNewIndex(item) : item });
+            foreach (var pageField in Filters.Fields)
+            {
+                if (pageField.Field == fieldIndex && pageField.ItemIndex is { } selectedItem)
+                    pageField.ItemIndex = GetNewIndex(selectedItem);
+            }
+
+            foreach (var dataField in DataFields)
+            {
+                if (dataField.BaseField == fieldIndex)
+                    dataField.UpdateBaseItem(GetNewIndex);
+            }
+
+            RowAxis.OnItemsMoved(fieldIndex);
+            ColumnAxis.OnItemsMoved(fieldIndex);
+
+            int? GetNewIndex(int oldIndex)
+            {
+                if (oldIndex < 0 || oldIndex >= oldItems.Count)
+                    return oldIndex;
+
+                return newIndexes.TryGetValue(oldItems[oldIndex], out var newIndex) ? newIndex : null;
+            }
+        }
+
         #region location
 
         /// <summary>
@@ -1458,8 +1508,20 @@ namespace ClosedXML.Excel
                 ColumnLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
         }
 
-        internal void RemoveFieldFromAxis(FieldIndex index)
+        /// <summary>
+        /// Remove the properties of a field on an axis. The method must run before the removal of the field from the
+        /// <paramref name="axis"/>.
+        /// </summary>
+        internal void RemoveFieldFromAxis(FieldIndex index, XLPivotAxis axis, int position)
         {
+            // The field can go to a different axis later, but a format applies only to the old axis.
+            UpdateFormatIndexes(new XLPivotIndexMap
+            {
+                Field = oldField => oldField == index ? null : oldField,
+                AxisPosition = (oldAxis, oldPosition) =>
+                    oldAxis != axis || oldPosition < position ? oldPosition : oldPosition == position ? null : oldPosition - 1,
+            });
+
             if (index.IsDataField)
             {
                 DataOnRows = false;
@@ -1634,8 +1696,12 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Refresh cache fields after cache has changed.
         /// </summary>
-        internal void UpdateCacheFields(IReadOnlyList<string> oldFieldNames)
+        /// <param name="oldCacheFields">The names and the values of the fields before the change.</param>
+        internal void UpdateCacheFields(IReadOnlyList<(string Name, XLPivotCacheValues Values)> oldCacheFields)
         {
+            var oldFieldNames = oldCacheFields.Select(static field => field.Name).ToList();
+            var refresh = new XLPivotTableRefresh(this, oldCacheFields);
+
             // Should be better, but at least refresh fields. A lot of attributes are not
             // kept/initialized from the table. We can't just reuse original objects, because
             // all indices are wrong. Make a copy and then re-set the original properties that
@@ -1643,13 +1709,14 @@ namespace ClosedXML.Excel
             var newNames = new HashSet<string>(PivotCache.FieldNames, XLHelper.NameComparer);
 
             // Source and custom name might not be valid at this point, so keep them.
-            var keptDataFields = new List<(string SourceName, string? CustomName, XLPivotDataField Field)>();
+            var keptDataFields = new List<(string SourceName, XLPivotDataField Field)>();
             foreach (var dataField in DataFields)
             {
                 var oldSourceName = oldFieldNames[dataField.Field];
+                dataField.OnRemoved(oldSourceName);
                 if (newNames.Contains(oldSourceName))
                 {
-                    keptDataFields.Add((oldSourceName, dataField.DataFieldName, dataField));
+                    keptDataFields.Add((oldSourceName, dataField));
                 }
             }
 
@@ -1657,6 +1724,12 @@ namespace ClosedXML.Excel
             var keptFilterSourceNames = GetKeptNames(Filters.Fields.Select(x => (FieldIndex)x.Field).ToList(), oldFieldNames, newNames, includeValuesField);
             var keptRowSourceNames = GetKeptNames(RowAxis.Fields, oldFieldNames, newNames, includeValuesField);
             var keptColumnSourceNames = GetKeptNames(ColumnAxis.Fields, oldFieldNames, newNames, includeValuesField);
+
+            // The formats need the fields of the new cache, so the removal of the old fields must not remove them.
+            var oldFormats = _formats.ToArray();
+            var oldConditionalFormats = _conditionalFormats.ToArray();
+            _formats.Clear();
+            _conditionalFormats.Clear();
 
             Filters.Clear();
             RowAxis.Clear();
@@ -1684,11 +1757,16 @@ namespace ClosedXML.Excel
             foreach (var columnName in keptColumnSourceNames)
                 ColumnAxis.AddField(columnName, columnName);
 
-            foreach (var keptDataField in keptDataFields)
+            foreach (var (sourceName, dataField) in keptDataFields)
             {
-                var dataField = DataFields.AddField(keptDataField.SourceName, keptDataField.CustomName);
-                dataField.Subtotal = keptDataField.Field.Subtotal;
+                PivotCache.TryGetFieldIndex(sourceName, out var fieldIndex);
+                dataField.OnCacheFieldsChanged(fieldIndex);
+                DataFields.AddFieldAndUpdateAxes(dataField);
             }
+
+            _formats.AddRange(oldFormats);
+            _conditionalFormats.AddRange(oldConditionalFormats);
+            UpdateFormatIndexes(refresh.CreateIndexMap());
 
             static List<string> GetKeptNames(
                 IReadOnlyList<FieldIndex> fieldIndexes,

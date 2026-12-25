@@ -62,6 +62,11 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Get a list with the names and the values of the fields. A refresh doesn't change the list.
+        /// </summary>
+        internal IReadOnlyList<(String Name, XLPivotCacheValues Values)> GetFields() => _fieldNames.Zip(_values).ToList();
+
         public IXLPivotCache Refresh()
         {
             // Refresh can only happen if the reference is valid.
@@ -69,7 +74,7 @@ namespace ClosedXML.Excel
                 throw new InvalidReferenceException();
 
             Debug.Assert(sheet is not null && foundArea is not null);
-            var oldFieldNames = _fieldNames.ToList();
+            var oldCacheFields = GetFields();
 
             // A calculated field uses names of other fields in its formula. The source doesn't
             // contain it, so keep it. A group field depends on positions and values of the old
@@ -143,7 +148,7 @@ namespace ClosedXML.Excel
                     foreach (var pivotTable in worksheet.PivotTables)
                     {
                         if (pivotTable.PivotCache == this)
-                            pivotTable.UpdateCacheFields(oldFieldNames);
+                            pivotTable.UpdateCacheFields(oldCacheFields);
                     }
                 }
             }
