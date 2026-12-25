@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using ClosedXML.Excel.Cells;
 using ClosedXML.Extensions;
+using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
 {
@@ -42,6 +43,9 @@ namespace ClosedXML.Excel
 
         private long? _maxDateTicks;
 
+        /// <inheritdoc cref="XLPivotCacheValuesStats.ContainsNonDate"/>
+        private bool _containsNonDate;
+
         /// <param name="valueSlice">The values of the sheet.</param>
         /// <param name="column">The column of the field in the sheet.</param>
         /// <param name="firstRow">The row of the first record.</param>
@@ -73,9 +77,10 @@ namespace ClosedXML.Excel
             _containsDate = stats.ContainsDate;
             _minDateTicks = stats.MinDate?.Ticks;
             _maxDateTicks = stats.MaxDate?.Ticks;
+            _containsNonDate = stats.ContainsNonDate;
         }
 
-        private XLPivotCacheValues(XLPivotCacheValues original)
+        private XLPivotCacheValues(XLPivotCacheValues original, XLWorkbookStyles targetStyles)
             : this(original._sharedItems.Copy(), original.Stats)
         {
             _values.AddRange(original._values);
@@ -83,6 +88,9 @@ namespace ClosedXML.Excel
             Formula = original.Formula;
             IsDatabaseField = original.IsDatabaseField;
             FieldGroupXml = original.FieldGroupXml;
+            OtherContent = original.OtherContent;
+            if (original.NumberFormatValue is { } numberFormat)
+                NumberFormatValue = targetStyles.RegisterNumberFormat(numberFormat);
         }
 
         internal XLPivotCacheValuesStats Stats
@@ -102,7 +110,8 @@ namespace ClosedXML.Excel
                     _longText,
                     _containsDate,
                     minDate,
-                    maxDate);
+                    maxDate,
+                    _containsNonDate);
             }
         }
 
@@ -122,6 +131,38 @@ namespace ClosedXML.Excel
         /// but it writes the element back on save. Null, if the field has no groups.
         /// </summary>
         internal string? FieldGroupXml { get; init; }
+
+        /// <summary>
+        /// The number format of the items of the field. Null, if the file has no <c>numFmtId</c> or the id has no format in the
+        /// styles.
+        /// </summary>
+        internal XLNumberFormat? NumberFormatValue { get; init; }
+
+        /// <summary>
+        /// The attributes and the elements of the field that ClosedXML does not use, for example of a field from a database or
+        /// from OLAP data. The save writes them back. Null, if the field has none. The copies of a cache share the element, so
+        /// do not change it.
+        /// </summary>
+        internal CacheField? OtherContent { get; init; }
+
+        /// <summary>
+        /// Get the part of <see cref="OtherContent"/> that stays after a refresh from a range or a table. <c>caption</c>
+        /// belongs to the field, and <c>numFmtId</c> is an id without a format. The other content describes the old source or
+        /// the old items:
+        /// <list type="bullet">
+        ///   <item><c>sqlType</c>, <c>serverField</c> and <c>uniqueList</c> describe a column of a database.</item>
+        ///   <item><c>hierarchy</c>, <c>level</c>, <c>propertyName</c>, <c>memberPropertyField</c>, <c>mappingCount</c> and
+        ///     <c>mpMap</c> describe OLAP data.</item>
+        ///   <item>The extension list can have names of the old items.</item>
+        /// </list>
+        /// </summary>
+        internal CacheField? GetOtherContentAfterRefresh()
+        {
+            if (OtherContent is not { } content || (content.Caption is null && content.NumberFormatId is null))
+                return null;
+
+            return new CacheField { Caption = content.Caption?.Value, NumberFormatId = content.NumberFormatId?.Value };
+        }
 
         /// <summary>
         /// True, if ClosedXML can read and add pivot field items of the field. An item of a field
@@ -145,7 +186,10 @@ namespace ClosedXML.Excel
 
         internal XLPivotCacheSharedItems SharedItems => _sharedItems;
 
-        internal XLPivotCacheValues Copy() => new(this);
+        /// <summary>
+        /// Create a copy for a workbook with the <paramref name="targetStyles"/>.
+        /// </summary>
+        internal XLPivotCacheValues Copy(XLWorkbookStyles targetStyles) => new(this, targetStyles);
 
         internal void AddMissing()
         {
@@ -165,6 +209,7 @@ namespace ClosedXML.Excel
 
             // [MS-OI29500]: In Office, boolean and error are considered strings in the context of the containsString attribute.
             _containsString = true;
+            _containsNonDate = true;
         }
 
         internal void AddError(XLError error)
@@ -173,6 +218,7 @@ namespace ClosedXML.Excel
 
             // [MS-OI29500]: In Office, boolean and error are considered strings in the context of the containsString attribute.
             _containsString = true;
+            _containsNonDate = true;
         }
 
         internal void AddString(string text)
@@ -205,10 +251,9 @@ namespace ClosedXML.Excel
                     AdjustStats(cacheValue.GetNumber());
                     break;
                 case XLPivotCacheValueType.Boolean:
-                    _containsString = true;
-                    break;
                 case XLPivotCacheValueType.Error:
                     _containsString = true;
+                    _containsNonDate = true;
                     break;
                 case XLPivotCacheValueType.String:
                     AdjustStats(_sharedItems.GetStringValue(index));
@@ -337,6 +382,7 @@ namespace ClosedXML.Excel
                 // Subsequent number is an integer.
                 (_containsInteger && number == Math.Truncate(number));
             _containsNumber = true;
+            _containsNonDate = true;
             _minValue = _minValue is null ? number : Math.Min(_minValue.Value, number);
             _maxValue = _maxValue is null ? number : Math.Max(_maxValue.Value, number);
         }
@@ -344,6 +390,7 @@ namespace ClosedXML.Excel
         private void AdjustStats(string text)
         {
             _containsString = true;
+            _containsNonDate = true;
             _longText = _longText || text.Length > 255;
         }
 

@@ -80,6 +80,16 @@ namespace ClosedXML.Excel
                 }
             }
 
+            // The values and the items of a source field are new, but the field with the same name keeps its number format. The
+            // cells of a column can have different formats, so the source gives no new format. Excel sets the format again,
+            // because the save asks for a refresh on open.
+            var oldFields = new Dictionary<String, XLPivotCacheValues>(XLHelper.NameComparer);
+            for (var i = 0; i < _fieldNames.Count; ++i)
+            {
+                if (_values[i] is { IsDatabaseField: true } oldField && (oldField.NumberFormatValue is not null || oldField.OtherContent is not null))
+                    oldFields.Add(_fieldNames[i], oldField);
+            }
+
             _fieldIndexes.Clear();
             _fieldNames.Clear();
             _values.Clear();
@@ -103,11 +113,15 @@ namespace ClosedXML.Excel
                     ? sheet.Cell(area.TopRow, column).GetFormattedString()
                     : fieldNames[column - area.LeftColumn];
 
-                var fieldRecords = new XLPivotCacheValues(valueSlice, column, firstRow, area.BottomRow);
-
                 // Pivot tables find fields by name. A source field with the name of a calculated
                 // field gets a different name, thus a pivot table keeps the calculated field.
-                AddField(AdjustedFieldName(header, calculatedFieldNames), fieldRecords);
+                var fieldName = AdjustedFieldName(header, calculatedFieldNames);
+                var oldField = oldFields.GetValueOrDefault(fieldName);
+                AddField(fieldName, new XLPivotCacheValues(valueSlice, column, firstRow, area.BottomRow)
+                {
+                    NumberFormatValue = oldField?.NumberFormatValue,
+                    OtherContent = oldField?.GetOtherContentAfterRefresh(),
+                });
             }
 
             foreach (var (name, values) in calculatedFields)
@@ -193,7 +207,7 @@ namespace ClosedXML.Excel
             };
 
             for (var i = 0; i < _fieldNames.Count; ++i)
-                copy.AddField(_fieldNames[i], _values[i].Copy());
+                copy.AddField(_fieldNames[i], _values[i].Copy(workbook.Styles));
 
             return copy;
         }
