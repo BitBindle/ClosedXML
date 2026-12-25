@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// Tests for <c>REGEXTEST</c>, <c>REGEXEXTRACT</c> and <c>REGEXREPLACE</c>. The expected values are the examples of the
+/// Microsoft documentation, recorded results of Excel and results of PCRE2, the engine of Excel.
+/// </summary>
+[TestFixture]
+[SetCulture("en-US")]
+[Issue("20")]
+public class RegularExpressionFunctionTests
+{
+    // Examples of the documentation
+    [TestCase("REGEXTEST(\"alfalfa\",{\"a\",\"[a-z]\",\"[A-Z]\",\"[aeiou]\",\"[0-9]\"})", "TRUE,TRUE,FALSE,TRUE,FALSE")]
+    [TestCase("REGEXTEST({\"(378) 555-4195\";\"+1(878) 555-8622\"},\"^\\([0-9]{3}\\) [0-9]{3}-[0-9]{4}$\")", "TRUE;FALSE")]
+    [TestCase("REGEXEXTRACT(\"DylanWilliams\",\"[A-Z][a-z]+\")", "Dylan")]
+    [TestCase("REGEXEXTRACT(\"DylanWilliams\",\"[A-Z][a-z]+\",1)", "Dylan,Williams")]
+    [TestCase("REGEXREPLACE(\"SoniaBrown\",\"([A-Z][a-z]+)([A-Z][a-z]+)\",\"$2, $1\")", "Brown, Sonia")]
+    [TestCase("REGEXREPLACE(\"(378) 555-4195\",\"[0-9]+-\",\"***-\")", "(378) ***-4195")]
+    // REGEXTEST
+    [TestCase("REGEXTEST(\"ABC\",\"abc\")", "FALSE")]
+    [TestCase("REGEXTEST(\"ABC\",\"abc\",1)", "TRUE")]
+    [TestCase("REGEXTEST(\"ABC\",\"abc\",TRUE)", "TRUE")]
+    [TestCase("REGEXTEST(\"ABC\",\"abc\",1.9)", "TRUE")]
+    [TestCase("REGEXTEST(\"ABC\",\"abc\",Z1)", "FALSE")] // A blank cell is 0
+    [TestCase("REGEXTEST(\"ABC\",\"abc\",2)", "#VALUE!")]
+    [TestCase("REGEXTEST(\"ABC\",\"abc\",-1)", "#VALUE!")]
+    [TestCase("REGEXTEST(\"abc\",\"\")", "TRUE")]
+    [TestCase("REGEXTEST(TRUE,\"TRUE\")", "TRUE")]
+    [TestCase("REGEXTEST(12.5,\"^12\\.5$\")", "TRUE")]
+    [TestCase("REGEXTEST(\"abc\",\"[\")", "#VALUE!")]
+    [TestCase("REGEXTEST(#N/A,\"[\",#REF!)", "#N/A")]
+    [TestCase("REGEXTEST(\"a\",#NUM!,#REF!)", "#NUM!")]
+    [TestCase("REGEXTEST(\"a\",\"a\",#REF!)", "#REF!")]
+    // REGEXEXTRACT
+    [TestCase("REGEXEXTRACT(\"foo123bar456\",\"[0-9]+\")", "123")]
+    [TestCase("REGEXEXTRACT(\"foo123bar456\",\"[0-9]+\",1)", "123,456")]
+    [TestCase("REGEXEXTRACT(\"john@example\",\"(\\w+)@(\\w+)\",2)", "john,example")]
+    [TestCase("REGEXEXTRACT(\"b\",\"(a)?(b)\",2)", ",b")] // A group without a match is an empty text
+    [TestCase("REGEXEXTRACT(\"abc\",\"b\",2)", "#VALUE!")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"x\",2)", "#N/A")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"x\")", "#N/A")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"x\",1)", "#N/A")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"B\",0,1)", "b")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"b\",3)", "#VALUE!")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"b\",-1)", "#VALUE!")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"b\",#REF!,#NUM!)", "#REF!")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"b\",0,2)", "#VALUE!")]
+    [TestCase("COLUMNS(REGEXEXTRACT(\"abc\",\"\",1))", "4")]
+    [TestCase("TYPE(REGEXEXTRACT(\"abc\",\"b\",0))", "2")]
+    [TestCase("TYPE(REGEXEXTRACT(\"abc\",\"b\",1))", "64")]
+    [TestCase("REGEXEXTRACT({\"a1\";\"b2\";\"c\"},\"[0-9]\")", "1;2;#N/A")]
+    [TestCase("COLUMNS(REGEXEXTRACT(REPT(\"a\",16384),\"a\",1))", "16384")]
+    [TestCase("REGEXEXTRACT(REPT(\"a\",16385),\"a\",1)", "#NUM!")]
+    // REGEXREPLACE
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\")", "a#b#c#")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",0)", "a#b#c#")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",2)", "a1b#c3")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",-1)", "a1b2c#")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",-3)", "a#b2c3")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",4)", "a1b2c3")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",-4)", "a1b2c3")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",1E300)", "a1b2c3")]
+    [TestCase("REGEXREPLACE(\"a1b2c3\",\"[0-9]\",\"#\",-1E300)", "a1b2c3")]
+    [TestCase("REGEXREPLACE(\"aBc\",\"b\",\"x\",,1)", "axc")]
+    [TestCase("REGEXREPLACE(\"abc\",\"\",\"-\")", "-a-b-c-")]
+    [TestCase("REGEXREPLACE(\"abc\",\"x\",\"$9\")", "abc")] // Without a match, nobody reads the replacement
+    [TestCase("REGEXREPLACE(\"abc\",\"b\",\"$9\")", "#VALUE!")]
+    [TestCase("REGEXREPLACE(\"abc\",\"(\",\"x\")", "#VALUE!")]
+    [TestCase("REGEXREPLACE(\"abc\",\"b\",#NUM!,#REF!)", "#NUM!")]
+    [TestCase("LEN(REGEXREPLACE(REPT(\"a\",16383),\"a\",\"bb\"))", "32766")]
+    [TestCase("REGEXREPLACE(REPT(\"a\",16384),\"a\",\"bb\")", "#VALUE!")]
+    [TestCase("REGEXREPLACE(REPT(\"a\",32767),\"a\",\"bb\",1)", "#VALUE!")]
+    public void Function_gives_result(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1(formula);
+
+        _ = ws.Cell("A1").Value;
+        var range = ws.Range(ws.Cell("A1").FormulaReference!);
+        Assert.AreEqual(expected, string.Join(";", range.Rows().Select(row => string.Join(",", row.Cells().Select(x => x.GetString())))));
+    }
+
+    // .NET counts the groups with a name after the other groups
+    [TestCase("(?<x>a)(b)(?P<y>c)", "abc", "<$1$2$3${x}${y}>", "<abcac>")]
+    [TestCase("(?'x'a)(b)", "ab", "$2$1", "ba")]
+    // References to groups
+    [TestCase("(a)(b)\\1\\2", "abab", "x", "x")]
+    [TestCase("(a)(b)\\g2\\g{1}\\g{-1}", "abbab", "x", "x")]
+    [TestCase("(?<n>a)\\k<n>\\k'n'\\k{n}\\g{n}(?P=n)", "aaaaaa", "x", "x")]
+    [TestCase("(?:\\2b|(a)(c))+", "accb", "x", "x")] // The reference is before its group
+    [TestCase("(?:\\g{+1}|(a))+", "aa", "x", "x")]
+    [TestCase("(a)?(?(1)b|c)", "abc", "x", "xx")]
+    [TestCase("(?<n>a)?(?(<n>)b|c)", "abc", "x", "xx")]
+    [TestCase("(?(?=a)ab|c)", "abc", "x", "xx")]
+    // Characters
+    [TestCase("\\x41\\x{42}\\103\\o{104}\\0105", "ABCD\b5", "x", "x")]
+    [TestCase("\\a\\e\\f\\n\\r\\t\\cA", "\a\u001B\f\n\r\t\u0001", "x", "x")]
+    [TestCase("\\Q.*\\E.", ".*ab", "x", "xb")]
+    [TestCase("\\Q.*", ".*ab", "x", "xab")]
+    [TestCase("a{,2}|b{|}", "a{,2}b{}", "x", "xxx")] // PCRE2 reads the braces as characters
+    [TestCase("a\\x", "a\0", "x", "x")]
+    // Classes
+    [TestCase("[]a]+", "a]b", "x", "xb")]
+    [TestCase("[^]a]+", "a]b", "x", "a]x")]
+    [TestCase("[a[]+", "a[b", "x", "xb")]
+    [TestCase("[\\w.-]+", "a.b-c d", "x", "x x")]
+    [TestCase("[\\b\\]\\x41-C]+", "\b]AB", "x", "x")]
+    [TestCase("[\\Qa-c\\E]+", "a-b", "x", "xb")]
+    [TestCase("[\\Qa\\E-c]+", "a-b", "x", "xb")]
+    [TestCase("[a\\E]", "a", "x", "x")]
+    [TestCase("[[:alpha:]]+", "aé日1", "x", "x1")]
+    [TestCase("[[:^alpha:][:digit:]]+", "a1-", "x", "ax")]
+    [TestCase("[[:upper:]]", "aB", "x", "ax")]
+    [TestCase("[[:punct:]]+", "$+.a£", "x", "xa£")]
+    [TestCase("[[:]+", "[:a", "x", "xa")]
+    [TestCase("\\h+|\\v+", "a \t\nb\u00A0", "x", "axxbx")]
+    [TestCase("\\H+", "a \n", "x", "x x")]
+    [TestCase("\\V+", "a \n", "x", "x\n")]
+    [TestCase("\\R", "a\r\nb\u2028", "x", "axbx")]
+    [TestCase("\\N{2}", "ab\nc", "x", "x\nc")]
+    [TestCase("\\d+\\D", "٣1a", "x", "x")] // A digit of each language
+    [TestCase("\\w+", "e\u0301²‿ a", "x", "x x")]
+    [TestCase("\\W+", "a-²", "x", "ax²")]
+    [TestCase("\\pL\\p{Lu}\\p{ lu }\\p{^L}\\P{L}\\P{^L}\\p{L&}", "aBC1-eF", "x", "x")]
+    [TestCase("\\p{Any}+", "a\nb", "x", "x")]
+    [TestCase("[\\p{Lu}1]", "aB1", "x", "axx")]
+    [TestCase("[^\\p{Lu}1]", "aB1", "x", "xB1")]
+    // Repetition and position
+    [TestCase("a++b|a", "aab", "x", "x")]
+    [TestCase("a*+a|b", "aab", "x", "aax")]
+    [TestCase("a{1,2}+a", "aaa", "x", "x")]
+    [TestCase("a{2,}?", "aaaa", "x", "xx")]
+    [TestCase("(?>a+)b", "aab", "x", "x")]
+    [TestCase("ab\\K\\d", "ab1c2", "x", "abxc2")]
+    [TestCase("(?<=a)b(?!c)", "abab c", "x", "axax c")]
+    [TestCase("(?<!a)b", "abb", "x", "abx")]
+    [TestCase("a*?", "ab", "<$0>", "<><a><>b<>")] // A match after an empty match at the same position
+    [TestCase("$", "a\n", "x", "ax\nx")]
+    [TestCase("\\Ga|\\A-|b\\z|\\bc\\b", "aa c ab", "x", "xx x ax")]
+    // Options
+    [TestCase("(?i)a(?-i)a", "Aa AA", "x", "x AA")]
+    [TestCase("(?i:a)a", "Aa AA", "x", "x AA")]
+    [TestCase("(?im)^A(?^)a", "Aa\naa\naA", "x", "x\nx\naA")]
+    [TestCase("(?m)^", "a\nb\n", "x", "xa\nxb\n")] // No line starts after the last line break
+    [TestCase("(?s).+", "a\nb", "x", "x")]
+    [TestCase("(?x) a [ ] b # c\n c", "a bc", "x", "x")]
+    [TestCase("(?x:a b)c d", "abc d", "x", "x")]
+    [TestCase("a(?#c)+", "aa", "x", "x")]
+    // One character with two UTF-16 units
+    [TestCase(".", "a😀", "x", "xx")]
+    [TestCase("[😀-😂]", "😁😃", "x", "x😃")]
+    [TestCase("[^a😀]", "a😀😁", "x", "a😀x")]
+    [TestCase("[^\\D]|a", "1😀a", "x", "x😀x")]
+    [TestCase("[a😀]+|[😁]", "a😀😁", "x", "xx")]
+    [TestCase("[\\x{FFFF}-\\x{10400}\\x{1F600}-\\x{1FAFF}]", "😀🩰𐐀", "x", "xxx")]
+    [TestCase("[\\D]\\D\\W\\N", "😀😁😂😃", "x", "x")]
+    [TestCase("[\\p{Lu}\\D]", "😀", "x", "x")]
+    [TestCase("[^\\p{Lu}]", "A😀", "x", "Ax")]
+    [TestCase("😀{2}", "😀😀", "x", "x")]
+    [TestCase("", "😀", "x", "x😀x")]
+    [TestCase("[😀]|[^😀]", "a", "x", "x")]
+    [TestCase("[😀]", "a", "x", "a")]
+    public void Pattern_has_syntax_of_pcre2(string pattern, string text, string replacement, string expected)
+    {
+        Assert.AreEqual(expected, Replace(text, pattern, replacement));
+    }
+
+    [TestCase("\\p{Lu}", "aB", "ax")]
+    [TestCase("[[:lower:]]", "aB", "xB")]
+    [TestCase("[\\p{Ll}b]", "aBC", "xxC")]
+    [TestCase("[^\\P{Lu}b]", "aBC", "aBx")]
+    public void Category_of_letters_keeps_its_case(string pattern, string text, string expected)
+    {
+        Assert.AreEqual(expected, Replace(text, pattern, "x", ignoresCase: true));
+    }
+
+    [TestCase("a**")]
+    [TestCase("a{2}{3}")]
+    [TestCase("^*")]
+    [TestCase("\\b+")]
+    [TestCase("*a")]
+    [TestCase("a|+")]
+    [TestCase("a{3,2}")]
+    [TestCase("a{65536}")]
+    [TestCase("(a")]
+    [TestCase("a)")]
+    [TestCase("[a")]
+    [TestCase("[a\\")]
+    [TestCase("[\\Qa]")]
+    [TestCase("[c-a]")]
+    [TestCase("[\\d-z]")]
+    [TestCase("[a-\\d]")]
+    [TestCase("[[:abc:]]")]
+    [TestCase("[[:^punct:]]")]
+    [TestCase("a\\")]
+    [TestCase("\\y")]
+    [TestCase("\\u0041")]
+    [TestCase("\\1")]
+    [TestCase("\\8")]
+    [TestCase("\\k<n>")]
+    [TestCase("\\k")]
+    [TestCase("\\k{1}")]
+    [TestCase("\\g{0}")]
+    [TestCase("\\g{-1}")]
+    [TestCase("\\g<1>(a)")]
+    [TestCase("(?<1a>a)")]
+    [TestCase("(?<>a)")]
+    [TestCase("(?<a>a)(?<a>b)")]
+    [TestCase("(?<a")]
+    [TestCase("(?")]
+    [TestCase("(?1)(a)")]
+    [TestCase("(?R)")]
+    [TestCase("(?|a|b)")]
+    [TestCase("(?xx)a")]
+    [TestCase("(?(1)a|b)")]
+    [TestCase("(?(R)a|b)")]
+    [TestCase("(?(?:a)a|b)")]
+    [TestCase("(?(DEFINE)a)")]
+    [TestCase("(*SKIP)a")]
+    [TestCase("\\X")]
+    [TestCase("\\N{U+41}")]
+    [TestCase("\\p")]
+    [TestCase("\\p{Han}")]
+    [TestCase("\\p{Lu")]
+    [TestCase("\\x{D800}")]
+    [TestCase("\\x{110000}")]
+    [TestCase("\\x{}")]
+    [TestCase("\\o{8}")]
+    [TestCase("[\\Q😀\\E]")]
+    public void Pattern_without_equivalent_is_error(string pattern)
+    {
+        Assert.AreEqual("#VALUE!", Replace("a", pattern, "x"));
+    }
+
+    [Test]
+    public void Pattern_with_too_many_nested_groups_is_error()
+    {
+        Assert.AreEqual("x", Replace("a", new string('(', 250) + "a" + new string(')', 250), "x"));
+        Assert.AreEqual("#VALUE!", Replace("a", new string('(', 251) + "a" + new string(')', 251), "x"));
+    }
+
+    // The matches of the pattern (?<n>b)(C) in abCd
+    [TestCase("$0$&${0}\\g<0>", "bCbCbCbC")]
+    [TestCase("$1${1}$n${n}$<n>\\1\\g<1>\\g<n>", "bbbbbbbb")]
+    [TestCase("[$`|$'|$_]", "[a|d|abCd]")]
+    [TestCase("$$\\$\\\\\\-", "$$\\-")]
+    [TestCase("\\Q$1\\E$1", "$1b")]
+    [TestCase("\\Q$1", "$1")]
+    [TestCase("\\a\\b\\e\\f\\n\\r\\t\\v", "\a\b\u001B\f\n\r\t\v")]
+    [TestCase("\\x41\\x{1F600}\\x\\o{102}\\101\\01", "A😀\0BA\u0001")]
+    [TestCase("\\U$0-\\L$0-\\Ex$0", "BC-bc-xbC")]
+    [TestCase("\\u$1$1\\l$2$2", "BbcC")]
+    [TestCase("\\u\\L$0$0", "Bcbc")]
+    [TestCase("\\L\\u$0$0", "Bcbc")]
+    [TestCase("\\l\\U$0", "bC")]
+    [TestCase("\\Uß\u0131\u01C6-\\LΣΑΣ-Σa", "ßI\u01C4-σας-σa")]
+    [TestCase("\\400", "#VALUE!")] // 40 is not a group
+    [TestCase("$3", "#VALUE!")]
+    [TestCase("$x", "#VALUE!")]
+    [TestCase("$<1>", "#VALUE!")]
+    [TestCase("${1", "#VALUE!")]
+    [TestCase("${1:+a:b}", "#VALUE!")]
+    [TestCase("$", "#VALUE!")]
+    [TestCase("$-", "#VALUE!")]
+    [TestCase("\\", "#VALUE!")]
+    [TestCase("\\0", "#VALUE!")]
+    [TestCase("\\y", "#VALUE!")]
+    [TestCase("\\x{D800}", "#VALUE!")]
+    public void Replacement_has_syntax_of_pcre2(string replacement, string expected)
+    {
+        Assert.AreEqual(expected.StartsWith('#') ? expected : $"a{expected}d", Replace("abCd", "(?<n>b)(C)", replacement));
+    }
+
+    [TestCase("tr-TR")]
+    [TestCase("de-DE")]
+    public void Result_does_not_depend_on_language(string culture)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
+        try
+        {
+            Assert.AreEqual("xx-ı", Replace("iI-ı", "i", "x", ignoresCase: true));
+            Assert.AreEqual("I", Replace("i", "i", "\\U$0"));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Test]
+    public void Search_that_needs_too_much_time_is_error()
+    {
+        var watch = Stopwatch.StartNew();
+        Assert.AreEqual("#VALUE!", Replace(new string('a', 100) + "b", "^(a+)+$", "x"));
+
+        // Each match needs little time, but the text has many matches.
+        Assert.AreEqual("#VALUE!", Replace(new string('a', 32000), "a(?!(a|c)*b)", "x"));
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)));
+    }
+
+    [Test]
+    public void Cancellation_stops_search()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = new string('a', 32767);
+        ws.Cell("B1").SetDynamicFormulaA1("SUM(--REGEXTEST(IF(C1:C100000=0,A1),\"a+?b\"))");
+        var watch = Stopwatch.StartNew();
+        Assert.Throws<OperationCanceledException>(() => wb.RecalculateAllFormulas(new List<IXLCell>()));
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)));
+    }
+
+    [Test]
+    public void Many_patterns_from_cells_are_correct()
+    {
+        // More patterns than the cache keeps
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("SUM(--REGEXTEST(SEQUENCE(250),\"^\"&SEQUENCE(250)&\"$\"))");
+        Assert.AreEqual(250, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Result_changes_with_source()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "a1b22";
+        ws.Cell("B1").Value = "[0-9]+";
+        ws.Cell("C1").SetDynamicFormulaA1("REGEXEXTRACT(A1,B1,1)");
+        ws.Cell("C2").FormulaA1 = "REGEXREPLACE(A1,B1,\"-\")";
+        ws.Cell("C3").FormulaA1 = "REGEXTEST(A1:A2,B1)";
+        Assert.AreEqual("22", ws.Cell("D1").Value);
+        Assert.AreEqual("a-b-", ws.Cell("C2").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C3").Value); // The implicit intersection has no cell
+
+        ws.Cell("B1").Value = "[a-z]";
+        Assert.AreEqual("b", ws.Cell("D1").Value);
+        Assert.AreEqual("-1-22", ws.Cell("C2").Value);
+
+        ws.Cell("A1").Value = "x";
+        Assert.AreEqual("x", ws.Cell("C1").Value);
+        Assert.IsTrue(ws.Cell("D1").IsEmpty());
+    }
+
+    [Test]
+    public void Saved_formula_has_prefixes_and_loads()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").SetDynamicFormulaA1("REGEXEXTRACT(REGEXREPLACE(\"a1b2\",\"b\",\"c\"),\"[a-z]\",1)");
+            ws.Cell("A2").FormulaA1 = "REGEXTEST(\"a\",\"a\")";
+            Assert.AreEqual("_xlfn.REGEXEXTRACT(_xlfn.REGEXREPLACE(\"a1b2\",\"b\",\"c\"),\"[a-z]\",1)", ws.Cell("A1").FormulaA1);
+            Assert.AreEqual("_xlfn.REGEXTEST(\"a\",\"a\")", ws.Cell("A2").FormulaA1);
+            wb.SaveAs(stream, validate: true, evaluateFormulae: true);
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        loaded.RecalculateAllFormulas();
+        Assert.AreEqual("c", loaded.Worksheet(1).Cell("B1").Value);
+        Assert.AreEqual(true, loaded.Worksheet(1).Cell("A2").Value);
+    }
+
+    private static string Replace(string text, string pattern, string replacement, bool ignoresCase = false)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = text;
+        ws.Cell("A2").Value = pattern;
+        ws.Cell("A3").Value = replacement;
+        return ws.Evaluate($"REGEXREPLACE(A1&\"\",A2&\"\",A3&\"\",0,{(ignoresCase ? 1 : 0)})").ToString();
+    }
+}

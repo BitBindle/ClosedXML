@@ -267,12 +267,16 @@ overload with records to find the formula cells that use such an operation:
   ``ae``, ``oe``, ``th`` or ``aa``. This applies to the same operators and
   functions. The letters can have an accent, e.g. ``ǽ`` and ``aé``.
 * ``UNIQUE`` of a text with one of the characters in the last three points.
-* ``TEXT``, ``FIXED`` and ``DOLLAR`` of a number.
+* ``TEXT``, ``FIXED``, ``DOLLAR`` and ``USDOLLAR`` of a number.
+* ``ARRAYTOTEXT`` of an array with more than one item.
 * ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
   ``İ``.
 
 ``XLCalculationRecordKind.EngineDifference`` marks these texts:
 
+* A pattern or a replacement of ``REGEXTEST``, ``REGEXEXTRACT`` or
+  ``REGEXREPLACE`` with an item that .NET does not have.
+* A text whose search with one of these functions needs too much time.
 * A ``MATCH`` lookup text or a criterion longer than 255 characters.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
 * A wildcard pattern with a ``~`` that is not followed by ``*``, ``?`` or ``~``.

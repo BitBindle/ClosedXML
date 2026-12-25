@@ -1072,7 +1072,7 @@ Standard functions
    * - ZTEST
      - **Yes**
 
-   * - :rspan:`33` Text and Data
+   * - :rspan:`34` Text and Data
      - ASC
      - **YES**
 
@@ -1170,6 +1170,9 @@ Standard functions
      - **YES**
 
    * - UPPER
+     - **YES**
+
+   * - USDOLLAR
      - **YES**
 
    * - VALUE
@@ -1279,7 +1282,7 @@ Future functions
      - _xlfn.SINGLE
      - **Yes**
 
-   * - :rspan:`18` Lookup and Reference
+   * - :rspan:`19` Lookup and Reference
      - _xlfn.ANCHORARRAY
      - **Yes**
 
@@ -1319,6 +1322,9 @@ Future functions
    * - _xlfn.TOROW
      - **Yes**
 
+   * - _xlfn.TRIMRANGE
+     - **Yes**
+
    * - _xlfn.UNIQUE
      - **Yes**
 
@@ -1337,7 +1343,7 @@ Future functions
    * - _xlfn.XMATCH
      - **Yes**
 
-   * - :rspan:`13` Math and Trig
+   * - :rspan:`14` Math and Trig
      - _xlfn.ACOT
      - **Yes**
 
@@ -1372,6 +1378,9 @@ Future functions
      - **Yes**
 
    * - _xlfn.FLOOR.MATH
+     - **Yes**
+
+   * - _xlfn.PERCENTOF
      - **Yes**
 
    * - _xlfn.SEC
@@ -1567,11 +1576,26 @@ Future functions
    * - _xlfn.Z.TEST
      - **Yes**
 
-   * - :rspan:`4` Text and Data
-     - _xlfn.CONCAT
+   * - :rspan:`10` Text and Data
+     - _xlfn.ARRAYTOTEXT
+     - **Yes**
+
+   * - _xlfn.CONCAT
+     - **Yes**
+
+   * - _xlfn.ENCODEURL
      - **Yes**
 
    * - _xlfn.NUMBERVALUE
+     - **Yes**
+
+   * - _xlfn.REGEXEXTRACT
+     - **Yes**
+
+   * - _xlfn.REGEXREPLACE
+     - **Yes**
+
+   * - _xlfn.REGEXTEST
      - **Yes**
 
    * - _xlfn.TEXTJOIN
@@ -1581,4 +1605,7 @@ Future functions
      - **Yes**
 
    * - _xlfn.UNICODE
+     - **Yes**
+
+   * - _xlfn.VALUETOTEXT
      - **Yes**

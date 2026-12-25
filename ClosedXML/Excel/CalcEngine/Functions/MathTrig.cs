@@ -86,6 +86,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MROUND", 2, 2, Adapt(MRound), FunctionFlags.Scalar);
             ce.RegisterFunction("MULTINOMIAL", 1, 255, AdaptMultinomial(Multinomial), FunctionFlags.Scalar, AllowRange.All);
             ce.RegisterFunction("ODD", 1, 1, Adapt(Odd), FunctionFlags.Scalar);
+            ce.RegisterFunction("PERCENTOF", 2, 2, PercentOf, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("PI", 0, 0, Adapt(Pi), FunctionFlags.Scalar);
             ce.RegisterFunction("POWER", 2, 2, Adapt(Power), FunctionFlags.Scalar);
             ce.RegisterFunction("PRODUCT", 1, 255, Product, FunctionFlags.Range, AllowRange.All);
@@ -1010,6 +1011,16 @@ namespace ClosedXML.Excel.CalcEngine
                 111 => Statistical.VarP(ctx, args, TallyNumbers.Subtotal100),
                 _ => throw new UnreachableException(),
             };
+        }
+
+        private static AnyValue PercentOf(CalcContext ctx, Span<AnyValue> args)
+        {
+            var subset = Sum(ctx, args[..1]);
+            if (subset.IsError)
+                return subset;
+
+            var all = Sum(ctx, args[1..]);
+            return all.IsError ? all : AnyValue.BinaryDiv(subset, all, ctx);
         }
 
         private static AnyValue Sum(CalcContext ctx, Span<AnyValue> args)

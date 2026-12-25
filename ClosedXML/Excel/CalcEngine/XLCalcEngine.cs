@@ -1184,6 +1184,7 @@ namespace ClosedXML.Excel.CalcEngine
             ArrayShape.Register(fr);
             MathTrig.Register(fr);
             Text.Register(fr);
+            RegularExpressions.Register(fr);
             Statistical.Register(fr);
             Distributions.Register(fr);
             Regression.Register(fr);

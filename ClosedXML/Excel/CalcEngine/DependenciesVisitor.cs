@@ -190,7 +190,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY,
             // LET, LAMBDA, TAKE, DROP, IFS, SWITCH, TRIMRANGE. Only these functions and a call of a lambda are allowed to
-            // return references, per grammar. The calculation does not have TRIMRANGE.
+            // return references, per grammar.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
             if (XLHelper.FunctionComparer.Equals(node.Name, "INDIRECT") ||
@@ -258,7 +258,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return VisitResultFunction(context, node, static (i, count) => i > 0 && (i % 2 == 0 || i == count - 1));
 
             // The result is a reference to a part of the array.
-            if (XLHelper.FunctionComparer.Equals(node.Name, "TAKE") || XLHelper.FunctionComparer.Equals(node.Name, "DROP"))
+            if (XLHelper.FunctionComparer.Equals(node.Name, "TAKE") || XLHelper.FunctionComparer.Equals(node.Name, "DROP") ||
+                XLHelper.FunctionComparer.Equals(node.Name, "TRIMRANGE"))
                 return VisitResultFunction(context, node, static (i, _) => i == 0);
 
             if (node.Parameters.Count == 3 &&

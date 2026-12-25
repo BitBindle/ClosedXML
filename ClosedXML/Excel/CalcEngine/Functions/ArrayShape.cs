@@ -22,6 +22,7 @@ internal static class ArrayShape
         ce.RegisterFunction("TAKE", 2, 3, Take, ArrayFlags, AllowRange.Only, 0); // Returns rows or columns from the start or the end of an array
         ce.RegisterFunction("TOCOL", 1, 3, ToCol, ArrayFlags, AllowRange.Only, 0); // Returns the items of an array in one column
         ce.RegisterFunction("TOROW", 1, 3, ToRow, ArrayFlags, AllowRange.Only, 0); // Returns the items of an array in one row
+        ce.RegisterFunction("TRIMRANGE", 1, 3, TrimRange, ArrayFlags, AllowRange.Only, 0); // Removes the blank rows and columns at the edges of an array
         ce.RegisterFunction("VSTACK", 1, 254, VStack, ArrayFlags, AllowRange.All); // Puts arrays one below the other in one array
         ce.RegisterFunction("WRAPCOLS", 2, 3, WrapCols, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in columns of a given size
         ce.RegisterFunction("WRAPROWS", 2, 3, WrapRows, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in rows of a given size
@@ -135,6 +136,96 @@ internal static class ArrayShape
             first = size - count;
 
         return true;
+    }
+
+    private static AnyValue TrimRange(CalcContext ctx, Span<AnyValue> args)
+    {
+        // If the array is a reference, the result is also a reference, as for TAKE.
+        Array? array = null;
+        XLError error;
+        var hasArea = args[0].TryPickArea(out var area, out _);
+        if ((!hasArea && !TryGetArray(args[0], ctx, out array, out error)) ||
+            !TryGetEdges(args, 1, ctx, out var trimsTop, out var trimsBottom, out error) ||
+            !TryGetEdges(args, 2, ctx, out var trimsLeft, out var trimsRight, out error))
+            return error;
+
+        if (!(hasArea ? TryGetUsedArea(ctx, area) : TryGetUsedArea(ctx, array!)).TryPickT0(out var used, out error))
+            return error;
+
+        var full = hasArea ? Area.FromRangeAddress(area) : new Area(1, 1, array!.Height, array.Width);
+        var part = new Area(
+            trimsTop ? used.TopRow : full.TopRow,
+            trimsLeft ? used.LeftColumn : full.LeftColumn,
+            trimsBottom ? used.BottomRow : full.BottomRow,
+            trimsRight ? used.RightColumn : full.RightColumn);
+        if (part == full)
+            return args[0];
+
+        return hasArea
+            ? new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, part))
+            : new SlicedArray(array!, part.TopRow - 1, part.Height, part.LeftColumn - 1, part.Width);
+
+        // 0 is no edge, 1 is the first edge, 2 is the last edge and 3 is both edges.
+        static bool TryGetEdges(Span<AnyValue> args, int index, CalcContext ctx, out bool trimsFirst, out bool trimsLast, out XLError error)
+        {
+            trimsFirst = trimsLast = false;
+            if (!TryGetNumber(args, index, 3, ctx, out var edges, out error))
+                return false;
+
+            edges = Math.Truncate(edges);
+            trimsFirst = edges is 1 or 3;
+            trimsLast = edges is 2 or 3;
+            error = XLError.IncompatibleValue;
+            return edges is >= 0 and <= 3;
+        }
+    }
+
+    /// <summary>
+    /// Get the smallest area with all cells that are not blank. It reads only the used cells, so a reference can be a full sheet.
+    /// </summary>
+    private static OneOf<Area, XLError> TryGetUsedArea(CalcContext ctx, XLRangeAddress area)
+    {
+        var sheet = area.Worksheet ?? ctx.Worksheet;
+        Area? used = null;
+        var cells = sheet.Internals.CellsCollection.ForValuesAndFormulas(Area.FromRangeAddress(area));
+        while (cells.MoveNext())
+        {
+            ctx.ThrowIfCancelled();
+            var point = cells.Current;
+            if (!ctx.GetCellValue(sheet, point.Row, point.Column).IsBlank)
+                used = Extend(used, point);
+        }
+
+        return used is { } result ? result : XLError.CellReference;
+    }
+
+    private static OneOf<Area, XLError> TryGetUsedArea(CalcContext ctx, Array array)
+    {
+        // The calculation of a cell can increase the used size.
+        Area? used = null;
+        for (var row = 0; row < array.UsedHeight; ++row)
+        {
+            ctx.ThrowIfCancelled();
+            for (var column = 0; column < array.UsedWidth; ++column)
+            {
+                if (!array[row, column].IsBlank)
+                    used = Extend(used, new Point(row + 1, column + 1));
+            }
+        }
+
+        // Excel has no reference to zero cells.
+        return used is { } result ? result : XLError.CellReference;
+    }
+
+    private static Area Extend(Area? area, Point point)
+    {
+        return area is { } used
+            ? new Area(
+                Math.Min(used.TopRow, point.Row),
+                Math.Min(used.LeftColumn, point.Column),
+                Math.Max(used.BottomRow, point.Row),
+                Math.Max(used.RightColumn, point.Column))
+            : new Area(point, point);
     }
 
     private static AnyValue Expand(CalcContext ctx, Span<AnyValue> args)
