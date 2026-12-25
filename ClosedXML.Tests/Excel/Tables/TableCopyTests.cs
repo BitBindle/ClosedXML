@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.Tables;
@@ -195,8 +196,66 @@ public class TableCopyTests
         ws.Range("A1:B10").CreateTable("Other");
 
         Assert.Throws<InvalidOperationException>(() => ws.Range("B8:C12").CreateTable());
+        Assert.Throws<InvalidOperationException>(() => ws.Range("B8:C12").AsTable());
+        Assert.Throws<InvalidOperationException>(() => ws.Range("B8:C12").SetAutoFilter());
 
         Assert.AreEqual("Other", ws.Tables.Single().Name);
+        Assert.IsFalse(ws.AutoFilter.IsEnabled);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Load_accepts_tables_whose_blank_cells_overlap()
+    {
+        using var ms = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Range("A1:B10").CreateTable("Other");
+            ws.Range("D4:E8").CreateTable("WithoutHeader").ShowHeaderRow = false;
+            wb.SaveAs(ms);
+        }
+
+        using (var package = SpreadsheetDocument.Open(ms, true))
+        {
+            var part = package.WorkbookPart!.WorksheetParts.Single().TableDefinitionParts.Single(p => p.Table!.Name == "WithoutHeader");
+            part.Table!.Reference = "A5:B8";
+        }
+
+        ms.Position = 0;
+        using var loaded = new XLWorkbook(ms);
+        CollectionAssert.AreEquivalent(new[] { "Other", "WithoutHeader" }, loaded.Worksheets.Single().Tables.Select(table => table.Name));
+    }
+
+    [Test]
+    [Issue("235")]
+    public void Copy_of_a_table_with_equal_header_texts_does_not_change_the_target()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("A", "A"), (1, 2) });
+        var table = ws.Range("A1:B2").CreateTable();
+        var target = wb.AddWorksheet();
+
+        Assert.Throws<ArgumentException>(() => table.CopyTo(target));
+
+        Assert.IsNull(target.RangeUsed());
+        Assert.IsEmpty(target.Tables);
+    }
+
+    [Test]
+    [Issue("235")]
+    public void Copy_does_not_hide_a_sparkline_beside_the_table()
+    {
+        using var wb = new XLWorkbook();
+        var table = AddTable(wb);
+        table.AutoFilter.Column(1).AddFilter(20);
+        var target = wb.AddWorksheet();
+        target.SparklineGroups.Add("D3", "F10:H10");
+
+        table.CopyTo(target);
+
+        Assert.IsEmpty(GetHiddenRows(target));
     }
 
     private static IXLTable AddTable(XLWorkbook wb)

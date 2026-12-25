@@ -1584,6 +1584,9 @@ namespace ClosedXML.Excel
                 sheet.CheckRangeNotOverlappingOtherEntities(sheet.Range(Area));
             }
 
+            // A table with two equal header texts has no fields. The read throws before the first change.
+            _ = FieldNames;
+
             var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
             var copy = CopyTo(sheet, copyData: true, name);
 
@@ -1673,7 +1676,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Copy the conditions of the filter and its hidden rows, also the ones that the user hid. A hidden row also hides
-        /// the cells beside the table. If such a cell has a content, copy nothing, because conditions without their hidden
+        /// the cells beside the table. If such a cell has content, copy nothing, because conditions without their hidden
         /// rows are not consistent.
         /// </summary>
         private void CopyFilterTo(XLTable newTable)
@@ -1709,7 +1712,7 @@ namespace ClosedXML.Excel
 
             bool HasContent(int rowNumber, int firstColumn, int lastColumn)
             {
-                return !targetSheet.Range(rowNumber, firstColumn, rowNumber, lastColumn).IsEmpty(XLCellsUsedOptions.AllContents);
+                return !targetSheet.Range(rowNumber, firstColumn, rowNumber, lastColumn).IsEmpty(XLCellsUsedOptions.AllContents | XLCellsUsedOptions.Sparklines);
             }
         }
 

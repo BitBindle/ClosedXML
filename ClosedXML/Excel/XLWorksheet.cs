@@ -1750,6 +1750,8 @@ namespace ClosedXML.Excel
 
         public IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter = true)
         {
+            CheckRangeNotOverlappingOtherEntities(range);
+
             // The load does not use this method, so a file with such a table still loads.
             if (addToTables)
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
@@ -1759,7 +1761,8 @@ namespace ClosedXML.Excel
 
         internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean keepArea = false)
         {
-            CheckRangeNotOverlappingOtherEntities(range);
+            // The other callers already checked all cells. A file can have tables whose blank cells overlap, so the load permits them.
+            CheckRangeNotOverlappingOtherEntities(range, onlyCellsWithContent: true);
             XLRangeAddress rangeAddress;
 
             // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
@@ -1822,16 +1825,22 @@ namespace ClosedXML.Excel
             _rangeRepository.Store(ref key, table);
         }
 
-        internal void CheckRangeNotOverlappingOtherEntities(XLRange range)
+        internal void CheckRangeNotOverlappingOtherEntities(XLRange range, bool onlyCellsWithContent = false)
         {
-            // Check that the range doesn't overlap with any existing tables. The cells of a table can be blank.
-            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeAddress.IsValid && t.Intersects(range));
-            if (firstOverlappingTable != null)
-                throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
+            CheckRangeNotOverlappingTables(range, onlyCellsWithContent);
 
             // Check that the range doesn't overlap with any filters
             if (AutoFilter.IsEnabled && this.AutoFilter.Range?.Intersects(range) == true)
                 throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} overlaps with the worksheet's autofilter.");
+        }
+
+        /// <param name="range">The range of the new table or filter.</param>
+        /// <param name="onlyCellsWithContent">Ignore the blank cells after the last cell with content of a table.</param>
+        internal void CheckRangeNotOverlappingTables(IXLRangeBase range, bool onlyCellsWithContent = false)
+        {
+            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeAddress.IsValid && (onlyCellsWithContent ? t.RangeUsed() : t)?.Intersects(range) == true);
+            if (firstOverlappingTable != null)
+                throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
         }
 
         private IXLRange GetRangeForSort()
