@@ -124,9 +124,30 @@ namespace ClosedXML.Excel
 
             bool HasSameGroup(IXLCell cell, XLFilterColumn _)
             {
-                var cachedValue = cell.CachedValue;
-                return cachedValue.IsDateTime && GetGroupStart(cachedValue.GetDateTime(), dateTimeGrouping) == groupStart;
+                return TryGetDate(cell, out var cellDate) && GetGroupStart(cellDate, dateTimeGrouping) == groupStart;
             }
+        }
+
+        /// <summary>
+        /// Gets the date of the cell that a filter compares with a date group. The calculation of a formula gives a number for a
+        /// date, so a number with a date format is also a date.
+        /// </summary>
+        internal static bool TryGetDate(IXLCell cell, out DateTime date)
+        {
+            date = default;
+            var value = cell.CachedValue;
+            var isDate = value.IsDateTime || (value.IsNumber && value.GetNumber() >= 0 &&
+                                              ((XLCell)cell).GetFormat().NumberFormat.GetNumberDataType() == XLDataType.DateTime);
+            if (!isDate)
+                return false;
+
+            // A DateTime can't have the day 1900-02-29 of Excel or a date after the year 9999.
+            var serialDate = value.GetUnifiedNumber();
+            if (serialDate is >= 60 and < 61 || !serialDate.IsValidOADateNumber())
+                return false;
+
+            date = serialDate.ToSerialDateTime();
+            return true;
         }
 
         /// <summary>

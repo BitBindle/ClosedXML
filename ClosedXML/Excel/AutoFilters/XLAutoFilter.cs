@@ -97,30 +97,19 @@ namespace ClosedXML.Excel
             if (!IsEnabled)
                 return this;
 
-            // Recalculate shown / hidden rows
-            var range = RequiredRange;
-            var rows = range.Rows(2, range.RowCount());
-            rows.ForEach(row =>
-                row.WorksheetRow().Unhide()
-            );
-
+            CalculateFormulas(_columns.Values.Where(static column => column.HasFilters));
             foreach (var filterColumn in _columns.Values)
                 filterColumn.Refresh();
 
-            foreach (IXLRangeRow row in rows)
+            // The calculation or a condition can throw. So check all rows before the first change of a row.
+            var range = RequiredRange;
+            var rows = range.Rows(2, range.RowCount()).Select(row => (row, IsMatch: MatchesConditions(row))).ToList();
+            foreach (var (row, isMatch) in rows)
             {
-                var rowMatch = true;
-
-                foreach (var (columnIndex, column) in _columns)
-                {
-                    var cell = row.Cell(columnIndex);
-                    var columnFilterMatch = column.Check(cell);
-                    rowMatch &= columnFilterMatch;
-
-                    if (!rowMatch) break;
-                }
-
-                if (!rowMatch) row.WorksheetRow().Hide();
+                if (isMatch)
+                    row.WorksheetRow().Unhide();
+                else
+                    row.WorksheetRow().Hide();
             }
 
             OnHiddenRowsChanged();
@@ -128,6 +117,40 @@ namespace ClosedXML.Excel
         }
 
         #endregion IXLAutoFilter Members
+
+        private bool MatchesConditions(IXLRangeRow row)
+        {
+            foreach (var (columnIndex, column) in _columns)
+            {
+                if (!column.Check(row.Cell(columnIndex)))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Calculate the changed formulas, if a cell of the columns needs it. The filters read the stored values. A formula with
+        /// <c>SUBTOTAL</c> gets the result for the rows that are visible before the filter changes them.
+        /// </summary>
+        internal void CalculateFormulas(IEnumerable<XLFilterColumn> columns)
+        {
+            var range = (XLRangeBase)RequiredRange;
+            var area = Area.FromRangeAddress(range.RangeAddress);
+            if (area.Height < 2)
+                return;
+
+            var columnAreas = columns.Select(column => column.GetDataArea(area)).ToList();
+            if (columnAreas.Count == 0)
+                return;
+
+            // The spill range of a dynamic array formula in a different column can fill a cell without a formula.
+            var sheet = range.Worksheet;
+            if (sheet.Internals.CellsCollection.FormulaSlice.Spills.Count > 0)
+                sheet.Workbook.CalcEngine.CalculateSpills(sheet.Workbook);
+
+            range.CalculateFormulasIn(columnAreas);
+        }
 
         /// <summary>
         /// Tell the calculation engine about a change of the range or of the state. A filter without a condition hides no row.

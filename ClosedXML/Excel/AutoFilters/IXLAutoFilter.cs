@@ -138,8 +138,14 @@ namespace ClosedXML.Excel
         /// and hide the ones that don't satisfy conditions.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// Filter is generally automatically applied on a filter change. This method could be
         /// called after a cell value change or row deletion.
+        /// </para>
+        /// <para>
+        /// The method and a filter change calculate the changed formulas, if a cell of a column with a condition needs it. If a
+        /// formula fails, the filter uses the stored value of its cell. A calculation, a load and a save do not apply the filter.
+        /// </para>
         /// </remarks>
         IXLAutoFilter Reapply();
 

@@ -178,6 +178,11 @@ namespace ClosedXML.Excel
         #endregion IXLFilterColumn Members
 
         /// <summary>
+        /// Does the column have a condition that ClosedXML applies? It does not apply the <see cref="OtherFilter"/>.
+        /// </summary>
+        internal Boolean HasFilters => _filters.Count > 0;
+
+        /// <summary>
         /// Is the button of the column hidden?
         /// </summary>
         internal Boolean HiddenButton { get; set; }
@@ -285,6 +290,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the area of the column below the header cell.
+        /// </summary>
+        /// <param name="filterArea">The area of the autofilter. It has at least one row below the header row.</param>
+        internal Area GetDataArea(Area filterArea)
+        {
+            var column = filterArea.LeftColumn + _column - 1;
+            return new Area(filterArea.TopRow + 1, column, filterArea.BottomRow, column);
+        }
+
+        /// <summary>
         /// Get the used cells of the column below the header cell.
         /// </summary>
         private IEnumerable<IXLCell> GetColumnCells()
@@ -333,13 +348,20 @@ namespace ClosedXML.Excel
 
         private void SetAverage(Boolean aboveAverage, Boolean reapply)
         {
+            // `Average` is recalculated during reapply, so no need to calculate it twice.
+            var average = double.NaN;
+            if (!reapply)
+            {
+                // A cancellation can stop the calculation. The column then keeps its filter.
+                _autoFilter.CalculateFormulas([this]);
+                average = GetAverageFilterValue();
+            }
+
             ResetFilter(XLFilterType.Dynamic);
             DynamicType = aboveAverage
                 ? XLFilterDynamicType.AboveAverage
                 : XLFilterDynamicType.BelowAverage;
-
-            // `Average` is recalculated during reapply, so no need to calculate it twice.
-            DynamicValue = reapply ? double.NaN : GetAverageFilterValue();
+            DynamicValue = average;
             _filterValue = DynamicValue;
             AddFilter(XLFilter.CreateAverage(DynamicValue, aboveAverage), reapply);
         }

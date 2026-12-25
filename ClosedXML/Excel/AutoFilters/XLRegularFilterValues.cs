@@ -51,14 +51,9 @@ namespace ClosedXML.Excel
             if (_texts.Count > 0 && _texts.Contains(XLFilter.GetContent(cell)))
                 return true;
 
-            if (_dateGroups.Count == 0)
+            if (_dateGroups.Count == 0 || !XLFilter.TryGetDate(cell, out var date))
                 return false;
 
-            var value = cell.CachedValue;
-            if (!value.IsDateTime)
-                return false;
-
-            var date = value.GetDateTime();
             foreach (var (grouping, dates) in _dateGroups)
             {
                 if (dates.Contains(XLFilter.GetGroupStart(date, grouping)))
