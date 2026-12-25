@@ -225,7 +225,6 @@ namespace ClosedXML.Excel
                 return false;
         }
 
-
         #region ISheetListner
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)

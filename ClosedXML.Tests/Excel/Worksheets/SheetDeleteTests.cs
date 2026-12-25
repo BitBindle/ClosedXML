@@ -17,6 +17,8 @@ public class SheetDeleteTests
     [TestCase("source!$A$1+B1", "#REF!+B1")]
     [TestCase("SUM(Source!A1:A3,Other!A1)", "SUM(#REF!,Other!A1)")]
     [TestCase("Source!Local*2", "#REF!*2")]
+    [TestCase("SUM(Source!A1#)", "SUM(#REF!)")]
+    [TestCase("SUM(Source!A1# Area)", "SUM(#REF! Area)")]
     [TestCase("\"Source!A1\"", "\"Source!A1\"")]
     [TestCase("Source2!A1", "Source2!A1")]
     [TestCase("A2", "A2")]
@@ -30,6 +32,84 @@ public class SheetDeleteTests
         wb.Worksheet("Source").Delete();
 
         Assert.AreEqual(expected, cell.FormulaA1);
+    }
+
+    [Test]
+    [Issue("240")]
+    public void Spill_of_a_deleted_cell_keeps_the_intersection_operator()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet("Target");
+        ws.Cell("C5").FormulaA1 = "SUM(H9# Area)";
+        ws.Cell("C6").FormulaA1 = "SUM(XFD9# Area)";
+
+        ws.Range("H9:H9").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        ws.Range("G9:G9").InsertColumnsBefore(1);
+
+        Assert.AreEqual("SUM(#REF! Area)", ws.Cell("C5").FormulaA1);
+        Assert.AreEqual("SUM(#REF! Area)", ws.Cell("C6").FormulaA1);
+    }
+
+    [Test]
+    [Issue("240")]
+    public void Dynamic_array_formula_has_an_error_after_the_delete_of_its_sheet()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet("Target");
+        ws.Cell("C5").SetDynamicFormulaA1("Source!A1:A3");
+        Assert.AreEqual(7, ws.Cell("C7").Value);
+
+        wb.Worksheet("Source").Delete();
+
+        Assert.AreEqual("#REF!", ws.Cell("C5").FormulaA1);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("C5").Value);
+        Assert.AreEqual(Blank.Value, ws.Cell("C7").Value);
+    }
+
+    [Test]
+    [Issue("240")]
+    public void Data_table_does_not_change_after_the_delete_of_a_different_sheet()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet("Target");
+        ws.SetDataTable(XLCellFormula.DataTable1D(Area.Parse("F5:G6"), new Point(1, 1), false, true));
+        var formula = ws.Internals.CellsCollection.FormulaSlice.Get(new Point(5, 6));
+
+        wb.Worksheet("Source").Delete();
+
+        Assert.AreSame(formula, ws.Internals.CellsCollection.FormulaSlice.Get(new Point(5, 6)));
+        Assert.AreEqual(new Point(1, 1), formula.Input1);
+    }
+
+    [Test]
+    [Issue("240")]
+    public void Format_of_a_pivot_table_has_an_error_after_the_delete_of_its_sheet()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet("Target");
+        ws.Cell("H1").InsertData(new object[] { ("Name", "Value"), ("a", 1) });
+        var pivotTable = (XLPivotTable)ws.PivotTables.Add("Pivot", ws.Cell("M1"), ws.Range("H1:I2"));
+        var format = new XLConditionalFormat(ws, new XLAreaList(Area.Parse("N2:N3")));
+        format.WhenIsTrue("=Source!A1=1").Fill.SetBackgroundColor(XLColor.Yellow);
+        pivotTable.AddConditionalFormat(new XLPivotConditionalFormat(format));
+
+        wb.Worksheet("Source").Delete();
+
+        Assert.AreEqual("#REF!=1", format.Values[1].Value);
+    }
+
+    [Test]
+    [Issue("240")]
+    public void Delete_of_two_sheets_changes_the_references_to_both()
+    {
+        using var wb = CreateWorkbook();
+        var cell = wb.Worksheet("Target").Cell("C5");
+        cell.FormulaA1 = "Source!A1+Other!A1+Source2!A1";
+
+        wb.Worksheet("Source").Delete();
+        wb.Worksheet("Other").Delete();
+
+        Assert.AreEqual("#REF!+#REF!+Source2!A1", cell.FormulaA1);
     }
 
     [Test]
