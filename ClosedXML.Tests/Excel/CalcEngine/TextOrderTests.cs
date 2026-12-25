@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
@@ -257,7 +258,7 @@ internal class TextOrderTests
         // Thai ignores spaces. One Arabic character is the same as letters with spaces.
         string[] others =
         [
-            "a b!", "a  b", "\u0E01 \u0E02", "\u0E01\u0E02", "\u0E01\u0E02!", "\u0E40\u0E01", "\u0E40\u0E01 !", " \u0640", " \u0AFC", " \u0E4A", " \u200D", "\uFDFA", "\uFDFA!", "\uFDFB",
+            "a b!", "a  b", "\u0E01 \u0E02", "\u0E01\u0E02", "\u01FD", "ae\u0301", "\u01FC!", "\u2260", "=\u0338", "=\u0338!", "\uFFFE", "x\uFFFE-", "\uFFFF", "\u0E01\u0E02!", "\u0E40\u0E01", "\u0E40\u0E01 !", " \u0640", " \u0AFC", " \u0E4A", " \u200D", "\uFDFA", "\uFDFA!", "\uFDFB",
             "\u0635\u0644\u0649 \u0628", "\u0635\u0644\u0649 \u0628!", "\u062C\u0644 \u062C", "\u062C\u0644 \u062C!",
             "\uAC00", "\u1100\u1161", "\uAC00-", "\u1100\u1161-", "\u09CB-", "\u09C7\u09BE-", "a\u200D-", "\u33A1-", "m2-", "\u2116-", "No-",
         ];
@@ -299,7 +300,15 @@ internal class TextOrderTests
     [TestCase("en-US", "\u33A1-", "m2-", 0)]
     [TestCase("en-US", "a\u200D-", "a-", 0)]
     [TestCase("en-US", "\uD834\uDD5E-", "\uD834\uDD57\uD834\uDD65-", 0)]
-    [TestCase("en-US", "a\uD834-", "a\uD834", 1)]
+    [TestCase("en-US", "\u01FD", "\u00E6\u0301", 0)]
+    [TestCase("en-US", "\u01FD-", "ae\u0301-", 0)]
+    [TestCase("en-US", "\u01FC", "\u00E6", 1)]
+    [TestCase("en-US", "\u01FCb", "aec", -1)]
+    [TestCase("da-DK", "\u01E3-", "\u00E6\u0304-", 0)]
+    [TestCase("da-DK", "\u01FD", "z", 1)]
+    [TestCase("en-US", "a\u2260b", "a=\u0338b", 0)]
+    [TestCase("en-US", "a\u2260b", "a=b", 1)]
+    [TestCase("en-US", "x\uFFFE-", "x\uFFFE", 1)]
     [TestCase("en-US", "2\u2082", "2\u00B2", -1)]
     [TestCase("en-US", "m2", "\u33A1", 0)]
     [TestCase("en-US", "\u33A1", "m\u00B2", -1)]
@@ -316,6 +325,48 @@ internal class TextOrderTests
         Assert.AreEqual(expected == 0, comparer.Equals(left, right));
         if (expected == 0)
             Assert.AreEqual(comparer.GetHashCode(left), comparer.GetHashCode(right));
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Same_characters_of_Unicode_are_the_same([Values("en-US", "da-DK", "th-TH", "hu-HU")] string culture, [Values("{0}", "a {0}-", "-{0}a")] string format)
+    {
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture));
+        for (var c = 0; c < char.MaxValue; ++c)
+        {
+            // Normalize throws for a surrogate and for a code that is not a character.
+            var character = (char)c;
+            if (char.IsSurrogate(character) || char.GetUnicodeCategory(character) == UnicodeCategory.OtherNotAssigned)
+                continue;
+
+            var decomposed = character.ToString().Normalize(NormalizationForm.FormD);
+            if (decomposed == character.ToString())
+                continue;
+
+            var left = string.Format(format, character);
+            var right = string.Format(format, decomposed);
+            if (!comparer.Equals(left, right) || comparer.GetHashCode(left) != comparer.GetHashCode(right))
+                Assert.Fail($"U+{c:X4}");
+        }
+    }
+
+    [Test]
+    [Issue("253")]
+    public void Each_character_has_an_order([Values("en-US", "")] string culture)
+    {
+        // This includes the halves of the surrogate pairs and the codes that are not characters.
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture));
+        for (var c = 0; c <= char.MaxValue; ++c)
+        {
+            var character = (char)c;
+            if (character is '-')
+                continue;
+
+            var left = character + "a";
+            var right = character + "A-";
+            if (comparer.Compare(left, right) >= 0 || comparer.Compare(right, left) <= 0 || comparer.Equals(left, right))
+                Assert.Fail($"U+{c:X4}");
+        }
     }
 
     [Test]

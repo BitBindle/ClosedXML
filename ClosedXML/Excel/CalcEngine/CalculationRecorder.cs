@@ -37,10 +37,10 @@ internal sealed class CalculationRecorder
     /// </summary>
     private static readonly (string Letter, string Replacement)[] LettersOfAlphabets =
     {
-        ("æÆ", "ae"),
+        ("æÆǽǼǣǢ", "ae"),
         ("œŒ", "oe"),
         ("þÞ", "th"),
-        ("åÅ\u212B\u030A", "aa"),
+        ("åÅǻǺ\u212B\u030A", "aa"),
     };
 
     /// <summary>

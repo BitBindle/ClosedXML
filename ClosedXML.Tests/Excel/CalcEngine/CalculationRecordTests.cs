@@ -78,6 +78,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"OE\"<>\"\u0153\"", Locale)]
         [TestCase("\"\u00DEor\"=\"thor\"", Locale)]
         [TestCase("\"\u00E5\"=\"aa\"", Locale)]
+        [TestCase("\"\u01FD\"=\"ae\u0301\"", Locale)]
         [TestCase("\"\uFB01\"=\"FI\"", Locale)]
         [TestCase("\"\uFB03\"=\"FFI\"", Locale)]
         [TestCase("\"Mar\u00EDa\"=\"MAR\u00CDA\"", Locale)]
