@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using ClosedXML.Excel.Cells;
 using DocumentFormat.OpenXml;
 
@@ -86,11 +87,8 @@ namespace ClosedXML.Excel
                     AddError(value.GetError());
                     break;
                 case XLDataType.DateTime:
-                    AddDateTime(value.GetDateTime());
-                    break;
                 case XLDataType.TimeSpan:
-                    var timeSpan = value.GetTimeSpan().ToSerialDateTime().ToSerialDateTime();
-                    AddDateTime(timeSpan);
+                    AddDateTime(XLPivotCacheValue.ToPivotDate(value));
                     break;
                 default:
                     throw new UnreachableException();
@@ -136,6 +134,40 @@ namespace ClosedXML.Excel
                 yield return value.GetCellValue(_stringStorage, this);
             }
         }
+
+        /// <summary>
+        /// Get the dates of the items that can be one day too late.
+        /// </summary>
+        /// <seealso cref="XLPivotCacheValue.CanBeLate"/>
+        internal IEnumerable<DateTime> GetEarlyDates()
+        {
+            return _values.Where(static value => value.CanBeLate).Select(static value => value.GetDateTime());
+        }
+
+        /// <summary>
+        /// Create a copy with the correct dates for the items of an old ClosedXML version. The dates are one day too late.
+        /// </summary>
+        internal XLPivotCacheSharedItems CopyWithEarlierDates()
+        {
+            var copy = Copy();
+            copy.MoveEarlyDates();
+            return copy;
+        }
+
+        /// <inheritdoc cref="CopyWithEarlierDates"/>
+        internal void MoveEarlyDates()
+        {
+            for (var i = 0; i < _values.Count; ++i)
+            {
+                if (_values[i].CanBeLate)
+                    _values[i] = XLPivotCacheValue.ForDateTime(_values[i].GetDateTime().AddDays(-1));
+            }
+        }
+
+        /// <summary>
+        /// Has an item an element from the file? ClosedXML writes only values, so a different program wrote the items.
+        /// </summary>
+        internal bool HasElements => _elements is not null;
 
         internal XLPivotCacheValue GetValue(uint index)
         {

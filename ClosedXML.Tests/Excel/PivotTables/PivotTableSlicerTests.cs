@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -41,6 +42,130 @@ internal class PivotTableSlicerTests
         // The filter does not include the new value. Without a filter, all values are selected.
         var expected = selection == "k,j,l" ? "k,l,n" : selection.Replace(",j", "");
         AssertAllSaves(wb, file => AssertSlicer(file, expected, "k,l,n"));
+    }
+
+    /// <summary>
+    /// Excel writes the time 14:30 as 1899-12-30T14:30 to the shared items. Old ClosedXML versions wrote 1899-12-31T14:30. They wrote the
+    /// value and not the index to the records. A cell can have the same number as a date.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Refresh_keeps_the_selected_times(
+        [Values("Excel", "old version", "new version")] string source,
+        [Values("row", "column", "filter", "none")] string axis,
+        [Values("14:30:00", "1.14:30:00", "14:30:00,1.14:30:00")] string selection,
+        [Values] bool hasDates)
+    {
+        using var file = CreateFile(selection, ["14:30:00", "1.14:30:00", "08:00:00"], axis: axis);
+        using (var document = SpreadsheetDocument.Open(file, true))
+            SetSource(document, source, hasDates);
+
+        using var wb = new XLWorkbook(file);
+        SetValues(wb, GetValue(2, 0), GetValue(1, 14.5), GetValue(0, 14.5), GetValue(0, 10));
+
+        GetPivotTable(wb).PivotCache.Refresh();
+
+        var expected = selection.Split(',').Select(value => value == "14:30:00" ? "1899-12-30T14:30:00" : "1899-12-31T14:30:00");
+        AssertAllSaves(wb, saved => AssertSlicer(saved, string.Join(",", expected), "1899-12-30T10:00:00,1899-12-30T14:30:00,1899-12-31T14:30:00,1900-01-01T00:00:00"));
+
+        XLCellValue GetValue(int days, double hours)
+        {
+            var time = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours);
+            return hasDates ? new DateTime(1899, 12, 31) + time : time;
+        }
+    }
+
+    /// <summary>
+    /// A new pivot table must not add shared items for the same times.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Records_of_an_old_version_have_a_shared_item([Values] bool hasDates)
+    {
+        using var file = CreateFile("14:30:00", ["14:30:00", "1.14:30:00", "08:00:00"]);
+        using (var document = SpreadsheetDocument.Open(file, true))
+            SetSource(document, "old version", hasDates);
+
+        using var wb = new XLWorkbook(file);
+
+        Assert.IsFalse(((XLPivotCache)GetPivotTable(wb).PivotCache).GetFieldValues(0).AddSharedItemsOfRecords());
+        // Without a time, the shared items and the records have the same error. Only a refresh can correct it.
+        var (selected, values) = hasDates
+            ? ("1899-12-31T14:30:00", "1899-12-31T08:00:00,1899-12-31T14:30:00,1900-01-01T14:30:00")
+            : ("1899-12-30T14:30:00", "1899-12-30T08:00:00,1899-12-30T14:30:00,1899-12-31T14:30:00");
+        AssertAllSaves(wb, saved => AssertSlicer(saved, selected, values));
+    }
+
+    /// <summary>
+    /// A file can have a pivot table with fewer fields than its cache.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Pivot_table_can_have_fewer_fields_than_its_cache([Values] bool isInSlicer)
+    {
+        using var file = CreateFile("1", ["1", "2", "3"], axis: "none", hasTwoPivotTables: isInSlicer, hasOtherCache: true);
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            // The slicer uses the second field of the cache, and the pivot table has only the first field.
+            var definition = GetCacheDefinition(document, "Other");
+            var cacheFields = definition.CacheFields!.Elements<CacheField>().ToList();
+            cacheFields[1].Remove();
+            definition.CacheFields.PrependChild(cacheFields[1]);
+            foreach (var record in definition.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>())
+            {
+                var value = record.LastChild!;
+                value.Remove();
+                record.PrependChild(value);
+            }
+
+            SetNumbersWithoutSharedItems(document, "Other", fieldIndex: 1, [4, 1]);
+            var pivotFields = GetDefinition(document, "Other").PivotFields!;
+            pivotFields.FirstChild!.Remove();
+            pivotFields.Count = 1;
+            GetDefinition(document, "Other").RowFields!.Elements<Field>().Single().Index = 0;
+        }
+
+        using var wb = new XLWorkbook(file);
+        var cache = wb.Worksheet("Other").PivotTables.Single().PivotCache;
+
+        foreach (var pivotTable in wb.Worksheet("P").PivotTables)
+            pivotTable.PivotCache = cache;
+
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "1", "1,4", pivotTables: isInSlicer ? "PT,PT2" : "PT"));
+    }
+
+    /// <summary>
+    /// The slicer takes the selected values and the rule for new values from the same pivot table.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void New_value_follows_the_pivot_table_with_the_new_filter(
+        [Values("PT", "PT2")] string changedTable,
+        [Values] bool includesNewItems,
+        [Values] bool hasNewSelection,
+        [Values] bool isSavedBetween)
+    {
+        using var file = CreateFile("k", axis: "filter", hasTwoPivotTables: true);
+        using (var document = SpreadsheetDocument.Open(file, true))
+        {
+            foreach (var name in new[] { "PT", "PT2" })
+                GetDefinition(document, name).PivotFields!.Elements<PivotField>().First().IncludeNewItemsInFilter = !includesNewItems;
+        }
+
+        using var wb = new XLWorkbook(file);
+        var filter = wb.Worksheet("P").PivotTables.PivotTable(changedTable).ReportFilters.Single();
+        filter.IncludeNewItemsInFilter = includesNewItems;
+        if (hasNewSelection)
+            filter.AddSelectedValue("l");
+
+        if (isSavedBetween)
+            wb.Save(validate: false);
+
+        SetValues(wb, "k", "j", "l", "n");
+        GetPivotTable(wb).PivotCache.Refresh();
+
+        var expected = "k" + (hasNewSelection ? ",l" : "") + (includesNewItems ? ",n" : "");
+        AssertAllSaves(wb, saved => AssertSlicer(saved, expected, "j,k,l,n", pivotTables: "PT,PT2"));
     }
 
     [Test]
@@ -1051,10 +1176,12 @@ internal class PivotTableSlicerTests
     /// <summary>
     /// Replace the values of the field 'a' by numbers and delete its shared items.
     /// </summary>
-    private static void SetNumbersWithoutSharedItems(SpreadsheetDocument document, string pivotTable, params int[] numbers)
+    private static void SetNumbersWithoutSharedItems(SpreadsheetDocument document, string pivotTable, params int[] numbers) => SetNumbersWithoutSharedItems(document, pivotTable, 0, numbers);
+
+    private static void SetNumbersWithoutSharedItems(SpreadsheetDocument document, string pivotTable, int fieldIndex, int[] numbers)
     {
         var cache = GetCacheDefinition(document, pivotTable);
-        cache.CacheFields!.Elements<CacheField>().First().SharedItems = new SharedItems { ContainsSemiMixedTypes = false, ContainsString = false, ContainsNumber = true, ContainsInteger = true, MinValue = numbers.Min(), MaxValue = numbers.Max() };
+        cache.CacheFields!.Elements<CacheField>().ElementAt(fieldIndex).SharedItems = new SharedItems { ContainsSemiMixedTypes = false, ContainsString = false, ContainsNumber = true, ContainsInteger = true, MinValue = numbers.Min(), MaxValue = numbers.Max() };
         var cacheRecords = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!;
         while (cacheRecords.ChildElements.Count < numbers.Length)
             cacheRecords.AppendChild(cacheRecords.LastChild!.CloneNode(true));
@@ -1062,7 +1189,31 @@ internal class PivotTableSlicerTests
         cacheRecords.Count = (uint)numbers.Length;
         cache.RecordCount = (uint)numbers.Length;
         foreach (var (record, number) in cacheRecords.Elements<PivotCacheRecord>().Zip(numbers))
-            record.ReplaceChild(new NumberItem { Val = number }, record.FirstChild!);
+            record.ReplaceChild(new NumberItem { Val = number }, record.ChildElements[fieldIndex]);
+    }
+
+    /// <summary>
+    /// Change the times of the field <c>a</c> to the content of a different writer.
+    /// </summary>
+    /// <param name="document">The file with the times.</param>
+    /// <param name="source">The writer of the file.</param>
+    /// <param name="hasDates">Did the source have dates with the numbers of the times?</param>
+    private static void SetSource(SpreadsheetDocument document, string source, bool hasDates)
+    {
+        var cache = GetCacheDefinition(document, "PT");
+        var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
+        var records = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().ToList();
+        if (source == "Excel")
+        {
+            for (var i = 0; i < records.Count; i++)
+                records[i].ReplaceChild(new FieldItem { Val = (uint)i }, records[i].FirstChild!);
+        }
+        else if (source == "old version")
+        {
+            var items = sharedItems.Elements<DateTimeItem>();
+            foreach (var item in hasDates ? items.Concat(records.Select(record => (DateTimeItem)record.FirstChild!)) : items)
+                item.Val = item.Val!.Value.AddDays(1);
+        }
     }
 
     private static IXLPivotTable GetPivotTable(XLWorkbook wb) => wb.Worksheet("P").PivotTables.PivotTable("PT");
@@ -1313,7 +1464,7 @@ internal class PivotTableSlicerTests
             data.Cell("C1").InsertData(new[] { "d" });
             for (var i = 0; i < fieldValues.Length; i++)
             {
-                data.Cell(i + 2, 1).Value = XLCellValue.FromObject(int.TryParse(fieldValues[i], out var number) ? number : fieldValues[i]);
+                data.Cell(i + 2, 1).Value = int.TryParse(fieldValues[i], out var number) ? number : TimeSpan.TryParse(fieldValues[i], CultureInfo.InvariantCulture, out var time) ? time : fieldValues[i];
                 data.Cell(i + 2, 2).Value = i;
                 data.Cell(i + 2, 3).Value = new DateTime(2024, i + 1, 1);
             }

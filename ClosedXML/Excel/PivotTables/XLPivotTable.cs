@@ -1843,6 +1843,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void AddMissingItems(int fieldIndex)
         {
+            // A file can have a pivot table with fewer fields than its cache.
+            if (fieldIndex >= _fields.Count)
+                return;
+
             var field = _fields[fieldIndex];
             if (field.Axis is null && field.Items.Count == 0)
                 return;

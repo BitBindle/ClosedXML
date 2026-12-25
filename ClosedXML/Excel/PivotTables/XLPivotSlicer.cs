@@ -48,6 +48,7 @@ internal sealed class XLPivotSlicer
         UnselectedItems = unselectedItems?.Where(item => item >= 0 && item < _sharedCount).ToHashSet() ?? [];
         if (!IsTimeline)
         {
+            _includeNewItems = pivotTables[0].PivotFields[fieldIndex].IncludeNewItemsInFilter;
             foreach (var pivotTable in pivotTables)
                 _filters[pivotTable] = CreateFilter(pivotTable, fieldIndex) with { UnselectedItems = UnselectedItems };
         }
@@ -174,7 +175,10 @@ internal sealed class XLPivotSlicer
         // The user can change the filter of only one pivot table. The slicer has one selection, so it takes the new one.
         var filters = pivotTables.Select(pivotTable => CreateFilter(pivotTable, fieldIndex)).ToList();
         var changed = Enumerable.Range(0, filters.Count).FirstOrDefault(i => filters[i].IsDifferentFrom(_filters[pivotTables[i]]), -1);
-        _includeNewItems = filters[0].IncludeNewItems;
+        var changedNewItems = Enumerable.Range(0, filters.Count).FirstOrDefault(i => filters[i].IncludeNewItems != _filters[pivotTables[i]].IncludeNewItems, -1);
+        if (changed >= 0 || changedNewItems >= 0 || values != Values)
+            _includeNewItems = filters[changed >= 0 ? changed : Math.Max(changedNewItems, 0)].IncludeNewItems;
+
         if (changed >= 0 || values != Values)
         {
             UnselectedItems = filters[Math.Max(changed, 0)].HiddenItems;
@@ -223,7 +227,7 @@ internal sealed class XLPivotSlicer
         var filter = _filters[pivotTable];
         if (cache == Cache)
             filter = new Filter(cache, Values, _sharedCount, UnselectedItems, UnselectedItems, _includeNewItems);
-        else if (cache != filter.Cache && pivotTables.FirstOrDefault(other => other != pivotTable && other.PivotCache == cache) is { } other)
+        else if (cache != filter.Cache && pivotTables.FirstOrDefault(other => other != pivotTable && other.PivotCache == cache && HasField(other)) is { } other)
             filter = CreateFilter(other, fieldIndex);
 
         var unselectedItems = GetUnselectedItems(filter, values);
@@ -264,7 +268,7 @@ internal sealed class XLPivotSlicer
         // A file can have two shared items with the same value. The value is selected if one of them is selected.
         var selection = new Dictionary<XLCellValue, bool>(XLCellValueComparer.OrdinalIgnoreCase);
         var oldIndex = 0;
-        foreach (var value in filter.Values.SharedItems.GetCellValues().Take(filter.SharedCount))
+        foreach (var value in filter.Values.GetSharedValues(values).Take(filter.SharedCount))
             selection[value] = !filter.UnselectedItems.Contains(oldIndex++) || selection.GetValueOrDefault(value);
 
         var result = new HashSet<int>();

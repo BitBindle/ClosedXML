@@ -305,8 +305,7 @@ namespace ClosedXML.Excel.IO
                         XLDataType.Number => new NumberItem { Val = value.GetNumber() },
                         XLDataType.Text => new StringItem { Val = XmlEncoder.EncodeString(value.GetText(), escapeLineFeed: true) },
                         XLDataType.Error => new ErrorItem { Val = value.GetError().ToFileString() },
-                        XLDataType.DateTime => new DateTimeItem { Val = value.GetDateTime() },
-                        XLDataType.TimeSpan => new DateTimeItem { Val = DateTime.FromOADate(value.GetUnifiedNumber()) },
+                        XLDataType.DateTime => new DateTimeItem { Val = fieldValues.SharedItems.GetValue((uint)itemIndex).GetDateTime() },
                         _ => throw new InvalidOperationException()
                     };
                     sharedItems.AppendChild(toAdd);

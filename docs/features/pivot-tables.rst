@@ -239,6 +239,10 @@ from the slicer. If the pivot cache no longer has the field, a save removes the 
 If you change the filter of a pivot table, a save also changes the selection of its slicer. The other
 pivot tables of the slicer keep their filter until the next refresh, so change them too.
 
+A pivot cache has no type for a time. It has the time 14:30 as the date 1899-12-30T14:30, as in Excel.
+`SelectedValues` gets the date that a cell shows for the same number, 1899-12-31T14:30.
+`AddSelectedValue` accepts the time and both dates.
+
 If the source is a table, the pivot cache contains the header and the data of the table, but not
 the totals row. If the source cells move, the pivot cache uses the new place. If the source sheet or
 the source table gets a new name, the pivot cache uses the new name. If a delete removes the whole

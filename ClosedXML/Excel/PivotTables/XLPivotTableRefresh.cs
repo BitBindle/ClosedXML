@@ -21,6 +21,7 @@ internal sealed class XLPivotTableRefresh
     private readonly XLPivotDataField[] _oldDataFields;
     private readonly Dictionary<XLPivotAxis, FieldIndex[]> _oldAxes;
     private readonly Dictionary<int, Dictionary<XLCellValue, int>> _newSharedItems = new();
+    private readonly Dictionary<int, List<XLCellValue>> _oldSharedValues = new();
     private readonly Dictionary<int, Dictionary<int, int>> _newItems = new();
 
     internal XLPivotTableRefresh(XLPivotTable pivotTable, IReadOnlyList<(string Name, XLPivotCacheValues Values)> oldCacheFields)
@@ -131,8 +132,13 @@ internal sealed class XLPivotTableRefresh
             _newSharedItems.Add(newField, indexes);
         }
 
-        var oldValue = _oldCacheFields[oldField].Values.SharedItems[(uint)oldSharedItem];
-        return indexes.TryGetValue(oldValue, out var newSharedItem) ? newSharedItem : null;
+        if (!_oldSharedValues.TryGetValue(oldField, out var oldValues))
+        {
+            oldValues = _oldCacheFields[oldField].Values.GetSharedValues(_pivotTable.PivotCache.GetFieldValues(newField)).ToList();
+            _oldSharedValues.Add(oldField, oldValues);
+        }
+
+        return indexes.TryGetValue(oldValues[oldSharedItem], out var newSharedItem) ? newSharedItem : null;
     }
 
     private static int? ToIndex(int index) => index >= 0 ? index : null;
