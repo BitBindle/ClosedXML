@@ -762,6 +762,8 @@ internal class OtherProducerTests
         ws.Cell(below).Value = 5;
 
         Assert.AreEqual(area, table.Sort("A").RangeAddress.ToString());
+        Assert.AreEqual(area, table.Sort(1).RangeAddress.ToString());
+        Assert.AreEqual(area, table.Sort().RangeAddress.ToString());
         table.AutoFilter.Sort(1);
         table.AutoFilter.Column(1).AboveAverage();
         Assert.True(double.IsNaN(table.AutoFilter.Column(1).DynamicValue));

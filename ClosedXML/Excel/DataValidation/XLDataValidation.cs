@@ -304,7 +304,7 @@ namespace ClosedXML.Excel
             if (range == null)
                 throw new ArgumentNullException(nameof(range));
 
-            // Do not add area if the DV has been detached (e.g. consolidation).
+            // Do not add area if the DV has been detached (e.g. a delete of its areas).
             var isDetached = !_worksheet.DataValidations.Contains(this);
             if (isDetached)
                 return;

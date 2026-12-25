@@ -109,6 +109,9 @@ The sort state of a loaded file can have more than one condition, or a condition
 The properties show only the first condition. A save keeps all conditions. ClosedXML removes them if you
 sort the cells, or if a different range does not have all sorted cells that the autofilter had before.
 
+A loaded file can contain an extension list in the autofilter. A save writes it back, until you change a condition
+or remove the autofilter. ClosedXML does not change references in it.
+
 Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
 
 Filtering
@@ -137,7 +140,17 @@ original filter is replaced.
 All methods to specify filter have a parameter ``reapply`` with default value ``true``. The parameter
 determines whether the filter should be immediately reapplied or not. In cases where multiple
 filters are specified, it's better to apply only the last change of filter configuration to
-avoid multiple filter evaluations.
+avoid multiple filter evaluations. Each evaluation checks all rows of the autofilter.
+
+To add many values, set ``reapply`` to ``false`` and call ``IXLAutoFilter.Reapply()`` after the last value:
+
+.. code-block:: csharp
+
+   var autoFilter = range.SetAutoFilter();
+   foreach (var value in values)
+       autoFilter.Column(1).AddFilter(value, reapply: false);
+
+   autoFilter.Reapply();
 
 Regular filter
 --------------
@@ -353,6 +366,9 @@ A file can have another dynamic filter, for example a filter for this month. The
 ``XLFilterDynamicType.Other``. ClosedXML does not apply this filter: a reapply of the autofilter shows all
 rows for the column. A save writes the filter back.
 
+A save does not write the average if the average of the cells changes after the last reapply. The same applies if a
+formula of the column needs a calculation. The value in the file is optional.
+
 A file can also have a filter for a color or an icon. The ``FilterType`` is then ``XLFilterType.Other``.
 ClosedXML also does not apply this filter, and a save writes it back.
 
@@ -396,6 +412,10 @@ specified or defined as a percentage of data row count in the autofilter.
 If column uses top10 filter (``IXLFilterColumn.FilterType == XLFilterType.TopBottom``), the filter
 state is stored in the ``IXLFilterColumn.TopBottomValue``, ``IXLFilterColumn.TopBottomType`` 
 and ``IXLFilterColumn.TopBottomPart`` properties.
+
+A file can also contain the cutoff value. ClosedXML always calculates its own value. A save writes the value of
+the loaded file, until you change or reapply the filter, or until the cells of the column give a different value. A save
+also does not write the value if a formula of the column needs a calculation.
 
 .. code-block:: csharp
 

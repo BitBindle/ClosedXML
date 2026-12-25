@@ -210,6 +210,22 @@ namespace ClosedXML.Excel
             _dataValidations.Remove(dataValidation);
         }
 
+        /// <summary>
+        /// Get the consolidated data validations for a file. This collection and its data validations stay the same, because
+        /// the user can have references to them.
+        /// </summary>
+        internal XLDataValidations GetConsolidated()
+        {
+            var consolidated = new XLDataValidations(_worksheet);
+
+            // A file can not have a data validation without an area.
+            foreach (var dataValidation in _dataValidations.Where(static dv => dv.Areas.Count > 0))
+                consolidated._dataValidations.Add(new XLDataValidation(_worksheet, dataValidation, dataValidation.Areas));
+
+            consolidated.Consolidate();
+            return consolidated;
+        }
+
         internal void Consolidate()
         {
             // The text of a relative formula depends on the first cell of the rule, so compare the R1C1 formulas.
