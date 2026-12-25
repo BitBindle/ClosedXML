@@ -8,29 +8,30 @@ namespace ClosedXML.Excel.InsertData
 {
     internal class ArrayReader : IInsertDataReader
     {
-        private readonly IEnumerable<IEnumerable> _data;
+        private readonly RecordSequence<XLCellValue[]> _records;
 
         public ArrayReader(IEnumerable<IEnumerable> data)
         {
-            _data = data ?? throw new ArgumentNullException(nameof(data));
+            if (data == null) throw new ArgumentNullException(nameof(data));
+
+            _records = new RecordSequence<XLCellValue[]>(data.Select(item => item.Cast<object>().Select(XLCellValue.FromInsertedObject).ToArray()));
         }
 
         public IEnumerable<IEnumerable<XLCellValue>> GetRecords()
         {
-            return _data.Select(item => item.Cast<object>().Select(XLCellValue.FromInsertedObject));
+            return _records.ReadAll();
         }
 
         public int GetPropertiesCount()
         {
-            if (!_data.Any())
-                return 0;
-
-            return _data.First().Cast<object>().Count();
+            return _records.TryGetFirst(out var record) ? record.Length : 0;
         }
 
         public string? GetPropertyName(int propertyIndex)
         {
             return null;
         }
+
+        public void Dispose() => _records.Dispose();
     }
 }

@@ -145,7 +145,8 @@ internal class XLRangeColumnTests
     }
 
     [Test]
-    public void Delete_of_table_column_needs_text_in_top_cell()
+    [Issue("282")]
+    public void Delete_of_table_column_does_not_need_text_in_top_cell()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -156,11 +157,15 @@ internal class XLRangeColumnTests
         var tableColumn = table.Column(1);
 
         // Without the header row, the top cell of the table column contains a number.
-        Assert.Throws<InvalidOperationException>(() => tableColumn.Delete());
+        tableColumn.Delete();
+
+        Assert.IsFalse(ws.Tables.Any());
+        Assert.IsTrue(ws.Cell("B3").IsEmpty());
     }
 
     [Test]
-    public void Delete_of_table_column_needs_field_name_in_top_cell()
+    [Issue("282")]
+    public void Delete_of_table_column_does_not_need_field_name_in_top_cell()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -171,7 +176,10 @@ internal class XLRangeColumnTests
         var tableColumn = table.Column(1);
 
         // Without the header row, the top cell of the table column contains a text that isn't a field name.
-        Assert.Throws<InvalidOperationException>(() => tableColumn.Delete());
+        tableColumn.Delete();
+
+        Assert.IsFalse(ws.Tables.Any());
+        Assert.IsTrue(ws.Cell("B3").IsEmpty());
     }
 
     private static IXLRangeColumn CreateColumn(XLWorkbook wb)

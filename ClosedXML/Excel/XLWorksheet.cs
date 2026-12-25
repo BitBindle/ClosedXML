@@ -2152,9 +2152,10 @@ namespace ClosedXML.Excel
             _rangeRepository.Store(ref key, table);
         }
 
-        internal void CheckRangeNotOverlappingOtherEntities(XLRange range, bool onlyCellsWithContent = false)
+        /// <inheritdoc cref="CheckRangeNotOverlappingTables"/>
+        internal void CheckRangeNotOverlappingOtherEntities(XLRange range, bool onlyCellsWithContent = false, XLTable? resizedTable = null)
         {
-            CheckRangeNotOverlappingTables(range, onlyCellsWithContent);
+            CheckRangeNotOverlappingTables(range, onlyCellsWithContent, resizedTable);
 
             // Check that the range doesn't overlap with any filters
             if (AutoFilter.IsEnabled && this.AutoFilter.Range?.Intersects(range) == true)
@@ -2163,9 +2164,10 @@ namespace ClosedXML.Excel
 
         /// <param name="range">The range of the new table or filter.</param>
         /// <param name="onlyCellsWithContent">Ignore the blank cells after the last cell with content of a table.</param>
-        internal void CheckRangeNotOverlappingTables(IXLRangeBase range, bool onlyCellsWithContent = false)
+        /// <param name="resizedTable">The table that gets the range. The range can overlap its old range.</param>
+        internal void CheckRangeNotOverlappingTables(IXLRangeBase range, bool onlyCellsWithContent = false, XLTable? resizedTable = null)
         {
-            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeAddress.IsValid && (onlyCellsWithContent ? t.RangeUsed() : t)?.Intersects(range) == true);
+            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t != resizedTable && t.RangeAddress.IsValid && (onlyCellsWithContent ? t.RangeUsed() : t)?.Intersects(range) == true);
             if (firstOverlappingTable != null)
                 throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
         }
@@ -2669,6 +2671,14 @@ namespace ClosedXML.Excel
             var rangeKey = new XLRangeKey(XLRangeType.RangeColumn, address);
             var rangeColumn = (XLRangeColumn)_rangeRepository.GetOrCreate(ref rangeKey);
             return rangeColumn;
+        }
+
+        internal XLTableColumn TableColumn(XLTable table, XLRangeAddress address)
+        {
+            var rangeKey = new XLRangeKey(XLRangeType.TableColumn, address);
+            var tableColumn = (XLTableColumn)_rangeRepository.GetOrCreate(ref rangeKey);
+            tableColumn.Table = table;
+            return tableColumn;
         }
 
         protected override void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)

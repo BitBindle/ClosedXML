@@ -714,7 +714,7 @@ namespace ClosedXML.Excel
 
         public IXLTable InsertTable<T>(IEnumerable<T> data, String? tableName, Boolean createTable, Boolean addHeadings, Boolean transpose)
         {
-            var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+            using var reader = InsertDataReaderFactory.Instance.CreateReader(data);
             return Worksheet.InsertTable(Point, reader, tableName, createTable, addHeadings, transpose);
         }
 
@@ -744,7 +744,7 @@ namespace ClosedXML.Excel
             if (createTable && this.Worksheet.Tables.Any<XLTable>(t => t.Contains(this)))
                 throw new InvalidOperationException($"This cell '{this.Address}' is already part of a table.");
 
-            var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+            using var reader = InsertDataReaderFactory.Instance.CreateReader(data);
             return Worksheet.InsertTable(Point, reader, tableName, createTable, addHeadings: true, transpose: false);
         }
 
@@ -777,7 +777,7 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLRange InsertDataInternal(IEnumerable data, Boolean transpose)
         {
-            var reader = InsertDataReaderFactory.Instance.CreateReader(data);
+            using var reader = InsertDataReaderFactory.Instance.CreateReader(data);
             return Worksheet.InsertData(Point, reader, addHeadings: false, transpose: transpose);
         }
 
@@ -786,7 +786,7 @@ namespace ClosedXML.Excel
             if (dataTable == null)
                 return null;
 
-            var reader = InsertDataReaderFactory.Instance.CreateReader(dataTable);
+            using var reader = InsertDataReaderFactory.Instance.CreateReader(dataTable);
             return Worksheet.InsertData(Point, reader, addHeadings: false, transpose: false);
         }
 

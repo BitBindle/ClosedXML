@@ -1302,6 +1302,136 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
+        public static CalcEngineFunction Adapt(Func<CalcContext, double, bool, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = CoerceToLogical(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                return f(ctx, arg0, arg1).ToAnyValue();
+            };
+        }
+
+        public static CalcEngineFunction Adapt(Func<CalcContext, double, double, double, double, bool, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = ToNumber(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = ToNumber(args[2], ctx);
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                var arg3Converted = ToNumber(args[3], ctx);
+                if (!arg3Converted.TryPickT0(out var arg3, out var err3))
+                    return err3;
+
+                var arg4Converted = CoerceToLogical(args[4], ctx);
+                if (!arg4Converted.TryPickT0(out var arg4, out var err4))
+                    return err4;
+
+                return f(ctx, arg0, arg1, arg2, arg3, arg4).ToAnyValue();
+            };
+        }
+
+        /// <summary>
+        /// An adapter for <c>PERCENTRANK</c>. The default number of digits is 3.
+        /// </summary>
+        public static CalcEngineFunction AdaptPercentRank(Func<CalcContext, AnyValue, double, double, AnyValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg1Converted = ToNumber(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = args.Length > 2 ? ToNumber(args[2], ctx) : 3;
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                return f(ctx, args[0], arg1, arg2);
+            };
+        }
+
+        /// <summary>
+        /// An adapter for <c>BINOM.DIST.RANGE</c>. The function finds an omitted last argument.
+        /// </summary>
+        public static CalcEngineFunction AdaptLastOptional(Func<CalcContext, double, double, double, double?, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = ToNumber(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = ToNumber(args[2], ctx);
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                double? arg3 = null;
+                if (args.Length > 3)
+                {
+                    if (!ToNumber(args[3], ctx).TryPickT0(out var arg3Number, out var err3))
+                        return err3;
+
+                    arg3 = arg3Number;
+                }
+
+                return f(ctx, arg0, arg1, arg2, arg3).ToAnyValue();
+            };
+        }
+
+        /// <summary>
+        /// An adapter for <c>BETA.DIST</c>. The bounds of the interval are optional.
+        /// </summary>
+        public static CalcEngineFunction AdaptBetaDist(Func<double, double, double, bool, double, double, ScalarValue> f)
+        {
+            return (ctx, args) =>
+            {
+                var arg0Converted = ToNumber(args[0], ctx);
+                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
+                    return err0;
+
+                var arg1Converted = ToNumber(args[1], ctx);
+                if (!arg1Converted.TryPickT0(out var arg1, out var err1))
+                    return err1;
+
+                var arg2Converted = ToNumber(args[2], ctx);
+                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
+                    return err2;
+
+                var arg3Converted = CoerceToLogical(args[3], ctx);
+                if (!arg3Converted.TryPickT0(out var arg3, out var err3))
+                    return err3;
+
+                var arg4Converted = args.Length > 4 ? ToNumber(args[4], ctx) : 0;
+                if (!arg4Converted.TryPickT0(out var arg4, out var err4))
+                    return err4;
+
+                var arg5Converted = args.Length > 5 ? ToNumber(args[5], ctx) : 1;
+                if (!arg5Converted.TryPickT0(out var arg5, out var err5))
+                    return err5;
+
+                return f(arg0, arg1, arg2, arg3, arg4, arg5).ToAnyValue();
+            };
+        }
+
         /// <summary>
         /// Adapt VDB.
         /// </summary>

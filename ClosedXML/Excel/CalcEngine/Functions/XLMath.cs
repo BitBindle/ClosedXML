@@ -97,7 +97,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             // The quotient removes the rounding error of the sum.
             var sum = 1 + x;
-            return sum == 1 ? x : Math.Log(sum) * x / (sum - 1);
+            return sum == 1 ? x : Math.Log(sum) * (x / (sum - 1));
         }
 
         /// <summary>
@@ -115,16 +115,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// The difference between the logarithm of a factorial and Stirling's approximation <c>ln(sqrt(2*pi*n)*(n/e)^n)</c>
-        /// for a whole number greater than 0.
+        /// for a number greater than 0. If it is not a whole number, the factorial is <c>gamma(n+1)</c>.
         /// </summary>
         internal static double StirlingError(double n)
         {
-            if (n < 16)
-                return Math.Log(Factorial(n)) - (n + 0.5) * Math.Log(n) + n - Math.Log(2 * Math.PI) / 2;
+            // The difference between the errors of two consecutive numbers.
+            var error = 0d;
+            for (; n < 10; ++n)
+                error += (n + 0.5) * LogOnePlus(1 / n) - 1;
 
-            // The next term of the series is less than 2E-14.
+            // The next term of the series is less than 1E-16.
             var n2 = n * n;
-            return (1 / 12d - (1 / 360d - (1 / 1260d - 1 / 1680d / n2) / n2) / n2) / n;
+            var series = 1 / 12d - (1 / 360d - (1 / 1260d - (1 / 1680d - (1 / 1188d - (691 / 360360d - 1 / 156d / n2) / n2) / n2) / n2) / n2) / n2;
+            return error + series / n;
         }
 
         public static Boolean IsEven(Int32 value)

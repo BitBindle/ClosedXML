@@ -809,25 +809,25 @@ Standard functions
      - **Yes**
 
    * - BETADIST
-     - No
+     - **Yes**
 
    * - BETAINV
-     - No
+     - **Yes**
 
    * - BINOMDIST
      - **Yes**
 
    * - CHIDIST
-     - No
+     - **Yes**
 
    * - CHIINV
-     - No
+     - **Yes**
 
    * - CHITEST
-     - No
+     - **Yes**
 
    * - CONFIDENCE
-     - No
+     - **Yes**
 
    * - CORREL
      - **Yes**
@@ -851,76 +851,76 @@ Standard functions
      - **Yes**
 
    * - CRITBINOM
-     - No
+     - **Yes**
 
    * - DEVSQ
      - **YES**
 
    * - EXPONDIST
-     - No
+     - **Yes**
 
    * - FDIST
-     - No
+     - **Yes**
 
    * - FINV
-     - No
+     - **Yes**
 
    * - FISHER
      - **YES**
 
    * - FISHERINV
-     - No
+     - **Yes**
 
    * - FORECAST
      - **Yes**
 
    * - FREQUENCY
-     - No
+     - **Yes**
 
    * - FTEST
-     - No
+     - **Yes**
 
    * - GAMMADIST
-     - No
+     - **Yes**
 
    * - GAMMAINV
-     - No
+     - **Yes**
 
    * - GAMMALN
-     - No
+     - **Yes**
 
    * - GEOMEAN
      - **YES**
 
    * - GROWTH
-     - No
+     - **Yes**
 
    * - HARMEAN
-     - No
+     - **Yes**
 
    * - HYPGEOMDIST
-     - No
+     - **Yes**
 
    * - INTERCEPT
      - **Yes**
 
    * - KURT
-     - No
+     - **Yes**
 
    * - LARGE
      - **Yes**
 
    * - LINEST
-     - No
+     - **Yes**
 
    * - LOGEST
-     - No
+     - **Yes**
 
    * - LOGINV
-     - No
+     - **Yes**
 
    * - LOGNORMDIST
-     - No
+     - **Yes**
 
    * - MAX
      - **YES**
@@ -941,7 +941,7 @@ Standard functions
      - **YES**
 
    * - NEGBINOMDIST
-     - No
+     - **Yes**
 
    * - NORMDIST
      - **Yes**
@@ -962,16 +962,16 @@ Standard functions
      - **Yes**
 
    * - PERCENTRANK
-     - No
+     - **Yes**
 
    * - PERMUT
-     - No
+     - **Yes**
 
    * - POISSON
      - **YES**
 
    * - PROB
-     - No
+     - **Yes**
 
    * - QUARTILE
      - **Yes**
@@ -983,7 +983,7 @@ Standard functions
      - **Yes**
 
    * - SKEW
-     - No
+     - **Yes**
 
    * - SLOPE
      - **Yes**
@@ -992,7 +992,7 @@ Standard functions
      - **YES**
 
    * - STANDARDIZE
-     - No
+     - **Yes**
 
    * - STDEV
      - **YES**
@@ -1007,22 +1007,22 @@ Standard functions
      - **YES**
 
    * - STEYX
-     - No
+     - **Yes**
 
    * - TDIST
-     - No
+     - **Yes**
 
    * - TINV
-     - No
+     - **Yes**
 
    * - TREND
-     - No
+     - **Yes**
 
    * - TRIMMEAN
-     - No
+     - **Yes**
 
    * - TTEST
-     - No
+     - **Yes**
 
    * - VAR
      - **YES**
@@ -1037,10 +1037,10 @@ Standard functions
      - **YES**
 
    * - WEIBULL
-     - No
+     - **Yes**
 
    * - ZTEST
-     - No
+     - **Yes**
 
    * - :rspan:`33` Text and Data
      - ASC
@@ -1304,8 +1304,92 @@ Future functions
    * - _xlfn.SECH
      - **Yes**
 
-   * - :rspan:`6` Statistical
-     - _xlfn.BINOM.DIST
+   * - :rspan:`61` Statistical
+     - _xlfn.BETA.DIST
+     - **Yes**
+
+   * - _xlfn.BETA.INV
+     - **Yes**
+
+   * - _xlfn.BINOM.DIST
+     - **Yes**
+
+   * - _xlfn.BINOM.DIST.RANGE
+     - **Yes**
+
+   * - _xlfn.BINOM.INV
+     - **Yes**
+
+   * - _xlfn.CHISQ.DIST
+     - **Yes**
+
+   * - _xlfn.CHISQ.DIST.RT
+     - **Yes**
+
+   * - _xlfn.CHISQ.INV
+     - **Yes**
+
+   * - _xlfn.CHISQ.INV.RT
+     - **Yes**
+
+   * - _xlfn.CHISQ.TEST
+     - **Yes**
+
+   * - _xlfn.CONFIDENCE.NORM
+     - **Yes**
+
+   * - _xlfn.CONFIDENCE.T
+     - **Yes**
+
+   * - _xlfn.COVARIANCE.P
+     - **Yes**
+
+   * - _xlfn.COVARIANCE.S
+     - **Yes**
+
+   * - _xlfn.EXPON.DIST
+     - **Yes**
+
+   * - _xlfn.F.DIST
+     - **Yes**
+
+   * - _xlfn.F.DIST.RT
+     - **Yes**
+
+   * - _xlfn.F.INV
+     - **Yes**
+
+   * - _xlfn.F.INV.RT
+     - **Yes**
+
+   * - _xlfn.F.TEST
+     - **Yes**
+
+   * - _xlfn.FORECAST.LINEAR
+     - **Yes**
+
+   * - _xlfn.GAMMA
+     - **Yes**
+
+   * - _xlfn.GAMMA.DIST
+     - **Yes**
+
+   * - _xlfn.GAMMA.INV
+     - **Yes**
+
+   * - _xlfn.GAMMALN.PRECISE
+     - **Yes**
+
+   * - _xlfn.GAUSS
+     - **Yes**
+
+   * - _xlfn.HYPGEOM.DIST
+     - **Yes**
+
+   * - _xlfn.LOGNORM.DIST
+     - **Yes**
+
+   * - _xlfn.LOGNORM.INV
      - **Yes**
 
    * - _xlfn.MAXIFS
@@ -1314,16 +1398,97 @@ Future functions
    * - _xlfn.MINIFS
      - **Yes**
 
+   * - _xlfn.MODE.MULT
+     - **Yes**
+
+   * - _xlfn.MODE.SNGL
+     - **Yes**
+
+   * - _xlfn.NEGBINOM.DIST
+     - **Yes**
+
+   * - _xlfn.NORM.DIST
+     - **Yes**
+
+   * - _xlfn.NORM.INV
+     - **Yes**
+
+   * - _xlfn.NORM.S.DIST
+     - **Yes**
+
+   * - _xlfn.NORM.S.INV
+     - **Yes**
+
+   * - _xlfn.PERCENTILE.EXC
+     - **Yes**
+
+   * - _xlfn.PERCENTILE.INC
+     - **Yes**
+
+   * - _xlfn.PERCENTRANK.EXC
+     - **Yes**
+
+   * - _xlfn.PERCENTRANK.INC
+     - **Yes**
+
+   * - _xlfn.PERMUTATIONA
+     - **Yes**
+
+   * - _xlfn.PHI
+     - **Yes**
+
+   * - _xlfn.POISSON.DIST
+     - **Yes**
+
+   * - _xlfn.QUARTILE.EXC
+     - **Yes**
+
+   * - _xlfn.QUARTILE.INC
+     - **Yes**
+
+   * - _xlfn.RANK.AVG
+     - **Yes**
+
+   * - _xlfn.RANK.EQ
+     - **Yes**
+
+   * - _xlfn.SKEW.P
+     - **Yes**
+
    * - _xlfn.STDEV.P
      - **Yes**
 
    * - _xlfn.STDEV.S
      - **Yes**
 
+   * - _xlfn.T.DIST
+     - **Yes**
+
+   * - _xlfn.T.DIST.2T
+     - **Yes**
+
+   * - _xlfn.T.DIST.RT
+     - **Yes**
+
+   * - _xlfn.T.INV
+     - **Yes**
+
+   * - _xlfn.T.INV.2T
+     - **Yes**
+
+   * - _xlfn.T.TEST
+     - **Yes**
+
    * - _xlfn.VAR.P
      - **Yes**
 
    * - _xlfn.VAR.S
+     - **Yes**
+
+   * - _xlfn.WEIBULL.DIST
+     - **Yes**
+
+   * - _xlfn.Z.TEST
      - **Yes**
 
    * - :rspan:`4` Text and Data
