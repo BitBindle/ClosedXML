@@ -128,16 +128,21 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue Average(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (args.Length < 1)
-                return XLError.IncompatibleValue;
-
-            if (!tally.Tally(ctx, args, new SumState()).TryPickT0(out var state, out var error))
+            if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            if (state.Count == 0)
-                return XLError.DivisionByZero;
+            return sum.Count == 0 ? XLError.DivisionByZero : sum.Corrected / sum.Count;
+        }
 
-            return state.Sum / state.Count;
+        /// <summary>
+        /// Get the average without the correction of a last sum that is almost zero.
+        /// </summary>
+        internal static AnyValue AverageExact(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        {
+            if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
+                return error;
+
+            return sum.Count == 0 ? XLError.DivisionByZero : sum.Exact / sum.Count;
         }
 
         private static AnyValue AverageA(CalcContext ctx, Span<AnyValue> args)
@@ -160,13 +165,13 @@ namespace ClosedXML.Excel.CalcEngine
 
             var tally = new TallyCriteria();
             tally.Add(area, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider));
-            return Average(ctx, new[] { averageRange }, tally);
+            return AverageExact(ctx, new[] { averageRange }, tally);
         }
 
         private static AnyValue AverageIfs(CalcContext ctx, AnyValue averageRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
         {
             return CreateTally(ctx, averageRange, criteriaRanges).TryPickT0(out var tally, out var error)
-                ? Average(ctx, new[] { averageRange }, tally)
+                ? AverageExact(ctx, new[] { averageRange }, tally)
                 : error;
         }
 

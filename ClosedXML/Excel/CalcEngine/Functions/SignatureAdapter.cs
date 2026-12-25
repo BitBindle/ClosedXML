@@ -284,6 +284,20 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
+        public static CalcEngineFunction AdaptTexts(Func<CalcContext, string, string, AnyValue> f)
+        {
+            return (ctx, args) =>
+            {
+                if (!ToText(args[0], ctx).TryPickT0(out var arg0, out var error))
+                    return error;
+
+                if (!ToText(args[1], ctx).TryPickT0(out var arg1, out error))
+                    return error;
+
+                return f(ctx, arg0, arg1);
+            };
+        }
+
         public static CalcEngineFunction Adapt(Func<string, string, ScalarValue> f)
         {
             return (ctx, args) =>

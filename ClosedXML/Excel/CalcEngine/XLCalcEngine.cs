@@ -1207,6 +1207,7 @@ namespace ClosedXML.Excel.CalcEngine
             MathTrig.Register(fr);
             Text.Register(fr);
             RegularExpressions.Register(fr);
+            XmlFilter.Register(fr);
             GroupedArrays.Register(fr);
             LambdaFunctions.Register(fr);
             Statistical.Register(fr);

@@ -79,6 +79,20 @@ ClosedXML can evaluate formula functions.
    ``#NUM!``.
 
 .. note::
+   ``FILTERXML`` reads the XML and the XPath 1.0 expression only from its arguments. It has these rules:
+
+   * A document type (``<!DOCTYPE>``) is not permitted. The result is then ``#VALUE!``. So the function never reads a
+     file or a URL.
+   * The expression can use the prefixes that the XML declares. A name without a prefix also selects the elements of
+     the default namespace, and ``namespace-uri()`` of such an element is an empty text.
+   * A text that a formula can read as a number, a date or a time in the current culture is a number. The other texts
+     stay texts, for example ``TRUE``.
+   * The value of an element is its own text, without the text of its child elements. An element without its own text
+     has the value ``#VALUE!``.
+   * The result is ``#VALUE!`` if the expression reads more than 16 777 216 characters of long texts. A cancellation
+     stops the evaluation of the expression.
+
+.. note::
    ``CELL`` accepts only the English names of the information types. The function has these limits:
 
    * Without the second argument, the result is ``#N/A``. Excel uses the selected cell of its window.
@@ -1629,7 +1643,7 @@ Future functions
    * - _xlfn.Z.TEST
      - **Yes**
 
-   * - :rspan:`13` Text and Data
+   * - :rspan:`14` Text and Data
      - _xlfn.ARRAYTOTEXT
      - **Yes**
 
@@ -1637,6 +1651,9 @@ Future functions
      - **Yes**
 
    * - _xlfn.ENCODEURL
+     - **Yes**
+
+   * - _xlfn.FILTERXML
      - **Yes**
 
    * - _xlfn.NUMBERVALUE
