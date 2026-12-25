@@ -81,9 +81,11 @@ namespace ClosedXML.Excel
                 return false;
 
             _ = FieldNames;
-            _fieldNameHolds++;
+            HoldFieldNames();
             return true;
         }
+
+        internal void HoldFieldNames() => _fieldNameHolds++;
 
         internal void ReleaseFieldNames() => _fieldNameHolds--;
 
@@ -1717,24 +1719,12 @@ namespace ClosedXML.Excel
                 return;
             }
 
-            var headerCells = Row(1).Cells().OfType<XLCell>().ToList();
-            var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
-            Int32 co = 1;
-            foreach (var c in headerCells)
-            {
-                // Be careful here. Fields names may actually be whitespace, but not empty
-                if (c.IsEmpty(XLCellsUsedOptions.Contents))
-                {
-                    var name = GetUniqueName(usedNames, co);
-                    c.SetValue(name, false, false);
-                    usedNames.Add(name);
-                }
-
-                co++;
-            }
+            CalculateCells(Area.SliceFromTop(1));
+            WriteNamesToEmptyHeaderCells();
 
             // A sort does not move the fields of a removed table. Then all names are the same, but in a different order.
-            var fields = headerCells.Select(c => _fieldNames.GetValueOrDefault(c.GetString())).OfType<XLTableField>().Distinct().ToList();
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+            var fields = GetHeaderTexts(headerCells).Select(text => _fieldNames.GetValueOrDefault(text)).OfType<XLTableField>().Distinct().ToList();
             if (fields.Count == _fieldNames.Count && fields.Count == headerCells.Count && fields.Where((field, i) => field.Index != i).Any())
                 _hasMovedFields = true;
 
@@ -1743,6 +1733,43 @@ namespace ClosedXML.Excel
                 ReadFieldNamesWithoutCellChange(headerCells);
 
             ReadTotals(Area);
+        }
+
+        /// <summary>
+        /// Write a name to each header cell without content. The method does not calculate the other header cells.
+        /// </summary>
+        internal void WriteNamesToEmptyHeaderCells()
+        {
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+            var usedNames = CreateNameSet(GetHeaderTexts(headerCells));
+            for (var i = 0; i < headerCells.Count; ++i)
+            {
+                // Be careful here. Fields names may actually be whitespace, but not empty
+                if (!headerCells[i].IsEmpty(XLCellsUsedOptions.Contents))
+                    continue;
+
+                var name = GetUniqueName(usedNames, i + 1);
+                headerCells[i].SetValue(name, false, false);
+                usedNames.Add(name);
+            }
+        }
+
+        /// <summary>
+        /// Use the names of the fields as the results of the header formulas that have no result yet. The formulas and their
+        /// dependents still need a calculation.
+        /// </summary>
+        internal void SetMissingHeaderResults()
+        {
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>();
+            foreach (var (cell, field) in headerCells.Zip(_fieldNames.Values.OrderBy(field => field.Index)))
+            {
+                // The reader gives an empty text to a cell of a text type without a value. A formula with a value is not dirty.
+                if (cell.Formula is not { } formula || !(cell.CachedValue.IsBlank || (formula.IsDirty && cell.CachedValue.Equals(string.Empty))))
+                    continue;
+
+                cell.SetOnlyValue(field.LastReadName);
+                Worksheet.Workbook.CalcEngine.OnResultSetInLoad(Worksheet, cell.Point, formula);
+            }
         }
 
         private static Dictionary<string, XLTableField> CreateFieldNames()
@@ -2098,12 +2125,14 @@ namespace ClosedXML.Excel
             _ = FieldNames;
 
             var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
-            var copy = CopyTo(sheet, copyData: true, name);
+            using var copiedNames = new FieldNameHold();
+            var copy = CopyTo(sheet, copyData: true, name, copiedNames);
 
             // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
             if (name != Name)
                 sheet.RenameTablesInFormulas([copy], copy.Area, new Dictionary<string, string> { { Name, name } });
 
+            copiedNames.ReplaceChangedHeaderFormulas();
             return copy;
         }
 
@@ -2205,16 +2234,28 @@ namespace ClosedXML.Excel
         /// If false, the sheet already has the cells of the table and the visibility of its rows. The caller copies the
         /// formulas of the columns, because they can refer to a table that has no copy yet.
         /// </param>
-        /// <param name="name">The name of the copy. The copy keeps the name of the table when it is <c>null</c>.</param>
-        internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string? name = null)
+        /// <param name="name">The name of the copy.</param>
+        internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string name)
+        {
+            using var copiedNames = new FieldNameHold();
+            var copy = CopyTo(targetSheet, copyData, name, copiedNames);
+            copiedNames.ReplaceChangedHeaderFormulas();
+            return copy;
+        }
+
+        /// <summary>
+        /// Copy the table as <see cref="CopyTo(XLWorksheet, bool, string)"/>, but do not calculate the copy. The copy keeps the
+        /// names of its fields until the dispose of <paramref name="copiedNames"/>. Before that, the caller calls <see
+        /// cref="FieldNameHold.ReplaceChangedHeaderFormulas"/>.
+        /// </summary>
+        internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string name, FieldNameHold copiedNames)
         {
             if (targetSheet == Worksheet)
                 throw new InvalidOperationException("Cannot copy table to the worksheet it already belongs to.");
 
             var targetRange = targetSheet.Range(RangeAddress.WithoutWorksheet());
 
-            // The creation of the copy calculates its header cells. So the names and the formulas of the totals must be new, and
-            // the table keeps them until the copy also has them.
+            // The names and the formulas of the totals must be new, and the table keeps them until the copy also has them.
             ReadCalculatedFieldNames();
             using var heldNames = new FieldNameHold([this]);
 
@@ -2224,8 +2265,21 @@ namespace ClosedXML.Excel
                 CopyTo((IXLRangeBase)targetRange);
 
             // The name belongs to an existing table. A name from a file can break a rule of Excel.
-            var newTable = (XLTable)targetSheet.Table(targetRange, name ?? Name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, hasHeaderRow: ShowHeaderRow, keepArea: true);
+            var newTable = (XLTable)targetSheet.Table(targetRange, name, addToTables: true, setAutofilter: true, checkExcelNameRules: false, hasHeaderRow: ShowHeaderRow, hasOwnFields: true);
+            newTable._showTotalsRow = ShowTotalsRow;
+            newTable._fieldNames = CreateFieldNames();
+            newTable._hasMovedFields = false;
+            foreach (var field in _fieldNames.Values.OrderBy(field => field.Index))
+            {
+                var copiedField = newTable.AddField(field.LastReadName);
+                copiedField.CopyTotalsRowFrom(field);
+                copiedField.HeaderFormatValue = GetTargetFormat(field.HeaderFormatValue);
+                copiedField.DataFormatValue = GetTargetFormat(field.DataFormatValue);
+                copiedField.TotalFormatValue = GetTargetFormat(field.TotalFormatValue);
+                copiedField.CellStyles = field.CellStyles;
+            }
 
+            copiedNames.AddCopy(newTable);
             newTable.RelId = null;
             newTable.EmphasizeFirstColumn = EmphasizeFirstColumn;
             newTable.EmphasizeLastColumn = EmphasizeLastColumn;
@@ -2233,41 +2287,11 @@ namespace ClosedXML.Excel
             newTable.ShowColumnStripes = ShowColumnStripes;
             newTable._showAutoFilter = _showAutoFilter;
             newTable.Theme = Theme;
-            newTable._showTotalsRow = ShowTotalsRow;
             newTable.IsLoadedWithoutData = IsLoadedWithoutData;
             newTable.Formats = Formats.CopyTo(targetSheet.Workbook);
             newTable.CellStyles = CellStyles;
             newTable.Comment = Comment;
             newTable.Extensions = Extensions;
-
-            // The cells do not have the names of a table without a header row.
-            if (!ShowHeaderRow)
-            {
-                foreach (var field in Fields.ToList())
-                    newTable.AddField(field.Name);
-            }
-
-            // A formula can have a different result in the target sheet. The copy keeps the names of the fields, so the name
-            // replaces such a formula. A field of a file can have an empty name. A header cell can't have it.
-            var changedNames = Fields
-                .Zip(newTable.Fields, (field, copiedField) => (Field: copiedField, Name: field.LastReadName))
-                .Where(change => change.Name.Length > 0 && change.Field.LastReadName != change.Name)
-                .ToList();
-            if (changedNames.Count > 0)
-                newTable.RenameFieldsFromCells(changedNames);
-
-            Int32 fieldCount = ColumnCount();
-            for (Int32 f = 0; f < fieldCount; f++)
-            {
-                var tableField = newTable.Field(f) as XLTableField;
-                var tField = Field(f) as XLTableField;
-                tableField.Index = tField.Index;
-                tableField.CopyTotalsRowFrom(tField);
-                tableField.HeaderFormatValue = GetTargetFormat(tField.HeaderFormatValue);
-                tableField.DataFormatValue = GetTargetFormat(tField.DataFormatValue);
-                tableField.TotalFormatValue = GetTargetFormat(tField.TotalFormatValue);
-                tableField.CellStyles = tField.CellStyles;
-            }
 
             if (copyData)
             {
@@ -2289,6 +2313,31 @@ namespace ClosedXML.Excel
             {
                 return format is null ? null : targetSheet.Workbook.Styles.RegisterDxFormat(format);
             }
+        }
+
+        /// <summary>
+        /// Calculate the header cells of a copy. The copy keeps the names of the source, so the name replaces each formula with
+        /// a different result. The header row can also be empty, if the copy has only the table and not the cells.
+        /// </summary>
+        /// <returns><c>true</c> if the method changed a cell.</returns>
+        internal bool ReplaceChangedHeaderFormulas()
+        {
+            if (!ShowHeaderRow)
+                return false;
+
+            CalculateCells(Area.SliceFromTop(1));
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
+            var isReplaced = false;
+            foreach (var (name, field) in GetFieldNames(headerCells).Zip(_fieldNames.Values.OrderBy(field => field.Index)))
+            {
+                if (name == field.LastReadName || field.LastReadName.Length == 0)
+                    continue;
+
+                headerCells[field.Index].SetValue(field.LastReadName, setTableHeader: false, checkMergedRanges: true);
+                isReplaced = true;
+            }
+
+            return isReplaced;
         }
 
         /// <summary>

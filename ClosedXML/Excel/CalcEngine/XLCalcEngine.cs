@@ -69,7 +69,8 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly HashSet<(XLWorksheet? Scope, string Name)> _changedNames = new();
 
         /// <summary>
-        /// The formulas that the load of the workbook calculated. The value is <c>null</c> after the load.
+        /// The formulas that the load of the workbook calculated, or whose results it set. The value is <c>null</c> after the
+        /// load.
         /// </summary>
         private List<(XLWorksheet Sheet, Point Point, XLCellFormula Formula)>? _formulasCalculatedInLoad;
 
@@ -396,9 +397,17 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Call before the load of a workbook. A table with a formula in a header cell makes the load calculate.
+        /// Call before the load of a workbook.
         /// </summary>
         internal void OnLoading() => _formulasCalculatedInLoad = new();
+
+        /// <summary>
+        /// Call after the load sets a result that the file does not have. The formula and its dependents need a calculation.
+        /// </summary>
+        internal void OnResultSetInLoad(XLWorksheet sheet, Point point, XLCellFormula formula)
+        {
+            _formulasCalculatedInLoad?.Add((sheet, point, formula));
+        }
 
         /// <summary>
         /// Call after the load of a workbook. A formula with a value in the file is not dirty. A formula without a
@@ -409,7 +418,7 @@ namespace ClosedXML.Excel.CalcEngine
             ForgetChainAndTree();
             _hasLoadedResults = wb.WorksheetsInternal.Any<XLWorksheet>(x => !x.Internals.CellsCollection.FormulaSlice.IsEmpty);
 
-            // The calculation in the load did not have all sheets and tables, so the results can be wrong.
+            // The load did not have all sheets and tables, so the results can be wrong.
             foreach (var (sheet, point, formula) in _formulasCalculatedInLoad ?? [])
             {
                 formula.IsDirty = true;

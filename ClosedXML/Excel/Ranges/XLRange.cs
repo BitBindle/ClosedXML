@@ -207,8 +207,12 @@ namespace ClosedXML.Excel
             var firstCell = FirstCell();
 
             // Check all steps before the first step changes the sheet.
-            using var resumer = CheckTranspose(transposeOption, rowCount, columnCount, squareSide).Begin();
-            ThrowIfTransposeRepeatsFieldName(new Transposition(Worksheet, SheetRange, transposeOption));
+            var check = CheckTranspose(transposeOption, rowCount, columnCount, squareSide);
+            var transposition = new Transposition(Worksheet, SheetRange, transposeOption);
+            var tableCheck = new TableTransposeCheck(this, transposition);
+            tableCheck.ThrowIfTablesOverlap();
+            using var resumer = check.Tables(tableCheck).Begin();
+            ThrowIfTransposeRepeatsFieldName(transposition);
             MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
             TransposeMerged();
             TransposeRange(squareSide);

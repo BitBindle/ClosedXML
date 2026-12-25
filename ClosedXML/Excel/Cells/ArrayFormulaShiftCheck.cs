@@ -575,6 +575,7 @@ namespace ClosedXML.Excel
         {
             private readonly XLWorksheet _sheet;
             private readonly List<Step> _steps = new();
+            private TableTransposeCheck? _tableCheck;
 
             internal OperationCheck(XLWorksheet sheet)
             {
@@ -638,6 +639,17 @@ namespace ClosedXML.Excel
             }
 
             /// <summary>
+            /// Also check that no array formula and no data table with more than one cell moves into a table.
+            /// </summary>
+            /// <param name="tableCheck">The check of the tables.</param>
+            /// <returns>This check.</returns>
+            internal OperationCheck Tables(TableTransposeCheck tableCheck)
+            {
+                _tableCheck = tableCheck;
+                return this;
+            }
+
+            /// <summary>
             /// Check all steps. Then suspend the check of each step until you dispose the returned object.
             /// </summary>
             /// <remarks>
@@ -646,7 +658,7 @@ namespace ClosedXML.Excel
             /// </remarks>
             /// <returns>An object that resumes the check when you dispose it.</returns>
             /// <exception cref="InvalidOperationException">A step changes only part of an array formula,
-            /// or the transpose moves cells of an array formula.</exception>
+            /// or the transpose moves cells of an array formula, or an array formula moves into a table.</exception>
             internal IDisposable Begin()
             {
                 if (_steps.Count > 0 && _sheet.ArrayFormulaChecksSuspended == 0)
@@ -656,6 +668,8 @@ namespace ClosedXML.Excel
                         step.Apply(ranges);
 
                     ThrowIfPartlyDeleted(ranges);
+                    foreach (var range in ranges)
+                        _tableCheck?.ThrowIfTableGetsArrayFormula(range.Range, range.Current);
                 }
 
                 return SuspendChecks(_sheet);
