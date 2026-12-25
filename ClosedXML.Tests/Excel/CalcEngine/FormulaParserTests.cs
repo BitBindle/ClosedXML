@@ -1,11 +1,11 @@
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Threading;
 
 namespace ClosedXML.Tests.Excel.CalcEngine
 {
@@ -589,7 +589,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var ws = wb.AddWorksheet();
             ws.Cell("A1").FormulaA1 = DeepFormula(nesting);
 
-            var exception = RunOnThread(() => _ = ws.Cell("A1").Value, SmallStackSize);
+            var exception = SmallStack.Run(() => _ = ws.Cell("A1").Value);
 
             Assert.That(exception, Is.TypeOf<ExpressionParseException>());
         }
@@ -604,17 +604,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             using var wb = new XLWorkbook();
             var ws = (XLWorksheet)wb.AddWorksheet();
             Formula formula = null;
-            var parseException = RunOnThread(() => formula = wb.CalcEngine.Parse(DeepFormula(nesting)), 64 * 1024 * 1024);
+            var parseException = SmallStack.RunWithLargeStack(() => formula = wb.CalcEngine.Parse(DeepFormula(nesting)));
             Assert.That(parseException, Is.Null);
 
-            var dependencies = RunOnThread(
-                () => formula.AstRoot.Accept(new DependenciesContext(new SheetArea(ws.Name, Area.Parse("A1")), wb), new DependenciesVisitor()),
-                SmallStackSize);
+            var dependencies = SmallStack.Run(
+                () => formula.AstRoot.Accept(new DependenciesContext(new SheetArea(ws.Name, Area.Parse("A1")), wb), new DependenciesVisitor()));
             var functions = new FunctionRegistry();
             MathTrig.Register(functions);
-            var calculation = RunOnThread(
-                () => formula.AstRoot.Accept(new CalcContext(wb.CalcEngine, CultureInfo.InvariantCulture, wb, ws, null), new CalculationVisitor(functions)),
-                SmallStackSize);
+            var calculation = SmallStack.Run(
+                () => formula.AstRoot.Accept(new CalcContext(wb.CalcEngine, CultureInfo.InvariantCulture, wb, ws, null), new CalculationVisitor(functions)));
 
             Assert.That(dependencies, Is.TypeOf<ExpressionParseException>());
             Assert.That(calculation, Is.TypeOf<ExpressionParseException>());
@@ -629,30 +627,5 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             'A' => string.Concat(Enumerable.Repeat("ABS(", 1600)) + "1" + new string(')', 1600),
             _ => throw new ArgumentOutOfRangeException(nameof(nesting))
         };
-
-        /// <summary>
-        /// The size of a stack that is too small for a deep formula. On Linux, a new thread can get the stack of an ended thread
-        /// that is at most four times larger. A different test has a stack of 1 MB, so this size is less than 256 KB.
-        /// </summary>
-        private const int SmallStackSize = 240 * 1024;
-
-        private static Exception RunOnThread(Action action, int maxStackSize)
-        {
-            Exception exception = null;
-            var thread = new Thread(() =>
-            {
-                try
-                {
-                    action();
-                }
-                catch (Exception e)
-                {
-                    exception = e;
-                }
-            }, maxStackSize);
-            thread.Start();
-            thread.Join();
-            return exception;
-        }
     }
 }
