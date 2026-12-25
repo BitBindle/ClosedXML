@@ -137,7 +137,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return numberError;
 
             // Compare as double, because the number can be too large for an integer.
-            number = Math.Truncate(number);
+            number = XLMath.ToWholeNumber(number);
             if (number < 1 || number > database.Width)
                 return XLError.IncompatibleValue;
 

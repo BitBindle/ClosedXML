@@ -241,7 +241,10 @@ internal static class ArrayShape
         if (!IsValidSize(rows, columns))
             return XLError.NumberInvalid;
 
-        if (!GetPadding(ctx, args, 3).TryPickT0(out var padding, out error))
+        // Excel fills the new items with a blank value if the formula has the last comma without a value.
+        var padding = ScalarValue.Blank;
+        var isPaddingOmitted = args.Length > 3 && args[3].IsBlank;
+        if (!isPaddingOmitted && !GetPadding(ctx, args, 3).TryPickT0(out padding, out error))
             return error;
 
         if (rows == array.Height && columns == array.Width)

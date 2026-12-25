@@ -57,7 +57,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("EXACT", 2, 2, Adapt(Exact), FunctionFlags.Scalar); // Checks to see if two text values are identical
             ce.RegisterFunction("FIND", 2, 3, AdaptLastOptional(Find), FunctionFlags.Scalar); //Finds one text value within another (case-sensitive)
             ce.RegisterFunction("FINDB", 2, 3, AdaptBytes(AdaptLastOptional(Find)), FunctionFlags.Scalar); // The same as FIND, because a character is one byte
-            ce.RegisterFunction("FIXED", 1, 3, AdaptLastTwoOptional(Fixed, 2, false), FunctionFlags.Scalar); // Formats a number as text with a fixed number of decimals
+            ce.RegisterFunction("FIXED", 1, 3, WithDefaults(AdaptLastTwoOptional(Fixed, 2, false), 1, 2, false), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Formats a number as text with a fixed number of decimals
             ce.RegisterFunction("JIS", 1, 1, Adapt(Dbcs), FunctionFlags.Scalar); // The name of DBCS in a Japanese Excel
             ce.RegisterFunction("LEFT", 1, 2, AdaptLastOptional(Left, 1), FunctionFlags.Scalar); // Returns the leftmost characters from a text value
             ce.RegisterFunction("LEFTB", 1, 2, AdaptBytes(AdaptLastOptional(Left, 1)), FunctionFlags.Scalar); // The same as LEFT, because a character is one byte
@@ -81,7 +81,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("TEXT", 2, 2, Adapt(_Text), FunctionFlags.Scalar); // Formats a number and converts it to text
             ce.RegisterFunction("TEXTAFTER", 2, 6, TextAfter, DelimiterFlags, AllowRange.Only, 1); // Returns the text after a delimiter
             ce.RegisterFunction("TEXTBEFORE", 2, 6, TextBefore, DelimiterFlags, AllowRange.Only, 1); // Returns the text before a delimiter
-            ce.RegisterFunction("TEXTJOIN", 3, 255, Adapt(TextJoin), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Except, 0, 1); // Joins text via delimiter
+            ce.RegisterFunction("TEXTJOIN", 3, 255, WithDefaults(Adapt(TextJoin), 1, true), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0, 1); // Joins text via delimiter
             ce.RegisterFunction("TEXTSPLIT", 2, 6, TextSplit, DelimiterFlags | FunctionFlags.ReturnsArray, AllowRange.Only, 1, 2); // Splits a text into rows and columns at delimiters
             ce.RegisterFunction("TRIM", 1, 1, Adapt(Trim), FunctionFlags.Scalar); // Removes spaces from text
             ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
@@ -400,16 +400,44 @@ namespace ClosedXML.Excel.CalcEngine
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Join two texts as the operator <c>&amp;</c> does. The result has the first characters if it is too long for a cell.
+        /// </summary>
+        internal static string JoinToLimit(string left, string right)
+        {
+            return left.Length + right.Length <= XLHelper.CellTextLimit
+                ? left + right
+                : string.Concat(left, GetFirstCharacters(right, XLHelper.CellTextLimit - left.Length));
+        }
+
+        /// <summary>
+        /// Get the first characters of a text. The result has no half of a character above U+FFFF.
+        /// </summary>
+        private static ReadOnlySpan<char> GetFirstCharacters(string text, int maxLength)
+        {
+            if (text.Length <= maxLength)
+                return text;
+
+            if (maxLength > 0 && char.IsHighSurrogate(text[maxLength - 1]))
+                maxLength--;
+
+            return text.AsSpan(0, Math.Max(maxLength, 0));
+        }
+
         private static ScalarValue Concatenate(CalcContext ctx, List<string> texts)
         {
+            // Each text has the length of a cell or less, and there are 255 texts or less.
             var totalLength = texts.Sum(static x => x.Length);
-            var sb = new StringBuilder(totalLength);
+            var sb = new StringBuilder(Math.Min(totalLength, XLHelper.CellTextLimit));
             foreach (var text in texts)
             {
                 ctx.ThrowIfCancelled();
-                sb.Append(text);
-                if (sb.Length > 32767)
-                    return XLError.IncompatibleValue;
+                var characters = GetFirstCharacters(text, XLHelper.CellTextLimit - sb.Length);
+                sb.Append(characters);
+
+                // As the operator &, the function drops the characters after the limit of a cell.
+                if (characters.Length < text.Length)
+                    break;
             }
 
             return sb.ToString();
@@ -417,7 +445,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Find(CalcContext ctx, String findText, String withinText, OneOf<double, Blank> startNum)
         {
-            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)Math.Truncate(startNumber) - 1 : 0;
+            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToWholeNumber(startNumber) - 1 : 0;
             if (startIndex < 0 || startIndex > withinText.Length)
                 return XLError.IncompatibleValue;
 
@@ -430,7 +458,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Fixed(CalcContext ctx, double number, double numDecimals, bool suppressComma)
         {
-            numDecimals = Math.Truncate(numDecimals);
+            numDecimals = XLMath.ToWholeNumber(numDecimals);
 
             // Excel allows up to 127 decimal digits. The .NET Core 8+ allows it, but older Core and
             // Fx are more limited. To keep code sane, use 99, so N99 formatting string works everywhere.
@@ -459,7 +487,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (numChars < 0)
                 return XLError.IncompatibleValue;
 
-            numChars = Math.Truncate(numChars);
+            numChars = XLMath.ToWholeNumber(numChars);
             if (numChars >= text.Length)
                 return text;
 
@@ -564,6 +592,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Replace(CalcContext ctx, string oldText, double startPos, double numChars, string replacement)
         {
+            startPos = XLMath.ToWholeNumber(startPos);
             if (startPos is < 1 or >= XLHelper.CellTextLimit + 1)
                 return XLError.IncompatibleValue;
 
@@ -622,7 +651,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (numChars < 0)
                 return XLError.IncompatibleValue;
 
-            numChars = Math.Truncate(numChars);
+            numChars = XLMath.ToWholeNumber(numChars);
             if (numChars >= text.Length)
                 return text;
 
@@ -642,7 +671,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (withinText.Length == 0)
                 return XLError.IncompatibleValue;
 
-            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)Math.Truncate(startNumber) : 1;
+            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToWholeNumber(startNumber) : 1;
             startIndex -= 1;
             if (startIndex < 0 || startIndex >= withinText.Length)
                 return XLError.IncompatibleValue;
@@ -658,6 +687,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Substitute(CalcContext ctx, string text, string oldText, string newText, double? occurrenceOrMissing)
         {
+            if (occurrenceOrMissing is not null)
+                occurrenceOrMissing = XLMath.ToWholeNumber(occurrenceOrMissing.Value);
+
             // Replace is case sensitive
             if (occurrenceOrMissing is < 1 or >= 2147483647)
                 return XLError.IncompatibleValue;
@@ -1052,6 +1084,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // percent sign.
                 return !isSignBetweenDigits &&
                        double.TryParse(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
+                       ScalarValue.HasValidGroups(text, ctx.Culture.NumberFormat) &&
                        double.IsFinite(percents)
                     ? percents / 100d
                     : XLError.IncompatibleValue;
@@ -1185,7 +1218,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static ScalarValue Dollar(CalcContext ctx, double number, double decimals)
         {
             // Excel has limit of 127 decimal places, but C# has limit of 99.
-            decimals = Math.Truncate(decimals);
+            decimals = XLMath.ToWholeNumber(decimals);
             if (decimals > 99)
                 return XLError.IncompatibleValue;
 
