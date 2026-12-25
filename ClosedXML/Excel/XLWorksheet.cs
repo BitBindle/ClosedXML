@@ -269,6 +269,9 @@ namespace ClosedXML.Excel
                     Workbook.WorksheetsInternal
                         .Where<XLWorksheet>(w => w.Position >= value && w.Position < _position)
                         .ForEach(w => w._position += 1);
+                    Workbook.UnsupportedSheets
+                        .Where(w => w.Position >= value && w.Position < _position)
+                        .ForEach(w => w.Position += 1);
                 }
 
                 if (value > _position)
@@ -276,6 +279,9 @@ namespace ClosedXML.Excel
                     Workbook.WorksheetsInternal
                         .Where<XLWorksheet>(w => w.Position <= value && w.Position > _position)
                         .ForEach(w => (w)._position -= 1);
+                    Workbook.UnsupportedSheets
+                        .Where(w => w.Position <= value && w.Position > _position)
+                        .ForEach(w => w.Position -= 1);
                 }
 
                 var moved = _position != value;
@@ -1644,7 +1650,7 @@ namespace ClosedXML.Excel
                 Hyperlinks,
                 Workbook.DefinedNamesInternal,
                 Workbook.PivotCachesInternal,
-                Workbook.ChartReferences,
+                Workbook.DrawingReferences,
                 PivotTables,
             };
             foreach (var unsupportedSheet in Workbook.UnsupportedSheets)
@@ -2217,7 +2223,7 @@ namespace ClosedXML.Excel
                 if (checkExcelNameRules)
                 {
                     foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
-                        cell.SetValue(XLCell.GetValueToWrite(cell.Value), setTableHeader: false, checkMergedRanges: false);
+                        cell.SetContent(cell.Value, setTableHeader: false, checkMergedRanges: false);
                 }
 
                 Tables.Add(table, readCells: !hasOwnFields);

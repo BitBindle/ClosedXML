@@ -328,6 +328,21 @@ namespace ClosedXML.Excel
         /// </summary>
         internal IXLCell SetValue(XLCellValue value, bool setTableHeader, bool checkMergedRanges)
         {
+            return SetValue(value, setTableHeader, checkMergedRanges, hasQuotePrefix: true);
+        }
+
+        /// <summary>
+        /// Set the content for an operation of the library. The text keeps a <c>'</c> at its start, for example the text of a
+        /// different cell. A second <c>'</c> could make the text too long for a cell.
+        /// </summary>
+        /// <inheritdoc cref="SetValue(XLCellValue, bool, bool)"/>
+        internal IXLCell SetContent(XLCellValue content, bool setTableHeader, bool checkMergedRanges)
+        {
+            return SetValue(content, setTableHeader, checkMergedRanges, hasQuotePrefix: false);
+        }
+
+        private XLCell SetValue(XLCellValue value, bool setTableHeader, bool checkMergedRanges, bool hasQuotePrefix)
+        {
             if (checkMergedRanges && IsInferiorMergedCell())
                 return this;
 
@@ -337,7 +352,7 @@ namespace ClosedXML.Excel
                 foreach (var table in Worksheet.Tables)
                 {
                     if (table.IsHeaderRowIn(cellRange))
-                        table.ThrowIfHeaderValuesRepeatName(Point, [value]);
+                        table.ThrowIfHeaderValuesRepeatName(Point, [value], hasQuotePrefix);
                 }
             }
 
@@ -348,7 +363,7 @@ namespace ClosedXML.Excel
                 FormatValue = valueRequiredFormat;
 
             // Modify value after style, because we might need to strip the '
-            if (value.Type == XLDataType.Text)
+            if (hasQuotePrefix && value.Type == XLDataType.Text)
             {
                 var text = value.GetText();
                 if (text.Length > 0 && text[0] == '\'')
@@ -367,15 +382,6 @@ namespace ClosedXML.Excel
             }
 
             return this;
-        }
-
-        /// <summary>
-        /// Get the value that gives a cell the content. A written text loses a <c>'</c> at its start, so a text with this
-        /// character needs a second one.
-        /// </summary>
-        internal static XLCellValue GetValueToWrite(XLCellValue content)
-        {
-            return content.IsText && content.GetText().StartsWith('\'') ? "'" + content.GetText() : content;
         }
 
         public Boolean GetBoolean() => Value.GetBoolean();

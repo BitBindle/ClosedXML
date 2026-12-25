@@ -46,7 +46,7 @@ namespace ClosedXML.Excel
         internal XLFieldRename(XLTable table, IReadOnlyCollection<(XLTableField? Field, string OldName)> renamedFields, bool isAfterCalculation)
         {
             _table = table;
-            _tableName = table.IsTableOfName() ? table.Name : null;
+            _tableName = table.IsMeantByName() ? table.Name : null;
             _newNames = renamedFields.ToDictionary(
                 x => x.OldName,
                 x => x.Field is not null && ColumnReferenceVisitor.CanReferTo(x.Field.LastReadName) ? x.Field.LastReadName : null,

@@ -138,8 +138,9 @@ namespace ClosedXML.Excel
             foreach (var pc in PivotCachesInternal)
                 pc.WorkbookCacheRelId = null;
 
-            // The new package does not have the parts of the charts and of the other sheets, for example of a chart sheet.
-            ChartReferences.HasCharts = false;
+            // The new package has the pictures. It does not have the parts of the charts, the shapes and the controls. It also does not
+            // have the parts of the other sheets, for example of a chart sheet.
+            DrawingReferences.HasReferences = false;
             UnsupportedSheets.Clear();
             var position = 1;
             var orderedSheets = WorksheetsInternal.OrderBy<XLWorksheet, Int32>(ws => ws.Position).ToList();
@@ -171,6 +172,7 @@ namespace ClosedXML.Excel
 
                     // The workbook does not have the VBA project of the template.
                     picture.Template = picture.Template?.WithoutMacro();
+                    DrawingReferences.HasReferences |= picture.Template is { HasLink: true };
                 }
 
                 foreach (var table in ws.Tables.Cast<XLTable>())
@@ -647,7 +649,7 @@ namespace ClosedXML.Excel
             }
 
             PivotTablesWithoutWorksheet = PivotTablesWithoutWorksheet.Load(workbookPart, Styles);
-            ChartReferences.HasCharts = ChartPartWriter.HasCharts(workbookPart);
+            DrawingReferences.HasReferences |= DrawingReferenceWriter.HasParts(workbookPart);
             SlicerPivotTables = SlicerPivotTables.Load(workbookPart, this);
             CalcEngine.OnLoaded(this);
         }
@@ -692,6 +694,9 @@ namespace ClosedXML.Excel
                 foreach (var anchor in worksheetDrawing.ChildElements)
                 {
                     anchorIndex++;
+                    if (!DrawingReferences.HasReferences)
+                        DrawingReferences.HasReferences = DrawingReferenceWriter.HasLink(anchor);
+
                     var imgId = GetImageRelIdFromAnchor(anchor);
 
                     //If imgId is null, we're probably dealing with a TextBox (or another shape) instead of a picture
@@ -825,6 +830,7 @@ namespace ClosedXML.Excel
                 using var stream = vmlPart.GetStream(FileMode.Open);
                 var text = VmlDrawingText.Read(stream);
                 ShapeIdManager.Add(VmlDrawingText.GetShapeIds(text).Select(GetShapeId).OfType<int>());
+                DrawingReferences.HasReferences |= VmlDrawingText.HasFormula(text);
                 return VmlDrawingText.GetCommentShapes(text).ToList();
             }
 
@@ -833,13 +839,14 @@ namespace ClosedXML.Excel
                 .SelectMany(shape => new[] { shape.Attribute("id"), shape.Attribute(office + "spid") })
                 .Select(id => GetShapeId(id?.Value))
                 .OfType<int>());
+            DrawingReferences.HasReferences |= root.Descendants().Any(element => VmlDrawingText.IsFormula(element.Name.LocalName));
             return GetVmlRoot(root).Elements().Where(IsCommentShape).ToList();
         }
 
         /// <summary>
         /// Registers the ids of the shapes in the VML parts that the load of the comments did not read. An example is the
-        /// part of a sheet with form controls and without comments. The method searches only for the ids and makes no XML
-        /// tree.
+        /// part of a sheet with form controls and without comments. The method searches only for the ids and the formulas
+        /// and makes no XML tree.
         /// </summary>
         private void AddIdsOfOtherShapes(WorkbookPart workbookPart, HashSet<VmlDrawingPart> readVmlParts)
         {
@@ -854,7 +861,9 @@ namespace ClosedXML.Excel
                     continue;
 
                 using var stream = vmlPart.GetStream(FileMode.Open);
-                ShapeIdManager.Add(VmlDrawingText.GetShapeIds(VmlDrawingText.Read(stream)).Select(GetShapeId).OfType<int>());
+                var text = VmlDrawingText.Read(stream);
+                ShapeIdManager.Add(VmlDrawingText.GetShapeIds(text).Select(GetShapeId).OfType<int>());
+                DrawingReferences.HasReferences |= VmlDrawingText.HasFormula(text);
             }
         }
 

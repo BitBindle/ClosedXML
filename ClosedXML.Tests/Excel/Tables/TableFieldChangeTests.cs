@@ -1135,15 +1135,16 @@ public class TableFieldChangeTests
 
     [Test]
     [Issue("230")]
-    public void New_row_keeps_a_quote_at_the_start_of_the_text_of_an_extra_column()
+    public void New_row_keeps_a_quote_at_the_start_of_the_text_of_an_extra_column([Values(4, 32766)] int length)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
-        table.Worksheet.Cell("B4").Value = "''text";
+        var text = "'" + new string('x', length);
+        ((XLCell)table.Worksheet.Cell("B4")).SetContent(text, setTableHeader: true, checkMergedRanges: true);
 
         table.AppendData(new[] { new object[] { 1 } }, propagateExtraColumns: true);
 
-        Assert.AreEqual(("'text", "'text"), (table.Worksheet.Cell("B4").GetText(), table.Worksheet.Cell("B5").GetText()));
+        Assert.AreEqual((text, text), (table.Worksheet.Cell("B4").GetText(), table.Worksheet.Cell("B5").GetText()));
     }
 
     [Test]
@@ -1161,6 +1162,160 @@ public class TableFieldChangeTests
         ws.Range("B1:B4").Delete(XLShiftDeletedCells.ShiftCellsLeft);
         Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
         Assert.DoesNotThrow(() => wb.SaveAs(new MemoryStream()));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Copy_of_the_longest_header_text_with_a_quote_gives_a_unique_name()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        var text = "'" + new string('x', 32766);
+        ((XLCell)ws.Cell("A1")).SetContent(text, setTableHeader: true, checkMergedRanges: true);
+
+        ws.Cell("A1").CopyTo(ws.Cell("B1"));
+
+        var expected = text[..^1] + "2";
+        Assert.AreEqual((expected, expected, text), (ws.Cell("B1").GetText(), table.Field(1).Name, table.Field(0).Name));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("230")]
+    public void Empty_value_gives_a_field_a_new_name_also_beside_a_header_formula(bool hasFormula)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("K1").FormulaA1 = "SUM(T[A])";
+        if (hasFormula)
+            ws.Cell("B1").FormulaA1 = "\"x\"&1";
+
+        wb.RecalculateAllFormulas();
+        ws.Cell("A1").Value = "";
+
+        Assert.AreEqual(("Column1", "Column1"), (table.Field(0).Name, ws.Cell("A1").GetText()));
+        Assert.AreEqual(("SUM(T[Column1])", (XLCellValue)6), (ws.Cell("K1").FormulaA1, ws.Cell("K1").Value));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("230")]
+    public void Formulas_follow_new_names_of_the_fields_of_a_removed_table(bool isTotalsRowHidden)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        table.Field("B").TotalsRowFormulaA1 = "MAX([A])+MAX(T[B])";
+        table.SetShowTotalsRow(!isTotalsRowHidden);
+        ws.Cell("K1").FormulaA1 = "SUM(T[A])";
+        ws.Cell("K2").FormulaA1 = "SUM(T[B])";
+        wb.DefinedNames.Add("Name", "SUM(T[A])");
+        wb.RecalculateAllFormulas();
+
+        // The two fields exchange their names.
+        ws.Tables.Remove("T");
+        table.Field(0).Name = "x";
+        table.Field(1).Name = "A";
+        table.Field(0).Name = "B";
+        ws.Tables.Add(table);
+        table.SetShowTotalsRow();
+
+        Assert.AreEqual(("SUM(T[B])", (XLCellValue)6), (ws.Cell("K1").FormulaA1, ws.Cell("K1").Value));
+        Assert.AreEqual(("SUM(T[A])", (XLCellValue)6), (ws.Cell("K2").FormulaA1, ws.Cell("K2").Value));
+        Assert.AreEqual("SUM(T[B])", wb.DefinedName("Name")!.RefersTo);
+        Assert.AreEqual(("MAX([B])+MAX(T[A])", (XLCellValue)6), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Formulas_lose_the_reference_to_a_field_that_a_removed_table_loses()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Cell("K1").FormulaA1 = "SUM(T[A])+SUM(T[B])";
+
+        ws.Tables.Remove("T");
+        table.Resize("A1:A4");
+        ws.Cell("B1").Value = "Other";
+        table.Resize("A1:B4");
+        table.Field(1).Name = "B";
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(("SUM(T[A])+SUM(#REF!)", (XLCellValue)XLError.CellReference), (ws.Cell("K1").FormulaA1, ws.Cell("K1").Value));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Formula_that_replaces_a_function_of_a_removed_table_gets_the_new_name()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Tables.Remove("T");
+        ws.Cell("B5").FormulaA1 = "MAX([A])";
+
+        table.Field(0).Name = "New";
+        ws.Tables.Add(table);
+
+        Assert.AreEqual(("MAX([New])", (XLCellValue)3), (ws.Cell("B5").FormulaA1, ws.Cell("B5").Value));
+        Assert.AreEqual(XLTotalsRowFunction.Custom, table.Field(1).TotalsRowFunction);
+    }
+
+    [TestCase("name")]
+    [TestCase("cells")]
+    [TestCase("object")]
+    [Issue("230")]
+    public void New_name_in_a_removed_table_does_not_change_the_references_to_a_different_table(string other)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        ws.Tables.Remove("T");
+        var otherTable = other switch
+        {
+            // The new table has the name of the removed table.
+            "name" => ws.Cell("E1").InsertData(new object[] { ("A", "B"), (3, 1), (1, 2) }).CreateTable("T"),
+            "cells" => ws.Range("A1:B3").CreateTable("Other"),
+            _ => ws.Range("A1:B3").AsTable("Other"),
+        };
+        var cellInOtherTable = ws.Cell(3, otherTable.RangeAddress.FirstAddress.ColumnNumber + 1);
+        cellInOtherTable.FormulaA1 = "[@A]";
+        ws.Cell("K1").FormulaA1 = $"SUM({otherTable.Name}[A])";
+
+        (other == "object" ? otherTable : table).Field(0).Name = "New";
+
+        Assert.AreEqual(($"SUM({otherTable.Name}[A])", "[@A]"), (ws.Cell("K1").FormulaA1, cellInOtherTable.FormulaA1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Issue("230")]
+    public void Formula_finds_the_new_names_after_the_delete_of_the_header_row(bool hasTotal)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S");
+        var table = ws.Cell("A1").InsertData(new object[] { ("N1", "N2"), ("A", "B"), (1, 2), (4, 5) }).CreateTable("T");
+        table.ShowTotalsRow = hasTotal;
+        if (hasTotal)
+            table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+
+        ws.Cell("H9").FormulaA1 = "SUM(T[B])";
+        ws.Cell("I9").FormulaA1 = "SUM(T[N2])";
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual((XLCellValue)XLError.CellReference, ws.Cell("H9").Value);
+
+        // The row with the texts A and B becomes the header row.
+        ws.Row(1).Delete();
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(((XLCellValue)7, (XLCellValue)7), (ws.Cell("H8").Value, ws.Cell("I8").Value));
+        CollectionAssert.AreEqual(new[] { "A", "B" }, table.Fields.Select(field => field.Name));
+        Assert.AreEqual(("SUM(T[B])", "SUM(T[B])"), (ws.Cell("H8").FormulaA1, ws.Cell("I8").FormulaA1));
     }
 
     private static IXLTable CreateUnlistedTable(XLWorkbook wb, bool isRemoved)

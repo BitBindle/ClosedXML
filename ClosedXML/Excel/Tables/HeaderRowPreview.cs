@@ -40,8 +40,9 @@ internal sealed class HeaderRowPreview
     /// </summary>
     /// <param name="firstColumn">The sheet column of the first value.</param>
     /// <param name="values">The values. The method ignores the values beside the table.</param>
+    /// <param name="hasQuotePrefix">Is a <c>'</c> at the start of a text a quote prefix, that the cell does not keep?</param>
     /// <exception cref="ArgumentException">The write gives two fields the same name.</exception>
-    internal void Write(int firstColumn, IReadOnlyList<XLCellValue> values)
+    internal void Write(int firstColumn, IReadOnlyList<XLCellValue> values, bool hasQuotePrefix)
     {
         // A header row can already have equal texts. The write does not check such a table, because it can correct the texts.
         var hasUniqueNames = XLTable.HasUniqueNames(_texts.Where((_, i) => !_isCalculated[i]).ToList());
@@ -52,7 +53,7 @@ internal sealed class HeaderRowPreview
             if (index < 0 || index >= names.Count)
                 continue;
 
-            names[index] = XLTable.GetHeaderText(values[i]);
+            names[index] = XLTable.GetHeaderText(values[i], hasQuotePrefix);
             _texts[index] = names[index];
             _isCalculated[index] = false;
         }
