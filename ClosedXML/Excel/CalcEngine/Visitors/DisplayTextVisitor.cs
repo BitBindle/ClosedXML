@@ -19,7 +19,7 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     private static readonly DisplayTextVisitor Instance = new();
 
     /// <summary>
-    /// The result of an operation. The operator <c>@</c> needs parentheses before it.
+    /// The result of an operation that binds less than the operator <c>@</c>. The operator needs parentheses before it.
     /// </summary>
     private static readonly object Operation = new();
 
@@ -176,15 +176,10 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             // A file has the function for the operator, e.g. _xlfn.SINGLE(A1:A3) for @A1:A3.
             var end = context.Formula.LastIndexOf(')', range.End - 1);
             var start = context.Formula.IndexOf('(', range.Start);
-            if (arguments[0] == Operation)
-            {
-                context.Replace(range.Start, start - range.Start, "@");
-            }
-            else
-            {
-                context.Replace(range.Start, start + 1 - range.Start, "@");
-                context.Replace(end, 1, string.Empty);
-            }
+            var single = new SingleCall(range.Start, start + 1 - range.Start, end, arguments[0] == Operation ? "(" : string.Empty);
+            context.Replace(single.Start, single.Length, "@" + single.OpenBrace);
+            context.Replace(single.End, 1, single.CloseBrace);
+            return single;
         }
         else if (isFuture || FunctionNames.IsFunction(name))
         {
@@ -194,9 +189,37 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         return null;
     }
 
-    public override object? BinaryNode(Changes context, SymbolRange range, BinaryOperation operation, object? leftNode, object? rightNode) => Operation;
+    public override object? BinaryNode(Changes context, SymbolRange range, BinaryOperation operation, object? leftNode, object? rightNode)
+    {
+        if (operation is not (BinaryOperation.Range or BinaryOperation.Intersection))
+            return Operation;
 
-    public override object? Unary(Changes context, SymbolRange range, UnaryOperation operation, object? node) => Operation;
+        AddBraces(context, leftNode);
+        AddBraces(context, rightNode);
+        return null;
+    }
+
+    public override object? Unary(Changes context, SymbolRange range, UnaryOperation operation, object? node)
+    {
+        if (operation != UnaryOperation.SpillRange)
+            return Operation;
+
+        AddBraces(context, node);
+        return null;
+    }
+
+    /// <summary>
+    /// The operators <c>:</c>, <c>#</c> and the space bind more than <c>@</c>. So <c>_xlfn.SINGLE(A1):A3</c> is
+    /// <c>(@A1):A3</c>, because <c>@A1:A3</c> is a different formula.
+    /// </summary>
+    private static void AddBraces(Changes context, object? operand)
+    {
+        if (operand is not SingleCall single)
+            return;
+
+        context.Replace(single.Start, single.Length, "(@" + single.OpenBrace);
+        context.Replace(single.End, 1, single.CloseBrace + ")");
+    }
 
     /// <summary>
     /// Excel stores the value of a number and not its text. The numbers with an exponent in the result keep their text.
@@ -208,6 +231,18 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             context.ReplaceTrimmed(range, text);
 
         return null;
+    }
+
+    /// <summary>
+    /// A call of the function for the operator <c>@</c>.
+    /// </summary>
+    /// <param name="Start">The position of the function name.</param>
+    /// <param name="Length">The length of the function name with the opening brace.</param>
+    /// <param name="End">The position of the closing brace.</param>
+    /// <param name="OpenBrace">The opening brace of the argument, or an empty text if the argument needs no braces.</param>
+    private sealed record SingleCall(int Start, int Length, int End, string OpenBrace)
+    {
+        internal string CloseBrace => OpenBrace.Length == 0 ? string.Empty : ")";
     }
 
     /// <summary>
