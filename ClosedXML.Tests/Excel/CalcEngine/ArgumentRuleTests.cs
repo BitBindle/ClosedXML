@@ -68,6 +68,28 @@ public class ArgumentRuleTests
         Assert.AreEqual(20, ws.Cell("G1").Value);
     }
 
+    // The date and the time of the serial number have whole seconds.
+    [TestCase("DAY(45000.9999999)", 16)]
+    [TestCase("DAY(45000.999995)", 16)]
+    [TestCase("DAY(45000.99999)", 15)]
+    [TestCase("MONTH(45016.9999999)", 4)]
+    [TestCase("YEAR(45291.9999999)", 2024)]
+    [TestCase("WEEKDAY(45000.9999999)", 5)]
+    [TestCase("DAYS360(45000.9999999,45016)", 15)]
+    [TestCase("DAYS360(45000,45015.9999999)", 16)]
+    [TestCase("HOUR(0.249999999)", 6)]
+    [TestCase("MINUTE(0.249999999)", 0)]
+    [TestCase("HOUR(0.24999)", 5)]
+    [TestCase("YEAR(2958465.99)", 9999)]
+    [TestCase("YEAR(2958465.999999)", XLError.NumberInvalid)]
+    [TestCase("HOUR(2958465.999999)", XLError.NumberInvalid)]
+    [TestCase("HOUR(-0.0000001)", XLError.NumberInvalid)]
+    [TestCase("DAY(-0.0000001)", XLError.NumberInvalid)]
+    public void Parts_of_date_and_time_use_nearest_second(string formula, object expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula));
+    }
+
     private static XLCellValue Evaluate(string formula)
     {
         using var wb = new XLWorkbook();

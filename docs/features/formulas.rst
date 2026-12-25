@@ -247,6 +247,8 @@ The functions read their arguments as Excel does:
   rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``REPLACE``,
   ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM`` and the
   database functions.
+* ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
+  nearest second.
 
 Local names and lambdas
 =======================

@@ -211,7 +211,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Day(CalcContext ctx, double serialDateTime)
         {
-            if (!TryGetDate(ctx, serialDateTime, out var serialDate))
+            if (!TryGetDate(ctx, RoundToSecond(serialDateTime), out var serialDate))
                 return XLError.NumberInvalid;
 
             return DateParts.From(ctx, serialDate).Day;
@@ -230,10 +230,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Days360(CalcContext ctx, double startDateTime, double endDateTime, bool isEuropean)
         {
-            if (!TryGetDate(ctx, startDateTime, out var startDate))
+            if (!TryGetDate(ctx, RoundToSecond(startDateTime), out var startDate))
                 return XLError.NumberInvalid;
 
-            if (!TryGetDate(ctx, endDateTime, out var endDate))
+            if (!TryGetDate(ctx, RoundToSecond(endDateTime), out var endDate))
                 return XLError.NumberInvalid;
 
             return Days360(ctx, startDate, endDate, isEuropean);
@@ -348,7 +348,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Month(CalcContext ctx, double serialDateTime)
         {
-            if (!TryGetDate(ctx, serialDateTime, out var serialDate))
+            if (!TryGetDate(ctx, RoundToSecond(serialDateTime), out var serialDate))
                 return XLError.NumberInvalid;
 
             return DateParts.From(ctx, serialDate).Month;
@@ -445,7 +445,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Weekday(CalcContext ctx, ScalarValue date, ScalarValue flag)
         {
-            if (!TryGetDate(ctx, date, out var serialDate, out var dateError, acceptLogical: true))
+            if (!TryGetDate(ctx, date, out var serialDate, out var dateError, isWeekday: true))
                 return dateError;
 
             // Omitted flag is 1, but blank (e.g. empty argument) is 0
@@ -574,7 +574,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (dayOffsetDouble is < -Year10K or > Year10K)
                 return XLError.NumberInvalid;
 
-            var dayOffset = (int)Math.Truncate(dayOffsetDouble);
+            // A part of a day before the start date is one more day.
+            var dayOffset = (int)Math.Floor(dayOffsetDouble);
 
             // When offset is zero, return the startDate, regardless if it is Saturday or Sunday.
             if (dayOffset == 0)
@@ -681,7 +682,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Year(CalcContext ctx, double serialDateTime)
         {
-            if (!TryGetDate(ctx, serialDateTime, out var serialDate))
+            if (!TryGetDate(ctx, RoundToSecond(serialDateTime), out var serialDate))
                 return XLError.NumberInvalid;
 
             return DateParts.From(ctx, serialDate).Year;
@@ -707,11 +708,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return dayCount.GetDays(start, end) / dayCount.GetYearLength(ctx, start, end);
         }
 
-        private static bool TryGetDate(CalcContext ctx, ScalarValue value, out int serialDate, out XLError error, bool acceptLogical = false)
+        private static bool TryGetDate(CalcContext ctx, ScalarValue value, out int serialDate, out XLError error, bool isWeekday = false)
         {
             // For some reason, Excel dislikes logical for things that are "date" in functions.
             // Someone likely though it was a good idea 40yrs ago.
-            if (value.IsLogical && !acceptLogical)
+            if (value.IsLogical && !isWeekday)
             {
                 serialDate = default;
                 error = XLError.IncompatibleValue;
@@ -724,7 +725,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return false;
             }
 
-            if (serialDateTime is < 0 or > Year10K)
+            if (isWeekday)
+                serialDateTime = RoundToSecond(serialDateTime);
+
+            // The time of the last day is also valid.
+            if (serialDateTime is < 0 or >= Year10K + 1)
             {
                 serialDate = default;
                 error = XLError.NumberInvalid;
@@ -761,9 +766,25 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return true;
         }
 
+        /// <summary>
+        /// Round a date and time to the nearest second. Excel shows the time in seconds, and the functions for the parts of
+        /// a date and a time use the same value. So the last half second of a day is a part of the next day.
+        /// </summary>
+        private static double RoundToSecond(double serialDateTime)
+        {
+            const double secondsInDay = 24 * 60 * 60;
+
+            // A negative number is not a date, also if it is nearly zero.
+            return serialDateTime < 0 ? serialDateTime : Math.Floor(serialDateTime * secondsInDay + 0.5) / secondsInDay;
+        }
+
         private static ScalarValue GetTimeComponent(CalcContext ctx, double serialTime, Func<DateTime, int> component)
         {
-            if (serialTime < 0 || serialTime >= ctx.DateSystemUpperLimit)
+            if (serialTime < 0)
+                return XLError.NumberInvalid;
+
+            serialTime = RoundToSecond(serialTime);
+            if (serialTime >= ctx.DateSystemUpperLimit)
                 return XLError.NumberInvalid;
 
             return component(DateTime.FromOADate(serialTime));
