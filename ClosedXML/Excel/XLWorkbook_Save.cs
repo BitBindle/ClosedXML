@@ -185,6 +185,9 @@ namespace ClosedXML.Excel
                     }
 
                     if (options.ValidatePackage) Validate(package);
+
+                    // After an exception, the signature stays. Then Excel shows that a failed save changed the signed parts.
+                    RemoveSignatures(package);
                 }
 
                 return context;
@@ -198,6 +201,17 @@ namespace ClosedXML.Excel
         }
 
         private static void Run(List<Action> actions) => actions.ForEach(static action => action());
+
+        /// <summary>
+        /// Remove the digital signatures of the package. The save writes the parts again and does not compare them with the
+        /// signed hashes. The signature of a VBA project belongs to the VBA project, and the save does not change that
+        /// project.
+        /// </summary>
+        private static void RemoveSignatures(SpreadsheetDocument package)
+        {
+            if (package.DigitalSignatureOriginPart is { } originPart)
+                package.DeletePart(originPart);
+        }
 
         /// <summary>
         /// Remove the new sheets that a failed save did not write completely. The package can be the source of the next save.
