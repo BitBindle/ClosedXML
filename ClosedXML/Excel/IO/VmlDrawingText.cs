@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -140,6 +141,81 @@ namespace ClosedXML.Excel.IO
         internal static IEnumerable<string> GetShapeIds(string text)
         {
             return IdRegex().Matches(text).Select(id => id.Groups["value"].Value[1..^1]);
+        }
+
+        /// <summary>
+        /// Does the element of a shape have a formula with a link to cells? The element <c>FmlaMacro</c> has the name of a macro.
+        /// </summary>
+        internal static bool IsFormula(string localName)
+        {
+            return localName is "FmlaLink" or "FmlaRange" or "FmlaGroup" or "FmlaTxbx" or "FmlaPict";
+        }
+
+        /// <summary>
+        /// Does the text have an element with a link to cells?
+        /// </summary>
+        internal static bool HasFormula(string text) => FormulaRegex().IsMatch(text);
+
+        /// <summary>
+        /// Updates the links to cells. The other text stays.
+        /// </summary>
+        /// <param name="text">The text of the part.</param>
+        /// <param name="updateFormula">Gets the new formula from the old formula.</param>
+        /// <returns>The new text. It is equal to the old text, if no formula is different.</returns>
+        internal static string UpdateFormulas(string text, Func<string, string> updateFormula)
+        {
+            return FormulaRegex().Replace(text, element =>
+            {
+                var content = element.Groups["formula"];
+                if (Decode(content.Value) is not { } formula || updateFormula(formula) is var newFormula && newFormula == formula)
+                    return element.Value;
+
+                var start = content.Index - element.Index;
+                return $"{element.Value.AsSpan(0, start)}{Encode(newFormula)}{element.Value.AsSpan(start + content.Length)}";
+            });
+        }
+
+        /// <returns>The text without character references, or <c>null</c> if it is not valid XML.</returns>
+        private static string? Decode(string latin1Text)
+        {
+            var bytes = Encoding.Latin1.GetBytes(latin1Text);
+            string text;
+            try
+            {
+                text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes);
+            }
+            catch (DecoderFallbackException)
+            {
+                // The part has a different encoding, for example Windows-1252.
+                text = latin1Text;
+            }
+
+            try
+            {
+                return XElement.Parse($"<f>{text}</f>").Value;
+            }
+            catch (XmlException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Gets the XML text in ASCII, because the encoding of the part is not known.
+        /// </summary>
+        private static string Encode(string text)
+        {
+            var xml = new XText(text).ToString();
+            var ascii = new StringBuilder(xml.Length);
+            foreach (var rune in xml.EnumerateRunes())
+            {
+                if (rune.IsAscii)
+                    ascii.Append((char)rune.Value);
+                else
+                    ascii.Append(CultureInfo.InvariantCulture, $"&#{rune.Value};");
+            }
+
+            return ascii.ToString();
         }
 
         /// <summary>
@@ -344,6 +420,10 @@ namespace ClosedXML.Excel.IO
 
         [GeneratedRegex("""\s(?:id|o:spid)\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
         private static partial Regex IdRegex();
+
+        // Excel can write a new line before the formula.
+        [GeneratedRegex("""<(?<name>(?:[\w.-]+:)?Fmla(?:Link|Range|Group|Txbx|Pict))(?:\s[^<>]*)?>\s*(?<formula>[^<\s](?:[^<]*[^<\s])?)\s*</\k<name>\s*>""", RegexOptions.CultureInvariant)]
+        private static partial Regex FormulaRegex();
 
         [GeneratedRegex("""\stype\s*=\s*(?<value>"[^"<]*"|'[^'<]*')""", RegexOptions.CultureInvariant)]
         private static partial Regex TypeRegex();

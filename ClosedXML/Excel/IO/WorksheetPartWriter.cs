@@ -40,7 +40,9 @@ namespace ClosedXML.Excel.IO
             SaveContext context)
         {
             var worksheetDom = GetWorksheetDom(partIsEmpty, worksheetPart, xlWorksheet, options, context);
+            DrawingReferenceWriter.UpdateControls(worksheetDom, xlWorksheet);
             StreamToPart(worksheetDom, worksheetPart, xlWorksheet, context, options);
+            context.SourceActions.Add(() => xlWorksheet.Workbook.DrawingReferences.SetApplied(xlWorksheet));
         }
 
         /// <summary>

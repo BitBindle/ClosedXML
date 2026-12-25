@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Xml;
+using System.Xml.Linq;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
+
+namespace ClosedXML.Excel.IO;
+
+/// <summary>
+/// Updates the references in the charts, shapes and controls of a loaded file. The other content of a part stays as it is.
+/// </summary>
+internal static class DrawingReferenceWriter
+{
+    private static readonly XNamespace Chart = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+    private static readonly XNamespace Chart2012 = "http://schemas.microsoft.com/office/drawing/2012/chart";
+    private static readonly XNamespace ChartEx = "http://schemas.microsoft.com/office/drawing/2014/chartex";
+
+    /// <summary>
+    /// The elements that have a formula as text. The extension of Excel 2013 has the formulas of filtered series and of data labels.
+    /// </summary>
+    private static readonly HashSet<XName> FormulaElements = [Chart + "f", Chart2012 + "f", Chart2012 + "sqref", ChartEx + "f", ChartEx + "nf"];
+
+    /// <summary>
+    /// The attributes that have a link to cells. The key is the local name of the element. The name of an attribute has no namespace. The
+    /// attribute <c>link</c> of an OLE object refers to a different file, and the attribute <c>macro</c> has the name of a macro.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> LinkAttributes = new()
+    {
+        // A shape on a sheet or in a chart.
+        ["sp"] = ["textlink"],
+
+        // A picture of cells.
+        ["cameraTool"] = ["cellRange"],
+
+        // A form control.
+        ["formControlPr"] = ["fmlaGroup", "fmlaLink", "fmlaRange", "fmlaTxbx"],
+
+        // An ActiveX control.
+        ["controlPr"] = ["linkedCell", "listFillRange"]
+    };
+
+    /// <summary>
+    /// Does the package have parts of charts or controls? The load finds the links of the other shapes, because it reads their parts.
+    /// </summary>
+    internal static bool HasParts(WorkbookPart workbookPart)
+    {
+        return workbookPart.Parts.SelectMany(static sheet => sheet.OpenXmlPart.Parts).Any(static part => part.OpenXmlPart switch
+        {
+            DrawingsPart drawingsPart => drawingsPart.Parts.Any(static drawing => drawing.OpenXmlPart is ChartPart or ExtendedChartPart),
+            ControlPropertiesPart or EmbeddedControlPersistencePart => true,
+            _ => false
+        });
+    }
+
+    /// <summary>
+    /// Does the element of a drawing have a link to cells?
+    /// </summary>
+    internal static bool HasLink(OpenXmlElement element)
+    {
+        return element.Descendants().Any(static descendant => GetLinks(descendant).Any());
+    }
+
+    /// <summary>
+    /// Update the links of the controls in the part of a sheet.
+    /// </summary>
+    /// <param name="worksheet">The new content of the part.</param>
+    /// <param name="sheet">The sheet.</param>
+    internal static void UpdateControls(Worksheet worksheet, XLWorksheet sheet)
+    {
+        var references = sheet.Workbook.DrawingReferences;
+        if (!references.HasChanges)
+            return;
+
+        // The controls are in an alternate content for the programs that don't know the parts of the form controls.
+        var updater = references.CreateUpdater(sheet);
+        foreach (var element in worksheet.ChildElements.Where(static element => element is AlternateContent or Controls).SelectMany(static element => element.Descendants()))
+        {
+            foreach (var link in GetLinks(element).ToList())
+            {
+                var newLink = updater.Update(link.Value!);
+                if (newLink != link.Value)
+                    element.SetAttribute(new OpenXmlAttribute(link.LocalName, string.Empty, newLink));
+            }
+        }
+    }
+
+    private static IEnumerable<OpenXmlAttribute> GetLinks(OpenXmlElement element)
+    {
+        return LinkAttributes.TryGetValue(element.LocalName, out var names)
+            ? element.GetAttributes().Where(attribute => attribute.NamespaceUri.Length == 0 && names.Contains(attribute.LocalName) && !string.IsNullOrWhiteSpace(attribute.Value))
+            : [];
+    }
+
+    /// <summary>
+    /// Update the references after changes of the workbook. The parts of the sheets must have their references from
+    /// <see cref="UpdateControls"/>.
+    /// </summary>
+    internal static void UpdateReferences(WorkbookPart workbookPart, XLDrawingReferences references, XLWorkbook.SaveContext context)
+    {
+        if (!references.HasChanges)
+            return;
+
+        // Write no part before all parts have their new references. The references keep their changes after an exception.
+        var writeActions = new List<Action>();
+        var chartUpdater = references.CreateUpdater(string.Empty);
+        foreach (var sheetPart in workbookPart.Parts)
+        {
+            // A chart sheet, for example, can also have shapes.
+            var sheetName = workbookPart.Workbook?.Sheets?.Elements<Sheet>().FirstOrDefault(sheet => sheet.Id?.Value == sheetPart.RelationshipId)?.Name?.Value;
+            var updater = references.CreateUpdater(sheetName ?? string.Empty);
+            foreach (var part in sheetPart.OpenXmlPart.Parts.Select(static part => part.OpenXmlPart))
+            {
+                switch (part)
+                {
+                    case ControlPropertiesPart:
+                        Update(part, document => UpdateLinks(document, updater));
+                        break;
+                    case VmlDrawingPart:
+                        UpdateVml(part, updater);
+                        break;
+                    case DrawingsPart:
+                        Update(part, document => UpdateLinks(document, updater));
+                        foreach (var chartPart in part.Parts.Select(static drawing => drawing.OpenXmlPart).Where(static drawing => drawing is ChartPart or ExtendedChartPart))
+                        {
+                            Update(chartPart, document => UpdateChart(document, references, chartUpdater));
+                            foreach (var shapesPart in chartPart.GetPartsOfType<ChartDrawingPart>())
+                                Update(shapesPart, document => UpdateLinks(document, updater));
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        writeActions.ForEach(static write => write());
+        context.SourceActions.Add(references.Clear);
+
+        void Update(OpenXmlPart part, Func<XDocument, bool> update)
+        {
+            // The save of the pictures can load the content of the part. At its end, the save writes this content to the part.
+            if (part.IsRootElementLoaded)
+            {
+                part.RootElement!.Save();
+                part.UnloadRootElement();
+            }
+
+            if (Read(part) is { } document && update(document))
+                writeActions.Add(() => Write(part, document));
+        }
+
+        void UpdateVml(OpenXmlPart part, XLDrawingReferences.FormulaUpdater updater)
+        {
+            using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
+            var text = VmlDrawingText.Read(stream);
+            var newText = VmlDrawingText.UpdateFormulas(text, updater.Update);
+            if (newText == text)
+                return;
+
+            writeActions.Add(() =>
+            {
+                using var newStream = part.GetStream(FileMode.Create, FileAccess.Write);
+                VmlDrawingText.Write(newStream, newText);
+            });
+        }
+    }
+
+    private static bool UpdateLinks(XDocument document, XLDrawingReferences.FormulaUpdater updater)
+    {
+        var isChanged = false;
+        foreach (var element in document.Descendants())
+        {
+            if (!LinkAttributes.TryGetValue(element.Name.LocalName, out var names))
+                continue;
+
+            foreach (var attribute in names.Select(name => element.Attribute(name)).OfType<XAttribute>())
+            {
+                var newLink = updater.Update(attribute.Value);
+                if (newLink == attribute.Value)
+                    continue;
+
+                attribute.Value = newLink;
+                isChanged = true;
+            }
+        }
+
+        return isChanged;
+    }
+
+    private static bool UpdateChart(XDocument document, XLDrawingReferences references, XLDrawingReferences.FormulaUpdater updater)
+    {
+        var isChanged = false;
+        foreach (var element in document.Descendants().Where(static element => FormulaElements.Contains(element.Name)))
+        {
+            // A formula of a chart has a sheet for each reference.
+            var newFormula = updater.Update(element.Value);
+            if (newFormula == element.Value)
+                continue;
+
+            element.Value = newFormula;
+            isChanged = true;
+        }
+
+        if (document.Root?.Element(Chart + "pivotSource") is { } pivotSource && pivotSource.Element(Chart + "name") is { } name)
+        {
+            var newName = references.UpdatePivotSource(name.Value);
+
+            // Without its pivot table, the chart is a chart of cells.
+            if (newName is null)
+                pivotSource.Remove();
+            else if (newName != name.Value)
+                name.Value = newName;
+            else
+                return isChanged;
+
+            isChanged = true;
+        }
+
+        return isChanged;
+    }
+
+    /// <returns>The content, or null if it is not valid XML. The save keeps such a part.</returns>
+    private static XDocument? Read(OpenXmlPart part)
+    {
+        using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
+        using var reader = XmlReader.Create(stream);
+        try
+        {
+            return XDocument.Load(reader, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static void Write(OpenXmlPart part, XDocument document)
+    {
+        using var stream = part.GetStream(FileMode.Create, FileAccess.Write);
+        using var writer = XmlWriter.Create(stream, new XmlWriterSettings
+        {
+            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            NewLineHandling = NewLineHandling.Entitize
+        });
+        document.Save(writer);
+    }
+}
