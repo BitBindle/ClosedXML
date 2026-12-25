@@ -85,7 +85,7 @@ public class ArraySizeLimitTests
         source.CancelAfter(TimeSpan.FromMilliseconds(50));
 
         // The array is a view of the cells, so the copy is the only long step.
-        Assert.Throws<OperationCanceledException>(() => ws.EvaluateFormula("TRANSPOSE(A:BL)"));
+        Assert.Throws<OperationCanceledException>(() => ws.EvaluateFormula("TRANSPOSE(A:T)"));
     }
 
     [Test]
@@ -125,6 +125,8 @@ public class ArraySizeLimitTests
     [TestCase("SUM(B:K*1)")]
     [TestCase("SUM(-B:K)")]
     [TestCase("SUM(LEN(B:K))")]
+    [TestCase("SUM(BETA.INV(TRANSPOSE(ROW(A:A))/1048577,1E6,1E6))")]
+    [TestCase("XNPV(0.1,Data!A:J,Data!A:J)")]
     [Issue("327")]
     public void Cancellation_stops_operation_on_large_array(string formula)
     {

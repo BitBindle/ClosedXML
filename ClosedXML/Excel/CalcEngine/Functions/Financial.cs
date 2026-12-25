@@ -538,6 +538,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var derivative = 0.0;
                 foreach (var (amount, years) in cashFlows)
                 {
+                    ctx.ThrowIfCancelled();
                     var discounted = amount / Math.Pow(1 + rate, years);
                     value += discounted;
                     derivative -= years * discounted / (1 + rate);
@@ -557,7 +558,10 @@ namespace ClosedXML.Excel.CalcEngine
 
             var sum = 0.0;
             foreach (var (amount, years) in cashFlows)
+            {
+                ctx.ThrowIfCancelled();
                 sum += amount / Math.Pow(1 + rate, years);
+            }
 
             return sum;
         }

@@ -186,9 +186,10 @@ namespace ClosedXML.Excel.CalcEngine
             var result = ctx.AllocateArray<ScalarValue>(totalRows, totalColumns);
             for (var row = 0; row < totalRows; ++row)
             {
-                ctx.ThrowIfCancelled();
                 for (var column = 0; column < totalColumns; ++column)
                 {
+                    // One item can need a long time, and an array can have all its items in one row.
+                    ctx.ThrowIfCancelled();
                     var itemArg = new AnyValue[args.Length];
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
