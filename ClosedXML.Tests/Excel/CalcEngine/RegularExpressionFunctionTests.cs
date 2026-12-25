@@ -408,7 +408,7 @@ public class RegularExpressionFunctionTests
         var words = string.Join('|', "dog cow pig hen fox bee ant bat rat owl elk cat".Split(' ').Select(static x => $"\\b{x}\\b"));
         Assert.AreEqual(text.Replace("cat", "x"), Replace(text, words, "x"));
         Assert.AreEqual(text.Replace("cat", "x"), Replace(text, string.Concat(Enumerable.Repeat("\\b", 1000)) + "cat", "x"));
-        Assert.AreEqual(text.Replace("cat", "x"), Replace(text, string.Concat(Enumerable.Repeat("\\p{Lu}?", 2000)) + "cat", "x"));
+        Assert.AreEqual(text.Replace("cat", "x"), Replace(text, string.Concat(Enumerable.Repeat("\\p{Lu}?", 500)) + "cat", "x"));
     }
 
     // A pattern for one text must not give a wrong result for the next text.

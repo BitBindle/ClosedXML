@@ -532,6 +532,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var derivative = 0.0;
                 foreach (var (amount, years) in cashFlows)
                 {
+                    ctx.ThrowIfCancelled();
                     var discounted = amount / Math.Pow(1 + rate, years);
                     value += discounted;
                     derivative -= years * discounted / (1 + rate);
@@ -551,7 +552,10 @@ namespace ClosedXML.Excel.CalcEngine
 
             var sum = 0.0;
             foreach (var (amount, years) in cashFlows)
+            {
+                ctx.ThrowIfCancelled();
                 sum += amount / Math.Pow(1 + rate, years);
+            }
 
             return sum;
         }
@@ -561,6 +565,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static OneOf<List<(double Amount, double Years)>, XLError> GetDatedCashFlows(CalcContext ctx, AnyValue values, AnyValue dates)
         {
+            // A blank cell is an amount of 0, so the lists get an item for each cell.
+            if (CalcContext.GetItemCount(values) > Array.MaxItems || CalcContext.GetItemCount(dates) > Array.MaxItems)
+                return XLError.NumberInvalid;
+
             var amounts = new List<double>();
             foreach (var value in ctx.GetAllValues(values))
             {
