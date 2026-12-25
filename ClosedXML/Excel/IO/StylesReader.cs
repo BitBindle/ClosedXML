@@ -163,6 +163,14 @@ internal partial class StylesReader
                 _styles.AddNumberFormat(numFmtId, formatCode);
             }
         }
+
+        // A file can have a different format code for a predefined id. The predefined format must also have an id, because the
+        // save writes all predefined formats.
+        foreach (var formatCode in XLPredefinedFormat.FormatCodes.Values)
+        {
+            if (!_styles.NumberFormats.ContainsValue(formatCode))
+                _styles.AddUserDefinedNumberFormat(formatCode);
+        }
     }
 
     private void RepairMissingStyles(Dictionary<int, XLCellStyleValue> cellStyles)
