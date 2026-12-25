@@ -574,8 +574,9 @@ namespace ClosedXML.Excel
                 // to the cells and field names can be only text. Fix the cell,
                 // so cell fulfills its job of being dependent on the field name. A cell
                 // with a formula can keep it, and only the file has the name in this cell.
+                // An old result must not replace a formula.
                 var cell = headerCells[i];
-                if (changeCells && !cell.CachedValue.Equals(name) && !KeepsFormula(cell))
+                if (changeCells && !cell.CachedValue.Equals(name) && !KeepsFormula(cell) && !cell.NeedsRecalculation)
                     cell.SetValue(name, false, false);
             }
         }
@@ -2011,8 +2012,7 @@ namespace ClosedXML.Excel
             if (HasCurrentFieldNames || HasHeldFieldNames || HasCurrentCalculatedFieldNames(canCalculate))
                 return true;
 
-            // The read below replaces the other formulas, so their results are not necessary.
-            if (canCalculate && ShowHeaderRow && ShownHeadersRow(false).Cells().Cast<XLCell>().Any(KeepsFormula))
+            if (canCalculate && ShowHeaderRow && ShownHeadersRow(false).Cells().Cast<XLCell>().Any(IsCalculated))
                 HeaderRowCalculation.Calculate(Worksheet.Workbook, this);
 
             if (ShowHeaderRow && !HasUniqueHeaderNames())

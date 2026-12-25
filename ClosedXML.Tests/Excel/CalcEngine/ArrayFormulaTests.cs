@@ -373,7 +373,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.SetArrayFormula(XLCellFormula.Array("7", Area.Parse("A2:B2"), false));
             ws.SetArrayFormula(XLCellFormula.Array("7", Area.Parse("A5:B5"), false));
 
-            table.Field("a").Name = "x";
+            table.Field(0).Name = "x";
             table.Field("x").TotalsRowFormulaR1C1 = "3+4";
 
             Assert.False(ws.Cells("A2:B5").Any<IXLCell>(cell => cell.HasArrayFormula));

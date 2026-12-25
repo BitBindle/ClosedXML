@@ -278,6 +278,64 @@ internal class TableHeaderNameTests
 
     [Test]
     [Issue("256")]
+    public void Search_by_name_calculates_an_array_formula_of_the_header_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("E1").InsertData(new object[] { ("a", "b", "c") });
+        ws.Range("A1:C1").FormulaArrayA1 = "E1:G1";
+        wb.RecalculateAllFormulas();
+        var table = ws.Range("A1:C4").AsTable();
+        Assert.AreEqual(0, table.Field("a").Index);
+
+        ws.Cell("E1").Value = "b";
+        ws.Cell("F1").Value = "n";
+
+        Assert.AreEqual(0, table.Field("b").Index);
+        Assert.AreEqual(1, table.Field("n").Index);
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.Field("a"));
+        Assert.IsTrue(ws.Cell("A1").HasArrayFormula);
+    }
+
+    [TestCase("search")]
+    [TestCase("count and search")]
+    [TestCase("save")]
+    [TestCase("count and save")]
+    [TestCase("hide")]
+    [Issue("256")]
+    public void Name_does_not_replace_an_array_formula_before_its_calculation(string operation)
+    {
+        // The result is a number, so the text of the name replaces the formula.
+        using var original = new XLWorkbook();
+        AddTable(original).Cell("H1").Value = 5;
+        using var file = PackageEditor.Edit(PackageEditor.Save(original), "xl/worksheets/sheet1.xml", xml =>
+        {
+            foreach (var (cell, content) in new[] { ("B1", "<x:f t=\"array\" ref=\"B1:B2\">H1</x:f><x:v>5</x:v>"), ("B2", "<x:v>5</x:v>") })
+                xml = Regex.Replace(xml, $"<x:c r=\"{cell}\"[^>]*>.*?</x:c>", $"<x:c r=\"{cell}\">{content}</x:c>", RegexOptions.Singleline);
+
+            return xml;
+        });
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Table("Data");
+        ws.Cell("H1").Value = 7;
+
+        if (operation.StartsWith("count", StringComparison.Ordinal))
+            Assert.AreEqual(3, table.Fields.Count());
+
+        if (operation == "hide")
+            table.ShowHeaderRow = false;
+        else if (operation.EndsWith("search", StringComparison.Ordinal))
+            Assert.AreEqual(1, table.Field("7").Index);
+        else
+            AssertSavedNames(wb, "a,7,c");
+
+        Assert.AreEqual("a,7,c", GetNames(table));
+        Assert.AreEqual(7, ws.Cell("B2").Value);
+    }
+
+    [Test]
+    [Issue("256")]
     public void Field_keeps_the_last_result_after_the_removal_of_the_formula()
     {
         using var wb = new XLWorkbook();
