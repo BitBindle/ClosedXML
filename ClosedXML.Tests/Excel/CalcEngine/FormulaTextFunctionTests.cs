@@ -53,6 +53,7 @@ public class FormulaTextFunctionTests
     [TestCase("[1]Other!a1+SUM([1]Other:Sheet1!a1)", "[1]Other!A1+SUM([1]Other:Sheet1!A1)")]
     [TestCase("[1]!name+Other!name+[1]Other!name+[1]!run(a1)", "[1]!name+Other!name+[1]Other!name+[1]!run(A1)")]
     [TestCase("!a1+1", "!A1+1")]
+    [TestCase("ROWS([1]!T[])+[1]!T[[#This Row],[a]]", "ROWS([1]!T)+[1]!T[@a]")]
     [TestCase("'a#b'!#REF!+#ref!a1", "'a#b'!#REF!+#REF!A1")]
     public void Text_keeps_names_of_sheets_and_workbooks(string formula, string expected)
     {

@@ -108,6 +108,12 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         return AddStructuredReference(context, range, table.Length, area, firstColumn, lastColumn);
     }
 
+    public override object? ExternalStructureReference(Changes context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+    {
+        var workbookLength = context.Formula.IndexOf('!', range.Start) + 1 - range.Start;
+        return AddStructuredReference(context, range, workbookLength + table.Length, area, firstColumn, lastColumn);
+    }
+
     /// <summary>
     /// Excel shows <c>@</c> for this row, e.g. <c>T[@a]</c> for <c>T[[#This Row],[a]]</c>. In the table itself, it does not
     /// show the name of the table. A file has <c>T[]</c> for a reference to the full table, and Excel shows <c>T</c>.
