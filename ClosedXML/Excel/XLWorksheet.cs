@@ -741,6 +741,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Change the fields and the totals of the tables to the contents of the cells in the area.
+        /// </summary>
+        internal void ReadTableFields(Area changedArea)
+        {
+            foreach (var table in Tables)
+                table.ReadFieldsAfterChange(changedArea);
+        }
+
+        /// <summary>
         /// Copy the tables to a copy of the sheet. The copy already has the cells. The name of a table must be unique in
         /// the workbook. If a copied table gets a new name, the formulas of the copied sheet use the new name.
         /// </summary>
@@ -751,14 +760,16 @@ namespace ClosedXML.Excel
 
             // The copy gets the defined names of this sheet after the tables.
             usedNames.UnionWith(DefinedNames.Select<XLDefinedName, string>(definedName => definedName.Name));
+            var copies = new XLTableCopies();
             foreach (var table in Tables)
             {
                 var newName = TableNameGenerator.GetCopyName(targetSheet.Workbook, table.Name, usedNames);
-                table.CopyTo(targetSheet, copyData: false, newName);
+                copies.Add(table, table.CopyTo(targetSheet, copyData: false, newName));
                 if (newName != table.Name)
                     newNames.Add(table.Name, newName);
             }
 
+            copies.CopyCalculatedColumnFormulas();
             if (newNames.Count == 0)
                 return;
 
@@ -775,6 +786,9 @@ namespace ClosedXML.Excel
         {
             var tableRename = new RenameRefModVisitor { Tables = newNames };
             foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.ChangeNames(tableRename);
+
+            foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
                 formula.ChangeNames(tableRename);
 
             var formulaSlice = Internals.CellsCollection.FormulaSlice;

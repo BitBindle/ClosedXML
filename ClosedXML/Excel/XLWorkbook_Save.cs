@@ -291,6 +291,8 @@ namespace ClosedXML.Excel
             // The next save must not delete the sheets again. A failed save to a different package does not change the source.
             context.SourceActions.Add(worksheets.Deleted.Clear);
 
+            TableSlicerWriter.FindCachesWithoutColumn(workbookPart, this, context);
+
             // Ensure all RelId's have been added to the context
             context.RelIdGenerator.AddExistingValues(workbookPart, this);
 
@@ -442,6 +444,7 @@ namespace ClosedXML.Excel
                 TablePartWriter.GenerateTableParts(xlTables, worksheetPart, context);
 
                 WorksheetPartWriter.GenerateWorksheetPartContent(partIsEmpty, worksheetPart, worksheet, options, context);
+                TableSlicerWriter.DeleteSlicers(worksheetPart, context);
 
                 DeleteRemovedPivotTableParts(worksheetPart, worksheet);
                 if (worksheet.PivotTables.Any<XLPivotTable>())
@@ -451,6 +454,8 @@ namespace ClosedXML.Excel
 
                 context.IncompleteSheetPart = null;
             }
+
+            TableSlicerWriter.DeleteCaches(workbookPart, context);
 
             if (options.GenerateCalculationChain)
             {

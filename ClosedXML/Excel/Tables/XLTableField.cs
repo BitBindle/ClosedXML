@@ -133,6 +133,26 @@ namespace ClosedXML.Excel
 
         public IXLTable Table { get { return table; } }
 
+        internal XLTable OwnerTable => table;
+
+        /// <summary>
+        /// The first data cell of the column. If the table has no data row, it is the cell of the first new row.
+        /// </summary>
+        internal Point FirstDataPoint
+        {
+            get
+            {
+                var area = table.Area;
+                return new Point(table.ShowHeaderRow ? area.TopRow + 1 : area.TopRow, area.LeftColumn + Index);
+            }
+        }
+
+        /// <summary>
+        /// The formula of the column from the file, from the source of a copy or from the user. It is <c>null</c> if the save
+        /// takes the formula from the cells.
+        /// </summary>
+        internal XLCalculatedColumnFormula? CalculatedColumnFormula { get; set; }
+
         public IXLCell? TotalsCell
         {
             get
@@ -336,6 +356,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLDxfValue? TotalFormatValue { get; set; }
 
+        /// <summary>
+        /// The cell styles of the column. The load sets them, and the save writes them without a change.
+        /// </summary>
+        internal XLTableCellStyles CellStyles { get; set; } = XLTableCellStyles.None;
+
         public void Delete()
         {
             Delete(() => table.AsRange().ColumnQuick(Index + 1).Delete());
@@ -390,6 +415,35 @@ namespace ClosedXML.Excel
                 .Select(g => new { Key = g.Key, Count = g.Count() });
 
             return distinctFormulas.Count() == 1;
+        }
+
+        /// <summary>
+        /// Get the formula for the new rows of the column. The formula of the file stays, until the user gives all data cells
+        /// a different formula or removes the formulas of all cells.
+        /// </summary>
+        internal (string Text, bool IsArray)? GetCalculatedColumnFormula()
+        {
+            if (CalculatedColumnFormula is not null)
+            {
+                ReadCalculatedColumnFormula(isBeforeRemoval: false);
+                return CalculatedColumnFormula?.GetFormula();
+            }
+
+            if (!IsConsistentFormula())
+                return null;
+
+            var firstCell = (XLCell)Column.Cells().Skip(table.ShowHeaderRow ? 1 : 0).First();
+            return firstCell.HasFormula ? (firstCell.FormulaA1, firstCell.HasDynamicFormula || firstCell.HasArrayFormula) : null;
+        }
+
+        /// <summary>
+        /// Change the formula of the column to the formula that the user gave all data cells. Call the method before a change
+        /// of the data rows, because a new row has no formula.
+        /// </summary>
+        /// <param name="isBeforeRemoval">Will a shift follow that can remove cells from the column?</param>
+        internal void ReadCalculatedColumnFormula(Boolean isBeforeRemoval)
+        {
+            CalculatedColumnFormula = CalculatedColumnFormula?.ReadCells(isBeforeRemoval);
         }
 
         public bool IsConsistentStyle()

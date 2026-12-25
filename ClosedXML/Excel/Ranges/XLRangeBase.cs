@@ -283,7 +283,8 @@ namespace ClosedXML.Excel
                     CellsUsedInternal(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c.Point != firstCell.Point).ToList<XLCell>();
                 cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
                                                & ~XLClearOptions.MergedRanges
-                                               & ~XLClearOptions.NormalFormats, true));
+                                               & ~XLClearOptions.NormalFormats, calledFromRange: true, readTableFields: false));
+                Worksheet.ReadTableFields(SheetRange);
 
                 // When a range is merged, remaining cells of the area take on the format of the first cell
                 if (firstCell.FormatValue is null)
@@ -359,6 +360,19 @@ namespace ClosedXML.Excel
 
         public IXLRangeBase Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
+            ClearCells(clearOptions);
+            if (clearOptions.HasFlag(XLClearOptions.Contents))
+                Worksheet.ReadTableFields(SheetRange);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Clear the range, but do not change the fields of its tables. For example, a copy to the range can write the same
+        /// names again.
+        /// </summary>
+        internal void ClearCells(XLClearOptions clearOptions = XLClearOptions.All)
+        {
             using var resumer = ArrayFormulaShiftCheck.BeginClear([this], clearOptions);
             var cellClearOptions = clearOptions
                     & ~XLClearOptions.ConditionalFormats
@@ -370,7 +384,7 @@ namespace ClosedXML.Excel
             {
                 // We'll clear the conditional formatting, data validations, sparklines
                 // and merged ranges later down.
-                cell.Clear(cellClearOptions, true);
+                cell.Clear(cellClearOptions, calledFromRange: true, readTableFields: false);
             }
 
             if (clearOptions.HasFlag(XLClearOptions.ConditionalFormats))
@@ -395,7 +409,6 @@ namespace ClosedXML.Excel
                 Worksheet.Internals.CellsCollection.Clear(area);
                 Worksheet.Workbook.CalcEngine.MarkDirty(Worksheet, area);
             }
-            return this;
         }
 
         public IXLRangeBase Relative(IXLRangeBase sourceBaseRange, IXLRangeBase targetBaseRange)
@@ -1098,6 +1111,7 @@ namespace ClosedXML.Excel
                 new Point(RangeAddress.LastAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber + numberOfColumns - 1));
 
             var insertedColumns = Area.FromRangeAddress(RangeAddress).SliceFromLeft(1).ExtendRight(numberOfColumns - 1);
+            ReadColumnFormulas(new XLCellShift(Worksheet, insertedColumns, IsInsert: true, IsRowShift: false));
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedColumns), shiftDown: false));
 
             // Inserting and shifting of whole columns is rather inconsistent across the codebase. In some places, the columns collection
@@ -1265,6 +1279,8 @@ namespace ClosedXML.Excel
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
 
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
+            ReadColumnFormulas(new XLCellShift(Worksheet, insertedRows, IsInsert: true, IsRowShift: true));
+
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
             if (!onlyUsedCells)
@@ -1342,6 +1358,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the new formulas of the table columns before the shift moves the cells.
+        /// </summary>
+        private void ReadColumnFormulas(XLCellShift shift)
+        {
+            foreach (var table in Worksheet.Tables)
+                table.ReadColumnFormulas(shift);
+        }
+
+        /// <summary>
         /// Shift the references in the formula of each formula cell of the workbook.
         /// </summary>
         private void ShiftFormulaReferences(CopyVisitor refMod)
@@ -1400,6 +1425,8 @@ namespace ClosedXML.Excel
 
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
             Worksheet.SparklineGroups.Remove(this);
+
+            ReadColumnFormulas(new XLCellShift(Worksheet, SheetRange, IsInsert: false, IsRowShift: shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp));
 
             // Shift formulas first
             var deletedArea = new SheetArea(Worksheet.Name, Area.FromRangeAddress(RangeAddress));
@@ -1723,8 +1750,23 @@ namespace ClosedXML.Excel
 
             Array.Sort(rows, comparer);
 
+            // A sort can put a data row into the header row of a table. Each field must keep a unique name.
+            foreach (var table in Worksheet.Tables.Where<XLTable>(table => table.IsHeaderRowIn(sortRange)))
+            {
+                var area = table.Area.SliceFromTop(1).Intersect(sortRange)!.Value;
+                var newHeaderRow = rows[area.TopRow - sortRange.TopRow];
+                if (newHeaderRow == area.TopRow)
+                    continue;
+
+                var values = Enumerable.Range(area.LeftColumn, area.Width)
+                    .Select(column => Worksheet.Cell(newHeaderRow, column).CachedValue)
+                    .ToList();
+                table.ThrowIfHeaderValuesRepeatName(area.FirstPoint, values);
+            }
+
             cellsCollection.RemapRows(rows, sortRange);
             Worksheet.OnSorted(sortRange);
+            Worksheet.ReadTableFields(sortRange);
         }
 
         private void SortRangeColumns()

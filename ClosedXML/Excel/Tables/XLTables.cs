@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
 {
@@ -199,21 +200,29 @@ namespace ClosedXML.Excel
 
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.Shift(shift);
+
+            foreach (var formula in _tables.Values.SelectMany(table => table.CalculatedColumnFormulas))
+                formula.Shift(shift);
         }
 
         #endregion ISheetListener
 
         void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
         {
-            var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
-            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
-                formula.ChangeNames(visitor);
+            ChangeNames(RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
         }
 
         void IWorkbookListener.OnSheetDeleted(string sheetName)
         {
-            var visitor = new DeletedSheetVisitor(sheetName);
+            ChangeNames(new DeletedSheetVisitor(sheetName));
+        }
+
+        private void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
+        {
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.ChangeNames(visitor);
+
+            foreach (var formula in _tables.Values.SelectMany(table => table.CalculatedColumnFormulas))
                 formula.ChangeNames(visitor);
         }
     }
