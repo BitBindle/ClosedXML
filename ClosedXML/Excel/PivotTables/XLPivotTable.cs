@@ -1716,6 +1716,7 @@ namespace ClosedXML.Excel
             foreach (var dataField in DataFields)
             {
                 var oldSourceName = oldFieldNames[dataField.Field];
+                dataField.OnRemoved(oldSourceName);
                 if (newNames.Contains(oldSourceName))
                 {
                     keptDataFields.Add((oldSourceName, dataField));

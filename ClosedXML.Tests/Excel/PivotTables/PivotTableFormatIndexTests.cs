@@ -285,6 +285,24 @@ public class PivotTableFormatIndexTests
 
     [Test]
     [Issue("323")]
+    public void Kept_value_field_that_is_gone_keeps_its_name([Values] bool isRemovedFirst)
+    {
+        using var wb = CreateWorkbook();
+        var pivotTable = wb.Worksheet("P").PivotTables.Single();
+        var value = pivotTable.Values.Get("V1");
+        var customName = value.CustomName;
+        if (isRemovedFirst)
+            pivotTable.Values.Remove("V1");
+
+        SetData(pivotTable, ["Free", "x", "V2", "p", "e", "d", "a"], [[9, 6, 3, "p2", "y", "s", "l"]]);
+        pivotTable.PivotCache.Refresh();
+
+        Assert.AreEqual(("V1", customName), (value.SourceName, value.CustomName));
+        Assert.IsFalse(pivotTable.Values.Contains(value));
+    }
+
+    [Test]
+    [Issue("323")]
     public void Kept_object_does_not_add_a_format_for_an_object_that_is_gone()
     {
         using var wb = CreateWorkbook();

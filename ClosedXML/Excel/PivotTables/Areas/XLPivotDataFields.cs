@@ -175,6 +175,7 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataFiel
         // removal of a value does not change the axis.
         foreach (var removedField in removedFields)
         {
+            removedField.OnRemoved(removedField.SourceName);
             var isStillUsed = _fields.Exists(f => f.Field == removedField.Field);
             _pivotTable.PivotFields[removedField.Field].DataField = isStillUsed;
         }

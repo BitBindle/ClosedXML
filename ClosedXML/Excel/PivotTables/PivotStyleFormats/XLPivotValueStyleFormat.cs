@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.Cells;
 
 namespace ClosedXML.Excel;
 
@@ -93,26 +94,40 @@ internal class XLPivotValueStyleFormat : XLPivotStyleFormatBase, IXLPivotValueSt
 
     private List<uint> GetPositions(FieldIndex fieldIndex, IReadOnlyList<(XLPivotFieldItem Item, XLCellValue Value)> items)
     {
-        var pivotField = PivotTable.PivotFields[fieldIndex];
         var positions = new List<uint>(items.Count);
+        var itemPositions = new Dictionary<XLPivotFieldItem, uint>();
+        foreach (var fieldItem in PivotTable.PivotFields[fieldIndex].Items)
+            itemPositions.Add(fieldItem, (uint)itemPositions.Count);
+
+        Dictionary<XLCellValue, uint>? valuePositions = null;
         foreach (var (item, value) in items)
         {
             // A refresh of the cache makes new items. The item of the new cache has the same value.
-            var position = pivotField.IndexOfItem(item);
-            if (position < 0)
+            if (!itemPositions.TryGetValue(item, out var position))
             {
-                var sharedItem = PivotTable.PivotCache.GetFieldValues(fieldIndex).SharedItems.IndexOf(value);
-                position = sharedItem >= 0 ? pivotField.Items.ToList().FindIndex(fieldItem => fieldItem.ItemIndex == sharedItem) : -1;
+                valuePositions ??= GetPositionsOfValues(itemPositions);
+                if (!valuePositions.TryGetValue(value, out position))
+                    throw new InvalidOperationException($"The pivot table no longer has the item '{value}' of the format.");
             }
 
-            if (position < 0)
-                throw new InvalidOperationException($"The pivot table no longer has the item '{value}' of the format.");
-
-            positions.Add((uint)position);
+            positions.Add(position);
         }
 
         // Excel writes the items in the order of the field. After a refresh, two old items with the same value have one new item.
         return positions.Distinct().Order().ToList();
+    }
+
+    private static Dictionary<XLCellValue, uint> GetPositionsOfValues(Dictionary<XLPivotFieldItem, uint> itemPositions)
+    {
+        var positions = new Dictionary<XLCellValue, uint>(XLCellValueComparer.OrdinalIgnoreCase);
+        foreach (var (item, position) in itemPositions)
+        {
+            // A subtotal has no value.
+            if (item.GetValue() is { } value)
+                positions.TryAdd(value, position);
+        }
+
+        return positions;
     }
 
     private FieldReference CreateReference(

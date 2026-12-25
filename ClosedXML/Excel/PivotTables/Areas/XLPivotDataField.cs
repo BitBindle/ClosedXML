@@ -18,6 +18,12 @@ internal class XLPivotDataField : IXLPivotValue
 
     private readonly XLPivotTable _pivotTable;
 
+    /// <summary>
+    /// The source name of a data field that the pivot table no longer has. The user can keep the object, but its
+    /// <see cref="Field"/> can then be the index of a different field.
+    /// </summary>
+    private string? _removedSourceName;
+
     private XLNumberFormat? _numberFormat;
     private int _baseField = BaseFieldDefaultValue;
     private uint _baseItem = BaseItemDefaultValue;
@@ -242,13 +248,13 @@ internal class XLPivotDataField : IXLPivotValue
 
     public string CustomName
     {
-        get => DataFieldName ?? _pivotTable.PivotFields[Field].Name ?? _pivotTable.PivotCache.FieldNames[Field];
+        get => DataFieldName ?? _removedSourceName ?? _pivotTable.PivotFields[Field].Name ?? _pivotTable.PivotCache.FieldNames[Field];
         set => DataFieldName = value;
     }
 
     public IXLPivotValueFormat NumberFormat => new XLPivotValueFormat(this);
 
-    public string SourceName => _pivotTable.PivotCache.FieldNames[Field];
+    public string SourceName => _removedSourceName ?? _pivotTable.PivotCache.FieldNames[Field];
 
     public XLPivotSummary SummaryFormula
     {
@@ -341,12 +347,18 @@ internal class XLPivotDataField : IXLPivotValue
     #endregion IXPivotValue
 
     /// <summary>
+    /// Keep the source name, because the pivot table no longer updates the <see cref="Field"/>.
+    /// </summary>
+    internal void OnRemoved(string sourceName) => _removedSourceName = sourceName;
+
+    /// <summary>
     /// Set the field and remove the properties that belong to the old fields and items of the cache. The object stays the same,
     /// because the user can have it.
     /// </summary>
     internal void OnCacheFieldsChanged(int field)
     {
         Field = field;
+        _removedSourceName = null;
         _showDataAsFormat = XLPivotCalculation.Normal;
         _baseField = BaseFieldDefaultValue;
         _baseItem = BaseItemDefaultValue;
