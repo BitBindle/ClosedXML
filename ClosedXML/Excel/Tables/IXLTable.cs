@@ -68,8 +68,8 @@ namespace ClosedXML.Excel
         /// <c>#REF!</c>. A structured reference, for example <c>Sales[[#Totals],[Amount]]</c>, stays.
         /// </para>
         /// <para>
-        /// If you delete the full totals row, for example with its sheet row, the value becomes <c>false</c>. The table then
-        /// does not keep the labels and the formulas.
+        /// If you delete the full totals row, for example with its sheet row, the value becomes <c>false</c>. An insert that moves
+        /// the full row out of the sheet has the same result. The table then does not keep the labels and the formulas.
         /// </para>
         /// <para>
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
