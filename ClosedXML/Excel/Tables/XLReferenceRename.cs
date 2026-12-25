@@ -16,12 +16,12 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Do the formulas with the new names have the same results as before?
         /// </summary>
-        internal virtual bool KeepsResults => false;
+        internal abstract bool KeepsResults { get; }
 
         /// <summary>
         /// Does the formula of the cell stay the same? A total can already have the new names.
         /// </summary>
-        internal virtual bool KeepsFormula(XLWorksheet sheet, Point point) => false;
+        internal abstract bool KeepsFormula(XLWorksheet sheet, Point point);
 
         /// <summary>
         /// Get the formula of a cell or of a rule with the new names.

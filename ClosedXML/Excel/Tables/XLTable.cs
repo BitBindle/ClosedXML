@@ -1400,11 +1400,16 @@ namespace ClosedXML.Excel
         private string? _nameInTotals;
 
         /// <summary>
+        /// The name that the formulas of the totals have. A removed table can have a different name.
+        /// </summary>
+        internal string NameInTotals => _nameInTotals ?? Name;
+
+        /// <summary>
         /// Call after a rename of a different table, if the sheet does not have this table.
         /// </summary>
         internal void OnOtherTableRenamed(XLTableRename rename)
         {
-            if (_name is not null && rename.TryGetNewName(_nameInTotals ?? _name, out var newName))
+            if (_name is not null && rename.TryGetNewName(NameInTotals, out var newName))
                 _nameInTotals = newName;
         }
 
@@ -2432,6 +2437,8 @@ namespace ClosedXML.Excel
 
             var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
             var copy = CopyTo(sheet, copyData: true, name);
+            if (_nameInTotals is not null)
+                copy.RenameInTotals(_nameInTotals, keepsOtherFormulas: true);
 
             // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
             if (name != Name)

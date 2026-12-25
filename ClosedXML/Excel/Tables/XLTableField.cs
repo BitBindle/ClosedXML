@@ -557,7 +557,7 @@ namespace ClosedXML.Excel
             if (cell.HasFormula)
             {
                 // Excel always writes the name of the table.
-                if (IsFormulaOfFunction(cell.FormulaA1, string.Empty) || IsFormulaOfFunction(cell.FormulaA1, table.Name))
+                if (IsFormulaOfFunction(cell.FormulaA1, string.Empty) || IsFormulaOfFunction(cell.FormulaA1, table.NameInTotals))
                     return;
 
                 totalsRowFunction = XLTotalsRowFunction.Custom;
@@ -595,7 +595,7 @@ namespace ClosedXML.Excel
                 var (formulaCode, columnReference) = GetTotalsRowFunctionArguments();
                 var prependTableName = columnReference.Contains(" ");
 
-                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({formulaCode},{(prependTableName ? table.Name : string.Empty)}{columnReference})");
+                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({formulaCode},{(prependTableName ? table.NameInTotals : string.Empty)}{columnReference})");
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)
                 {
