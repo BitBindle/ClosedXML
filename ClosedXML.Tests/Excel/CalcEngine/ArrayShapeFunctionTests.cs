@@ -55,6 +55,10 @@ public class ArrayShapeFunctionTests
     [TestCase("CHOOSECOLS(A2:C4,{3,1},2)", "3,1,2;6,4,5;9,7,8")]
     [TestCase("CHOOSECOLS(A2:C4,A2:A2,\"2\")", "1,2;4,5;7,8")]
     [TestCase("CHOOSECOLS({1,2;3,4},2.9)", "2;4")]
+    [TestCase("CHOOSECOLS({1,2,3},{2;3})", "2,3")]
+    [TestCase("CHOOSECOLS({1,2,3},{1,2;2,3})", "#VALUE!")] // The numbers must be a row or a column
+    [TestCase("CHOOSECOLS({1,2,3},1,A2:B3)", "#VALUE!")]
+    [TestCase("CHOOSEROWS({1;2;3},{1,2;2,3})", "#VALUE!")]
     [TestCase("CHOOSECOLS(A2:C4,0)", "#VALUE!")]
     [TestCase("CHOOSECOLS(A2:C4,Z1)", "#VALUE!")]
     [TestCase("CHOOSECOLS(A2:C4,1,4)", "#VALUE!")]

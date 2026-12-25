@@ -455,6 +455,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             // Row bounds
             Assert.AreEqual(XLError.IncompatibleValue, sheet.Evaluate("INDEX(A1, -1, 1)"));
+
+            // An error value is the result for each position.
+            Assert.AreEqual(XLError.DivisionByZero, sheet.Evaluate("INDEX(1/0, 2)"));
+            Assert.AreEqual(XLError.NumberInvalid, sheet.Evaluate("INDEX(GEOMEAN({3,3},4,,6,7), 2)"));
+            Assert.AreEqual(XLError.CellReference, sheet.Evaluate("INDEX({#DIV/0!}, 2)"));
             Assert.AreEqual(XLError.CellReference, sheet.Evaluate("INDEX(B3:C5, 4, 1)"));
 
             // Column bounds
@@ -954,6 +959,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("SUM(OFFSET(C7,0,0,-2,-2))", 26)]
         [TestCase("OFFSET(B6,0,0,0)", XLError.CellReference)]
         [TestCase("OFFSET(B6,0,0,1,0)", XLError.CellReference)]
+        [TestCase("SUM(OFFSET(B6,0,0,3,0.9))", 23)] // Only the size zero has no cells
+        [TestCase("SUM(OFFSET(B6,0,0,0.1,3))", 15)]
+        [TestCase("OFFSET(B6,0,0,1,-0.9)", XLError.CellReference)]
         [TestCase("OFFSET(B6,1048571,0)", XLError.CellReference)]
         [TestCase("OFFSET(B6,0,0,1048572)", XLError.CellReference)]
         [TestCase("OFFSET(B6,0,16383)", XLError.CellReference)]
