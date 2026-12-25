@@ -990,8 +990,13 @@ namespace ClosedXML.Excel
                 Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
 
             var hadFormula = Formula is not null;
-            Worksheet.RemoveFormulaOfRange(Point, formula);
+            var removedArea = Worksheet.RemoveFormulaOfRange(Point, formula);
             Formula = formula;
+
+            // The other cells of an array formula can also be totals of a table.
+            if (removedArea is not null)
+                Worksheet.OnFormulaRemoved(removedArea.Value);
+
             if (formula is not null)
                 Worksheet.OnFormulaSet(new Area(Point));
             else if (hadFormula)
