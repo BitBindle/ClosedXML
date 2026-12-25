@@ -383,8 +383,8 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Parse a number with a currency symbol that is not in the culture. Excel accepts the euro in each culture. Japanese and
-        /// Chinese have the full-width symbol of the yen and the yuan in .NET, but Excel also accepts the half-width one.
+        /// Parse a number with a currency symbol that is not in the culture. Excel accepts the euro in each culture. Japanese has the
+        /// full-width symbol of the yen in .NET, but Excel also accepts the half-width one.
         /// </summary>
         private static bool TryParseOtherCurrency(string text, CultureInfo culture, out double number)
         {
@@ -566,8 +566,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, hasTime: false, out var date)) ||
                     (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, hasTime: false, out date)))
                 {
+                    // The last date of Excel is 9999-12-31.
+                    const double endOfDates = 2958466;
                     serialDateTime = date + time;
-                    return true;
+                    return serialDateTime < endOfDates;
                 }
             }
 

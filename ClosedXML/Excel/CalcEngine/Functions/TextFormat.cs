@@ -210,6 +210,7 @@ internal sealed class TextFormat
                     if (!IsValidBracket(token, names))
                         return null;
 
+                    section.HasElapsedTime |= IsElapsedTime(token[1..^1]);
                     result.Append(token);
                     break;
 
@@ -381,12 +382,14 @@ internal sealed class TextFormat
         if (text[0] is '$' or '<' or '>' or '=')
             return true;
 
-        if (text[0] is 'h' or 'H' or 'm' or 'M' or 's' or 'S' && IsRepeated(text))
+        if (IsElapsedTime(text))
             return true;
 
         const int maxKind = 4;
         return names.IsColor(text) || TextFormatNames.English.IsColor(text) || TextFormatNames.HasNumber(text, "DBNum", maxKind);
     }
+
+    private static bool IsElapsedTime(ReadOnlySpan<char> text) => text[0] is 'h' or 'H' or 'm' or 'M' or 's' or 'S' && IsRepeated(text);
 
     /// <summary>
     /// A full-width digit, letter, separator or percent sign has the meaning of the ASCII character.
@@ -420,6 +423,11 @@ internal sealed class TextFormat
 
         internal bool HasDate { get; set; }
 
+        /// <summary>
+        /// Has the section a time in brackets, e.g. <c>[h]</c>?
+        /// </summary>
+        internal bool HasElapsedTime { get; set; }
+
         internal readonly bool HasOneSlash => _slashes == 1;
 
         /// <summary>
@@ -431,7 +439,7 @@ internal sealed class TextFormat
         /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit.
         /// </summary>
         internal readonly bool IsValid => !(_hasText && (HasDate || _hasDigit)) &&
-            (HasDate || (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
+            (HasDate || HasElapsedTime || (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
 
         internal void Add(ReadOnlySpan<char> token)
         {

@@ -39,6 +39,7 @@ public class TextRuleTests
     [TestCase("1:30 2026/7/7", 46210.0625)]
     [TestCase("2026/7/7  1:30", 46210.0625)]
     [TestCase("2026-01-01 24:00:00", 46024)]
+    [TestCase("9999-12-31 24:00:00", null)]
     [TestCase("2026-01-01 25:30:00", 46024.0625)]
     [TestCase("2026/1/1 1:30:60", null)]
     [TestCase("2026/1/1 1:60", null)]
@@ -171,7 +172,8 @@ public class TextRuleTests
         Assert.That(accepted, Is.InRange(5_000, 15_000));
     }
 
-    // Japanese and Chinese have both widths of the symbol.
+    // Japanese has both widths of the symbol. .NET has the half-width symbol for Chinese.
+    [TestCase("zh-CN", "\u00A51234", 1234)]
     [TestCase("ja-JP", "\u00A51,234,567", 1234567)]
     [TestCase("ja-JP", "\uFFE51,234,567", 1234567)]
     [TestCase("ja-JP", "-\u00A51234", -1234)]
@@ -335,6 +337,7 @@ public class TextRuleTests
     [TestCase(-0.5, "\"a/b \"0 1/8", "-a/b 0 1/8")]
     [TestCase(1.5, "\"5\"0 1/8", "51 1/8")]
     [TestCase(0.5, "0 ?/16", "0 8/16")]
+    [TestCase(1.5, "[h]/\"24 h\"", "36/24 h")]
     [TestCase(-0.5, " 1/8", "- 1/8")]
     [TestCase(-0.5, "\"a/b\" 1/8", "-a/b 1/8")]
     [TestCase(-5, "\"a/b\"", "-a/b")]
@@ -431,7 +434,9 @@ public class TextRuleTests
         Assert.AreEqual(expected, ws.Cell("A2").Value);
     }
 
-    // In French, a is the letter of the year.
+    // In French, a is the letter of the year. Only Japanese has an era.
+    [TestCase("ja-JP", "ggg", "\u897F\u66A6")]
+    [TestCase("en-US", "ggg", "")]
     [TestCase("fr-FR", "aa", "24")]
     [TestCase("es-ES", "aaaa", "2024")]
     [TestCase("de-DE", "aaaa", "Montag")]
