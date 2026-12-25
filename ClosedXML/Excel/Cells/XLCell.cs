@@ -1527,12 +1527,9 @@ namespace ClosedXML.Excel
 
             var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
 
-            // A copy of a row or a column does not clear the target, so the clear does not check the array formulas.
+            // Check the array formulas of the full target one time. The copy writes the cells one by one.
             using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
-            if (!(asRange is XLRow || asRange is XLColumn))
-            {
-                targetRange.Clear();
-            }
+            targetRange.Clear();
 
             foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
             {
@@ -1556,8 +1553,7 @@ namespace ClosedXML.Excel
             foreach (var conditionalFormat in prepared.ConditionalFormats)
                 Worksheet.ConditionalFormats.Add(conditionalFormat);
 
-            if (asRange.Worksheet != Worksheet)
-                EmptyCellFormatCopy.Copy(asRange.Worksheet, asRange.SheetRange, Worksheet, targetRange.SheetRange);
+            EmptyCellFormatCopy.Copy(asRange.Worksheet, asRange.SheetRange, Worksheet, targetRange.SheetRange);
 
             ReadTableFieldsAfterCopy(targetRange.SheetRange);
             return this;
