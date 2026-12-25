@@ -79,7 +79,7 @@ internal sealed class InsertedRows
         while (values.Count < PropCount)
             values.Add(Blank.Value);
 
-        preview.Write(table.Area.LeftColumn, values);
+        preview.Write(table.Area.LeftColumn, values, hasQuotePrefix: true);
         if (!propagateExtraColumns || table.DataRange?.LastRow() is not { } lastRow)
             return;
 
@@ -91,7 +91,7 @@ internal sealed class InsertedRows
             if (cell.HasFormula)
                 preview.WriteFormula(cell.Address.ColumnNumber);
             else
-                preview.Write(cell.Address.ColumnNumber, [cell.Value]);
+                preview.Write(cell.Address.ColumnNumber, [cell.Value], hasQuotePrefix: false);
         }
     }
 }

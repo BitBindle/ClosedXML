@@ -73,7 +73,8 @@ namespace ClosedXML.Excel
         /// <para>
         /// All structured references of the workbook get a set name. This also applies to a new text of the header cell, and to a
         /// new result of a header formula after the calculation. So each reference stays at its column. If a reference can't have
-        /// the name, or if the table loses the field, the reference becomes <c>#REF!</c>.
+        /// the name, or if the table loses the field, the reference becomes <c>#REF!</c>. The references also get the names of a
+        /// removed table, because the user can add it again.
         /// </para>
         /// <para>
         /// A <c>'</c> at the start of a set name is a quote prefix, as in <see cref="IXLCell.Value"/>. The name does not have it.

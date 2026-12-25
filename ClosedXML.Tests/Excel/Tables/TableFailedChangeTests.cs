@@ -94,11 +94,47 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
+    public void Replace_without_new_rows_accepts_a_formula_that_the_parser_cannot_read([Values(1, 2, 3)] int rowCount, [Values] bool isTyped)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow(false);
+        table.Worksheet.Cell("C4").FormulaA1 = "SUM(";
+        var data = Enumerable.Range(10, rowCount).Select(value => new object[] { value }).ToArray();
+
+        if (isTyped)
+            table.ReplaceData(data, propagateExtraColumns: true);
+        else
+            table.ReplaceData((System.Collections.IEnumerable)data, propagateExtraColumns: true);
+
+        Assert.AreEqual(rowCount, table.DataRange!.RowCount());
+        CollectionAssert.AreEqual(Enumerable.Range(10, rowCount), table.Field("A").DataCells.Select(cell => cell.GetValue<int>()));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Merged_totals_cell_does_not_get_the_formula([Values("SUM(", "SUM(A1)")] string formula, [Values] bool isR1C1)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        table.Worksheet.Range("A5:B5").Merge();
+        wb.RecalculateAllFormulas();
+        var field = table.Field("B");
+        if (isR1C1)
+            field.TotalsRowFormulaR1C1 = formula;
+        else
+            field.TotalsRowFormulaA1 = formula;
+
+        Assert.AreEqual((XLTotalsRowFunction.None, false), (field.TotalsRowFunction, field.TotalsCell!.HasFormula));
+    }
+
+    [Test]
+    [Issue("230")]
     public void Field_of_a_table_without_cells_keeps_its_name([Values] bool showHeaderRow)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
         var field = table.Field("A");
+        field.TotalsRowFunction = XLTotalsRowFunction.Sum;
         table.ShowHeaderRow = showHeaderRow;
         table.Worksheet.Columns(1, 3).Delete();
         Assert.False(table.RangeAddress.IsValid);
@@ -109,7 +145,7 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
-    public void Field_of_a_table_without_cells_keeps_its_function([Values] XLTotalsRowFunction function)
+    public void Field_of_a_table_without_cells_gets_only_a_function_without_a_cell([Values] XLTotalsRowFunction function)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb);
@@ -117,8 +153,22 @@ public class TableFailedChangeTests
         field.TotalsRowFunction = XLTotalsRowFunction.Sum;
         table.Worksheet.Columns(1, 3).Delete();
 
-        Assert.Catch(() => field.TotalsRowFunction = function);
-        Assert.AreEqual(XLTotalsRowFunction.Sum, field.TotalsRowFunction);
+        // Only the formula of a function needs the totals cell.
+        var needsCell = function is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom);
+        Assert.That(() => field.TotalsRowFunction = function, needsCell ? Throws.Exception : Throws.Nothing);
+        Assert.AreEqual(needsCell ? XLTotalsRowFunction.Sum : function, field.TotalsRowFunction);
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Field_of_a_table_without_cells_gets_a_name_that_needs_no_cell()
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowHeaderRow(false);
+        table.Worksheet.Columns(1, 3).Delete();
+
+        table.Field(0).Name = "New";
+        Assert.AreEqual("New", table.Field(0).Name);
     }
 
     [Test]
@@ -140,17 +190,20 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
-    public void Empty_formula_removes_the_total([Values("", null)] string formula, [Values] bool isR1C1)
+    public void Empty_formula_removes_the_total([Values("", null)] string formula, [Values] bool isR1C1, [Values] bool isCalculated)
     {
         using var wb = new XLWorkbook();
         var field = CreateTable(wb).Field("A");
         field.TotalsRowFunction = XLTotalsRowFunction.Sum;
+        if (isCalculated)
+            wb.RecalculateAllFormulas();
+
         if (isR1C1)
             field.TotalsRowFormulaR1C1 = formula!;
         else
             field.TotalsRowFormulaA1 = formula!;
 
-        Assert.AreEqual((XLTotalsRowFunction.None, true), (field.TotalsRowFunction, field.TotalsCell!.IsEmpty()));
+        Assert.AreEqual((XLTotalsRowFunction.None, true, true), (field.TotalsRowFunction, field.TotalsCell!.IsEmpty(), string.IsNullOrEmpty(field.TotalsRowLabel)));
     }
 
     private static void AssertKeepsState(IXLTable table, Action<IXLTable> change, bool readFields = true)

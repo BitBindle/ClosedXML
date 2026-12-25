@@ -129,9 +129,10 @@ namespace ClosedXML.Excel
                 // Thus both are before the change of the cell.
                 XLCellValue cellValue = value;
 
-                // A table that lost all its cells has no header cell and no totals cell. These reads throw before the rename.
+                // A table that lost all its cells has no header cell and no totals cell. If the new name needs a cell, these reads
+                // throw before the rename.
                 var headerCell = table.ShowHeaderRow ? (XLCell)table.ShownHeadersRow(false).Cell(Index + 1) : null;
-                if (table.ShowTotalsRow)
+                if (table.ShowTotalsRow && HasTotalWithFunction)
                     _ = table.ShownTotalsRow().Cell(Index + 1);
 
                 var oldName = name;
@@ -155,7 +156,7 @@ namespace ClosedXML.Excel
         internal void SetNameFromCell(string newName, bool hasTotalsCell = true)
         {
             // Do not write the old function over a cell that a removed table does not know.
-            if (table.ShowTotalsRow && hasTotalsCell)
+            if (table.ShowTotalsRow && hasTotalsCell && table.RangeAddress.IsValid)
                 ReadTotalFromCell();
 
             name = newName;
@@ -223,12 +224,17 @@ namespace ClosedXML.Excel
 
         private void SetTotalsRowFormula(String? value, bool isR1C1)
         {
-            // The conversion can throw, so it is before the first change.
+            // The conversion can throw, so it is before the first change. A merged cell that is not the first cell gets no formula.
             var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
-            var formula = cell.CreateFormula(value, isR1C1);
+            var formula = cell.IsInferiorMergedCell() ? null : cell.CreateFormula(value, isR1C1);
             totalsRowFunction = formula is null ? XLTotalsRowFunction.None : XLTotalsRowFunction.Custom;
             totalsRowLabel = null;
-            cell.WriteFormula(formula);
+
+            // A cell without a formula keeps its last result, and this result would become a label.
+            if (formula is null)
+                cell.SetValue(Blank.Value, setTableHeader: false, checkMergedRanges: true);
+            else
+                cell.WriteFormula(formula);
         }
 
         /// <summary>
@@ -254,8 +260,9 @@ namespace ClosedXML.Excel
                 // The formula of the total refers to the name.
                 table.ReadChangedFieldNames();
 
-                // A table that lost all its cells has no totals cell. This read throws before the change.
-                var cell = table.ShowTotalsRow ? (XLCell)table.ShownTotalsRow().Cell(Index + 1) : null;
+                // A table that lost all its cells has no totals cell. If the function needs the cell, this read throws before the change.
+                var needsCell = table.RangeAddress.IsValid || value is not (XLTotalsRowFunction.None or XLTotalsRowFunction.Custom);
+                var cell = table.ShowTotalsRow && needsCell ? (XLCell)table.ShownTotalsRow().Cell(Index + 1) : null;
                 LoadTotalsRowFunction(value);
 
                 // In Excel, a totals cell without a function also has no formula.
@@ -302,7 +309,30 @@ namespace ClosedXML.Excel
             if (TotalsCell is { HasFormula: false } cell && cell.CachedValue.Equals(label))
                 SetTotalsRowLabelFromCell(label);
             else
-                TotalsRowLabel = GetLabelOfText(label);
+                SetTotalsRowLabelText(label);
+        }
+
+        /// <summary>
+        /// Set the label to the text of a cell and write the text to the totals cell. The text keeps a <c>'</c> at its start.
+        /// </summary>
+        internal void SetTotalsRowLabelText(string text)
+        {
+            totalsRowFunction = XLTotalsRowFunction.None;
+            totalsRowLabel = GetLabelOfText(text);
+            WriteLabelTo((XLCell)table.ShownTotalsRow().Cell(Index + 1), setTableHeader: false);
+        }
+
+        /// <summary>
+        /// Write the label to a cell of the totals row. The label of the longest text of a cell can have a second <c>'</c>, and
+        /// is then too long for a value.
+        /// </summary>
+        internal void WriteLabelTo(XLCell cell, bool setTableHeader)
+        {
+            var label = totalsRowLabel ?? string.Empty;
+            if (label.StartsWith("''", StringComparison.Ordinal))
+                cell.SetContent(label[1..], setTableHeader, checkMergedRanges: true);
+            else
+                cell.SetValue(label, setTableHeader, checkMergedRanges: true);
         }
 
         /// <summary>
@@ -389,7 +419,7 @@ namespace ClosedXML.Excel
         internal void RestoreTotalsCell()
         {
             if (!string.IsNullOrEmpty(totalsRowLabel))
-                TotalsRowLabel = totalsRowLabel;
+                WriteLabelTo((XLCell)table.ShownTotalsRow().Cell(Index + 1), setTableHeader: false);
             else
                 RestoreTotalsRowFormula(HiddenTotalsRowFormula);
 

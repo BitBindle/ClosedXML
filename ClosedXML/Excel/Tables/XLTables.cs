@@ -56,6 +56,7 @@ namespace ClosedXML.Excel
         internal void Add(XLTable xlTable, bool readCells)
         {
             _tables.Add(xlTable.Name, xlTable);
+            xlTable.IsRemoved = false;
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.RememberTable(xlTable);
 
@@ -112,6 +113,7 @@ namespace ClosedXML.Excel
 
             _tables.Remove(name);
             AddUnlisted(table);
+            table.IsRemoved = true;
             table.Worksheet.ForgetTable(table);
             table.OnFilteredRowsChanged();
 

@@ -656,6 +656,46 @@ public class TableTotalCellTests
         Assert.AreEqual("'total", table.Worksheet.Cell("A5").GetText());
     }
 
+    // The label of the longest text of a cell has a second quote, so it is longer than the text of a cell can be.
+    [Test]
+    [Issue("230")]
+    public void Text_of_a_totals_cell_keeps_its_quote([Values(5, 32766)] int length, [Values("write", "hide", "more rows", "new header row")] string change)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var ws = table.Worksheet;
+        var text = "'" + new string('x', length);
+        ((XLCell)ws.Cell("B5")).SetContent(text, setTableHeader: true, checkMergedRanges: true);
+        switch (change)
+        {
+            case "hide":
+                table.SetShowTotalsRow(false).SetShowTotalsRow();
+                break;
+            case "more rows":
+                table.Resize("A1:B6");
+                break;
+            case "new header row":
+                table.Resize("A2:B5");
+                break;
+        }
+
+        Assert.AreEqual((text, "'" + text), (table.Field(1).TotalsCell!.GetText(), table.Field(1).TotalsRowLabel));
+        Assert.DoesNotThrow(() => wb.SaveAs(new MemoryStream()));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Label_of_a_removed_field_keeps_its_quote([Values(5, 32766)] int length)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb).SetShowTotalsRow();
+        var text = "'" + new string('x', length);
+        ((XLCell)table.Worksheet.Cell("B5")).SetContent(text, setTableHeader: true, checkMergedRanges: true);
+
+        table.Resize("A1:A6");
+        Assert.AreEqual(text, table.Worksheet.Cell("B6").GetText());
+    }
+
     /// <summary>
     /// Create the table A1:B5 with a sum in each totals cell.
     /// </summary>
