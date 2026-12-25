@@ -49,19 +49,19 @@ internal class PivotTableSlicerTests
 
     /// <summary>
     /// Excel writes the time 14:30 as 1899-12-30T14:30 to the shared items. Old ClosedXML versions wrote 1899-12-31T14:30. They wrote the
-    /// value and not the index to the records. A cell can have the same number as a date.
+    /// value and not the index to the records. A cell can have the same number as a date. The records of an old version do not show that
+    /// such a date is late, so this version has no source with dates.
     /// </summary>
     [Test]
     [Issue("326")]
     public void Refresh_keeps_the_selected_times(
-        [Values("Excel", "old version", "new version")] string source,
+        [Values("Excel", "Excel with dates", "old version", "new version", "new version with dates")] string source,
         [Values("row", "column", "filter", "none")] string axis,
-        [Values("14:30:00", "1.14:30:00", "14:30:00,1.14:30:00")] string selection,
-        [Values] bool hasDates)
+        [Values("14:30:00", "1.14:30:00", "14:30:00,1.14:30:00")] string selection)
     {
         using var file = CreateFile(selection, ["14:30:00", "1.14:30:00", "08:00:00"], axis: axis);
         using (var document = SpreadsheetDocument.Open(file, true))
-            SetSource(document, source, hasDates);
+            SetSource(document, source);
 
         using var wb = new XLWorkbook(file);
         SetValues(wb, GetValue(2, 0), GetValue(1, 14.5), GetValue(0, 14.5), GetValue(0, 10));
@@ -74,7 +74,7 @@ internal class PivotTableSlicerTests
         XLCellValue GetValue(int days, double hours)
         {
             var time = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours);
-            return hasDates ? new DateTime(1899, 12, 31) + time : time;
+            return source.EndsWith("dates", StringComparison.Ordinal) ? new DateTime(1899, 12, 31) + time : time;
         }
     }
 
@@ -83,20 +83,16 @@ internal class PivotTableSlicerTests
     /// </summary>
     [Test]
     [Issue("326")]
-    public void Records_of_an_old_version_have_a_shared_item([Values] bool hasDates)
+    public void Records_of_an_old_version_have_a_shared_item()
     {
         using var file = CreateFile("14:30:00", ["14:30:00", "1.14:30:00", "08:00:00"]);
         using (var document = SpreadsheetDocument.Open(file, true))
-            SetSource(document, "old version", hasDates);
+            SetSource(document, "old version");
 
         using var wb = new XLWorkbook(file);
 
         Assert.IsFalse(((XLPivotCache)GetPivotTable(wb).PivotCache).GetFieldValues(0).AddSharedItemsOfRecords());
-        // Without a time, the shared items and the records have the same error. Only a refresh can correct it.
-        var (selected, values) = hasDates
-            ? ("1899-12-31T14:30:00", "1899-12-31T08:00:00,1899-12-31T14:30:00,1900-01-01T14:30:00")
-            : ("1899-12-30T14:30:00", "1899-12-30T08:00:00,1899-12-30T14:30:00,1899-12-31T14:30:00");
-        AssertAllSaves(wb, saved => AssertSlicer(saved, selected, values));
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "1899-12-30T14:30:00", "1899-12-30T08:00:00,1899-12-30T14:30:00,1899-12-31T14:30:00"));
     }
 
     /// <summary>
@@ -1407,21 +1403,19 @@ internal class PivotTableSlicerTests
     /// </summary>
     /// <param name="document">The file with the times.</param>
     /// <param name="source">The writer of the file.</param>
-    /// <param name="hasDates">Did the source have dates with the numbers of the times?</param>
-    private static void SetSource(SpreadsheetDocument document, string source, bool hasDates)
+    private static void SetSource(SpreadsheetDocument document, string source)
     {
         var cache = GetCacheDefinition(document, "PT");
         var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
         var records = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().ToList();
-        if (source == "Excel")
+        if (source.StartsWith("Excel", StringComparison.Ordinal))
         {
             for (var i = 0; i < records.Count; i++)
                 records[i].ReplaceChild(new FieldItem { Val = (uint)i }, records[i].FirstChild!);
         }
         else if (source == "old version")
         {
-            var items = sharedItems.Elements<DateTimeItem>();
-            foreach (var item in hasDates ? items.Concat(records.Select(record => (DateTimeItem)record.FirstChild!)) : items)
+            foreach (var item in sharedItems.Elements<DateTimeItem>())
                 item.Val = item.Val!.Value.AddDays(1);
         }
     }

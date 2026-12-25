@@ -241,7 +241,12 @@ pivot tables of the slicer keep their filter until the next refresh, so change t
 
 A pivot cache has no type for a time. It has the time 14:30 as the date 1899-12-30T14:30, as in Excel.
 `SelectedValues` gets the date that a cell shows for the same number, 1899-12-31T14:30.
-`AddSelectedValue` accepts the time and both dates.
+`AddSelectedValue` accepts the time and both dates. If the field does not have the value, the method
+throws an `ArgumentException`.
+
+A file of an old ClosedXML version can have dates before 1900-03-01 that are one day too late. The load
+does not correct them. A refresh gets the correct dates from the source, so a filter on such a date can
+go or select the wrong date.
 
 If the source is a table, the pivot cache contains the header and the data of the table, but not
 the totals row. If the source cells move, the pivot cache uses the new place. If the source sheet or

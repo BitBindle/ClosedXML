@@ -272,7 +272,7 @@ internal sealed class XLPivotSlicer
         // A file can have two shared items with the same value. The value is selected if one of them is selected.
         var selection = new Dictionary<XLCellValue, bool>(XLCellValueComparer.OrdinalIgnoreCase);
         var oldIndex = 0;
-        foreach (var value in filter.Values.GetSharedValues(values).Take(filter.SharedCount))
+        foreach (var value in filter.Values.SharedItems.GetCellValues().Take(filter.SharedCount))
             selection[value] = !filter.UnselectedItems.Contains(oldIndex++) || selection.GetValueOrDefault(value);
 
         var result = new HashSet<int>();

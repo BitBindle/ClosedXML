@@ -117,18 +117,29 @@ namespace ClosedXML.Excel
         /// Selected values for <see cref="IXLPivotTable.ReportFilters"/> filter of the pivot
         /// table. Empty for non-filter fields.
         /// </summary>
+        /// <remarks>
+        /// A pivot cache has no type for a time. A time or a duration is the date that a cell shows for the same number. For
+        /// example, the time 14:30 is 1899-12-31T14:30.
+        /// </remarks>
         IReadOnlyList<XLCellValue> SelectedValues { get; }
 
         /// <summary>
         /// Add a value to selected values of a filter field (<see cref="IXLPivotTable.ReportFilters"/>).
         /// Doesn't do anything, if this field is not a filter fields.
         /// </summary>
+        /// <param name="value">
+        /// A value of the field in the pivot cache. A time can be a <see cref="TimeSpan"/>, the date of <see cref="SelectedValues"/>,
+        /// or the date in the file. For example, the time 14:30 is also 1899-12-31T14:30 and 1899-12-30T14:30.
+        /// </param>
+        /// <exception cref="ArgumentException">The field does not have the value.</exception>
         IXLPivotField AddSelectedValue(XLCellValue value);
 
         /// <summary>
         /// Add a values to a selected values of a filter field. Doesn't do anything if this field
         /// is not a filter fields.
         /// </summary>
+        /// <param name="values">The values. For the rules, see <see cref="AddSelectedValue"/>.</param>
+        /// <exception cref="ArgumentException">The field does not have one of the values.</exception>
         IXLPivotField AddSelectedValues(IEnumerable<XLCellValue> values);
 
         IXLPivotFieldStyleFormats StyleFormats { get; }

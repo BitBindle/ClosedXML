@@ -47,7 +47,7 @@ internal partial class PivotCacheRecordsReader
 
         _reader.Close("pivotCacheRecords", _ns);
         foreach (var fieldIndex in _databaseFieldIndexes)
-            _pivotCache.GetFieldValues(fieldIndex).CorrectLateDates();
+            _pivotCache.GetFieldValues(fieldIndex).CorrectLateSharedItems();
     }
 
     partial void OnRecordParsed()

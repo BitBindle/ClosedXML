@@ -104,18 +104,7 @@ internal class PivotCacheDateTests
     {
         using var wb = CreateWorkbook(new TimeSpan(8, 0, 0), new TimeSpan(14, 30, 0));
         using var file = PackageEditor.Save(wb);
-        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml =>
-        {
-            var definition = XElement.Parse(xml);
-            definition.Descendants(Main + "sharedItems").First().RemoveNodes();
-            return definition.ToString();
-        });
-        PackageEditor.Edit(file, "xl/pivotTables/pivotTable.xml", xml =>
-        {
-            var definition = XElement.Parse(xml);
-            definition.Descendants(Main + "item").Where(item => item.Attribute("x") is not null).Remove();
-            return definition.ToString();
-        });
+        RemoveSharedItems(file);
         using var loaded = new XLWorkbook(file);
 
         GetFilter(loaded).AddSelectedValue(new DateTime(1899, 12, 30, 14, 30, 0));
@@ -126,7 +115,7 @@ internal class PivotCacheDateTests
 
     /// <summary>
     /// The version before the common rule wrote each shared item before 1900-03-01 one day too late. It wrote the records of times
-    /// correctly, and the records of dates one day too late.
+    /// correctly, and the records of dates one day too late. The load can correct only a field that has no early dates.
     /// </summary>
     [Test]
     [Issue("326")]
@@ -139,9 +128,16 @@ internal class PivotCacheDateTests
         time.StyleFormats.DataValuesFormat.AndWith(time, value => value == new DateTime(1900, 1, 1, 14, 30, 0)).Style.Font.Bold = true;
         date.StyleFormats.DataValuesFormat.AndWith(date, value => value == new DateTime(2024, 1, 1)).Style.Font.Italic = true;
         AssertItems(wb, "time", new(1899, 12, 31, 14, 30, 0), new(1900, 1, 1, 14, 30, 0), new(1899, 12, 31, 8, 0, 0));
-        AssertItems(wb, "mixed", new(1899, 12, 31, 14, 30, 0), new(1900, 1, 5), new(2024, 1, 1));
+        AssertItems(wb, "mixed", new(1900, 1, 1, 14, 30, 0), new(1900, 1, 6), new(2024, 1, 1));
         using var saved = PackageEditor.Save(wb);
-        AssertCorrectedFile(saved);
+        CollectionAssert.AreEqual(new[] { "1899-12-30T14:30:00", "1899-12-31T14:30:00", "1899-12-30T08:00:00" }, ReadSharedItems(saved, 0));
+        Assert.AreEqual(ReadRecords(saved, 0), ReadSharedItems(saved, 0));
+        foreach (var field in new[] { 1, 2 })
+        {
+            Assert.AreEqual(ReadSharedItems(file, field), ReadSharedItems(saved, field));
+            Assert.AreEqual(ReadRecords(file, field), ReadRecords(saved, field));
+        }
+
         using var loaded = new XLWorkbook(saved);
         var workbook = isSavedBetween ? loaded : wb;
         workbook.Worksheet("Data").Range("A2:D4").Sort("D DESC");
@@ -149,22 +145,13 @@ internal class PivotCacheDateTests
         GetPivotTable(workbook).PivotCache.Refresh();
 
         using var refreshed = PackageEditor.Save(workbook);
-        AssertCorrectedFile(refreshed);
         CollectionAssert.AreEqual(new[] { "1899-12-30T08:00:00", "1899-12-31T14:30:00", "1899-12-30T14:30:00" }, ReadSharedItems(refreshed, 0));
         CollectionAssert.AreEquivalent(new[] { "1900-01-04T00:00:00", "1900-02-27T00:00:00", "2024-01-01T00:00:00" }, ReadSharedItems(refreshed, 1));
-        Assert.AreEqual(ReadRecords(refreshed, 1), ReadSharedItems(refreshed, 1));
+        CollectionAssert.AreEquivalent(new[] { "1899-12-30T14:30:00", "1900-01-04T00:00:00", "2024-01-01T00:00:00" }, ReadSharedItems(refreshed, 2));
+        foreach (var field in new[] { 0, 1, 2 })
+            Assert.AreEqual(ReadRecords(refreshed, field), ReadSharedItems(refreshed, field));
+
         CollectionAssert.AreEqual(new[] { "0:1", "1:0" }, ReadFormats(refreshed));
-
-        static void AssertCorrectedFile(MemoryStream file)
-        {
-            foreach (var field in new[] { 0, 2 })
-            {
-                CollectionAssert.IsSubsetOf(new[] { "1899-12-30T14:30:00" }, ReadSharedItems(file, field));
-                CollectionAssert.AreEqual(ReadRecords(file, field), ReadSharedItems(file, field));
-            }
-
-            CollectionAssert.Contains(ReadSharedItems(file, 2), "1900-01-04T00:00:00");
-        }
     }
 
     /// <summary>
@@ -176,18 +163,7 @@ internal class PivotCacheDateTests
     {
         using var wb = CreateWorkbook(new DateTime(1900, 1, 2));
         using var file = PackageEditor.Save(wb);
-        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml =>
-        {
-            var definition = XElement.Parse(xml);
-            definition.Descendants(Main + "sharedItems").First().RemoveNodes();
-            return definition.ToString();
-        });
-        PackageEditor.Edit(file, "xl/pivotTables/pivotTable.xml", xml =>
-        {
-            var definition = XElement.Parse(xml);
-            definition.Descendants(Main + "item").Where(item => item.Attribute("x") is not null).Remove();
-            return definition.ToString();
-        });
+        RemoveSharedItems(file);
         using var loaded = new XLWorkbook(file);
 
         Assert.Throws<ArgumentException>(() => GetFilter(loaded).AddSelectedValue(new DateTime(1900, 1, 1)));
@@ -197,33 +173,137 @@ internal class PivotCacheDateTests
     }
 
     /// <summary>
-    /// The corrected dates also change the first and the last date of the field.
+    /// The records show that each shared item is one day too late.
     /// </summary>
     [Test]
     [Issue("326")]
-    public void File_of_an_old_version_gets_the_correct_last_date()
+    public void File_of_an_old_version_gets_the_times_of_the_records([Values] bool hasContent)
     {
-        using var wb = CreateWorkbook(new TimeSpan(14, 30, 0), new DateTime(1900, 1, 5));
-        using var file = PackageEditor.Save(wb);
-        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml => xml.Replace("<x:d v=\"1899-12-30T14:30:00\"", "<x:d v=\"1899-12-31T14:30:00\"").Replace("1900-01-04", "1900-01-05"));
-        PackageEditor.Edit(file, "pivotCache/pivotCacheRecords1.xml", xml => xml.Replace("1900-01-04", "1900-01-05"));
-        using var loaded = new XLWorkbook(file);
+        var random = new Random(1);
+        for (var i = 0; i < 20; i++)
+        {
+            // Equal times have one shared item. A duration from 60 days on does not have an early date in the shared items.
+            var minutes = Enumerable.Range(0, random.Next(1, 5)).Select(_ => random.Next(-1440, i % 2 == 0 ? 1440 : 59 * 1440)).ToList();
+            var values = minutes.Concat(minutes.Take(random.Next(3))).Select(value => (XLCellValue)TimeSpan.FromMinutes(value)).ToArray();
+            random.Shuffle(values);
+            using var wb = CreateWorkbook(values);
+            using var file = PackageEditor.Save(wb);
+            var (sharedItems, records) = (ReadSharedItems(file, 0), ReadRecords(file, 0));
+            MoveSharedItemsToNextDay(file, hasContent ? "caption" : null);
+            CollectionAssert.AreNotEqual(sharedItems, ReadSharedItems(file, 0));
 
-        using var saved = PackageEditor.Save(loaded);
+            using var loaded = new XLWorkbook(file);
+            using var saved = PackageEditor.Save(loaded);
 
-        CollectionAssert.AreEqual(new[] { "1899-12-30T14:30:00", "1900-01-04T00:00:00" }, ReadSharedItems(saved, 0));
-        CollectionAssert.AreEqual(new[] { "1899-12-30T14:30:00", "1900-01-04T00:00:00" }, ReadRecords(saved, 0));
-        var sharedItems = PackageEditor.Read(saved, "pivotCache/pivotCacheDefinition1.xml").Descendants(Main + "sharedItems").First();
-        Assert.AreEqual("1899-12-30T14:30:00", sharedItems.Attribute("minDate")!.Value);
-        Assert.AreEqual("1900-01-04T00:00:00", sharedItems.Attribute("maxDate")!.Value);
+            Assert.AreEqual(sharedItems, ReadSharedItems(saved, 0));
+            Assert.AreEqual(records, ReadRecords(saved, 0));
+            Assert.AreEqual(hasContent, PackageEditor.Read(saved, "pivotCache/pivotCacheDefinition1.xml").Descendants(Main + "sharedItems").First().Elements().All(item => item.Attribute("c") is not null));
+            CollectionAssert.AreEqual(GetSharedItems(wb, "a"), GetSharedItems(loaded, "a"));
+        }
     }
 
     /// <summary>
-    /// The file has a date one day too late, and no record shows this. The selection must still find the date of the cell.
+    /// The records of a field with times and early dates do not show which shared items are late, so the load keeps all of them.
     /// </summary>
     [Test]
     [Issue("326")]
-    public void Filter_accepts_a_date_of_an_old_version([Values] bool isRefreshed)
+    public void File_with_late_dates_and_late_times_does_not_change([Values] bool isReversed)
+    {
+        var values = new XLCellValue[] { new TimeSpan(14, 30, 0), new DateTime(1900, 1, 5), new DateTime(2024, 1, 1) };
+        using var wb = CreateWorkbook(isReversed ? values.Reverse().ToArray() : values);
+        using var file = PackageEditor.Save(wb);
+        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml => xml.Replace("<x:d v=\"1899-12-30T14:30:00\"", "<x:d v=\"1899-12-31T14:30:00\"").Replace("1900-01-04", "1900-01-05"));
+        PackageEditor.Edit(file, "pivotCache/pivotCacheRecords1.xml", xml => xml.Replace("1900-01-04", "1900-01-05"));
+
+        AssertNoChange(file);
+    }
+
+    /// <summary>
+    /// The shared items of this version are in the records, so the load must not correct them. A field can have a shared item for only
+    /// some of the records.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Load_does_not_change_early_dates_of_this_version([Values] bool hasAllSharedItems)
+    {
+        var random = new Random(2);
+        for (var i = 0; i < 40; i++)
+        {
+            // Many values have the same time on the next day.
+            var values = Enumerable.Range(0, random.Next(1, 7)).Select(_ => GetValue(random.Next(4) == 0 ? random.Next(-3, 70) : random.Next(4), random.Next(2) * 0.25)).ToArray();
+            using var wb = CreateWorkbook(values);
+            using var file = PackageEditor.Save(wb);
+            if (hasAllSharedItems)
+            {
+                AssertNoChange(file);
+                continue;
+            }
+
+            RemoveSharedItems(file);
+            using var loaded = new XLWorkbook(file);
+            var selected = values.Take(random.Next(1, values.Length + 1)).ToList();
+            GetFilter(loaded).AddSelectedValues(selected);
+            using var saved = PackageEditor.Save(loaded);
+            Assert.AreEqual(ReadRecords(file, 0), ReadRecords(saved, 0));
+
+            AssertNoChange(saved);
+
+            using var loadedAgain = new XLWorkbook(saved);
+            var expected = selected.Select(value => XLPivotCacheValue.ToPivotDate(value)).Distinct();
+            CollectionAssert.AreEquivalent(expected, GetFilter(loadedAgain).SelectedValues.Select(value => XLPivotCacheValue.ToPivotDate(value)));
+        }
+
+        XLCellValue GetValue(int day, double time)
+        {
+            var isDate = day > 0 && random.Next(2) == 0;
+            return isDate ? new DateTime(1899, 12, 31).AddDays(day + time) : TimeSpan.FromDays(day + time);
+        }
+    }
+
+    [Test]
+    [Issue("326")]
+    public void Filter_keeps_a_duration_of_a_record_without_a_shared_item()
+    {
+        using var wb = CreateWorkbook(TimeSpan.FromDays(1), TimeSpan.FromDays(2));
+        using var file = PackageEditor.Save(wb);
+        RemoveSharedItems(file);
+        using var loaded = new XLWorkbook(file);
+        GetFilter(loaded).AddSelectedValue(TimeSpan.FromDays(2));
+        using var saved = PackageEditor.Save(loaded);
+
+        using var loadedAgain = new XLWorkbook(saved);
+        using var savedAgain = PackageEditor.Save(loadedAgain);
+
+        Assert.AreEqual(2, GetFilter(loadedAgain).SelectedValues.Single().GetUnifiedNumber());
+        CollectionAssert.AreEqual(new[] { "1900-01-01T00:00:00" }, ReadSharedItems(savedAgain, 0));
+        CollectionAssert.AreEqual(new[] { "1899-12-31T00:00:00", "1900-01-01T00:00:00" }, ReadRecords(savedAgain, 0));
+    }
+
+    /// <summary>
+    /// The value of the next day is a different value.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Filter_throws_for_a_time_that_the_field_does_not_have([Values] bool isLoaded)
+    {
+        using var wb = CreateWorkbook(new TimeSpan(38, 30, 0), new TimeSpan(8, 0, 0));
+        using var file = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(file);
+        var filter = GetFilter(isLoaded ? loaded : wb);
+
+        foreach (var value in new XLCellValue[] { new TimeSpan(14, 30, 0), new DateTime(1899, 12, 31, 14, 30, 0), new DateTime(1899, 12, 30, 14, 30, 0) })
+            Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(value));
+
+        filter.AddSelectedValue(new TimeSpan(38, 30, 0));
+        Assert.AreEqual((XLCellValue)new DateTime(1900, 1, 1, 14, 30, 0), filter.SelectedValues.Single());
+    }
+
+    /// <summary>
+    /// The file has a date one day too late, and no record shows this. Only a refresh corrects the date.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Early_date_of_an_old_version_stays_late_until_a_refresh([Values] bool isRefreshed)
     {
         using var file = OpenOldFile();
         using var wb = new XLWorkbook(file);
@@ -232,11 +312,12 @@ internal class PivotCacheDateTests
 
         GetPivotTable(wb).ColumnLabels.Clear();
         var filter = GetPivotTable(wb).ReportFilters.Add("date");
+        var (value, otherValue) = isRefreshed ? (new DateTime(1900, 1, 5), new DateTime(1900, 1, 6)) : (new DateTime(1900, 1, 6), new DateTime(1900, 1, 5));
 
-        filter.AddSelectedValue(new DateTime(1900, 1, 5));
+        Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(otherValue));
+        filter.AddSelectedValue(value);
 
-        Assert.AreEqual(1, filter.SelectedValues.Count);
-        Assert.Throws<ArgumentException>(() => filter.AddSelectedValue(new DateTime(1900, 1, 3)));
+        Assert.AreEqual((XLCellValue)value, filter.SelectedValues.Single());
     }
 
     /// <summary>
@@ -273,6 +354,43 @@ internal class PivotCacheDateTests
 
         using var refreshed = PackageEditor.Save(loaded);
         CollectionAssert.AreEqual(new[] { "1899-12-30T14:30:00" }, ReadSharedItems(refreshed, 0));
+    }
+
+    /// <summary>
+    /// Make a file as Excel does for a field without an axis. The records have the values, and the field has no shared items.
+    /// </summary>
+    private static void RemoveSharedItems(MemoryStream file)
+    {
+        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml =>
+        {
+            var definition = XElement.Parse(xml);
+            definition.Descendants(Main + "sharedItems").First().RemoveNodes();
+            return definition.ToString();
+        });
+        PackageEditor.Edit(file, "xl/pivotTables/pivotTable.xml", xml =>
+        {
+            var definition = XElement.Parse(xml);
+            definition.Descendants(Main + "item").Where(item => item.Attribute("x") is not null).Remove();
+            return definition.ToString();
+        });
+    }
+
+    /// <summary>
+    /// Make a file as the version with the late shared items did. It wrote the records of times correctly.
+    /// </summary>
+    private static void MoveSharedItemsToNextDay(MemoryStream file, string content = null)
+    {
+        PackageEditor.Edit(file, "pivotCache/pivotCacheDefinition1.xml", xml =>
+        {
+            var definition = XElement.Parse(xml);
+            foreach (var item in definition.Descendants(Main + "sharedItems").First().Elements())
+            {
+                item.SetAttributeValue("v", ((DateTime)item.Attribute("v")).AddDays(1).ToString("s"));
+                item.SetAttributeValue("c", content);
+            }
+
+            return definition.ToString();
+        });
     }
 
     private static XLWorkbook CreateWorkbook(params XLCellValue[] values)
@@ -316,6 +434,23 @@ internal class PivotCacheDateTests
     private static void AssertItems(XLWorkbook wb, string field, params DateTime[] dates)
     {
         CollectionAssert.AreEqual(dates, GetSharedItems(wb, field).Select(value => value.GetDateTime()));
+    }
+
+    /// <summary>
+    /// Check that a load and a save, two times, keep the dates of the field <c>a</c>.
+    /// </summary>
+    private static void AssertNoChange(MemoryStream file)
+    {
+        var (sharedItems, records) = (ReadSharedItems(file, 0), ReadRecords(file, 0));
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(saved);
+        using var savedAgain = PackageEditor.Save(loaded);
+        foreach (var newFile in new[] { saved, savedAgain })
+        {
+            Assert.AreEqual(sharedItems, ReadSharedItems(newFile, 0));
+            Assert.AreEqual(records, ReadRecords(newFile, 0));
+        }
     }
 
     private static void AssertDates(MemoryStream file, string pivotDate)
