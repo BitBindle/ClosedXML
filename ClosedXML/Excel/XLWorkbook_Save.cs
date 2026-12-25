@@ -270,13 +270,12 @@ namespace ClosedXML.Excel
             if (tablesWithFormula.Count == 0)
                 return;
 
-            // A formula of a different cell can fill a cell that a header formula reads.
-            CalcEngine.CalculateSpills(this);
-            if (tablesWithFormula.Any(table => table.GetHeaderCellsWithFormula().Any(header => header.Cell.NeedsRecalculation)))
-                CalcEngine.CalculateFormulas(this);
-
+            HeaderRowCalculation.Calculate(this);
             foreach (var table in tablesWithFormula)
                 table.ReplaceFormulasAcrossHeaderRow();
+
+            // A header formula can read a cell that lost its formula.
+            HeaderRowCalculation.Calculate(this);
         }
 
         // Adds child parts and generates content of the specified part.

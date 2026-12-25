@@ -158,11 +158,27 @@ namespace ClosedXML.Excel
             if (_lastChangeCounts == GetChangeCounts())
                 return;
 
-            if (HasUniqueHeaderNames())
-                _ = FieldNames;
-
+            ReadUniqueFieldNames();
             _lastChangeCounts = GetChangeCounts();
             _calculatedHeaderCells = null;
+        }
+
+        /// <summary>
+        /// Read the names and write them to the empty header cells. A header row with two equal constant texts gives no names.
+        /// </summary>
+        internal void ReadUniqueFieldNames()
+        {
+            if (!HasCurrentFieldNames && ShowHeaderRow && RangeAddress.IsValid && HasUniqueHeaderNames())
+                _ = FieldNames;
+        }
+
+        /// <summary>
+        /// Does a header cell need a calculation?
+        /// </summary>
+        internal bool HasHeaderCellToCalculate()
+        {
+            return !HasCurrentFieldNames && ShowHeaderRow && RangeAddress.IsValid &&
+                   ShownHeadersRow(false).Cells().Any(cell => cell.NeedsRecalculation);
         }
 
         private (XLRangeAddress, long, long, long) GetChangeCounts()
@@ -570,37 +586,39 @@ namespace ClosedXML.Excel
             var names = new List<string>(headerTexts);
             var usedNames = CreateNameSet(Array.Empty<string>());
             var calculatedColumns = new List<int>();
+            var emptyColumns = new List<int>();
             for (var i = 0; i < names.Count; ++i)
             {
                 // Be careful here. Fields names may actually be whitespace, but not empty
-                if (names[i].Length == 0)
-                    continue;
-
                 if (isCalculated is not null && isCalculated[i])
                     calculatedColumns.Add(i);
+                else if (names[i].Length == 0)
+                    emptyColumns.Add(i);
                 else if (!usedNames.Add(names[i]))
                     throw DuplicateFieldName(names[i]);
             }
 
-            foreach (var column in calculatedColumns)
-            {
-                if (usedNames.Add(names[column]))
-                    continue;
+            // The cell of a formula keeps its result, but an empty cell gets the name as its text. So the name of an empty cell
+            // must not depend on a result, because the result can be old.
+            foreach (var column in emptyColumns)
+                SetUniqueName(column, column + 1);
 
-                names[column] = GetUniqueName(usedNames, 2, names[column]);
-                usedNames.Add(names[column]);
+            foreach (var column in calculatedColumns.Where(column => names[column].Length > 0))
+            {
+                if (!usedNames.Add(names[column]))
+                    SetUniqueName(column, 2, names[column]);
             }
 
-            for (var i = 0; i < names.Count; ++i)
-            {
-                if (names[i].Length > 0)
-                    continue;
-
-                names[i] = GetUniqueName(usedNames, i + 1);
-                usedNames.Add(names[i]);
-            }
+            foreach (var column in calculatedColumns.Where(column => names[column].Length == 0))
+                SetUniqueName(column, column + 1);
 
             return names;
+
+            void SetUniqueName(int column, int number, string text = "Column")
+            {
+                names[column] = GetUniqueName(usedNames, number, text);
+                usedNames.Add(names[column]);
+            }
         }
 
         /// <summary>
@@ -1745,6 +1763,8 @@ namespace ClosedXML.Excel
                     if (RowCount() == 1)
                         throw new InvalidOperationException("The table has only a header row, so the header row can't be hidden.");
 
+                    // The loop below gives new names to cells with white space only. A header formula can read these cells.
+                    ReadCalculatedFieldNames();
                     var headersRow = ShownHeadersRow(true);
                     var headerCells = headersRow.Cells().ToList();
                     var usedNames = CreateNameSet(headerCells.Select(c => c.GetString()));
@@ -1761,7 +1781,7 @@ namespace ClosedXML.Excel
                         co++;
                     }
 
-                    // The loop can calculate the header cells. After the clear, no cell has the new results.
+                    // After the clear, no cell has the new results.
                     ReadCalculatedFieldNames();
                     headersRow.ClearCells();
                     RangeAddress = new XLRangeAddress(
@@ -1944,6 +1964,8 @@ namespace ClosedXML.Excel
         /// </summary>
         private List<XLTableField> GetFieldsAfterCalculation()
         {
+            // The names in the empty header cells come first, because a data cell can also read them.
+            _ = GetCalculatedFieldNames();
             CalculateCells(Area);
             return Fields.Cast<XLTableField>().ToList();
         }
@@ -1962,7 +1984,7 @@ namespace ClosedXML.Excel
 
             // The read below replaces the other formulas, so their results are not necessary.
             if (canCalculate && ShowHeaderRow && ShownHeadersRow(false).Cells().Cast<XLCell>().Any(KeepsFormula))
-                CalculateCells(Area.SliceFromTop(1));
+                HeaderRowCalculation.Calculate(Worksheet.Workbook, this);
 
             if (ShowHeaderRow && !HasUniqueHeaderNames())
                 return false;

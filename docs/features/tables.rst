@@ -283,6 +283,9 @@ column that has this name now. So a search for the old name of a header formula 
 `ArgumentOutOfRangeException`. If you keep a name from `IXLTableField.Name` in a variable, calculate the workbook
 before you read the name.
 
+Before the calculation, each empty header cell gets its name, for example *Column1*. A header formula can read this
+cell. A formula that fails, for example with a circular reference, keeps its last result as the name.
+
 A copy has the same field names as the table. If a header formula has a different result in the new sheet, the name
 replaces the formula in the copy.
 

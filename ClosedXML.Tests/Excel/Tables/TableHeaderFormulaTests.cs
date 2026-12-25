@@ -723,6 +723,167 @@ internal class TableHeaderFormulaTests
         CollectionAssert.AreEqual(new XLCellValue[] { 4, 3, 2 }, table.Worksheet.Range("B2:B4").Cells().Select(cell => cell.Value));
     }
 
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_uses_the_result_after_an_empty_header_cell_gets_its_name()
+    {
+        using var wb = CreateWorkbook(out var table, "A1&\"!\"");
+        var ws = table.Worksheet;
+        ws.Cell("A1").Clear(XLClearOptions.Contents);
+
+        Assert.AreEqual(1, table.Field("Column1!").Index);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.Field("!"));
+        Assert.IsFalse(ws.Cell("B1").NeedsRecalculation);
+        Assert.AreEqual("Column1!", ws.Cell("B1").Value);
+        Assert.AreEqual(1, table.Field("Column1!").Index);
+        Assert.AreEqual("Column1,Column1!,c", GetNames(table));
+        AssertSavedNames(wb, "Column1,Column1!,c");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Data_table_has_the_name_that_an_empty_header_cell_gives_a_formula()
+    {
+        using var wb = CreateWorkbook(out var table, "A1&\"!\"");
+        table.Worksheet.Range("C2:C4").FormulaA1 = "$A$1";
+        wb.RecalculateAllFormulas();
+        table.Worksheet.Cell("A1").Clear(XLClearOptions.Contents);
+
+        var dataTable = table.AsNativeDataTable();
+
+        CollectionAssert.AreEqual(new[] { "Column1", "Column1!", "c" }, dataTable.Columns.Cast<DataColumn>().Select(column => column.ColumnName));
+        CollectionAssert.AreEqual(new object[] { "x", 2.0, "Column1" }, dataTable.Rows[0].ItemArray);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Pivot_cache_and_copy_have_the_name_that_an_empty_header_cell_gives_a_formula()
+    {
+        using var wb = CreateWorkbook(out var table, "A1&\"!\"");
+        table.Worksheet.Cell("A1").Clear(XLClearOptions.Contents);
+        var pivotTable = table.CreatePivotTable(wb.AddWorksheet().Cell("A3"), "Pivot");
+        CollectionAssert.AreEqual(new[] { "Column1", "Column1!", "c" }, pivotTable.PivotCache.FieldNames);
+
+        table.Field(0).Name = "a";
+        table.Worksheet.Cell("A1").Clear(XLClearOptions.Contents);
+        var copy = (XLTable)table.Worksheet.CopyTo("Copy").Tables.Single();
+        Assert.AreEqual("Column1,Column1!,c", GetNames(copy));
+        Assert.AreEqual("Column1,Column1!,c", GetNames(table));
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Save_has_the_names_that_empty_header_cells_give_the_formulas_of_two_tables()
+    {
+        using var wb = CreateWorkbook(out var table, "D1&A1&\"!\"");
+        var ws = table.Worksheet;
+        ws.Cell("K1").InsertData(new object[] { new object[] { "k", "l" }, new object[] { 1, 2 } });
+        var other = (XLTable)ws.Range("K1:L2").CreateTable("Other");
+        ws.Cell("L1").FormulaA1 = "B1&K1&\"?\"";
+        ws.Cell("D1").FormulaA1 = "K1";
+        wb.RecalculateAllFormulas();
+        ws.Cell("A1").Clear(XLClearOptions.Contents);
+        ws.Cell("K1").Clear(XLClearOptions.Contents);
+
+        AssertSavedNames(wb, "Column1,Column1Column1!,c");
+
+        Assert.AreEqual("Column1,Column1Column1!Column1?", GetNames(other));
+        Assert.IsFalse(ws.Cell("L1").NeedsRecalculation);
+        AssertSavedNames(wb, "Column1,Column1Column1!,c");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Name_of_an_empty_header_cell_does_not_depend_on_an_old_result([Values] bool calculate)
+    {
+        using var wb = CreateWorkbook(out var table, "\"Column1\"");
+        var ws = table.Worksheet;
+        ws.Cell("B1").FormulaA1 = "H1";
+        ws.Cell("A1").Clear(XLClearOptions.Contents);
+        if (calculate)
+            wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(1, table.Field("first").Index);
+        Assert.AreEqual("Column1,first,c", GetNames(table));
+        ws.Cell("H1").Value = "Column1";
+        Assert.AreEqual(1, table.Field("Column12").Index);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_calculates_again_when_a_new_name_changes_the_formula_of_a_total()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("B1").FormulaA1 = "\"n\"&B5";
+
+        Assert.AreEqual(1, table.Field("n9").Index);
+
+        Assert.AreEqual("SUBTOTAL(109,[n9])", ws.Cell("B5").FormulaA1);
+        Assert.IsFalse(ws.Cell("B1").NeedsRecalculation);
+        Assert.IsFalse(ws.Cell("B5").NeedsRecalculation);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_ends_for_header_formulas_with_a_circular_reference()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("B1").FormulaA1 = "C1&\"x\"";
+        ws.Cell("C1").FormulaA1 = "B1&\"y\"";
+        ws.Cell("A1").Clear(XLClearOptions.Contents);
+
+        // The calculation stops at the cell that closes the circle. This cell keeps its old result.
+        Assert.AreEqual(2, table.Field("by").Index);
+        Assert.AreEqual("Column1,b,by", GetNames(table));
+        Assert.IsTrue(ws.Cell("B1").NeedsRecalculation);
+        var version = wb.CalcEngine.ContentVersion;
+        Assert.AreEqual(1, table.Field("b").Index);
+        Assert.AreEqual(version, wb.CalcEngine.ContentVersion);
+        AssertSavedNames(wb, "Column1,b,by");
+        AssertSavedNames(wb, "Column1,b,by");
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Search_by_name_ends_for_a_header_formula_that_changes_after_each_calculation()
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field(1).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell("B1").FormulaA1 = "RAND()&B5";
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => table.Field("b"));
+
+        var name = ws.Cell("B1").CachedValue.ToString();
+        var version = wb.CalcEngine.ContentVersion;
+        Assert.AreEqual(1, table.Field(name).Index);
+        Assert.AreEqual(version, wb.CalcEngine.ContentVersion);
+        Assert.AreEqual(name, table.Field(1).Name);
+    }
+
+    [Test]
+    [Issue("256")]
+    public void Hidden_header_row_has_the_same_names_as_a_search([Values] bool search)
+    {
+        using var wb = CreateWorkbook(out var table, "\"b\"");
+        var ws = table.Worksheet;
+        ws.Cell("B1").FormulaA1 = "\"Column1\"";
+        ws.Cell("C1").FormulaA1 = "A1&\"!\"";
+        ws.Cell("A1").Clear(XLClearOptions.Contents);
+        if (search)
+            Assert.AreEqual(1, table.Field("Column12").Index);
+
+        table.ShowHeaderRow = false;
+
+        Assert.AreEqual("Column1,Column12,Column1!", GetNames(table));
+    }
+
     /// <summary>
     /// The header cell <c>B1</c> has the text <c>b</c> until a calculation gives it the text of <c>H1</c>.
     /// </summary>
