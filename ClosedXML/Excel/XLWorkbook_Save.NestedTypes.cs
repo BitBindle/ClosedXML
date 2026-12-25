@@ -52,6 +52,17 @@ namespace ClosedXML.Excel
             public HashSet<string> DefinedNamesToDelete { get; } = new(XLHelper.NameComparer);
 
             /// <summary>
+            /// The number of changes that the links of some pictures already have, for each drawing part. The key of a picture is the id of its
+            /// shape. The other pictures and shapes have none of the changes.
+            /// </summary>
+            public Dictionary<OpenXmlPart, Dictionary<UInt32, Int32>> PictureLinkChangeCounts { get; } = [];
+
+            /// <summary>
+            /// The parts of the worksheets that already have the new links of their controls.
+            /// </summary>
+            public HashSet<OpenXmlPart> PartsWithNewControlLinks { get; } = [];
+
+            /// <summary>
             /// The part of a new sheet that the save writes now. The value is null, if the sheet has a complete part.
             /// </summary>
             public WorksheetPart? IncompleteSheetPart { get; set; }

@@ -209,6 +209,12 @@ namespace ClosedXML.Excel.Drawings
         internal XLPictureTemplate? Template { get; set; }
 
         /// <summary>
+        /// The number of changes in <see cref="XLWorkbook.DrawingReferences"/> that the link to cells already has. The link of a copy has
+        /// the changes before the copy. It is in the template and in the anchor of the source.
+        /// </summary>
+        internal Int32 LinkChangeCount { get; set; }
+
+        /// <summary>
         /// Create a copy of the picture on a different worksheet.
         /// </summary>
         /// <param name="targetSheet">The worksheet to which the picture will be copied.</param>
@@ -348,6 +354,17 @@ namespace ClosedXML.Excel.Drawings
         {
             var targetSheet = newPicture.Worksheet;
             newPicture.Template = targetSheet.Workbook == Worksheet.Workbook ? Template : Template?.WithoutMacro();
+            if (newPicture.Template is { HasLink: true } template)
+            {
+                // The copy gets the current link. Only the later changes of the target workbook apply to it.
+                var references = targetSheet.Workbook.DrawingReferences;
+                newPicture.Template = template.WithNewLinks(Worksheet.Workbook.DrawingReferences.CreateUpdater(Worksheet.Name, LinkChangeCount));
+                newPicture.LinkChangeCount = references.ChangeCount;
+
+                // The target workbook can have no links before this copy.
+                references.HasReferences = true;
+            }
+
             newPicture
                     .WithPlacement(XLPicturePlacement.FreeFloating)
                     .WithSize(Width, Height)

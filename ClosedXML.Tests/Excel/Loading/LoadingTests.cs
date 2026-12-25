@@ -809,6 +809,25 @@ public class LoadingTests
     }
 
     [Test]
+    public void Save_writes_each_sheet_without_a_relationship_one_time([Values] bool deleteSheet)
+    {
+        TestHelper.LoadAndAssert(wb =>
+        {
+            if (deleteSheet)
+                wb.Worksheet("Sheet without relId").Delete();
+
+            var names = wb.Worksheets.Select(ws => ws.Name).ToArray();
+
+            // The parts of the sheets stay in the file without an element in the workbook part. The validator checks them too, but their
+            // formats are not in the new styles.
+            using var saved = PackageEditor.Save(wb, validate: false);
+            using var loaded = new XLWorkbook(saved);
+
+            CollectionAssert.AreEqual(names, loaded.Worksheets.Select(ws => ws.Name));
+        }, @"TryToLoad\SheetsWithoutRelId.xlsx");
+    }
+
+    [Test]
     public void CanLoadDialogSheet()
     {
         // Workbook can reference multiple different types of sheet, most common is worksheet,
@@ -824,6 +843,32 @@ public class LoadingTests
             // Data and pivot sheets
             Assert.AreEqual(2, wb.Worksheets.Count);
             Assert.NotNull(wb.Worksheet("Pivot").PivotTables.Contains("PivotTable1"));
+        }, @"TryToLoad\DialogSheet.xlsx");
+    }
+
+    /// <summary>
+    /// ClosedXML has no model of the dialog sheet, but the sheet has a position in the file.
+    /// </summary>
+    [TestCase(1, "New", "Dialog", "Pivot", "Data")]
+    [TestCase(2, "Dialog", "New", "Pivot", "Data")]
+    [TestCase(3, "Dialog", "Pivot", "New", "Data")]
+    [TestCase(4, "Dialog", "Pivot", "Data", "New")]
+    public void Dialog_sheet_keeps_its_place_between_the_sheets_after_a_move(int position, params string[] names)
+    {
+        TestHelper.LoadAndAssert(wb =>
+        {
+            var ws = wb.AddWorksheet("New");
+            ws.Position = position;
+            CollectionAssert.AreEqual(names, GetSavedNames());
+
+            ws.Position = 4;
+            CollectionAssert.AreEqual(names.Where(name => name != "New").Append("New"), GetSavedNames());
+
+            string[] GetSavedNames()
+            {
+                using var saved = PackageEditor.Save(wb);
+                return PackageEditor.Read(saved, "xl/workbook.xml").Descendants().Where(element => element.Name.LocalName == "sheet").Select(element => element.Attribute("name")!.Value).ToArray();
+            }
         }, @"TryToLoad\DialogSheet.xlsx");
     }
 

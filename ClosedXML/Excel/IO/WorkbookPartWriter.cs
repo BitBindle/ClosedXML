@@ -103,7 +103,9 @@ namespace ClosedXML.Excel.IO
                 workbook.Sheets = new Sheets();
 
             var worksheets = xlWorkbook.WorksheetsInternal;
-            workbook.Sheets.Elements<Sheet>().Where(s => s.Id?.Value is { } relId && worksheets.Deleted.Contains(relId)).ToList().ForEach(
+
+            // An element of a loaded file can have no id of a relationship. Its sheet gets an id and a new element below.
+            workbook.Sheets.Elements<Sheet>().Where(s => string.IsNullOrEmpty(s.Id?.Value)).ToList().ForEach(
                 s => s.Remove());
 
             foreach (var sheet in workbook.Sheets.Elements<Sheet>())
@@ -144,9 +146,10 @@ namespace ClosedXML.Excel.IO
                 }
             }
 
+            // Two sheets of a loaded file can have the same relationship id.
             var sheetElements = from sheet in workbook.Sheets.Elements<Sheet>()
-                                join worksheet in ((IEnumerable<XLWorksheet>)xlWorkbook.WorksheetsInternal) on sheet.Id?.Value
-                                    equals worksheet.RelId
+                                join worksheet in ((IEnumerable<XLWorksheet>)xlWorkbook.WorksheetsInternal) on sheet.SheetId?.Value
+                                    equals worksheet.SheetId
                                 orderby worksheet.Position
                                 select sheet;
 
