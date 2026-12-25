@@ -76,6 +76,26 @@ public class TablePropertiesTests
         Assert.AreEqual(expected, GetColumnFormula(wb));
     }
 
+    private static readonly TestCaseData[] ChangesOfAnotherSheet = new (string Name, Action<IXLWorksheet> Change, string ExpectedCell)[]
+    {
+        ("delete", other => other.Delete(), "A2*#REF!"),
+        ("new name", other => other.Name = "New", "A2*New!$G$2"),
+    }.Select(change => new TestCaseData(change.Change, change.ExpectedCell).SetArgDisplayNames(change.Name)).ToArray();
+
+    [TestCaseSource(nameof(ChangesOfAnotherSheet))]
+    [Issue("243")]
+    public void Change_of_a_sheet_in_the_formulas_of_the_cells_keeps_the_formula_of_the_column(Action<IXLWorksheet> change, string expectedCell)
+    {
+        // The formula of the column does not have the sheet, but the formulas of the cells have it.
+        using var file = CreateFile("T[[#This Row],[a]]*2", "A2*Other!$G$2", "A3*Other!$G$2", "A4*Other!$G$2");
+        using var wb = new XLWorkbook(file);
+
+        change(wb.Worksheet("Other"));
+
+        Assert.AreEqual(expectedCell, wb.Worksheet("S").Cell("C2").FormulaA1);
+        Assert.AreEqual("T[[#This Row],[a]]*2", GetColumnFormula(wb));
+    }
+
     [Test]
     [Issue("243")]
     public void Formula_of_a_moved_column_is_the_formula_of_its_cells()
