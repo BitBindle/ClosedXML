@@ -1083,6 +1083,7 @@ namespace ClosedXML.Excel.CalcEngine
             Regression.Register(fr);
             DateAndTime.Register(fr);
             Financial.Register(fr);
+            Securities.Register(fr);
 
             return fr;
         }
