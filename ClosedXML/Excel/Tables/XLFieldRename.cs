@@ -11,7 +11,8 @@ namespace ClosedXML.Excel
     /// <summary>
     /// New names of the fields of one table. The structured references of all formulas get all names in one pass, so two fields
     /// can also swap their names. Each reference stays at its column. If a reference cannot have the new name, the formula keeps
-    /// the old name and gets the error <c>#REF!</c>. The text with the new name can mean a different column.
+    /// the old name and gets the error <c>#REF!</c>. The text with the new name can mean a different column. If a different field
+    /// gets the old name in the same change, the reference becomes <c>#REF!</c>.
     /// </summary>
     internal sealed class XLFieldRename
     {
@@ -22,7 +23,10 @@ namespace ClosedXML.Excel
         /// </summary>
         private readonly string? _tableName;
 
-        private readonly Dictionary<string, string> _newNames;
+        /// <summary>
+        /// The new name of each old name. It is <c>null</c> if the reference becomes <c>#REF!</c>.
+        /// </summary>
+        private readonly Dictionary<string, string?> _newNames;
 
         /// <summary>
         /// The texts of the old names in a formula. It is <c>null</c> if the search cannot find each text that means the name.
@@ -46,8 +50,9 @@ namespace ClosedXML.Excel
             _table = table;
             _tableName = table.Worksheet.Workbook.TryGetTable(table.Name, out var tableOfName) && tableOfName == table ? table.Name : null;
             _newNames = renamedFields
-                .Where(x => ColumnReferenceVisitor.CanReferTo(x.Field.LastReadName))
-                .ToDictionary(x => x.OldName, x => x.Field.LastReadName, StringComparer.CurrentCultureIgnoreCase);
+                .Select(x => (x.OldName, NewName: ColumnReferenceVisitor.CanReferTo(x.Field.LastReadName) ? x.Field.LastReadName : null))
+                .Where(x => x.NewName is not null || table.HasFieldName(x.OldName))
+                .ToDictionary(x => x.OldName, x => x.NewName, StringComparer.CurrentCultureIgnoreCase);
             _oldNames = _newNames.Keys.All(static name => Ascii.IsValid(name))
                 ? SearchValues.Create(_newNames.Keys.Select(ColumnReferenceVisitor.QuoteName).ToArray(), StringComparison.OrdinalIgnoreCase)
                 : null;
@@ -60,19 +65,17 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Is the cell a total whose formula already has the new names?
+        /// </summary>
+        internal bool HasNewTotal(XLWorksheet sheet, Point point) => IsInTable(sheet, point) && point.Row == _table.Area.BottomRow && _columnsWithNewTotal.Contains(point.Column);
+
+        /// <summary>
         /// Get the formula of a cell or of a rule with the new names.
         /// </summary>
         /// <param name="formula">The A1 formula.</param>
         /// <param name="sheet">The sheet of the formula.</param>
         /// <param name="point">The cell of the formula.</param>
-        internal string Rename(string formula, XLWorksheet sheet, Point point)
-        {
-            var isInTable = sheet == _table.Worksheet && _table.RangeAddress.IsValid && _table.Area.Contains(point);
-            if (isInTable && point.Row == _table.Area.BottomRow && _columnsWithNewTotal.Contains(point.Column))
-                return formula;
-
-            return Rename(formula, isInTable);
-        }
+        internal string Rename(string formula, XLWorksheet sheet, Point point) => Rename(formula, IsInTable(sheet, point));
 
         /// <summary>
         /// Get the formula that a table keeps for its cells with the new names.
@@ -83,6 +86,8 @@ namespace ClosedXML.Excel
         /// Get the formula without a cell with the new names, for example the formula of a defined name.
         /// </summary>
         internal string Rename(string formula) => Rename(formula, false);
+
+        private bool IsInTable(XLWorksheet sheet, Point point) => sheet == _table.Worksheet && _table.RangeAddress.IsValid && _table.Area.Contains(point);
 
         private string Rename(string formula, bool isInTable)
         {
@@ -108,35 +113,40 @@ namespace ClosedXML.Excel
         {
             public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
             {
-                return isInTable && TryRename(ref firstColumn, ref lastColumn)
-                    ? base.StructureReference(ctx, range, area, firstColumn, lastColumn)
-                    : TransformedSymbol.CopyOriginal(ctx.Formula, range);
+                if (!isInTable || !TryRename(ref firstColumn, ref lastColumn, out var isLost))
+                    return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+
+                return isLost
+                    ? TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError)
+                    : base.StructureReference(ctx, range, area, firstColumn, lastColumn);
             }
 
             public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
             {
-                return table.Equals(rename._tableName, StringComparison.OrdinalIgnoreCase) && TryRename(ref firstColumn, ref lastColumn)
-                    ? base.StructureReference(ctx, range, table, area, firstColumn, lastColumn)
-                    : TransformedSymbol.CopyOriginal(ctx.Formula, range);
+                if (!table.Equals(rename._tableName, StringComparison.OrdinalIgnoreCase) || !TryRename(ref firstColumn, ref lastColumn, out var isLost))
+                    return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+
+                return isLost
+                    ? TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError)
+                    : base.StructureReference(ctx, range, table, area, firstColumn, lastColumn);
             }
 
-            private bool TryRename(ref ReadOnlySpan<char> firstColumn, ref ReadOnlySpan<char> lastColumn)
+            /// <param name="firstColumn">The name of the first column.</param>
+            /// <param name="lastColumn">The name of the last column.</param>
+            /// <param name="isLost">Can the reference not have the new name of a column?</param>
+            private bool TryRename(ref ReadOnlySpan<char> firstColumn, ref ReadOnlySpan<char> lastColumn, out bool isLost)
             {
                 var newNames = rename._newNames.GetAlternateLookup<ReadOnlySpan<char>>();
-                var isRenamed = false;
-                if (newNames.TryGetValue(firstColumn, out var newFirstColumn))
-                {
+                var isFirstRenamed = newNames.TryGetValue(firstColumn, out var newFirstColumn);
+                var isLastRenamed = newNames.TryGetValue(lastColumn, out var newLastColumn);
+                isLost = (isFirstRenamed && newFirstColumn is null) || (isLastRenamed && newLastColumn is null);
+                if (isFirstRenamed)
                     firstColumn = newFirstColumn;
-                    isRenamed = true;
-                }
 
-                if (newNames.TryGetValue(lastColumn, out var newLastColumn))
-                {
+                if (isLastRenamed)
                     lastColumn = newLastColumn;
-                    isRenamed = true;
-                }
 
-                return isRenamed;
+                return isFirstRenamed || isLastRenamed;
             }
         }
     }

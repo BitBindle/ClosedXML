@@ -817,6 +817,9 @@ namespace ClosedXML.Excel
 
                 if (clearOptions.HasFlag(XLClearOptions.Contents))
                 {
+                    if (readTableFields)
+                        Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
+
                     SetHyperlink(null);
                     SliceCellValue = Blank.Value;
                     WriteFormulaA1(null);
@@ -934,6 +937,9 @@ namespace ClosedXML.Excel
         /// </summary>
         private void ReplaceFormula(XLCellFormula? formula)
         {
+            if (formula is not null)
+                Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
+
             Worksheet.RemoveFormulaOfRange(Point, formula);
             Formula = formula;
             if (formula is not null)
@@ -1538,6 +1544,7 @@ namespace ClosedXML.Excel
 
             // Check the array formulas of the full target one time. The copy writes the cells one by one.
             using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
+            Worksheet.ReadTableFieldsBeforeChange(targetRange.SheetRange);
             targetRange.ClearCells();
 
             foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
@@ -1757,6 +1764,7 @@ namespace ClosedXML.Excel
 
             // Create the copy of the array formula before the first change, because the parse can throw.
             var arrayFormulaCopy = arrayFormula?.GetArrayCopy(new Area(Point));
+            Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
             CopyFromInternal(source, options);
             if (arrayFormulaCopy is not null)
                 Worksheet.SetArrayFormula(arrayFormulaCopy);

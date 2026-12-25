@@ -209,6 +209,11 @@ namespace ClosedXML.Excel
             // Check all steps before the first step changes the sheet.
             using var resumer = CheckTranspose(transposeOption, rowCount, columnCount, squareSide).Begin();
             ThrowIfTransposeRepeatsFieldName(new Transposition(Worksheet, SheetRange, transposeOption));
+
+            // The shifts can also move cells outside the square to a header row.
+            var square = new Area(firstCell.Address.RowNumber, firstCell.Address.ColumnNumber, firstCell.Address.RowNumber + squareSide - 1, firstCell.Address.ColumnNumber + squareSide - 1);
+            var changedArea = rowCount == columnCount ? square : new Area(square.FirstPoint, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber));
+            Worksheet.ReadTableFieldsBeforeChange(changedArea);
             MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
             TransposeMerged();
             TransposeRange(squareSide);
@@ -247,9 +252,7 @@ namespace ClosedXML.Excel
                 rng.Delete(XLShiftDeletedCells.ShiftCellsLeft);
             }
 
-            // The shifts can also move cells outside the square to a header row.
-            var square = new Area(firstCell.Address.RowNumber, firstCell.Address.ColumnNumber, firstCell.Address.RowNumber + squareSide - 1, firstCell.Address.ColumnNumber + squareSide - 1);
-            Worksheet.ReadTableFields(rowCount == columnCount ? square : new Area(square.FirstPoint, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber)));
+            Worksheet.ReadTableFields(changedArea);
 
             foreach (IXLCell c in Range(1, 1, columnCount, rowCount).Cells())
             {

@@ -757,6 +757,20 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the names of the fields before a change of their header cells. The formulas use these names, and after the change
+        /// no cell has them. The read also writes the names to the empty header cells, because the name of an empty cell depends
+        /// on the other cells. Call <see cref="ReadTableFields"/> after the change.
+        /// </summary>
+        internal void ReadTableFieldsBeforeChange(Area area)
+        {
+            foreach (var table in Tables)
+            {
+                if (table.IsHeaderRowIn(area))
+                    table.ReadUniqueFieldNames();
+            }
+        }
+
+        /// <summary>
         /// Change the fields and the totals of the tables to the contents of the cells in the area.
         /// </summary>
         internal void ReadTableFields(Area changedArea)
@@ -2143,9 +2157,10 @@ namespace ClosedXML.Excel
 
                 Tables.Add(table);
 
-                // The other callers add the fields with their names after this method.
+                // A formula can use a name before the first read of the fields. A write of the header cell then needs the old
+                // name. The other callers add the fields with their names after this method.
                 if (checkExcelNameRules)
-                    table.ReadNewFieldNames();
+                    table.ReadFieldNamesWithoutCellChange();
             }
 
             if (setAutofilter && !table.ShowAutoFilter)

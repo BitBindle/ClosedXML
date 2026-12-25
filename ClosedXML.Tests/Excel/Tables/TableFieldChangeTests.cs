@@ -317,6 +317,212 @@ public class TableFieldChangeTests
         Assert.AreEqual("SUM(T[Z])", ws.Cell("F1").FormulaA1);
     }
 
+    [TestCase("A5")]
+    [TestCase("A3")]
+    [Issue("230")]
+    public void Rules_of_a_cell_in_the_table_use_the_new_name(string address)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+        table.Field("A").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        ws.Cell(address).AddConditionalFormat().WhenIsTrue($"{address}>MAX(T[A])").Fill.SetBackgroundColor(XLColor.Red);
+        ws.Cell(address).CreateDataValidation().WholeNumber.Between("MIN(T[A])", "MAX([A])");
+
+        table.Field("A").Name = "Z";
+
+        Assert.AreEqual($"{address}>MAX(T[Z])", ws.ConditionalFormats.Single().Values.Single().Value.Value);
+        Assert.AreEqual(("MIN(T[Z])", "MAX([Z])"), (ws.DataValidations.Single().MinValue, ws.DataValidations.Single().MaxValue));
+        Assert.AreEqual("SUBTOTAL(109,[Z])", ws.Cell("A5").FormulaA1);
+    }
+
+    private static readonly TestCaseData[] HeaderReplacements =
+    [
+        Rename("value", ws => ws.Cell("A1").Value = "Z"),
+        Rename("inserted data", ws => ws.Cell("A1").InsertData(new[] { "Z" })),
+        Rename("name", ws => ws.Table("T").Field(0).Name = "Z"),
+        Rename("new rich text", ws => ws.Cell("A1").CreateRichText().ClearText().AddText("Z")),
+        Rename("changed rich text", ws => ws.Cell("A1").GetRichText().ClearText().AddText("Z")),
+        Rename("copied cell", ws => ws.Cell("K1").CopyTo(ws.Cell("A1"))),
+        Rename("copied range", ws => ws.Range("K1:K2").CopyTo(ws.Cell("A1"))),
+        Rename("copied row", ws => ws.Row(9).CopyTo(ws.Row(1))),
+        Rename("transpose", ws => ws.Range("A1:B2").Transpose(XLTransposeOptions.ReplaceCells)),
+        Rename("sort", ws => ws.Range("A1:B4").Sort(1, XLSortOrder.Descending)),
+        Rename("clear of a cell", ws => ws.Cell("A1").Clear()),
+        Rename("clear of cells", ws => ws.Cells("A1").Clear()),
+        Rename("clear of a range", ws => ws.Range("A1:A1").Clear()),
+    ];
+
+    [TestCaseSource(nameof(HeaderReplacements))]
+    [Issue("230")]
+    public void Change_of_a_calculated_header_cell_goes_to_the_formulas_without_a_read_of_the_fields(Action<IXLWorksheet> change)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("K1").Value = "Z";
+        ws.Cell("K2").Value = 3;
+        ws.Range("A9:B9").Value = "Z";
+        ws.Cell("B9").Value = "B";
+        ws.Cell("A1").FormulaA1 = "\"x\"";
+        ws.Cell("F2").FormulaA1 = "SUM(T[x])";
+        wb.RecalculateAllFormulas();
+
+        change(ws);
+
+        AssertReferenceToField(ws, 0);
+    }
+
+    private static readonly TestCaseData[] InsertedHeaderReplacements =
+    [
+        Rename("value", ws => ws.Cell("B1").Value = "Z"),
+        Rename("rich text", ws => ws.Cell("B1").GetRichText().AddText("Z")),
+        Rename("copied cell", ws => ws.Cell("K1").CopyTo(ws.Cell("B1"))),
+        Rename("copied range", ws => ws.Range("K1:K2").CopyTo(ws.Cell("B1"))),
+        Rename("copied cell and copied last cell", ws =>
+        {
+            ws.Cell("K1").CopyTo(ws.Cell("C1"));
+            ws.Cell("K3").CopyTo(ws.Cell("B1"));
+        }),
+    ];
+
+    [TestCaseSource(nameof(InsertedHeaderReplacements))]
+    [Issue("230")]
+    public void Change_of_an_inserted_header_cell_goes_to_the_formulas_without_a_read_of_the_fields(Action<IXLWorksheet> change)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Column(2).InsertColumnsBefore(1);
+        ws.Range("B2:B4").Value = 5;
+        ws.Cell("K1").Value = "Z";
+        ws.Cell("K2").Value = 3;
+        ws.Cell("K3").Value = "Y";
+        ws.Cell("F2").FormulaA1 = "SUM(T[Column2])";
+
+        change(ws);
+
+        AssertReferenceToField(ws, 1);
+    }
+
+    private static readonly TestCaseData[] OtherHeaderChanges =
+    [
+        Rename("copied cell", ws => ws.Cell("K1").CopyTo(ws.Cell("C1"))),
+        Rename("formula", ws => ws.Cell("C1").FormulaA1 = "\"Z\""),
+        Rename("array formula", ws => ws.Range("C1:C1").FormulaArrayA1 = "\"Z\""),
+        Rename("rich text", ws => ws.Cell("C1").CreateRichText().ClearText().AddText("Z")),
+        Rename("value", ws => ws.Cell("C1").Value = "Z"),
+        Rename("name", ws => ws.Table("T").Field(2).Name = "Z"),
+    ];
+
+    [TestCaseSource(nameof(OtherHeaderChanges))]
+    [Issue("230")]
+    public void Change_of_a_header_cell_keeps_the_name_of_an_empty_header_cell(Action<IXLWorksheet> change)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("B1").Value = "Column2";
+        ws.Column(2).InsertColumnsBefore(1);
+        ws.Range("B2:B4").Value = 5;
+        ws.Cell("K1").Value = "Z";
+        ws.Cell("F2").FormulaA1 = "SUM(T[Column3])";
+
+        change(ws);
+
+        wb.RecalculateAllFormulas();
+        CollectionAssert.AreEqual(new[] { "A", "Column3", "Z" }, ws.Table("T").Fields.Select(f => f.Name));
+        AssertReferenceToField(ws, 1);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    [Issue("230")]
+    public void Shift_of_columns_keeps_the_name_of_an_empty_header_cell(bool isInsert)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("B1").Clear(XLClearOptions.Contents);
+        ws.Cell("F10").FormulaA1 = "SUM(T[Column2])";
+
+        if (isInsert)
+            ws.Column(2).InsertColumnsBefore(1);
+        else
+            ws.Column(1).Delete();
+
+        var cell = ws.Cell(isInsert ? "G10" : "E10");
+        Assert.AreEqual(("SUM(T[Column2])", (XLCellValue)6), (cell.FormulaA1, cell.Value));
+        Assert.AreEqual("Column2", ws.Table("T").Fields.Last().Name);
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Sort_of_columns_moves_the_name_of_an_empty_header_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("A1").Clear(XLClearOptions.Contents);
+        ws.Cell("F1").FormulaA1 = "SUM(T[Column1])";
+        var sum = ws.Cell("F1").Value;
+
+        ws.Range("A1:B4").SortLeftToRight();
+
+        CollectionAssert.AreEqual(new[] { "B", "Column1" }, ws.Table("T").Fields.Select(f => f.Name));
+        Assert.AreEqual(("SUM(T[Column1])", sum), (ws.Cell("F1").FormulaA1, ws.Cell("F1").Value));
+    }
+
+    [Test]
+    [Issue("230")]
+    public void Merge_that_clears_a_calculated_header_cell_goes_to_the_formulas()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("B1").FormulaA1 = "\"x\"";
+        ws.Cell("F2").FormulaA1 = "SUM(T[x])";
+        wb.RecalculateAllFormulas();
+
+        ws.Range("A1:B1").Merge();
+
+        Assert.AreEqual("SUM(T[Column2])", ws.Cell("F2").FormulaA1);
+    }
+
+    private static void AssertReferenceToField(IXLWorksheet ws, int index)
+    {
+        var table = ws.Table("T");
+        Assert.AreEqual($"SUM(T[{table.Field(index).Name}])", ws.Cell("F2").FormulaA1);
+        Assert.AreEqual(table.DataRange!.Column(index + 1).Cells().Where(cell => cell.Value.IsNumber).Sum(cell => cell.Value.GetNumber()), ws.Cell("F2").Value);
+    }
+
+    [TestCase("SUM(T[A])", "SUM(#REF!)")]
+    [TestCase("SUM(T[[A]:[B]])", "SUM(#REF!)")]
+    [TestCase("SUM(T[B])", "SUM(T[A])")]
+    [Issue("230")]
+    public void Reference_does_not_move_to_a_different_field_that_gets_the_old_name(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        ws.Cell("F1").FormulaA1 = formula;
+
+        ws.Cell("A1").InsertData(new object[] { ("x:y", "A") });
+
+        Assert.AreEqual(expected, ws.Cell("F1").FormulaA1);
+    }
+
+    [TestCase(false)]
+    [TestCase(true, Description = "The name must not end with one half of a character that has two UTF-16 code units.")]
+    [Issue("230")]
+    public void Copy_with_the_longest_text_gives_a_shorter_name(bool hasSurrogatePairs)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateTable(wb).Worksheet;
+        var text = hasSurrogatePairs ? "x" + string.Concat(Enumerable.Repeat("\U0001F600", 16383)) : new string('x', 32767);
+        ws.Cell("A1").Value = text;
+
+        ws.Cell("A1").CopyTo(ws.Cell("B1"));
+
+        var expected = text[..(hasSurrogatePairs ? 32765 : 32766)] + "2";
+        CollectionAssert.AreEqual(new[] { text, expected }, ws.Table("T").Fields.Select(f => f.Name));
+        Assert.AreEqual(expected, ws.Cell("B1").Value);
+    }
+
     [Test]
     [Issue("230")]
     public void Load_does_not_change_a_formula()

@@ -212,10 +212,11 @@ namespace ClosedXML.Excel
         /// formula, because the calculation reads the formulas at the same time.
         /// </summary>
         /// <param name="oldNames">The fields and their names before the change by the user.</param>
-        internal void RenameFieldsInFormulas(IEnumerable<(XLTableField Field, string Name)> oldNames)
+        /// <param name="removesFormula">Will the caller replace the formula of the header cell after this method?</param>
+        internal void RenameFieldsInFormulas(IEnumerable<(XLTableField Field, string Name)> oldNames, bool removesFormula = false)
         {
             var renamedFields = oldNames
-                .Where(x => x.Field.LastReadName != x.Name && _fieldNames.GetValueOrDefault(x.Field.LastReadName) == x.Field && !x.Field.HasHeaderFormula())
+                .Where(x => x.Field.LastReadName != x.Name && _fieldNames.GetValueOrDefault(x.Field.LastReadName) == x.Field && (removesFormula || !x.Field.HasHeaderFormula()))
                 .ToList();
 
             // Formulas do not use the object from IXLRange.AsTable.
@@ -235,12 +236,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Read the names of a new table now. A formula can use a name before the first read of the fields. A write of the header
-        /// cell then needs the old name.
+        /// Read the names now, if the header cells can have different texts than the fields. A header row with two equal constant
+        /// texts gives no names.
         /// </summary>
-        internal void ReadNewFieldNames()
+        internal void ReadFieldNamesWithoutCellChange()
         {
-            if (!ShowHeaderRow || !RangeAddress.IsValid)
+            if (HasCurrentFieldNames || HasHeldFieldNames || !ShowHeaderRow || !RangeAddress.IsValid)
                 return;
 
             var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
@@ -495,6 +496,17 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Write the names to the empty header cells before a shift of the columns. The name of an empty cell depends on its
+        /// position, so the shift would change a name that the formulas use.
+        /// </summary>
+        internal void ReadFieldNames(XLCellShift shift)
+        {
+            if (!shift.IsRowShift && RangeAddress.IsValid && shift.Area.LeftColumn <= Area.RightColumn &&
+                IsHeaderRowIn(new Area(shift.Area.TopRow, Area.LeftColumn, shift.Area.BottomRow, Area.RightColumn)))
+                ReadUniqueFieldNames();
+        }
+
+        /// <summary>
         /// Read the new formulas of the columns before an insert or a delete of cells.
         /// </summary>
         internal void ReadColumnFormulas(XLCellShift shift)
@@ -582,7 +594,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal Boolean IsHeaderRowIn(Area area)
         {
-            return ShowHeaderRow && RangeAddress.IsValid && Area.SliceFromTop(1).Intersect(area) is not null;
+            // Each new formula of the sheet calls the method for each table. So compare the row first.
+            var headerRow = RangeAddress.FirstAddress.RowNumber;
+            return headerRow >= area.TopRow && headerRow <= area.BottomRow &&
+                   ShowHeaderRow && RangeAddress.IsValid && Area.SliceFromTop(1).Intersect(area) is not null;
         }
 
         private void RescanFieldNames(bool hasTotalsCells = true)
@@ -1864,14 +1879,21 @@ namespace ClosedXML.Excel
         /// <param name="text">The text before the number.</param>
         private static String GetUniqueName(ICollection<string> usedNames, Int32 number, String text = "Column")
         {
-            var name = text + number.ToInvariantString();
+            var name = AddNumber();
             while (usedNames.Contains(name))
             {
                 number++;
-                name = text + number.ToInvariantString();
+                name = AddNumber();
             }
 
             return name;
+
+            // The name must fit in the header cell.
+            string AddNumber()
+            {
+                var suffix = number.ToInvariantString();
+                return TableNameGenerator.Shorten(text, XLHelper.CellTextLimit - suffix.Length) + suffix;
+            }
         }
 
         public Int32 GetFieldIndex(String name)
@@ -2289,6 +2311,11 @@ namespace ClosedXML.Excel
             var lastIndex = Math.Max(first.Index, last.Index);
             return _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index <= lastIndex).OrderBy(f => f.Index).ToList();
         }
+
+        /// <summary>
+        /// Does a field have the name after the last read of the names?
+        /// </summary>
+        internal bool HasFieldName(string name) => _fieldNames.ContainsKey(name);
 
         /// <summary>
         /// Does the table still have the field? A delete can remove it.
@@ -2797,7 +2824,7 @@ namespace ClosedXML.Excel
                     return text;
 
                 // The table finds an existing field by the old name.
-                ReadFieldNamesWithoutCellChange(headerCells);
+                ReadUniqueFieldNames();
             }
 
             var oldNames = GetNamesInFormulas(new Area(point));
@@ -2812,7 +2839,7 @@ namespace ClosedXML.Excel
 
             var field = _fieldNames.Values.First(f => f.Index == fieldIndex);
             RenameFieldsFromCells([(field, text)], changeCells: false);
-            RenameFieldsInFormulas(oldNames);
+            RenameFieldsInFormulas(oldNames, removesFormula: true);
             return field.LastReadName;
         }
 

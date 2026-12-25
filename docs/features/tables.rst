@@ -259,7 +259,8 @@ A new name also goes to all structured references of the workbook. This applies 
 formats, data validations and totals. Each reference stays at its column, also if two fields swap their names. For
 example, `InsertData` can write the names *B* and *A* over the names *A* and *B*. A load does not change a formula. If
 the parser cannot read a reference with the new name, the formula keeps the old name and gets the error `#REF!`. This
-applies to a name with a colon and to a name that has only white space.
+applies to a name with a colon and to a name that has only white space. If a different field gets the old name in the
+same change, the text of the reference becomes `#REF!`.
 
 A field can't have the name of another field. If a header cell, `IXLTableField.Name`, `IXLCell.InsertData`
 or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a
