@@ -17,26 +17,28 @@ namespace ClosedXML.Excel
         {
             var rows = sheet.Internals.RowsCollection;
             var height = insertedArea.Height;
-            var changedRows = new HashSet<int>();
             foreach (var (rowNumber, row) in rows)
             {
-                if (row.FormatValue is null)
+                if (row.FormatValue is not { } format)
                     continue;
 
-                AddChangedRow(rowNumber);
-                AddChangedRow(rowNumber + height);
+                // Read each other row only one time, because a sheet can have many rows with a format.
+                if (rowNumber > insertedArea.BottomRow)
+                    KeepFormatsOfRow(rowNumber, GetFormat(rowNumber - height), format);
+
+                // If the new row also has a format, the loop finds it.
+                var newRow = rowNumber + height;
+                if (rowNumber >= insertedArea.TopRow && newRow <= XLHelper.MaxRowNumber && GetFormat(newRow) is null)
+                    KeepFormatsOfRow(newRow, format, null);
             }
 
-            foreach (var row in changedRows)
+            void KeepFormatsOfRow(int row, XLCellFormatValue? oldFormat, XLCellFormatValue? newFormat)
             {
+                if (Equals(oldFormat, newFormat))
+                    return;
+
                 for (var column = insertedArea.LeftColumn; column <= insertedArea.RightColumn; ++column)
-                    KeepInheritedFormat(sheet, new Point(row - height, column), new Point(row, column));
-            }
-
-            void AddChangedRow(int row)
-            {
-                if (row > insertedArea.BottomRow && row <= XLHelper.MaxRowNumber && !Equals(GetFormat(row - height), GetFormat(row)))
-                    changedRows.Add(row);
+                    KeepInheritedFormat(sheet, new Point(row - height, column), new Point(row, column), oldFormat, newFormat);
             }
 
             XLCellFormatValue? GetFormat(int row) => rows.TryGetValue(row, out var xlRow) ? xlRow.FormatValue : null;
@@ -144,14 +146,19 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Give the target the row, column or sheet format of the source, if the target has no format and shows a different one.
         /// </summary>
-        private static void KeepInheritedFormat(XLWorksheet sheet, Point source, Point target)
+        /// <param name="sheet">The sheet of the cells.</param>
+        /// <param name="source">The cell that shows the format.</param>
+        /// <param name="target">The cell that gets the format.</param>
+        /// <param name="sourceRowFormat">The format of the row of the source, if the caller knows it.</param>
+        /// <param name="targetRowFormat">The format of the row of the target, if the caller knows it.</param>
+        private static void KeepInheritedFormat(XLWorksheet sheet, Point source, Point target, XLCellFormatValue? sourceRowFormat = null, XLCellFormatValue? targetRowFormat = null)
         {
             var formats = sheet.Internals.CellsCollection.FormatSlice;
             if (formats.GetFormat(target) is not null)
                 return;
 
-            var format = sheet.GetInheritedFormat(source);
-            if (!format.Equals(sheet.GetInheritedFormat(target)))
+            var format = sourceRowFormat ?? sheet.GetInheritedFormat(source);
+            if (!format.Equals(targetRowFormat ?? sheet.GetInheritedFormat(target)))
                 formats.Set(target, format);
         }
     }

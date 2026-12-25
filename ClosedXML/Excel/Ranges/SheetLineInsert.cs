@@ -11,7 +11,8 @@ namespace ClosedXML.Excel
     internal static class SheetLineInsert
     {
         /// <summary>
-        /// Insert rows. A new row keeps the height that its address had before the insert.
+        /// Insert rows. A new row keeps the height that its address had before the insert. The height of a hidden row moves
+        /// with the row, because the new row is visible.
         /// </summary>
         /// <param name="sheet">The sheet of the insert.</param>
         /// <param name="firstRow">The first row that moves.</param>
@@ -24,7 +25,7 @@ namespace ClosedXML.Excel
             var lastRow = firstRow + numberOfRows - 1;
             var rows = sheet.Internals.RowsCollection;
             var heights = rows
-                .Where(row => row.Key >= firstRow && row.Key <= lastRow && row.Value.HeightChanged)
+                .Where(row => row.Key >= firstRow && row.Key <= lastRow && row.Value.HeightChanged && !row.Value.IsHidden)
                 .Select(row => (Row: row.Key, row.Value.Height))
                 .ToList();
 
@@ -53,7 +54,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Insert columns. A new column keeps the width that its address had before the insert.
+        /// Insert columns. A new column keeps the width that its address had before the insert. The width of a hidden column
+        /// moves with the column, because the new column is visible and the width can be zero.
         /// </summary>
         /// <param name="sheet">The sheet of the insert.</param>
         /// <param name="firstColumn">The first column that moves.</param>
@@ -94,9 +96,9 @@ namespace ClosedXML.Excel
             double? GetWidth(int column)
             {
                 if (columns.TryGetValue(column, out var xlColumn))
-                    return xlColumn.Width;
+                    return xlColumn.IsHidden ? null : xlColumn.Width;
 
-                return columns.Tail is { } tail && tail.Contains(column) ? tail.Width : null;
+                return columns.Tail is { IsHidden: false } tail && tail.Contains(column) ? tail.Width : null;
             }
         }
     }
