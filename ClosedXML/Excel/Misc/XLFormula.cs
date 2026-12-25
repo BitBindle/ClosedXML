@@ -1,6 +1,7 @@
 using ClosedXML.Parser;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace ClosedXML.Excel
 {
@@ -70,14 +71,23 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Create a threshold of a color scale, a data bar or an icon set. A threshold of the type
         /// <see cref="XLCFContentType.Formula"/> is also a formula without the equal sign. A file never has the equal sign.
+        /// The other types can have a number or a formula.
         /// </summary>
         internal static XLFormula CreateThreshold(XLCFContentType? type, String? value)
         {
             var threshold = new XLFormula(value);
-            if (type == XLCFContentType.Formula && threshold.Value.Length > 0)
+            var isFormula = type switch
+            {
+                XLCFContentType.Formula => threshold.Value.Length > 0,
+                XLCFContentType.Number or XLCFContentType.Percent or XLCFContentType.Percentile => threshold.Value.Length > 0 && !IsNumber(threshold.Value),
+                _ => false
+            };
+            if (isFormula)
                 threshold.IsFormula = true;
 
             return threshold;
+
+            static bool IsNumber(string text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
         }
 
         internal XLFormula GetAdjustedCopy(Point sourceAnchor, Point targetAnchor)

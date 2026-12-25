@@ -1266,6 +1266,18 @@ internal class XLPivotTableChangeTests
         AssertFormat(format, "D6:E8", formula);
     }
 
+    [Test]
+    [Issue("240")]
+    public void Spill_of_a_deleted_cell_keeps_the_intersection_operator_in_a_conditional_format()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var format = AddConditionalFormat(pt, "C5:E8", "D6:E8", "SUM($A$1# Area)");
+
+        pt.Worksheet.Row(1).Delete();
+
+        AssertFormat(format, "D5:E7", "SUM(#REF! Area)");
+    }
+
     // The formula is B11>$H$1+I11+Data!A1, and the area is B11:F20. The pivot table stays in A10:F20.
     [TestCase("H1:H1048576", true, false, "B11>$I$1+J11+Data!A1")]
     [TestCase("H1:J2", true, true, "B11>$H$3+I13+Data!A1")]

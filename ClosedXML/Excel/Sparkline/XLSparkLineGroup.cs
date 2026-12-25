@@ -513,6 +513,21 @@ namespace ClosedXML.Excel
             AdjustSourceData(RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
         }
 
+        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        {
+            // Excel removes the formula of the sparkline and does not write #REF!.
+            var oldSourceData = new Dictionary<Point, SparklineFormula?>(_sparklines);
+            AdjustSourceData(new DeletedSheetVisitor(sheetName));
+            foreach (var (location, sourceData) in oldSourceData)
+            {
+                if (_sparklines[location] is { } newSourceData && newSourceData.Text != sourceData?.Text && newSourceData.Text.Contains(XLHelper.RefError))
+                    _sparklines[location] = null;
+            }
+
+            if (_dateRange is { } dateRange && XLHelper.SheetNameEquals(dateRange.Worksheet.Name, sheetName))
+                _dateRange = null;
+        }
+
         private void ShiftLocation(SheetArea shiftedRange, Func<Point, Area, Point?> shiftLocation)
         {
             // If shift was on another worksheet, there is no way to affect sparklines for this worksheet of this group
