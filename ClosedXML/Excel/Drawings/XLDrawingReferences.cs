@@ -193,7 +193,7 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
 
     void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
     {
-        // Excel writes the area of the cells in a chart and not a structured reference.
+        // Excel writes the area of the cells in a chart. A structured reference in the link of a shape or a control stays the same.
     }
 
     void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
