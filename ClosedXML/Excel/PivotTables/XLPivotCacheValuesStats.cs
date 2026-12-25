@@ -61,7 +61,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Is any value <c>DateTime</c> or <c>TimeSpan</c>? TimeSpan is
-        /// converted to <em>1899-12-31TXX:XX:XX</em> date.
+        /// converted to <em>1899-12-30TXX:XX:XX</em> date.
         /// </summary>
         internal bool ContainsDate { get; }
 
