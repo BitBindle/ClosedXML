@@ -414,7 +414,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// The copy changes the data validation of only the target cells. It moves the relative references of a copied
-        /// data validation with the cells.
+        /// data validation with the cells. An empty cell of the target gets the visible format of the copied cell.
+        /// The format of the copied cell can come from its row, its column or the sheet.
         /// </remarks>
         /// <param name="target">The first cell of the copy.</param>
         /// <returns>The range of the copy.</returns>

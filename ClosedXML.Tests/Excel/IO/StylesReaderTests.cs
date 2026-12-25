@@ -231,6 +231,55 @@ internal class StylesReaderTests
             });
     }
 
+    [TestCase("degree='90'", true)]
+    [TestCase("degree='45'", false)]
+    [TestCase("degree='90' type='path'", false)]
+    [Issue("262")]
+    public void Linear_gradient_fills_with_same_properties_are_equal(string attributes, bool areEqual)
+    {
+        const string stops = "<stop position='0'><color rgb='FF92D050'/></stop><stop position='1'><color theme='4'/></stop>";
+        AssertGradientFills("degree='90'", stops, attributes, stops, areEqual);
+    }
+
+    [TestCase("left='0.5' right='0.5'", true)]
+    [TestCase("left='0.5' right='0.25'", false)]
+    [Issue("262")]
+    public void Path_gradient_fills_with_same_properties_are_equal(string attributes, bool areEqual)
+    {
+        const string stops = "<stop position='0'><color rgb='FF92D050'/></stop><stop position='1'><color theme='4'/></stop>";
+        AssertGradientFills("type='path' left='0.5' right='0.5'", stops, "type='path' " + attributes, stops, areEqual);
+    }
+
+    [TestCase("<stop position='0'><color rgb='FF92D050'/></stop><stop position='1'><color theme='4'/></stop>", true)]
+    [TestCase("<stop position='1'><color theme='4'/></stop><stop position='0'><color rgb='FF92D050'/></stop>", true, Description = "The order in the file does not change the gradient.")]
+    [TestCase("<stop position='0'><color theme='4'/></stop><stop position='1'><color rgb='FF92D050'/></stop>", false)]
+    [TestCase("<stop position='0'><color rgb='FF92D050'/></stop><stop position='0.5'><color theme='4'/></stop>", false)]
+    [TestCase("<stop position='0'><color rgb='FF92D050'/></stop>", false)]
+    [TestCase("", false)]
+    [Issue("262")]
+    public void Gradient_fills_with_same_stops_are_equal(string stops, bool areEqual)
+    {
+        const string firstStops = "<stop position='0'><color rgb='FF92D050'/></stop><stop position='1'><color theme='4'/></stop>";
+        AssertGradientFills("", firstStops, "", stops, areEqual);
+        AssertGradientFills("type='path'", firstStops, "type='path'", stops, areEqual);
+    }
+
+    private static void AssertGradientFills(string firstAttributes, string firstStops, string secondAttributes, string secondStops, bool areEqual)
+    {
+        AssertFills(
+            $"""
+            <fill><gradientFill {firstAttributes}>{firstStops}</gradientFill></fill>
+            <fill><gradientFill {secondAttributes}>{secondStops}</gradientFill></fill>
+            """,
+            styles =>
+            {
+                Assert.AreEqual(areEqual, styles.Fills[0].Equals(styles.Fills[1]));
+                Assert.AreEqual(areEqual, new XLDifferentialFillValue(styles.Fills[0]).Equals(new XLDifferentialFillValue(styles.Fills[1])));
+                if (areEqual)
+                    Assert.AreEqual(styles.Fills[0].GetHashCode(), styles.Fills[1].GetHashCode());
+            });
+    }
+
     [Test]
     public void Can_read_cell_format_alignment()
     {
