@@ -9,43 +9,58 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         public static void Register(FunctionRegistry ce)
         {
             //ce.RegisterFunction("CELL", 1, 1, Adapt(Cell), FunctionFlags.Range, AllowRange.All);
-            ce.RegisterFunction("ERROR.TYPE", 1, 1, Adapt(ErrorType), FunctionFlags.Scalar);
+            ce.RegisterFunction("ERROR.TYPE", 1, 1, ErrorType, FunctionFlags.Scalar);
             //ce.RegisterFunction("INFO", 1, 1, Adapt(Info), FunctionFlags.Scalar);
-            ce.RegisterFunction("ISBLANK", 1, 1, Adapt(IsBlank), FunctionFlags.Scalar);
-            ce.RegisterFunction("ISERR", 1, 1, Adapt(IsErr), FunctionFlags.Scalar);
-            ce.RegisterFunction("ISERROR", 1, 1, Adapt(IsError), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISBLANK", 1, 1, AdaptPredicate(IsBlank), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISERR", 1, 1, AdaptPredicate(IsErr), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISERROR", 1, 1, AdaptPredicate(IsError), FunctionFlags.Scalar);
             ce.RegisterFunction("ISEVEN", 1, 1, Adapt(IsEven), FunctionFlags.Range, AllowRange.All);
-            ce.RegisterFunction("ISLOGICAL", 1, 1, Adapt(IsLogical), FunctionFlags.Scalar);
-            ce.RegisterFunction("ISNA", 1, 1, Adapt(IsNa), FunctionFlags.Scalar);
-            ce.RegisterFunction("ISNONTEXT", 1, 1, Adapt(IsNonText), FunctionFlags.Scalar);
-            ce.RegisterFunction("ISNUMBER", 1, 1, Adapt(IsNumber), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISLOGICAL", 1, 1, AdaptPredicate(IsLogical), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISNA", 1, 1, AdaptPredicate(IsNa), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISNONTEXT", 1, 1, AdaptPredicate(IsNonText, lambdaResult: true), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISNUMBER", 1, 1, AdaptPredicate(IsNumber), FunctionFlags.Scalar);
             ce.RegisterFunction("ISODD", 1, 1, Adapt(IsOdd), FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("ISREF", 1, 1, Adapt(IsRef), FunctionFlags.Range, AllowRange.All);
-            ce.RegisterFunction("ISTEXT", 1, 1, Adapt(IsText), FunctionFlags.Scalar);
+            ce.RegisterFunction("ISTEXT", 1, 1, AdaptPredicate(IsText), FunctionFlags.Scalar);
             ce.RegisterFunction("N", 1, 1, Adapt(N), FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("NA", 0, 0, NA, FunctionFlags.Scalar);
             ce.RegisterFunction("TYPE", 1, 1, Adapt(Type), FunctionFlags.Range, AllowRange.All);
         }
 
-        private static AnyValue ErrorType(CalcContext ctx, ScalarValue value)
+        /// <summary>
+        /// Create a function that has the same result for each lambda. A lambda is not an error, a text or a number.
+        /// </summary>
+        private static CalcEngineFunction AdaptPredicate(Func<ScalarValue, bool> predicate, bool lambdaResult = false)
         {
+            var function = Adapt((CalcContext _, ScalarValue value) => (AnyValue)predicate(value));
+            return (ctx, args) => args[0].IsLambda ? lambdaResult : function(ctx, args);
+        }
+
+        private static AnyValue ErrorType(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (args[0].IsLambda)
+                return XLError.NoValueAvailable;
+
+            if (!ToScalarValue(args[0], ctx).TryPickT0(out var value, out var conversionError))
+                return conversionError;
+
             if (!value.TryPickError(out var error))
                 return XLError.NoValueAvailable;
 
             return (int)error + 1;
         }
 
-        private static AnyValue IsBlank(CalcContext ctx, ScalarValue value)
+        private static bool IsBlank(ScalarValue value)
         {
             return value.IsBlank;
         }
 
-        private static AnyValue IsErr(CalcContext ctx, ScalarValue value)
+        private static bool IsErr(ScalarValue value)
         {
             return value.TryPickError(out var error) && error != XLError.NoValueAvailable;
         }
 
-        private static AnyValue IsError(CalcContext ctx, ScalarValue value)
+        private static bool IsError(ScalarValue value)
         {
             return value.TryPickError(out _);
         }
@@ -64,22 +79,22 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             });
         }
 
-        private static AnyValue IsLogical(CalcContext ctx, ScalarValue value)
+        private static bool IsLogical(ScalarValue value)
         {
             return value.IsLogical;
         }
 
-        private static AnyValue IsNa(CalcContext ctx, ScalarValue value)
+        private static bool IsNa(ScalarValue value)
         {
             return value.TryPickError(out var error) && error == XLError.NoValueAvailable;
         }
 
-        private static AnyValue IsNonText(CalcContext ctx, ScalarValue value)
+        private static bool IsNonText(ScalarValue value)
         {
             return !value.IsText;
         }
 
-        private static AnyValue IsNumber(CalcContext ctx, ScalarValue value)
+        private static bool IsNumber(ScalarValue value)
         {
             return value.IsNumber;
         }
@@ -103,7 +118,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return value.IsReference;
         }
 
-        private static AnyValue IsText(CalcContext ctx, ScalarValue value)
+        private static bool IsText(ScalarValue value)
         {
             return value.IsText;
         }
@@ -142,8 +157,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             if (!value.TryPickScalar(out var scalar, out var collection))
             {
-                if (collection.TryPickT0(out _, out var reference))
-                    return 64;
+                if (collection.TryPickT0(out var array, out var reference))
+                    return array is LambdaArray ? 128 : 64;
                 if (reference.Areas.Count > 1)
                     return 16;
                 if (!reference.TryGetSingleCellValue(out scalar, ctx))

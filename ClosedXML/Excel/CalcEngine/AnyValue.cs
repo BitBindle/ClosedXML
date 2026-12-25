@@ -156,6 +156,11 @@ namespace ClosedXML.Excel.CalcEngine
             return false;
         }
 
+        /// <summary>
+        /// Is the value a lambda that the formula did not call?
+        /// </summary>
+        public bool IsLambda => TryPickArray(out var array) && array is LambdaArray;
+
         public bool TryPickReference([NotNullWhen(true)] out Reference? reference, out XLError error)
         {
             if (_index == ReferenceValue)
@@ -307,7 +312,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue ImplicitIntersectionOperator(CalcContext context)
         {
-            return TryPickArray(out var array) ? array[0, 0].ToAnyValue() : ImplicitIntersection(context);
+            return TryPickArray(out var array) && array is not LambdaArray ? array[0, 0].ToAnyValue() : ImplicitIntersection(context);
         }
 
         /// <summary>

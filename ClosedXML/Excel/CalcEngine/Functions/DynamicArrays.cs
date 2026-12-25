@@ -256,13 +256,16 @@ internal static class DynamicArrays
                 return XLError.NoValueAvailable;
 
             // The argument can be a 1x1 array for a blank value. The result is the value, so other functions can use it.
-            return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 }
+            return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 } and not LambdaArray
                 ? fallback[0, 0].ToAnyValue()
                 : args[3];
         }
 
         if (!hasArea)
         {
+            if (returnArray is LambdaArray)
+                return returnArray;
+
             return returnsRow
                 ? new SlicedArray(returnArray!, index, 1, 0, width)
                 : new SlicedArray(returnArray!, 0, height, index, 1);
@@ -470,6 +473,10 @@ internal static class DynamicArrays
     /// </summary>
     private static AnyValue Select(Array array, IReadOnlyList<int> lines, bool selectRows)
     {
+        // The only item of a lambda is the lambda.
+        if (array is LambdaArray)
+            return array;
+
         return selectRows
             ? new SelectedRowsArray(array, lines)
             : new TransposedArray(new SelectedRowsArray(new TransposedArray(array), lines));

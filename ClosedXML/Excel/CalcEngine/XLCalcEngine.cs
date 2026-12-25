@@ -1053,7 +1053,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var formula = Parse(expression);
             var result = formula.AstRoot.Accept(ctx, _visitor);
-            return result;
+
+            // A cell can't have a lambda.
+            return result.IsLambda ? XLError.Calculation : result;
         }
 
         /// <summary>
