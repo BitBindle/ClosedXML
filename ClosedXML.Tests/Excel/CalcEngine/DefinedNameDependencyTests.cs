@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -454,8 +454,7 @@ internal class DefinedNameDependencyTests
     [Test]
     public void Name_with_too_many_nesting_levels_can_change()
     {
-        // Linux can give the thread the stack of an earlier thread, which can be four times larger.
-        const int count = 5000;
+        const int count = 1000;
         using var source = CreateWorkbook();
         for (var i = 0; i < count; ++i)
             source.DefinedNames.Add($"Alias_{i}", $"Alias_{i + 1}");
@@ -464,8 +463,8 @@ internal class DefinedNameDependencyTests
         source.Worksheet(1).Cell("A1").FormulaA1 = "Alias_0";
         source.Worksheet(1).Cell("C1").FormulaA1 = "B9*10";
         XLWorkbook wb = null;
-        RunWithStack(64 * 1024 * 1024, () => wb = SaveAndLoad(source));
-        RunWithStack(256 * 1024, () =>
+        Assert.IsNull(SmallStack.RunWithLargeStack(() => wb = SaveAndLoad(source)));
+        var exception = SmallStack.Run(() =>
         {
             // The result of the file does not change after a change of a different cell.
             var ws = wb.Worksheet(1);
@@ -487,27 +486,7 @@ internal class DefinedNameDependencyTests
             Assert.False(ws.Cell("A2").NeedsRecalculation);
         });
         wb.Dispose();
-
-        static void RunWithStack(int stackSize, Action action)
-        {
-            Exception exception = null;
-            var thread = new Thread(
-                () =>
-                {
-                    try
-                    {
-                        action();
-                    }
-                    catch (Exception ex)
-                    {
-                        exception = ex;
-                    }
-                },
-                stackSize);
-            thread.Start();
-            thread.Join();
-            Assert.IsNull(exception, exception?.ToString());
-        }
+        Assert.IsNull(exception, exception?.ToString());
     }
 
     [Test]
