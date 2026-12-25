@@ -166,9 +166,9 @@ namespace ClosedXML.Excel
 
             var ws = _worksheets.Values.Single(w => w.Position == position);
             ws.IsDeleted = true;
-            _workbook.DefinedNamesInternal.OnWorksheetDeleted(ws.Name);
-            _workbook.UnsupportedSheets.ForEach(sheet => sheet.DefinedNames.OnWorksheetDeleted(ws.Name));
-            _worksheets.Values.Where(sheet => sheet != ws).ForEach(sheet => sheet.DefinedNames.OnWorksheetDeleted(ws.Name));
+            foreach (var listener in GetWorkbookListeners(_worksheets.Values.Where(sheet => sheet != ws).ToList()))
+                listener.OnSheetDeleted(ws.Name);
+
             _workbook.NotifyWorksheetDeleting(ws);
 
             if (!String.IsNullOrWhiteSpace(ws.RelId) && !Deleted.Contains(ws.RelId))
@@ -231,20 +231,20 @@ namespace ClosedXML.Excel
             _worksheets.Remove(oldSheetName);
             Add(newSheetName, ws);
 
-            foreach (var listener in GetWorkbookListeners())
+            foreach (var listener in GetWorkbookListeners(_worksheets.Values))
                 listener.OnSheetRenamed(oldSheetName, newSheetName);
         }
 
         #region Private members
 
-        private IEnumerable<IWorkbookListener> GetWorkbookListeners()
+        private IEnumerable<IWorkbookListener> GetWorkbookListeners(IReadOnlyCollection<XLWorksheet> sheets)
         {
             // All components that should be updated when sheet is added/removed or renamed should
             // be enumerated here.
             yield return _workbook.CalcEngine;
             yield return _workbook.PivotCachesInternal;
 
-            foreach (var sheet in _worksheets.Values)
+            foreach (var sheet in sheets)
             {
                 yield return sheet.Internals.CellsCollection;
                 yield return sheet.Tables;
@@ -259,7 +259,7 @@ namespace ClosedXML.Excel
                     yield return definedName;
             }
 
-            foreach (var sheet in _worksheets.Values)
+            foreach (var sheet in sheets)
             {
                 foreach (var definedName in sheet.DefinedNames)
                 {

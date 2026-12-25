@@ -207,7 +207,14 @@ namespace ClosedXML.Excel
         {
             var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
             foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
-                formula.Rename(visitor);
+                formula.ChangeNames(visitor);
+        }
+
+        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        {
+            var visitor = new DeletedSheetVisitor(sheetName);
+            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+                formula.ChangeNames(visitor);
         }
     }
 }
