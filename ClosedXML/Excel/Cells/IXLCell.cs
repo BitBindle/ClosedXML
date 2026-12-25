@@ -264,8 +264,18 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">The clear removes the contents of only part of an array formula or a data table.</exception>
         IXLCell Clear(XLClearOptions clearOptions = XLClearOptions.All);
 
+        /// <summary>
+        /// Copy a different cell to this cell.
+        /// </summary>
+        /// <remarks><inheritdoc cref="CopyTo(IXLCell)" path="/remarks/node()"/></remarks>
+        /// <param name="otherCell">The cell to copy.</param>
+        /// <returns>This cell.</returns>
         IXLCell CopyFrom(IXLCell otherCell);
 
+        /// <summary><inheritdoc cref="CopyFrom(IXLCell)" path="/summary/node()"/></summary>
+        /// <remarks><inheritdoc cref="CopyTo(IXLCell)" path="/remarks/node()"/></remarks>
+        /// <param name="otherCell">The address of the cell to copy. An address without a sheet name is in the sheet of this cell.</param>
+        /// <returns>This cell.</returns>
         IXLCell CopyFrom(String otherCell);
 
         /// <summary>
@@ -286,6 +296,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// The copy changes the data validation of only the target cells. It moves the relative references of a copied
         /// data validation with the cells.
+        /// A copy of a cell without a hyperlink removes the hyperlink of the target cell.
+        /// A copied comment keeps its size. At a different address, it gets the default position beside the target cell.
         /// </remarks>
         /// <param name="target">The cell that gets the copy.</param>
         /// <returns>The target cell.</returns>

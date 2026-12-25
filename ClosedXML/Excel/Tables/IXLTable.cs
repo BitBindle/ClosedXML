@@ -348,6 +348,24 @@ namespace ClosedXML.Excel
         /// </summary>
         DataTable AsNativeDataTable();
 
+        /// <summary>
+        /// Copy the table and its cells to the same address of a different sheet.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The name of a table is unique in a workbook. If the workbook of the target already uses the name, the copy gets
+        /// a number after the name. The formulas of the copied cells then use the new name of the table.
+        /// </para>
+        /// <para>
+        /// If the filter has conditions, the method copies them and hides the same rows. If a row to hide has a
+        /// cell with content beside the table, the copy has no conditions and the method hides no row.
+        /// </para>
+        /// </remarks>
+        /// <param name="targetSheet">The sheet of the copy. It can be in a different workbook.</param>
+        /// <returns>The new table.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// The target is the sheet of this table. Or the cells of the copy have a table, an autofilter or an array formula.
+        /// </exception>
         IXLTable CopyTo(IXLWorksheet targetSheet);
     }
 }

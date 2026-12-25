@@ -757,13 +757,24 @@ namespace ClosedXML.Excel
             if (newNames.Count == 0)
                 return;
 
+            targetSheet.RenameTablesInFormulas(targetSheet.Tables, Excel.Area.Full, newNames);
+        }
+
+        /// <summary>
+        /// Change the names of tables in the formulas of copied cells.
+        /// </summary>
+        /// <param name="tables">The copied tables. The formula of a hidden totals row is not in a cell.</param>
+        /// <param name="area">The area of the copied cells.</param>
+        /// <param name="newNames">The new names. The key is the old name.</param>
+        internal void RenameTablesInFormulas(IEnumerable<XLTable> tables, Area area, Dictionary<string, string> newNames)
+        {
             var tableRename = new RenameRefModVisitor { Tables = newNames };
-            foreach (var formula in targetSheet.Tables.SelectMany<XLTable, XLHiddenTotalsRowFormula>(table => table.HiddenTotalsRowFormulas))
+            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.Rename(tableRename);
 
-            var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;
+            var formulaSlice = Internals.CellsCollection.FormulaSlice;
             var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();
-            using (var enumerator = formulaSlice.GetForwardEnumerator(Excel.Area.Full))
+            using (var enumerator = formulaSlice.GetForwardEnumerator(area))
             {
                 while (enumerator.MoveNext())
                 {
@@ -771,7 +782,7 @@ namespace ClosedXML.Excel
                     if (enumerator.Current is not { } formula || (formula.Type == FormulaType.Array && formula.Range.FirstPoint != enumerator.Point))
                         continue;
 
-                    if (formula.GetCopyWithTableNames(enumerator.Point, targetSheet.Name, tableRename) is { } renamedFormula)
+                    if (formula.GetCopyWithTableNames(enumerator.Point, Name, tableRename) is { } renamedFormula)
                         renamedFormulas.Add((enumerator.Point, renamedFormula));
                 }
             }
@@ -779,7 +790,7 @@ namespace ClosedXML.Excel
             foreach (var (point, formula) in renamedFormulas)
             {
                 if (formula.Type == FormulaType.Array)
-                    targetSheet.SetArrayFormula(formula);
+                    SetArrayFormula(formula);
                 else
                     formulaSlice.Set(point, formula);
             }
@@ -1756,6 +1767,8 @@ namespace ClosedXML.Excel
 
         public IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter = true)
         {
+            CheckRangeNotOverlappingOtherEntities(range);
+
             // The load does not use this method, so a file with such a table still loads.
             if (addToTables)
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
@@ -1765,7 +1778,8 @@ namespace ClosedXML.Excel
 
         internal IXLTable Table(XLRange range, String name, Boolean addToTables, Boolean setAutofilter, Boolean checkExcelNameRules, Boolean hasHeaderRow = true, Boolean keepArea = false)
         {
-            CheckRangeNotOverlappingOtherEntities(range);
+            // The other callers already checked all cells. A file can have tables whose blank cells overlap, so the load permits them.
+            CheckRangeNotOverlappingOtherEntities(range, onlyCellsWithContent: true);
             XLRangeAddress rangeAddress;
 
             // A table with a header row needs a data row. The only row of a table without a header row is a data row. A copy
@@ -1828,16 +1842,22 @@ namespace ClosedXML.Excel
             _rangeRepository.Store(ref key, table);
         }
 
-        private void CheckRangeNotOverlappingOtherEntities(XLRange range)
+        internal void CheckRangeNotOverlappingOtherEntities(XLRange range, bool onlyCellsWithContent = false)
         {
-            // Check that the range doesn't overlap with any existing tables
-            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeUsed() is { } tableRange && tableRange.Intersects(range));
-            if (firstOverlappingTable != null)
-                throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
+            CheckRangeNotOverlappingTables(range, onlyCellsWithContent);
 
             // Check that the range doesn't overlap with any filters
             if (AutoFilter.IsEnabled && this.AutoFilter.Range?.Intersects(range) == true)
                 throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} overlaps with the worksheet's autofilter.");
+        }
+
+        /// <param name="range">The range of the new table or filter.</param>
+        /// <param name="onlyCellsWithContent">Ignore the blank cells after the last cell with content of a table.</param>
+        internal void CheckRangeNotOverlappingTables(IXLRangeBase range, bool onlyCellsWithContent = false)
+        {
+            var firstOverlappingTable = Tables.FirstOrDefault<XLTable>(t => t.RangeAddress.IsValid && (onlyCellsWithContent ? t.RangeUsed() : t)?.Intersects(range) == true);
+            if (firstOverlappingTable != null)
+                throw new InvalidOperationException($"The range {range.RangeAddress.ToStringRelative(includeSheet: true)} is already part of table '{firstOverlappingTable.Name}'");
         }
 
         private IXLRange GetRangeForSort()

@@ -1535,8 +1535,8 @@ internal class OtherProducerTests
     }
 
     [Test]
-    [Issue("220")]
-    public void Copy_of_a_table_does_not_have_the_conditions_of_its_filter(
+    [Issue("235")]
+    public void Copy_of_a_table_has_the_conditions_of_its_filter(
         [Values("""<x:colorFilter dxfId="0" />""", """<x:iconFilter iconSet="3Arrows" iconId="1" />""", """<x:dynamicFilter type="thisMonth" />""", """<x:dynamicFilter type="aboveAverage" />""")] string filter,
         [Values] bool isOtherWorkbook)
     {
@@ -1549,12 +1549,12 @@ internal class OtherProducerTests
         var copy = wb.Worksheet(1).Table("T").CopyTo(target);
 
         Assert.IsTrue(copy.ShowAutoFilter);
-        Assert.AreEqual(XLFilterType.None, copy.AutoFilter.Column(1).FilterType);
-        Assert.AreNotEqual(XLFilterType.None, wb.Worksheet(1).Table("T").AutoFilter.Column(1).FilterType);
-        if (!isOtherWorkbook)
-            copy.Name = "Copied";
+        var expectedType = filter.Contains("dynamic") ? XLFilterType.Dynamic : XLFilterType.Other;
+        Assert.AreEqual(expectedType, copy.AutoFilter.Column(1).FilterType);
 
-        PackageEditor.Save(targetWb).Dispose();
+        using var saved = PackageEditor.Save(targetWb);
+        var name = filter[3..filter.IndexOf(' ')];
+        Assert.AreEqual(1, PackageEditor.ReadElements(saved, isOtherWorkbook ? TablePart : "xl/tables/table2.xml", name).Count());
     }
 
     private static MemoryStream CreateFileWithFilters(string filter)

@@ -1542,8 +1542,9 @@ namespace ClosedXML.Excel
 
             SetCopiedFormula(source.FormulaR1C1, source.IsDynamicFormula);
             SliceComment = source.Comment;
-            if (source.Hyperlink is not null)
-                SetCellHyperlink(source.Hyperlink);
+
+            // A source without a hyperlink removes the hyperlink of the target, like in Excel.
+            Worksheet.Hyperlinks.SetCellHyperlink(Point, source.Hyperlink);
         }
 
         private IXLCell GetTargetCell(String target, XLWorksheet defaultWorksheet)
