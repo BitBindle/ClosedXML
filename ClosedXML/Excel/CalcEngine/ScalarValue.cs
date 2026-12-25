@@ -288,7 +288,7 @@ namespace ClosedXML.Excel.CalcEngine
             //       11 '0.00E+00'
             //       48 '##0.0E+0'
             // A number that is too large for a double is not a number, for example '1E999'.
-            if (double.TryParse(text, NumberStyles.Any, culture, out var number))
+            if (double.TryParse(text, NumberStyles.Any, culture, out var number) && HasValidGroups(text, culture.NumberFormat))
                 return double.IsFinite(number) ? number : XLError.IncompatibleValue;
 
             // Percents. Percent sign can be at both sides.
@@ -322,12 +322,35 @@ namespace ClosedXML.Excel.CalcEngine
                 if (double.TryParse(text, NumberStyles.Float
                                           | NumberStyles.AllowThousands
                                           | NumberStyles.AllowParentheses, c, out var percents)
-                    && double.IsFinite(percents))
+                    && double.IsFinite(percents)
+                    && HasValidGroups(text, c.NumberFormat))
                     return percents / 100;
 
                 // other formats don't use '%' sign, but text has it, so just stop for invalid inputs like 'hundred%'
                 return XLError.IncompatibleValue;
             }
+        }
+
+        /// <summary>
+        /// Does the integer part of a number have valid separators of thousands? .NET accepts them at each position. But
+        /// Excel needs three digits or more after the last separator, e.g. <c>1,2345</c>, and a digit that is not zero before
+        /// the first separator, e.g. <c>043,472</c>.
+        /// </summary>
+        internal static bool HasValidGroups(ReadOnlySpan<char> text, NumberFormatInfo format)
+        {
+            // The symbol of a currency can also have the character of a separator, e.g. "kr." in Danish.
+            var number = text[text.IndexOfAnyInRange('0', '9')..(text.LastIndexOfAnyInRange('0', '9') + 1)];
+            var end = number.IndexOf(format.NumberDecimalSeparator, StringComparison.Ordinal);
+            if (end < 0)
+                end = number.IndexOfAny('e', 'E');
+
+            var integerPart = end < 0 ? number : number[..end];
+            var first = integerPart.IndexOf(format.NumberGroupSeparator, StringComparison.Ordinal);
+            if (first < 0)
+                return true;
+
+            var last = integerPart.LastIndexOf(format.NumberGroupSeparator, StringComparison.Ordinal);
+            return integerPart.Length - last - format.NumberGroupSeparator.Length >= 3 && integerPart[..first].IndexOfAnyInRange('1', '9') >= 0;
         }
 
         private static readonly string[] DateFormat15Patterns =

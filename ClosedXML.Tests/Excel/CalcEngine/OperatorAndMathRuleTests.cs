@@ -26,4 +26,20 @@ public class OperatorAndMathRuleTests
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
     }
+
+    [TestCase("LEN(REPT(\"a\",32760)&REPT(\"b\",20))", 32767)]
+    [TestCase("RIGHT(REPT(\"a\",32760)&\"bcdefghij\")", "h")]
+    [TestCase("LEN(REPT(\"a\",32767)&\"b\")", 32767)]
+    [TestCase("LEN(REPT(\"a\",32767)&\"b\"&\"c\")", 32767)]
+    [TestCase("LEN(CONCATENATE(REPT(\"a\",32760),REPT(\"b\",20),\"c\"))", 32767)]
+    [TestCase("RIGHT(CONCATENATE(REPT(\"a\",32760),\"bcdefgh\",\"i\"))", "h")]
+    [TestCase("LEN(CONCATENATE(REPT(\"a\",32760),REPT(\"b\",7)))", 32767)]
+    // The limit does not divide a character above U+FFFF.
+    [TestCase("LEN(REPT(\"a\",32766)&UNICHAR(128512))", 32766)]
+    [TestCase("LEN(REPT(\"a\",32765)&UNICHAR(128512))", 32767)]
+    [TestCase("LEN(CONCATENATE(REPT(\"a\",32766),UNICHAR(128512)))", 32766)]
+    public void Joined_text_ends_at_limit_of_cell(string formula, object expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+    }
 }

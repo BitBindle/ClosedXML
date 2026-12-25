@@ -400,16 +400,42 @@ namespace ClosedXML.Excel.CalcEngine
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Join two texts as the operator <c>&amp;</c> does. The result has the first characters if it is too long for a cell.
+        /// </summary>
+        internal static string JoinToLimit(string left, string right)
+        {
+            return string.Concat(left, GetFirstCharacters(right, XLHelper.CellTextLimit - left.Length));
+        }
+
+        /// <summary>
+        /// Get the first characters of a text. The result has no half of a character above U+FFFF.
+        /// </summary>
+        private static ReadOnlySpan<char> GetFirstCharacters(string text, int maxLength)
+        {
+            if (text.Length <= maxLength)
+                return text;
+
+            if (maxLength > 0 && char.IsHighSurrogate(text[maxLength - 1]))
+                maxLength--;
+
+            return text.AsSpan(0, Math.Max(maxLength, 0));
+        }
+
         private static ScalarValue Concatenate(CalcContext ctx, List<string> texts)
         {
+            // Each text has the length of a cell or less, and there are 255 texts or less.
             var totalLength = texts.Sum(static x => x.Length);
-            var sb = new StringBuilder(totalLength);
+            var sb = new StringBuilder(Math.Min(totalLength, XLHelper.CellTextLimit));
             foreach (var text in texts)
             {
                 ctx.ThrowIfCancelled();
-                sb.Append(text);
-                if (sb.Length > 32767)
-                    return XLError.IncompatibleValue;
+                var characters = GetFirstCharacters(text, XLHelper.CellTextLimit - sb.Length);
+                sb.Append(characters);
+
+                // As the operator &, the function drops the characters after the limit of a cell.
+                if (characters.Length < text.Length)
+                    break;
             }
 
             return sb.ToString();
@@ -1056,6 +1082,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // percent sign.
                 return !isSignBetweenDigits &&
                        double.TryParse(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
+                       ScalarValue.HasValidGroups(text, ctx.Culture.NumberFormat) &&
                        double.IsFinite(percents)
                     ? percents / 100d
                     : XLError.IncompatibleValue;

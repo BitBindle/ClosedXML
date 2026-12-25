@@ -256,6 +256,10 @@ The functions read their arguments as Excel does:
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical value. The result is
   ``#VALUE!``.
+* A text with a separator of thousands is a number only if three digits or more are after the last separator. For
+  example, ``"2,500"*1`` gives ``2500``, but ``"3,7"*1`` gives ``#VALUE!`` in the culture ``en-US``.
+
+The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 
 Local names and lambdas
 =======================

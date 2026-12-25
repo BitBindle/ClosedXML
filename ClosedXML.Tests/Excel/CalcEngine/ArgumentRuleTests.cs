@@ -1,3 +1,4 @@
+using System;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -207,11 +208,60 @@ public class ArgumentRuleTests
         Assert.AreEqual(XLError.DivisionByZero, Evaluate(formula));
     }
 
+    // Three digits or more are after the separator of the thousands.
+    [TestCase("en-US", "2,500", 2500)]
+    [TestCase("en-US", "3,7000", 37000)]
+    [TestCase("en-US", "0450,000", 450000)]
+    [TestCase("en-US", "-2,500.25", -2500.25)]
+    [TestCase("en-US", "$2,500", 2500)]
+    [TestCase("en-US", "2,500E2", 250000)]
+    [TestCase("en-US", "2,500%", 25)]
+    [TestCase("it-IT", "2.500", 2500)]
+    [TestCase("it-IT", "2,5", 2.5)]
+    [TestCase("da-DK", "1.250 kr.", 1250)]
+    [TestCase("en-US", "3,7", XLError.IncompatibleValue)]
+    [TestCase("en-US", "12,50", XLError.IncompatibleValue)]
+    [TestCase("en-US", "2,500,1", XLError.IncompatibleValue)]
+    [TestCase("en-US", "3,7.5", XLError.IncompatibleValue)]
+    [TestCase("en-US", "3,7E2", XLError.IncompatibleValue)]
+    [TestCase("en-US", "1,5%", XLError.IncompatibleValue)]
+    [TestCase("it-IT", "3.7", XLError.IncompatibleValue)]
+    [TestCase("it-IT", "2024.5.17", XLError.IncompatibleValue)]
+    // The digits before the separator are not only zeros.
+    [TestCase("en-US", "0,750", XLError.IncompatibleValue)]
+    [TestCase("en-US", "00,750", XLError.IncompatibleValue)]
+    public void Text_with_separator_of_thousands_is_number_only_with_three_digits(string culture, string text, object expected)
+    {
+        using var _ = new CultureScope(culture);
+        Assert.AreEqual(expected, Evaluate($"VALUE(\"{text}\")"));
+        Assert.AreEqual(expected, Evaluate($"\"{text}\"*1"));
+    }
+
+    [Test]
+    public void Criterion_with_wrong_separator_of_thousands_is_text()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = 37;
+        ws.Cell("A2").Value = "3,7";
+        ws.Cell("A3").Value = "3,7";
+        Assert.AreEqual(2, ws.Evaluate("COUNTIF(A1:A3,\"3,7\")"));
+    }
+
     private static XLCellValue Evaluate(string formula)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
         ws.Cell("A1").Value = true;
         return ws.Evaluate(formula);
+    }
+
+    private sealed class CultureScope : IDisposable
+    {
+        private readonly System.Globalization.CultureInfo _previous = System.Globalization.CultureInfo.CurrentCulture;
+
+        internal CultureScope(string culture) => System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(culture);
+
+        public void Dispose() => System.Globalization.CultureInfo.CurrentCulture = _previous;
     }
 }
