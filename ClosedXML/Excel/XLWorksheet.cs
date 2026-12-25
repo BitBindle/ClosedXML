@@ -759,7 +759,7 @@ namespace ClosedXML.Excel
 
             var tableRename = new RenameRefModVisitor { Tables = newNames };
             foreach (var formula in targetSheet.Tables.SelectMany<XLTable, XLHiddenTotalsRowFormula>(table => table.HiddenTotalsRowFormulas))
-                formula.Rename(tableRename);
+                formula.ChangeNames(tableRename);
 
             var formulaSlice = targetSheet.Internals.CellsCollection.FormulaSlice;
             var renamedFormulas = new List<(Point Point, XLCellFormula Formula)>();

@@ -225,11 +225,6 @@ namespace ClosedXML.Excel
                 return false;
         }
 
-        internal void OnWorksheetDeleted(string worksheetName)
-        {
-            _namedRanges.Values
-                .ForEach(nr => nr.OnWorksheetDeleted(worksheetName));
-        }
 
         #region ISheetListner
 

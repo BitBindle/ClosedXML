@@ -109,9 +109,10 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the name of a sheet or a table. The references to a totals row get the name from the sheet of their table.
+        /// Change the references after a rename of a sheet or a table, or after a delete of a sheet. The references to a
+        /// totals row get the name from the sheet of their table.
         /// </summary>
-        internal void Rename(RenameRefModVisitor visitor)
+        internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
             _text = Modify(_text, _table, visitor);
         }
@@ -215,7 +216,7 @@ namespace ClosedXML.Excel
             internal string GetText(bool showHiddenRow)
             {
                 var isHidden = Kind == RowKind.Totals && !Table.ShowTotalsRow && !showHiddenRow;
-                if (IsDeleted || isHidden || !Table.RangeAddress.IsValid)
+                if (IsDeleted || isHidden || !Table.RangeAddress.IsValid || Table.Worksheet.IsDeleted)
                     return XLHelper.RefError;
 
                 return Reference.WithArea(GetShownArea()).GetDisplayStringA1(HasSheet ? Table.Worksheet.Name : null);

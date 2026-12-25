@@ -991,8 +991,8 @@ namespace ClosedXML.Excel.IO
                     var sparklines = new X14.Sparklines(xlSparklineGroup.Sparklines
                         .Select(xlSparkline => new X14.Sparkline
                         {
-                            // When sparkline source data area is deleted, Excel shows it as #REF! and is saved in file as an empty string
-                            Formula = new OfficeExcel.Formula(xlSparkline.SourceDataFormula ?? string.Empty),
+                            // After a delete of the sheet with the source data, Excel writes a sparkline without a formula.
+                            Formula = xlSparkline.SourceDataFormula is { } sourceData ? new OfficeExcel.Formula(sourceData) : null,
                             ReferenceSequence = new OfficeExcel.ReferenceSequence(xlSparkline.Location.ToString())
                         })
                         );
