@@ -28,6 +28,16 @@ namespace ClosedXML.Excel
         /// </summary>
         private static readonly DateTime FirstCommonDate = new(1900, 3, 1);
 
+        /// <summary>
+        /// The first date that a cell value accepts. A file can have an earlier date, for example 0001-01-01.
+        /// </summary>
+        private static readonly DateTime FirstCellDate = new(100, 1, 1);
+
+        /// <summary>
+        /// The numbers of the dates before <see cref="FirstCellDate"/> are lower. The numbers of all other dates are higher.
+        /// </summary>
+        private const double FirstCellNumber = -657436;
+
         private XLPivotCacheValue(XLPivotCacheValueType type, double value)
         {
             Type = type;
@@ -85,22 +95,34 @@ namespace ClosedXML.Excel
         /// </summary>
         internal static DateTime ToPivotDate(XLCellValue value)
         {
-            // FromOADate reads the fraction of a negative number as a positive time.
+            // Excel has no dates with a negative number. Such a date is a date of the pivot cache.
             var number = value.GetUnifiedNumber();
-            return number >= 0 ? DateTime.FromOADate(number) : BaseDate.Add(XLHelper.GetTimeSpan(number));
+            if (value.IsDateTime && number < 0)
+            {
+                if (number >= FirstCellNumber)
+                    return value.GetDateTime();
+
+                number += 2;
+            }
+
+            return BaseDate.AddMilliseconds(Math.Round(number * TimeSpan.MillisecondsPerDay));
         }
 
         /// <summary>
         /// Convert a date in a pivot cache to the date of a cell. The result is the opposite of <see cref="ToPivotDate"/>, but a pivot
-        /// cache does not know if the cell has a date or a time.
+        /// cache does not know if the cell has a date or a time. A date before 1899-12-30 does not change.
         /// </summary>
         internal static XLCellValue FromPivotDate(DateTime pivotDate)
         {
-            if (pivotDate >= FirstCommonDate)
+            // The number must be different from the numbers of the other dates. Their time of day makes a negative number lower.
+            if (pivotDate < FirstCellDate)
+                return XLCellValue.FromSerialDateTime((pivotDate - BaseDate).ToSerialDateTime() - 2);
+
+            if (pivotDate < BaseDate || pivotDate >= FirstCommonDate)
                 return pivotDate;
 
-            // The value must be equal to the value of a cell with the same date. A DateTime can't have a negative number or the day 1900-02-29.
-            return pivotDate >= BaseDate && pivotDate.AddDays(1) < FirstCommonDate
+            // The value must be equal to the value of a cell with the same date. A DateTime can't have the day 1900-02-29.
+            return pivotDate.AddDays(1) < FirstCommonDate
                 ? pivotDate.AddDays(1)
                 : XLCellValue.FromSerialDateTime((pivotDate - BaseDate).ToSerialDateTime());
         }

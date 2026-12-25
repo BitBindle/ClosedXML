@@ -49,19 +49,19 @@ internal class PivotTableSlicerTests
 
     /// <summary>
     /// Excel writes the time 14:30 as 1899-12-30T14:30 to the shared items. Old ClosedXML versions wrote 1899-12-31T14:30. They wrote the
-    /// value and not the index to the records. A cell can have the same number as a date.
+    /// value and not the index to the records. A cell can have the same number as a date. The records of an old version do not show that
+    /// such a date is late, so this version has no source with dates.
     /// </summary>
     [Test]
     [Issue("326")]
     public void Refresh_keeps_the_selected_times(
-        [Values("Excel", "old version", "new version")] string source,
+        [Values("Excel", "Excel with dates", "old version", "new version", "new version with dates")] string source,
         [Values("row", "column", "filter", "none")] string axis,
-        [Values("14:30:00", "1.14:30:00", "14:30:00,1.14:30:00")] string selection,
-        [Values] bool hasDates)
+        [Values("14:30:00", "1.14:30:00", "14:30:00,1.14:30:00")] string selection)
     {
         using var file = CreateFile(selection, ["14:30:00", "1.14:30:00", "08:00:00"], axis: axis);
         using (var document = SpreadsheetDocument.Open(file, true))
-            SetSource(document, source, hasDates);
+            SetSource(document, source);
 
         using var wb = new XLWorkbook(file);
         SetValues(wb, GetValue(2, 0), GetValue(1, 14.5), GetValue(0, 14.5), GetValue(0, 10));
@@ -74,7 +74,7 @@ internal class PivotTableSlicerTests
         XLCellValue GetValue(int days, double hours)
         {
             var time = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours);
-            return hasDates ? new DateTime(1899, 12, 31) + time : time;
+            return source.EndsWith("dates", StringComparison.Ordinal) ? new DateTime(1899, 12, 31) + time : time;
         }
     }
 
@@ -83,20 +83,16 @@ internal class PivotTableSlicerTests
     /// </summary>
     [Test]
     [Issue("326")]
-    public void Records_of_an_old_version_have_a_shared_item([Values] bool hasDates)
+    public void Records_of_an_old_version_have_a_shared_item()
     {
         using var file = CreateFile("14:30:00", ["14:30:00", "1.14:30:00", "08:00:00"]);
         using (var document = SpreadsheetDocument.Open(file, true))
-            SetSource(document, "old version", hasDates);
+            SetSource(document, "old version");
 
         using var wb = new XLWorkbook(file);
 
         Assert.IsFalse(((XLPivotCache)GetPivotTable(wb).PivotCache).GetFieldValues(0).AddSharedItemsOfRecords());
-        // Without a time, the shared items and the records have the same error. Only a refresh can correct it.
-        var (selected, values) = hasDates
-            ? ("1899-12-31T14:30:00", "1899-12-31T08:00:00,1899-12-31T14:30:00,1900-01-01T14:30:00")
-            : ("1899-12-30T14:30:00", "1899-12-30T08:00:00,1899-12-30T14:30:00,1899-12-31T14:30:00");
-        AssertAllSaves(wb, saved => AssertSlicer(saved, selected, values));
+        AssertAllSaves(wb, saved => AssertSlicer(saved, "1899-12-30T14:30:00", "1899-12-30T08:00:00,1899-12-30T14:30:00,1899-12-31T14:30:00"));
     }
 
     /// <summary>
@@ -963,23 +959,7 @@ internal class PivotTableSlicerTests
     public void New_shared_item_of_a_different_pivot_table_gets_an_item([Values("1", "1,2,3")] string selection)
     {
         using var file = CreateFile(selection, ["1", "2", "3"], axis: "none");
-        using (var document = SpreadsheetDocument.Open(file, true))
-        {
-            // The records have the value of the third item, but the field has no shared item for it.
-            var cache = GetCacheDefinition(document, "PT");
-            var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
-            sharedItems.LastChild!.Remove();
-            sharedItems.Count = 2;
-            var record = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().Last();
-            record.ReplaceChild(new NumberItem { Val = 3 }, record.FirstChild!);
-            GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Last().Remove();
-            GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItems>().Single().Count = 2;
-            foreach (var item in GetDefinition(document, "PT").PivotFields!.Elements<PivotField>().First().Descendants<Item>().Where(item => item.Index?.Value == 2).ToList())
-            {
-                ((Items)item.Parent!).Count = 3;
-                item.Remove();
-            }
-        }
+        RemoveLastSharedItem(file, "PT");
 
         using var wb = new XLWorkbook(file);
         var newTable = wb.AddWorksheet("New").PivotTables.Add("New", wb.Worksheet("New").Cell("A5"), GetPivotTable(wb).PivotCache);
@@ -991,6 +971,40 @@ internal class PivotTableSlicerTests
             using var document = SpreadsheetDocument.Open(Save(wb), false);
             var selected = GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Where(item => item.IsSelected?.Value == true).Select(item => (int)item.Atom!.Value);
             CollectionAssert.AreEqual(selection == "1" ? new[] { 0 } : [0, 1, 2], selected);
+        }
+    }
+
+    /// <summary>
+    /// The user selects a value that has no shared item yet. The slicer has one selection, so it takes the new filter. The order of the
+    /// pivot tables has no effect.
+    /// </summary>
+    [Test]
+    [Issue("326")]
+    public void Selected_value_without_a_shared_item_changes_the_slicer([Values("PT", "PT2")] string changedTable, [Values("1", "1,2")] string selection, [Values] bool includesNewItems)
+    {
+        using var file = CreateFile(selection, ["1", "2", "4", "3"], axis: "filter", hasTwoPivotTables: true);
+        RemoveLastSharedItem(file, "PT", "PT2");
+        using var wb = new XLWorkbook(file);
+        foreach (var name in new[] { "PT", "PT2" })
+            ((XLPivotTable)wb.Worksheet("P").PivotTables.PivotTable(name)).PivotFields[0].IncludeNewItemsInFilter = includesNewItems;
+
+        using var unchanged = Save(wb);
+        AssertSelection(unchanged, selection);
+        wb.Worksheet("P").PivotTables.PivotTable(changedTable).ReportFilters.Get("a").AddSelectedValue(3);
+
+        using var saved = Save(wb);
+        AssertSelection(saved, selection + ",3");
+        foreach (var name in new[] { "PT", "PT2" })
+            wb.Worksheet("P").PivotTables.PivotTable(name).PivotCache.Refresh();
+
+        AssertAllSaves(wb, refreshed => AssertSlicer(refreshed, selection + ",3", "1,2,3,4", pivotTables: "PT,PT2"));
+
+        static void AssertSelection(MemoryStream stream, string selectedValues)
+        {
+            using var document = SpreadsheetDocument.Open(stream, false);
+            var sharedItems = GetCacheDefinition(document, "PT").CacheFields!.Elements<CacheField>().First().SharedItems!.ChildElements.Select(item => item.GetAttribute("v", "").Value).ToList();
+            var items = GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>();
+            CollectionAssert.AreEquivalent(selectedValues.Split(','), items.Where(item => item.IsSelected?.Value == true).Select(item => sharedItems[(int)item.Atom!.Value]));
         }
     }
 
@@ -1407,21 +1421,19 @@ internal class PivotTableSlicerTests
     /// </summary>
     /// <param name="document">The file with the times.</param>
     /// <param name="source">The writer of the file.</param>
-    /// <param name="hasDates">Did the source have dates with the numbers of the times?</param>
-    private static void SetSource(SpreadsheetDocument document, string source, bool hasDates)
+    private static void SetSource(SpreadsheetDocument document, string source)
     {
         var cache = GetCacheDefinition(document, "PT");
         var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
         var records = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().ToList();
-        if (source == "Excel")
+        if (source.StartsWith("Excel", StringComparison.Ordinal))
         {
             for (var i = 0; i < records.Count; i++)
                 records[i].ReplaceChild(new FieldItem { Val = (uint)i }, records[i].FirstChild!);
         }
         else if (source == "old version")
         {
-            var items = sharedItems.Elements<DateTimeItem>();
-            foreach (var item in hasDates ? items.Concat(records.Select(record => (DateTimeItem)record.FirstChild!)) : items)
+            foreach (var item in sharedItems.Elements<DateTimeItem>())
                 item.Val = item.Val!.Value.AddDays(1);
         }
     }
@@ -1639,6 +1651,31 @@ internal class PivotTableSlicerTests
     private static void AssertValid(SpreadsheetDocument document)
     {
         CollectionAssert.IsEmpty(new OpenXmlValidator(FileFormatVersions.Office2013).Validate(document).Select(error => error.Path?.XPath + ": " + error.Description));
+    }
+
+    /// <summary>
+    /// Change the field <c>a</c>. The records have the value of its last item, but the field has no shared item for it.
+    /// </summary>
+    private static void RemoveLastSharedItem(MemoryStream file, params string[] pivotTables)
+    {
+        using var document = SpreadsheetDocument.Open(file, true);
+        var cache = GetCacheDefinition(document, "PT");
+        var sharedItems = cache.CacheFields!.Elements<CacheField>().First().SharedItems!;
+        var index = (uint)sharedItems.ChildElements.Count - 1;
+        sharedItems.LastChild!.Remove();
+        sharedItems.Count = index;
+        var record = cache.PivotTableCacheDefinitionPart!.PivotTableCacheRecordsPart!.PivotCacheRecords!.Elements<PivotCacheRecord>().Last();
+        record.ReplaceChild(new NumberItem { Val = 3 }, record.FirstChild!);
+        GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItem>().Last().Remove();
+        GetSlicerCache(document).Descendants<X14.TabularSlicerCacheItems>().Single().Count = index;
+        foreach (var pivotTable in pivotTables)
+        {
+            foreach (var item in GetDefinition(document, pivotTable).PivotFields!.Elements<PivotField>().First().Descendants<Item>().Where(item => item.Index?.Value == index).ToList())
+            {
+                ((Items)item.Parent!).Count = index + 1;
+                item.Remove();
+            }
+        }
     }
 
     /// <summary>

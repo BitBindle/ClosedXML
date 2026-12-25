@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using ClosedXML.Excel.Cells;
 using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ClosedXML.Excel
 {
@@ -145,29 +146,25 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Create a copy with the correct dates for the items of an old ClosedXML version. The dates are one day too late.
+        /// Move the dates of <see cref="GetEarlyDates"/> to the day before.
         /// </summary>
-        internal XLPivotCacheSharedItems CopyWithEarlierDates()
-        {
-            var copy = Copy();
-            copy.MoveEarlyDates();
-            return copy;
-        }
-
-        /// <inheritdoc cref="CopyWithEarlierDates"/>
         internal void MoveEarlyDates()
         {
             for (var i = 0; i < _values.Count; ++i)
             {
-                if (_values[i].CanBeLate)
-                    _values[i] = XLPivotCacheValue.ForDateTime(_values[i].GetDateTime().AddDays(-1));
+                if (!_values[i].CanBeLate)
+                    continue;
+
+                _values[i] = XLPivotCacheValue.ForDateTime(_values[i].GetDateTime().AddDays(-1));
+
+                // The save writes the element, and not the value.
+                if (GetElement(i)?.CloneNode(true) is DateTimeItem item)
+                {
+                    item.Val = _values[i].GetDateTime();
+                    _elements![i] = item;
+                }
             }
         }
-
-        /// <summary>
-        /// Has an item an element from the file? ClosedXML writes only values, so a different program wrote the items.
-        /// </summary>
-        internal bool HasElements => _elements is not null;
 
         internal XLPivotCacheValue GetValue(uint index)
         {

@@ -187,7 +187,7 @@ internal sealed class XLPivotSlicer
         }
         else if (values.SharedCount != _sharedCount)
         {
-            // A pivot table without a slicer can add shared items to the field.
+            // A pivot table can add shared items to the field. No pivot table of the slicer has a new filter.
             UnselectedItems = UnselectedItems.Concat(filters[0].UnselectedItems.Where(item => item >= _sharedCount)).ToHashSet();
             HasNewValues = true;
         }
@@ -272,7 +272,7 @@ internal sealed class XLPivotSlicer
         // A file can have two shared items with the same value. The value is selected if one of them is selected.
         var selection = new Dictionary<XLCellValue, bool>(XLCellValueComparer.OrdinalIgnoreCase);
         var oldIndex = 0;
-        foreach (var value in filter.Values.GetSharedValues(values).Take(filter.SharedCount))
+        foreach (var value in filter.Values.SharedItems.GetCellValues().Take(filter.SharedCount))
             selection[value] = !filter.UnselectedItems.Contains(oldIndex++) || selection.GetValueOrDefault(value);
 
         var result = new HashSet<int>();
@@ -312,7 +312,10 @@ internal sealed class XLPivotSlicer
     {
         var cache = pivotTable.PivotCache;
         var values = cache.GetFieldValues(fieldIndex);
-        return new Filter(cache, values, values.SharedCount, pivotTable.GetHiddenSharedItems(fieldIndex), pivotTable.PivotFields[fieldIndex].IncludeNewItemsInFilter);
+        return new Filter(cache, values, values.SharedCount, pivotTable.GetHiddenSharedItems(fieldIndex), pivotTable.PivotFields[fieldIndex].IncludeNewItemsInFilter)
+        {
+            HidesNewSharedItems = pivotTable.HidesNewSharedItems(fieldIndex)
+        };
     }
 
     /// <param name="Cache">The cache of the pivot table.</param>
@@ -323,11 +326,21 @@ internal sealed class XLPivotSlicer
     private sealed record Filter(XLPivotCache Cache, XLPivotCacheValues Values, int SharedCount, IReadOnlySet<int> UnselectedItems, bool IncludeNewItems)
     {
         /// <summary>
-        /// Did the user change the filter since the old one? The shared items without an old state do not count.
+        /// Does the filter of the pivot table hide a shared item that the field gets later?
+        /// </summary>
+        internal bool HidesNewSharedItems { get; init; }
+
+        /// <summary>
+        /// Did the user change the filter since the old one? A new shared item is a change only if the old filter gives it a different
+        /// state.
         /// </summary>
         internal bool IsDifferentFrom(Filter old)
         {
-            return Values == old.Values && !old.UnselectedItems.SetEquals(UnselectedItems.Where(item => item < old.SharedCount));
+            if (Values != old.Values)
+                return false;
+
+            var newItems = old.HidesNewSharedItems ? Enumerable.Range(old.SharedCount, SharedCount - old.SharedCount) : [];
+            return !UnselectedItems.SetEquals(old.UnselectedItems.Concat(newItems));
         }
     }
 }
