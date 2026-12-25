@@ -34,6 +34,13 @@ namespace ClosedXML.Excel.CalcEngine
         private static readonly Lazy<Dictionary<char, int>> Windows1252Code = new(static () =>
             Windows1252Char.Value.ToDictionary(x => x.Value[0], x => x.Key));
 
+        /// <summary>
+        /// The largest number of characters in a cell.
+        /// </summary>
+        private const int MaxTextLength = 32767;
+
+        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue | FunctionFlags.ArrayParameters;
+
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("ARRAYTOTEXT", 1, 2, ArrayToText, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0); // Returns the values of an array as one text
@@ -44,13 +51,14 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("CODE", 1, 1, Adapt(Code), FunctionFlags.Scalar); // Returns a numeric code for the first character in a text string
             ce.RegisterFunction("CONCAT", 1, 255, Adapt(Concat), FunctionFlags.Future | FunctionFlags.Range, AllowRange.All); // Joins several text items into one text item
             ce.RegisterFunction("CONCATENATE", 1, 255, Adapt(Concatenate), FunctionFlags.Scalar); //	Joins several text items into one text item
+            ce.RegisterFunction("DBCS", 1, 1, Adapt(Dbcs), FunctionFlags.Scalar); // Changes half-width (single-byte) English letters or katakana within a character string to full-width (double-byte) characters
             ce.RegisterFunction("DOLLAR", 1, 2, AdaptLastOptional(Dollar, 2), FunctionFlags.Scalar); // Converts a number to text, using the $ (dollar) currency format
             ce.RegisterFunction("ENCODEURL", 1, 1, Adapt(EncodeUrl), FunctionFlags.Scalar | FunctionFlags.Future); // Returns a text with the escapes of a URL
             ce.RegisterFunction("EXACT", 2, 2, Adapt(Exact), FunctionFlags.Scalar); // Checks to see if two text values are identical
             ce.RegisterFunction("FIND", 2, 3, AdaptLastOptional(Find), FunctionFlags.Scalar); //Finds one text value within another (case-sensitive)
             ce.RegisterFunction("FINDB", 2, 3, AdaptBytes(AdaptLastOptional(Find)), FunctionFlags.Scalar); // The same as FIND, because a character is one byte
             ce.RegisterFunction("FIXED", 1, 3, AdaptLastTwoOptional(Fixed, 2, false), FunctionFlags.Scalar); // Formats a number as text with a fixed number of decimals
-            //ce.RegisterFunction("JIS	Changes half-width (single-byte) English letters or katakana within a character string to full-width (double-byte) characters
+            ce.RegisterFunction("JIS", 1, 1, Adapt(Dbcs), FunctionFlags.Scalar); // The name of DBCS in a Japanese Excel
             ce.RegisterFunction("LEFT", 1, 2, AdaptLastOptional(Left, 1), FunctionFlags.Scalar); // Returns the leftmost characters from a text value
             ce.RegisterFunction("LEFTB", 1, 2, AdaptBytes(AdaptLastOptional(Left, 1)), FunctionFlags.Scalar); // The same as LEFT, because a character is one byte
             ce.RegisterFunction("LEN", 1, 1, Adapt(Len), FunctionFlags.Scalar); //, Returns the number of characters in a text string
@@ -71,7 +79,10 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("SUBSTITUTE", 3, 4, AdaptSubstitute(Substitute), FunctionFlags.Scalar); // Substitutes new text for old text in a text string
             ce.RegisterFunction("T", 1, 1, Adapt(T), FunctionFlags.Range | FunctionFlags.ReturnsArray, AllowRange.All); // Converts its arguments to text
             ce.RegisterFunction("TEXT", 2, 2, Adapt(_Text), FunctionFlags.Scalar); // Formats a number and converts it to text
+            ce.RegisterFunction("TEXTAFTER", 2, 6, TextAfter, DelimiterFlags, AllowRange.Only, 1); // Returns the text after a delimiter
+            ce.RegisterFunction("TEXTBEFORE", 2, 6, TextBefore, DelimiterFlags, AllowRange.Only, 1); // Returns the text before a delimiter
             ce.RegisterFunction("TEXTJOIN", 3, 255, Adapt(TextJoin), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Except, 0, 1); // Joins text via delimiter
+            ce.RegisterFunction("TEXTSPLIT", 2, 6, TextSplit, DelimiterFlags | FunctionFlags.ReturnsArray, AllowRange.Only, 1, 2); // Splits a text into rows and columns at delimiters
             ce.RegisterFunction("TRIM", 1, 1, Adapt(Trim), FunctionFlags.Scalar); // Removes spaces from text
             ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
             ce.RegisterFunction("UNICODE", 1, 1, Adapt(Unicode), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the Unicode code point of the first character of a text
@@ -206,9 +217,27 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ctx.ThrowIfCancelled();
                 sb.Append((char)ToHalfForm(c));
+
+                // The half-width form of a voiced katakana has two characters.
+                if (GetSoundMark(c) is { } mark)
+                    sb.Append(mark);
             }
 
-            return sb.ToString();
+            return sb.Length <= MaxTextLength ? sb.ToString() : XLError.IncompatibleValue;
+
+            static char? GetSoundMark(int c)
+            {
+                const char voiced = '\uFF9E';
+                const char semiVoiced = '\uFF9F';
+                return c switch
+                {
+                    >= 0x30AB and <= 0x30C2 when c % 2 == 0 => voiced,
+                    >= 0x30C4 and <= 0x30C9 when c % 2 == 1 => voiced,
+                    >= 0x30CF and <= 0x30DD when c % 3 == 1 => voiced,
+                    >= 0x30CF and <= 0x30DD when c % 3 == 2 => semiVoiced,
+                    _ => null
+                };
+            }
 
             // Per ODS specification https://docs.oasis-open.org/office/v1.2/os/OpenDocument-v1.2-os-part2.html#ASC
             static int ToHalfForm(int c)
@@ -238,6 +267,7 @@ namespace ClosedXML.Excel.CalcEngine
                     0x2018 => 0x0060, // LEFT SINGLE QUOTATION MARK => GRAVE ACCENT
                     0x2019 => 0x0027, // RIGHT SINGLE QUOTATION MARK => APOSTROPHE
                     0x201D => 0x0022, // RIGHT DOUBLE QUOTATION MARK => QUOTATION MARK
+                    0x3000 => 0x0020, // IDEOGRAPHIC SPACE => SPACE
                     0x3001 => 0xFF64, // IDEOGRAPHIC COMMA
                     0x3002 => 0xFF61, // IDEOGRAPHIC FULL STOP
                     0x300C => 0xFF62, // LEFT CORNER BRACKET
@@ -249,6 +279,53 @@ namespace ClosedXML.Excel.CalcEngine
                     0xFFE5 => 0x005C, // FULLWIDTH YEN SIGN => REVERSE SOLIDUS "\"
                     _ => c
                 };
+            }
+        }
+
+        /// <summary>
+        /// The opposite of <see cref="Asc"/>. Excel does it only if its default language is Japanese.
+        /// </summary>
+        private static ScalarValue Dbcs(CalcContext ctx, string text)
+        {
+            // The characters from U+FF61 to U+FF9F
+            const string katakana = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
+            var sb = new StringBuilder(text.Length);
+            foreach (var c in text)
+            {
+                ctx.ThrowIfCancelled();
+
+                // The full-width katakana with a sound mark is after the katakana without it.
+                var previous = sb.Length > 0 ? sb[^1] : '\0';
+                var isJoined = c switch
+                {
+                    '\uFF9E' => IsVoiceless(previous),
+                    '\uFF9F' => previous is 'ハ' or 'ヒ' or 'フ' or 'ヘ' or 'ホ',
+                    _ => false
+                };
+                if (isJoined)
+                {
+                    sb[^1] = (char)(previous + (c == '\uFF9E' ? 1 : 2));
+                    continue;
+                }
+
+                sb.Append(c switch
+                {
+                    ' ' => '\u3000',
+                    '"' => '”',
+                    '\'' => '’',
+                    '`' => '‘',
+                    '\\' => '￥',
+                    >= '!' and <= '~' => (char)(c - '!' + '！'),
+                    >= '\uFF61' and <= '\uFF9F' => katakana[c - '\uFF61'],
+                    _ => c
+                });
+            }
+
+            return sb.ToString();
+
+            static bool IsVoiceless(char c)
+            {
+                return c is >= 'カ' and <= 'チ' && c % 2 == 1 || c is 'ツ' or 'テ' or 'ト' or 'ハ' or 'ヒ' or 'フ' or 'ヘ' or 'ホ';
             }
         }
 
@@ -722,6 +799,142 @@ namespace ClosedXML.Excel.CalcEngine
                     return XLError.IncompatibleValue;
                 }
             }
+        }
+
+        private static AnyValue TextAfter(CalcContext ctx, Span<AnyValue> args) => GetTextAtDelimiter(ctx, args, isBefore: false);
+
+        private static AnyValue TextBefore(CalcContext ctx, Span<AnyValue> args) => GetTextAtDelimiter(ctx, args, isBefore: true);
+
+        private static AnyValue GetTextAtDelimiter(CalcContext ctx, Span<AnyValue> args, bool isBefore)
+        {
+            if (!SignatureAdapter.ToText(args[0], ctx).TryPickT0(out var text, out var error))
+                return error;
+
+            // The delimiters need the other arguments, but the error of the first argument with an error is the result.
+            var hasInstance = DynamicArrays.TryGetNumber(args, 2, 1, ctx, out var instance, out var instanceError);
+            var hasMode = TryGetSwitch(ctx, args, 3, out var ignoresCase, out var modeError);
+            if (!TextDelimiters.TryCreate(ctx, args[1], ignoresCase, instance < 0, out var delimiters, out error))
+                return error;
+
+            if (!hasInstance)
+                return instanceError;
+
+            if (!hasMode)
+                return modeError;
+
+            if (!TryGetSwitch(ctx, args, 4, out var matchesEnd, out error))
+                return error;
+
+            instance = XLMath.ToWholeNumber(instance);
+            if (instance == 0)
+                return XLError.IncompatibleValue;
+
+            var isReversed = instance < 0;
+            var count = Math.Abs(instance);
+
+            // An empty delimiter is at the position where the search starts.
+            if (delimiters.HasEmpty)
+                return isBefore == isReversed ? text : string.Empty;
+
+            // Excel compares the instance with the length of the text. A recorded result shows an exception for TEXTAFTER.
+            if (count > text.Length && (isBefore || text.Length > 0))
+                return XLError.IncompatibleValue;
+
+            foreach (var (start, end) in delimiters.Find(ctx, text))
+            {
+                if (--count == 0)
+                    return isBefore ? text[..start] : text[end..];
+            }
+
+            // The position after the last delimiter is the end of the text in the direction of the search.
+            if (matchesEnd && count == 1)
+                return isBefore == isReversed ? string.Empty : text;
+
+            if (args.Length < 6 || args[5].IsBlank)
+                return XLError.NoValueAvailable;
+
+            // A blank cell is an empty text.
+            return ToScalarValue(args[5], ctx).TryPickT0(out var notFound, out error) ? (notFound.IsBlank ? string.Empty : notFound.ToAnyValue()) : error;
+        }
+
+        private static AnyValue TextSplit(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (!SignatureAdapter.ToText(args[0], ctx).TryPickT0(out var text, out var error))
+                return error;
+
+            var hasMode = TryGetSwitch(ctx, args, 4, out var ignoresCase, out var modeError);
+            TextDelimiters? columnDelimiters = null;
+            TextDelimiters? rowDelimiters = null;
+            if (!args[1].IsBlank && !TextDelimiters.TryCreate(ctx, args[1], ignoresCase, false, out columnDelimiters, out error))
+                return error;
+
+            if (args.Length > 2 && !args[2].IsBlank && !TextDelimiters.TryCreate(ctx, args[2], ignoresCase, false, out rowDelimiters, out error))
+                return error;
+
+            if (!DynamicArrays.TryGetLogical(args, 3, ctx, out var ignoresEmpty, out error))
+                return error;
+
+            if (!hasMode)
+                return modeError;
+
+            if (text.Length == 0 || (columnDelimiters is null && rowDelimiters is null) ||
+                columnDelimiters is { HasEmpty: true } || rowDelimiters is { HasEmpty: true })
+                return XLError.IncompatibleValue;
+
+            var rows = new List<ScalarValue[]>();
+            var width = 0;
+            foreach (var rowText in Split(text, rowDelimiters))
+            {
+                var row = Split(rowText, columnDelimiters).Select(static x => (ScalarValue)x).ToArray();
+                if (row.Length == 0)
+                    continue;
+
+                rows.Add(row);
+                width = Math.Max(width, row.Length);
+            }
+
+            if (rows.Count == 0)
+                return XLError.Calculation;
+
+            if (!ArrayShape.IsValidSize(rows.Count, width))
+                return XLError.NumberInvalid;
+
+            // The padding can be an error. It is not a result if no row needs it.
+            ScalarValue padding = XLError.NoValueAvailable;
+            if (args.Length > 5 && !args[5].IsBlank)
+                padding = ToScalarValue(args[5], ctx).TryPickT0(out var value, out error) ? (value.IsBlank ? string.Empty : value) : error;
+
+            return new RowsArray(rows, width, padding);
+
+            IEnumerable<string> Split(string value, TextDelimiters? delimiters)
+            {
+                var start = 0;
+                foreach (var (delimiterStart, delimiterEnd) in delimiters?.Find(ctx, value) ?? [])
+                {
+                    if (!ignoresEmpty || delimiterStart > start)
+                        yield return value[start..delimiterStart];
+
+                    start = delimiterEnd;
+                }
+
+                if (!ignoresEmpty || start < value.Length)
+                    yield return value[start..];
+            }
+        }
+
+        /// <summary>
+        /// Get an optional argument that is 0 or 1.
+        /// </summary>
+        private static bool TryGetSwitch(CalcContext ctx, Span<AnyValue> args, int index, out bool isOn, out XLError error)
+        {
+            isOn = false;
+            if (!DynamicArrays.TryGetNumber(args, index, 0, ctx, out var number, out error))
+                return false;
+
+            number = XLMath.ToWholeNumber(number);
+            isOn = number == 1;
+            error = XLError.IncompatibleValue;
+            return number is 0 or 1;
         }
 
         private static ScalarValue TextJoin(CalcContext ctx, string delimiter, bool ignoreEmpty, List<AnyValue> texts)

@@ -233,6 +233,9 @@ namespace ClosedXML.Excel
 
             foreach (var listener in GetWorkbookListeners(_worksheets.Values))
                 listener.OnSheetRenamed(oldSheetName, newSheetName);
+
+            // The listeners changed the text of the formulas.
+            _workbook.CalcEngine.OnFormulaTextChanged(_workbook);
         }
 
         #region Private members
