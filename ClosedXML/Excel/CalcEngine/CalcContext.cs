@@ -172,6 +172,8 @@ internal sealed class CalcContext
             throw new ArgumentOutOfRangeException(nameof(length));
         if (length == 0)
             return [];
+        if (length > Array.MaxItems)
+            throw new ArrayTooLargeException();
 
         // 0 means unlimited
         if (MaxCalculationMemoryBytes == 0)
@@ -192,6 +194,8 @@ internal sealed class CalcContext
             throw new ArgumentOutOfRangeException(nameof(rows));
         if (columns <= 0)
             throw new ArgumentOutOfRangeException(nameof(columns));
+        if (!Array.CanCreate(rows, columns))
+            throw new ArrayTooLargeException();
 
         // 0 means unlimited
         if (MaxCalculationMemoryBytes == 0)
@@ -524,6 +528,17 @@ internal sealed class CalcContext
                     yield return value;
             }
         }
+    }
+
+    /// <summary>
+    /// Get the number of items that <see cref="GetAllValues"/> returns for the <paramref name="value"/>.
+    /// </summary>
+    internal static long GetItemCount(AnyValue value)
+    {
+        if (value.TryPickScalar(out _, out var collection))
+            return 1;
+
+        return collection.TryPickT0(out var array, out var reference) ? (long)array.Height * array.Width : reference.NumberOfCells;
     }
 
     internal IEnumerable<ScalarValue> GetAllValues(AnyValue value)
