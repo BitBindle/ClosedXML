@@ -65,7 +65,7 @@ namespace ClosedXML.Excel
         public void Delete(String name)
         {
             if (_pivotTables.Remove(name))
-                Worksheet.Workbook.ChartReferences.OnPivotTableDeleted(Worksheet.Name, name);
+                Worksheet.Workbook.ChartReferences.OnPivotTableDeleted(Worksheet, name);
         }
 
         public void DeleteAll()
@@ -90,7 +90,7 @@ namespace ClosedXML.Excel
                 _pivotTables.Add(pivotTable.Name, pivotTable);
             }
 
-            Worksheet.Workbook.ChartReferences.OnPivotTableRenamed(Worksheet.Name, oldName, pivotTable.Name);
+            Worksheet.Workbook.ChartReferences.OnPivotTableRenamed(Worksheet, oldName, pivotTable.Name);
         }
 
         IXLPivotTable IXLPivotTables.PivotTable(String name)

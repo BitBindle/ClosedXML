@@ -231,6 +231,31 @@ public class ChartReferenceTests
     }
 
     /// <summary>
+    /// The user can keep a deleted sheet and change its pivot tables. A chart can refer to a new sheet with the same name.
+    /// </summary>
+    [Test]
+    [Issue("274")]
+    public void Pivot_table_of_a_deleted_sheet_does_not_change_a_chart([Values] bool isRename)
+    {
+        using var file = CreateFile(pivotSource: "[Book 1.xlsx]P!Pivot");
+        using var wb = new XLWorkbook(file);
+        var deleted = wb.AddWorksheet("X");
+        deleted.PivotTables.Add("Pivot", deleted.Cell("D10"), wb.Worksheet("Data").Range("A1:B4"));
+        deleted.Delete();
+        wb.Worksheet("P").Name = "X";
+        wb.Save();
+
+        if (isRename)
+            deleted.PivotTables.PivotTable("Pivot").Name = "New";
+        else
+            deleted.PivotTables.DeleteAll();
+
+        using var saved = PackageEditor.Save(wb);
+        foreach (var chart in ReadCharts(saved).Where(chart => chart.Name.NamespaceName == Chart))
+            Assert.AreEqual("[Book 1.xlsx]X!Pivot", chart.Element(XName.Get("pivotSource", Chart))?.Element(XName.Get("name", Chart))!.Value);
+    }
+
+    /// <summary>
     /// A new name that differs only in its case must not change the collection of the pivot tables, because a loop over it can set the
     /// name.
     /// </summary>

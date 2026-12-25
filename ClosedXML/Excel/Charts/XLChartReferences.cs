@@ -77,11 +77,8 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
     /// <returns>The new name, or null if the pivot table is gone.</returns>
     internal string? UpdatePivotSource(string name)
     {
+        // The expression matches each text. Without quotes, an exclamation mark can also be a character of the sheet or of the pivot table.
         var match = PivotSourceRegex().Match(name);
-        if (!match.Success)
-            return name;
-
-        // Without quotes, an exclamation mark can also be a character of the sheet or of the pivot table.
         var isQuoted = match.Groups["sheet"].Success;
         var sheet = match.Groups["sheet"].Value.Replace("''", "'");
         PivotSource? oldSource = isQuoted
@@ -108,16 +105,25 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
         return match.Groups["start"].Value + newName;
     }
 
-    internal void OnPivotTableRenamed(string sheetName, string oldName, string newName)
+    internal void OnPivotTableRenamed(XLWorksheet sheet, string oldName, string newName)
     {
+        // The user can keep a deleted sheet. A new sheet can have the same name.
+        if (sheet.IsDeleted)
+            return;
+
+        var sheetName = sheet.Name;
         Add(new Change(sheetName)
         {
             UpdatePivotSource = source => source.IsPivotTable(sheetName, oldName) ? PivotSource.Create(sheetName, newName) : source
         });
     }
 
-    internal void OnPivotTableDeleted(string sheetName, string name)
+    internal void OnPivotTableDeleted(XLWorksheet sheet, string name)
     {
+        if (sheet.IsDeleted)
+            return;
+
+        var sheetName = sheet.Name;
         Add(new Change(sheetName)
         {
             UpdatePivotSource = source => source.IsPivotTable(sheetName, name) ? null : source
