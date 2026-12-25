@@ -328,26 +328,33 @@ public class PivotTableOtherContentTests
         }
     }
 
-    private static readonly TestCaseData[] ChangesOfValues = new (string Name, Action<IXLPivotTable> Change, bool HasEdits, bool HasData)[]
+    /// <summary>
+    /// The first edited value is in the data field <c>V2</c> and the column item <c>x</c>. The second one is in the data field
+    /// <c>V1</c>.
+    /// </summary>
+    private static readonly TestCaseData[] ChangesOfValues = new (string Name, Action<IXLPivotTable> Change, string Edits, bool HasData)[]
     {
-        ("no change", _ => { }, true, true),
-        ("no cell editing", pt => pt.EnableCellEditing = false, false, true),
-        ("new row field", pt => pt.RowLabels.Add("Free"), true, false),
-        ("remove of a column field", pt => pt.ColumnLabels.Remove("Col"), true, false),
-        ("new data field", pt => pt.Values.Add("Free"), true, false),
-        ("refresh of the cache", pt => pt.PivotCache.Refresh(), false, false),
-    }.Select(data => new TestCaseData(data.Change, data.HasEdits, data.HasData).SetArgDisplayNames(data.Name)).ToArray();
+        ("no change", _ => { }, "-2:1 1:0; -2:0", true),
+        ("no cell editing", pt => pt.EnableCellEditing = false, string.Empty, true),
+        ("new row field", pt => pt.RowLabels.Add("Free"), "-2:1 1:0; -2:0", false),
+        ("remove of a column field", pt => pt.ColumnLabels.Remove("Col"), "-2:0", false),
+        ("remove of the first data field", pt => pt.Values.Remove("V1"), "-2:0 1:0", false),
+        ("remove of the last data field", pt => pt.Values.Remove("V2"), "-2:0", false),
+        ("new data field", pt => pt.Values.Add("Free"), "-2:1 1:0; -2:0", false),
+        ("refresh of the cache", pt => pt.PivotCache.Refresh(), string.Empty, false),
+    }.Select(data => new TestCaseData(data.Change, data.Edits, data.HasData).SetArgDisplayNames(data.Name)).ToArray();
 
     [TestCaseSource(nameof(ChangesOfValues))]
     [Issue("321")]
-    public void Extensions_with_values_stay_only_with_their_fields(Action<IXLPivotTable> change, bool hasEdits, bool hasData)
+    public void Extensions_with_values_stay_only_with_their_fields(Action<IXLPivotTable> change, string edits, bool hasData)
     {
         using var file = EditTable(CreateFile(), table =>
         {
             var definition = table.Descendants(X14 + "pivotTableDefinition").Single();
             definition.SetAttributeValue("enableEdit", "1");
             definition.AddFirst(
-                new XElement(X14 + "pivotEdits", new XElement(X14 + "pivotEdit", new XElement(X14 + "userEdit", new XElement(X14 + "editValue", 5)), new XElement(X14 + "tupleItems", new XElement(X14 + "tupleItem", "a")), CreateArea("-2:0"))));
+                new XElement(X14 + "pivotEdits", CreateEdit("-2:1", "1:0"), CreateEdit("-2:0")),
+                new XElement(X14 + "pivotChanges", new XElement(X14 + "pivotChange", CreateEditedValue(), CreateTupleItems())));
             definition.Parent!.AddAfterSelf(new XElement(Main + "ext", new XAttribute("uri", CellDataUri), new XElement(X15 + "pivotTableData", new XAttribute("rowCount", 0), new XAttribute("columnCount", 0), new XAttribute("cacheId", 7))));
         });
         using var wb = new XLWorkbook(file);
@@ -356,12 +363,87 @@ public class PivotTableOtherContentTests
 
         for (var i = 0; i < 2; i++)
         {
-            // The values are only valid for OLAP data and for a pivot table without a worksheet.
-            using var saved = PackageEditor.Save(wb, validate: false);
+            using var saved = PackageEditor.Save(wb);
             var table = PackageEditor.Read(saved, TablePath);
-            Assert.AreEqual(hasEdits, table.Descendants(X14 + "pivotEdit").Any());
+            Assert.AreEqual(edits, string.Join(";", table.Descendants(X14 + "pivotEdit").Select(ReadReferences)).Trim());
+            Assert.AreEqual(edits.Length > 0, table.Descendants(X14 + "pivotChange").Any());
             Assert.AreEqual(hasData, table.Descendants(X15 + "pivotTableData").Any());
         }
+
+        // Only the element for the area is in the namespace of the extension.
+        static XElement CreateEdit(params string[] references)
+        {
+            var area = CreateArea(references);
+            area.Name = X14 + "pivotArea";
+            return new XElement(X14 + "pivotEdit", new XElement(X14 + "userEdit", CreateEditedValue()), CreateTupleItems(), area);
+        }
+
+        static XElement CreateEditedValue() => new(X14 + "editValue", new XAttribute("valueType", "number"), 5);
+
+        static XElement CreateTupleItems() => new(X14 + "tupleItems", new XElement(X14 + "tupleItem", "a"));
+    }
+
+    /// <summary>
+    /// The flags for the items of a field don't change the meaning of a data field index.
+    /// </summary>
+    [Test]
+    [Issue("321")]
+    public void Data_field_index_does_not_depend_on_the_flags_for_items([Values("cacheIndex", "byPosition", "relative")] string flag)
+    {
+        using var file = EditTable(CreateFile(), table =>
+        {
+            var area = table.Element(Main + "chartFormats")!.Elements().ElementAt(1).Element(Main + "pivotArea")!;
+            var element = flag == "cacheIndex" ? area : area.Descendants(Main + "reference").Single();
+            element.SetAttributeValue(flag, "1");
+        });
+        using var wb = new XLWorkbook(file);
+        GetTable(wb).Values.Remove("V1");
+
+        using var saved = PackageEditor.Save(wb);
+
+        CollectionAssert.Contains(ReadContent(saved), "chart format 1: -2:0");
+    }
+
+    /// <summary>
+    /// The save doesn't write the sort by values for a field that moved to the filters. A copy of the pivot table must not get it.
+    /// </summary>
+    [Test]
+    [Issue("321")]
+    public void Copy_has_no_sort_scope_that_the_original_does_not_have()
+    {
+        using var file = CreateFile();
+        using var wb = new XLWorkbook(file);
+        var pivotTable = GetTable(wb);
+        pivotTable.RowLabels.Remove("Row");
+        pivotTable.ReportFilters.Add("Row");
+
+        pivotTable.Worksheet.CopyTo("Copy");
+
+        using var saved = PackageEditor.Save(wb);
+        foreach (var path in GetPaths(saved, "pivotTables/pivotTable"))
+            Assert.IsFalse(ReadContent(saved, path).Any(line => line.StartsWith("sort of Row")));
+    }
+
+    /// <summary>
+    /// A file can have a longer text than Excel permits. A copy keeps it.
+    /// </summary>
+    [Test]
+    [Issue("321")]
+    public void Copy_keeps_a_long_alternative_text()
+    {
+        var text = new string('a', 2001);
+        using var file = EditTable(CreateFile(), table =>
+        {
+            var definition = table.Descendants(X14 + "pivotTableDefinition").Single();
+            definition.SetAttributeValue("altText", text);
+            definition.SetAttributeValue("altTextSummary", text);
+        });
+        using var wb = new XLWorkbook(file);
+
+        var copy = wb.Worksheet("P").CopyTo("Copy").PivotTables.Single();
+
+        Assert.AreEqual(text, copy.Title);
+        Assert.AreEqual(text, copy.Description);
     }
 
     /// <summary>
@@ -415,7 +497,7 @@ public class PivotTableOtherContentTests
         var expected = ReadTable(file);
         using var wb = new XLWorkbook(file);
 
-        using var saved = PackageEditor.Save(wb, validate: false);
+        using var saved = PackageEditor.Save(wb);
 
         Assert.AreEqual(expected, ReadTable(saved));
     }
@@ -537,6 +619,12 @@ public class PivotTableOtherContentTests
                     new XElement(Main + "x", new XAttribute("v", parts[1]))))));
     }
 
+    private static string ReadReferences(XElement element)
+    {
+        return string.Concat(element.Descendants(Main + "reference").Select(reference =>
+            $" {reference.Attribute("field")!.Value.Replace("4294967294", "-2")}:{string.Join(",", reference.Elements(Main + "x").Select(item => item.Attribute("v")!.Value))}"));
+    }
+
     private static MemoryStream EditTable(MemoryStream stream, Action<XElement> change) => EditPart(stream, TablePath, change);
 
     private static MemoryStream EditPart(MemoryStream stream, string path, Action<XElement> change)
@@ -615,12 +703,6 @@ public class PivotTableOtherContentTests
 
             Assert.AreEqual(list.Elements().Count(), (int)list.Attribute("count")!);
             return list.Elements().ToList();
-        }
-
-        static string ReadReferences(XElement element)
-        {
-            return string.Concat(element.Descendants(Main + "reference").Select(reference =>
-                $" {reference.Attribute("field")!.Value.Replace("4294967294", "-2")}:{string.Join(",", reference.Elements(Main + "x").Select(item => item.Attribute("v")!.Value))}"));
         }
 
         static string ReadPosition(XElement element)

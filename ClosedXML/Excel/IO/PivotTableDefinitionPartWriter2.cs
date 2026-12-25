@@ -221,8 +221,7 @@ internal class PivotTableDefinitionPartWriter2
                 xml.WriteEndElement(); // items
             }
 
-            if (pf.Axis is XLPivotAxis.AxisRow or XLPivotAxis.AxisCol || pf.AxisRemovalCount == 0)
-                pf.AutoSortScope?.GetXml()?.WriteTo(xml);
+            pf.SavedAutoSortScope?.GetXml()?.WriteTo(xml);
 
             WriteExtensions(xml, pf.RepeatItemLabels
                 ? XLPivotExtensions.SetAttribute(pf.Extensions, XLPivotExtensions.PivotFieldUri, XLPivotExtensions.X14 + "pivotField", "fillDownLabels", TrueValue)
@@ -440,7 +439,10 @@ internal class PivotTableDefinitionPartWriter2
                 xml.WriteAttributeString(attribute.Name.LocalName, attribute.Value);
 
             if (pt.EnableCellEditing)
-                WriteElements(xml, otherContent.EditedValues2010);
+            {
+                WriteItems2010(xml, "pivotEdits", otherContent.PivotEdits2010);
+                WriteItems2010(xml, "pivotChanges", otherContent.PivotChanges2010);
+            }
 
             WriteConditionalFormats2010(xml, pt, context);
             xml.WriteEndElement(); // pivotTableDefinition
@@ -462,6 +464,19 @@ internal class PivotTableDefinitionPartWriter2
     {
         foreach (var element in elements)
             element.GetXml()?.WriteTo(xml);
+    }
+
+    private static void WriteItems2010(XmlWriter xml, string listName, IEnumerable<XLPivotTableElement> elements)
+    {
+        var items = elements.Select(static element => element.GetXml()).OfType<XElement>().ToList();
+        if (items.Count == 0)
+            return;
+
+        xml.WriteStartElement(listName, X14Main2009SsNs);
+        foreach (var item in items)
+            item.WriteTo(xml);
+
+        xml.WriteEndElement();
     }
 
     private static void WriteList(XmlWriter xml, string listName, IReadOnlyList<XElement> items)

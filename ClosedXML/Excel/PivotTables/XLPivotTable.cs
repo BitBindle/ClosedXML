@@ -239,8 +239,7 @@ namespace ClosedXML.Excel
             CopyOtherContentOfFields(newPivotTable);
             OtherContent.CopyTo(newPivotTable);
 
-            newPivotTable.Title = Title;
-            newPivotTable.Description = Description;
+            newPivotTable.LoadAlternativeText(Title, Description);
             newPivotTable.ColumnHeaderCaption = ColumnHeaderCaption;
             newPivotTable.RowHeaderCaption = RowHeaderCaption;
             newPivotTable.MergeAndCenterWithLabels = MergeAndCenterWithLabels;
@@ -296,7 +295,7 @@ namespace ClosedXML.Excel
             for (var fieldIndex = 0; fieldIndex < _fields.Count; ++fieldIndex)
             {
                 target._fields[fieldIndex].Extensions = _fields[fieldIndex].Extensions;
-                if (_fields[fieldIndex].AutoSortScope?.CopyTo(target) is { } scope)
+                if (_fields[fieldIndex].SavedAutoSortScope?.CopyTo(target) is { } scope)
                     target.SetAutoSortScope(fieldIndex, scope);
             }
         }
@@ -373,7 +372,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Set the <see cref="Title"/> and the <see cref="Description"/> from a file.
+        /// Set the <see cref="Title"/> and the <see cref="Description"/> from a file. A file can have a longer text than the setters
+        /// accept.
         /// </summary>
         internal void LoadAlternativeText(String? title, String? description)
         {

@@ -40,8 +40,12 @@ internal sealed class XLPivotTableElement
         _xml = xml;
         _pivotTable = pivotTable;
 
-        foreach (var pivotArea in xml.DescendantsAndSelf(Main + "pivotArea"))
-            AddPivotArea(pivotArea);
+        // The area of an edited value (x14:pivotEdit) is in the namespace of the extension. Its children are not.
+        foreach (var element in xml.DescendantsAndSelf())
+        {
+            if (element.Name == Main + "pivotArea" || element.Name == XLPivotExtensions.X14 + "pivotArea")
+                AddPivotArea(element);
+        }
 
         if (xml.Name == Main + "filter")
             AddFilter(xml);
@@ -198,20 +202,25 @@ internal sealed class XLPivotTableElement
             if (GetIndex(reference, "field") is not { } field)
                 continue;
 
-            if (field != FieldIndex.DataField.Value)
-                AddField(field);
+            if (field == FieldIndex.DataField.Value)
+            {
+                // The flags for the items don't change the meaning of a data field index.
+                foreach (var item in reference.Elements(Main + "x"))
+                {
+                    if (GetIndex(item, "v") is { } dataFieldIndex)
+                        AddDataField(item, "v", dataFieldIndex);
+                }
 
+                continue;
+            }
+
+            AddField(field);
             if (IsTrue(pivotArea, "cacheIndex") || IsTrue(reference, "byPosition") || IsTrue(reference, "relative"))
                 continue;
 
             foreach (var item in reference.Elements(Main + "x"))
             {
-                if (GetIndex(item, "v") is not { } index)
-                    continue;
-
-                if (field == FieldIndex.DataField.Value)
-                    AddDataField(item, "v", index);
-                else
+                if (GetIndex(item, "v") is { } index)
                     AddItem(item, field, index);
             }
         }

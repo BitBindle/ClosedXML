@@ -737,12 +737,13 @@ internal class PivotTableDefinitionPartReader
                                         !attribute.IsNamespaceDeclaration &&
                                         attribute.Name.LocalName is not ("enableEdit" or "hideValuesRow" or "altText" or "altTextSummary"))
                     .ToList();
-                foreach (var child in definition2010.Elements())
+                otherContent.PivotEdits2010.AddRange(LoadItems2010("pivotEdits"));
+                otherContent.PivotChanges2010.AddRange(LoadItems2010("pivotChanges"));
+                otherContent.ConditionalFormats2010.AddRange(LoadItems2010("conditionalFormats"));
+
+                IEnumerable<XLPivotTableElement> LoadItems2010(string listName)
                 {
-                    if (child.Name.LocalName == "conditionalFormats")
-                        otherContent.ConditionalFormats2010.AddRange(child.Elements().Select(format => new XLPivotTableElement(format, xlPivotTable)));
-                    else
-                        otherContent.EditedValues2010.Add(new XLPivotTableElement(child, xlPivotTable));
+                    return definition2010.Elements(XLPivotExtensions.X14 + listName).Elements().Select(item => new XLPivotTableElement(item, xlPivotTable));
                 }
             }
             else if (extension.Element(XLPivotExtensions.X15 + "pivotTableData") is not null ||

@@ -165,11 +165,17 @@ internal class XLPivotTableField
 
     /// <summary>
     /// The element <c>autoSortScope</c> with the values that sort the items, for example the values of a data field. It follows the
-    /// field from the rows to the columns, as the <see cref="SortType"/> does. After a move, the save writes the
-    /// element only for a field on the rows or the columns, because Excel doesn't sort a filter by values. If the scope has the values of an item of a different field, both
-    /// fields must stay on their axes.
+    /// field from the rows to the columns, as the <see cref="SortType"/> does. The scope can also have an item of a different
+    /// field. Then both fields must stay on their axes.
     /// </summary>
-    internal XLPivotTableElement? AutoSortScope { get; set; }
+    internal XLPivotTableElement? AutoSortScope { private get; set; }
+
+    /// <summary>
+    /// The <see cref="AutoSortScope"/>, if the save writes it. After a move, the field must be on the rows or the columns, because
+    /// Excel doesn't sort a filter by values.
+    /// </summary>
+    internal XLPivotTableElement? SavedAutoSortScope =>
+        Axis is XLPivotAxis.AxisRow or XLPivotAxis.AxisCol || AxisRemovalCount == 0 ? AutoSortScope : null;
 
     internal bool? DataSourceSort { get; init; }
 

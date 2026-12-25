@@ -54,11 +54,16 @@ internal sealed class XLPivotTableOtherContent
     internal IReadOnlyList<XAttribute> Attributes2010 { get; set; } = [];
 
     /// <summary>
-    /// The elements <c>x14:pivotEdits</c> and <c>x14:pivotChanges</c>. They have the changed values of OLAP data. The file format
-    /// allows them only if <see cref="XLPivotTable.EnableCellEditing"/> is true. The values belong to the cache, so a new cache and
-    /// a copy don't have them.
+    /// The items of <c>x14:pivotEdits</c>. An item has a changed value of OLAP data and its pivot area. The file format allows the
+    /// items only if <see cref="XLPivotTable.EnableCellEditing"/> is true. The values belong to the cache, so a new cache and a
+    /// copy don't have them.
     /// </summary>
-    internal List<XLPivotTableElement> EditedValues2010 { get; } = new();
+    internal List<XLPivotTableElement> PivotEdits2010 { get; } = new();
+
+    /// <summary>
+    /// The items of <c>x14:pivotChanges</c>. They have the same rule as <see cref="PivotEdits2010"/>, but they have no pivot area.
+    /// </summary>
+    internal List<XLPivotTableElement> PivotChanges2010 { get; } = new();
 
     /// <summary>
     /// The items of <c>x14:conditionalFormats</c>. An item needs a rule with the same id and the same priority in the extension
@@ -109,7 +114,8 @@ internal sealed class XLPivotTableOtherContent
         PivotHierarchies = null;
         RowHierarchiesUsage = null;
         ColumnHierarchiesUsage = null;
-        EditedValues2010.Clear();
+        PivotEdits2010.Clear();
+        PivotChanges2010.Clear();
         CellExtensions.Clear();
     }
 
