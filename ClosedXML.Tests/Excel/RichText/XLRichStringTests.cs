@@ -858,5 +858,17 @@ namespace ClosedXML.Tests
                 @"Other\RichText\kanji-with-new-line-input.xlsx",
                 @"Other\RichText\kanji-with-new-line-output.xlsx");
         }
+
+        [Test]
+        public void Automatic_color_stays_after_a_save()
+        {
+            using var wb = new XLWorkbook();
+            wb.AddWorksheet().Cell("A1").GetRichText().AddText("text").SetFontColor(XLColor.Automatic);
+
+            using var saved = PackageEditor.Save(wb);
+            using var loaded = new XLWorkbook(saved);
+
+            Assert.AreEqual(XLColor.Automatic, loaded.Worksheets.Single().Cell("A1").GetRichText().Single().FontColor);
+        }
     }
 }

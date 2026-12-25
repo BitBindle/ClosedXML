@@ -7,59 +7,104 @@ using ClosedXML.Parser;
 namespace ClosedXML.Excel;
 
 /// <summary>
-/// The changes of the workbook that also change the references in the charts of a loaded file. ClosedXML has no model of the charts, so
-/// the class keeps the changes. The save applies them in their order to the chart parts. Thus a workbook without charts and a save
-/// without a change don't read a chart part.
+/// The changes of the workbook that also change the references in the charts, shapes and controls of a loaded file. ClosedXML has no
+/// model of them, so the class keeps the changes. The save applies them in their order to the parts. Thus a workbook without such
+/// references and a save without a change don't read these parts.
 /// </summary>
-internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListener
+internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookListener
 {
     private readonly List<Change> _changes = [];
 
     /// <summary>
-    /// Does the source of the workbook have charts? If not, the class keeps no changes.
+    /// The number of changes that the part of a sheet in the source has. The other parts have no change. Two sheets can have the same part.
     /// </summary>
-    internal bool HasCharts { get; set; }
+    private readonly Dictionary<Uri, int> _appliedChanges = [];
 
     /// <summary>
-    /// Are there changes that the chart parts of the source don't have?
+    /// Can the source of the workbook have references in its charts, shapes or controls? If not, the class keeps no changes.
+    /// </summary>
+    internal bool HasReferences { get; set; }
+
+    /// <summary>
+    /// Are there changes that the parts of the source don't have?
     /// </summary>
     internal bool HasChanges => _changes.Count > 0;
 
     /// <summary>
-    /// Remove the changes, because the chart parts of the source have them now.
+    /// The number of changes that the parts of the source don't have.
     /// </summary>
-    internal void Clear() => _changes.Clear();
+    internal int ChangeCount => _changes.Count;
 
     /// <summary>
-    /// Get the formula of a chart after the changes. The rules are the same as for a <see cref="XLDefinedName"/>.
+    /// Remove the changes, because the parts of the source have them now.
     /// </summary>
-    internal string UpdateFormula(string formula)
+    internal void Clear()
+    {
+        _changes.Clear();
+        _appliedChanges.Clear();
+    }
+
+    /// <summary>
+    /// Keep that the part of a sheet in the source has the current changes. The save writes the part of a sheet before the parts of its
+    /// shapes, and it can fail between them.
+    /// </summary>
+    internal void SetApplied(Uri sheetPart)
+    {
+        if (HasChanges)
+            _appliedChanges[sheetPart] = _changes.Count;
+    }
+
+    /// <summary>
+    /// Create an updater for the formulas in the part of a sheet.
+    /// </summary>
+    /// <param name="sheetName">The current name of the sheet.</param>
+    /// <param name="sheetPart">The name of the part in the package.</param>
+    internal FormulaUpdater CreateUpdater(string sheetName, Uri sheetPart) => new(this, sheetName, _appliedChanges.GetValueOrDefault(sheetPart));
+
+    /// <summary>
+    /// Create an updater for the formulas in the parts of the charts, shapes and controls.
+    /// </summary>
+    /// <param name="sheetName">The current name of the sheet of the formulas, or an empty string.</param>
+    /// <param name="firstChange">The index of the first change that the formulas don't have.</param>
+    internal FormulaUpdater CreateUpdater(string sheetName, int firstChange = 0) => new(this, sheetName, firstChange);
+
+    /// <summary>
+    /// Get the formula after the changes. The rules are the same as for a <see cref="XLDefinedName"/>.
+    /// </summary>
+    /// <param name="formula">The formula.</param>
+    /// <param name="sheetName">The name of the sheet of the formula before the first change.</param>
+    /// <param name="firstChange">The index of the first change.</param>
+    private string UpdateFormula(string formula, string sheetName, int firstChange)
     {
         // The parser refuses an equals sign at the start, but the text of a chart can have it.
         var oldFormula = formula.TrimFormulaEqual();
-        var newFormula = ApplyChanges(oldFormula);
+        var newFormula = ApplyChanges(oldFormula, sheetName, firstChange);
         if (newFormula == oldFormula)
             return formula;
 
         return oldFormula.Length < formula.Length ? "=" + newFormula : newFormula;
     }
 
-    private string ApplyChanges(string formula)
+    private string ApplyChanges(string formula, string sheetName, int firstChange)
     {
         try
         {
             var references = FormulaReferences.ForFormula(formula);
-            foreach (var change in _changes)
+            for (var i = firstChange; i < _changes.Count; i++)
             {
-                if (change.UpdateFormula is null || !change.IsUsedBy(references))
-                    continue;
+                var change = _changes[i];
+                if (change.UpdateFormula is not null && change.IsUsedBy(references, sheetName))
+                {
+                    var newFormula = change.UpdateFormula(formula, sheetName);
+                    if (newFormula != formula)
+                    {
+                        formula = newFormula;
+                        references = FormulaReferences.ForFormula(formula);
+                    }
+                }
 
-                var newFormula = change.UpdateFormula(formula);
-                if (newFormula == formula)
-                    continue;
-
-                formula = newFormula;
-                references = FormulaReferences.ForFormula(formula);
+                if (change.NewSheetName is { } newSheetName && XLHelper.SheetComparer.Equals(sheetName, change.SheetName))
+                    sheetName = newSheetName;
             }
         }
         catch (ParsingException)
@@ -135,8 +180,8 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
         var visitor = RenameRefModVisitor.ForSheet(oldSheetName, newSheetName);
         Add(new Change(oldSheetName)
         {
-            IsForSheetRange = true,
-            UpdateFormula = formula => FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, visitor),
+            NewSheetName = newSheetName,
+            UpdateFormula = (formula, sheetName) => FormulaConverter.ModifyA1(formula, sheetName, 1, 1, visitor),
             UpdatePivotSource = source => source.IsOnSheet(oldSheetName) ? PivotSource.Create(newSheetName, source.Name[(oldSheetName.Length + 1)..]) : source
         });
     }
@@ -173,18 +218,31 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
 
     private void AddFormulaChange(string sheetName, CopyVisitor visitor, Func<PivotSource, PivotSource?>? updatePivotSource = null)
     {
-        // A formula of a chart has a sheet for each reference, so the sheet and the cell of the formula don't matter.
         Add(new Change(sheetName)
         {
-            UpdateFormula = formula => FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, visitor),
+            UpdateFormula = (formula, formulaSheetName) => FormulaConverter.ModifyA1(formula, formulaSheetName, 1, 1, visitor),
             UpdatePivotSource = updatePivotSource
         });
     }
 
     private void Add(Change change)
     {
-        if (HasCharts)
+        if (HasReferences)
             _changes.Add(change);
+    }
+
+    /// <summary>
+    /// Get the name that a sheet had before a change. Two sheets never have the same name at one time, so the last name is sufficient.
+    /// </summary>
+    private string GetSheetNameBefore(string sheetName, int change)
+    {
+        for (var i = _changes.Count - 1; i >= change; i--)
+        {
+            if (_changes[i].NewSheetName is { } newSheetName && XLHelper.SheetComparer.Equals(sheetName, newSheetName))
+                sheetName = _changes[i].SheetName;
+        }
+
+        return sheetName;
     }
 
     /// <summary>
@@ -194,26 +252,74 @@ internal sealed partial class XLChartReferences : ISheetListener, IWorkbookListe
     private static partial Regex PivotSourceRegex();
 
     /// <summary>
+    /// Updates the formulas of one sheet.
+    /// </summary>
+    internal sealed class FormulaUpdater
+    {
+        private readonly XLDrawingReferences _references;
+        private readonly string _sheetName;
+        private readonly int _firstChange;
+
+        /// <summary>
+        /// The new formulas. The series of a chart often have the same categories, and a control has its links in more than one part.
+        /// </summary>
+        private readonly Dictionary<string, string> _newFormulas = [];
+
+        /// <param name="references">The changes.</param>
+        /// <param name="sheetName">The current name of the sheet of the formulas.</param>
+        /// <param name="firstChange">The index of the first change that the formulas don't have.</param>
+        internal FormulaUpdater(XLDrawingReferences references, string sheetName, int firstChange)
+        {
+            _references = references;
+            _sheetName = references.GetSheetNameBefore(sheetName, firstChange);
+            _firstChange = firstChange;
+        }
+
+        internal string Update(string formula)
+        {
+            if (string.IsNullOrWhiteSpace(formula))
+                return formula;
+
+            if (!_newFormulas.TryGetValue(formula, out var newFormula))
+            {
+                newFormula = _references.UpdateFormula(formula, _sheetName, _firstChange);
+                _newFormulas.Add(formula, newFormula);
+            }
+
+            return newFormula;
+        }
+    }
+
+    /// <summary>
     /// A change of the workbook.
     /// </summary>
     /// <param name="SheetName">The name of the changed sheet before the change.</param>
     private sealed record Change(string SheetName)
     {
         /// <summary>
-        /// Does the change also apply to the first and the last sheet of a 3D reference?
+        /// The new name, if the change is a new name of the sheet. This change also applies to the first and the last sheet of a 3D
+        /// reference.
         /// </summary>
-        internal bool IsForSheetRange { get; init; }
+        internal string? NewSheetName { get; init; }
 
-        internal Func<string, string>? UpdateFormula { get; init; }
+        /// <summary>
+        /// A function with the formula and the name of its sheet before the change.
+        /// </summary>
+        internal Func<string, string, string>? UpdateFormula { get; init; }
 
         /// <summary>
         /// A function that returns null if the pivot table is gone.
         /// </summary>
         internal Func<PivotSource, PivotSource?>? UpdatePivotSource { get; init; }
 
-        internal bool IsUsedBy(FormulaReferences references)
+        internal bool IsUsedBy(FormulaReferences references, string formulaSheetName)
         {
-            return references.ContainsSheet(SheetName) || (IsForSheetRange && references.ContainsSheetRangeEnd(SheetName));
+            if (references.ContainsSheet(SheetName))
+                return true;
+
+            return NewSheetName is not null
+                ? references.ContainsSheetRangeEnd(SheetName)
+                : references.References.Count > 0 && XLHelper.SheetComparer.Equals(formulaSheetName, SheetName);
         }
     }
 
