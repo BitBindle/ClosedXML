@@ -177,6 +177,40 @@ public class ExternalLinkCopyTests
     }
 
     [Test]
+    public void Copy_of_a_cell_changes_the_number_in_an_array_formula()
+    {
+        using var source = Load(BookA);
+        source.Worksheet(1).Range("A1:A1").FormulaArrayA1 = "SUM([1]Sheet1!A1:A3*2)";
+        using var target = Load(BookB);
+        var cell = target.Worksheet(1).Cell("A1");
+
+        cell.CopyFrom(source.Worksheet(1).Cell("A1"));
+
+        Assert.True(cell.HasArrayFormula);
+        Assert.AreEqual("SUM([2]Sheet1!A1:A3*2)", cell.FormulaA1);
+        Assert.AreEqual(13, cell.Value);
+    }
+
+    [Test]
+    public void Copy_of_a_link_without_sheets_is_valid()
+    {
+        using var source = Load(new Link("a.xlsx", """
+            <externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <externalBook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1">
+                <definedNames><definedName name="Error" refersTo="=#N/A"/></definedNames>
+              </externalBook>
+            </externalLink>
+            """));
+        source.Worksheet(1).Cell("A1").FormulaA1 = "ISNA([1]!Error)";
+        using var target = new XLWorkbook();
+        source.Worksheet(1).CopyTo(target);
+
+        using var loaded = Reload(target);
+        loaded.RecalculateAllFormulas();
+        Assert.AreEqual(true, loaded.Worksheet(1).Cell("A1").Value);
+    }
+
+    [Test]
     public void Copy_adds_the_missing_values_to_a_link_for_the_same_file()
     {
         // The target has a different value for A1 and other sheets. Its file also has a second path of the workbook.

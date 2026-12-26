@@ -112,7 +112,10 @@ namespace ClosedXML.Excel
                 target.SetDataTable(dataTable.GetCopy());
         }
 
-        private static XLCellFormula GetCopy(XLCellFormula arrayFormula, XLWorksheet source, XLWorksheet target)
+        /// <summary>
+        /// Get a copy of an array formula for a sheet that can be in a different workbook. The range stays the same.
+        /// </summary>
+        internal static XLCellFormula GetCopy(XLCellFormula arrayFormula, XLWorksheet source, XLWorksheet target)
         {
             return arrayFormula.GetCopy(source.Workbook.GetFormulaForCopy(arrayFormula.A1, target.Workbook));
         }

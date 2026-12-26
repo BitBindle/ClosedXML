@@ -66,7 +66,8 @@ internal static class ExternalLinkWriter
         bookElement.Elements(Main + "sheetNames").Remove();
         bookElement.Elements(Main + "definedNames").Remove();
         bookElement.Elements(Main + "sheetDataSet").Remove();
-        bookElement.Add(new XElement(Main + "sheetNames", book.Sheets.Select(sheet => new XElement(Main + "sheetName", new XAttribute("val", Encode(sheet.Worksheet.Name))))));
+        if (book.Sheets.Count > 0)
+            bookElement.Add(new XElement(Main + "sheetNames", book.Sheets.Select(sheet => new XElement(Main + "sheetName", new XAttribute("val", Encode(sheet.Worksheet.Name))))));
         if (book.Names.Count > 0)
             bookElement.Add(new XElement(Main + "definedNames", book.Names.Select(GetNameElement)));
 
