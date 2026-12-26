@@ -654,7 +654,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var ws = wb.AddWorksheet();
             ws.Cell("A1").Value = 16;
             ws.Cell("A2").Value = 32;
-            ws.Range("B1:B2").FormulaArrayA1 = "DOLLARFR(1.125,A1:A2)";
+            ws.Range("B1:B2").FormulaArrayA1 = "DOLLARFR(1.125,+A1:A2)";
             ws.Range("C1:C2").FormulaArrayA1 = "RRI(A1:A2,1,2)";
 
             Assert.AreEqual(1.02, (double)ws.Cell("B1").Value, 1e-13);

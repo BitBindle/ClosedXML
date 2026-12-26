@@ -545,7 +545,7 @@ public class SecurityFunctionTests
     }
 
     [TestCaseSource(nameof(Functions))]
-    public void Range_gives_the_value_of_the_same_row_and_an_array_formula_gives_a_value_for_each_cell(string function)
+    public void Function_refuses_a_range_and_an_array_operand_gives_a_value_for_each_cell(string function)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -556,11 +556,13 @@ public class SecurityFunctionTests
         ws.Cell("A2").Value = date + 1;
         ws.Cell("A3").Value = "text";
         ws.Cell("B2").FormulaA1 = $"{function}(A1:A3,{rest})";
-        ws.Range("C1:C3").FormulaArrayA1 = $"{function}(A1:A3,{rest})";
+        ws.Range("C1:C3").FormulaArrayA1 = $"{function}(+A1:A3,{rest})";
+        ws.Range("D1:D3").FormulaArrayA1 = $"{function}(A1:A3,{rest})";
 
         var first = ws.Evaluate($"{function}({date},{rest})");
         var second = ws.Evaluate($"{function}({date + 1},{rest})");
-        Assert.AreEqual(second, ws.Cell("B2").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("B2").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("D1").Value);
         Assert.AreEqual(first, ws.Cell("C1").Value);
         Assert.AreEqual(second, ws.Cell("C2").Value);
         Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C3").Value);
