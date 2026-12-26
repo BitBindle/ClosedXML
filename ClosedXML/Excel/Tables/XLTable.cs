@@ -1378,12 +1378,39 @@ namespace ClosedXML.Excel
             {
                 if (_name == value) return;
 
-                // Else the formulas of the other table would use this table. A load can give two tables the same name. The check
-                // accepts only a valid text, and SetName throws for the other texts.
-                if (XLHelper.ValidateName("table", value, out _) && Worksheet.Workbook.WorksheetsInternal.Any<XLWorksheet>(sheet => sheet.Tables.TryGetTable(value, out var table) && !ReferenceEquals(table, this)))
-                    throw new ArgumentException($"There is already a table named '{value}' in the workbook.", nameof(value));
+                ThrowIfNameIsNotValid(Worksheet.Workbook, value, nameof(value));
+                ThrowIfNameIsUsed(Worksheet.Workbook.WorksheetsInternal, value, nameof(value), renamedTable: this);
+                SetName(value, checkExcelRules: false);
+            }
+        }
 
-                SetName(value, checkExcelRules: true);
+        /// <summary>
+        /// Throw when Excel does not accept the text as the name of a table. The method does not look at the names of the tables.
+        /// </summary>
+        /// <param name="workbook">The workbook of the table.</param>
+        /// <param name="name">The text.</param>
+        /// <param name="parameterName">The parameter of the caller that has the text.</param>
+        internal static void ThrowIfNameIsNotValid(XLWorkbook workbook, String name, String parameterName)
+        {
+            if (!XLHelper.ValidateName("table", name, out var message) || !CheckExcelNameRules(workbook, name, out message))
+                throw new ArgumentException(message, parameterName);
+        }
+
+        /// <summary>
+        /// Throw when a table on one of the sheets has the name. Else the formulas of that table could use the new table.
+        /// </summary>
+        /// <param name="sheets">The sheets where the name must be unique. For a table in the file, these are all sheets of the workbook.</param>
+        /// <param name="name">The new name. It must be a valid name.</param>
+        /// <param name="parameterName">The parameter of the caller that has the name.</param>
+        /// <param name="renamedTable">The table that gets the name, if it is a table of a sheet.</param>
+        /// <exception cref="ArgumentException">A different table has the name.</exception>
+        internal static void ThrowIfNameIsUsed(IEnumerable<XLWorksheet> sheets, String name, String parameterName, XLTable? renamedTable = null)
+        {
+            // A load can give two tables the same name, so look at each sheet.
+            foreach (var sheet in sheets)
+            {
+                if (sheet.Tables.TryGetTable(name, out var table) && !ReferenceEquals(table, renamedTable))
+                    throw new ArgumentException($"There is already a table named '{name}' in the workbook.", parameterName);
             }
         }
 
@@ -1412,7 +1439,7 @@ namespace ClosedXML.Excel
             if (!XLHelper.ValidateName("table", value, oldname, tableNames, out String message))
                 throw new ArgumentException(message, nameof(value));
 
-            if (checkExcelRules && !CheckExcelNameRules(value, out message))
+            if (checkExcelRules && !CheckExcelNameRules(Worksheet.Workbook, value, out message))
                 throw new ArgumentException(message, nameof(value));
 
             // A table from IXLRange.AsTable is not in the list. A rename must not add it.
@@ -1572,7 +1599,7 @@ namespace ClosedXML.Excel
             return true;
         }
 
-        private Boolean CheckExcelNameRules(String name, out String message)
+        private static Boolean CheckExcelNameRules(XLWorkbook workbook, String name, out String message)
         {
             // ECMA-376 Part 1, 18.5.1.2: the name has no spaces, and it is unique among the
             // defined names of the workbook. Excel also rejects a name that is a cell reference.
@@ -1600,7 +1627,7 @@ namespace ClosedXML.Excel
                 return false;
             }
 
-            if (Worksheet.Workbook.HasDefinedName(name))
+            if (workbook.HasDefinedName(name))
             {
                 message = $"The table name '{name}' is the name of a defined name.";
                 return false;
