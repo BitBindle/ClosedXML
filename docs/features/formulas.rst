@@ -645,12 +645,15 @@ these values. It does not open the different workbook.
 * If both workbooks have the link, the target gets the missing values. A cell without a value in both workbooks is blank, also if
   Excel or ClosedXML could not read the sheet of the source. If ClosedXML can't read the values of the sheet of the target, the
   sheet gets no values. Then the copied formula throws ``NotImplementedException``.
+* A sheet that only the link of the source has is after the last sheet in the link of the target. A reference to a range of sheets
+  uses this order. So the copy of ``SUM([1]Jan:Mar!A1)`` can use other sheets.
 * The path of a link can be relative to the folder of its workbook. If the target is in a different folder or has no file, the
   new link has the absolute path. ClosedXML does not know the folder of a workbook that it loads from a stream. If the source has no
   known folder, the copy compares and keeps the text of the path. So load both workbooks from files, if their paths are relative.
 * A save keeps the text of a relative path. So a save to a different folder changes the file of the link.
 * If a link has no file (DDE and OLE links), a copy of the formula keeps the old number. If the target has a link with this
-  number, the formula uses that link. In a new file, ClosedXML can't write a link without a file and the links after it. An example is a workbook from
+  number, the formula uses that link.
+* In a new file, ClosedXML can't write a link without a file and the links after it. An example is a workbook from
   ``XLWorkbook.OpenFromTemplate``. A formula with such a link then has no file.
 
 Data table

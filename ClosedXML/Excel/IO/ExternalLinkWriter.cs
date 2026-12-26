@@ -118,7 +118,7 @@ internal static class ExternalLinkWriter
             Main + "cell",
             new XAttribute("r", point.ToString()),
             type is null ? null : new XAttribute("t", type),
-            text is null ? null : new XElement(Main + "v", text));
+            text is null ? null : new XElement(Main + "v", text.PreserveSpaces() ? new XAttribute(XNamespace.Xml + "space", "preserve") : null, text));
     }
 
     private static string Encode(string text) => XmlEncoder.EncodeString(text);

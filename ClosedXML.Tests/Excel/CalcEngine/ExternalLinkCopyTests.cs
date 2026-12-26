@@ -83,6 +83,19 @@ public class ExternalLinkCopyTests
         CollectionAssert.AreEqual(new[] { "b.xlsx", "a.xlsx" }, GetPaths(stream));
     }
 
+    [Test]
+    public void Save_keeps_the_spaces_of_a_text()
+    {
+        using var source = Load(new Link("a.xlsx", GetBook("", """<sheetData sheetId="0"><row r="1"><cell r="A1" t="str"><v xml:space="preserve">  </v></cell></row></sheetData>""")));
+        source.Worksheet(1).Cell("A1").FormulaA1 = "LEN([1]Sheet1!A1)";
+        using var target = new XLWorkbook();
+        source.Worksheet(1).CopyTo(target);
+
+        using var loaded = Reload(target);
+        loaded.RecalculateAllFormulas();
+        Assert.AreEqual(2, loaded.Worksheet(1).Cell("A1").Value);
+    }
+
     [TestCase("[1]Sheet1!A1", "[2]Sheet1!A1")]
     [TestCase("[1]Sheet1!$A1:B$3", "[2]Sheet1!$A1:B$3")]
     [TestCase("'[1]My Sheet'!A1", "'[2]My Sheet'!A1")]
