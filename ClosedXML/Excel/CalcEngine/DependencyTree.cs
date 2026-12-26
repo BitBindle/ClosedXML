@@ -498,6 +498,16 @@ namespace ClosedXML.Excel.CalcEngine
             PropagateDirty(new Queue<SheetArea>(), FindSettingDependents(settings));
         }
 
+        /// <summary>
+        /// Mark the formulas that can read the different workbook with the <paramref name="number"/> as dirty, with their dependents.
+        /// </summary>
+        internal void MarkExternalBookDependentsDirty(int number)
+        {
+            PropagateDirty(new Queue<SheetArea>(), _settingDependents
+                .Where(x => _dependencies[x.Key] is var dependencies && (dependencies.HasAllCells || dependencies.ExternalBooks.Contains(number)))
+                .Select(x => x.Value));
+        }
+
         private IEnumerable<Dependent> FindSettingDependents(CalculationSettings settings)
         {
             return _settingDependents

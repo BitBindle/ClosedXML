@@ -2,6 +2,7 @@ using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.IO;
 using ClosedXML.Graphics;
+using ClosedXML.Parser;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using System;
@@ -11,6 +12,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using static ClosedXML.Excel.XLProtectionAlgorithm;
@@ -114,10 +116,15 @@ namespace ClosedXML.Excel
         internal readonly List<UnsupportedSheet> UnsupportedSheets = [];
 
         /// <summary>
-        /// The values of different workbooks. The first book has the number 1 in a formula. An item is <c>null</c>, if ClosedXML
-        /// can't read the values.
+        /// The values of different workbooks. The first book has the number 1 in a formula. An item is <c>null</c>, if the link has no
+        /// file of a workbook, for example a DDE link.
         /// </summary>
         internal readonly List<XLExternalBook?> ExternalBooks = [];
+
+        /// <summary>
+        /// The numbers of the external books that a copy of formulas took from a different workbook.
+        /// </summary>
+        private readonly ConditionalWeakTable<XLExternalBook, CopiedExternalBook> _copiedExternalBooks = [];
 
         /// <summary>
         /// Is the workbook a part of a <see cref="XLExternalBook"/>?
@@ -1364,6 +1371,80 @@ namespace ClosedXML.Excel
             }
             return retVal;
         }
+
+        /// <summary>
+        /// Get the text of a formula for a copy to a different workbook. A reference to an external book has a number that belongs to
+        /// one workbook, for example <c>[1]Sheet1!A1</c>. So the copy needs the number that the target has for the same file. If the
+        /// target does not have the external book, the method adds a copy of it.
+        /// </summary>
+        /// <param name="formulaA1">The formula in this workbook. It can start with an equal sign.</param>
+        /// <param name="target">The workbook of the copy.</param>
+        internal string GetFormulaForCopy(string formulaA1, XLWorkbook target)
+        {
+            if (ReferenceEquals(this, target) || ExternalBooks.Count == 0 || !formulaA1.Contains('['))
+                return formulaA1;
+
+            // The parser does not accept the equal sign, but the text of a data validation can have it.
+            var formula = formulaA1.TrimFormulaEqual();
+            var numbers = new HashSet<int>();
+            try
+            {
+                // Read the complete formula first. An error at its end must not leave a new link in the target.
+                ModifyNumbers(number =>
+                {
+                    numbers.Add(number);
+                    return number;
+                });
+            }
+            catch (ParsingException)
+            {
+                // The parser can't find the references of the formula, so its text stays the same.
+                return formulaA1;
+            }
+
+            var targetNumbers = numbers.ToDictionary(static number => number, number => target.GetNumberOfCopiedBook(this, number));
+            if (targetNumbers.All(static x => x.Key == x.Value))
+                return formulaA1;
+
+            var copiedFormula = ModifyNumbers(number => targetNumbers[number]);
+            return formula.Length < formulaA1.Length ? "=" + copiedFormula : copiedFormula;
+
+            string ModifyNumbers(Func<int, int> getNumber)
+            {
+                return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, new ExternalBookNumberVisitor(getNumber));
+            }
+        }
+
+        private int GetNumberOfCopiedBook(XLWorkbook source, int number)
+        {
+            // The number 0 is the workbook of the formula. A link without a file has no source for a copy.
+            if (number < 1 || number > source.ExternalBooks.Count || source.ExternalBooks[number - 1] is not { File: { } file } book)
+                return number;
+
+            // A save can change the folder of a workbook.
+            if (_copiedExternalBooks.TryGetValue(book, out var copied) && copied.Version == book.Version && copied.SourcePath == source.FilePath && copied.TargetPath == FilePath)
+                return copied.Number;
+
+            // Without the folder of one workbook, only the text of a relative path is known. After the save, equal texts are the same file.
+            var absoluteFile = file.GetAbsolute(source.FilePath);
+            var index = ExternalBooks.FindIndex(x => x is { IsReadable: true, File: { } other } && (absoluteFile.Path.IsAbsoluteUri ? other.GetAbsolute(FilePath) : other) == absoluteFile);
+            if (index < 0)
+            {
+                index = ExternalBooks.Count;
+                var newBook = new XLExternalBook(_graphicEngine, file.GetForCopy(source.FilePath, FilePath));
+                newBook.AddContent(book);
+                ExternalBooks.Add(newBook);
+            }
+            else if (ExternalBooks[index]!.AddContent(book))
+            {
+                _calcEngine?.OnExternalBookChanged(this, index + 1);
+            }
+
+            _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version, source.FilePath, FilePath));
+            return index + 1;
+        }
+
+        private sealed record CopiedExternalBook(int Number, int Version, string? SourcePath, string? TargetPath);
 
         internal XLIdManager ShapeIdManager
         {

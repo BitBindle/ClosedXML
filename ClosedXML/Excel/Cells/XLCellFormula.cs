@@ -522,6 +522,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get a copy of the formula with a different text for the same references.
+        /// </summary>
+        internal XLCellFormula GetCopy(string formulaA1)
+        {
+            var copy = GetCopy();
+            copy.A1 = formulaA1;
+            return copy;
+        }
+
+        /// <summary>
         /// Get a copy of an array formula for a different range with the same size. The relative
         /// references of the copy move by the same number of rows and columns as the range.
         /// </summary>

@@ -66,7 +66,8 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
     /// </summary>
     /// <param name="sheetName">The current name of the sheet of the formulas, or an empty string.</param>
     /// <param name="firstChange">The index of the first change that the formulas don't have.</param>
-    internal FormulaUpdater CreateUpdater(string sheetName, int firstChange = 0) => new(this, sheetName, firstChange);
+    /// <param name="convert">A function that converts each formula after the changes, or <c>null</c>.</param>
+    internal FormulaUpdater CreateUpdater(string sheetName, int firstChange = 0, Func<string, string>? convert = null) => new(this, sheetName, firstChange, convert);
 
     /// <summary>
     /// Get the formula after the changes. The rules are the same as for a <see cref="XLDefinedName"/>.
@@ -259,6 +260,7 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         private readonly XLDrawingReferences _references;
         private readonly string _sheetName;
         private readonly int _firstChange;
+        private readonly Func<string, string>? _convert;
 
         /// <summary>
         /// The new formulas. The series of a chart often have the same categories, and a control has its links in more than one part.
@@ -268,11 +270,13 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         /// <param name="references">The changes.</param>
         /// <param name="sheetName">The current name of the sheet of the formulas.</param>
         /// <param name="firstChange">The index of the first change that the formulas don't have.</param>
-        internal FormulaUpdater(XLDrawingReferences references, string sheetName, int firstChange)
+        /// <param name="convert">A function that converts each formula after the changes, or <c>null</c>.</param>
+        internal FormulaUpdater(XLDrawingReferences references, string sheetName, int firstChange, Func<string, string>? convert = null)
         {
             _references = references;
             _sheetName = references.GetSheetNameBefore(sheetName, firstChange);
             _firstChange = firstChange;
+            _convert = convert;
         }
 
         internal string Update(string formula)
@@ -283,6 +287,7 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
             if (!_newFormulas.TryGetValue(formula, out var newFormula))
             {
                 newFormula = _references.UpdateFormula(formula, _sheetName, _firstChange);
+                newFormula = _convert?.Invoke(newFormula) ?? newFormula;
                 _newFormulas.Add(formula, newFormula);
             }
 

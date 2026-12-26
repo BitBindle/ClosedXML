@@ -1058,6 +1058,13 @@ namespace ClosedXML.Excel
                 SetCopiedFormula(source.FormulaR1C1, formula.IsDynamic);
         }
 
+        /// <inheritdoc cref="XLWorkbook.GetFormulaForCopy"/>
+        private string GetFormulaR1C1ForCopy(XLCellFormula formula, XLWorkbook target)
+        {
+            var formulaA1 = Worksheet.Workbook.GetFormulaForCopy(formula.A1, target);
+            return ReferenceEquals(formulaA1, formula.A1) ? formula.GetFormulaR1C1(Point) : GetFormulaR1C1(formulaA1);
+        }
+
         private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
         {
             if (isDynamic && formulaR1C1 is not null)
@@ -1552,7 +1559,7 @@ namespace ClosedXML.Excel
                     // An array formula and a data table have one formula for many cells. The caller copies them separately.
                     if (source.Formula is { Type: FormulaType.Normal } formula)
                     {
-                        FormulaR1C1 = source.FormulaR1C1;
+                        FormulaR1C1 = source.GetFormulaR1C1ForCopy(formula, target.Worksheet.Workbook);
                         IsDynamicFormula = formula.IsDynamic;
                     }
 
@@ -1838,7 +1845,7 @@ namespace ClosedXML.Excel
             ArrayFormulaShiftCheck.ThrowIfClearSplits(this, XLClearOptions.Contents);
 
             // Create the copy of the array formula before the first change, because the parse can throw.
-            var arrayFormulaCopy = arrayFormula?.GetArrayCopy(new Area(Point));
+            var arrayFormulaCopy = arrayFormula is null ? null : ArrayFormulaCopy.ToWorkbookOf(Worksheet, arrayFormula.GetArrayCopy(new Area(Point)), source.Worksheet);
             using (Worksheet.HoldTableFields(new Area(Point)))
             {
                 CopyFromInternal(source, options);

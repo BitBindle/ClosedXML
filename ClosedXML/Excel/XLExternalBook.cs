@@ -11,13 +11,81 @@ namespace ClosedXML.Excel;
 /// <c>[1]Sheet1!A1</c>. ClosedXML does not open the file of the different workbook.
 /// </summary>
 /// <param name="graphicEngine">The graphic engine of the workbook with the formulas, so that the values do not need a new one.</param>
-internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposable
+/// <param name="file">The relationship to the file of the different workbook.</param>
+internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternalFile? file) : IDisposable
 {
     private readonly XLWorkbook _workbook = new(new LoadOptions { GraphicEngine = graphicEngine }) { IsExternalBook = true };
     private readonly List<ExternalSheet> _sheets = [];
-    private readonly List<(string Name, uint? SheetIndex, string RefersTo)> _names = [];
+    private readonly List<(string Name, uint? SheetIndex, string? RefersTo)> _names = [];
+
+    /// <summary>
+    /// The file of the different workbook, or <c>null</c> if the link has no file.
+    /// </summary>
+    internal XLExternalFile? File { get; } = file;
+
+    internal IReadOnlyList<ExternalSheet> Sheets => _sheets;
+
+    internal IReadOnlyList<(string Name, uint? SheetIndex, string? RefersTo)> Names => _names;
+
+    /// <summary>
+    /// Could the reader read the part of the book? If not, the book has no values and no names.
+    /// </summary>
+    internal bool IsReadable { get; init; } = true;
+
+    /// <summary>
+    /// The number of the changes by <see cref="AddContent"/>. A book that comes from the file of the workbook has the number 0.
+    /// </summary>
+    internal int Version { get; private set; }
 
     public void Dispose() => _workbook.Dispose();
+
+    /// <summary>
+    /// Add the sheets, the names and the values that only the other book has. Both books are for the same file.
+    /// </summary>
+    /// <remarks>A file has only the values that its formulas need. So a copied formula can need more values than the target has.</remarks>
+    /// <returns><c>true</c>, if the method changed this book.</returns>
+    internal bool AddContent(XLExternalBook other)
+    {
+        var isChanged = false;
+        var sheetIndexes = new uint[other._sheets.Count];
+        for (var i = 0; i < sheetIndexes.Length; i++)
+        {
+            var otherSheet = other._sheets[i];
+            var index = _sheets.FindIndex(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, otherSheet.Worksheet.Name));
+            if (index < 0)
+            {
+                index = _sheets.Count;
+                AddSheet(otherSheet.Worksheet.Name);
+                isChanged = true;
+            }
+
+            sheetIndexes[i] = (uint)index;
+            isChanged |= _sheets[index].AddCells(otherSheet);
+        }
+
+        foreach (var (name, otherSheetIndex, refersTo) in other._names)
+        {
+            // The number of the sheet comes from the file, so it can be wrong.
+            if (otherSheetIndex >= sheetIndexes.Length)
+                continue;
+
+            var sheetIndex = otherSheetIndex is null ? (uint?)null : sheetIndexes[(int)otherSheetIndex.Value];
+            var index = _names.FindIndex(x => x.SheetIndex == sheetIndex && XLHelper.NameComparer.Equals(x.Name, name));
+            if (index < 0)
+                _names.Add((name, sheetIndex, refersTo));
+            else if (_names[index].RefersTo is null && refersTo is not null)
+                _names[index] = (name, sheetIndex, refersTo);
+            else
+                continue;
+
+            isChanged = true;
+        }
+
+        if (isChanged)
+            Version++;
+
+        return isChanged;
+    }
 
     /// <exception cref="ArgumentException">The name is not valid, or a different sheet has the name.</exception>
     internal void AddSheet(string name)
@@ -30,7 +98,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
     /// </summary>
     internal ExternalSheet? GetSheet(uint index) => index < _sheets.Count ? _sheets[(int)index] : null;
 
-    internal void AddName(string name, uint? sheetIndex, string refersTo) => _names.Add((name, sheetIndex, refersTo));
+    internal void AddName(string name, uint? sheetIndex, string? refersTo) => _names.Add((name, sheetIndex, refersTo));
 
     /// <summary>
     /// Get the reference to cells of the book.
@@ -50,7 +118,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
             var area = node.GetNormalAddress(sheet.Worksheet);
             switch (sheet.State)
             {
-                case ExternalSheetState.NoValues:
+                case ExternalSheetState.NoValues or ExternalSheetState.Unreadable:
                     throw new NotImplementedException($"The file does not have readable values of the sheet '{sheet.Worksheet.Name}' of a different workbook.");
                 case ExternalSheetState.NotRefreshed when !sheet.HasAllCells(Area.FromRangeAddress(area)):
                     return XLError.CellReference;
@@ -103,9 +171,15 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
     internal enum ExternalSheetState
     {
         /// <summary>
-        /// The file has no cells for the sheet, or it has a value that is not readable.
+        /// The file has no cells for the sheet.
         /// </summary>
         NoValues,
+
+        /// <summary>
+        /// The file has a value for the sheet that is not readable. A formula with a missing value has a wrong result, so no formula
+        /// can use the sheet.
+        /// </summary>
+        Unreadable,
 
         /// <summary>
         /// The file has the values of the cells that the formulas need. All other cells are blank.
@@ -125,6 +199,61 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
         internal XLWorksheet Worksheet { get; } = worksheet;
 
         internal ExternalSheetState State { get; set; }
+
+        /// <summary>
+        /// Get the cells that the file has, from left to right and from top to bottom.
+        /// </summary>
+        internal IEnumerable<(Point Point, XLCellValue Value)> GetCells()
+        {
+            var values = Worksheet.Internals.CellsCollection.ValueSlice;
+            if (State == ExternalSheetState.NotRefreshed)
+            {
+                foreach (var point in _cells.OrderBy(static x => x.Row).ThenBy(static x => x.Column))
+                    yield return (point, values.GetCellValue(point));
+
+                yield break;
+            }
+
+            using var points = values.GetEnumerator(Area.Full);
+            while (points.MoveNext())
+                yield return (points.Current, values.GetCellValue(points.Current));
+        }
+
+        /// <summary>
+        /// Add the cells of a different copy of the sheet. If both copies have a value for a cell, the sheet keeps its value. But if
+        /// Excel could read only the other sheet, the sheet gets the value of the other one.
+        /// </summary>
+        /// <remarks>
+        /// An unreadable sheet stays the same. If it had the cells of the other sheet, its unreadable cells would be blank.
+        /// </remarks>
+        /// <returns><c>true</c>, if the method changed the sheet.</returns>
+        internal bool AddCells(ExternalSheet other)
+        {
+            if (State == ExternalSheetState.Unreadable || other.State is ExternalSheetState.NoValues or ExternalSheetState.Unreadable)
+                return false;
+
+            // The values of a sheet that Excel could not read can be old. So they do not replace a value.
+            var values = Worksheet.Internals.CellsCollection.ValueSlice;
+            var replacesValues = State != other.State && State != ExternalSheetState.HasValues;
+            var isChanged = replacesValues;
+            if (replacesValues)
+            {
+                _cells.Clear();
+                State = other.State;
+            }
+
+            foreach (var (point, value) in other.GetCells())
+            {
+                var hasCell = State == ExternalSheetState.NotRefreshed ? _cells.Contains(point) : value.IsBlank;
+                if (!replacesValues && (hasCell || !values.GetCellValue(point).IsBlank))
+                    continue;
+
+                SetCell(point, value);
+                isChanged = true;
+            }
+
+            return isChanged;
+        }
 
         internal void SetCell(Point point, XLCellValue value)
         {

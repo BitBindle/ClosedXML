@@ -44,7 +44,10 @@ namespace ClosedXML.Excel
         /// Get the formula for the copy of the table, like the copy of a cell. A reference without a sheet name refers to
         /// the sheet of the copy. A reference with a sheet name keeps the name.
         /// </summary>
-        internal XLHiddenTotalsRowFormula CopyTo(XLTable copy) => new(copy, _formula, _text);
+        internal XLHiddenTotalsRowFormula CopyTo(XLTable copy)
+        {
+            return new XLHiddenTotalsRowFormula(copy, _formula, _table.Worksheet.Workbook.GetFormulaForCopy(_text, copy.Worksheet.Workbook));
+        }
 
         /// <summary>
         /// Change the references after an insert or a delete of cells.

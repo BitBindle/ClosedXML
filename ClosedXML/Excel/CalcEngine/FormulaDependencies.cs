@@ -18,6 +18,11 @@ namespace ClosedXML.Excel.CalcEngine
         private HashSet<string>? _tables;
 
         /// <summary>
+        /// Most formulas don't use a different workbook, so the set exists only for the other formulas.
+        /// </summary>
+        private HashSet<int>? _externalBooks;
+
+        /// <summary>
         /// List of areas the formula depends on. It is likely a superset of accurate
         /// result for unusual formulas, but if a value in an areas changes, the dependent
         /// formula should be marked as dirty.
@@ -57,6 +62,11 @@ namespace ClosedXML.Excel.CalcEngine
         internal CalculationSettings Settings { get; set; }
 
         /// <summary>
+        /// The numbers of the different workbooks in the formula, for example <c>1</c> for <c>[1]Sheet1!A1</c>.
+        /// </summary>
+        internal IReadOnlyCollection<int> ExternalBooks => (IReadOnlyCollection<int>?)_externalBooks ?? [];
+
+        /// <summary>
         /// Can a change of a table change the dependencies? If not, the formula can still have a new result, for example
         /// through <c>INDIRECT</c>.
         /// </summary>
@@ -70,7 +80,9 @@ namespace ClosedXML.Excel.CalcEngine
                    _areas.SetEquals(other._areas) &&
                    _names.SetEquals(other._names) &&
                    Tables.Count == other.Tables.Count &&
-                   Tables.All(other.Tables.Contains);
+                   Tables.All(other.Tables.Contains) &&
+                   ExternalBooks.Count == other.ExternalBooks.Count &&
+                   ExternalBooks.All(other.ExternalBooks.Contains);
         }
 
         internal void AddAreas(List<SheetArea> sheetAreas)
@@ -87,6 +99,13 @@ namespace ClosedXML.Excel.CalcEngine
         {
             _tables ??= new HashSet<string>(XLTables.NameComparer);
             _tables.Add(tableName);
+        }
+
+        internal void AddExternalBook(int number)
+        {
+            Settings |= CalculationSettings.ExternalBook;
+            _externalBooks ??= [];
+            _externalBooks.Add(number);
         }
 
         internal void RenameTable(string oldName, string newName)

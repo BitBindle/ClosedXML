@@ -60,7 +60,13 @@ namespace ClosedXML.Excel
         /// Get the formula for the field of a copy of the table. The copy has the same cells in a different sheet.
         /// </summary>
         /// <param name="copy">The field of the copy.</param>
-        internal XLCalculatedColumnFormula CopyTo(XLTableField copy) => new(copy, _origin, _text, _isArray, _cellText);
+        internal XLCalculatedColumnFormula CopyTo(XLTableField copy)
+        {
+            var source = Table.Worksheet.Workbook;
+            var target = copy.OwnerTable.Worksheet.Workbook;
+            var cellText = _cellText is null ? null : source.GetFormulaForCopy(_cellText, target);
+            return new XLCalculatedColumnFormula(copy, _origin, source.GetFormulaForCopy(_text, target), _isArray, cellText);
+        }
 
         /// <summary>
         /// Change the references after an insert or a delete of cells. Call the method before the table gets its new area.

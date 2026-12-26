@@ -188,6 +188,8 @@ namespace ClosedXML.Excel
             foreach (var (key, originalValue) in other.Values)
                 Values.Add(key, originalValue is null ? null : new XLFormula(originalValue));
 
+            if (worksheet.Workbook != other._worksheet.Workbook)
+                ChangeFormulas(formula => new XLFormula(other._worksheet.Workbook.GetFormulaForCopy(formula.Value, worksheet.Workbook)) { IsFormula = true });
             MoveFormulas(sourceAnchor, targetAnchor);
 
             Colors = other.Colors.CopyDictionary();

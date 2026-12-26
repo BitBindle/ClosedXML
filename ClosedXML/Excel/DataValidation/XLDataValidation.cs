@@ -66,8 +66,15 @@ namespace ClosedXML.Excel
             Operator = dataValidation.Operator;
 
             // A moved formula can be longer than the limit of the setter, so set the fields.
-            minValue = dataValidation.MinValue;
-            maxValue = dataValidation.MaxValue;
+            minValue = GetFormula(dataValidation.MinValue);
+            maxValue = GetFormula(dataValidation.MaxValue);
+
+            string GetFormula(string formula)
+            {
+                return dataValidation is XLDataValidation source
+                    ? source.Worksheet.Workbook.GetFormulaForCopy(formula, Worksheet.Workbook)
+                    : formula;
+            }
         }
 
         /// <inheritdoc/>

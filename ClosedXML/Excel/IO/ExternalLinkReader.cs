@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Xml;
 using ClosedXML.Extensions;
 using ClosedXML.Graphics;
@@ -34,38 +35,51 @@ internal sealed class ExternalLinkReader
     /// Read the book of an external reference.
     /// </summary>
     /// <returns>
-    /// <c>null</c>, if the part has no workbook or if the reader can't read it. The other content of the file stays usable, but
-    /// a formula with the reference can't be calculated.
+    /// <c>null</c>, if the part has no workbook. If the reader can't read the part, the book has the file, but no values. The other
+    /// content of the workbook stays usable, but a formula with the reference can't be calculated.
     /// </returns>
     internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader, IXLGraphicEngine? graphicEngine)
     {
         if (reference.Id?.Value is not { } id || !workbookPart.TryGetPartById(id, out var part) || part is not ExternalWorkbookPart)
             return null;
 
-        var book = new XLExternalBook(graphicEngine);
+        XLExternalBook? book = null;
         try
         {
             using var reader = createReader(part);
-            if (new ExternalLinkReader(reader, book).TryRead())
-                return book;
+            reader.Open("externalLink", Ns);
+
+            // The link can also be to data of a different program (ddeLink, oleLink).
+            if (!reader.TryOpen("externalBook", Ns))
+                return null;
+
+            var fileId = reader.GetOptionalString("id", OpenXmlConst.RelationshipsNs);
+            var file = part.ExternalRelationships.FirstOrDefault(x => x.Id == fileId);
+            book = new XLExternalBook(graphicEngine, file is null ? null : new XLExternalFile(file.Uri, file.RelationshipType));
+            new ExternalLinkReader(reader, book).ReadBook();
+            return book;
         }
         catch (Exception ex) when (ex is XmlException or PartStructureException or ArgumentException)
         {
             // The add of a sheet throws ArgumentException for a name that is not valid or that occurs two times.
         }
 
-        book.Dispose();
-        return null;
+        using (book)
+        {
+            if (book?.File is not { } unreadableFile)
+                return null;
+
+            // A copy of a formula needs the file and the sheets, although the values are not known.
+            var unreadableBook = new XLExternalBook(graphicEngine, unreadableFile) { IsReadable = false };
+            foreach (var sheet in book.Sheets)
+                unreadableBook.AddSheet(sheet.Worksheet.Name);
+
+            return unreadableBook;
+        }
     }
 
-    private bool TryRead()
+    private void ReadBook()
     {
-        _reader.Open("externalLink", Ns);
-
-        // The link can also be to data of a different program (ddeLink, oleLink).
-        if (!_reader.TryOpen("externalBook", Ns))
-            return false;
-
         if (_reader.TryOpen("sheetNames", Ns))
         {
             while (_reader.TryOpen("sheetName", Ns))
@@ -81,9 +95,7 @@ internal sealed class ExternalLinkReader
         {
             while (_reader.TryOpen("definedName", Ns))
             {
-                if (_reader.GetOptionalXString("refersTo") is { } refersTo)
-                    _book.AddName(_reader.GetXString("name"), _reader.GetOptionalUInt("sheetId"), refersTo.TrimStart('='));
-
+                _book.AddName(_reader.GetXString("name"), _reader.GetOptionalUInt("sheetId"), _reader.GetOptionalXString("refersTo")?.TrimStart('='));
                 _reader.Close("definedName", Ns);
             }
 
@@ -99,7 +111,6 @@ internal sealed class ExternalLinkReader
         }
 
         _reader.Close("externalBook", Ns);
-        return true;
     }
 
     private void ReadSheet()
@@ -129,9 +140,9 @@ internal sealed class ExternalLinkReader
             _reader.Close("row", Ns);
         }
 
-        // A formula with a missing value has a wrong result, so it can't use the sheet. The other sheets stay usable.
+        // The other sheets stay usable.
         if (!isReadable)
-            sheet.State = ExternalSheetState.NoValues;
+            sheet.State = ExternalSheetState.Unreadable;
 
         _reader.Close("sheetData", Ns);
     }

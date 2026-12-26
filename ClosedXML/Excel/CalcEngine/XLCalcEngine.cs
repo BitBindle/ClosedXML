@@ -61,6 +61,11 @@ namespace ClosedXML.Excel.CalcEngine
         private CalculationSettings _pendingSettings;
 
         /// <summary>
+        /// The numbers of the different workbooks that got values after the load of a workbook, before the dependency tree exists.
+        /// </summary>
+        private readonly HashSet<int> _pendingExternalBooks = [];
+
+        /// <summary>
         /// The number of items in <see cref="_pendingChanges"/> that starts a search for areas that can be joined.
         /// </summary>
         private int _pendingChangesLimit = MinPendingChangesLimit;
@@ -436,6 +441,24 @@ namespace ClosedXML.Excel.CalcEngine
             return OnFunctionSettingChanged(wb, CalculationSettings.FormulaText, "FORMULATEXT");
         }
 
+        /// <summary>
+        /// Call after a change of the values that the workbook has for a different workbook. Each formula with a reference to this
+        /// different workbook becomes dirty.
+        /// </summary>
+        /// <param name="wb">The workbook.</param>
+        /// <param name="number">The number of the different workbook in a formula.</param>
+        internal void OnExternalBookChanged(XLWorkbook wb, int number)
+        {
+            if (!HasCleanFormulas || !ContainsText(wb, [$"[{number}]"]))
+                return;
+
+            OnContentChanged();
+            if (_dependencyTree is not null)
+                _dependencyTree.MarkExternalBookDependentsDirty(number);
+            else if (_hasLoadedResults)
+                _pendingExternalBooks.Add(number);
+        }
+
         private bool OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, params string[] functionNames)
         {
             // Few workbooks have one of the functions. Without them, a loaded workbook does not need the dependency tree, and a
@@ -457,10 +480,10 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Does the text of a formula or of a defined name contain one of the <paramref name="functionNames"/>? The text can also
-        /// be a part of a different name.
+        /// Does a formula or a defined name contain one of the <paramref name="texts"/>? The text can also be a part of a different
+        /// name.
         /// </summary>
-        private static bool ContainsText(XLWorkbook wb, string[] functionNames)
+        private static bool ContainsText(XLWorkbook wb, string[] texts)
         {
             if (NamesContainText(wb.DefinedNamesInternal))
                 return true;
@@ -482,7 +505,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             bool NamesContainText(XLDefinedNames names) => names.Any<XLDefinedName>(x => ContainsName(x.RefersTo));
 
-            bool ContainsName(string formula) => functionNames.Any(x => formula.Contains(x, StringComparison.OrdinalIgnoreCase));
+            bool ContainsName(string formula) => texts.Any(x => formula.Contains(x, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -523,7 +546,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _pendingSpillChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _pendingSpillChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None || _pendingExternalBooks.Count > 0;
 
         /// <summary>
         /// Mark the formulas that depend on a change after the load, or on a change of a table or a defined name, as dirty. Call
@@ -603,6 +626,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             _hasLoadedResults = false;
             _pendingSettings = CalculationSettings.None;
+            _pendingExternalBooks.Clear();
             _pendingChanges.Clear();
             _pendingSpillChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
@@ -735,6 +759,9 @@ namespace ClosedXML.Excel.CalcEngine
 
                 if (_pendingSettings != CalculationSettings.None)
                     tree.MarkSettingDependentsDirty(_pendingSettings);
+
+                foreach (var number in _pendingExternalBooks)
+                    tree.MarkExternalBookDependentsDirty(number);
 
                 // If an exception occurs before, the engine keeps the changes for the next build of the tree.
                 _chain = chain;
