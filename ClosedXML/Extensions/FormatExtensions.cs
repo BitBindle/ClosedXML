@@ -1,4 +1,5 @@
 // Keep this file CodeMaid organised and cleaned
+using System;
 using ExcelNumberFormat;
 using System.Globalization;
 
@@ -11,6 +12,10 @@ namespace ClosedXML.Extensions
             var nf = new NumberFormat(format);
             if (!nf.IsValid)
                 return format;
+
+            // The conversion can make a copy of the culture, and only a date needs it.
+            if (nf.IsDateTimeFormat || o is DateTime)
+                culture = culture.WithGregorianCalendar();
 
             return nf.Format(o, culture);
         }

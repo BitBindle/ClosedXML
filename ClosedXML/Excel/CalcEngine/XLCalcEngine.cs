@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine.Exceptions;
+using ClosedXML.Extensions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine
@@ -102,7 +103,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="wrongArgumentCountAsErrorValue">See <see cref="LoadOptions.WrongArgumentCountAsErrorValue"/>.</param>
         public XLCalcEngine(CultureInfo culture, bool wrongArgumentCountAsErrorValue = false)
         {
-            _culture = culture;
+            _culture = culture.WithGregorianCalendar();
             _functions = GetFunctionTable();
             _parser = new FormulaParser(_functions, wrongArgumentCountAsErrorValue);
             _visitor = new CalculationVisitor(_functions);
