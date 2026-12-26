@@ -288,6 +288,9 @@ The functions read their arguments as Excel does:
   ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``.
+* The same functions give ``#VALUE!`` for a reference to more than one cell in an argument of one value, e.g.
+  ``EDATE(A1:A3,1)``. A unary plus makes an array from the range. So ``EDATE(+A1:A3,1)`` has a result for each cell in
+  an array formula. In a normal formula, it has the result for the cell in the same row.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
   value. The result is ``#VALUE!``.
