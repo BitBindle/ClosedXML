@@ -159,7 +159,7 @@ public class ComplexNumberFunctionTests
     [TestCase("COMPLEX(,2)", XLError.NoValueAvailable)] // An omitted argument is not a blank cell
     [TestCase("COMPLEX(2,)", XLError.NoValueAvailable)]
     [TestCase("IMSUM(,1)", XLError.NoValueAvailable)]
-    [TestCase("IMPRODUCT(\"2i\",)", XLError.NoValueAvailable)]
+    [TestCase("IMPRODUCT(,\"2i\")", XLError.NoValueAvailable)]
     [TestCase("IMSUB(,1)", XLError.NoValueAvailable)]
     [TestCase("IMDIV(,1)", XLError.NoValueAvailable)]
     [TestCase("IMPOWER(,2)", XLError.NoValueAvailable)]

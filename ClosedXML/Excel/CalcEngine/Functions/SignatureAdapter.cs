@@ -29,14 +29,35 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             return (ctx, args) =>
             {
-                foreach (var arg in args[..Math.Min(count, args.Length)])
+                // The function decides which of two errors is the result.
+                foreach (ref var arg in args[..Math.Min(count, args.Length)])
                 {
                     if (arg.IsBlank)
-                        return XLError.NoValueAvailable;
+                        arg = XLError.NoValueAvailable;
                 }
 
                 return function(ctx, args);
             };
+        }
+
+        /// <summary>
+        /// Adapt a function that ignores an omitted argument after the first one, e.g. <c>LCM(6,,8)</c> is <c>LCM(6,8)</c>. An
+        /// omitted first argument gives <c>#N/A</c>. As in <see cref="WithoutOmitted"/>, the function needs the flag
+        /// <see cref="FunctionFlags.KeepsSingleValue"/>.
+        /// </summary>
+        public static CalcEngineFunction WithoutLaterOmitted(CalcEngineFunction function)
+        {
+            return WithoutOmitted((ctx, args) =>
+            {
+                var count = 0;
+                foreach (var arg in args)
+                {
+                    if (!arg.IsBlank)
+                        args[count++] = arg;
+                }
+
+                return function(ctx, args[..count]);
+            }, 1);
         }
 
         /// <summary>

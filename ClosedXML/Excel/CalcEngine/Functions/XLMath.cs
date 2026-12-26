@@ -190,28 +190,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (Math.Abs(left - right) > 1e-13 * Math.Max(Math.Abs(left), Math.Abs(right)))
                 return left.CompareTo(right);
 
-            return RoundHalfUpAt15Digits(left).CompareTo(RoundHalfUpAt15Digits(right));
+            return RoundTo15Digits(left).CompareTo(RoundTo15Digits(right));
         }
 
         /// <summary>
-        /// Round a number to 15 significant digits. The format <c>G15</c> of .NET rounds 1000000000000005 down to the even digit,
-        /// but Excel rounds it up.
+        /// Round a number to 15 significant digits. A half goes away from zero.
         /// </summary>
-        private static double RoundHalfUpAt15Digits(double value)
+        internal static double RoundTo15Digits(double value)
         {
-            // The text has 21 digits, e.g. -1.00000000000000500000E+015.
-            Span<char> text = stackalloc char[MaxDoubleTextLength];
-            value.TryFormat(text, out var length, "E20", CultureInfo.InvariantCulture);
-            var digits = text[..length];
-            var point = digits.IndexOf('.');
-            const int decimalPlaces = 14;
-            var isTie = digits.Slice(point + 1 + decimalPlaces, 20 - decimalPlaces) is "500000";
-            if (!isTie)
-                return RoundToDigits(value, "G15");
-
-            // A 6 rounds up in each case.
-            digits[point + 1 + decimalPlaces] = '6';
-            return RoundToDigits(double.Parse(digits, CultureInfo.InvariantCulture), "G15");
+            return value == 0 || !double.IsFinite(value) ? value : SignificantDigits.Read(value).ToDouble();
         }
 
         /// <summary>
@@ -221,12 +208,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         internal static double ToZeroIfSubnormal(double result) => double.IsSubnormal(result) ? 0 : result;
 
         /// <summary>
+        /// Excel compares only the first 16 bits of a positive number with zero. They are all zero below 2^-1026.
+        /// </summary>
+        private static readonly double MinPositive = Math.ScaleB(1, -1026);
+
+        /// <summary>
         /// Is the number zero as a logical value and for <c>SIGN</c>? Excel uses zero also for a very small positive number.
         /// </summary>
         internal static bool IsZeroAsLogical(double number)
         {
-            const double minPositive = 1e-309;
-            return number is >= 0 and < minPositive;
+            return number >= 0 && number < MinPositive;
         }
 
         /// <summary>
@@ -266,50 +257,60 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Round down (toward zero) to a number of decimal digits. The error of a binary fraction doesn't change the
-        /// result, e.g. <c>4.35</c> with 2 digits is <c>4.35</c>, although <c>4.35*100</c> is <c>434.99999999999994</c>.
+        /// Round toward zero to a number of decimal places. The function uses the 15 digits of
+        /// <see cref="SignificantDigits"/>, so <c>4.35</c> with 2 places is <c>4.35</c>.
         /// </summary>
-        internal static double RoundDown(double value, double digits)
+        internal static double RoundDown(double value, double places)
         {
-            return RoundAtDigits(value, digits, Math.Truncate);
+            return RoundDown(value, ToDirectedPlaces(places, out _), out _);
         }
 
         /// <summary>
-        /// Round up (away from zero) to a number of decimal digits. The error of a binary fraction doesn't change the
-        /// result, e.g. <c>1.1</c> with 2 digits is <c>1.1</c>, although <c>1.1*100</c> is <c>110.00000000000001</c>.
+        /// Round away from zero to a number of decimal places. The function uses the 15 digits of
+        /// <see cref="SignificantDigits"/>, so <c>1.1</c> with 2 places is <c>1.1</c>.
         /// </summary>
-        internal static double RoundUp(double value, double digits)
+        internal static OneOf<double, XLError> RoundUp(double value, double places)
         {
-            return RoundAtDigits(value, digits, static x => x < 0 ? Math.Floor(x) : Math.Ceiling(x));
+            var count = ToDirectedPlaces(places, out var isInRange);
+            var lower = RoundDown(value, count, out var isExact);
+            if (isExact || IsZeroAsLogical(RoundTo15Digits(value) - lower))
+                return lower;
+
+            // Excel adds nothing if the number of places is too large. The smallest normal power of 10 is 1E-307.
+            const int maxPlaces = 307;
+            if (!isInRange && count < 0)
+                return XLError.NumberInvalid;
+
+            if (!isInRange || count > maxPlaces)
+                return lower;
+
+            // Excel adds the unit to the binary number, so ROUNDUP(-1.125,2) is -1.1300000000000001.
+            return lower + Math.CopySign(double.Parse($"1E{-count}", CultureInfo.InvariantCulture), value);
         }
 
-        private static double RoundAtDigits(double value, double digits, Func<double, double> round)
+        private static double RoundDown(double value, int places, out bool isExact)
         {
-            digits = Math.Truncate(digits);
+            isExact = true;
             if (value == 0)
                 return 0;
 
-            // Only a power of 10 with a positive exponent is exact, so divide for negative digits.
-            var coef = Math.Pow(10, Math.Abs(digits));
-            var scaled = digits < 0 ? value / coef : value * coef;
+            var digits = SignificantDigits.Read(value);
+            var kept = Math.Clamp(places + digits.Magnitude + 1, 0, SignificantDigits.Count);
+            return digits.Truncate(kept, out isExact);
+        }
 
-            // The quotient can be too small for a double, but it is not zero. It must round up to 1 and down to 0.
-            if (scaled == 0)
-                scaled = Math.CopySign(double.Epsilon, value);
-
-            // The scaled value has 16 or more digits before the decimal point. There is nothing to round if the value has
-            // only 16 digits, e.g. 4.1, or if the scaled value has no fraction. An infinite value also has no fraction.
-            if (digits > 0 && Math.Abs(scaled) >= 1e15 && (Math.Truncate(scaled) == scaled || RoundToDigits(value, "G16") == value))
-                return value;
-
-            // The addition changes a negative zero to a zero.
-            var rounded = round(SnapToInteger(scaled)) + 0.0;
-
-            // The power of 10 can be infinite, and its product with zero is not a number.
-            if (rounded == 0)
-                return 0;
-
-            return digits < 0 ? rounded * coef : rounded / coef;
+        /// <summary>
+        /// Get the number of places that <c>ROUNDUP</c>, <c>ROUNDDOWN</c> and <c>TRUNC</c> use.
+        /// </summary>
+        /// <param name="places">The argument of the function.</param>
+        /// <param name="isInRange">Is the number of places in the range of Excel? If not, Excel uses 100 places.</param>
+        private static int ToDirectedPlaces(double places, out bool isInRange)
+        {
+            // Excel reads the lower 16 bits of a 32-bit number, e.g. 65537 places are 1 place.
+            var size = Math.Truncate(Math.Abs(places));
+            var count = size <= uint.MaxValue ? (uint)size & ushort.MaxValue : int.MaxValue;
+            isInRange = count <= short.MaxValue;
+            return Math.Sign(places) * (isInRange ? (int)count : 100);
         }
 
         /// <summary>
@@ -410,96 +411,20 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Multiply a step (e.g. a significance) with a whole number. A decimal step gives the decimal result, e.g.
-        /// <c>3*0.1</c> is <c>0.3</c> and not <c>0.30000000000000004</c>.
+        /// Round a half away from zero to a number of decimal places. The function uses the 15 digits of
+        /// <see cref="SignificantDigits"/>, so <c>1.005</c> with 2 places is <c>1.01</c>.
         /// </summary>
-        internal static double MultiplyStep(double count, double step)
+        public static double Round(double value, double places)
         {
-            // The decimal has all digits of a product of two such numbers.
-            var isDecimalStep = Math.Abs(step) is >= 1e-13 and < 1e13 && RoundToDigits(step, "G15") == step;
-            var product = isDecimalStep && Math.Abs(count) < 1e15
-                ? (double)((decimal)count * ToDecimalAt15Digits(step))
-                : count * step;
-
-            // The result has no negative zero.
-            return product == 0 ? 0 : product;
-        }
-
-        public static double Round(double value, double digits)
-        {
-            // A negative zero keeps its sign in a text, e.g. in FIXED(0*-1,14).
-            if (value == 0)
+            if (value == 0 || double.IsSubnormal(value))
                 return 0;
 
-            digits = Math.Truncate(digits);
+            var digits = SignificantDigits.Read(value);
 
-            // The decimal below has 28 digits after the decimal point.
-            if (digits > 27 || Math.Abs(value) < 1e-13)
-                return RoundMantissa(value, digits);
-
-            // Excel rounds the number with 15 significant digits, so ROUND(1.005,2) is 1.01, although
-            // the double is 1.00499999999999989. The decimal gets the 15 significant digits from text,
-            // because a cast from double is exact since .NET 11. Larger values use the double path to
-            // keep their integer digits.
-            if (Math.Abs(value) < 1e15 && digits >= -27)
-            {
-                var number = ToDecimalAt15Digits(value);
-                decimal rounded;
-                if (digits >= 0)
-                {
-                    rounded = Math.Round(number, (int)digits, MidpointRounding.AwayFromZero);
-                }
-                else
-                {
-                    var coef = ToDecimalAt15Digits(Math.Pow(10, -digits));
-                    rounded = Math.Round(number / coef, MidpointRounding.AwayFromZero) * coef;
-                }
-
-                // Decimal keeps the sign of zero, e.g. ROUND(-0.001,2).
-                return rounded == 0 ? 0 : (double)rounded;
-            }
-
-            if (digits < 0)
-            {
-                var coef = Math.Pow(10, Math.Abs(digits));
-                var shifted = value / coef;
-                shifted = Math.Round(shifted, 0, MidpointRounding.AwayFromZero);
-
-                // if coef is infinity
-                if (shifted == 0)
-                    return 0;
-
-                return shifted * coef;
-            }
-
-            // Math.Round multiplies the number by a power of 10, so it can change the whole digits of a number from 1E15.
-            var whole = Math.Truncate(value);
-            return whole + Math.Round(value - whole, (int)Math.Min(digits, 15), MidpointRounding.AwayFromZero);
-        }
-
-        /// <summary>
-        /// Round the 15 significant digits of a number that is too small or has too many decimal digits for a decimal.
-        /// </summary>
-        private static double RoundMantissa(double value, double digits)
-        {
-            // The text is e.g. 1.23450000000000E-020.
-            var text = value.ToString("E14", CultureInfo.InvariantCulture);
-            var separator = text.IndexOf('E');
-            var exponent = int.Parse(text.AsSpan(separator + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-            var mantissaDigits = digits + exponent;
-            if (mantissaDigits >= 14)
-                return value;
-
-            if (mantissaDigits < -1)
-                return 0;
-
-            // Divide by 10, so the rounding can also remove all digits, e.g. 6E-30 to 29 digits is 1E-29.
-            var mantissa = decimal.Parse(text.AsSpan(0, separator), NumberStyles.Float, CultureInfo.InvariantCulture) / 10;
-            var rounded = Math.Round(mantissa, (int)mantissaDigits + 1, MidpointRounding.AwayFromZero);
-            if (rounded == 0)
-                return 0;
-
-            return double.Parse(string.Create(CultureInfo.InvariantCulture, $"{rounded}E{exponent + 1}"), CultureInfo.InvariantCulture);
+            // Excel calculates the number of digits with 32 bits. The sum can be too large, e.g. ROUND(1.5,2147483647) is 0.
+            var count = (int)Math.Clamp(ToWholeNumber(places), -int.MaxValue, int.MaxValue);
+            var kept = unchecked(count + digits.Magnitude + 1);
+            return kept < 0 ? 0 : digits.Round(Math.Min(kept, SignificantDigits.Count));
         }
     }
 }

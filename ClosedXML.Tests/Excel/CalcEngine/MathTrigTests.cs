@@ -1878,11 +1878,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(-1.005, 2, ExpectedResult = -1.01)]
         [TestCase(14.999999999999998, -1, ExpectedResult = 20)]
         [TestCase(-0.001, 2, ExpectedResult = 0)]
-        [TestCase(123456789012345678, -1, ExpectedResult = 123456789012345680)] // Keeps integer digits above 15 digits
+        [TestCase(123456789012345678, -1, ExpectedResult = 123456789012346000)] // Excel rounds 15 significant digits
         [TestCase(1E+100, 2, ExpectedResult = 1E+100)]
         [TestCase(1.25, 0, ExpectedResult = 1)]
         [TestCase(1, -1E+100, ExpectedResult = 0)]
-        [TestCase(1.123456, 1E+100, ExpectedResult = 1.123456)] // Excel says 0 for anything over 2147483646
+        [TestCase(1.123456, 2147483646, ExpectedResult = 1.123456)]
+        [TestCase(1.123456, 1E+100, ExpectedResult = 0)] // Excel says 0 for anything over 2147483646
         public double Round(double number, double digits)
         {
             // A text with 17 significant digits parses back to the same double.
@@ -2982,29 +2983,30 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ROUNDDOWN(4.35,2)", 4.35)]
         [TestCase("ROUNDDOWN(4.1,15)", 4.1)]
         [TestCase("ROUNDDOWN(1234567890123.45,2)", 1234567890123.45)]
-        [TestCase("ROUNDDOWN(1234567890123456.5,0)", 1234567890123456)]
+        [TestCase("ROUNDDOWN(1234567890123456.5,0)", 1234567890123460)]
         [TestCase("TRUNC(4.35,2)", 4.35)]
         [TestCase("TRUNC(1234.567,1.9)", 1234.5)]
-        [TestCase("FLOOR(0.7,0.1)", 0.7)]
-        [TestCase("FLOOR(-0.3,-0.1)", -0.3)]
+        [TestCase("FLOOR(0.7,0.1)", 7 * 0.1)]
+        [TestCase("FLOOR(-0.3,-0.1)", -3 * 0.1)]
         [TestCase("FLOOR(1,1/3)", 1)]
-        [TestCase("FLOOR.MATH(0.3,0.1)", 0.3)]
-        [TestCase("FLOOR.MATH(-0.35,0.1,1)", -0.3)]
-        [TestCase("CEILING(2.1,0.7)", 2.1)]
-        [TestCase("CEILING(-2.1,-0.7)", -2.1)]
-        [TestCase("CEILING.MATH(2.1,0.7)", 2.1)]
-        [TestCase("CEILING.MATH(-2.1,0.7,1)", -2.1)]
-        [TestCase("QUOTIENT(0.6,0.2)", 3)]
+        [TestCase("FLOOR.MATH(0.3,0.1)", 3 * 0.1)]
+        [TestCase("FLOOR.MATH(-0.35,0.1,1)", -3 * 0.1)]
+        [TestCase("CEILING(2.1,0.7)", 3 * 0.7)]
+        [TestCase("CEILING(-2.1,-0.7)", -3 * 0.7)]
+        [TestCase("CEILING.MATH(2.1,0.7)", 3 * 0.7)]
+        [TestCase("CEILING.MATH(-2.1,0.7,1)", -3 * 0.7)]
+        [TestCase("QUOTIENT(0.6,0.2)", 2)]
         [TestCase("QUOTIENT(0.59,0.2)", 2)]
         [TestCase("INT(LOG(1000))", 3)]
         [TestCase("INT(LOG(1000,10))", 3)]
         [TestCase("INT(LOG(536870912,2))", 29)]
         [TestCase("INT(LOG(243,3))", 5)]
         [TestCase("INT(LOG(125,5))", 3)]
-        [TestCase("ROUNDDOWN(100000000000000+0.25,1)", 100000000000000.2)]
-        [TestCase("ROUNDUP(100000000000000+0.25,1)", 100000000000000.3)]
-        [TestCase("ROUNDDOWN(100000000000000+0.5,1)", 100000000000000.5)]
+        [TestCase("ROUNDDOWN(100000000000000+0.25,1)", 100000000000000)]
+        [TestCase("ROUNDUP(100000000000000+0.25,1)", 100000000000000)]
+        [TestCase("ROUNDDOWN(100000000000000+0.5,1)", 100000000000001)]
         [Issue("189")]
+        [Issue("377")]
         public void Error_of_a_binary_fraction_does_not_change_the_step_of_a_rounding(string formula, double expected)
         {
             Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
@@ -3052,8 +3054,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             for (var tenths = 1; tenths <= 1000; tenths++)
             {
                 var number = (tenths / 10d).ToString(CultureInfo.InvariantCulture);
-                Assert.AreEqual(tenths / 10d, (double)wb.Evaluate($"FLOOR({number},0.1)"));
-                Assert.AreEqual(tenths / 10d, (double)wb.Evaluate($"CEILING({number},0.1)"));
+                Assert.AreEqual(tenths * 0.1, (double)wb.Evaluate($"FLOOR({number},0.1)"));
+                Assert.AreEqual(tenths * 0.1, (double)wb.Evaluate($"CEILING({number},0.1)"));
             }
         }
 
@@ -3140,7 +3142,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ROUND(6E-28,27)", 1E-27)]
         [TestCase("ROUND(5E-29,27)", 0)]
         [TestCase("ROUND(1.25E-99,99)", 1E-99)]
-        [TestCase("ROUND(1.2345678901234567,28)", 1.2345678901234567)]
+        [TestCase("ROUND(1.2345678901234567,28)", 1.23456789012346)]
         [TestCase("ROUND(0.1,1E300)", 0.1)]
         [TestCase("ROUND(5E15,99)", 5E15)]
         [TestCase("ROUND(0,99)", 0)]

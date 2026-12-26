@@ -56,26 +56,24 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             for (var hundredths = -10000; hundredths <= 10000; hundredths++)
             {
                 var value = hundredths / 100d;
-                Assert.AreEqual(value, XLMath.RoundUp(value, 2));
+                Assert.AreEqual(value, RoundUp(value, 2));
                 Assert.AreEqual(value, XLMath.RoundDown(value, 2));
             }
         }
 
-        // A double from 2^52 has no digits after the decimal point. A smaller one from 1E15 has a multiple of 0.125.
-        [TestCase(8199021833575806, 2, 8199021833575806)]
-        [TestCase(-8199021833575806, 2, -8199021833575806)]
-        [TestCase(8199021833575806, 0, 8199021833575806)]
-        [TestCase(8199021833575806, 27, 8199021833575806)]
-        [TestCase(8199021833575806, 28, 8199021833575806)]
-        [TestCase(9007199254740991, 1, 9007199254740991)]
-        [TestCase(4503599627370495.5, 1, 4503599627370495.5)]
-        [TestCase(4503599627370495.5, 0, 4503599627370496)]
-        [TestCase(-4503599627370495.5, 0, -4503599627370496)]
-        [TestCase(1000000000000000.125, 2, 1000000000000000.125)]
-        [TestCase(1000000000000000.125, 0, 1000000000000000)]
+        // Excel uses only 15 digits, also for a number that is larger.
+        [TestCase(8199021833575806, 2, 8199021833575810)]
+        [TestCase(-8199021833575806, 2, -8199021833575810)]
+        [TestCase(8199021833575806, 0, 8199021833575810)]
+        [TestCase(8199021833575806, 28, 8199021833575810)]
+        [TestCase(8199021833575806, -14, 8200000000000000)]
+        [TestCase(1000000000000005, 0, 1000000000000010)]
+        [TestCase(123456789012345.5, 1, 123456789012346)]
+        [TestCase(1000000000000000.125, 2, 1000000000000000)]
         [TestCase(1.7E308, 2, 1.7E308)]
         [Issue("306")]
-        public void Rounding_keeps_the_whole_digits_of_a_large_number(double value, int digits, double expected)
+        [Issue("377")]
+        public void Rounding_uses_15_digits_of_a_large_number(double value, int digits, double expected)
         {
             Assert.AreEqual(expected, XLMath.Round(value, digits));
         }
@@ -89,7 +87,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 var value = thousandths / 1000d;
                 var sign = value < 0 ? -1 : 1;
                 Assert.AreEqual(decimal.Truncate(thousandths / 10m) / 100, (decimal)XLMath.RoundDown(value, 2));
-                Assert.AreEqual(sign * decimal.Ceiling(sign * thousandths / 10m) / 100, (decimal)XLMath.RoundUp(value, 2));
+                Assert.AreEqual(sign * decimal.Ceiling(sign * thousandths / 10m) / 100, (decimal)RoundUp(value, 2));
             }
         }
 
@@ -105,18 +103,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expected, XLMath.SnapToInteger(value));
         }
 
-        // The other factors have more than 15 digits, or the result is out of the range of a decimal.
-        [TestCase(3, 0.1, 0.3)]
-        [TestCase(-7, 0.1, -0.7)]
-        [TestCase(2, 1 / 3d, 2 / 3d)]
-        [TestCase(3, 1e200, 3e200)]
-        [TestCase(1e15, 0.5, 5e14)]
-        [Issue("189")]
-        public void MultiplyStep_gives_the_decimal_result(double count, double step, double expected)
-        {
-            Assert.AreEqual(expected, XLMath.MultiplyStep(count, step));
-        }
-
         // The expected values are ln(n!)-ln(sqrt(2*pi*n)*(n/e)^n) with 17 digits or more. The factorial of a number with a
         // fraction is gamma(n+1).
         [TestCase(0.5, 0.15342640972002735)]
@@ -130,6 +116,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void StirlingError_is_the_error_of_the_approximation(double n, double expected)
         {
             Assert.AreEqual(expected, XLMath.StirlingError(n), 2e-15);
+        }
+
+        private static double RoundUp(double value, int digits)
+        {
+            Assert.IsTrue(XLMath.RoundUp(value, digits).TryPickT0(out var rounded, out _));
+            return rounded;
         }
     }
 }

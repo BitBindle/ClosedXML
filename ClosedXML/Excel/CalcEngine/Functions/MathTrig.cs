@@ -23,6 +23,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private const double MaxDoubleInt = 9007199254740991;
 
+        /// <summary>
+        /// <c>GCD</c> and <c>LCM</c> accept numbers and results up to 2^53.
+        /// </summary>
+        private const double MaxDivisorNumber = 9007199254740992;
+
         private static readonly Random _rnd = new Random();
 
         /// <summary>
@@ -80,10 +85,10 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("FLOOR", 2, 2, Adapt(Floor), FunctionFlags.Scalar);
             ce.RegisterFunction("FLOOR.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => FloorMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number down, also a negative number
             ce.RegisterFunction("FLOOR.MATH", 1, 3, WithDefaults(AdaptLastTwoOptional(FloorMath, 1, 0), 1, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
-            ce.RegisterFunction("GCD", 1, 255, WithoutOmitted(Adapt(Gcd)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
+            ce.RegisterFunction("GCD", 1, 255, WithoutLaterOmitted(Adapt(Gcd)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("INT", 1, 1, Adapt(Int), FunctionFlags.Scalar);
             ce.RegisterFunction("ISO.CEILING", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar);
-            ce.RegisterFunction("LCM", 1, 255, WithoutOmitted(Adapt(Lcm)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
+            ce.RegisterFunction("LCM", 1, 255, WithoutLaterOmitted(Adapt(Lcm)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("LN", 1, 1, Adapt(Ln), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG", 1, 2, AdaptLastOptional(Log, 10), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG10", 1, 1, Adapt(Log10), FunctionFlags.Scalar);
@@ -92,7 +97,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MMULT", 2, 2, MMult, FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("MOD", 2, 2, Adapt(Mod), FunctionFlags.Scalar);
             ce.RegisterFunction("MROUND", 2, 2, WithoutOmitted(AdaptWithoutLogical(MRound), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue);
-            ce.RegisterFunction("MULTINOMIAL", 1, 255, WithoutOmitted(AdaptMultinomial(Multinomial)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue, AllowRange.All);
+            ce.RegisterFunction("MULTINOMIAL", 1, 255, WithoutLaterOmitted(AdaptMultinomial(Multinomial)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("MUNIT", 1, 1, MUnit, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.Future); // Returns the unit matrix
             ce.RegisterFunction("ODD", 1, 1, Adapt(Odd), FunctionFlags.Scalar);
             ce.RegisterFunction("PERCENTOF", 2, 2, PercentOf, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
@@ -322,7 +327,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (significance < 0 && number > 0)
                 return XLError.NumberInvalid;
 
-            return XLMath.MultiplyStep(Math.Ceiling(XLMath.SnapToInteger(number / significance)), significance);
+            return MultiplySteps(Math.Ceiling(CountSteps(number, significance)), significance);
         }
 
         private static ScalarValue CeilingMath(double number, double significance, double mode)
@@ -331,15 +336,15 @@ namespace ClosedXML.Excel.CalcEngine
                 return 0;
 
             significance = Math.Abs(significance);
-            var quotient = XLMath.SnapToInteger(number / significance);
+            var quotient = CountSteps(number, significance);
 
             // Mode 1 very similar to behavior of CEILING function, i.e. ceil
             // away from zero even for negative numbers. Mode 1 is not the same
             // as CEILING, e.g. CEILING(-5.5, 2.1) vs CEILING.MATH(-5.5, 2.1, 1)).
             if (number < 0 && mode != 0)
-                return XLMath.MultiplyStep(Math.Floor(quotient), significance);
+                return MultiplySteps(Math.Floor(quotient), significance);
 
-            return XLMath.MultiplyStep(Math.Ceiling(quotient), significance);
+            return MultiplySteps(Math.Ceiling(quotient), significance);
         }
 
         private static ScalarValue Combin(CalcContext ctx, double number, double numberChosen)
@@ -521,6 +526,18 @@ namespace ClosedXML.Excel.CalcEngine
             return fact;
         }
 
+        /// <summary>
+        /// Get the number of steps in a number for <c>CEILING</c> and <c>FLOOR</c>. Excel uses 15 significant digits of the
+        /// quotient, so <c>0.3/0.1</c> is 3 and not 2.9999999999999996.
+        /// </summary>
+        private static double CountSteps(double number, double step)
+        {
+            return XLMath.RoundTo15Digits(XLMath.ToZeroIfSubnormal(number / step));
+        }
+
+        /// <remarks>The addition changes a negative zero to a zero.</remarks>
+        private static double MultiplySteps(double count, double step) => count * step + 0.0;
+
         private static ScalarValue Floor(CalcContext ctx, double number, double significance)
         {
             // Rounding down, to zero. If we are at the zero, there is nowhere to go.
@@ -533,7 +550,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (significance == 0)
                 return XLError.DivisionByZero;
 
-            return XLMath.MultiplyStep(Math.Floor(XLMath.SnapToInteger(number / significance)), significance);
+            return MultiplySteps(Math.Floor(CountSteps(number, significance)), significance);
         }
 
         private static ScalarValue FloorMath(double number, double significance, double mode)
@@ -542,14 +559,14 @@ namespace ClosedXML.Excel.CalcEngine
                 return 0d;
 
             significance = Math.Abs(significance);
-            var quotient = XLMath.SnapToInteger(number / significance);
+            var quotient = CountSteps(number, significance);
 
             // Mode 0 floors numbers to lower number.
             if (number >= 0 || mode == 0)
-                return XLMath.MultiplyStep(Math.Floor(quotient), significance);
+                return MultiplySteps(Math.Floor(quotient), significance);
 
             // Mode !0 truncates negative number, i.e. closer to zero
-            return XLMath.MultiplyStep(Math.Truncate(quotient), significance);
+            return MultiplySteps(Math.Truncate(quotient), significance);
         }
 
         /// <summary>
@@ -580,7 +597,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    if (number is < 0 or > MaxDoubleInt)
+                    if (number is < 0 or > MaxDivisorNumber)
                         return XLError.NumberInvalid;
 
                     result = Gcd(number, Math.Truncate(result));
@@ -626,7 +643,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Int(double number)
         {
-            return Math.Floor(number);
+            // Excel uses 15 significant digits of a number below 1E15, so INT(3-2^-51) is 3.
+            const double maxNumber = 1e15;
+            if (Math.Abs(number) < maxNumber)
+                return Math.Floor(XLMath.RoundTo15Digits(number));
+
+            // The subtraction can round, e.g. INT(-(2^50-0.125)) is -1125899906842625.
+            var whole = Math.Truncate(number);
+            return number < whole ? Math.Truncate(number - 1) : whole;
         }
 
         private static ScalarValue Lcm(CalcContext ctx, List<Array> arrays)
@@ -634,8 +658,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryRemoveBlankCells(arrays))
                 return XLError.IncompatibleValue;
 
-            var result = 1d;
-            var isTooLarge = false;
+            var hasZero = false;
             foreach (var array in arrays)
             {
                 foreach (var scalar in array)
@@ -647,18 +670,35 @@ namespace ClosedXML.Excel.CalcEngine
                     if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    if (number is < 0 or > MaxDoubleInt)
+                    if (number is < 0 or > MaxDivisorNumber)
                         return XLError.NumberInvalid;
 
-                    // The result is 0 if one number is 0, also after a multiple that is too large.
-                    if (!isTooLarge || number < 1)
-                        result = Lcm(result, Math.Truncate(number));
-
-                    isTooLarge = result > MaxDoubleInt;
+                    hasZero |= number < 1;
                 }
             }
 
-            return isTooLarge ? XLError.NumberInvalid : result;
+            // The result is 0 also after a multiple that is too large.
+            if (hasZero)
+                return 0;
+
+            // Excel starts with the last number. The order changes the result only if a multiple is approximately 2^53.
+            var result = 1d;
+            for (var i = arrays.Count - 1; i >= 0; i--)
+            {
+                var array = arrays[i];
+                for (var row = array.Height - 1; row >= 0; row--)
+                {
+                    for (var column = array.Width - 1; column >= 0; column--)
+                    {
+                        ctx.ThrowIfCancelled();
+                        result = Lcm(result, Math.Truncate(array[row, column].ToNumber(ctx).Match(static x => x, static _ => 1)));
+                        if (result > MaxDivisorNumber)
+                            return XLError.NumberInvalid;
+                    }
+                }
+            }
+
+            return result;
         }
 
         private static double Lcm(double a, double b)
@@ -774,8 +814,16 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(quotient) >= maxQuotient)
                 return XLError.NumberInvalid;
 
-            var remainder = number - Math.Floor(quotient) * divisor;
-            return double.IsSubnormal(remainder) ? XLError.NumberInvalid : remainder;
+            // The operator has the exact remainder with the sign of the number. The result has the sign of the divisor.
+            var remainder = number % divisor;
+            if (remainder != 0 && remainder < 0 != divisor < 0)
+            {
+                remainder += divisor;
+                if (remainder == divisor)
+                    return 0;
+            }
+
+            return double.IsSubnormal(remainder) ? XLError.NumberInvalid : remainder + 0.0;
         }
 
         private static ScalarValue MRound(CalcContext ctx, double number, double multiple)
@@ -889,7 +937,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return Math.Truncate(XLMath.SnapToInteger(dividend / divisor));
+            return Math.Truncate(dividend / divisor) + 0.0;
         }
 
         private static ScalarValue Radians(double angle)
@@ -1000,7 +1048,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Round(CalcContext ctx, double value, double digits)
         {
-            return XLMath.Round(value, XLMath.ToWholeNumber(digits));
+            return XLMath.Round(value, digits);
         }
 
         private static ScalarValue RoundDown(CalcContext ctx, double value, double digits)
@@ -1010,7 +1058,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue RoundUp(CalcContext ctx, double value, double digits)
         {
-            return XLMath.RoundUp(value, digits);
+            return XLMath.RoundUp(value, digits).Match<ScalarValue>(static x => x, static x => x);
         }
 
         private static ScalarValue Sec(double angle)
