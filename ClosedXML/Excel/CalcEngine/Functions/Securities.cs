@@ -47,6 +47,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("YIELD", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Yield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield on a security that pays periodic interest
             ce.RegisterFunction("YIELDDISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => YieldDisc(ctx, x[0], x[1], x[2], x[3], x[4])), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual yield for a discounted security; for example, a Treasury bill
             ce.RegisterFunction("YIELDMAT", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => YieldMat(ctx, x[0], x[1], x[2], x[3], x[4], x[5])), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual yield of a security that pays interest at maturity
+
+            ce.RefuseRanges(
+                "ACCRINT", "ACCRINTM", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD",
+                "DISC", "DURATION", "INTRATE", "MDURATION", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD",
+                "PRICE", "PRICEDISC", "PRICEMAT", "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "YIELD",
+                "YIELDDISC", "YIELDMAT");
         }
 
         private static ScalarValue AccrInt(CalcContext ctx, double issue, double firstInterest, double settlement, double rate, double par, double frequency, double basis, bool fromIssue)

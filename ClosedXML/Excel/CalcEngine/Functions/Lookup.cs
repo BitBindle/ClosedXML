@@ -40,6 +40,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("SINGLE", 1, 1, Single, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // A function form of the implicit intersection operator @
             ce.RegisterFunction("TRANSPOSE", 1, 1, Adapt(Transpose), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the transpose of an array
             ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLookupInTable(Vlookup), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
+
+            ce.RefuseSheetRanges(XLError.IncompatibleValue, "HLOOKUP", "LOOKUP", "MATCH", "VLOOKUP");
         }
 
         private static AnyValue AnchorArray(CalcContext ctx, Span<AnyValue> p)

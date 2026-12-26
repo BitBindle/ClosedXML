@@ -49,6 +49,11 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("VDB", 5, 7, AdaptVdb(Depreciation.Vdb, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified or partial period by using a declining balance method
             ce.RegisterFunction("XIRR", 2, 3, WithoutOmitted(WithDefaults(WithoutLogical(AdaptLastOptional(XIrr, 0.1), 2), 2, 0.1), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0, 1); // Returns the internal rate of return for a schedule of cash flows that is not necessarily periodic
             ce.RegisterFunction("XNPV", 3, 3, WithoutOmitted(WithoutLogical(Adapt(XNpv), 0), 3), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0); // Returns the net present value for a schedule of cash flows that is not necessarily periodic
+
+            ce.RefuseRanges(
+                "AMORDEGRC", "AMORLINC", "CUMIPMT", "CUMPRINC", "DOLLARDE", "DOLLARFR", "EFFECT", "FVSCHEDULE",
+                "NOMINAL", "XIRR", "XNPV");
+            ce.RefuseSheetRanges(XLError.IncompatibleValue, "IRR");
         }
 
         /// <summary>

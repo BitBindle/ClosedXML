@@ -82,6 +82,14 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("OCT2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to binary
             ce.RegisterFunction("OCT2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 8)), FunctionFlags.Scalar); // Converts an octal number to decimal
             ce.RegisterFunction("OCT2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to hexadecimal
+
+            ce.RefuseRanges(
+                "BESSELI", "BESSELJ", "BESSELK", "BESSELY", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT",
+                "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "ERF", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "GESTEP",
+                "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS", "IMAGINARY", "IMARGUMENT", "IMCONJUGATE", "IMCOS",
+                "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
+                "IMPRODUCT", "IMREAL", "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB", "IMSUM", "IMTAN",
+                "OCT2BIN", "OCT2DEC", "OCT2HEX");
         }
 
         #region Adapters

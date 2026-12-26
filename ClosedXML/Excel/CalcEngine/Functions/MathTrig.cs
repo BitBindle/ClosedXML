@@ -128,6 +128,11 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("TAN", 1, 1, Adapt(Tan), FunctionFlags.Scalar);
             ce.RegisterFunction("TANH", 1, 1, Adapt(Tanh), FunctionFlags.Scalar);
             ce.RegisterFunction("TRUNC", 1, 2, AdaptLastOptional(Trunc, 0), FunctionFlags.Scalar);
+
+            ce.RefuseRanges(
+                "FACTDOUBLE", "GCD", "LCM", "MROUND", "MULTINOMIAL", "QUOTIENT", "RANDBETWEEN", "SERIESSUM",
+                "SQRTPI");
+            ce.RefuseSheetRanges(XLError.IncompatibleValue, "SUBTOTAL");
         }
 
         #endregion Register

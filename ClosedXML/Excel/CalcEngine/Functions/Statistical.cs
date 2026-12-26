@@ -104,6 +104,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("VAR.P", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("Z.TEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0); // Returns the one-tailed probability-value of a z-test
             ce.RegisterFunction("ZTEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0);
+
+            ce.RefuseSheetRanges(XLError.CellReference, "F.TEST", "FTEST", "MODE", "MODE.MULT", "MODE.SNGL");
         }
 
         private static AnyValue AveDev(CalcContext ctx, Span<AnyValue> args)

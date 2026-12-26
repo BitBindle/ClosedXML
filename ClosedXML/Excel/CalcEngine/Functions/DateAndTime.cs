@@ -42,6 +42,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("WORKDAY.INTL", 2, 4, WithoutOmitted(WithDefaults(AdaptLastTwoOptional(WorkdayIntl, 1), 2, 1), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 3); // Returns the serial number of the date before or after a specified number of workdays with custom weekend days
             ce.RegisterFunction("YEAR", 1, 1, Adapt(Year), FunctionFlags.Scalar); // Converts a serial number to a year
             ce.RegisterFunction("YEARFRAC", 2, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => YearFrac(ctx, x[0], x[1], x[2])), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the year fraction representing the number of whole days between start_date and end_date
+
+            ce.RefuseRanges("EDATE", "EOMONTH", "NETWORKDAYS", "WEEKNUM", "WORKDAY", "YEARFRAC");
+            ce.RefuseRangesExcept(2, "NETWORKDAYS.INTL", "WORKDAY.INTL");
         }
 
         private static int BusinessDaysUntil(CalcContext ctx, int firstDay, int lastDay, ICollection<int> distinctHolidays, WeekendDays weekend)

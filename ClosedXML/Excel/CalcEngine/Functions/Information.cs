@@ -30,6 +30,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("SHEET", 0, 1, Sheet, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("SHEETS", 0, 1, Sheets, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("TYPE", 1, 1, Adapt(Type), FunctionFlags.Range, AllowRange.All);
+
+            ce.RefuseSheetRanges(XLError.IncompatibleValue, "N");
         }
 
         /// <summary>

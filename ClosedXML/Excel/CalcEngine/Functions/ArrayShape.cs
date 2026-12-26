@@ -29,6 +29,8 @@ internal static class ArrayShape
         ce.RegisterFunction("VSTACK", 1, 254, VStack, ArrayFlags, AllowRange.All); // Puts arrays one below the other in one array
         ce.RegisterFunction("WRAPCOLS", 2, 3, WrapCols, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in columns of a given size
         ce.RegisterFunction("WRAPROWS", 2, 3, WrapRows, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in rows of a given size
+
+        ce.RefuseSheetRanges(XLError.CellReference, "EXPAND", "WRAPCOLS", "WRAPROWS");
     }
 
     private static AnyValue ChooseCols(CalcContext ctx, Span<AnyValue> args)

@@ -77,6 +77,24 @@ namespace ClosedXML.Excel.CalcEngine
         public int? CellParameter { get; init; }
 
         /// <summary>
+        /// Do the parameters of a single value refuse a reference to more than one cell? Such an argument is
+        /// <c>#VALUE!</c>, also in an array formula, e.g. <c>EDATE(A1:A3,1)</c>. An array has a result for each item, e.g.
+        /// <c>EDATE(A1:A3+0,1)</c>.
+        /// </summary>
+        public bool RefusesRanges { get; set; }
+
+        /// <summary>
+        /// The index of a parameter with implicit intersection in a function that <see cref="RefusesRanges"/>.
+        /// </summary>
+        public int? IntersectedParameter { get; set; }
+
+        /// <summary>
+        /// The error that replaces an argument that is a range of sheets, e.g. <c>Jan:Mar!A1</c>. It is <c>null</c>, if the
+        /// function reads the range of sheets or finds the error.
+        /// </summary>
+        public XLError? SheetRangeError { get; set; }
+
+        /// <summary>
         /// The index of the parameter that accepts one or more functions, e.g. <c>GROUPBY(A1:A9,B1:B9,HSTACK(SUM,COUNT))</c>.
         /// It is <see cref="LastParameter"/>, if the last argument is the function, e.g. <c>MAP(A1:A9,B1:B9,LAMBDA(x,y,x*y))</c>.
         /// </summary>
@@ -113,6 +131,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
+            ReplaceRefusedReferences(args);
             if (HasLargeCellArgument(args))
                 return XLError.IncompatibleValue;
 
@@ -134,6 +153,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
+            ReplaceRefusedReferences(args);
             try
             {
                 return CallItems(ctx, args);
@@ -273,6 +293,23 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 if (IsParameterSingleValue(i, args.Length))
                     args[i] = args[i].ImplicitIntersection(ctx);
+            }
+        }
+
+        private void ReplaceRefusedReferences(Span<AnyValue> args)
+        {
+            if (!RefusesRanges && SheetRangeError is null)
+                return;
+
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (!args[i].TryPickReference(out var reference, out _))
+                    continue;
+
+                if (reference.IsThreeDimensional && SheetRangeError is { } error)
+                    args[i] = error;
+                else if (RefusesRanges && i != IntersectedParameter && !reference.IsSingleCell() && IsParameterSingleValue(i, args.Length))
+                    args[i] = XLError.IncompatibleValue;
             }
         }
 
