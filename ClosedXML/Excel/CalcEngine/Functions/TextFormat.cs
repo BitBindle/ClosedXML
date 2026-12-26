@@ -47,25 +47,25 @@ internal sealed class TextFormat
     /// </summary>
     internal bool IsDate { get; }
 
-    internal string Format(object value, CultureInfo culture)
+    internal string Format(object value, CultureInfo culture, bool use1904DateSystem)
     {
         // A larger number can have more than 15 digits before the decimal separator.
         const double maxExact = 1e15;
         if (value is not double number)
-            return _format.Format(value, culture);
+            return _format.Format(value, culture, use1904DateSystem);
 
         // The library adds a minus sign only to digits.
         if (_isLiteral && number < 0)
-            return "-" + _format.Format(-number, culture);
+            return "-" + _format.Format(-number, culture, use1904DateSystem);
 
         var text = Math.Abs(number) >= maxExact
-            ? FormatLargeNumber(number, culture)
-            : _format.Format(LimitSmallNumber(number), culture);
+            ? FormatLargeNumber(number, culture, use1904DateSystem)
+            : _format.Format(LimitSmallNumber(number), culture, use1904DateSystem);
         if (_fractionFormat is null)
             return text;
 
         if (text.Contains('/'))
-            text = ReplaceNumerator(_fractionFormat.Format(number, culture));
+            text = ReplaceNumerator(_fractionFormat.Format(number, culture, use1904DateSystem));
 
         return text.Replace(_literalSlash, '/');
     }
@@ -98,20 +98,20 @@ internal sealed class TextFormat
     /// Format a number of which Excel shows only the first 15 digits. The other digits are zeros. The library writes all digits of
     /// the binary number.
     /// </summary>
-    private string FormatLargeNumber(double number, CultureInfo culture)
+    private string FormatLargeNumber(double number, CultureInfo culture, bool use1904DateSystem)
     {
         var roundedText = Math.Abs(number).ToString("E14", CultureInfo.InvariantCulture);
         var digits = BigInteger.Parse(roundedText, NumberStyles.Float, CultureInfo.InvariantCulture);
         var rounded = double.Parse(roundedText, CultureInfo.InvariantCulture);
         if (double.IsInfinity(rounded))
-            return _format.Format(number, culture);
+            return _format.Format(number, culture, use1904DateSystem);
 
         // The binary number of 1E60 is 9.99E59. The next number has the correct first digits.
         if (new BigInteger(rounded) < digits)
             rounded = Math.BitIncrement(rounded);
 
         var binaryDigits = new BigInteger(rounded);
-        var text = _format.Format(Math.CopySign(rounded, number), culture);
+        var text = _format.Format(Math.CopySign(rounded, number), culture, use1904DateSystem);
         return ReplaceDigits(text, binaryDigits.ToString(CultureInfo.InvariantCulture), digits.ToString(CultureInfo.InvariantCulture));
     }
 

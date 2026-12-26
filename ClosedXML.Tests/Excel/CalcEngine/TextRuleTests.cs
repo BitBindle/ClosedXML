@@ -413,7 +413,7 @@ public class TextRuleTests
     public void Names_in_format_depend_on_language(string culture, string format, string expected)
     {
         var cultureInfo = CultureInfo.GetCultureInfo(culture);
-        Assert.AreEqual(expected, TextFormat.TryCreate(format, cultureInfo)?.Format(-5d, cultureInfo));
+        Assert.AreEqual(expected, TextFormat.TryCreate(format, cultureInfo)?.Format(-5d, cultureInfo, use1904DateSystem: false));
     }
 
     // Excel has fewer digits for an exponent of 99 or more, and it does not write a very small number.
@@ -442,7 +442,7 @@ public class TextRuleTests
     [TestCase("de-DE", "aaaa", "Montag")]
     public void Letter_of_year_depends_on_language(string culture, string format, string expected)
     {
-        Assert.AreEqual(expected, TextFormat.TryCreate(format, CultureInfo.GetCultureInfo(culture)).Format(45383d, CultureInfo.GetCultureInfo(culture)));
+        Assert.AreEqual(expected, TextFormat.TryCreate(format, CultureInfo.GetCultureInfo(culture)).Format(45383d, CultureInfo.GetCultureInfo(culture), use1904DateSystem: false));
     }
 
     // A number below 2.2250738585072014E-308 is zero, but it selects the section of the format.
@@ -457,12 +457,12 @@ public class TextRuleTests
     public void Format_shows_zero_for_very_small_number(double number, string format, string expected)
     {
         var culture = CultureInfo.GetCultureInfo("en-US");
-        Assert.AreEqual(expected, TextFormat.TryCreate(format, culture).Format(number, culture));
+        Assert.AreEqual(expected, TextFormat.TryCreate(format, culture).Format(number, culture, use1904DateSystem: false));
     }
 
     private static void AssertValue(string text, string culture, double? expected)
     {
-        var actual = ScalarValue.TextToNumber(text, CultureInfo.GetCultureInfo(culture), TimeProvider.System);
+        var actual = ScalarValue.TextToNumber(text, CultureInfo.GetCultureInfo(culture), TimeProvider.System, use1904DateSystem: false);
         var isNumber = actual.TryPickT0(out var number, out _);
         Assert.AreEqual(expected is not null, isNumber, text);
         if (expected is not null)
