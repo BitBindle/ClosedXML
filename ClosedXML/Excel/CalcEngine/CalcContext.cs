@@ -63,6 +63,7 @@ internal sealed class CalcContext
         // The name has no cell, so an implicit intersection of an operand is not possible.
         HasFormulaAddress = false;
         IsArrayCalculation = true;
+        IsArrayFormula = true;
     }
 
     // LEGACY: Remove once legacy functions are migrated
@@ -140,6 +141,12 @@ internal sealed class CalcContext
     /// Should functions be calculated per item of multi-values argument in the scalar parameters.
     /// </summary>
     public bool IsArrayCalculation { get; set; }
+
+    /// <summary>
+    /// Is the formula an array formula, a dynamic array formula or the formula of a name? The value is <c>false</c> in all
+    /// arguments of a normal formula, but <see cref="IsArrayCalculation"/> is <c>true</c> in an argument of SUMPRODUCT.
+    /// </summary>
+    public bool IsArrayFormula { get; init; }
 
     /// <summary>
     /// Sheet that is being recalculated. If set, formula can read dirty

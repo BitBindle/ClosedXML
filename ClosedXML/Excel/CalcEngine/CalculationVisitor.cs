@@ -38,7 +38,7 @@ namespace ClosedXML.Excel.CalcEngine
                 UnaryOp.Add => arg.UnaryPlus(context),
                 UnaryOp.Subtract => arg.UnaryMinus(context),
                 UnaryOp.Percentage => arg.UnaryPercent(context),
-                UnaryOp.SpillRange => context.GetSpillRange(arg),
+                UnaryOp.SpillRange => context.GetSpillRange(ReferencesArray.ToFirstInNormalFormula(arg, context)),
                 UnaryOp.ImplicitIntersection => arg.ImplicitIntersectionOperator(context),
                 _ => throw new NotSupportedException($"Unknown operator {node.Operation}.")
             };
@@ -49,6 +49,11 @@ namespace ClosedXML.Excel.CalcEngine
             FormulaParser.EnsureSufficientStack();
             var leftArg = node.LeftExpression.Accept(context, this);
             var rightArg = node.RightExpression.Accept(context, this);
+            if (node.Operation is BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection)
+            {
+                leftArg = ReferencesArray.ToFirstInNormalFormula(leftArg, context);
+                rightArg = ReferencesArray.ToFirstInNormalFormula(rightArg, context);
+            }
 
             return node.Operation switch
             {
@@ -342,6 +347,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static int? GetSelectedArgument(CalcContext context, AnyValue condition)
         {
+            condition = ReferencesArray.ToFirstInNormalFormula(condition, context);
             if (!context.IsArrayCalculation)
                 condition = condition.ImplicitIntersection(context);
 
