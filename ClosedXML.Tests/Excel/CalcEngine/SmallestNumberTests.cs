@@ -36,6 +36,8 @@ public class SmallestNumberTests
     [TestCase("1E-308+1E-308")]
     [TestCase("2E-308-1E-308")]
     [TestCase("SUM({1E-308,-2.22507385850719E-308})")] // Not recorded
+    [TestCase("2.2250738585072014E-308")] // Not recorded. The first 15 digits are below the smallest number
+    [TestCase("SUM({-2.2250738585072014E-308})")] // Not recorded
     public void Number_in_a_formula_below_the_smallest_number_is_zero(string formula)
     {
         Assert.AreEqual(0, XLWorkbook.EvaluateExpr(formula));

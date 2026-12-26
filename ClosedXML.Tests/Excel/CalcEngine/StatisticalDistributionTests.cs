@@ -518,11 +518,11 @@ public class StatisticalDistributionTests
         Assert.Less(stopwatch.Elapsed.TotalSeconds, 20);
     }
 
-    [TestCase("BETA.DIST(0.999,1E-320,1E-320,TRUE)")]
+    [TestCase("BETA.DIST(0.999,EXP(-737),EXP(-737),TRUE)")]
     [TestCase("BETA.DIST(0,2,2,TRUE,-1E308,1E308)")]
     [TestCase("BETA.INV(0.5,2,2,-1E308,1E308)")]
-    [TestCase("BETA.INV(1E-300,1E300,1E-320)")]
-    [TestCase("GAMMA.DIST(1E308,1E-320,1,TRUE)")]
+    [TestCase("BETA.INV(1E-300,1E300,EXP(-737))")]
+    [TestCase("GAMMA.DIST(1E308,EXP(-737),1,TRUE)")]
     public void Calculation_out_of_range_of_double_is_num_error(string formula)
     {
         // The intermediate results are not finite. The result is an error, not a wrong number.

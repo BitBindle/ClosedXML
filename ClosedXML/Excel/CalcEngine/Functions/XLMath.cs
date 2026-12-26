@@ -319,7 +319,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private static bool IsNearSmallestNumber(double value, SignificantDigits digits)
         {
-            return double.IsNormal(value) && double.IsSubnormal(digits.ToDouble());
+            // The conversion of the digits is slow, so first find the size of the number.
+            const double maxValue = 2.3E-308;
+            return Math.Abs(value) < maxValue && double.IsNormal(value) && double.IsSubnormal(digits.ToDouble());
         }
 
         /// <summary>

@@ -515,7 +515,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var cutText = text.Length <= maxStackLength ? stackalloc char[text.Length] : new char[text.Length];
                 text.CopyTo(cutText);
                 return ScalarValue.CutDigits(cutText)
-                    ? Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number)
+                    ? Functions.XLMath.ToZeroIfSubnormal(Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number))
                     : number;
             }
 
