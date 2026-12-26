@@ -26,18 +26,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue And(CalcContext ctx, Span<AnyValue> args)
         {
-            var aggResult = args.Aggregate(
-                ctx,
-                true,
-                XLError.IncompatibleValue,
-                static (acc, val) => acc && val,
-                static (v, _) => ToLogical(v),
-                static v => v.IsLogical || v.IsNumber || v.IsError); // No text conversion for element of collection, blanks are ignored in references, errors are propagated
-
-            if (!aggResult.TryPickT0(out var value, out var error))
-                return error;
-
-            return value;
+            return AggregateLogical(ctx, args, true, static (acc, val) => acc && val);
         }
 
         private static ScalarValue False()
@@ -110,18 +99,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Or(CalcContext ctx, Span<AnyValue> args)
         {
-            var aggResult = args.Aggregate(
-                ctx,
-                false,
-                XLError.IncompatibleValue,
-                static (acc, val) => acc || val,
-                static (v, _) => ToLogical(v),
-                static v => v.IsLogical || v.IsNumber || v.IsError); // No text conversion for element of collection, blanks are ignored in references, errors are propagated
-
-            if (!aggResult.TryPickT0(out var value, out var error))
-                return error;
-
-            return value;
+            return AggregateLogical(ctx, args, false, static (acc, val) => acc || val);
         }
 
         private static AnyValue Switch(CalcContext ctx, Span<AnyValue> args)
@@ -162,31 +140,26 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Convert an argument of <c>AND</c>, <c>OR</c> or <c>XOR</c>. The functions ignore the spaces around <c>TRUE</c> and
-        /// <c>FALSE</c>. <c>IF</c> does not ignore them.
+        /// Calculate <c>AND</c>, <c>OR</c> or <c>XOR</c>. They skip a text argument that is not <c>TRUE</c> or <c>FALSE</c>. In
+        /// an array or a reference, they skip each text and each blank value.
         /// </summary>
-        private static OneOf<bool, XLError> ToLogical(ScalarValue value)
+        private static AnyValue AggregateLogical(CalcContext ctx, Span<AnyValue> args, bool initialValue, Func<bool, bool, bool> aggregate)
         {
-            if (value.IsText)
-                value = value.GetText().Trim(' ');
-
-            return value.TryCoerceLogicalOrBlankOrNumberOrText(out var logical, out var error) ? logical : error;
+            return args.Aggregate(
+                ctx,
+                initialValue,
+                XLError.IncompatibleValue,
+                aggregate,
+                static (value, _) => value.TryCoerceLogicalOrBlankOrNumberOrText(out var logical, out var error) ? logical : error,
+                static value => !value.IsText || value.TryCoerceLogicalOrBlankOrNumberOrText(out _, out _),
+                static value => value.IsLogical || value.IsNumber || value.IsError).TryPickT0(out var result, out var error)
+                ? result
+                : error;
         }
 
         private static AnyValue Xor(CalcContext ctx, Span<AnyValue> args)
         {
-            var aggResult = args.Aggregate(
-                ctx,
-                false,
-                XLError.IncompatibleValue,
-                static (acc, val) => acc ^ val,
-                static (v, _) => ToLogical(v),
-                static v => v.IsLogical || v.IsNumber || v.IsError); // No text conversion for element of collection, blanks are ignored in references, errors are propagated
-
-            if (!aggResult.TryPickT0(out var value, out var error))
-                return error;
-
-            return value;
+            return AggregateLogical(ctx, args, false, static (acc, val) => acc ^ val);
         }
     }
 }

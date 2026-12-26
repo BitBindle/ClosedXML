@@ -47,9 +47,23 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void And_UnconvertableScalarArgumentsReturnError()
+        public void And_SkipsScalarTextThatIsNotLogical()
         {
-            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("AND(TRUE,\"z\")"));
+            Assert.AreEqual(true, XLWorkbook.EvaluateExpr("AND(TRUE,\"z\")"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("AND(\"z\")"));
+        }
+
+        [TestCase("AND(TRUE,\"1\")", true)]
+        [TestCase("AND(TRUE,\"0\")", true)]
+        [TestCase("AND(TRUE,\"\")", true)]
+        [TestCase("OR(FALSE,\"1\")", false)]
+        [TestCase("OR(FALSE,\"\uFF34\uFF32\uFF35\uFF25\")", false)]
+        [TestCase("OR(FALSE,\"#N/A\")", false)]
+        [Issue("391")]
+        public void And_Or_SkipTextThatIsNotLogical(string formula, bool expected)
+        {
+            // Recorded results of Excel in the repository DnaCalc/DnaCalc (MIT license).
+            Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
         }
 
         [Test]
@@ -280,9 +294,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void Or_UnconvertableScalarArgumentsReturnError()
+        public void Or_SkipsScalarTextThatIsNotLogical()
         {
-            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("OR(TRUE,\"z\")"));
+            Assert.AreEqual(true, XLWorkbook.EvaluateExpr("OR(TRUE,\"z\")"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("OR(\"z\")"));
         }
 
         [Test]

@@ -127,6 +127,55 @@ public class ErrorOrderTests
         Assert.AreEqual(0.1, (double)ws.Evaluate("IRR((A1,C1:C2,C2))-IRR({-100;121;121})+0.1"), 1e-9);
     }
 
+    /// <summary>
+    /// Excel reads the single values before the values of arrays and references. The cells L1 and L2 have a number and the error
+    /// #N/A. The results of PRODUCT, AVERAGEA, VARA and NPV follow the rules in the source of DnaCalc/DnaCalc (MIT license).
+    /// </summary>
+    [TestCase("SUM(L1:L2,#NULL!)", "#NULL!")]
+    [TestCase("SUM({1,#REF!},#N/A)", "#N/A")]
+    [TestCase("SUM({1,#REF!},\"a\")", "#VALUE!")]
+    [TestCase("SUM(L2,\"a\")", "#VALUE!")]
+    [TestCase("SUM(L1:L2,1,{2,#REF!})", "#N/A")]
+    [TestCase("SUM(#DIV/0!,L2,#NUM!)", "#DIV/0!")]
+    [TestCase("MEDIAN(H1,\"x\",8)", "#VALUE!")]
+    [TestCase("MEDIAN(H2,#DIV/0!,8)", "#DIV/0!")]
+    [TestCase("MEDIAN({#DIV/0!,2},#NUM!,8)", "#NUM!")]
+    [TestCase("DEVSQ(#NUM!,#DIV/0!,{2;5},8)", "#NUM!")]
+    [TestCase("PRODUCT(L2,\"a\")", "#VALUE!")]
+    [TestCase("AVERAGEA(L1:L2,\"a\")", "#VALUE!")]
+    [TestCase("VARA(L1:L2,1,#DIV/0!)", "#DIV/0!")]
+    [TestCase("NPV(0.1,L1:L2,\"a\")", "#VALUE!")]
+    [TestCase("AND(L2,#DIV/0!)", "#DIV/0!")]
+    [TestCase("AND({TRUE,#N/A},#DIV/0!)", "#DIV/0!")]
+    [TestCase("AND(L2,\"x\",#DIV/0!)", "#DIV/0!")]
+    [TestCase("AND(L2,\"x\")", "#N/A")]
+    [TestCase("OR(H1,#N/A)", "#N/A")]
+    [TestCase("XOR(L2,#DIV/0!)", "#DIV/0!")]
+    [Issue("391")]
+    public void Error_of_a_single_value_comes_before_an_error_in_an_array_or_a_reference(string formula, string expected)
+    {
+        AssertResult(formula, expected);
+    }
+
+    /// <summary>
+    /// MODE also reads a single cell before larger areas. The cells L1 and L2 have a number and the error #N/A.
+    /// </summary>
+    [TestCase("MODE(L1:L2,H1)", "#DIV/0!")]
+    [TestCase("MODE(L1:L2,K9)", "#VALUE!")]
+    [TestCase("MODE((L1,L1))", "#VALUE!")]
+    [TestCase("MODE((L1:L2,A1:A2),#N/A)", "#VALUE!")]
+    [TestCase("MODE(#N/A,(L1:L2,A1:A2))", "#N/A")]
+    [TestCase("MODE.MULT(L1:L2,\"a\")", "#N/A")]
+    // A range of sheets has a different error than a union.
+    [TestCase("MODE(Sheet1:Sheet2!A1)", "#REF!")]
+    [TestCase("MODE(1,Sheet1:Sheet2!A1)", "#REF!")]
+    [TestCase("MODE.MULT(1,Sheet1:Sheet2!A1)", "#REF!")]
+    [Issue("391")]
+    public void Mode_reads_single_cells_before_larger_areas(string formula, string expected)
+    {
+        AssertResult(formula, expected);
+    }
+
     [TestCase("INDEX('S1:S1'!A1:B1,1,2)", 2)]
     [TestCase("IF(ISREF('S1:S1'!A1),1,0)", 1)]
     [TestCase("ROWS('S1:S1'!A1:A5)", 5)]
@@ -152,6 +201,8 @@ public class ErrorOrderTests
         ws.Cell("D1").InsertData(new object[] { ("k", "v"), ("a", 10), ("b", 20), ("a", 30) });
         ws.Cell("H1").FormulaA1 = "1/0";
         ws.Cell("H2").FormulaA1 = "SQRT(-1)";
+        ws.Cell("L1").Value = 1;
+        ws.Cell("L2").FormulaA1 = "NA()";
         var cell = ws.Cell("J9");
 
         cell.FormulaA1 = formula;
