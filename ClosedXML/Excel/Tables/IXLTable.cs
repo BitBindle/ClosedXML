@@ -20,7 +20,8 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Change the name of a table. The structured references in the formulas of the workbook get the new name. A text in a
         /// formula stays the same, for example the text of <c>INDIRECT</c>. If the sheet does not list the table object, for
-        /// example after a remove of the table, no formula changes.
+        /// example after a remove of the table, no formula changes. Its totals with a function get the new name when a sheet
+        /// gets the table again.
         /// </summary>
         /// <exception cref="ArgumentException">
         /// The new name breaks a name rule:
