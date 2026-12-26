@@ -13,7 +13,9 @@ ClosedXML uses these parts of DnaCalc:
 - The lists of smoothing parameters, the initial state and the final state of the exponential smoothing.
 - The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
-- Recorded results of Excel, in the tests.
+- The rules for the arguments of `GETPIVOTDATA`.
+- Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
+  recorded results and a part of a different workbook.
 
 The C# code is a new implementation of the rules. The rules and the names are in these files of the directory
 `ClosedXML/Excel/CalcEngine/Functions`:
@@ -21,6 +23,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `CalendarPeriod.cs`
 - `ExponentialSmoothing.cs`
 - `LanguageNames.Table.cs`
+- `PivotTableData.cs`
 - `SeasonDetector.cs`
 - `SmoothingModel.cs`
 - `TimelineGrid.cs`

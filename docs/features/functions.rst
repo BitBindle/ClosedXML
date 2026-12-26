@@ -625,7 +625,7 @@ Standard functions
      - **YES**
 
    * - GETPIVOTDATA
-     - No
+     - **YES**
 
    * - HLOOKUP
      - **YES**

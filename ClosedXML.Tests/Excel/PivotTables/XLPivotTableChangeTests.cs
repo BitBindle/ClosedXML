@@ -394,7 +394,7 @@ internal class XLPivotTableChangeTests
     }
 
     [Test]
-    public void Add_of_value_removes_axis_items_that_have_no_item_for_the_value()
+    public void Add_of_value_removes_the_items_of_both_axes()
     {
         using var wb = CreateWorkbook(out var pt);
         pt.Values.Add("Amount", "Min").SetSummaryFormula(XLPivotSummary.Minimum);
@@ -405,8 +405,8 @@ internal class XLPivotTableChangeTests
 
         pt.Values.Add("Amount", "Average").SetSummaryFormula(XLPivotSummary.Average);
 
-        // The field of the values is on the column axis.
-        Assert.AreEqual(1, table.RowAxis.Items.Count);
+        // The field of the values is on the column axis. The cells have no value for the new field, so no axis item is correct.
+        Assert.IsEmpty(table.RowAxis.Items);
         Assert.IsEmpty(table.ColumnAxis.Items);
     }
 

@@ -216,12 +216,12 @@ Refresh
 
 Data in the pivot cache are not updated automatically, when the data in
 a worksheet change. In order to update the data from the source, they must be
-refreshed. The content of the pivot table will be updated to reflect the new
-data. E.g.
+refreshed. The refresh updates the definition of the pivot table. E.g.
 
 * If a field was removed, it is also removed from the pivot table.
-* Calculated values in the table can change.
 * Values across row/column axis can change.
+
+The cells of the pivot table change only when Excel opens the file. See `Cells of a pivot table`_.
 
 Refresh data from the source through `IXLPivotCache.Refresh()` method.
 
@@ -266,6 +266,26 @@ copied cache looks for the source in the workbook of the copy, not in the origin
 If you need to refresh all pivot tables, iterate over the individual caches
 from `XLWorkbook.PivotCaches` and call `IXLPivotCache.Refresh()`
 individually.
+
+Cells of a pivot table
+----------------------
+
+Only Excel writes the values of a pivot table to the cells of the sheet. A load and a save keep the cells. They have the
+values of the last refresh in Excel, also after a change of the pivot table or of its cache. Excel refreshes the pivot
+tables when it opens a file of ClosedXML.
+
+These operations clear the cells of the area that the file has for the pivot table:
+
+* a delete of the pivot table,
+* a new ``IXLPivotTable.TargetCell``, or a change of the report filters that moves the pivot table,
+* a copy of the sheet, for the cells of the copy.
+
+The cells of the report filters above the area stay. The area follows an insert or a delete of rows and columns. The new
+cells of an insert are not a part of it. So a value below the pivot table stays.
+Excel does not allow an insert of rows or columns in a pivot table. ClosedXML allows it, and the last cells of the
+pivot table then move out of its area. A refresh in Excel does not clear these cells.
+
+A new pivot table has no values until Excel opens the file.
 
 Changes of a pivot table
 ------------------------

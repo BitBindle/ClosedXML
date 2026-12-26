@@ -11,6 +11,11 @@ namespace ClosedXML.Excel;
 /// </remarks>
 internal class XLPivotFieldAxisItem
 {
+    /// <summary>
+    /// The value of <see cref="FieldItem"/> for a position without an item.
+    /// </summary>
+    internal const int NoItem = 1048832;
+
     public XLPivotFieldAxisItem(XLPivotItemType itemType, int dataItem, IEnumerable<int> fieldItems)
     {
         ItemType = itemType;
@@ -20,8 +25,8 @@ internal class XLPivotFieldAxisItem
 
     /// <summary>
     /// Each item is an index to field items of corresponding field from
-    /// <see cref="XLPivotTableAxis.Fields"/>. Value <c>1048832</c> specifies that no item appears
-    /// at the position. 
+    /// <see cref="XLPivotTableAxis.Fields"/>. Value <see cref="NoItem"/> specifies that no item appears
+    /// at the position.
     /// </summary>
     internal List<int> FieldItem { get; }
 

@@ -758,34 +758,6 @@ namespace ClosedXML.Tests
         }
 
         [Test]
-        public void ClearPivotTableRenderedRange()
-        {
-            // https://github.com/ClosedXML/ClosedXML/pull/856
-            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTableReferenceFiles\ClearPivotTableRenderedRangeWhenLoading\inputfile.xlsx")))
-            using (var ms = new MemoryStream())
-            {
-                using (var wb = new XLWorkbook(stream))
-                {
-                    var ws = wb.Worksheet("Sheet1");
-                    Assert.IsTrue(ws.Cell("B1").IsEmpty());
-                    Assert.IsTrue(ws.Cell("C2").IsEmpty());
-                    Assert.IsTrue(ws.Cell("D5").IsEmpty());
-                    wb.SaveAs(ms);
-                }
-
-                ms.Seek(0, SeekOrigin.Begin);
-
-                using (var wb = new XLWorkbook(ms))
-                {
-                    var ws = wb.Worksheet("Sheet1");
-                    Assert.IsTrue(ws.Cell("B1").IsEmpty());
-                    Assert.IsTrue(ws.Cell("C2").IsEmpty());
-                    Assert.IsTrue(ws.Cell("D5").IsEmpty());
-                }
-            }
-        }
-
-        [Test]
         public void Add_all_pivot_tables_for_same_range_use_same_pivot_cache()
         {
             // Two different pivot tables created from same range use same pivot cache

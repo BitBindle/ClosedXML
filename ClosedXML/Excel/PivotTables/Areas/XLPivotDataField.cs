@@ -165,6 +165,7 @@ internal class XLPivotDataField : IXLPivotValue
             {
                 SetBaseField(BaseFieldDefaultValue);
                 RemovePivotShowAs();
+                _pivotTable.RemoveAxisItems();
                 return;
             }
 
@@ -174,6 +175,7 @@ internal class XLPivotDataField : IXLPivotValue
             }
 
             SetBaseField(index);
+            _pivotTable.RemoveAxisItems();
         }
     }
 
@@ -189,6 +191,7 @@ internal class XLPivotDataField : IXLPivotValue
             var pivotField = _pivotTable.PivotFields[_baseField];
             var fieldItem = pivotField.GetOrAddItem(value);
             _baseItem = checked((uint)pivotField.IndexOfItem(fieldItem));
+            _pivotTable.RemoveAxisItems();
         }
     }
 
@@ -199,6 +202,7 @@ internal class XLPivotDataField : IXLPivotValue
         {
             _showDataAsFormat = value;
             RemovePivotShowAs();
+            _pivotTable.RemoveAxisItems();
         }
     }
 
@@ -240,6 +244,8 @@ internal class XLPivotDataField : IXLPivotValue
                 default:
                     throw new UnreachableException();
             }
+
+            _pivotTable.RemoveAxisItems();
         }
     }
 
@@ -256,7 +262,11 @@ internal class XLPivotDataField : IXLPivotValue
     public XLPivotSummary SummaryFormula
     {
         get => Subtotal;
-        set => _subtotal = value;
+        set
+        {
+            _subtotal = value;
+            _pivotTable.RemoveAxisItems();
+        }
     }
 
     public IXLPivotValue SetBaseFieldName(string? value)

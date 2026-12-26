@@ -754,6 +754,11 @@ namespace ClosedXML.Excel
 
             // The merge keeps the copied cells. A merge with the check clears all cells except the first cell.
             MergedRanges.ForEach(mr => targetSheet.Range(((XLRangeAddress)mr.RangeAddress).WithoutWorksheet()).Merge(false));
+
+            // The area of a copied pivot table is one cell until Excel fills it. Excel asks the user before it replaces other cells.
+            foreach (var pivotTable in PivotTables)
+                pivotTable.ClearCells(targetSheet);
+
             SelectedRanges.ForEach(sr => targetSheet.SelectedRanges.Add(targetSheet.Range(((XLRangeAddress)sr.RangeAddress).WithoutWorksheet())));
 
             if (AutoFilter.IsEnabled && AutoFilter.Range is not null)

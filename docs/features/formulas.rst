@@ -532,6 +532,29 @@ item, row or column.
   ``MAP(A:A,LAMBDA(x,x*2))`` is fast.
 * A cancellation stops the calculation between two calls.
 
+GETPIVOTDATA
+============
+
+``GETPIVOTDATA`` reads the cell of a pivot table that shows the value, as in Excel. It does not calculate a value from the
+source data.
+
+.. code-block:: csharp
+
+   ws.Cell("E1").FormulaA1 = "GETPIVOTDATA(\"Amount\",$A$3,\"Region\",\"East\",\"Product\",\"Alpha\")";
+
+* The result is ``#REF!`` for a value that the pivot table does not show. Examples are a hidden item, a hidden grand total and
+  an item of a report filter that is not selected.
+* The result is ``0`` for a combination of items without data.
+* The first argument is the name of a value field or of its source column. The name of a field and an item ignore the case.
+* An item can be the text of the label or the value. An item with a new name matches the new name and the old name.
+* The pivot table must have the values of Excel. So the result is ``#REF!`` for a new pivot table. It is also ``#REF!`` after
+  a change of its labels, subtotals, grand totals, value fields or report filters, until Excel refreshes it. A refresh of the pivot cache
+  and an insert or a delete of rows in the pivot table have the same effect.
+* After a change of a name, e.g. of a value field, call ``XLWorkbook.RecalculateAllFormulas``.
+* A subtotal with a selected function, e.g. ``Average``, is ``#REF!``. Only the automatic subtotals have a result.
+* An item of a grouped field, e.g. a quarter, and an item of a calculated field are ``#REF!``.
+* The old form with the pivot table as the first argument, e.g. ``GETPIVOTDATA(A3,"East")``, is ``#N/A``.
+
 GROUPBY and PIVOTBY
 ===================
 

@@ -149,8 +149,7 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataFiel
         AddField(dataField);
 
         _pivotTable.EnsureDataFieldOnAxis();
-        _pivotTable.RowAxis.OnDataFieldAdded();
-        _pivotTable.ColumnAxis.OnDataFieldAdded();
+        _pivotTable.RemoveAxisItems();
     }
 
     internal void AddField(XLPivotDataField dataField)
@@ -182,6 +181,7 @@ internal class XLPivotDataFields : IXLPivotValues, IReadOnlyList<XLPivotDataFiel
 
         _pivotTable.RowAxis.OnDataFieldsRemoved(_fields.Count);
         _pivotTable.ColumnAxis.OnDataFieldsRemoved(_fields.Count);
+        _pivotTable.RemoveAxisItems();
     }
 
     public IEnumerator<XLPivotDataField> GetEnumerator()
