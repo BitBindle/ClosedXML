@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using ClosedXML.Extensions;
 using ClosedXML.Parser;
@@ -146,7 +147,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             public ScalarValue LogicalValue(string context, SymbolRange range, bool logical) => logical;
 
-            public ScalarValue NumberValue(string context, SymbolRange range, double number) => number;
+            public ScalarValue NumberValue(string context, SymbolRange range, double number) => LimitDigits(context.AsSpan(range.Start, range.End - range.Start), number);
 
             public ScalarValue TextValue(string context, SymbolRange range, ReadOnlySpan<char> text) => text.ToString();
 
@@ -180,7 +181,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             public ValueNode NumberNode(string context, SymbolRange range, double number)
             {
-                return new ScalarNode(number);
+                return new ScalarNode(LimitDigits(context.AsSpan(range.Start, range.End - range.Start), number));
             }
 
             public ValueNode TextNode(string context, SymbolRange range, ReadOnlySpan<char> text)
@@ -493,6 +494,27 @@ namespace ClosedXML.Excel.CalcEngine
             private static string? ColumnOrNull(ReadOnlySpan<char> column)
             {
                 return column.IsEmpty ? null : column.ToString();
+            }
+
+            /// <summary>
+            /// Excel reads only the first 15 significant digits of a number in a formula and does not round the number. The other
+            /// digits are zeros. A number in a cell without a formula keeps all digits.
+            /// </summary>
+            /// <param name="text">The number in the formula. A number of an array can have a sign.</param>
+            /// <param name="number">The value of all digits.</param>
+            private static double LimitDigits(ReadOnlySpan<char> text, double number)
+            {
+                const int maxStackLength = 64;
+                if (text.Length <= ScalarValue.MaxNumberDigits)
+                    return number;
+
+                // White space can be between the sign and the number.
+                text = text[text.IndexOfAny(".0123456789")..];
+                var cutText = text.Length <= maxStackLength ? stackalloc char[text.Length] : new char[text.Length];
+                text.CopyTo(cutText);
+                return ScalarValue.CutDigits(cutText)
+                    ? Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number)
+                    : number;
             }
 
             private static XLError GetErrorValue(ReadOnlySpan<char> error)

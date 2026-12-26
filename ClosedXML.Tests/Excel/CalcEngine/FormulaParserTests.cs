@@ -91,7 +91,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("=1.23e-1", 0.123)]
         [TestCase("=1.23e+3", 1230)]
         [TestCase("=032399977109", 32399977109)] // long
-        [TestCase("=9223372036854775808", 9223372036854775808)] // BigInteger (long value + 1)
+        [TestCase("=9223372036854775808", 9223372036854770000)] // Larger than a long, with 15 significant digits
         public void Constant_can_be_number(string formula, double expectedNumber)
         {
             // Irony returns number as an object of various types, e.g. int or double
