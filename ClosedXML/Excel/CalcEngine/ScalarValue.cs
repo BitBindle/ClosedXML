@@ -538,9 +538,9 @@ namespace ClosedXML.Excel.CalcEngine
             // The date patterns and the names of the months depend on the locale.
             CalculationRecorder.Current?.LocaleIfDigit(text);
 
-            return TryParseDate(text, culture, timeProvider, hasTime: true, out serialDateTime) ||
+            return TryParseDate(text, culture, timeProvider, use1904DateSystem, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||
-                   TryParseDateAndTime(text, culture, timeProvider, out serialDateTime);
+                   TryParseDateAndTime(text, culture, timeProvider, use1904DateSystem, out serialDateTime);
         }
 
         /// <summary>
@@ -548,7 +548,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <c>2026/7/7 6 PM</c>. The time can also be first. The minutes and the seconds are less than 60. The text has only one
         /// time.
         /// </summary>
-        private static bool TryParseDateAndTime(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
+        private static bool TryParseDateAndTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
             serialDateTime = default;
             if (HasLargeMinutesOrSeconds(text))
@@ -567,13 +567,13 @@ namespace ClosedXML.Excel.CalcEngine
 
                 var first = text[..i];
                 var second = text[secondStart..];
-                if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, hasTime: false, out var date)) ||
-                    (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, hasTime: false, out date)))
+                if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, use1904DateSystem, hasTime: false, out var date)) ||
+                    (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, use1904DateSystem, hasTime: false, out date)))
                 {
                     // The last date of Excel is 9999-12-31.
                     const double endOfDates = 2958466;
                     serialDateTime = date + time;
-                    return serialDateTime < endOfDates;
+                    return serialDateTime < (use1904DateSystem ? endOfDates - XLHelper.Calendar1904Offset : endOfDates);
                 }
             }
 
@@ -623,9 +623,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="text">The text to parse.</param>
         /// <param name="culture">The culture of the patterns and of the names of months.</param>
         /// <param name="timeProvider">The clock that gives the year of a date without a year.</param>
+        /// <param name="use1904DateSystem">Is the serial date in the 1904 date system?</param>
         /// <param name="hasTime">Can the text have a time after the date?</param>
         /// <param name="serialDateTime">The parsed date.</param>
-        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, bool hasTime, out double serialDateTime)
+        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, bool hasTime, out double serialDateTime)
         {
             const DateTimeStyles dateStyle = DateTimeStyles.NoCurrentDateDefault | DateTimeStyles.AllowInnerWhite | DateTimeStyles.AllowTrailingWhite;
             culture = culture.WithGregorianCalendar();

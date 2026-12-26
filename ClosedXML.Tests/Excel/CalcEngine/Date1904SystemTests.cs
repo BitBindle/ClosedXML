@@ -27,6 +27,9 @@ public class Date1904SystemTests
     [TestCase("DATE(9999,12,31)", 2957003)]
     [TestCase("DATEVALUE(\"2020-01-01\")", 42369)]
     [TestCase("DATEVALUE(\"January 2020\")", 42369)]
+    [TestCase("DATEVALUE(\"2020-01-01 24:00:00\")", 42370)]
+    [TestCase("VALUE(\"6 PM 2020-01-01\")", 42369.75)]
+    [TestCase("VALUE(\"9999-12-31 23:00\")", 2957003.9583333335)]
     [TestCase("VALUE(\"2020-01-01\")", 42369)]
     [TestCase("\"2020-01-01\"+0", 42369)]
     [TestCase("\"1904-01-02 12:00\"+0", 1.5)]
@@ -81,6 +84,7 @@ public class Date1904SystemTests
     [TestCase("DATEVALUE(\"December 1903\")", XLError.IncompatibleValue)]
     [TestCase("EDATE(\"1903-12-31\",0)", XLError.IncompatibleValue)]
     [TestCase("\"1903-12-31\"+0", XLError.IncompatibleValue)]
+    [TestCase("VALUE(\"9999-12-31 24:00:00\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(2957004,\"yyyy\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(-2957004,\"yyyy\")", XLError.IncompatibleValue)]
     [Issue("333")]
@@ -652,6 +656,23 @@ public class Date1904SystemTests
         var items = PackageEditor.Read(stream, "pivotCache/pivotCacheDefinition1.xml").Descendants().Single(static x => x.Name.LocalName == "sharedItems");
         Assert.AreEqual("2020-01-01T00:00:00", items.Attribute("minDate")!.Value);
         Assert.AreEqual("2020-01-04T00:00:00", items.Attribute("maxDate")!.Value);
+    }
+
+    [TestCase(3000000, "2020-01-01T00:00:00", "9999-12-31T00:00:00")]
+    [TestCase(-3000000, "0100-01-01T00:00:00", "2020-01-04T00:00:00")]
+    [Issue("333")]
+    public void Pivot_cache_has_the_nearest_date_for_a_number_that_is_not_a_date(double number, string minDate, string maxDate)
+    {
+        using var wb = CreateWorkbook();
+        var ws = CreateDates(wb);
+        ws.Cell("A6").Value = number;
+        ws.PivotTables.Add("Pivot", ws.Cell("D1"), ws.Range("A1:A6")).RowLabels.Add("Day");
+
+        using var stream = PackageEditor.Save(wb);
+
+        var items = PackageEditor.Read(stream, "pivotCache/pivotCacheDefinition1.xml").Descendants().Single(static x => x.Name.LocalName == "sharedItems");
+        Assert.AreEqual(minDate, items.Attribute("minDate")!.Value);
+        Assert.AreEqual(maxDate, items.Attribute("maxDate")!.Value);
     }
 
     /// <summary>
