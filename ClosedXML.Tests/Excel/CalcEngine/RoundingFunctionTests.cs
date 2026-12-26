@@ -31,6 +31,7 @@ public class RoundingFunctionTests
     [TestCase("ROUNDUP({0},{1})", 1.00000014705586E-146, 324, 1.00000014705586E-146)]
     [TestCase("ROUNDUP({0},{1})", 1.000034766779039E-305, 305, 1E-305)]
     [TestCase("ROUNDUP({0},{1})", 7.875000000004998E-298, 307, 7.875E-298)]
+    [TestCase("ROUNDUP({0},{1})", 1.23456789012345E-98, 40000, 1.23E-98)] // The function uses 100 places and adds nothing
     [TestCase("ROUNDDOWN({0},{1})", 0.01234567890123456, 99, 0.0123456789012346)]
     [TestCase("ROUNDDOWN({0},{1})", 2.5E-308, 308, 0)]
     [TestCase("ROUNDDOWN({0},{1})", 5.684199193997252E-135, 914110678720.417, 0)]
@@ -54,6 +55,15 @@ public class RoundingFunctionTests
     public void Result_out_of_range_is_an_error(string formula, double first, double second)
     {
         Assert.AreEqual(XLError.NumberInvalid, Calculate(formula, first, second));
+    }
+
+    // The text of such a number has more than 255 characters.
+    [TestCase("FIXED({0},{1})", 1.7976931348623157E308, 2)]
+    [TestCase("DOLLAR({0},{1})", -1.7976931348623157E308, 2)]
+    [TestCase("FIXED({0},{1})", 1.7976931348623157E308, -308)]
+    public void Text_of_a_number_out_of_range_is_an_error(string formula, double first, double second)
+    {
+        Assert.AreEqual(XLError.IncompatibleValue, Calculate(formula, first, second));
     }
 
     [TestCase("GCD({0},{1})", 1, 9007199254740992, 1)]

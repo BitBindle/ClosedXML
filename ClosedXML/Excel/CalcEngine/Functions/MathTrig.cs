@@ -643,13 +643,16 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Int(double number)
         {
+            var whole = Math.Truncate(number);
+            if (number == whole)
+                return number;
+
             // Excel uses 15 significant digits of a number below 1E15, so INT(3-2^-51) is 3.
             const double maxNumber = 1e15;
             if (Math.Abs(number) < maxNumber)
                 return Math.Floor(XLMath.RoundTo15Digits(number));
 
             // The subtraction can round, e.g. INT(-(2^50-0.125)) is -1125899906842625.
-            var whole = Math.Truncate(number);
             return number < whole ? Math.Truncate(number - 1) : whole;
         }
 

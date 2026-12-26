@@ -475,6 +475,8 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             var rounded = XLMath.Round(number, numDecimals);
+            if (double.IsInfinity(rounded))
+                return XLError.IncompatibleValue;
 
             // Number rounded to tens, hundreds... should be displayed without any decimal places
             return LimitLength(ToTextAt15Digits(rounded, 'N', (int)Math.Max(numDecimals, 0), culture.NumberFormat));
@@ -1282,6 +1284,8 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Round as ROUND and FIXED do. The format of .NET uses the binary fraction, e.g. 2.67 for 2.675.
             var rounded = XLMath.Round(number, decimals);
+            if (double.IsInfinity(rounded))
+                return XLError.IncompatibleValue;
 
             // A negative number that has no other digits than zeros keeps its sign, e.g. ($0.00).
             if (rounded == 0 && number < 0 && decimals >= 0)
