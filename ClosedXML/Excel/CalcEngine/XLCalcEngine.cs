@@ -1037,6 +1037,7 @@ namespace ClosedXML.Excel.CalcEngine
             var ctx = new CalcContext(this, _culture, sheet.Cell(point.Row, point.Column))
             {
                 IsArrayCalculation = true,
+                IsArrayFormula = true,
                 RecalculateSheetName = recalculateSheetName
             };
             var array = EvaluateArray(formula.A1, ctx);
@@ -1171,6 +1172,7 @@ namespace ClosedXML.Excel.CalcEngine
             var ctx = new CalcContext(this, _culture, masterCell)
             {
                 IsArrayCalculation = true,
+                IsArrayFormula = true,
                 RecalculateSheetName = recalculateSheetName
             };
             return EvaluateArray(expression, ctx);
@@ -1300,7 +1302,7 @@ namespace ClosedXML.Excel.CalcEngine
             var result = formula.AstRoot.Accept(ctx, _visitor);
 
             // A cell can't have a lambda.
-            return result.IsLambda ? XLError.Calculation : result;
+            return result.IsLambda ? XLError.Calculation : ReferencesArray.ToFirstInNormalFormula(result, ctx);
         }
 
         /// <summary>
@@ -1339,6 +1341,7 @@ namespace ClosedXML.Excel.CalcEngine
             DateAndTime.Register(fr);
             Financial.Register(fr);
             Securities.Register(fr);
+            ReferenceItemRules.Register(fr);
 
             return fr;
         }

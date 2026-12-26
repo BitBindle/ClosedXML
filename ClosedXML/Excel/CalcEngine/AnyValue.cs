@@ -330,7 +330,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue ImplicitIntersectionOperator(CalcContext context)
         {
-            return TryPickArray(out var array) && array is not LambdaArray ? array[0, 0].ToAnyValue() : ImplicitIntersection(context);
+            if (!TryPickArray(out var array) || array is LambdaArray)
+                return ImplicitIntersection(context);
+
+            return array is ReferencesArray references ? references.First.ImplicitIntersection(context) : array[0, 0].ToAnyValue();
         }
 
         /// <summary>
@@ -338,9 +341,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static AnyValue IntersectOperand(in AnyValue operand, CalcContext context)
         {
+            var value = ReferencesArray.ToFirstInNormalFormula(operand, context);
             return context.UseImplicitIntersection && !context.IsArrayCalculation && context.HasFormulaAddress
-                ? operand.ImplicitIntersection(context)
-                : operand;
+                ? value.ImplicitIntersection(context)
+                : value;
         }
 
         /// <summary>

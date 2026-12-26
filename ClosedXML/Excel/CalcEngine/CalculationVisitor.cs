@@ -49,6 +49,11 @@ namespace ClosedXML.Excel.CalcEngine
             FormulaParser.EnsureSufficientStack();
             var leftArg = node.LeftExpression.Accept(context, this);
             var rightArg = node.RightExpression.Accept(context, this);
+            if (node.Operation is BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection)
+            {
+                leftArg = ReferencesArray.ToFirstInNormalFormula(leftArg, context);
+                rightArg = ReferencesArray.ToFirstInNormalFormula(rightArg, context);
+            }
 
             return node.Operation switch
             {

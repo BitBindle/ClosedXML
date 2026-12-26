@@ -76,10 +76,15 @@ namespace ClosedXML.Excel.CalcEngine
         KeepsSingleValue = 64,
 
         /// <summary>
-        /// The result of the function is a reference, if its arguments select cells. In a normal formula, the function uses only
-        /// the first item of an array constant.
+        /// In a normal formula, the function uses only the first item of an array constant.
+        /// </summary>
+        /// <example>INDEX</example>
+        UsesFirstItem = 128,
+
+        /// <summary>
+        /// The function has one reference for each item of its arguments. The result is a <see cref="ReferencesArray"/>.
         /// </summary>
         /// <example>OFFSET</example>
-        ReturnsReference = 128
+        ReturnsReferences = 256
     }
 }

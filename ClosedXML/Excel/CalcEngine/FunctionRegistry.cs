@@ -86,6 +86,24 @@ namespace ClosedXML.Excel.CalcEngine
             _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { LambdaParameter = lambdaParameter });
         }
 
+        /// <summary>
+        /// Set how registered functions read the items of an array of references.
+        /// </summary>
+        public void ReadReferenceItems(ReferenceItems items, params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].ReferenceItems = items;
+        }
+
+        /// <summary>
+        /// Set how a registered function reads the items of an array of references in a parameter and the parameters after it.
+        /// </summary>
+        public void ReadReferenceItemsFrom(int paramIndex, ReferenceItems items, string functionName)
+        {
+            _func[functionName].ReferenceItems = items;
+            _func[functionName].FirstReferenceItems = paramIndex;
+        }
+
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)
         {
             if (_func.TryGetValue(name, out var func))

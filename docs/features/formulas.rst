@@ -279,12 +279,28 @@ result of a function or an operator. The other functions then read all these res
 * ``VLOOKUP("x",CHOOSE({1,2},B1:B9,A1:A9),2,FALSE)`` searches in column ``B`` and gives the value of column ``A``.
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
-The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``OFFSET``, ``INDEX`` and ``INDIRECT`` return
-references, so they use only the first item. A range in an argument of one value is still the cell in the same row or
-column.
+The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``INDEX`` uses only the first item. A range in
+an argument of one value is still the cell in the same row or column.
 
 A full column in such a formula needs much time and memory, because each row is an item. For example,
 ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` 2,097,152 times. A smaller range such as ``B1:B999`` is faster.
+
+More than one reference from ``OFFSET`` or ``INDIRECT``
+=======================================================
+
+With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference for each item. For example,
+``OFFSET(A1,{0;1},0,3)`` returns ``A1:A3`` and ``A2:A4``. The other functions read these references as Excel does:
+
+* ``AREAS``, ``AVERAGEIF``, ``AVERAGEIFS``, ``COUNTIF``, ``COUNTIFS``, ``MAXIFS``, ``MINIFS``, ``N``, ``SUBTOTAL``,
+  ``SUMIF``, ``SUMIFS`` and ``T`` have one result for each reference. For example,
+  ``SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A9)-ROW(A2),0))*(B2:B9="x"))`` counts the visible rows with ``x``.
+* In a normal formula, all other functions and the operators use only the first reference.
+* In an array formula or a dynamic array formula, a few more functions have one result for each reference, e.g. ``ROW``,
+  ``RANK`` and ``INDEX``.
+* In these formulas, functions such as ``SUM``, ``MAX`` and ``AVERAGE`` read the first cell of each reference. The
+  operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``.
+
+``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 
 Arguments of functions
 ======================
