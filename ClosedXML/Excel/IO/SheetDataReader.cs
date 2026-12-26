@@ -308,6 +308,11 @@ internal partial class SheetDataReader
         var formulaText = FormulaTransformation.RestoreSpillOperator(_formulaText);
         if (formulaType == CellFormulaValues.Normal)
         {
+            // Excel writes <f ca="1"/> for the other cells of an array with a volatile function. The formula is in the first cell.
+            // A formula with a text in such a cell is an error of the file, and the repair of Excel removes it.
+            if (formulaText.Length == 0 || formulaSlice.Get(cellAddress) is { Type: FormulaType.Array })
+                return null;
+
             formula = XLCellFormula.NormalA1(formulaText);
             formulaSlice.Set(cellAddress, formula);
             valueSlice.SetShareString(cellAddress, false);
