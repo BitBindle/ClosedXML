@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace ClosedXML.Excel.CalcEngine;
 
@@ -17,6 +18,17 @@ internal static class DateTextParser
     /// </summary>
     private const int FirstTwoDigitYear = 1930;
     private const int LastTwoDigitYear = 2029;
+
+    /// <summary>
+    /// The count of the forms of a name in <see cref="MonthNames"/>.
+    /// </summary>
+    private const int NameForms = 4;
+
+    /// <summary>
+    /// The names of the months. The properties of a culture copy an array, and a criterion of <c>COUNTIF</c> calls the parser for
+    /// each cell with a text.
+    /// </summary>
+    private static readonly ConditionalWeakTable<DateTimeFormatInfo, string[]> MonthNames = new();
 
     /// <summary>
     /// The order of the numbers in the short date of the culture.
@@ -149,13 +161,16 @@ internal static class DateTextParser
                        TryCreate(GetYear(fields[2]), first.Value, second.Value, out date);
             }
 
+            if (!second.IsShort)
+                return TryCreate(second.Value, first.Value, 1, out date);
+
             // The number is a day, or else a year. If the day is first in the culture, the number is always a year.
             var clockYear = GetClockYear(timeProvider);
-            if (order != FieldOrder.DayMonthYear && second.IsShort && TryCreate(clockYear, first.Value, second.Value, out date))
+            if (order != FieldOrder.DayMonthYear && TryCreate(clockYear, first.Value, second.Value, out date))
                 return true;
 
             // After 2029, the last two digits of the year of the clock are this year.
-            var secondYear = second.IsShort && second.Value == clockYear % 100 ? clockYear : GetYear(second);
+            var secondYear = second.Value == clockYear % 100 ? clockYear : GetYear(second);
             return TryCreate(secondYear, first.Value, 1, out date);
         }
 
@@ -255,25 +270,16 @@ internal static class DateTextParser
     {
         month = 0;
         length = 0;
-        var format = culture.DateTimeFormat;
-
-        // The form of the name in a date can have a different first letter, e.g. "de març" in Catalan. A name that starts with a
-        // digit has only one form, e.g. "3월" in Korean. So a number does not need the two properties that copy an array.
-        var startsWithDigit = char.IsAsciiDigit(text[0]);
-        var genitiveNames = startsWithDigit ? null : format.MonthGenitiveNames;
-        var genitiveAbbreviations = startsWithDigit ? null : format.AbbreviatedMonthGenitiveNames;
-        for (var i = 1; i <= 12; ++i)
+        var names = GetMonthNames(culture.DateTimeFormat);
+        for (var i = 0; i < names.Length; ++i)
         {
-            foreach (var name in (ReadOnlySpan<string?>)[format.GetMonthName(i), format.GetAbbreviatedMonthName(i), genitiveNames?[i - 1], genitiveAbbreviations?[i - 1]])
-            {
-                if (name is null || !CanHaveSameStart(name, text) || !name.AsSpan().ContainsAnyExceptInRange('0', '9'))
-                    continue;
+            if (!CanHaveSameStart(names[i], text))
+                continue;
 
-                if (culture.CompareInfo.IsPrefix(text, name, CompareOptions.IgnoreCase, out var nameLength) && nameLength > length && !ContinuesName(text, nameLength))
-                {
-                    month = i;
-                    length = nameLength;
-                }
+            if (culture.CompareInfo.IsPrefix(text, names[i], CompareOptions.IgnoreCase, out var nameLength) && nameLength > length && !ContinuesName(text, nameLength))
+            {
+                month = (i / NameForms) + 1;
+                length = nameLength;
             }
         }
 
@@ -298,22 +304,18 @@ internal static class DateTextParser
         if (name.IsEmpty)
             return 0;
 
-        var format = culture.DateTimeFormat;
+        var names = GetMonthNames(culture.DateTimeFormat);
         var compareInfo = culture.CompareInfo;
         var result = 0;
         var isAmbiguous = false;
         for (var month = 1; month <= 12; ++month)
         {
-            var abbreviation = format.GetAbbreviatedMonthName(month).AsSpan().TrimEnd('.');
+            var forms = names.AsSpan((month - 1) * NameForms, NameForms);
+            var abbreviation = forms[1].AsSpan().TrimEnd('.');
             if (CanHaveSameStart(abbreviation, name) && compareInfo.Compare(abbreviation, name, CompareOptions.IgnoreCase) == 0)
                 return month;
 
-            // The form of the name in a date has the same first letter. Its property copies an array, so the check comes first.
-            var fullName = format.GetMonthName(month);
-            if (name.Length < minLength || !CanHaveSameStart(fullName, name))
-                continue;
-
-            if (compareInfo.IsPrefix(fullName, name, CompareOptions.IgnoreCase) || compareInfo.IsPrefix(format.MonthGenitiveNames[month - 1], name, CompareOptions.IgnoreCase))
+            if (name.Length >= minLength && (IsStart(forms[0], name) || IsStart(forms[2], name)))
             {
                 isAmbiguous = result != 0;
                 result = month;
@@ -321,6 +323,33 @@ internal static class DateTextParser
         }
 
         return isAmbiguous ? 0 : result;
+
+        bool IsStart(string fullName, ReadOnlySpan<char> name) =>
+            CanHaveSameStart(fullName, name) && compareInfo.IsPrefix(fullName, name, CompareOptions.IgnoreCase);
+    }
+
+    /// <summary>
+    /// Get the forms of the names of all months. Each month has <see cref="NameForms"/> items: the name, the short name, and both in
+    /// the form for a date with a day. This form can have a different start, e.g. <c>de març</c> in Catalan. A form is empty, if it
+    /// has only ASCII digits.
+    /// </summary>
+    private static string[] GetMonthNames(DateTimeFormatInfo format)
+    {
+        // The names of the other formats can change.
+        return format.IsReadOnly ? MonthNames.GetValue(format, Create) : Create(format);
+
+        static string[] Create(DateTimeFormatInfo format)
+        {
+            var names = new string[12 * NameForms];
+            string[][] forms = [format.MonthNames, format.AbbreviatedMonthNames, format.MonthGenitiveNames, format.AbbreviatedMonthGenitiveNames];
+            for (var i = 0; i < names.Length; ++i)
+            {
+                var name = forms[i % NameForms][i / NameForms];
+                names[i] = name.AsSpan().ContainsAnyExceptInRange('0', '9') ? name : string.Empty;
+            }
+
+            return names;
+        }
     }
 
     /// <summary>

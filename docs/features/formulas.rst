@@ -386,6 +386,7 @@ The functions read their arguments as Excel does:
   and the month has this day. Otherwise, it is the year. So ``"Mar 15"*1`` is 15 March of the current year in the culture
   ``en-US``, and 1 March 2015 in ``en-GB``.
 * A date without a year is in the current year. A year with two digits is between 1930 and 2029.
+  After 2029, the last two digits of the current year after the name of a month are the current year.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.
