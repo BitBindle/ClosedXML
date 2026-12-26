@@ -4,8 +4,8 @@ using ClosedXML.Parser;
 namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 /// <summary>
-/// A visitor that does not change the text of structured references. <see cref="CopyVisitor"/> writes them again and removes
-/// brackets that some names need, for example a name with a space at its start or with a colon.
+/// A visitor that does not change the text of structured references. <see cref="CopyVisitor"/> writes them again, so it removes
+/// spaces and brackets that a reference does not need.
 /// </summary>
 internal abstract class ColumnKeepingVisitor : CopyVisitor
 {

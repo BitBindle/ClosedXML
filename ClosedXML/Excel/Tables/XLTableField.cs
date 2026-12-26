@@ -626,9 +626,9 @@ namespace ClosedXML.Excel
         /// </summary>
         private string GetReferenceInTotal()
         {
-            // The parser does not accept a reference with only white space, and the calculation of the workbook would throw. The
-            // next name gives the total a reference again.
-            return string.IsNullOrWhiteSpace(LastReadName) ? XLHelper.RefError : ColumnReferenceVisitor.GetColumnReference(LastReadName);
+            // The calculation of the workbook would throw for a name that a reference can't have. The next name gives the total a
+            // reference again.
+            return ColumnReferenceVisitor.CanReferTo(LastReadName) ? ColumnReferenceVisitor.GetColumnReference(LastReadName) : XLHelper.RefError;
         }
 
         /// <summary>
