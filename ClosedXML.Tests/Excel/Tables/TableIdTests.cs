@@ -563,7 +563,7 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
-    public void Removed_table_outside_the_sheet_can_come_back([Values] bool hasHeaderRow)
+    public void Removed_table_outside_the_sheet_cannot_come_back([Values] bool hasHeaderRow)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -574,7 +574,10 @@ internal class TableIdTests
         ws.Tables.Remove("T");
         ws.Row(1).InsertRowsAbove(5);
 
-        Assert.DoesNotThrow(() => ws.Tables.Add(table));
+        // The save of a table without cells is not possible.
+        var exception = Assert.Throws<InvalidOperationException>(() => ws.Tables.Add(table));
+        Assert.AreEqual("The table 'T' has no cells in the sheet.", exception!.Message);
+        Assert.IsFalse(ws.Tables.Any());
     }
 
     [Test]
@@ -736,7 +739,7 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
-    public void Two_tables_that_come_back_at_the_same_address_move_with_their_cells()
+    public void Only_one_of_two_removed_tables_at_the_same_address_can_come_back()
     {
         using var file = CreateWorkbook();
         using var wb = new XLWorkbook(file);
@@ -746,14 +749,12 @@ internal class TableIdTests
         var second = ws.Range("A1:B3").CreateTable("Second");
         ws.Tables.Remove("Second");
 
-        // The second table takes the entry of the first table.
         ws.Tables.Add(first);
-        ws.Tables.Add(second);
+        Assert.Throws<InvalidOperationException>(() => ws.Tables.Add(second));
         ws.Row(1).InsertRowsAbove(2);
 
-        Assert.AreNotSame(first, second);
+        Assert.AreSame(first, ws.Tables.Single());
         Assert.AreEqual("A3:B5", first.RangeAddress.ToString());
-        Assert.AreEqual("A3:B5", second.RangeAddress.ToString());
     }
 
     [Test]
