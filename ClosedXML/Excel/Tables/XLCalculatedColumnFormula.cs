@@ -178,7 +178,8 @@ namespace ClosedXML.Excel
             if (cellText.Length == 0 || _cellText.Length == 0)
                 return false;
 
-            return ToR1C1(cellText, _origin) == ToR1C1(_cellText, _origin);
+            var converter = new TextConverter();
+            return converter.ToR1C1(cellText, _origin) == converter.ToR1C1(_cellText, _origin);
         }
 
         /// <summary>
@@ -248,6 +249,7 @@ namespace ClosedXML.Excel
             var dataCells = new Area(rows.First, origin.Column, rows.Last, origin.Column);
             var blankCount = dataCells.Height;
             string? firstFormula = null;
+            var converter = new TextConverter();
             XLRowFormulaPattern? pattern = null;
             using var enumerator = table.Worksheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(dataCells);
             while (enumerator.MoveNext())
@@ -260,7 +262,7 @@ namespace ClosedXML.Excel
                 if (pattern is not null && pattern.IsMatch(formula.A1, point.Row))
                     continue;
 
-                var formulaR1C1 = ToR1C1(formula.A1, point);
+                var formulaR1C1 = converter.ToR1C1(formula.A1, point);
                 if (firstFormula is null)
                 {
                     firstFormula = formulaR1C1;
@@ -275,14 +277,14 @@ namespace ClosedXML.Excel
             if (firstFormula is null)
                 return string.Empty;
 
-            return blankCount == 0 ? ToA1(firstFormula, origin) : null;
+            return blankCount == 0 ? converter.ToA1(firstFormula, origin) : null;
 
             XLRowFormulaPattern? CreatePattern(string formulaR1C1, Point point)
             {
                 var otherPoint = new Point(point.Row < XLHelper.MaxRowNumber ? point.Row + 1 : point.Row - 1, point.Column);
                 return XLRowFormulaPattern.Create(
-                    ToA1(formulaR1C1, point), point.Row,
-                    ToA1(formulaR1C1, otherPoint), otherPoint.Row);
+                    converter.ToA1(formulaR1C1, point), point.Row,
+                    converter.ToA1(formulaR1C1, otherPoint), otherPoint.Row);
             }
         }
 
@@ -294,7 +296,8 @@ namespace ClosedXML.Excel
             if (origin == newOrigin || text.Length == 0)
                 return text;
 
-            return ToA1(ToR1C1(text, origin), newOrigin);
+            var converter = new TextConverter();
+            return converter.ToA1(converter.ToR1C1(text, origin), newOrigin);
         }
 
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
@@ -302,20 +305,98 @@ namespace ClosedXML.Excel
             return text.Length == 0 ? text : XLCellFormula.ShiftText(text, field.OwnerTable.Worksheet.Name, origin, visitor);
         }
 
-        private static string ToR1C1(string formulaA1, Point origin) => Convert(formulaA1, FormulaConversionType.A1ToR1C1, origin);
-
-        private static string ToA1(string formulaR1C1, Point origin) => Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, origin);
-
-        private static string Convert(string text, FormulaConversionType type, Point origin)
+        /// <summary>
+        /// Converts formulas to R1C1 and back. The conversion of the parser writes the structured references again. For
+        /// example, it changes <c>T[[A]:[A]]</c> to <c>T[A]</c>. A user writes the first form to keep the column when Excel fills
+        /// the cells to the right. So a name replaces each structured reference during the conversion. The same text always gets the same
+        /// name, so the R1C1 texts of one converter are equal only if the structured references are equal.
+        /// </summary>
+        private sealed class TextConverter
         {
-            try
+            // The number is random, so no formula of a user has the name.
+            private const string NamePrefix = "_ClosedXML.Reference.5d0c1f7e93a84b26.";
+
+            private readonly Dictionary<string, string> _names = new();
+            private readonly Dictionary<string, string> _references = new();
+
+            internal string ToR1C1(string formulaA1, Point origin)
             {
-                return XLCellFormula.GetFormula(text, type, origin);
+                var text = formulaA1.Contains('[') ? Replace(formulaA1, origin, new HideVisitor(this)) : formulaA1;
+                return Convert(text, FormulaConversionType.A1ToR1C1, origin);
             }
-            catch (ParsingException)
+
+            internal string ToA1(string formulaR1C1, Point origin)
             {
-                // The parser cannot find the references of an unparsable formula. The formula stays the same.
-                return text;
+                var text = Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, origin);
+                return _references.Count > 0 ? Replace(text, origin, new ShowVisitor(this)) : text;
+            }
+
+            private static string Convert(string text, FormulaConversionType type, Point origin)
+            {
+                try
+                {
+                    return XLCellFormula.GetFormula(text, type, origin);
+                }
+                catch (ParsingException)
+                {
+                    // The parser cannot find the references of an unparsable formula. The formula stays the same.
+                    return text;
+                }
+            }
+
+            private static string Replace(string text, Point origin, CopyVisitor visitor)
+            {
+                return XLCellFormula.ShiftText(text, string.Empty, origin, visitor);
+            }
+
+            private string GetName(string reference)
+            {
+                if (_names.TryGetValue(reference, out var name))
+                    return name;
+
+                name = NamePrefix + _names.Count;
+                _names.Add(reference, name);
+                _references.Add(name, reference);
+                return name;
+            }
+
+            /// <summary>
+            /// Replaces the structured references with names.
+            /// </summary>
+            private sealed class HideVisitor(TextConverter converter) : CopyVisitor
+            {
+                public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+                {
+                    return Hide(ctx, range);
+                }
+
+                public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+                {
+                    return Hide(ctx, range);
+                }
+
+                public override TransformedSymbol ExternalStructureReference(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+                {
+                    return Hide(ctx, range);
+                }
+
+                private TransformedSymbol Hide(ModContext ctx, SymbolRange range)
+                {
+                    return TransformedSymbol.ToText(ctx.Formula, range, converter.GetName(ctx.Formula[range.Start..range.End]));
+                }
+            }
+
+            /// <summary>
+            /// Replaces the names with the structured references.
+            /// </summary>
+            private sealed class ShowVisitor(TextConverter converter) : CopyVisitor
+            {
+                public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
+                {
+                    return converter._references.TryGetValue(name.ToString(), out var reference)
+                        ? TransformedSymbol.ToText(ctx.Formula, range, reference + ctx.Formula[(range.Start + name.Length)..range.End])
+                        : base.Name(ctx, range, name);
+                }
             }
         }
     }

@@ -98,6 +98,8 @@ public class TrimmedRangeTests
     [TestCase("SUM(A1:A3:.A5)", "SUM(A1:A3:.A5)")]
     [TestCase("SUM(A1:.A3:.A5)", "SUM(A1:.A3:.A5)")]
     [TestCase("SUM(1:.3.:.5)", "SUM(1:.3.:.5)")]
+    [TestCase("SUM(A1:.A3:B4:.C5)", "SUM(A1:.A3:B4:.C5)")]
+    [TestCase("SUM(A1:.A3:B4.:C5)", "SUM(A1:.A3:B4.:C5)")]
     [TestCase("SUM(Sheet1!A1:.Sheet1!A3)", "SUM(Sheet1!A1:.Sheet1!A3)")]
     [TestCase("SUM(A1:.C1#)", "SUM(A1:.C1#)")]
     [TestCase("SUM(A1:.C10#)", "SUM(A1:.C10#)")]

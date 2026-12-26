@@ -318,6 +318,8 @@ public class TableFieldChangeTests
     [TestCase("a  b", "SUM(T[a  b])")]
     [TestCase("x:y", "SUM(T[[x:y]])")]
     [TestCase(":", "SUM(T[[:]])")]
+    [TestCase("\u00A0", "SUM(T[\u00A0])")]
+    [TestCase("\n", "SUM(T[\n])")]
     [TestCase("a,b", "SUM(T[a,b])")]
     [TestCase("2024", "SUM(T[2024])")]
     [TestCase("a\nb", "SUM(T[a\nb])")]
@@ -350,7 +352,7 @@ public class TableFieldChangeTests
     }
 
     [TestCase(" ")]
-    [TestCase("\u00A0")]
+    [TestCase("  ")]
     [Issue("230")]
     public void Reference_that_cannot_have_the_new_name_becomes_an_error(string name)
     {

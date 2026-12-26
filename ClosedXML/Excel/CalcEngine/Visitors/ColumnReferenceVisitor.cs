@@ -15,9 +15,9 @@ internal abstract class ColumnReferenceVisitor : CopyVisitor
     private static readonly string[] _quotedCharacters = ["'", "#", "[", "]"];
 
     /// <summary>
-    /// Can a structured reference have the name of the field? The parser does not accept a name that has only white space.
+    /// Can a structured reference have the name of the field? The parser does not accept a name that has only spaces.
     /// </summary>
-    internal static bool CanReferTo(string fieldName) => !string.IsNullOrWhiteSpace(fieldName);
+    internal static bool CanReferTo(string fieldName) => !fieldName.AsSpan().Trim(' ').IsEmpty;
 
     /// <summary>
     /// Get the reference to one column without the name of the table.

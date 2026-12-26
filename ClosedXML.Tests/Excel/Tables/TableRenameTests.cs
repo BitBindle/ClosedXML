@@ -409,7 +409,8 @@ public class TableRenameTests
         }, "D2"),
     ];
 
-    private const string Formula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+[[ z]]+[1]!T[[ z]]+";
+    // The reference Other[[X]:[X]] keeps its column when Excel fills the cells to the right.
+    private const string Formula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+SUM(Other[[X]:[X]])+[[ z]]+[1]!T[[ z]]+";
 
     private static void SetFormulas(IXLWorksheet ws, string column)
     {
