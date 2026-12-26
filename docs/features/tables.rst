@@ -206,6 +206,11 @@ the text of `INDIRECT`.
 A removed table and the object from `IXLRange.AsTable` are not in the list of the sheet. A new name of such an object does
 not change the formulas. The totals with a function get the new name when a sheet gets the table again.
 
+A formula can also have only the name of the table, for example `=SUM(PastrySales)`. This is the data of the table without
+the header row and the totals row. A set of a cell formula or of a defined name adds the brackets that a file has, so
+`FormulaA1` is `SUM(PastrySales[])`. A defined name with the same text has priority. The table and the defined name must be
+in the workbook before the set.
+
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 
@@ -362,6 +367,12 @@ Totals
 Table can display a totals row. Totals row usually contains formulas that
 summarize the field values. Whether the totals row is displayed or not is
 determined by the `IXLTable.ShowTotalsRow` property.
+
+Two tables cannot have the same cells. The totals row moves the cells below the
+table down. A table below moves only if the first table has all its columns.
+Otherwise the property throws an ``InvalidOperationException`` if the totals row
+would be in the other table. An insert, a delete and ``AppendData`` have the same
+rule. The autofilter of the sheet has the same rule as a table.
 
 Methods that modify totals row will throw an exception if the table doesn't
 show totals row.

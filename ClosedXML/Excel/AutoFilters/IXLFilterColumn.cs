@@ -37,6 +37,10 @@ namespace ClosedXML.Excel
     /// <para>
     /// Whenever filter configuration changes, the filters are immediately reapplied.
     /// </para>
+    /// <para>
+    /// A new filter enables a disabled autofilter. If the range of the autofilter then overlaps a table of the sheet, the method
+    /// throws an <see cref="InvalidOperationException"/> and the column does not change.
+    /// </para>
     /// </summary>
     public interface IXLFilterColumn
     {

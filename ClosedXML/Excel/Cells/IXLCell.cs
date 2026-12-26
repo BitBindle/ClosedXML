@@ -101,7 +101,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Setter trims the formula and if formula starts with an <c>=</c>, it is removed. If the
         /// formula contains unprefixed future function (e.g. <c>CONCAT</c>), it will be correctly
-        /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
+        /// prefixed (e.g. <c>_xlfn.CONCAT</c>). The name of a table gets the brackets of a file, e.g.
+        /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>.
         /// </remarks>
         /// <value>The formula with A1 references.</value>
         /// <exception cref="InvalidOperationException">
@@ -117,7 +118,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Setter trims the formula and if formula starts with an <c>=</c>, it is removed. If the
         /// formula contains unprefixed future function (e.g. <c>CONCAT</c>), it will be correctly
-        /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
+        /// prefixed (e.g. <c>_xlfn.CONCAT</c>). The name of a table gets the brackets of a file, e.g.
+        /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>.
         /// </remarks>
         /// <value>The formula with R1C1 references.</value>
         /// <exception cref="InvalidOperationException">
@@ -353,6 +355,10 @@ namespace ClosedXML.Excel
         /// Deletes the current cell and shifts the surrounding cells according to the shiftDeleteCells parameter.
         /// </summary>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         void Delete(XLShiftDeletedCells shiftDeleteCells);
 
         /// <summary>
@@ -419,7 +425,8 @@ namespace ClosedXML.Excel
         ///         to <c>decimal</c> keeps at most 15 significant digits, for example <c>12345678901234567.89m</c>
         ///         gives <c>12345678901234600m</c>.</item>
         ///   <item>String - sets the result to a text representation of a cell value (using current culture).</item>
-        ///   <item>DateTime - uses a logic of <see cref="XLCellValue.TryConvert(out DateTime)"/></item>
+        ///   <item>DateTime - uses a logic of <see cref="XLCellValue.TryConvert(out DateTime)"/>. A number is a serial date of the
+        ///         date system of the workbook, see <see cref="IXLWorkbook.Use1904DateSystem"/>.</item>
         ///   <item>TimeSpan - uses a logic of <see cref="XLCellValue.TryConvert(out TimeSpan, System.Globalization.CultureInfo)"/></item>
         ///   <item>XLError - if the value is of type <see cref="XLDataType.Error"/>, it will return the value.</item>
         ///   <item>Enum - tries to parse a value to a member by comparing the text of a cell value and a member name.</item>
@@ -503,12 +510,44 @@ namespace ClosedXML.Excel
         /// </remarks>
         IXLRichText GetRichText();
 
+        /// <summary>
+        /// Inserts cells above this cell. This cell and the cells below it move down.
+        /// </summary>
+        /// <param name="numberOfRows">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsAbove(int numberOfRows);
 
+        /// <summary>
+        /// Inserts cells to the right of this cell. The cells to the right of it move right.
+        /// </summary>
+        /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsAfter(int numberOfColumns);
 
+        /// <summary>
+        /// Inserts cells to the left of this cell. This cell and the cells to the right of it move right.
+        /// </summary>
+        /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsBefore(int numberOfColumns);
 
+        /// <summary>
+        /// Inserts cells below this cell. The cells below it move down.
+        /// </summary>
+        /// <param name="numberOfRows">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsBelow(int numberOfRows);
 
         /// <summary>
@@ -559,7 +598,10 @@ namespace ClosedXML.Excel
         /// The method removes the formulas of the written cells. If a record throws, the sheet can keep the headings and the records
         /// before it.
         /// </remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// A written cell is a part of an array formula or a data table with more than one cell. Or the new table overlaps a
+        /// different table or the filter of the sheet. The method then writes no cell.
+        /// </exception>
         IXLTable InsertTable<T>(IEnumerable<T> data);
 
         /// <summary>
@@ -579,7 +621,7 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
-        /// more than one cell.
+        /// more than one cell. Or the new table overlaps a different table or the filter of the sheet. The method then writes no cell.
         /// </exception>
         IXLTable InsertTable<T>(IEnumerable<T> data, Boolean createTable);
 
@@ -592,7 +634,10 @@ namespace ClosedXML.Excel
         /// The method removes the formulas of the written cells. If a record throws, the sheet can keep the headings and the records
         /// before it.
         /// </remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// A written cell is a part of an array formula or a data table with more than one cell. Or the new table overlaps a
+        /// different table or the filter of the sheet. The method then writes no cell.
+        /// </exception>
         IXLTable InsertTable<T>(IEnumerable<T> data, String? tableName);
 
         /// <summary>
@@ -612,7 +657,7 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
-        /// more than one cell.
+        /// more than one cell. Or the new table overlaps a different table or the filter of the sheet. The method then writes no cell.
         /// </exception>
         IXLTable InsertTable<T>(IEnumerable<T> data, String? tableName, Boolean createTable);
 
@@ -623,7 +668,10 @@ namespace ClosedXML.Excel
         /// <param name="data">The table data.</param>
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// A written cell is a part of an array formula or a data table with more than one cell. Or the new table overlaps a
+        /// different table or the filter of the sheet. The method then writes no cell.
+        /// </exception>
         IXLTable? InsertTable(DataTable? data);
 
         /// <summary>
@@ -643,7 +691,7 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
-        /// more than one cell.
+        /// more than one cell. Or the new table overlaps a different table or the filter of the sheet. The method then writes no cell.
         /// </exception>
         IXLTable? InsertTable(DataTable? data, Boolean createTable);
 
@@ -654,7 +702,10 @@ namespace ClosedXML.Excel
         /// <param name="tableName">Name of the table.</param>
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
-        /// <exception cref="InvalidOperationException">A written cell is a part of an array formula or a data table with more than one cell.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// A written cell is a part of an array formula or a data table with more than one cell. Or the new table overlaps a
+        /// different table or the filter of the sheet. The method then writes no cell.
+        /// </exception>
         IXLTable? InsertTable(DataTable? data, String? tableName);
 
         /// <summary>
@@ -674,7 +725,7 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
-        /// more than one cell.
+        /// more than one cell. Or the new table overlaps a different table or the filter of the sheet. The method then writes no cell.
         /// </exception>
         IXLTable? InsertTable(DataTable? data, String? tableName, Boolean createTable);
 

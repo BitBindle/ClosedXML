@@ -48,6 +48,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal const int Calendar1904Offset = 1462;
 
+        /// <summary>
+        /// The first day of the 1904 calendar. It has the serial date 0.
+        /// </summary>
+        internal static readonly DateTime Calendar1904Epoch = new(1904, 1, 1);
+
         public static Encoding NoBomUTF8 = new UTF8Encoding(false);
 
         public static String LastCell { get { return $"{MaxColumnLetter}{MaxRowNumber}"; } }
@@ -351,8 +356,15 @@ namespace ClosedXML.Excel
             return range.Contains('-') ? range.Replace('-', ':').Split(':') : range.Split(':');
         }
 
+        /// <param name="insertFunc">The method that inserts the rows.</param>
+        /// <param name="tableRange">The data rows of the table.</param>
+        /// <param name="oldRow">The range that gets the new rows above it or below it.</param>
+        /// <param name="firstNewRow">The first new row.</param>
+        /// <param name="numberOfRows">The number of new rows.</param>
+        /// <param name="expandTable">Do the new rows below the last row become rows of the table?</param>
         internal static IXLTableRows InsertRowsWithoutEvents(Func<int, bool, IXLRangeRows> insertFunc,
-                                                             XLTableRange tableRange, Int32 numberOfRows,
+                                                             XLTableRange tableRange, XLRangeAddress oldRow,
+                                                             Int32 firstNewRow, Int32 numberOfRows,
                                                              Boolean expandTable)
         {
             var ws = tableRange.Worksheet;
@@ -361,6 +373,19 @@ namespace ClosedXML.Excel
             var oldArea = table.RangeAddress.IsValid ? table.Area : (Area?)null;
             var rows = new XLTableRows(ws);
             using var filterChange = ws.BeginFilterChange();
+
+            // The table gets the new rows after the insert, so the check of the insert does not know the new area of the table. The
+            // caller can also hold a row that has fewer columns than the table.
+            var isInTable = oldRow.IsValid && oldArea is { } oldTable && firstNewRow >= oldTable.TopRow + (table.ShowHeaderRow ? 1 : 0) &&
+                            firstNewRow <= oldTable.BottomRow + 1 && oldRow.FirstAddress.ColumnNumber <= oldTable.RightColumn &&
+                            oldRow.LastAddress.ColumnNumber >= oldTable.LeftColumn;
+
+            // An insert above the first row of a table without a header row expands the table, also if the table has a totals row.
+            var isAboveTable = !table.ShowHeaderRow && oldArea is { } tableArea && firstNewRow == tableArea.TopRow &&
+                               oldRow.FirstAddress.ColumnNumber <= tableArea.LeftColumn && oldRow.LastAddress.ColumnNumber >= tableArea.RightColumn;
+            if ((expandTable || isAboveTable) && isInTable && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
+                table.ThrowIfNewRowsOverlap(firstNewRow, numberOfRows, oldRow.FirstAddress.ColumnNumber, oldRow.LastAddress.ColumnNumber);
+
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 
@@ -457,6 +482,28 @@ namespace ClosedXML.Excel
         {
             const double msPerDay = 24 * 60 * 60 * 1000;
             return d > -657435 && d * msPerDay + 0.5 < 2958466 * msPerDay;
+        }
+
+        /// <summary>
+        /// Convert a serial date of the 1904 calendar. As <see cref="DateTime.FromOADate"/>, the method rounds to milliseconds.
+        /// </summary>
+        /// <returns><c>false</c>, if a <see cref="DateTime"/> can't have the date.</returns>
+        internal static bool TryGetDate1904(double serialDate, out DateTime date)
+        {
+            // An OLE Automation date starts at 0100-01-01. The time of a negative serial date goes forward here. But
+            // IsValidOADateNumber also accepts the numbers of the first day with a time that goes backward.
+            const int firstDay = -657434;
+            var serialDate1900 = serialDate + Calendar1904Offset;
+            if (serialDate1900 < firstDay || !serialDate1900.IsValidOADateNumber())
+            {
+                date = default;
+                return false;
+            }
+
+            // FromOADate also subtracts the time from the day of a negative number, so convert only the part of the day.
+            var day = Math.Floor(serialDate);
+            date = Calendar1904Epoch.AddDays(day) + (DateTime.FromOADate(serialDate - day) - DateTime.FromOADate(0));
+            return true;
         }
 
         /// <summary>

@@ -296,7 +296,11 @@ namespace ClosedXML.Excel
         /// </summary>
         private IEnumerable<double> GetColumnNumbers()
         {
-            return GetColumnCells().Where(static c => c.CachedValue.IsUnifiedNumber).Select(static c => c.CachedValue.GetUnifiedNumber());
+            foreach (var cell in GetColumnCells())
+            {
+                if (XLFilter.TryGetNumber(cell, out var number))
+                    yield return number;
+            }
         }
 
         /// <summary>
@@ -406,8 +410,9 @@ namespace ClosedXML.Excel
 
         private void ResetFilter(XLFilterType type)
         {
-            Clear(false);
+            // The set can throw, so the column must still have its condition.
             _autoFilter.IsEnabled = true;
+            Clear(false);
             FilterType = type;
         }
 

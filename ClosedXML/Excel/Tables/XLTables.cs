@@ -46,7 +46,18 @@ namespace ClosedXML.Excel
             return false;
         }
 
-        public void Add(IXLTable table) => Add((XLTable)table, readCells: true);
+        public void Add(IXLTable table)
+        {
+            var xlTable = (XLTable)table;
+
+            // After the remove of the table, a shift can delete its cells or move them out of the sheet. The save needs the cells.
+            if (!xlTable.RangeAddress.IsValid)
+                throw new InvalidOperationException($"The table '{xlTable.Name}' has no cells in the sheet.");
+
+            // A table that the user removed can have cells of a newer table or of a newer filter now.
+            xlTable.Worksheet.CheckRangeNotOverlappingOtherEntities(xlTable, resizedTable: xlTable);
+            Add(xlTable, readCells: true);
+        }
 
         /// <param name="xlTable">The table.</param>
         /// <param name="readCells">
@@ -185,6 +196,14 @@ namespace ClosedXML.Excel
         internal bool TryGetTable(string tableName, [NotNullWhen(true)] out XLTable? table)
         {
             return _tables.TryGetValue(tableName, out table);
+        }
+
+        /// <summary>
+        /// Does the sheet have a table with the name? Unlike the method with a <see cref="string"/>, the search needs no new text.
+        /// </summary>
+        internal bool Contains(ReadOnlySpan<char> name)
+        {
+            return _tables.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(name);
         }
 
         /// <summary>

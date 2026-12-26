@@ -1380,7 +1380,18 @@ namespace ClosedXML.Excel
             _disposed = true;
         }
 
-        public Boolean Use1904DateSystem { get; set; }
+        public Boolean Use1904DateSystem
+        {
+            get;
+            set
+            {
+                if (field == value)
+                    return;
+
+                field = value;
+                _calcEngine?.OnDateSystemChanged(this);
+            }
+        }
 
         public XLWorkbook SetUse1904DateSystem()
         {
@@ -1457,7 +1468,8 @@ namespace ClosedXML.Excel
         public XLCellValue Evaluate(String expression)
         {
             ThrowIfDisposed();
-            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), this, recursive: true).ToCellValue();
+            var formula = FormulaTransformation.AddTableBrackets(FormulaTransformation.FixLocalNames(expression), this, null);
+            return CalcEngine.EvaluateFormula(formula, this, recursive: true).ToCellValue();
         }
 
         /// <summary>
