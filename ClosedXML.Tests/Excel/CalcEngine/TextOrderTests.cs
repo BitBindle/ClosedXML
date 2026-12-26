@@ -204,7 +204,7 @@ internal class TextOrderTests
         Assert.AreEqual(2, ws.Evaluate("COUNTIF(A1:A3,\"strasse*\")"));
 
         // Excel does not accept a criterion with more than 255 characters.
-        Assert.AreEqual(0, ws.Evaluate("COUNTIF(A4,A4)"));
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("COUNTIF(A4,A4)"));
     }
 
     [Test]

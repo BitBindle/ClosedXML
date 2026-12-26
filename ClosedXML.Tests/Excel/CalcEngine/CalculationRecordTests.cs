@@ -121,22 +121,21 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("PROPER(\"\u0131\")", Locale)]
         [TestCase("UPPER(\"a\")&LOWER(\"B\")&PROPER(\"c\")")]
         // A lookup text or a criterion longer than 255 characters.
-        [TestCase("MATCH(REPT(\"a\",256),A1:A3,0)", Engine)]
+        [TestCase("MATCH(REPT(\"a\",256),A1:A3,0)")]
         [TestCase("MATCH(REPT(\"a\",255),A1:A3,0)")]
-        [TestCase("COUNTIF(A1:A3,REPT(\"a\",256))", Engine)]
-        [TestCase("COUNTIF(A1:A3,REPT(\"a\",255))")]
-        // A wildcard pattern with a ~ that is not followed by *, ? or ~.
-        [TestCase("COUNTIF(A1:A3,\"a~b\")", Engine)]
-        [TestCase("COUNTIF(A1:A3,\"a~\")", Engine)]
-        [TestCase("VLOOKUP(\"p~ear\",A1:B3,2,FALSE)", Engine)]
+        [TestCase("COUNTIF(A1:A3,REPT(\"a\",256))")]
+        [TestCase("DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))", Engine)]
+        // A ~ in a criterion or in a pattern.
+        [TestCase("COUNTIF(A1:A3,\"a~b\")")]
+        [TestCase("VLOOKUP(\"p~ear\",A1:B3,2,FALSE)")]
         [TestCase("COUNTIF(A1:A3,\"a~*~?~~\")")]
         // A label of a database function, when the label and a column both have the letter i. A text criterion with a
         // ~ at the end.
         [TestCase("DCOUNTA(D1:D2,\"KIWI\",A1:A3)", Locale)]
         [TestCase("DCOUNTA({\"pear\";1},\"pear\",{\"pear\";\"a~\"})", Engine)]
         // Each kind once for each cell, in the order of the kinds.
-        [TestCase("\"1\"+\"2\"+LEN(1)+COUNTIF(A1:A3,\"a~b\")+COUNTIF(A1:A3,REPT(\"a\",256))", Locale, Engine)]
-        [TestCase("COUNTIF(A1:A3,\"a~b\")+(\"1\"+0)", Locale, Engine)]
+        [TestCase("\"1\"+\"2\"+LEN(1)+COUNTIF(A1:A3,\"a~b\")+DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))", Locale, Engine)]
+        [TestCase("DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))+(\"1\"+0)", Locale, Engine)]
         [TestCase("1+2")]
         public void Formula_gives_records_of_its_operations(string formula, params string[] expected)
         {
@@ -263,7 +262,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Exception_of_the_collection_stops_the_recalculation()
         {
             // An exception of the collection is not a failure of the formula, so it goes to the caller.
-            using var wb = Workbook("\"1\"+COUNTIF(A1:A3,\"a~b\")");
+            using var wb = Workbook("\"1\"+DCOUNTA(A1:A3,1,{\"a\";\"a~\"})");
             var added = 0;
             var records = new CallbackCollection<XLCalculationRecord>(_ =>
             {
@@ -282,7 +281,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Recalculation_of_another_workbook_during_a_recalculation_gives_no_records()
         {
-            using var other = Workbook("COUNTIF(A1:A3,\"a~b\")&TEXT(1,\"0\")");
+            using var other = Workbook("COUNTIF(A1:A3,\"a\")&TEXT(1,\"0\")");
             using var wb = Workbook("\"1\"+0");
             wb.Worksheet(1).Cell("E2").FormulaA1 = "\"2\"+0";
             var records = new CallbackCollection<XLCalculationRecord>(_ => other.RecalculateAllFormulas());

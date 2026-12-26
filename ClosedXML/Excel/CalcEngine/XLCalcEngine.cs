@@ -404,11 +404,11 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Call after the workbook has a new file. Each formula that can call <c>CELL</c> becomes dirty.
+        /// Call after the workbook has a new file. Each formula that can call <c>CELL</c> or <c>INDIRECT</c> becomes dirty.
         /// </summary>
         internal void OnFileNameChanged(XLWorkbook wb)
         {
-            OnFunctionSettingChanged(wb, CalculationSettings.FileName, "CELL");
+            OnFunctionSettingChanged(wb, CalculationSettings.FileName, "CELL", "INDIRECT");
         }
 
         /// <summary>
@@ -421,11 +421,11 @@ namespace ClosedXML.Excel.CalcEngine
             return OnFunctionSettingChanged(wb, CalculationSettings.FormulaText, "FORMULATEXT");
         }
 
-        private bool OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, string functionName)
+        private bool OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, params string[] functionNames)
         {
-            // Few workbooks have the function. Without it, a loaded workbook does not need the dependency tree, and a
+            // Few workbooks have one of the functions. Without them, a loaded workbook does not need the dependency tree, and a
             // formula with unknown dependencies keeps its result.
-            if (!HasCleanFormulas || !ContainsText(wb, functionName))
+            if (!HasCleanFormulas || !ContainsText(wb, functionNames))
                 return false;
 
             OnContentChanged();
@@ -442,10 +442,10 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Does the text of a formula or of a defined name contain the <paramref name="functionName"/>? The text can also be
-        /// a part of a different name.
+        /// Does the text of a formula or of a defined name contain one of the <paramref name="functionNames"/>? The text can also
+        /// be a part of a different name.
         /// </summary>
-        private static bool ContainsText(XLWorkbook wb, string functionName)
+        private static bool ContainsText(XLWorkbook wb, string[] functionNames)
         {
             if (NamesContainText(wb.DefinedNamesInternal))
                 return true;
@@ -458,14 +458,16 @@ namespace ClosedXML.Excel.CalcEngine
                 using var enumerator = sheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(Area.Full);
                 while (enumerator.MoveNext())
                 {
-                    if (enumerator.Current?.A1.Contains(functionName, StringComparison.OrdinalIgnoreCase) == true)
+                    if (enumerator.Current is { } formula && ContainsName(formula.A1))
                         return true;
                 }
             }
 
             return false;
 
-            bool NamesContainText(XLDefinedNames names) => names.Any<XLDefinedName>(x => x.RefersTo.Contains(functionName, StringComparison.OrdinalIgnoreCase));
+            bool NamesContainText(XLDefinedNames names) => names.Any<XLDefinedName>(x => ContainsName(x.RefersTo));
+
+            bool ContainsName(string formula) => functionNames.Any(x => formula.Contains(x, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
