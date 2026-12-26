@@ -338,10 +338,12 @@ The functions read their arguments as Excel does:
 * A number in a text can have spaces between its parts, e.g. ``"( 10 % )"*1`` is ``-0.1`` and ``"- 5"*1`` is ``-5``. A
   currency and a percent sign in the same text give ``#VALUE!``.
 * Two numbers with ``/`` or ``-`` between them are a date, e.g. ``"1/2"*1``. The order of the culture decides if the first
-  number is the month or the day. If this is not a date, the numbers are a month and a year, e.g. ``"3/2020"*1``.
+  number is the month or the day. If this is not a date, the numbers are a month and a year, e.g. ``"3/2020"*1`` in the
+  culture ``en-US``. A culture with the year first needs the year first here too, e.g. ``"2020/3"*1``.
 * The name of a month needs its first three letters. It can be with a day, with a year or with both, e.g. ``"1jan5"*1``,
   ``"jan 2020"*1`` and ``"1 sept, 2020"*1``. A number after the name is the day if the culture does not have the day first
-  and the month has this day. Otherwise, it is the year.
+  and the month has this day. Otherwise, it is the year. So ``"Mar 15"*1`` is 15 March of the current year in the culture
+  ``en-US``, and 1 March 2015 in ``en-GB``.
 * A date without a year is in the current year. A year with two digits is between 1930 and 2029.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives

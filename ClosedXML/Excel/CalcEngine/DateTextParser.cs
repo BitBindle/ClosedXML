@@ -180,10 +180,12 @@ internal static class DateTextParser
             if (count == fields.Length)
                 return 0;
 
-            int value;
             int digitCount;
-            int length;
-            if (char.IsAsciiDigit(text[0]))
+            if (TryReadMonthName(text, culture, out var value, out var length))
+            {
+                digitCount = 0;
+            }
+            else if (char.IsAsciiDigit(text[0]))
             {
                 // A year has at most four digits.
                 const int maxDigits = 4;
@@ -245,7 +247,46 @@ internal static class DateTextParser
     }
 
     /// <summary>
-    /// Get the number of a month. A name can be short, but it needs three letters or more, e.g. <c>sept</c>.
+    /// Read the complete name of a month. The name can have a point (<c>mar.</c> in Portuguese), a space and a digit (<c>tháng 3</c>
+    /// in Vietnamese), or a combining mark (Hindi). A culture can have a number as the short name, but the parser reads it as a number.
+    /// </summary>
+    /// <returns>Does the text start with such a name? The longest name is the result.</returns>
+    private static bool TryReadMonthName(ReadOnlySpan<char> text, CultureInfo culture, out int month, out int length)
+    {
+        month = 0;
+        length = 0;
+        var format = culture.DateTimeFormat;
+
+        // The form of the name in a date can have a different first letter, e.g. "de març" in Catalan. A name that starts with a
+        // digit has only one form, e.g. "3월" in Korean. So a number does not need the two properties that copy an array.
+        var startsWithDigit = char.IsAsciiDigit(text[0]);
+        var genitiveNames = startsWithDigit ? null : format.MonthGenitiveNames;
+        var genitiveAbbreviations = startsWithDigit ? null : format.AbbreviatedMonthGenitiveNames;
+        for (var i = 1; i <= 12; ++i)
+        {
+            foreach (var name in (ReadOnlySpan<string?>)[format.GetMonthName(i), format.GetAbbreviatedMonthName(i), genitiveNames?[i - 1], genitiveAbbreviations?[i - 1]])
+            {
+                if (name is null || !CanHaveSameStart(name, text) || !name.AsSpan().ContainsAnyExceptInRange('0', '9'))
+                    continue;
+
+                if (culture.CompareInfo.IsPrefix(text, name, CompareOptions.IgnoreCase, out var nameLength) && nameLength > length && !ContinuesName(text, nameLength))
+                {
+                    month = i;
+                    length = nameLength;
+                }
+            }
+        }
+
+        return month != 0;
+
+        // The next digit can belong to the name of a different month, e.g. the text "tháng 15".
+        static bool ContinuesName(ReadOnlySpan<char> text, int length) =>
+            length < text.Length && (char.IsAsciiDigit(text[length - 1]) ? char.IsAsciiDigit(text[length]) : char.IsLetter(text[length - 1]) && char.IsLetter(text[length]));
+    }
+
+    /// <summary>
+    /// Get the number of a month from the start of its name. It needs three letters or more, e.g. <c>sept</c>. The short name of the
+    /// culture can also be without its point.
     /// </summary>
     /// <returns>
     /// The number, or 0 if no month has the name. It is also 0 for the start of more than one name. For example, each month in
@@ -272,11 +313,7 @@ internal static class DateTextParser
             if (name.Length < minLength || !CanHaveSameStart(fullName, name))
                 continue;
 
-            var genitiveName = format.MonthGenitiveNames[month - 1];
-            if (compareInfo.Compare(fullName, name, CompareOptions.IgnoreCase) == 0 || compareInfo.Compare(genitiveName, name, CompareOptions.IgnoreCase) == 0)
-                return month;
-
-            if (compareInfo.IsPrefix(fullName, name, CompareOptions.IgnoreCase) || compareInfo.IsPrefix(genitiveName, name, CompareOptions.IgnoreCase))
+            if (compareInfo.IsPrefix(fullName, name, CompareOptions.IgnoreCase) || compareInfo.IsPrefix(format.MonthGenitiveNames[month - 1], name, CompareOptions.IgnoreCase))
             {
                 isAmbiguous = result != 0;
                 result = month;

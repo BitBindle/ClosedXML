@@ -340,7 +340,8 @@ namespace ClosedXML.Excel.CalcEngine
         internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number, bool isCurrency = false)
         {
             var format = culture.NumberFormat;
-            if (format.CurrencyDecimalSeparator == format.NumberDecimalSeparator && format.CurrencyGroupSeparator == format.NumberGroupSeparator)
+            if (!HasOtherSeparator(text, format.CurrencyDecimalSeparator, format.NumberDecimalSeparator) &&
+                !HasOtherSeparator(text, format.CurrencyGroupSeparator, format.NumberGroupSeparator))
                 return TryParseNumber(text, styles, format, out number);
 
             if (!isCurrency && TryParseNumber(text, styles, format, out number))
@@ -350,6 +351,9 @@ namespace ClosedXML.Excel.CalcEngine
             currencyFormat.NumberDecimalSeparator = format.CurrencyDecimalSeparator;
             currencyFormat.NumberGroupSeparator = format.CurrencyGroupSeparator;
             return TryParseNumber(text, styles, currencyFormat, out number) || (isCurrency && TryParseNumber(text, styles, format, out number));
+
+            static bool HasOtherSeparator(ReadOnlySpan<char> text, string currencySeparator, string numberSeparator) =>
+                currencySeparator != numberSeparator && text.Contains(currencySeparator, StringComparison.Ordinal);
         }
 
         private static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, NumberFormatInfo format, out double number)
@@ -509,37 +513,6 @@ namespace ClosedXML.Excel.CalcEngine
             "d-MMM-yyyy H:m:s", "d-MMMM-yyyy H:m:s", "d-MMM-yy H:m:s", "d-MMMM-yy H:m:s",
         };
 
-        private static readonly string[] DateFormat16Patterns = { "d-MMM yyyy", "d-MMMM yyyy" };
-
-        private static readonly string[] DateFormat17Patterns = { "MMM-y", "MMMM-y" };
-
-        private static readonly string[] MonthDayPatterns = { "MMM d yyyy", "MMMM d yyyy" };
-
-        /// <summary>
-        /// Parse a text of a day and a month without a year (e.g. <c>5-Jul</c> or <c>JAN 1</c>). The .NET parser takes
-        /// a missing year from the system clock, so the method adds the year of the <paramref name="timeProvider"/> to
-        /// the text.
-        /// </summary>
-        /// <param name="text">The text to parse.</param>
-        /// <param name="patterns">Patterns of a day and a month, each followed by <c> yyyy</c>.</param>
-        /// <param name="culture">The culture of the names of months. It has the Gregorian calendar.</param>
-        /// <param name="style">The style of the parse.</param>
-        /// <param name="timeProvider">The clock that gives the year.</param>
-        /// <param name="date">The parsed date.</param>
-        private static bool TryParseWithClockYear(string text, string[] patterns, CultureInfo culture, DateTimeStyles style, TimeProvider timeProvider, out DateTime date)
-        {
-            var year = CalculationRecorder.GetLocalNow(timeProvider).Year;
-            Span<char> yearText = stackalloc char[11];
-            year.TryFormat(yearText, out var yearLength, provider: CultureInfo.InvariantCulture);
-
-            var length = text.Length + 1 + yearLength;
-            Span<char> buffer = length <= 128 ? stackalloc char[128] : new char[length];
-            text.AsSpan().CopyTo(buffer);
-            buffer[text.Length] = ' ';
-            yearText[..yearLength].CopyTo(buffer[(text.Length + 1)..]);
-            return DateTime.TryParseExact(buffer[..length], patterns, culture, style, out date);
-        }
-
         public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
             serialDateTime = default;
@@ -653,7 +626,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return ToSerialDate(DateTextParser.LimitTwoDigitYear(dateFormat14Or22, text), out serialDateTime);
             }
 
-            // Dates with two or three fields. The name of a month can have only letters.
+            // Dates with two or three fields, e.g. format 16 'd-mmm' and format 17 'mmm-yy'.
             if (DateTextParser.TryParse(text, culture, timeProvider, out var date))
                 return TryGetSerialDate(date, use1904DateSystem, out serialDateTime);
 
@@ -665,35 +638,6 @@ namespace ClosedXML.Excel.CalcEngine
             if (DateTime.TryParseExact(text, dateFormat15Patterns, culture, dateStyle, out var dateFormat15))
             {
                 return ToSerialDate(DateTextParser.LimitTwoDigitYear(dateFormat15, text), out serialDateTime);
-            }
-
-            // Since format doesn't have a year, it uses the year of the clock
-            // Format 16 'd-mmm'. The patterns have a literal '-', so skip the work for a text without it, e.g. for
-            // each text cell of SUMIF.
-            if (text.IndexOf('-') >= 0 && TryParseWithClockYear(text, DateFormat16Patterns, culture, dateStyle, timeProvider, out var dateFormat16))
-            {
-                return ToSerialDate(dateFormat16, out serialDateTime);
-            }
-
-            // Month and a number. In some cultures, the culture date parsing will interpret this pattern as MMM-dd, but
-            // that depends on culture date patterns above. Use MMM and MMMM to encompass both abbreviation and full name.
-            // Format 17 'mmm-yy'
-            if (DateTime.TryParseExact(text, DateFormat17Patterns, culture, dateStyle, out var dateFormat17))
-            {
-                // After 2029, the last two digits of the year of the clock are this year.
-                const int century = 100;
-                dateFormat17 = DateTextParser.LimitTwoDigitYear(dateFormat17, text);
-                if (dateFormat17.Year + century == CalculationRecorder.GetLocalNow(timeProvider).Year)
-                    dateFormat17 = dateFormat17.AddYears(century);
-
-                return ToSerialDate(dateFormat17, out serialDateTime);
-            }
-
-            // The name of a month and a day without a year, as Excel reads "JAN 1" or "DEC1" in en-US. As for
-            // format 16, the parse uses the year of the clock. Only a text that starts with a letter can match.
-            if (text.Length > 0 && char.IsLetter(text[0]) && TryParseWithClockYear(text, MonthDayPatterns, culture, dateStyle, timeProvider, out var monthDay))
-            {
-                return ToSerialDate(monthDay, out serialDateTime);
             }
 
             serialDateTime = default;
