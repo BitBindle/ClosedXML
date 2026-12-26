@@ -415,7 +415,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Unary plus doesn't convert to a number, so the type and the value stay. A reference to more than one cell is an
-        /// operand as in other operators, so the result is one cell or an array of the values.
+        /// operand as in other operators. The result is one cell or an array of the values.
         /// </summary>
         public AnyValue UnaryPlus(CalcContext context)
         {

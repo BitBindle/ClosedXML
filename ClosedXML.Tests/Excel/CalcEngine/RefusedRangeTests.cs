@@ -202,6 +202,24 @@ public class RefusedRangeTests
             Assert.AreEqual(expected, ws.Cell("L3").Value);
     }
 
+    // The cell J2 uses the weekend in A2, and the array formula has one result for each weekend. Not recorded.
+    [TestCase("WORKDAY.INTL(3,1,$A$1:$A$3)", 6, 4)]
+    [TestCase("NETWORKDAYS.INTL(3,6,$A$1:$A$3)", 2, 4)]
+    public void Weekend_can_be_a_range(string formula, double normal, double firstItem)
+    {
+        using var wb = CreateWorkbook();
+        Assert.AreEqual(normal, Calculate(wb, formula));
+        Assert.AreEqual(firstItem, CalculateDynamic(wb, formula));
+    }
+
+    [TestCase("SUBTOTAL(2,#REF!)", XLError.CellReference)]
+    [TestCase("SUBTOTAL(103,A1:A3,#DIV/0!)", XLError.DivisionByZero)]
+    public void Count_of_subtotal_returns_an_argument_that_is_an_error(string formula, XLError expected)
+    {
+        using var wb = CreateWorkbook();
+        Assert.AreEqual(expected, Calculate(wb, formula));
+    }
+
     private static XLWorkbook CreateWorkbook()
     {
         var wb = new XLWorkbook();
