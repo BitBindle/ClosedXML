@@ -457,6 +457,7 @@ namespace ClosedXML.Excel
         private void CreateParts(SpreadsheetDocument document, SaveOptions options, SaveContext context)
         {
             var workbookPart = document.WorkbookPart ?? document.AddWorkbookPart();
+            SheetElementRepair.Repair(workbookPart);
 
             var worksheets = WorksheetsInternal;
 
