@@ -228,9 +228,10 @@ namespace ClosedXML.Excel
                     .SetCalculationItem(dataField.CalculationItem)
                     .SetBaseFieldName(dataField.BaseFieldName);
 
-                // A data field without a base field has no base item. The previous and next base items have no value.
-                if (dataField.HasBaseItemValue)
-                    pivotValue.SetBaseItemValue(dataField.BaseItemValue);
+                // Excel writes a base item also for a calculation that does not use it. The previous and next base items have no value.
+                var usesBaseItem = dataField.Calculation is XLPivotCalculation.DifferenceFrom or XLPivotCalculation.PercentageOf or XLPivotCalculation.PercentageDifferenceFrom;
+                if (usesBaseItem && dataField.BaseFieldItem?.GetValue() is { } baseItemValue)
+                    pivotValue.SetBaseItemValue(baseItemValue);
 
                 // The number format id is -1 for no format or a custom format. The id setter rejects -1.
                 pivotValue.NumberFormatValue = dataField.NumberFormatValue;

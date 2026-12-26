@@ -1470,6 +1470,10 @@ namespace ClosedXML.Excel
                     RichText = source.SliceRichText;
                     Value = RichText is null ? source.SliceCellValue : Blank.Value;
 
+                    // The save writes the id of the phonetic font, so the styles of the other workbook must have the font.
+                    if (RichText?.PhoneticsProperties is { } phonetics)
+                        target.Styles.RegisterFontFormat(phonetics.Font);
+
                     // An array formula and a data table have one formula for many cells. The caller copies them separately.
                     if (source.Formula is { Type: FormulaType.Normal } formula)
                     {
