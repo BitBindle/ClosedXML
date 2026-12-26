@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using ClosedXML.Excel;
 using NUnit.Framework;
@@ -48,11 +49,18 @@ public class ComplexNumberFunctionTests
         Assert.That((double)Evaluate($"IMABS(IMSUB({formula},\"{expected}\"))"), Is.EqualTo(0).Within(2E-15));
     }
 
-    // The value of an intermediate step is larger than the largest number.
-    [TestCase("IMEXP(\"709.9+0.8i\")", "1.40832437478669E+308+1.45006507711422E+308i")]
-    [TestCase("IMSIN(\"1-710.5i\")", "1.54966756076966E+308-9.95030097923166E+307i")]
+    // The value of an intermediate step is larger than the largest number. The parts of the first two results are above 1E308,
+    // so the text of such a result is not a number for another function.
+    [TestCase("IMEXP(\"709.9+0.8i\")", "1.40832437478")]
+    [TestCase("IMSIN(\"1-710.5i\")", "1.54966756076")]
+    public void Result_near_the_largest_number_is_not_an_error(string formula, string expectedDigits)
+    {
+        Assert.That(Evaluate(formula).GetText(), Does.Match($@"^{Regex.Escape(expectedDigits)}\d*E\+308[+-][\d.]+E\+30[78]i$"));
+        Assert.AreEqual(XLError.NumberInvalid, Evaluate($"IMABS({formula})"));
+    }
+
     [TestCase("IMCOS(\"709.5i\")", "6.77493159657316E+307")]
-    [TestCase("IMPOWER(\"1.5E308+1.5E308i\",0.5)", "1.34560773324911E+154+5.57368972745901E+153i")]
+    [TestCase("IMPOWER(\"9E307+9E307i\",0.5)", "1.04230326828035E+154+4.31736149827522E+153i")]
     public void Large_result_is_not_an_error(string formula, string expected)
     {
         Assert.That((double)Evaluate($"IMABS(IMSUB(IMDIV({formula},\"{expected}\"),1))"), Is.EqualTo(0).Within(1E-13));
@@ -118,7 +126,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMDIV(\"1E200+1E200i\",\"1E200+1E200i\")", "1")]
     [TestCase("IMDIV(0,\"5+i\")", "0")]
     [TestCase("IMDIV(\"4+2i\",2)", "2+i")]
-    [TestCase("IMDIV(\"1E-310i\",\"1E-310\")", "i")]
+    [TestCase("IMDIV(\"1E-307i\",\"1E-307\")", "i")]
     [TestCase("IMSQRT(-4)", "2i")]
     [TestCase("IMSQRT(\"-4i\")", "1.4142135623731-1.41421356237309i")]
     [TestCase("IMSQRT(0)", "0")]
@@ -129,8 +137,8 @@ public class ComplexNumberFunctionTests
     [TestCase("IMPOWER(\"3+4i\",0)", "1")]
     [TestCase("IMEXP(0)", "1")]
     [TestCase("IMLN(-1)", "3.14159265358979i")]
-    [TestCase("IMLN(\"1.5E308+1.5E308i\")", "709.948247340554+0.785398163397448i")]
-    [TestCase("IMLN(\"5E-324+5E-324i\")", "-744.093498331101+0.785398163397448i")]
+    [TestCase("IMLN(\"9E307+9E307i\")", "709.437421716788+0.785398163397448i")]
+    [TestCase("IMLN(\"3E-308+3E-308i\")", "-707.751022763218+0.785398163397448i")]
     [TestCase("IMLOG10(1000)", "3")]
     [TestCase("IMLOG2(8)", "3")]
     [TestCase("IMTAN(\"1+800i\")", "i")]
@@ -193,7 +201,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMABS(\"3+4J\")", XLError.NumberInvalid)]
     [TestCase("IMABS(TRUE)", XLError.IncompatibleValue)]
     [TestCase("IMABS(#DIV/0!)", XLError.DivisionByZero)]
-    [TestCase("IMABS(\"1.5E308+1.5E308i\")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"1.5E307+1.5E308i\")", XLError.NumberInvalid)]
     [TestCase("IMARGUMENT(0)", XLError.DivisionByZero)]
     [TestCase("IMDIV(\"1+i\",0)", XLError.NumberInvalid)]
     [TestCase("IMDIV(\"1+i\",\"1+j\")", XLError.NumberInvalid)]
@@ -324,6 +332,77 @@ public class ComplexNumberFunctionTests
         Assert.AreEqual("5i", ws.Cell("H1").GetString());
         Assert.AreEqual("-1", ws.Cell("H2").GetString());
         Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("I2").Value);
+    }
+
+    // The recorded results of Excel in the repository DnaCalc/DnaCalc
+    [TestCase(1e20, "100000000000000000000")]
+    [TestCase(-1e20, "-100000000000000000000")]
+    [TestCase(1e21, "1E+21")]
+    [TestCase(9.999999999999993E+19, "99999999999999900000")]
+    [TestCase(1e-19, "0.0000000000000000001")]
+    [TestCase(1e-20, "1E-20")]
+    [TestCase(1.2e-19, "1.2E-19")]
+    [TestCase(1.00001E-14, "0.0000000000000100001")]
+    [TestCase(-9.99999E-15, "-9.99999E-15")]
+    [TestCase(-9.999990000000001E-14, "-0.0000000000000999999")]
+    [TestCase(-1.2345678901234574E-06, "-1.23456789012346E-06")]
+    [TestCase(12345678.901234567, "12345678.9012346")]
+    [TestCase(122.99999999999997, "123")]
+    [TestCase(1.7976931348623103E+308, "1.79769313486231E+308")]
+    [TestCase(-1.797693134862308E+308, "-1.79769313486231E+308")]
+    [TestCase(2.22507385850721E-308, "2.22507385850721E-308")]
+    [TestCase(-2.2250738585072024E-308, "-0")]
+    [TestCase(2.2250738585072014E-308, "0")]
+    [TestCase(1.7976931348623157E+308, XLError.NumberInvalid)]
+    [TestCase(-1.7976931348623157E+308, XLError.NumberInvalid)]
+    [Issue("373")]
+    public void Text_of_a_part_has_15_digits_and_the_limits_of_excel(double number, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = number;
+
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Evaluate("COMPLEX(A1,0)"));
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Evaluate("IMCONJUGATE(A1)"));
+        Assert.AreEqual(expected is string text ? text + "i" : XLError.NumberInvalid, ws.Evaluate("COMPLEX(0,A1)"));
+    }
+
+    [Test]
+    [Issue("373")]
+    public void Real_part_below_the_smallest_number_stays_in_the_text()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = -2.2250738585072014E-308;
+
+        Assert.AreEqual("-0+i", ws.Evaluate("COMPLEX(A1,1)"));
+    }
+
+    [TestCase("IMREAL(\"0e999+0i\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1e999i\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"1e999\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"1e999+i\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1+1e999i\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"+4.9406564584124654e-324\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"-1.7976931348623157e308i\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"2.2250738585072014e-308\")", 0)]
+    [TestCase("IMAGINARY(\"+2.2250738585072014e-308i\")", 0)]
+    [TestCase("IMREAL(\"428931203794131e278\")", 4.28931203794131E+292)]
+    [Issue("373")]
+    public void Part_of_a_text_has_the_limits_of_a_number_in_a_text(string formula, object expected)
+    {
+        Assert.AreEqual(XLCellValue.FromObject(expected), Evaluate(formula));
+    }
+
+    [TestCase("IMCOS(\"134217728-0.1i\")")]
+    [TestCase("IMSIN(\"-134217728+0.1i\")")]
+    [TestCase("IMTAN(\"1e100+1e-100i\")")]
+    [TestCase("IMCOT(\"134217728-0.1i\")")]
+    [Issue("373")]
+    public void Real_part_of_a_trigonometric_function_has_the_limit_of_an_angle(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, Evaluate(formula));
+        Assert.True(Evaluate(formula.Replace("134217728", "134217727").Replace("1e100", "1")).IsText);
     }
 
     private static XLCellValue Evaluate(string formula)

@@ -58,9 +58,9 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMAGINARY", 1, 1, AdaptComplex(static z => z.Imaginary), FunctionFlags.Scalar); // Returns the imaginary coefficient of a complex number
             ce.RegisterFunction("IMARGUMENT", 1, 1, AdaptComplex(static z => z.IsZero ? XLError.DivisionByZero : z.Argument), FunctionFlags.Scalar); // Returns the argument theta, an angle expressed in radians
             ce.RegisterFunction("IMCONJUGATE", 1, 1, AdaptComplex(static z => z.Conjugate()), FunctionFlags.Scalar); // Returns the complex conjugate of a complex number
-            ce.RegisterFunction("IMCOS", 1, 1, AdaptComplex(static z => z.Cos()), FunctionFlags.Scalar); // Returns the cosine of a complex number
+            ce.RegisterFunction("IMCOS", 1, 1, AdaptAngle(static z => z.Cos()), FunctionFlags.Scalar); // Returns the cosine of a complex number
             ce.RegisterFunction("IMCOSH", 1, 1, AdaptComplex(static z => z.Cosh()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic cosine of a complex number
-            ce.RegisterFunction("IMCOT", 1, 1, AdaptComplex(static z => z.Cot()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cotangent of a complex number
+            ce.RegisterFunction("IMCOT", 1, 1, AdaptAngle(static z => z.Cot()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cotangent of a complex number
             ce.RegisterFunction("IMCSC", 1, 1, AdaptComplex(static z => z.Csc()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cosecant of a complex number
             ce.RegisterFunction("IMCSCH", 1, 1, AdaptComplex(static z => z.Csch()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic cosecant of a complex number
             ce.RegisterFunction("IMDIV", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => y.IsZero ? null : x.Divide(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the quotient of two complex numbers
@@ -73,12 +73,12 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMREAL", 1, 1, AdaptComplex(static z => z.Real), FunctionFlags.Scalar); // Returns the real coefficient of a complex number
             ce.RegisterFunction("IMSEC", 1, 1, AdaptComplex(static z => z.Sec()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the secant of a complex number
             ce.RegisterFunction("IMSECH", 1, 1, AdaptComplex(static z => z.Sech()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic secant of a complex number
-            ce.RegisterFunction("IMSIN", 1, 1, AdaptComplex(static z => z.Sin()), FunctionFlags.Scalar); // Returns the sine of a complex number
+            ce.RegisterFunction("IMSIN", 1, 1, AdaptAngle(static z => z.Sin()), FunctionFlags.Scalar); // Returns the sine of a complex number
             ce.RegisterFunction("IMSINH", 1, 1, AdaptComplex(static z => z.Sinh()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic sine of a complex number
             ce.RegisterFunction("IMSQRT", 1, 1, AdaptComplex(static z => z.Sqrt()), FunctionFlags.Scalar); // Returns the square root of a complex number
             ce.RegisterFunction("IMSUB", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => x.Subtract(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the difference between two complex numbers
             ce.RegisterFunction("IMSUM", 1, 255, WithoutOmitted(AdaptComplexList(static (x, y, suffix) => x.Add(y, suffix), ignoresBlank: true)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the sum of complex numbers
-            ce.RegisterFunction("IMTAN", 1, 1, AdaptComplex(static z => z.Tan()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the tangent of a complex number
+            ce.RegisterFunction("IMTAN", 1, 1, AdaptAngle(static z => z.Tan()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the tangent of a complex number
             ce.RegisterFunction("OCT2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to binary
             ce.RegisterFunction("OCT2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 8)), FunctionFlags.Scalar); // Converts an octal number to decimal
             ce.RegisterFunction("OCT2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to hexadecimal
@@ -138,6 +138,15 @@ namespace ClosedXML.Excel.CalcEngine
         private static CalcEngineFunction AdaptComplex(Func<ComplexNumber, ComplexNumber?> f)
         {
             return (ctx, args) => TryGetComplex(args[0], ctx, out var number, out var error) ? ToResult(f(number), ctx) : error;
+        }
+
+        /// <summary>
+        /// Adapt a trigonometric function of a complex number. The real part has the same limit as the angle of the function
+        /// of a real number, e.g. of <c>SIN</c>.
+        /// </summary>
+        private static CalcEngineFunction AdaptAngle(Func<ComplexNumber, ComplexNumber> f)
+        {
+            return AdaptComplex(z => Math.Abs(z.Real) < MathTrig.MaxAngle ? f(z) : (ComplexNumber?)null);
         }
 
         /// <summary>
@@ -253,7 +262,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue ToResult(ComplexNumber? result, CalcContext ctx)
         {
-            return result is { IsFinite: true } number ? number.ToText(ctx.Culture) : XLError.NumberInvalid;
+            return result?.ToText(ctx.Culture) is { } text ? text : XLError.NumberInvalid;
         }
 
         #endregion

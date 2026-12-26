@@ -73,7 +73,9 @@ ClosedXML can evaluate formula functions.
 
 .. note::
    The engineering functions for complex numbers, for example ``IMSUM``, use the decimal separator of the
-   current culture.
+   current culture. A part of the result has 15 digits. It has an exponent only if it needs more than 21 digits
+   before the decimal separator or more than 19 digits after it. ``IMCOS``, ``IMCOT``, ``IMSIN`` and ``IMTAN`` give
+   ``#NUM!`` for a real part of 134 217 728 or more, as ``SIN`` does. The sign has no effect on this limit.
 
 .. note::
    The order of a Bessel function, for example ``BESSELJ``, can't be more than 10 000 000. The result is then

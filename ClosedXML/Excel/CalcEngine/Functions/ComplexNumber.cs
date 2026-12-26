@@ -44,7 +44,7 @@ internal readonly struct ComplexNumber
     internal bool IsFinite => double.IsFinite(Real) && double.IsFinite(Imaginary);
 
     /// <summary>
-    /// The distance from zero.
+    /// The distance from zero. It is always finite, because a number of a text is below 1E308, and a number of a cell has only one part.
     /// </summary>
     internal double Modulus => double.Hypot(Real, Imaginary);
 
@@ -159,6 +159,9 @@ internal readonly struct ComplexNumber
         number = separator == "."
             ? double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture)
             : double.Parse(digits.ToString().Replace(separator, "."), NumberStyles.Float, CultureInfo.InvariantCulture);
+
+        // The parts have the same limits as the text of a number. The caller refuses a number that is not finite.
+        number = ScalarValue.LimitNumber(number, digits).Match(static x => x, static _ => double.NaN);
         if (isNegative)
             number = -number;
 
@@ -181,8 +184,13 @@ internal readonly struct ComplexNumber
     /// <summary>
     /// Convert the number to a text. A part that is 0 is not in the text.
     /// </summary>
-    internal string ToText(CultureInfo culture)
+    /// <returns>The text or <c>null</c>, if a part is out of the range of a number with 15 digits.</returns>
+    internal string? ToText(CultureInfo culture)
     {
+        CalculationRecorder.Current?.Locale();
+        if (!IsInRange(Real) || !IsInRange(Imaginary))
+            return null;
+
         if (Imaginary == 0)
             return ToText(Real, culture);
 
@@ -195,10 +203,43 @@ internal readonly struct ComplexNumber
         return $"{real}{sign}{imaginary}{Suffix ?? 'i'}";
     }
 
+    /// <summary>
+    /// Is the number still finite with 15 significant digits?
+    /// </summary>
+    private static bool IsInRange(double number)
+    {
+        const double maxNumber = 1.797693134862315e308;
+        return Math.Abs(number) < maxNumber;
+    }
+
+    /// <summary>
+    /// Convert a part to a text with 15 significant digits. The text has an exponent only if it needs more than 21 digits before
+    /// the decimal separator or more than 19 after it. The operator <c>&amp;</c> has other limits, e.g. it has an exponent for 1E-19.
+    /// </summary>
     private static string ToText(double number, CultureInfo culture)
     {
-        var text = ((ScalarValue)number).ToText(culture).Match(static x => x, static _ => string.Empty);
-        return culture.NumberFormat.NegativeSign == "-" ? text : text.Replace(culture.NumberFormat.NegativeSign, "-");
+        const double minNormal = 2.2250738585072014e-308;
+        const int maxIntegerDigits = 21;
+        const int maxDecimalPlaces = 19;
+
+        // The text is e.g. 1.23456789012345E-020.
+        Span<char> text = stackalloc char[24];
+        Math.Abs(number).TryFormat(text, out var length, "E14", CultureInfo.InvariantCulture);
+        text = text[..length];
+        var rounded = double.Parse(text, CultureInfo.InvariantCulture);
+        var sign = number < 0 ? "-" : string.Empty;
+
+        // Excel does not write a number below this one, but it writes the sign.
+        if (rounded < minNormal)
+            return sign + "0";
+
+        var exponentIndex = text.IndexOf('E');
+        var exponent = int.Parse(text[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        var digitCount = text[..exponentIndex].TrimEnd('0').Length - 1;
+        var hasExponent = exponent >= maxIntegerDigits || Math.Max(digitCount, 1) - 1 - exponent > maxDecimalPlaces;
+        return hasExponent
+            ? sign + rounded.ToString("0.##############E+00", culture)
+            : sign + decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture).ToString("0.###################", culture);
     }
 
     #endregion
@@ -281,8 +322,7 @@ internal readonly struct ComplexNumber
     internal ComplexNumber Power(double power)
     {
         // The formula of Excel, with its rounding errors.
-        var modulus = Modulus;
-        var powerModulus = double.IsNormal(modulus) ? Math.Pow(modulus, power) : Math.Exp(power * LogModulus());
+        var powerModulus = Math.Pow(Modulus, power);
         var (sin, cos) = Math.SinCos(power * Argument);
         return With(powerModulus * cos, powerModulus * sin);
     }
@@ -298,18 +338,7 @@ internal readonly struct ComplexNumber
     /// </summary>
     internal ComplexNumber Log(double logarithmOfBase)
     {
-        return With(LogModulus() / logarithmOfBase, Argument / logarithmOfBase);
-    }
-
-    private double LogModulus()
-    {
-        var modulus = Modulus;
-        if (double.IsNormal(modulus))
-            return Math.Log(modulus);
-
-        // The modulus is out of the range or has few digits, but its logarithm is not.
-        var (real, imaginary, exponent) = Scale();
-        return Math.Log(double.Hypot(real, imaginary)) + exponent * Math.Log(2);
+        return With(Math.Log(Modulus) / logarithmOfBase, Argument / logarithmOfBase);
     }
 
     #endregion

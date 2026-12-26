@@ -14,7 +14,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// The trigonometric functions have no result for this angle and for larger angles.
         /// </summary>
-        private const double MaxAngle = 1 << 27;
+        internal const double MaxAngle = 1 << 27;
 
         /// <summary>
         /// Maximum integer number that can be precisely represented in a double.
