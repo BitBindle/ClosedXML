@@ -467,7 +467,7 @@ public class StatisticalDistributionTests
     }
 
     [TestCase("BINOM.INV(1000000,0.5,1E-300)", 481479)]
-    [TestCase("BINOM.INV(1000000,0.5,0.9999999999999999)", 504105)]
+    [TestCase("BINOM.INV(1000000,0.5,1-1E-16)", 504105)]
     [TestCase("BINOM.INV(2000000000,0.5,0.5)", 1000000000)]
     [TestCase("BINOM.INV(2000000000,1E-10,0.9)", 1)]
     [TestCase("BINOM.INV(3,0.9999999999,0.5)", 3)]
