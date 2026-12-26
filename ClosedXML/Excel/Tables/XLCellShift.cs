@@ -30,6 +30,13 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the new place of a range object. A delete of only some of its columns or rows does not change it, but
+        /// <see cref="Apply"/> removes them from an area.
+        /// </summary>
+        /// <returns>The new area, or <c>null</c> if the sheet does not have the cells after the change.</returns>
+        internal Area? MoveRange(Area area) => MovesFullWidthOf(area) ? Apply(area) : area;
+
+        /// <summary>
         /// The deleted cells or the new cells, and all cells after them that the change can move.
         /// </summary>
         internal Area MovedArea => IsRowShift
