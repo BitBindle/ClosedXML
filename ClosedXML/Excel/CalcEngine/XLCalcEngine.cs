@@ -335,6 +335,14 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Call after a change of the date system. Each formula becomes dirty, because each cell with a date has a different number.
+        /// </summary>
+        internal void OnDateSystemChanged(XLWorkbook wb)
+        {
+            Purge(wb.WorksheetsInternal);
+        }
+
+        /// <summary>
         /// Call after a change of the calculation mode. Each formula that can call <c>INFO</c> becomes dirty.
         /// </summary>
         internal void OnCalculationModeChanged(XLWorkbook wb)

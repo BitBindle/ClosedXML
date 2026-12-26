@@ -566,13 +566,12 @@ internal partial class SheetDataReader
 
     private XLCellValue GetSerialDateValue(double serialDate)
     {
-        // Internally ClosedXML stores cells as standard 1900-based style
-        // so if a workbook is in 1904-format, we do that adjustment here and when saving.
-        // The 1904 date system has no day 1900-02-29, so its serial date needs no correction.
-        // An ISO 8601 date is the same in both date systems, so it needs no adjustment.
-        return _ws.Workbook.Use1904DateSystem
-            ? DateTime.FromOADate(serialDate).AddDays(XLHelper.Calendar1904Offset)
-            : XLCellValue.FromSerialDateTime(serialDate);
+        if (!_ws.Workbook.Use1904DateSystem)
+            return XLCellValue.FromSerialDateTime(serialDate);
+
+        // A date has its day in the memory, so the load and the save of a file with the 1904 date system convert it. A number
+        // that a DateTime can't have stays a number.
+        return XLHelper.TryGetDate1904(serialDate, out var date) ? date : serialDate;
     }
 
     private static bool TryParseNumber(ReadOnlySpan<char> text, out double number)

@@ -118,7 +118,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Excel gets each date from the next one, starting at the maturity. So the day of the month does not grow again after
             // a short month, and the length can be different from the days between COUPPCD and COUPNCD.
-            var end = DateParts.From(ctx, (int)maturity);
+            _ = TryGetDate(ctx, maturity, out DateParts end);
             for (var i = 1; i < period.CouponCount; i++)
             {
                 ctx.ThrowIfCancelled();
@@ -141,7 +141,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
-            return period.End.ToSerialDate().Match<ScalarValue>(static date => date, static dateError => dateError);
+            return period.End.ToSerialDate(ctx).Match<ScalarValue>(static date => date, static dateError => dateError);
         }
 
         private static ScalarValue CoupNum(CalcContext ctx, double settlement, double maturity, double frequency, double basis)
@@ -157,7 +157,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
-            return period.Start.ToSerialDate().Match<ScalarValue>(static date => date, static dateError => dateError);
+            return period.Start.ToSerialDate(ctx).Match<ScalarValue>(static date => date, static dateError => dateError);
         }
 
         private static ScalarValue Disc(CalcContext ctx, double settlement, double maturity, double price, double redemption, double basis)
@@ -559,7 +559,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return false;
             }
 
-            date = DateParts.From(ctx, serialDate);
+            date = DateParts.From(serialDate);
             return true;
         }
 

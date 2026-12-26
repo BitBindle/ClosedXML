@@ -149,14 +149,24 @@ namespace ClosedXML.Excel
         IXLTheme Theme { get; }
 
         /// <summary>
-        /// Does the file store dates in the 1904 date system? Its first day is 1904-01-01, and its serial dates are
-        /// 1462 less than those of the 1900 date system. The save and the load convert the dates of the cells.
+        /// Does the workbook use the 1904 date system? Its first day is 1904-01-01, and its serial dates are
+        /// 1462 less than those of the 1900 date system.
         /// </summary>
         /// <remarks>
-        /// The calculation always uses the 1900 date system. The save converts a number and the result of a formula
-        /// only if the cell has a date format. It does not convert such a number or result below 1462, which is
-        /// a date before 1904-01-01. A load after the save gives a date that is 1462 days later. A cell with a
-        /// <see cref="DateTime"/> value keeps its date.
+        /// <para>
+        /// A cell with a <see cref="DateTime"/> value has the same date in each date system. A formula and the file have
+        /// the serial date of the date system. A number and the result of a formula do not change in a save. So in a
+        /// cell with a date format, they are serial dates of the date system.
+        /// </para>
+        /// <para>
+        /// <see cref="IXLCell.GetValue{T}"/> converts a number to a <see cref="DateTime"/> with the date system of the
+        /// workbook. An <see cref="XLCellValue"/> does not know the workbook, so its methods always use the 1900 date
+        /// system.
+        /// </para>
+        /// <para>
+        /// A change of the property marks all formulas as dirty. It does not change numbers, defined names and data
+        /// validations, so set the property before you add them.
+        /// </para>
         /// </remarks>
         Boolean Use1904DateSystem { get; set; }
 

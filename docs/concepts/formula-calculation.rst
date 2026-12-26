@@ -314,13 +314,75 @@ options 0 to 3, it ignores the cells with a formula that has ``SUBTOTAL`` or
 1904 date system
 ================
 
-The calculation always uses the serial dates of the 1900 date system, also when
-``IXLWorkbook.Use1904DateSystem`` is ``true``. If a cell has a date format, the
-save converts its number or result to the 1904 date system. A number without a
-date format doesn't change, e.g. ``=DATE(2020,1,1)*1`` gives ``43831``. The save
-doesn't convert a number or a result below 1462, which is a date before
-1904-01-01. A load after the save gives a date that is 1462 days later. A cell
-with a ``DateTime`` value keeps its date.
+If ``IXLWorkbook.Use1904DateSystem`` is ``true``, the calculation uses the serial
+dates of the 1904 date system. The serial date of 1904-01-01 is ``0``, and each
+serial date is 1462 less than in the 1900 date system, e.g. ``=DATE(2020,1,1)``
+gives ``42369`` and not ``43831``. A date before 1904-01-01 has a negative serial
+date.
+
+A cell with a ``DateTime`` value has the same date in each date system. A formula
+that reads the cell and the saved file get the serial date of the date system:
+
+.. code-block:: csharp
+
+   using var wb = new XLWorkbook { Use1904DateSystem = true };
+   var ws = wb.AddWorksheet();
+   ws.Cell("A1").Value = new DateTime(2020, 1, 1);
+   ws.Cell("A2").FormulaA1 = "A1+1";
+
+   var number = ws.Cell("A2").GetDouble();           // 42370
+   var date = ws.Cell("A2").GetValue<DateTime>();    // 2020-01-02
+   var text = ws.Evaluate("TEXT(A1,\"yyyy-mm-dd\")"); // 2020-01-01
+
+These rules apply to the other values:
+
+* A number is a serial date of the date system of the workbook. This applies to
+  the result of a formula and to a number that code sets. The save writes the
+  number without a change. If the cell has a date format, a load of the file
+  gives a ``DateTime``.
+* ``IXLCell.GetValue<DateTime>()`` converts such a number with the date system of
+  the workbook.
+* ``IXLCell.GetFormattedString()`` formats the number of the date system of the
+  workbook, as ``TEXT`` does. This also applies to a ``DateTime`` value. A date
+  before 1904-01-01 has a text with a minus sign, e.g. ``-1904-01-02`` for
+  1903-12-31.
+* An ``XLCellValue`` doesn't know its workbook. So ``GetUnifiedNumber()`` and
+  ``IXLCell.GetValue<double>()`` of a ``DateTime`` value give the serial date of
+  the 1900 date system.
+* A ``TimeSpan`` value has the same number in each date system.
+* The date criteria of a data validation, a filter and a sort use the date system
+  of the workbook.
+* ``XLWorkbook.EvaluateExpr`` has no workbook, so it uses the 1900 date system.
+
+The change of ``Use1904DateSystem`` marks all formulas as dirty. It doesn't change
+numbers, defined names and data validations. A copy of a sheet to a workbook with
+the other date system also keeps the numbers. In both cases, a cell with a
+``DateTime`` value keeps its date.
+
+The functions have these rules in the 1904 date system. They agree with recorded
+results of Excel, except for ``DATE``, ``WORKDAY``, ``WORKDAY.INTL`` and
+``COUPPCD``. For a date before 1904-01-01 in these four functions, there is no
+recorded result. ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` have no recorded result
+for a negative serial date and for a text without a date.
+
+* A text with a date before 1904-01-01 is not a date, e.g.
+  ``=DATEVALUE("1903-12-31")`` gives ``#VALUE!``.
+* ``DATE`` doesn't give a date before 1904-01-01. ``=DATE(1903,12,31)`` gives
+  ``#NUM!``.
+* ``EDATE``, ``EOMONTH``, ``WORKDAY``, ``WORKDAY.INTL`` and ``COUPPCD`` give a
+  negative serial date for a date before 1904-01-01, e.g.
+  ``=WORKDAY(DATE(1904,1,1),-1)`` gives ``-1``. The lowest result is ``-1462``.
+  An earlier date is ``#NUM!``.
+* ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` also accept these negative serial dates.
+  The other date functions, e.g. ``YEAR`` and ``WORKDAY``, give ``#NUM!``. The
+  financial functions with a date, e.g. ``COUPPCD`` and ``XIRR``, give
+  ``#VALUE!``.
+* ``TEXT`` formats a negative serial date with a minus sign, e.g.
+  ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
+* ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the
+  date of a text, e.g. ``=EDATE("2024-03-15",0)`` gives the serial date of
+  2020-03-14. Use ``DATE`` or ``DATEVALUE`` to get the correct date. A text without
+  a date has its number, e.g. ``"43904"``.
 
 Wrong number of arguments
 =========================

@@ -104,7 +104,7 @@ internal static class DynamicArrays
         for (var i = 0; i < keyCount; ++i)
         {
             ctx.ThrowIfCancelled();
-            if (!GetItem(indexes, i).ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var index, out error))
+            if (!GetItem(indexes, i).ToNumber(ctx).TryPickT0(out var index, out error))
                 return error;
 
             index = Math.Truncate(index);
@@ -573,7 +573,7 @@ internal static class DynamicArrays
     private static bool TryGetOrder(ScalarValue value, CalcContext ctx, out bool descending, out XLError error)
     {
         descending = false;
-        if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var order, out error))
+        if (!value.ToNumber(ctx).TryPickT0(out var order, out error))
             return false;
 
         order = Math.Truncate(order);

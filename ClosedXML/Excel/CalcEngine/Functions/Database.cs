@@ -134,7 +134,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (fieldValue.IsText)
                 return FindColumn(ctx, database, fieldValue) is { } labelColumn ? labelColumn : XLError.IncompatibleValue;
 
-            if (!fieldValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var numberError))
+            if (!fieldValue.ToNumber(ctx).TryPickT0(out var number, out var numberError))
                 return numberError;
 
             // Compare as double, because the number can be too large for an integer.
@@ -186,7 +186,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                         return XLError.IncompatibleValue;
                     }
 
-                    rowCriteria.Add((databaseColumn, Criteria.CreateForDatabase(criterion, ctx.Culture, ctx.TimeProvider)));
+                    rowCriteria.Add((databaseColumn, Criteria.CreateForDatabase(criterion, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem)));
                 }
 
                 if (canMatch)

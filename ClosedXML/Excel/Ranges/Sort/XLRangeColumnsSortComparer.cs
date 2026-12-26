@@ -18,7 +18,7 @@ namespace ClosedXML.Excel
                 throw new ArgumentException("Range has fewer rows than sort specification.");
 
             _valueSlice = sheet.Internals.CellsCollection.ValueSlice;
-            _rowComparers = sortRows.Select(se => (se.ElementNumber + sortRange.TopRow - 1, new XLCellValueSortComparer(se))).ToList();
+            _rowComparers = sortRows.Select(se => (se.ElementNumber + sortRange.TopRow - 1, new XLCellValueSortComparer(se, sheet.Workbook.Use1904DateSystem))).ToList();
         }
 
         public int Compare(int colNumber1, int colNumber2)

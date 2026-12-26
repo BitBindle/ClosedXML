@@ -1671,24 +1671,13 @@ namespace ClosedXML.Excel.IO
             }
             else if (dataType == XLDataType.Number)
             {
-                var number = xlCell.Value.GetNumber();
-
-                // A number and the result of a formula are dates of the 1900 date system. The reader changes each number
-                // with a date format, so the writer must do the opposite. A smaller number is not a date of the 1904 date
-                // system, but e.g. a time or the zero of a blank cell.
-                if (xlCell.Worksheet.Workbook.Use1904DateSystem && number >= XLHelper.Calendar1904Offset &&
-                    xlCell.GetFormat().NumberFormat.GetNumberDataType() == XLDataType.DateTime)
-                    number -= XLHelper.Calendar1904Offset;
-
-                WriteNumberValue(w, number);
+                // A number and the result of a formula are already in the date system of the workbook.
+                WriteNumberValue(w, xlCell.Value.GetNumber());
             }
             else if (dataType == XLDataType.DateTime)
             {
                 // OpenXML SDK validator requires a specific format, in addition to the spec, but can reads many more
-                // The 1904 date system has no day 1900-02-29, so its serial date needs no correction.
-                WriteNumberValue(w, xlCell.Worksheet.Workbook.Use1904DateSystem
-                    ? xlCell.GetDateTime().AddDays(-XLHelper.Calendar1904Offset).ToOADate()
-                    : xlCell.Value.GetSerialDateTime());
+                WriteNumberValue(w, xlCell.Value.GetSerialDateTime(xlCell.Worksheet.Workbook.Use1904DateSystem));
             }
             else if (dataType == XLDataType.Boolean)
             {

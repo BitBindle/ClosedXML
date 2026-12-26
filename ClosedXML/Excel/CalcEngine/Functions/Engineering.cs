@@ -394,7 +394,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             if (fromBase == 10)
-                return value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var decimalNumber, out var numberError) ? decimalNumber : numberError;
+                return value.ToNumber(ctx).TryPickT0(out var decimalNumber, out var numberError) ? decimalNumber : numberError;
 
             if (!value.ToText(ctx.Culture).TryPickT0(out var text, out var error))
                 return error;

@@ -296,7 +296,11 @@ namespace ClosedXML.Excel
         /// </summary>
         private IEnumerable<double> GetColumnNumbers()
         {
-            return GetColumnCells().Where(static c => c.CachedValue.IsUnifiedNumber).Select(static c => c.CachedValue.GetUnifiedNumber());
+            foreach (var cell in GetColumnCells())
+            {
+                if (XLFilter.TryGetNumber(cell, out var number))
+                    yield return number;
+            }
         }
 
         /// <summary>

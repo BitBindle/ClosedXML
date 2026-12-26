@@ -40,6 +40,7 @@ internal class AutoFilterReader
 
     private static void LoadColumns(AutoFilter af, XLAutoFilter autoFilter, XLWorkbookStyles styles)
     {
+        var use1904DateSystem = autoFilter.RequiredRange.Worksheet.Workbook.Use1904DateSystem;
         foreach (var filterColumn in af.Elements<FilterColumn>())
         {
             Int32 column = (int)(filterColumn.ColumnId?.Value ?? throw PartStructureException.MissingAttribute("colId")) + 1;
@@ -77,7 +78,7 @@ internal class AutoFilterReader
                         default:
                             // OOXML allows only string, so do your best to convert back to a properly typed
                             // variable. It's not perfect, but let's mimic Excel.
-                            var customValue = XLCellValue.FromText(filterValue, CultureInfo.InvariantCulture);
+                            var customValue = XLCellValue.FromText(filterValue, CultureInfo.InvariantCulture, use1904DateSystem);
                             xlFilter = XLFilter.CreateCustomFilter(customValue, op, connector);
                             break;
                     }

@@ -793,7 +793,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static ScalarValue _Text(CalcContext ctx, ScalarValue value, string format)
         {
             // Non-convertible values are turned to string
-            if (!value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out _) || value.IsLogical)
+            if (!value.ToNumber(ctx).TryPickT0(out var number, out _) || value.IsLogical)
             {
                 // The format of a text is the last section of the format, e.g. ">@<".
                 if (value.IsText && !string.IsNullOrWhiteSpace(format))
@@ -815,7 +815,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Values formated as date/time must be in the limit for dates. Other formats accept each number.
             var isDateFormat = nf.IsDateTimeFormat || nf.IsTimeSpanFormat;
-            if (isDateFormat && (number < 0 || number >= ctx.DateSystemUpperLimit))
+            // The 1904 date system has negative dates. The text has a minus sign and the date of the positive number.
+            var date = ctx.Use1904DateSystem ? Math.Abs(number) : number;
+            if (isDateFormat && (date < 0 || date >= ctx.DateSystemUpperLimit))
                 return XLError.IncompatibleValue;
 
             return FormatValue(nf, number);
@@ -824,7 +826,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 try
                 {
-                    return numberFormat.Format(formattedValue, ctx.Culture);
+                    return numberFormat.Format(formattedValue, ctx.Culture, ctx.Use1904DateSystem);
                 }
                 catch
                 {
@@ -1069,7 +1071,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // VALUE accepts each text that a formula reads as a number, for example "2011/02/23" or "1 1/2".
             // The parse below stays for the other texts.
-            if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider).TryPickT0(out var coercedNumber, out _))
+            if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem).TryPickT0(out var coercedNumber, out _))
                 return coercedNumber;
 
             // The percents that a formula does not read as a number, for example "(100%)" or "$5%". The text can have
@@ -1090,7 +1092,7 @@ namespace ClosedXML.Excel.CalcEngine
                     : XLError.IncompatibleValue;
             }
 
-            return TryParseLongDate(text, ctx.Culture, out var serialDate)
+            return TryParseLongDate(text, ctx.Culture, ctx.Use1904DateSystem, out var serialDate)
                 ? serialDate
                 : XLError.IncompatibleValue;
         }
@@ -1098,7 +1100,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse the texts of a date or a time that a formula does not read as a number, for example "January 2022".
         /// </summary>
-        internal static bool TryParseLongDate(string text, CultureInfo culture, out double serialDate)
+        internal static bool TryParseLongDate(string text, CultureInfo culture, bool use1904DateSystem, out double serialDate)
         {
             // No idea how Date/Time parsing works, good enough for initial approach
             var cultureFormat = culture.DateTimeFormat;
@@ -1114,12 +1116,7 @@ namespace ClosedXML.Excel.CalcEngine
             };
             const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
             if (DateTime.TryParseExact(text, dateFormats, culture, dateTimeStyle, out var date))
-            {
-                // Check the year before the conversion, because a date in the years 1 to 99 has no serial date.
-                var hasSerialDate = date.Year >= 1900;
-                serialDate = hasSerialDate ? date.ToSerialDateTime() : default;
-                return hasSerialDate;
-            }
+                return ScalarValue.TryGetSerialDate(date, use1904DateSystem, out serialDate);
 
             var timeFormats = new[]
             {
