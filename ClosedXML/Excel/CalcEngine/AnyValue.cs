@@ -424,10 +424,13 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue UnaryPlus(CalcContext context)
         {
             var value = IntersectOperand(this, context);
+            if (value.TryPickArray(out var array) && array is ReferencesArray)
+                return array.Apply(static item => item, context);
+
             if (!value.TryPickReference(out var reference, out _) || reference.IsSingleCell())
                 return value;
 
-            return reference.ToArray(context).Match<AnyValue>(array => array, error => error);
+            return reference.ToArray(context).Match<AnyValue>(values => values, error => error);
         }
 
         public AnyValue UnaryMinus(CalcContext context)

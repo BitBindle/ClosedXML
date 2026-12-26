@@ -40,6 +40,7 @@ public class ReferencesArrayTests
     [TestCase("@OFFSET(A2,{0;1},0)", "2")]
     [TestCase("-OFFSET(A2,{0;1},0)", "-2")]
     [TestCase("SUMPRODUCT(OFFSET(A1,{0;1},0,2)*1)", "3")]
+    [TestCase("SUMPRODUCT(+OFFSET(A1,{0;1},0,2))", "3")]
     [TestCase("SUM(A1:OFFSET(A1,{1;2},0))", "3")]
     [TestCase("SUM(INDEX(OFFSET(A1,{0;1},0,2),2))", "2")]
     [TestCase("SUM(OFFSET(D1,{0;1},0)#)", "6")]
@@ -134,6 +135,8 @@ public class ReferencesArrayTests
     [TestCase("SUBTOTAL(9,OFFSET(A1,{0;-1},0))", "1;#REF!")]
     [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{\">1\",\">2\"})", "1,0;2,1")]
     [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{1;2;3})", "1;1;#N/A")]
+    [TestCase("SUM(+OFFSET(A1,{0;1;2},0,2))", "#VALUE!")]
+    [TestCase("SUBTOTAL(9,+OFFSET(A1,{0;1;2},0,2))", "#VALUE!")]
     public void Dynamic_array_formula_has_a_result_for_each_reference(string formula, string expected)
     {
         using var wb = CreateWorkbook();
