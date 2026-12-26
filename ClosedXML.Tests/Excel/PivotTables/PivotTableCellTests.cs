@@ -178,6 +178,54 @@ public class PivotTableCellTests
         Assert.AreEqual(2074.5, wb.Evaluate("GETPIVOTDATA(\"Amount\",PvOne!A5,\"Region\",\"East\")"));
     }
 
+    [TestCase("A10:A10", true, true)]
+    [TestCase("A10:B10", true, false)]
+    [TestCase("B10:C11", true, false)]
+    [TestCase("C3:C3", false, true)]
+    [TestCase("C2:C10", false, false)]
+    [TestCase("C5:D6", false, false)]
+    public void Insert_at_the_edge_of_the_pivot_table_does_not_change_it(string insertedCells, bool isBelow, bool isFullInsert)
+    {
+        using var wb = Load();
+        var ws = wb.Worksheet("PvOne");
+        var range = ws.Range(insertedCells);
+        if (isBelow && isFullInsert)
+            ws.Row(10).InsertRowsAbove(1);
+        else if (isBelow)
+            range.InsertRowsAbove(range.RowCount());
+        else if (isFullInsert)
+            ws.Column(3).InsertColumnsBefore(1);
+        else
+            range.InsertColumnsBefore(range.ColumnCount());
+
+        // The new cells have the values of the user.
+        ws.Range(insertedCells).Value = "x";
+        Assert.AreEqual(2074.5, wb.Evaluate("GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"East\")"));
+        var copy = ws.CopyTo("Copy");
+        ws.PivotTables.Delete("pivot-PvOne");
+
+        foreach (var sheet in new[] { ws, copy })
+        {
+            Assert.IsTrue(sheet.Range("A3:B9").IsEmpty());
+            Assert.IsTrue(sheet.Range(insertedCells).Cells().All(cell => cell.Value.Equals("x")));
+        }
+    }
+
+    [Test]
+    public void Insert_in_the_pivot_table_keeps_the_new_values_of_the_user()
+    {
+        using var wb = Load();
+        var ws = wb.Worksheet("PvOne");
+        ws.Row(5).InsertRowsAbove(1);
+        ws.Cell("A5").Value = "x";
+
+        ws.PivotTables.Delete("pivot-PvOne");
+
+        Assert.IsTrue(ws.Range("A3:B4").IsEmpty());
+        Assert.AreEqual("x", ws.Cell("A5").Value);
+        Assert.IsTrue(ws.Range("A6:B10").IsEmpty());
+    }
+
     [Test]
     public void Copy_of_the_sheet_has_no_cells_of_the_pivot_table()
     {

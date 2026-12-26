@@ -58,6 +58,22 @@ public class GetPivotDataTests
         Assert.AreEqual(5, cell.Value);
     }
 
+    [Test]
+    public void Formula_can_be_on_the_sheet_of_the_pivot_table()
+    {
+        using var wb = Load();
+        var ws = wb.Worksheet("PvOne");
+        ws.Cell("E1").FormulaA1 = "GETPIVOTDATA(\"Amount\",$A$3,\"Region\",\"East\")";
+        ws.Cell("E2").FormulaA1 = "E1*2";
+        Assert.AreEqual(4149, ws.Cell("E2").Value);
+
+        ws.Cell("B4").Value = 5;
+
+        Assert.AreEqual(5, ws.Cell("E1").Value);
+        Assert.AreEqual(10, ws.Cell("E2").Value);
+        Assert.DoesNotThrow(() => wb.RecalculateAllFormulas());
+    }
+
     private static IEnumerable<TestCaseData> Changes()
     {
         yield return Create("PvOne", "add of a label", pt => pt.RowLabels.Add("Product"));

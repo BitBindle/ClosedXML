@@ -280,7 +280,8 @@ These operations clear the cells of the area that the file has for the pivot tab
 * a new ``IXLPivotTable.TargetCell``, or a change of the report filters that moves the pivot table,
 * a copy of the sheet, for the cells of the copy.
 
-The area follows an insert or a delete of rows and columns, so a value below the pivot table stays.
+The cells of the report filters above the area stay. The area follows an insert or a delete of rows and columns. The new
+cells of an insert are not a part of it. So a value below the pivot table stays.
 Excel does not allow an insert of rows or columns in a pivot table. ClosedXML allows it, and the last cells of the
 pivot table then move out of its area. A refresh in Excel does not clear these cells.
 

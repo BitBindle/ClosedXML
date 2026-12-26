@@ -70,7 +70,10 @@ internal sealed class XLAreaShift
             areas => areas.InsertAndShiftDown(area),
             reference => reference.TryInsertAndShiftDown(area, out var shifted) ? shifted : reference,
             point => point.InRangeOrBelow(area) ? Move(point, area.Height, 0) : point,
-            point => area.Contains(point) ? null : point.InRangeOrBelow(area) ? Move(point, -area.Height, 0) : point);
+            point => area.Contains(point) ? null : point.InRangeOrBelow(area) ? Move(point, -area.Height, 0) : point)
+        {
+            InsertedArea = area
+        };
     }
 
     internal static XLAreaShift InsertRight(XLWorksheet sheet, Area area)
@@ -84,7 +87,10 @@ internal sealed class XLAreaShift
             areas => areas.InsertAndShiftRight(area),
             reference => reference.TryInsertAndShiftRight(area, out var shifted) ? shifted : reference,
             point => point.InRangeOrToRight(area) ? Move(point, 0, area.Width) : point,
-            point => area.Contains(point) ? null : point.InRangeOrToRight(area) ? Move(point, 0, -area.Width) : point);
+            point => area.Contains(point) ? null : point.InRangeOrToRight(area) ? Move(point, 0, -area.Width) : point)
+        {
+            InsertedArea = area
+        };
     }
 
     internal static XLAreaShift DeleteUp(XLWorksheet sheet, Area area)
@@ -119,6 +125,11 @@ internal sealed class XLAreaShift
     internal bool MovesRows => _movesRows;
 
     /// <summary>
+    /// The new cells of an insert. It is <c>null</c> for a delete.
+    /// </summary>
+    private Area? InsertedArea { get; init; }
+
+    /// <summary>
     /// Get the new position of a cell of the changed sheet. The result is null when the shift removes the cell.
     /// </summary>
     internal Point? ShiftPoint(Point point) => _shiftPoint(point);
@@ -132,6 +143,16 @@ internal sealed class XLAreaShift
     /// Get the new areas of cells of the changed sheet.
     /// </summary>
     internal XLAreaList ShiftAreas(XLAreaList areas) => _shiftAreas(areas);
+
+    /// <summary>
+    /// Get the areas that existing cells of the changed sheet have after the shift. <see cref="ShiftAreas"/> also gives the new
+    /// cells of an insert in an area or at its edge. This method does not.
+    /// </summary>
+    internal XLAreaList ShiftExistingCells(XLAreaList areas)
+    {
+        var shiftedAreas = _shiftAreas(areas);
+        return InsertedArea is { } insertedArea ? shiftedAreas.Excluding(insertedArea) : shiftedAreas;
+    }
 
     /// <summary>
     /// Change the areas and the formulas of all rules of a sheet. A rule is split when its cells need different

@@ -1683,7 +1683,7 @@ namespace ClosedXML.Excel
         /// <param name="movedFormats">The formats that already have their new formula. The method adds its formats.</param>
         internal void Move(int rows, int columns, XLAreaShift shift, HashSet<XLConditionalFormat> movedFormats)
         {
-            CellsOfFile = shift.ShiftAreas(CellsOfFile);
+            CellsOfFile = shift.ShiftExistingCells(CellsOfFile);
 
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
