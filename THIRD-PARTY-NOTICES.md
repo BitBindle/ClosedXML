@@ -14,7 +14,8 @@ ClosedXML uses these parts of DnaCalc:
 - The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
 - The rules for the arguments of `GETPIVOTDATA`.
-- Recorded results of Excel, in the tests. One test has the workbook with the recorded results of `GETPIVOTDATA`.
+- Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook
+  with recorded results and a part of a different workbook.
 
 The C# code is a new implementation of the rules. The rules and the names are in these files of the directory
 `ClosedXML/Excel/CalcEngine/Functions`:

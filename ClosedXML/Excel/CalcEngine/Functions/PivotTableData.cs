@@ -94,6 +94,10 @@ internal static class PivotTableData
 
     private static Point? FindDataCell(CalcContext ctx, XLPivotTable pivotTable, string dataFieldName, List<(string FieldName, ScalarValue Item)> filters)
     {
+        // An insert or a delete can move only a part of the cells.
+        if (!pivotTable.HasCellsOfFile)
+            return null;
+
         var comparer = XLTextComparer.Get(ctx.Culture);
         if (FindDataField(pivotTable, dataFieldName, comparer) is not { } dataFieldIndex)
             return null;
@@ -162,8 +166,10 @@ internal static class PivotTableData
 
     private static int? FindField(XLPivotTable pivotTable, string name, XLTextComparer comparer)
     {
+        // A file can have a pivot table with fewer fields than its cache.
         var sourceNames = pivotTable.PivotCache.FieldNames;
-        for (var i = 0; i < sourceNames.Count; ++i)
+        var count = Math.Min(sourceNames.Count, pivotTable.PivotFields.Count);
+        for (var i = 0; i < count; ++i)
         {
             if (comparer.Equals(sourceNames[i], name) || comparer.Equals(pivotTable.PivotFields[i].Name, name))
                 return i;
@@ -225,7 +231,7 @@ internal static class PivotTableData
         {
             XLDataType.Blank => comparer.Equals(BlankItem, text),
             XLDataType.Text => comparer.Equals(value.GetText(), text),
-            XLDataType.Number => comparer.Equals(value.ToString(ctx.Culture), text),
+            XLDataType.Number or XLDataType.Boolean => comparer.Equals(value.ToString(ctx.Culture), text),
             XLDataType.DateTime => comparer.Equals(GetDateText(ctx, value, dateFormat), text),
             _ => false
         };
@@ -284,10 +290,11 @@ internal static class PivotTableData
         for (var level = 0; level < axis.Fields.Count; ++level)
         {
             var field = axis.Fields[level];
-            var hasLevel = level < levels.Count;
+            var hasLevel = level < levels.Count && levels[level] != XLPivotFieldAxisItem.NoItem;
             if (field.IsDataField)
             {
-                if (!hasLevel || axisItem.DataItem != dataFieldIndex)
+                // The row or the column of a subtotal has a value field also without a level for it.
+                if (axisItem.DataItem != dataFieldIndex || (!hasLevel && axisItem.ItemType != XLPivotItemType.Default))
                     return false;
             }
             else if (wantedItems.TryGetValue(field, out var positions) ? !hasLevel || !positions.Contains(levels[level]) : hasLevel)
@@ -305,7 +312,7 @@ internal static class PivotTableData
     private static bool ShowsSubtotal(XLPivotTable pivotTable, XLPivotTableAxis axis, XLPivotFieldAxisItem axisItem)
     {
         var level = axisItem.FieldItem.Count - 1;
-        if (level < 0 || axis.Fields[level].IsDataField)
+        if (level < 0 || axis.Fields[level].IsDataField || axisItem.FieldItem[level] == XLPivotFieldAxisItem.NoItem)
             return false;
 
         // A collapsed item shows its subtotal in each layout.

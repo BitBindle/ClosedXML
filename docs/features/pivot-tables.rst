@@ -280,6 +280,8 @@ These operations clear the cells of the area that the file has for the pivot tab
 * a new ``IXLPivotTable.TargetCell``, or a change of the report filters that moves the pivot table,
 * a copy of the sheet, for the cells of the copy.
 
+The area follows an insert or a delete of rows and columns, so a value below the pivot table stays.
+
 A new pivot table has no values until Excel opens the file.
 
 Changes of a pivot table

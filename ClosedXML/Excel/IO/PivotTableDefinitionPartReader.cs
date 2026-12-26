@@ -49,7 +49,7 @@ internal class PivotTableDefinitionPartReader
             var pt = LoadPivotTableDefinition(pivotTableDefinition, ws, pivotSource, context);
             ws.PivotTables.Add(pt);
 
-            pt.HasCellsOfFile = true;
+            pt.CellsOfFile = new XLAreaList(pt.Area);
             pt.RelId = worksheetPart.GetIdOfPart(pivotTablePart);
             pt.CacheDefinitionRelId = pivotTablePart.GetIdOfPart(cache);
         }

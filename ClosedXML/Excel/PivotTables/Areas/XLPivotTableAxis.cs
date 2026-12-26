@@ -152,7 +152,7 @@ internal class XLPivotTableAxis : IXLPivotFields
         UpdateDataPosition();
 
         // The axis items of a file don't have a value for the new field.
-        _axisItems.Clear();
+        ClearItems();
         return new XLPivotTableAxisField(_pivotTable, index);
     }
 
@@ -169,7 +169,7 @@ internal class XLPivotTableAxis : IXLPivotFields
         for (var position = _fields.Count - 1; position >= 0; --position)
             _pivotTable.RemoveFieldFromAxis(_fields[position], _axis, position);
 
-        _axisItems.Clear();
+        ClearItems();
         _fields.Clear();
     }
 
@@ -179,7 +179,7 @@ internal class XLPivotTableAxis : IXLPivotFields
     internal void OnDataFieldAdded()
     {
         if (ContainsDataField)
-            _axisItems.Clear();
+            ClearItems();
     }
 
     /// <summary>
@@ -195,7 +195,7 @@ internal class XLPivotTableAxis : IXLPivotFields
         if (dataFieldCount < 2)
             RemoveDataField();
         else
-            _axisItems.Clear();
+            ClearItems();
     }
 
     /// <summary>
@@ -204,7 +204,7 @@ internal class XLPivotTableAxis : IXLPivotFields
     internal void OnItemsMoved(FieldIndex fieldIndex)
     {
         if (_fields.Contains(fieldIndex))
-            _axisItems.Clear();
+            ClearItems();
     }
 
     internal void RemoveDataField()
@@ -212,6 +212,19 @@ internal class XLPivotTableAxis : IXLPivotFields
         var index = _fields.IndexOf(FieldIndex.DataField);
         if (index != -1)
             RemoveAt(index);
+    }
+
+    /// <summary>
+    /// Remove the axis items. Without them, <c>GETPIVOTDATA</c> has a different result.
+    /// </summary>
+    private void ClearItems()
+    {
+        if (_axisItems.Count == 0)
+            return;
+
+        _axisItems.Clear();
+        var sheet = (XLWorksheet)_pivotTable.Worksheet;
+        sheet.Workbook.CalcEngine.MarkDirty(sheet, _pivotTable.Area);
     }
 
     private void RemoveAt(int index)
@@ -224,7 +237,7 @@ internal class XLPivotTableAxis : IXLPivotFields
 
         // The axis items have a value for each field of the axis, thus they are no longer valid.
         // Excel makes them again, when it refreshes the pivot table.
-        _axisItems.Clear();
+        ClearItems();
     }
 
     /// <summary>

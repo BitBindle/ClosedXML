@@ -129,6 +129,11 @@ internal sealed class XLAreaShift
     internal ReferenceArea? ShiftReference(ReferenceArea reference) => _shiftReference(reference);
 
     /// <summary>
+    /// Get the new areas of cells of the changed sheet.
+    /// </summary>
+    internal XLAreaList ShiftAreas(XLAreaList areas) => _shiftAreas(areas);
+
+    /// <summary>
     /// Change the areas and the formulas of all rules of a sheet. A rule is split when its cells need different
     /// formulas after the shift. The new rules are directly after the split rule.
     /// </summary>

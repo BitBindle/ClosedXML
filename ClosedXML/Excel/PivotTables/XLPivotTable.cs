@@ -949,9 +949,15 @@ namespace ClosedXML.Excel
         internal uint FirstDataCol { get; set; }
 
         /// <summary>
-        /// Does the sheet have the cells of the pivot table from the file?
+        /// The cells of the sheet that have the pivot table of the file. They follow an insert or a delete of cells. The
+        /// <see cref="Area"/> keeps its size, so it can become different from these cells.
         /// </summary>
-        internal bool HasCellsOfFile { get; set; }
+        internal XLAreaList CellsOfFile { get; set; } = XLAreaList.Empty;
+
+        /// <summary>
+        /// Does the area of the pivot table have the same cells as in the file?
+        /// </summary>
+        internal bool HasCellsOfFile => CellsOfFile.Count == 1 && CellsOfFile[0] == Area;
 
         #endregion
 
@@ -1646,6 +1652,8 @@ namespace ClosedXML.Excel
         /// <param name="movedFormats">The formats that already have their new formula. The method adds its formats.</param>
         internal void Move(int rows, int columns, XLAreaShift shift, HashSet<XLConditionalFormat> movedFormats)
         {
+            CellsOfFile = shift.ShiftAreas(CellsOfFile);
+
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
             Area = Area.ShiftRows(rows).ShiftColumns(columns);
@@ -1717,22 +1725,25 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void ClearCells()
         {
-            if (!HasCellsOfFile)
-                return;
-
-            HasCellsOfFile = false;
             ClearCells(_worksheet);
+            CellsOfFile = XLAreaList.Empty;
         }
 
         /// <summary>
-        /// Clear the cells in the area of the pivot table.
+        /// Clear the cells that Excel filled in a sheet.
         /// </summary>
         /// <param name="sheet">The sheet of the pivot table, or a copy of the sheet.</param>
         internal void ClearCells(XLWorksheet sheet)
         {
+            if (CellsOfFile.Count == 0)
+                return;
+
             // A file can have a part of an array formula in the area.
             using (ArrayFormulaShiftCheck.SuspendChecks(sheet))
-                sheet.Range(Area).Clear(XLClearOptions.All);
+            {
+                foreach (var area in CellsOfFile)
+                    sheet.Range(area).Clear(XLClearOptions.All);
+            }
         }
 
         /// <summary>
@@ -1766,6 +1777,11 @@ namespace ClosedXML.Excel
             var keptFilterSourceNames = GetKeptNames(Filters.Fields.Select(x => (FieldIndex)x.Field).ToList(), oldFieldNames, newNames, includeValuesField);
             var keptRowSourceNames = GetKeptNames(RowAxis.Fields, oldFieldNames, newNames, includeValuesField);
             var keptColumnSourceNames = GetKeptNames(ColumnAxis.Fields, oldFieldNames, newNames, includeValuesField);
+
+            // The removal of the filters moves the pivot table, and the add moves it back. The cells of the sheet must stay.
+            var oldArea = Area;
+            var oldCells = CellsOfFile;
+            CellsOfFile = XLAreaList.Empty;
 
             // The formats need the fields of the new cache, so the removal of the old fields must not remove them.
             var oldFormats = _formats.ToArray();
@@ -1812,6 +1828,10 @@ namespace ClosedXML.Excel
             _formats.AddRange(oldFormats);
             _conditionalFormats.AddRange(oldConditionalFormats);
             UpdateFormatIndexes(refresh.CreateIndexMap());
+
+            CellsOfFile = oldCells;
+            if (Area != oldArea)
+                ClearCells();
 
             static List<string> GetKeptNames(
                 IReadOnlyList<FieldIndex> fieldIndexes,

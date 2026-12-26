@@ -34,6 +34,16 @@ public class PivotTableCellTests
     }
 
     [Test]
+    public void Load_and_save_keep_the_merged_cells()
+    {
+        using var wb = LoadWithMergedCells();
+        CollectionAssert.AreEqual(new[] { "A4:A5" }, GetMergedCells(wb.Worksheet("PvOne")));
+
+        using var saved = SaveAndLoad(wb);
+        CollectionAssert.AreEqual(new[] { "A4:A5" }, GetMergedCells(saved.Worksheet("PvOne")));
+    }
+
+    [Test]
     public void Load_and_save_keep_the_cells_of_a_file_of_excel()
     {
         using var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\PivotTableReferenceFiles\ClearPivotTableRenderedRangeWhenLoading\inputfile.xlsx"));
@@ -102,13 +112,66 @@ public class PivotTableCellTests
         Assert.IsTrue(ws.Range("A3:B9").IsEmpty());
     }
 
+    [TestCase("PvOne", "A3:B9")]
+    [TestCase("PvFilter", "A1:B8")]
+    public void Refresh_of_the_cache_keeps_the_cells(string sheetName, string address)
+    {
+        using var wb = Load();
+        var ws = wb.Worksheet(sheetName);
+        var pivotTable = ws.PivotTables.Single();
+        var corner = pivotTable.TargetCell.Address;
+        var values = ws.Range(address).Cells().Select(cell => cell.Value).ToList();
+
+        pivotTable.PivotCache.Refresh();
+
+        Assert.AreEqual(corner, pivotTable.TargetCell.Address);
+        CollectionAssert.AreEqual(values, ws.Range(address).Cells().Select(cell => cell.Value));
+
+        // A delete of the pivot table still finds the cells.
+        ws.PivotTables.Delete(pivotTable.Name);
+        Assert.IsTrue(ws.Range("A3:B8").IsEmpty());
+    }
+
     [Test]
-    public void Insert_of_rows_moves_the_cells_with_the_pivot_table()
+    public void Refresh_that_removes_a_report_filter_clears_the_old_cells()
+    {
+        using var wb = Load();
+        var ws = wb.Worksheet("PvFilter");
+        wb.Worksheet("Source").Cell("B1").Value = "Other";
+
+        var pivotTable = ws.PivotTables.Single();
+        pivotTable.PivotCache.Refresh();
+
+        Assert.AreNotEqual("A3", pivotTable.TargetCell.Address.ToString());
+        Assert.IsTrue(ws.Range("A3:B8").IsEmpty());
+    }
+
+    [Test]
+    public void Delete_of_rows_in_the_pivot_table_keeps_the_cells_of_the_user_below_it()
+    {
+        using var wb = Load();
+        var ws = wb.Worksheet("PvOne");
+        ws.Cell("A11").Value = "x";
+        ws.Rows(5, 7).Delete();
+        Assert.AreEqual("x", ws.Cell("A8").Value);
+
+        // The rows of the values are different from the rows of the labels now.
+        Assert.AreEqual(XLError.CellReference, wb.Evaluate("GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"East\")"));
+
+        ws.PivotTables.Delete("pivot-PvOne");
+
+        Assert.IsTrue(ws.Range("A3:B7").IsEmpty());
+        Assert.AreEqual("x", ws.Cell("A8").Value);
+    }
+
+    [TestCase(1)]
+    [TestCase(3)]
+    public void Insert_of_rows_moves_the_cells_with_the_pivot_table(int row)
     {
         using var wb = Load();
         var ws = wb.Worksheet("PvOne");
 
-        ws.Row(1).InsertRowsAbove(2);
+        ws.Row(row).InsertRowsAbove(2);
 
         Assert.AreEqual("A5", ws.PivotTables.Single().TargetCell.Address.ToString());
         Assert.AreEqual(2074.5, ws.Cell("B6").Value);
@@ -127,6 +190,23 @@ public class PivotTableCellTests
         Assert.IsTrue(copy.Range("A3:B9").IsEmpty());
         Assert.AreEqual("x", copy.Cell("D3").Value);
         Assert.AreEqual(2074.5, ws.Cell("B4").Value);
+    }
+
+    [Test]
+    public void Copy_of_the_sheet_has_no_merged_cells_and_rules_of_the_pivot_table()
+    {
+        using var wb = LoadWithMergedCells();
+        var ws = wb.Worksheet("PvOne");
+        ws.Range("D1:E1").Merge();
+        ws.Range("B4:B8").AddConditionalFormat().WhenGreaterThan(1).Font.SetBold();
+        ws.SparklineGroups.Add("B5", "Source!D2:D5");
+
+        var copy = ws.CopyTo("Copy");
+
+        CollectionAssert.AreEqual(new[] { "D1:E1" }, GetMergedCells(copy));
+        Assert.IsEmpty(copy.ConditionalFormats);
+        Assert.IsEmpty(copy.SparklineGroups.SelectMany(group => group));
+        CollectionAssert.AreEquivalent(new[] { "A4:A5", "D1:E1" }, GetMergedCells(ws));
     }
 
     [Test]
@@ -149,6 +229,20 @@ public class PivotTableCellTests
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return new XLWorkbook(ms);
+    }
+
+    private static string[] GetMergedCells(IXLWorksheet ws)
+    {
+        return ws.MergedRanges.Select(range => range.RangeAddress.ToString()!).ToArray();
+    }
+
+    private static XLWorkbook LoadWithMergedCells()
+    {
+        using var resource = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(RecordedResults));
+        var file = new MemoryStream();
+        resource.CopyTo(file);
+        PackageEditor.Edit(file, "xl/worksheets/sheet2.xml", xml => xml.Replace("</sheetData>", "</sheetData><mergeCells count=\"1\"><mergeCell ref=\"A4:A5\"/></mergeCells>"));
+        return new XLWorkbook(file);
     }
 
     private static XLWorkbook Load()
