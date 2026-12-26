@@ -95,6 +95,11 @@ namespace ClosedXML.Excel.CalcEngine
         public XLError? SheetRangeError { get; set; }
 
         /// <summary>
+        /// Does the function give <c>#VALUE!</c> for cells of a different workbook in a parameter that accepts a range?
+        /// </summary>
+        public bool RefusesExternalReferences { get; set; }
+
+        /// <summary>
         /// The index of the parameter that accepts one or more functions, e.g. <c>GROUPBY(A1:A9,B1:B9,HSTACK(SUM,COUNT))</c>.
         /// It is <see cref="LastParameter"/>, if the last argument is the function, e.g. <c>MAP(A1:A9,B1:B9,LAMBDA(x,y,x*y))</c>.
         /// </summary>
@@ -298,15 +303,22 @@ namespace ClosedXML.Excel.CalcEngine
 
         private void ReplaceRefusedReferences(Span<AnyValue> args)
         {
-            if (!RefusesRanges && SheetRangeError is null)
+            if (!RefusesRanges && !RefusesExternalReferences && SheetRangeError is null)
                 return;
 
             for (var i = 0; i < args.Length; ++i)
             {
-                if (!args[i].TryPickReference(out var reference, out _) || reference.IsSingleCell())
+                if (!args[i].TryPickReference(out var reference, out _))
                     continue;
 
-                if (IsParameterSingleValue(i, args.Length))
+                var isSingleValue = IsParameterSingleValue(i, args.Length);
+                if (RefusesExternalReferences && !isSingleValue && reference.IsExternal)
+                    args[i] = XLError.IncompatibleValue;
+
+                if (reference.IsSingleCell())
+                    continue;
+
+                if (isSingleValue)
                 {
                     if (RefusesRanges && i != IntersectedParameter)
                         args[i] = XLError.IncompatibleValue;

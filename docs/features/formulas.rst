@@ -479,6 +479,22 @@ the pattern to a pattern of .NET.
   emoji, it is 2,700 times ``\b``.
 * The language of the workbook does not change the result.
 
+References to a different workbook
+==================================
+
+A file can have formulas with references to a different workbook, e.g. ``[1]Sheet1!A1``. The number is the position of the
+link in the file. The file also has the values of the used cells at the last update of the link. ClosedXML calculates with
+these values. It does not open the different workbook.
+
+* The functions follow Excel with a closed different workbook. ``AVERAGEIF``, ``AVERAGEIFS``, ``COUNTIF``, ``COUNTIFS``,
+  ``MAXIFS``, ``MINIFS``, ``OFFSET``, ``SUMIF``, ``SUMIFS`` and the database functions give ``#VALUE!``.
+  ``CELL``, ``FORMULATEXT`` and ``ISFORMULA`` give ``#N/A``. ``INDIRECT`` gives ``#REF!``.
+* A cell without a value in the file is blank. If Excel could not update the sheet, it is ``#REF!``.
+* A name of the different workbook works, if it refers to cells, e.g. ``[1]!Rate``.
+* A formula throws ``NotImplementedException``, if the file does not have the link, the sheet or the name. It also throws it for a
+  link to data of a different program (DDE and OLE).
+* A structured reference to a table of the different workbook is ``#REF!``.
+
 Data table
 ==========
 

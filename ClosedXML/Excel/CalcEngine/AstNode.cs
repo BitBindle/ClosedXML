@@ -321,11 +321,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         public override TResult Accept<TContext, TResult>(TContext context, IFormulaVisitor<TContext, TResult> visitor) => visitor.Visit(context, this);
 
+        /// <summary>
+        /// Get the values of the different workbook of <see cref="File"/>.
+        /// </summary>
+        internal XLExternalBook GetExternalBook(XLWorkbook wb)
+        {
+            var index = File?.Numeric - 1;
+            return (index >= 0 && index < wb.ExternalBooks.Count ? wb.ExternalBooks[index.Value] : null)
+                   ?? throw new NotImplementedException("The workbook does not have the values of the different workbook for the reference.");
+        }
+
         internal OneOf<IXLWorksheet, XLError> GetWorksheet(XLWorkbook wb)
         {
-            if (File is not null)
-                throw new NotImplementedException("References from other files are not yet implemented.");
-
             if (FirstSheet is not null || LastSheet is not null)
                 throw new InvalidOperationException("3D reference doesn't have a single sheet.");
 
@@ -396,7 +403,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (Prefix is null)
                 return new Reference(GetNormalAddress(null));
 
-            if (Prefix is { File: null, FirstSheet: not null, LastSheet: not null })
+            if (Prefix.File is not null)
+                return Prefix.GetExternalBook(ctx.Workbook).GetReference(this);
+
+            if (Prefix is { FirstSheet: not null, LastSheet: not null })
             {
                 // 3D reference has one area for each sheet.
                 var sheets = Prefix.GetWorksheets(ctx.Workbook);
@@ -418,7 +428,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// The formula keeps the text of the user, for example <c>B1:A3</c>. The calculation uses the area <c>A1:B3</c>.
         /// </summary>
-        private XLRangeAddress GetNormalAddress(XLWorksheet? sheet)
+        internal XLRangeAddress GetNormalAddress(XLWorksheet? sheet)
         {
             return new XLRangeAddress(sheet, Address).Normalize();
         }
@@ -453,6 +463,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (Prefix is null && LocalNames<AnyValue>.TryGetValue(context.LocalNames, Name, out var localValue))
                 return localValue;
+
+            if (Prefix?.File is not null)
+                return Prefix.GetExternalBook(context.Workbook).GetName(Prefix.Sheet, Name, context.CalcEngine);
 
             var ctxWs = context.Worksheet;
             var worksheet = context.NameScope ?? ctxWs;

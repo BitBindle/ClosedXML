@@ -106,6 +106,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("ZTEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0);
 
             ce.RefuseSheetRanges(XLError.CellReference, "F.TEST", "FTEST", "MODE", "MODE.MULT", "MODE.SNGL");
+            ce.RefuseExternalReferences("AVERAGEIF", "AVERAGEIFS", "COUNTIF", "COUNTIFS", "MAXIFS", "MINIFS");
         }
 
         private static AnyValue AveDev(CalcContext ctx, Span<AnyValue> args)

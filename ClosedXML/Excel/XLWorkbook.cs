@@ -113,6 +113,17 @@ namespace ClosedXML.Excel
 
         internal readonly List<UnsupportedSheet> UnsupportedSheets = [];
 
+        /// <summary>
+        /// The values of different workbooks. The first book has the number 1 in a formula. An item is <c>null</c>, if ClosedXML
+        /// can't read the values.
+        /// </summary>
+        internal readonly List<XLExternalBook?> ExternalBooks = [];
+
+        /// <summary>
+        /// Is the workbook a part of a <see cref="XLExternalBook"/>?
+        /// </summary>
+        internal bool IsExternalBook { get; init; }
+
         internal XLDrawingReferences DrawingReferences { get; } = new();
 
         private readonly IXLGraphicEngine? _graphicEngine;
@@ -1375,6 +1386,9 @@ namespace ClosedXML.Excel
 
             foreach (var worksheet in WorksheetsInternal)
                 worksheet.Cleanup();
+
+            foreach (var externalBook in ExternalBooks)
+                externalBook?.Dispose();
 
             ReleaseSourceCopy();
             _disposed = true;

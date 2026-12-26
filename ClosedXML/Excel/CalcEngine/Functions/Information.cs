@@ -56,6 +56,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return args[1].IsReference ? XLError.IncompatibleValue : error;
 
             var sheet = area.Worksheet;
+            if (sheet is { Workbook.IsExternalBook: true })
+                return XLError.NoValueAvailable;
+
             var point = Area.FromRangeAddress(area).FirstPoint;
             switch (infoType.ToLowerInvariant())
             {
@@ -259,7 +262,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!value.TryPickArea(out var area, out var error))
                 return value.IsReference ? XLError.IncompatibleValue : error;
 
+            // The file has only the values of a different workbook.
             var sheet = area.Worksheet ?? ctx.Worksheet;
+            if (sheet.Workbook.IsExternalBook)
+                noFormula = XLError.NoValueAvailable;
+
             var formulas = sheet.Internals.CellsCollection.FormulaSlice;
             var first = Area.FromRangeAddress(area).FirstPoint;
             if (area.RowSpan == 1 && area.ColumnSpan == 1)

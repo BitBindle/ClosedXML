@@ -1275,7 +1275,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return new Reference(new XLReference(area).ToRangeAddress(sheet, anchor));
             }
 
-            if (root is not (NameNode or StructuredReferenceNode or UnaryNode { Operation: UnaryOp.SpillRange }))
+            // Excel does not read a different workbook that is not open.
+            if (root is NameNode { Prefix.File: not null } || root is not (NameNode or StructuredReferenceNode or UnaryNode { Operation: UnaryOp.SpillRange }))
                 return XLError.CellReference;
 
             // The text can't use a name of LET or a parameter of LAMBDA.

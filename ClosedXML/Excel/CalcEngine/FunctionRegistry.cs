@@ -117,6 +117,15 @@ namespace ClosedXML.Excel.CalcEngine
                 _func[functionName].SheetRangeError = error;
         }
 
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.RefusesExternalReferences"/> for functions.
+        /// </summary>
+        public void RefuseExternalReferences(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].RefusesExternalReferences = true;
+        }
+
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)
         {
             if (_func.TryGetValue(name, out var func))
