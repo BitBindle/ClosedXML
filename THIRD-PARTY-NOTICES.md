@@ -11,6 +11,7 @@ ClosedXML uses these parts of DnaCalc:
 - The rules of the `FORECAST.ETS` functions. Microsoft does not document this calculation. DnaCalc found the rules with
   recorded results of Excel: the step of a timeline, the position of its points, missing points and the season of a series.
 - The lists of smoothing parameters, the initial state and the final state of the exponential smoothing.
+- The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
 - The rules for the arguments of `GETPIVOTDATA`.
 - Recorded results of Excel, in the tests. One test has the workbook with the recorded results of `GETPIVOTDATA`.
@@ -27,6 +28,8 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `TimelineGrid.cs`
 - `TimelineStep.cs`
 - `TimeSeries.cs`
+
+The rules for the text of a date are in `ClosedXML/Excel/CalcEngine/DateTextParser.cs`.
 
 DnaCalc has this license:
 
