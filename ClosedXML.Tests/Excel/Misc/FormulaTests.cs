@@ -335,11 +335,11 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual("C2:D3", shifted.Range.ToString());
             Assert.AreEqual(new Point(1, 2), shifted.Input1);
             Assert.AreEqual(new Point(2, 2), shifted.Input2);
-            Assert.AreEqual("{TABLE(B2,B1}", shifted.A1);
+            Assert.AreEqual("{TABLE(B1,B2)}", shifted.A1);
         }
 
-        [TestCase(true, "{TABLE(#REF!,}")]
-        [TestCase(false, "{TABLE(,#REF!}")]
+        [TestCase(true, "{TABLE(#REF!,)}")]
+        [TestCase(false, "{TABLE(,#REF!)}")]
         [Issue("88")]
         public void Delete_of_the_input_of_a_data_table_marks_the_input_as_deleted(bool isRowDataTable, string expectedText)
         {
@@ -371,7 +371,7 @@ namespace ClosedXML.Tests.Excel
             var shifted = ws.Cell("B2").Formula!;
             Assert.False(shifted.Input1Deleted);
             Assert.True(shifted.Input2Deleted);
-            Assert.AreEqual("{TABLE(#REF!,A1}", shifted.A1);
+            Assert.AreEqual("{TABLE(A1,#REF!)}", shifted.A1);
         }
 
         [TestCase("B1", XLShiftDeletedCells.ShiftCellsUp)]

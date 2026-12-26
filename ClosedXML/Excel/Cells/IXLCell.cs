@@ -104,7 +104,10 @@ namespace ClosedXML.Excel
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>). The name of a table gets the brackets of a file, e.g.
         /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>.
         /// </remarks>
-        /// <value>The formula with A1 references.</value>
+        /// <value>
+        /// The formula with A1 references. For a cell of a data table, it is a text such as <c>{TABLE(A1,A2)}</c>. The first
+        /// argument is the row input cell, and the second one is the column input cell.
+        /// </value>
         /// <exception cref="InvalidOperationException">
         /// The set removes the formula of only part of an array formula or a data table. Change all cells of the formula
         /// together, for example with <see cref="IXLRangeBase.Value"/>.
