@@ -275,6 +275,11 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// The count of significant digits that Excel reads from the text of a number. The other digits are zeros.
+        /// </summary>
+        internal const int MaxNumberDigits = 15;
+
+        /// <summary>
         /// The length of the longest text that can be a number, a date or a time.
         /// </summary>
         internal const int MaxNumberTextLength = 255;
@@ -358,28 +363,38 @@ namespace ClosedXML.Excel.CalcEngine
             if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, format, out number) || !HasValidGroups(text, format))
                 return false;
 
-            const int maxDigits = 15;
-            if (text.Length <= maxDigits)
+            if (text.Length <= MaxNumberDigits)
                 return true;
 
             Span<char> cutText = stackalloc char[MaxNumberTextLength];
             cutText = cutText[..text.Length];
             text.CopyTo(cutText);
+            return !CutDigits(cutText) || double.TryParse(cutText, styles, format, out number);
+        }
+
+        /// <summary>
+        /// Replace the digits of a number after the first <see cref="MaxNumberDigits"/> significant digits with zeros. The exponent
+        /// does not change.
+        /// </summary>
+        /// <param name="text">The text of the number. Characters that are not digits, e.g. a sign, do not change.</param>
+        /// <returns>Does the number have a different value now?</returns>
+        internal static bool CutDigits(Span<char> text)
+        {
             var digits = 0;
             var isCut = false;
-            foreach (ref var c in cutText)
+            foreach (ref var c in text)
             {
                 if (digits > 0 && c is 'e' or 'E')
                     break;
 
-                if (!char.IsAsciiDigit(c) || (digits == 0 && c == '0') || ++digits <= maxDigits)
+                if (!char.IsAsciiDigit(c) || (digits == 0 && c == '0') || ++digits <= MaxNumberDigits)
                     continue;
 
                 isCut |= c != '0';
                 c = '0';
             }
 
-            return !isCut || double.TryParse(cutText, styles, format, out number);
+            return isCut;
         }
 
         /// <summary>

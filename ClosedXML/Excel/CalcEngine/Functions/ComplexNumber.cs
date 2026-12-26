@@ -151,7 +151,11 @@ internal readonly struct ComplexNumber
         }
 
         // The sign is always an ASCII character, but a culture can have a different sign.
-        var digits = text[digitsStart..position];
+        const int maxStackLength = 64;
+        var length = position - digitsStart;
+        var digits = length <= maxStackLength ? stackalloc char[length] : new char[length];
+        text[digitsStart..position].CopyTo(digits);
+        ScalarValue.CutDigits(digits);
         number = separator == "."
             ? double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture)
             : double.Parse(digits.ToString().Replace(separator, "."), NumberStyles.Float, CultureInfo.InvariantCulture);

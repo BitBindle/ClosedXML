@@ -16,6 +16,7 @@ namespace ClosedXML.Extensions
                 XLError.NoValueAvailable => "#N/A",
                 XLError.NullValue => "#NULL!",
                 XLError.NumberInvalid => "#NUM!",
+                XLError.GettingData => "#GETTING_DATA",
                 XLError.Spill => "#SPILL!",
                 XLError.Calculation => "#CALC!",
                 _ => throw new ArgumentOutOfRangeException()
@@ -45,6 +46,7 @@ namespace ClosedXML.Extensions
             ["#N/A"] = XLError.NoValueAvailable,
             ["#NULL!"] = XLError.NullValue,
             ["#NUM!"] = XLError.NumberInvalid,
+            ["#GETTING_DATA"] = XLError.GettingData,
             ["#SPILL!"] = XLError.Spill,
             ["#CALC!"] = XLError.Calculation
         };
