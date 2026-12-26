@@ -308,6 +308,18 @@ public class TextRuleTests
     [TestCase(45383, "yyyy/m/d (aaa)", "2024/4/1 (Mon)")]
     [TestCase(45383, "aaaa", "Monday")]
     [TestCase(45383, "ggge\u5E74m\u6708d\u65E5", "2024\u5E744\u67081\u65E5")]
+    // A fraction of 0 has no sign.
+    [TestCase(-0.001, "0/0", "0/1")]
+    [TestCase(-0.001, "??/??", " 0/1 ")]
+    [TestCase(-0.001, "?/10", "0/10")]
+    [TestCase(-0.5, "?/?", "-1/2")]
+    // Excel does not show a numerator above 32767 for a fixed denominator.
+    [TestCase(4095.875, "?/8", "32767/8")]
+    [TestCase(4096, "?/8", null)]
+    [TestCase(-32768, "?/1", null)]
+    [TestCase(327.68, "?/100", null)]
+    [TestCase(16384.5, "?/?", "32769/2")]
+    [TestCase(1234.567, "#?/?#", "119753/97")]
     // The function does not repeat the character after * to the width of a cell.
     [TestCase(42, "#,##0*-", "42")]
     [TestCase(42, "* 0", "42")]

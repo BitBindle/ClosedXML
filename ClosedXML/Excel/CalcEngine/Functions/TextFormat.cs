@@ -31,11 +31,23 @@ internal sealed class TextFormat
     /// The character in both formats for a slash that is not the slash of the fraction, e.g. in <c>0 1/8" km/h"</c>.
     /// </summary>
     private char _literalSlash;
+    private readonly LocaleCultureResolver? _resolver;
     private readonly bool _isLiteral;
     private readonly bool _showsSignOfSmallNumber;
 
-    private TextFormat(NumberFormat format, bool isDate, bool isLiteral, bool showsSignOfSmallNumber)
+    /// <summary>
+    /// Has the format only one section, and has this section a fraction?
+    /// </summary>
+    private bool _isFraction;
+
+    /// <summary>
+    /// Is the denominator of the fraction a number, e.g. in <c>?/8</c>?
+    /// </summary>
+    private bool _hasFixedDenominator;
+
+    private TextFormat(NumberFormat format, LocaleCultureResolver? resolver, bool isDate, bool isLiteral, bool showsSignOfSmallNumber)
     {
+        _resolver = resolver;
         _isLiteral = isLiteral;
         _format = format;
         _showsSignOfSmallNumber = showsSignOfSmallNumber;
@@ -52,15 +64,18 @@ internal sealed class TextFormat
         // A larger number can have more than 15 digits before the decimal separator.
         const double maxExact = 1e15;
         if (value is not double number)
-            return _format.Format(value, culture, use1904DateSystem);
+            return _format.Format(value, culture, use1904DateSystem, _resolver);
 
         // The library adds a minus sign only to digits.
         if (_isLiteral && number < 0)
-            return "-" + _format.Format(-number, culture, use1904DateSystem);
+            return "-" + _format.Format(-number, culture, use1904DateSystem, _resolver);
 
         var text = Math.Abs(number) >= maxExact
             ? FormatLargeNumber(number, culture, use1904DateSystem)
-            : _format.Format(LimitSmallNumber(number), culture, use1904DateSystem);
+            : _format.Format(LimitSmallNumber(number), culture, use1904DateSystem, _resolver);
+        if (_isFraction)
+            text = LimitFraction(text);
+
         if (_fractionFormat is null)
             return text;
 
@@ -70,13 +85,35 @@ internal sealed class TextFormat
         return text.Replace(_literalSlash, '/');
     }
 
-    private string ReplaceNumerator(string text)
+    /// <summary>
+    /// Excel does not show a numerator above 32767 for a fixed denominator. A fraction of 0 has no sign.
+    /// </summary>
+    private string LimitFraction(string text)
+    {
+        var (start, end) = GetNumerator(text);
+        if (end <= start)
+            return text;
+
+        if (_hasFixedDenominator && (!int.TryParse(text.AsSpan(start, end - start), NumberStyles.None, CultureInfo.InvariantCulture, out var numerator) || numerator > short.MaxValue))
+            throw new FormatException("The numerator is too large.");
+
+        var isZero = text.AsSpan(0, end).IndexOfAnyInRange('1', '9') < 0;
+        return isZero && text.StartsWith('-') ? text[1..] : text;
+    }
+
+    private static (int Start, int End) GetNumerator(string text)
     {
         var end = text.IndexOf('/');
         var start = end;
         while (start > 0 && char.IsAsciiDigit(text[start - 1]))
             start--;
 
+        return (start, end);
+    }
+
+    private string ReplaceNumerator(string text)
+    {
+        var (start, end) = GetNumerator(text);
         return string.Concat(text.AsSpan(0, start), _numerator, text.AsSpan(end));
     }
 
@@ -104,14 +141,14 @@ internal sealed class TextFormat
         var digits = BigInteger.Parse(roundedText, NumberStyles.Float, CultureInfo.InvariantCulture);
         var rounded = double.Parse(roundedText, CultureInfo.InvariantCulture);
         if (double.IsInfinity(rounded))
-            return _format.Format(number, culture, use1904DateSystem);
+            return _format.Format(number, culture, use1904DateSystem, _resolver);
 
         // The binary number of 1E60 is 9.99E59. The next number has the correct first digits.
         if (new BigInteger(rounded) < digits)
             rounded = Math.BitIncrement(rounded);
 
         var binaryDigits = new BigInteger(rounded);
-        var text = _format.Format(Math.CopySign(rounded, number), culture, use1904DateSystem);
+        var text = _format.Format(Math.CopySign(rounded, number), culture, use1904DateSystem, _resolver);
         return ReplaceDigits(text, binaryDigits.ToString(CultureInfo.InvariantCulture), digits.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -161,7 +198,9 @@ internal sealed class TextFormat
         var hasFraction = false;
         var hasExponent = false;
         var names = TextFormatNames.Get(culture);
+        var isJapanese = culture.TwoLetterISOLanguageName == "ja";
         var numerator = default(Range);
+        var hasFixedDenominator = false;
         var result = new StringBuilder(text.Length + 8);
         var section = new Section();
         for (var i = 0; i < text.Length;)
@@ -211,6 +250,7 @@ internal sealed class TextFormat
                         return null;
 
                     section.HasElapsedTime |= IsElapsedTime(token[1..^1]);
+                    section.IsJapanese |= LanguageNames.IsJapanese(token[1..^1]);
                     result.Append(token);
                     break;
 
@@ -221,7 +261,7 @@ internal sealed class TextFormat
                 // The era of a year. Only Japanese has one.
                 case 'g' or 'G' when !IsGeneral(token):
                     section.HasDate = true;
-                    if (culture.TwoLetterISOLanguageName == "ja")
+                    if (section.IsJapanese || isJapanese)
                         result.Append(token);
                     else
                         AppendSeparator(result);
@@ -236,6 +276,7 @@ internal sealed class TextFormat
                     section.AddSlash(text, i);
                     hasFraction = true;
                     numerator = GetFixedNumerator(result);
+                    hasFixedDenominator = IsFixedDenominator(text.AsSpan(i + 1));
                     result.Append('/');
                     break;
 
@@ -270,9 +311,20 @@ internal sealed class TextFormat
             result.Append("\"\"");
 
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
-        var format = new TextFormat(new NumberFormat(result.ToString()), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, showsSignOfSmallNumber);
-        var isFixedFraction = !hasSections && !section.HasDate && section.HasOneSlash && !numerator.Equals(default);
-        return isFixedFraction ? format.WithNumerator(result.ToString(), numerator) : format;
+        var format = new TextFormat(new NumberFormat(result.ToString()), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, showsSignOfSmallNumber);
+        format._isFraction = !hasSections && !format.IsDate && section.HasOneSlash;
+        format._hasFixedDenominator = hasFixedDenominator;
+        return format._isFraction && !numerator.Equals(default) ? format.WithNumerator(result.ToString(), numerator) : format;
+    }
+
+    /// <summary>
+    /// Has the denominator only digits, and one of them from 1 to 9?
+    /// </summary>
+    private static bool IsFixedDenominator(ReadOnlySpan<char> text)
+    {
+        var end = text.IndexOfAnyExceptInRange('0', '9');
+        var digits = end < 0 ? text : text[..end];
+        return digits.ContainsAnyInRange('1', '9') && (end < 0 || text[end] is not ('?' or '#'));
     }
 
     /// <summary>
@@ -422,6 +474,11 @@ internal sealed class TextFormat
         private bool _hasText;
 
         internal bool HasDate { get; set; }
+
+        /// <summary>
+        /// Has the section the language of Japan, e.g. <c>[$-411]</c>?
+        /// </summary>
+        internal bool IsJapanese { get; set; }
 
         /// <summary>
         /// Has the section a time in brackets, e.g. <c>[h]</c>?
