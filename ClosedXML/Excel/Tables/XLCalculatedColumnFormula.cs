@@ -306,9 +306,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Converts formulas to R1C1 and back. The conversion of the parser writes the structured references again. It removes
-        /// brackets that some columns need, e.g. a column with a space at the start of its name, and the space between two
-        /// references. So a name replaces each structured reference during the conversion. The same text always gets the same
+        /// Converts formulas to R1C1 and back. The conversion of the parser writes the structured references again. For
+        /// example, it changes <c>T[[A]:[A]]</c> to <c>T[A]</c>. A user writes the first form to keep the column when Excel fills
+        /// the cells to the right. So a name replaces each structured reference during the conversion. The same text always gets the same
         /// name, so the R1C1 texts of one converter are equal only if the structured references are equal.
         /// </summary>
         private sealed class TextConverter
@@ -382,10 +382,7 @@ namespace ClosedXML.Excel
 
                 private TransformedSymbol Hide(ModContext ctx, SymbolRange range)
                 {
-                    // The range can have the space after the reference. It can be the intersection operator, so it stays.
-                    var text = ctx.Formula[range.Start..range.End];
-                    var reference = text.TrimEnd();
-                    return TransformedSymbol.ToText(ctx.Formula, range, converter.GetName(reference) + text[reference.Length..]);
+                    return TransformedSymbol.ToText(ctx.Formula, range, converter.GetName(ctx.Formula[range.Start..range.End]));
                 }
             }
 
