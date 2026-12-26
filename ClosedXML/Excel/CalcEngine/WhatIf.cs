@@ -457,7 +457,11 @@ internal sealed class WhatIf
         return new Area(origin.Row, origin.Column, origin.Row + result.GetLength(0) - 1, origin.Column + result.GetLength(1) - 1);
     }
 
-    private static bool IsInSheet(SheetPoint point, XLWorksheet sheet) => XLHelper.SheetComparer.Equals(point.SheetName, sheet.Name);
+    // The values of a different workbook have the same type, and a sheet of that workbook can have the same name.
+    private bool IsInSheet(SheetPoint point, XLWorksheet sheet)
+    {
+        return ReferenceEquals(sheet.Workbook, _workbook) && XLHelper.SheetComparer.Equals(point.SheetName, sheet.Name);
+    }
 
     /// <summary>
     /// Get the formula of the cell, if this object calculates its result.

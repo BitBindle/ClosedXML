@@ -64,8 +64,11 @@ namespace ClosedXML.Excel
 
         public void Delete(String name)
         {
-            if (_pivotTables.Remove(name))
-                Worksheet.Workbook.DrawingReferences.OnPivotTableDeleted(Worksheet, name);
+            if (!_pivotTables.Remove(name, out var pivotTable))
+                return;
+
+            pivotTable.ClearCells();
+            Worksheet.Workbook.DrawingReferences.OnPivotTableDeleted(Worksheet, name);
         }
 
         public void DeleteAll()

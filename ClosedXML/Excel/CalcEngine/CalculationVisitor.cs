@@ -186,7 +186,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue Visit(CalcContext context, StructuredReferenceNode node)
         {
-            // We don't support external links
+            // The file does not have the tables of a different workbook.
             if (node.Prefix is not null)
                 return XLError.CellReference;
 

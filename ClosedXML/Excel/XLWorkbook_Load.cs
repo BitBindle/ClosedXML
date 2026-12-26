@@ -255,6 +255,9 @@ namespace ClosedXML.Excel
                     Properties.Manager = manager.Text;
             }
 
+            foreach (var externalReference in workbook.ExternalReferences?.Elements<ExternalReference>() ?? [])
+                ExternalBooks.Add(ExternalLinkReader.Read(workbookPart, externalReference, CreateTreeReader, _graphicEngine));
+
             // Styles part is optional and each workbook must have a default style
             var stylesPart = workbookPart.WorkbookStylesPart;
             if (stylesPart is not null)

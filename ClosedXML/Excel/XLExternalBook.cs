@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Graphics;
+
+namespace ClosedXML.Excel;
+
+/// <summary>
+/// The values of a different workbook that the file keeps for its formulas. A formula has the number of the book, for example
+/// <c>[1]Sheet1!A1</c>. ClosedXML does not open the file of the different workbook.
+/// </summary>
+/// <param name="graphicEngine">The graphic engine of the workbook with the formulas, so that the values do not need a new one.</param>
+internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposable
+{
+    private readonly XLWorkbook _workbook = new(new LoadOptions { GraphicEngine = graphicEngine }) { IsExternalBook = true };
+    private readonly List<ExternalSheet> _sheets = [];
+    private readonly List<(string Name, uint? SheetIndex, string RefersTo)> _names = [];
+
+    public void Dispose() => _workbook.Dispose();
+
+    /// <exception cref="ArgumentException">The name is not valid, or a different sheet has the name.</exception>
+    internal void AddSheet(string name)
+    {
+        _sheets.Add(new ExternalSheet((XLWorksheet)_workbook.AddWorksheet(name)));
+    }
+
+    /// <summary>
+    /// Get a sheet from its index in the file.
+    /// </summary>
+    internal ExternalSheet? GetSheet(uint index) => index < _sheets.Count ? _sheets[(int)index] : null;
+
+    internal void AddName(string name, uint? sheetIndex, string refersTo) => _names.Add((name, sheetIndex, refersTo));
+
+    /// <summary>
+    /// Get the reference to cells of the book.
+    /// </summary>
+    internal AnyValue GetReference(ReferenceNode node)
+    {
+        var prefix = node.Prefix!;
+        var sheets = prefix.FirstSheet is null
+            ? _sheets.Where(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, prefix.Sheet)).ToList()
+            : prefix.GetWorksheets(_workbook)?.Select(x => _sheets[x.Position - 1]).ToList();
+        if (sheets is null || sheets.Count == 0)
+            throw new NotImplementedException($"The file does not have the sheet of the different workbook for the reference {node.Address}.");
+
+        var areas = new List<XLRangeAddress>(sheets.Count);
+        foreach (var sheet in sheets)
+        {
+            var area = node.GetNormalAddress(sheet.Worksheet);
+            switch (sheet.State)
+            {
+                case ExternalSheetState.NoValues:
+                    throw new NotImplementedException($"The file does not have readable values of the sheet '{sheet.Worksheet.Name}' of a different workbook.");
+                case ExternalSheetState.NotRefreshed when !sheet.HasAllCells(Area.FromRangeAddress(area)):
+                    return XLError.CellReference;
+            }
+
+            areas.Add(area);
+        }
+
+        return new Reference(areas) { IsThreeDimensional = areas.Count > 1 };
+    }
+
+    /// <summary>
+    /// Get the value of a defined name of the book. The file has only the reference of the name.
+    /// </summary>
+    /// <param name="sheetName">The sheet of the name in the formula, or <c>null</c>.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="engine">The engine that reads the reference.</param>
+    /// <exception cref="NotImplementedException">The name does not refer to one range, or the file does not have the name or the sheet.</exception>
+    internal AnyValue GetName(string? sheetName, string name, XLCalcEngine engine)
+    {
+        var sheetIndex = _sheets.FindIndex(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, sheetName));
+        if (sheetName is not null && sheetIndex == -1)
+            throw new NotImplementedException($"The file does not have the sheet '{sheetName}' of the different workbook for the name '{name}'.");
+
+        var found = _names
+            .Where(x => XLHelper.NameComparer.Equals(x.Name, name) && (x.SheetIndex is null || x.SheetIndex == sheetIndex))
+            .OrderBy(x => x.SheetIndex is null)
+            .Select(x => x.RefersTo)
+            .FirstOrDefault();
+        return (found is null ? null : Parse(found)) switch
+        {
+            ReferenceNode { Prefix: { File: null } } reference => GetReference(reference),
+            ScalarNode { Value.IsError: true } error => error.Value.ToAnyValue(),
+            _ => throw new NotImplementedException($"The file does not have a reference to one range for the name '{name}' of a different workbook.")
+        };
+
+        AstNode? Parse(string text)
+        {
+            try
+            {
+                return engine.Parse(text).AstRoot;
+            }
+            catch (ExpressionParseException)
+            {
+                return null;
+            }
+        }
+    }
+
+    internal enum ExternalSheetState
+    {
+        /// <summary>
+        /// The file has no cells for the sheet, or it has a value that is not readable.
+        /// </summary>
+        NoValues,
+
+        /// <summary>
+        /// The file has the values of the cells that the formulas need. All other cells are blank.
+        /// </summary>
+        HasValues,
+
+        /// <summary>
+        /// Excel could not read the sheet. Only the cells of the file have a value. All other cells are <c>#REF!</c>.
+        /// </summary>
+        NotRefreshed,
+    }
+
+    internal sealed class ExternalSheet(XLWorksheet worksheet)
+    {
+        private readonly HashSet<Point> _cells = [];
+
+        internal XLWorksheet Worksheet { get; } = worksheet;
+
+        internal ExternalSheetState State { get; set; }
+
+        internal void SetCell(Point point, XLCellValue value)
+        {
+            Worksheet.Internals.CellsCollection.ValueSlice.SetCellValue(point, value);
+            if (State == ExternalSheetState.NotRefreshed)
+                _cells.Add(point);
+        }
+
+        internal bool HasAllCells(Area area)
+        {
+            return (long)area.Width * area.Height <= _cells.Count && area.All(_cells.Contains);
+        }
+    }
+}

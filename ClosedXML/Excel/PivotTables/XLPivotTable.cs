@@ -27,6 +27,9 @@ namespace ClosedXML.Excel
         private readonly List<XLPivotConditionalFormat> _conditionalFormats = new();
         private XLPivotCache _cache;
         private int _filterFieldsPageWrap;
+        private bool _filteredItemsInSubtotals;
+        private bool _showGrandTotalsRows = true;
+        private bool _showGrandTotalsColumns = true;
         private XLFilterAreaOrder _filterAreaOrder = XLFilterAreaOrder.DownThenOver;
         private String? _errorValueReplacement;
         private bool _outline = true;
@@ -62,7 +65,7 @@ namespace ClosedXML.Excel
                 var filterRows = Filters.GetSizeWithGap().Height;
                 var valuePoint = ((XLCell)value).Point;
                 var tableCorner = valuePoint.ShiftRow(filterRows);
-                Area = Area.At(tableCorner);
+                MoveTo(Area.At(tableCorner));
             }
         }
 
@@ -948,6 +951,12 @@ namespace ClosedXML.Excel
         /// </summary>
         internal uint FirstDataCol { get; set; }
 
+        /// <summary>
+        /// The cells of the sheet that have the pivot table of the file. They follow an insert or a delete of cells. The
+        /// <see cref="Area"/> keeps its size, so it can become different from these cells.
+        /// </summary>
+        internal XLAreaList CellsOfFile { get; set; } = XLAreaList.Empty;
+
         #endregion
 
         #region Attributes of PivotTableDefinition in same order as XSD
@@ -1214,19 +1223,52 @@ namespace ClosedXML.Excel
         /// <remarks>Also called <em>SubtotalHiddenItems</em>. OLAP only. Option in Excel is grayed
         ///     out and does nothing. The option is un-grayed out when pivot cache is part of data
         ///     model.</remarks>
-        public bool FilteredItemsInSubtotals { get; set; } = false;
+        public bool FilteredItemsInSubtotals
+        {
+            get => _filteredItemsInSubtotals;
+            set
+            {
+                if (_filteredItemsInSubtotals == value)
+                    return;
+
+                _filteredItemsInSubtotals = value;
+                RemoveAxisItems();
+            }
+        }
 
         /// <summary>
         /// A flag indicating whether grand totals should be displayed for the PivotTable rows.
         /// </summary>
         /// <remarks>Also called <em>RowGrandTotals</em>.</remarks>
-        public Boolean ShowGrandTotalsRows { get; set; } = true;
+        public Boolean ShowGrandTotalsRows
+        {
+            get => _showGrandTotalsRows;
+            set
+            {
+                if (_showGrandTotalsRows == value)
+                    return;
+
+                _showGrandTotalsRows = value;
+                RemoveAxisItems();
+            }
+        }
 
         /// <summary>
         /// A flag indicating whether grand totals should be displayed for the PivotTable columns.
         /// </summary>
         /// <remarks>Also called <em>ColumnGrandTotals</em>.</remarks>
-        public Boolean ShowGrandTotalsColumns { get; set; } = true;
+        public Boolean ShowGrandTotalsColumns
+        {
+            get => _showGrandTotalsColumns;
+            set
+            {
+                if (_showGrandTotalsColumns == value)
+                    return;
+
+                _showGrandTotalsColumns = value;
+                RemoveAxisItems();
+            }
+        }
 
         /// <summary>
         /// A flag indicating whether when a field name should be printed on all pages.
@@ -1641,9 +1683,15 @@ namespace ClosedXML.Excel
         /// <param name="movedFormats">The formats that already have their new formula. The method adds its formats.</param>
         internal void Move(int rows, int columns, XLAreaShift shift, HashSet<XLConditionalFormat> movedFormats)
         {
+            CellsOfFile = shift.ShiftExistingCells(CellsOfFile);
+
             // The filters move with the pivot table.
             var movedArea = GetAreaWithFilters();
             Area = Area.ShiftRows(rows).ShiftColumns(columns);
+
+            // An insert or a delete in the pivot table moves only a part of the cells, so the axis items have wrong positions.
+            if (CellsOfFile.Count != 1 || CellsOfFile[0] != Area)
+                RemoveAxisItems();
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
@@ -1693,7 +1741,59 @@ namespace ClosedXML.Excel
             change();
             var newHeight = Filters.GetSizeWithGap().Height;
             if (newHeight != oldHeight)
-                Area = Area.ShiftRows(topRow + newHeight - Area.TopRow);
+                MoveTo(Area.ShiftRows(topRow + newHeight - Area.TopRow));
+        }
+
+        /// <summary>
+        /// Move the pivot table to a different area of the sheet. Excel fills the cells of the new area.
+        /// </summary>
+        internal void MoveTo(Area area)
+        {
+            if (area != Area)
+                ClearCells();
+
+            Area = area;
+        }
+
+        /// <summary>
+        /// Clear the cells that Excel filled. The cells of a new pivot table can have only values of the user, so they stay.
+        /// </summary>
+        internal void ClearCells()
+        {
+            ClearCells(_worksheet);
+            CellsOfFile = XLAreaList.Empty;
+            RemoveAxisItems();
+        }
+
+        /// <summary>
+        /// Remove the items of both axes after a change of the pivot table. The items describe the cells that Excel filled, and Excel
+        /// makes them again when it refreshes the pivot table. Without them, <c>GETPIVOTDATA</c> does not use the old cells.
+        /// </summary>
+        internal void RemoveAxisItems()
+        {
+            if (RowAxis.Items.Count == 0 && ColumnAxis.Items.Count == 0)
+                return;
+
+            RowAxis.ClearItems();
+            ColumnAxis.ClearItems();
+            _worksheet.Workbook.CalcEngine.MarkDirty(_worksheet, Area);
+        }
+
+        /// <summary>
+        /// Clear the cells that Excel filled in a sheet.
+        /// </summary>
+        /// <param name="sheet">The sheet of the pivot table, or a copy of the sheet.</param>
+        internal void ClearCells(XLWorksheet sheet)
+        {
+            if (CellsOfFile.Count == 0)
+                return;
+
+            // A file can have a part of an array formula in the area.
+            using (ArrayFormulaShiftCheck.SuspendChecks(sheet))
+            {
+                foreach (var area in CellsOfFile)
+                    sheet.Range(area).Clear(XLClearOptions.All);
+            }
         }
 
         /// <summary>
@@ -1727,6 +1827,11 @@ namespace ClosedXML.Excel
             var keptFilterSourceNames = GetKeptNames(Filters.Fields.Select(x => (FieldIndex)x.Field).ToList(), oldFieldNames, newNames, includeValuesField);
             var keptRowSourceNames = GetKeptNames(RowAxis.Fields, oldFieldNames, newNames, includeValuesField);
             var keptColumnSourceNames = GetKeptNames(ColumnAxis.Fields, oldFieldNames, newNames, includeValuesField);
+
+            // The removal of the filters moves the pivot table, and the add moves it back. The cells of the sheet must stay.
+            var oldArea = Area;
+            var oldCells = CellsOfFile;
+            CellsOfFile = XLAreaList.Empty;
 
             // The formats need the fields of the new cache, so the removal of the old fields must not remove them.
             var oldFormats = _formats.ToArray();
@@ -1773,6 +1878,10 @@ namespace ClosedXML.Excel
             _formats.AddRange(oldFormats);
             _conditionalFormats.AddRange(oldConditionalFormats);
             UpdateFormatIndexes(refresh.CreateIndexMap());
+
+            CellsOfFile = oldCells;
+            if (Area != oldArea)
+                ClearCells();
 
             static List<string> GetKeptNames(
                 IReadOnlyList<FieldIndex> fieldIndexes,

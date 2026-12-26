@@ -415,7 +415,8 @@ The functions that search a value have these rules:
   ``XLOOKUP`` use the next lower number, so ``-0.5`` is the same as ``-1``.
 * The search mode ``-2`` of ``XMATCH`` and ``XLOOKUP`` finds the last one of equal items, and the mode ``2`` finds the
   first one.
-* ``LOOKUP`` continues after the end of a short result range. A single cell continues to the right.
+* ``LOOKUP`` continues after the end of a short result range. A single cell continues to the right. A change of a cell after
+  the end calculates the formula again.
 
 ``INDIRECT`` accepts only the text of one reference or of one name:
 
@@ -531,6 +532,29 @@ item, row or column.
   ``MAP(A:A,LAMBDA(x,x*2))`` is fast.
 * A cancellation stops the calculation between two calls.
 
+GETPIVOTDATA
+============
+
+``GETPIVOTDATA`` reads the cell of a pivot table that shows the value, as in Excel. It does not calculate a value from the
+source data.
+
+.. code-block:: csharp
+
+   ws.Cell("E1").FormulaA1 = "GETPIVOTDATA(\"Amount\",$A$3,\"Region\",\"East\",\"Product\",\"Alpha\")";
+
+* The result is ``#REF!`` for a value that the pivot table does not show. Examples are a hidden item, a hidden grand total and
+  an item of a report filter that is not selected.
+* The result is ``0`` for a combination of items without data.
+* The first argument is the name of a value field or of its source column. The name of a field and an item ignore the case.
+* An item can be the text of the label or the value. An item with a new name matches the new name and the old name.
+* The pivot table must have the values of Excel. So the result is ``#REF!`` for a new pivot table. It is also ``#REF!`` after
+  a change of its labels, subtotals, grand totals, value fields or report filters, until Excel refreshes it. A refresh of the pivot cache
+  and an insert or a delete of rows in the pivot table have the same effect.
+* After a change of a name, e.g. of a value field, call ``XLWorkbook.RecalculateAllFormulas``.
+* A subtotal with a selected function, e.g. ``Average``, is ``#REF!``. Only the automatic subtotals have a result.
+* An item of a grouped field, e.g. a quarter, and an item of a calculated field are ``#REF!``.
+* The old form with the pivot table as the first argument, e.g. ``GETPIVOTDATA(A3,"East")``, is ``#N/A``.
+
 GROUPBY and PIVOTBY
 ===================
 
@@ -593,6 +617,31 @@ the pattern to a pattern of .NET.
   ``#VALUE!``. The limit for a usual text is approximately 2,800 times ``\S`` or 12,000 times ``\w``. For a text with an
   emoji, it is 2,700 times ``\b``.
 * The language of the workbook does not change the result.
+
+References to a different workbook
+==================================
+
+A file can have formulas with references to a different workbook, e.g. ``[1]Sheet1!A1``. The number is the position of the
+link in the file. The file also has the values of the used cells at the last update of the link. ClosedXML calculates with
+these values. It does not open the different workbook.
+
+* The functions follow Excel with a closed different workbook. ``AVERAGEIF``, ``AVERAGEIFS``, ``COUNTIF``, ``COUNTIFS``,
+  ``MAXIFS``, ``MINIFS``, ``OFFSET``, ``SUMIF``, ``SUMIFS`` and the database functions give ``#VALUE!``.
+  ``CELL``, ``FORMULATEXT`` and ``ISFORMULA`` give ``#N/A``. ``INDIRECT`` gives ``#REF!`` for
+  a text such as ``[1]Sheet1!A1``.
+* A cell without a value in the file is blank. If Excel could not update the sheet, it is ``#REF!``.
+* A name of the different workbook works, if it refers to one range, e.g. ``[1]!Rate``.
+* A formula throws ``NotImplementedException``, if the file does not have the link, the sheet, the values of the sheet or the
+  name. It also throws it, if a value of the sheet is not readable. Other causes are a name that does not refer to one range and
+  a link to data of a different program (DDE and OLE).
+* If the link has a sheet name that Excel does not accept, all formulas with the link throw ``NotImplementedException``. An
+  example is a name with more than 31 characters.
+* ``IXLWorksheet.EvaluateFormula`` gives the values of a reference to a different workbook, not a range.
+* A load reads the values of all links, because it closes the file at its end. So a file with many values of a different workbook
+  needs more time and memory.
+* A structured reference to a table of the different workbook is ``#REF!``.
+* A copy of a formula to a different ``XLWorkbook`` keeps the number of the link. The copy then uses the link with this number
+  in the target workbook, which can be a different file.
 
 Data table
 ==========

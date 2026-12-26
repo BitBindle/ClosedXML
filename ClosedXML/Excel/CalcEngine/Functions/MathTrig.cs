@@ -138,6 +138,7 @@ namespace ClosedXML.Excel.CalcEngine
                 "FACTDOUBLE", "GCD", "LCM", "MROUND", "MULTINOMIAL", "QUOTIENT", "RANDBETWEEN", "SERIESSUM",
                 "SQRTPI");
             ce.RefuseSheetRanges(XLError.IncompatibleValue, "SUBTOTAL");
+            ce.RefuseExternalReferences("SUMIF", "SUMIFS");
         }
 
         #endregion Register

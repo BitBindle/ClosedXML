@@ -60,6 +60,56 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             }
         }
 
+        // LOOKUP reads a result range that is shorter than the searched range further in its direction.
+        [TestCase("LOOKUP(3,A1:A5,B1:B2)", "A1:A5", "B1:B5")]
+        [TestCase("LOOKUP(3,A1:A5,B1:B9)", "A1:A5", "B1:B9")]
+        [TestCase("LOOKUP(H1,A1:A5,B1)", "H1", "A1:A5", "B1:F1")]
+        [TestCase("LOOKUP(3,A1:E2,B4:C4)", "A1:E2", "B4:F4")]
+        [TestCase("LOOKUP(3,A1:A5,B1:C2)", "A1:A5", "B1:C2")]
+        [TestCase("LOOKUP(3,{1,2,3},B1:B2)", "B1:B3")]
+        [TestCase("LOOKUP(3,3,B1)", "B1")]
+        [TestCase("LOOKUP(2,1/(A1:A5<>\"\"),B1:B2)", "A1:A5", "B1:B5")]
+        [TestCase("LOOKUP(2,-LEN(A1:A5),B1:B2)", "A1:A5", "B1:B5")]
+        [TestCase("LOOKUP(2,-Searched,B1:B2)", "A1:A5", "B1:B5")]
+        [TestCase("LOOKUP(2,PI(),B1:B2)", "B1:B2")]
+        // Only the calculation knows the size of the searched array.
+        [TestCase("LOOKUP(2,SEQUENCE(A1),B1:B2)", "A1", "B1:B1048576")]
+        [TestCase("LOOKUP(2,-Calculated,B1:B2)", "A1:A5", "B1:B1048576")]
+        [TestCase("LOOKUP(2,LET(x,A1:A5,-x),B1:B2)", "A1:A5", "B1:B1048576")]
+        [TestCase("LOOKUP(2,A1#,B1:B2)", "A1", "B1:B1048576")]
+        // A function that returns a reference can also return an array that is longer than each of its ranges.
+        [TestCase("LOOKUP(3,CHOOSE({1,2,3},A1,A2,A3),B1:B2)", "A1", "A2", "A3", "B1:B1048576")]
+        [TestCase("LOOKUP(3,IF(H1,A1:A2,{1,2,3}),B1:B2)", "H1", "A1:A2", "B1:B3")]
+        [TestCase("LOOKUP(3,A1:A2:A5,B1:B2)", "A1:A5", "B1:B5")]
+        // A function can return a part of its area.
+        [TestCase("LOOKUP(3,A1:A5,INDEX(B1:C9,1,0))", "A1:A5", "B1:G13")]
+        [TestCase("LOOKUP(3,A1:A5,Part)", "A1:A5", "B1:G13")]
+        [TestCase("LET(x,INDEX(B1:C9,1,0),LOOKUP(3,A1:A5,x))", "B1:C9", "A1:A5", "B1:G13")]
+        [TestCase("LOOKUP(3,Data[Id],B1:B2)", "J2:J6", "B1:B5")]
+        [TestCase("LOOKUP(3,A1:A9,Data[Id])", "A1:A9", "J2:J10")]
+        // Only the calculation knows the name of a column with a formula in its header.
+        [TestCase("LOOKUP(3,A1:A9,Changing[Value])", "A1:A9", "L1:U9", "L2:U14")]
+        [TestCase("LOOKUP(3,A1:A5,Searched)", "A1:A5")]
+        [TestCase("LOOKUP(3,A1:A5)", "A1:A5")]
+        [Issue("403")]
+        public void Lookup_depends_on_cells_after_result_range(string formula, params string[] expectedAreas)
+        {
+            var dependencies = GetDependencies(formula, init: wb =>
+            {
+                wb.DefinedNames.Add("Searched", "Sheet!$A$1:$A$5");
+                wb.DefinedNames.Add("Calculated", "SQRT(Sheet!$A$1:$A$5)");
+                wb.DefinedNames.Add("Part", "INDEX(Sheet!$B$1:$C$9,1,0)");
+                var ws = wb.Worksheet("Sheet");
+                ws.Cell("J1").Value = "Id";
+                ws.Range("J1:J6").CreateTable("Data");
+                ws.Cell("L1").Value = "Id";
+                ws.Cell("M1").Value = "Value";
+                ws.Range("L1:M6").CreateTable("Changing");
+                ws.Cell("M1").FormulaA1 = "\"Value\"";
+            });
+            CollectionAssert.AreEquivalent(expectedAreas, dependencies.Areas.Select(x => x.Area.ToString()));
+        }
+
         // The spill range can have any size, so the range can go to the end of the sheet.
         [TestCase("F2#:A7", "A2:XFD1048576")]
         [TestCase("SUM(F2#)", "F2")]
@@ -405,6 +455,23 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             // B2 is outside of the written average range B1, but AVERAGEIF reads B1:B3.
             ws.Cell("B2").Value = 110;
             Assert.AreEqual(50, ws.Cell("D1").Value);
+        }
+
+        [TestCase("LOOKUP(3,A1:A3,B1:B2)")]
+        [TestCase("LOOKUP(3,CHOOSE({1,2,3},A1,A2,A3),B1:B2)")]
+        [TestCase("LOOKUP(3,IF(H1,A1:A2,{1,2,3}),B1:B2)")]
+        [Issue("403")]
+        public void Mark_dirty_affects_lookup_with_short_result_range(string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new[] { new[] { 1, 10 }, new[] { 2, 20 }, new[] { 3, 30 } });
+            ws.Cell("D1").FormulaA1 = formula;
+            Assert.AreEqual(30, ws.Cell("D1").Value);
+
+            // B3 is outside of the written result range, but LOOKUP reads it.
+            ws.Cell("B3").Value = 100;
+            Assert.AreEqual(100, ws.Cell("D1").Value);
         }
 
         #endregion

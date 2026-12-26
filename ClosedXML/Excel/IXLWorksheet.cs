@@ -503,7 +503,7 @@ namespace ClosedXML.Excel
         /// Evaluate a formula as <see cref="Evaluate"/> does, but without implicit intersection of the result.
         /// A formula that gives a reference gives all its ranges, and a formula that gives an array gives all its
         /// values. Use it for a formula that gives a list, for example the source of a data validation list or a
-        /// defined name.
+        /// defined name. A formula that gives a reference to a different workbook gives the values, not the ranges.
         /// </summary>
         /// <param name="expression">Formula to evaluate.</param>
         /// <param name="formulaAddress">A cell address that is used to provide context for formula calculation. An

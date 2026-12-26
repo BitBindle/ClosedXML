@@ -84,7 +84,11 @@ internal class XLPivotTableAxisField : IXLPivotField
     public bool? SubtotalsAtTop
     {
         get => GetFieldValue(f => f.SubtotalTop, true);
-        set => GetField().SubtotalTop = value ?? true;
+        set
+        {
+            GetField().SubtotalTop = value ?? true;
+            _pivotTable.RemoveAxisItems();
+        }
     }
 
     public bool RepeatItemLabels
@@ -121,6 +125,8 @@ internal class XLPivotTableAxisField : IXLPivotField
         {
             foreach (var item in GetField().Items)
                 item.ShowDetails = !value;
+
+            _pivotTable.RemoveAxisItems();
         }
     }
 
@@ -157,6 +163,7 @@ internal class XLPivotTableAxisField : IXLPivotField
     public IXLPivotField AddSubtotal(XLSubtotalFunction value)
     {
         GetField().AddSubtotal(value);
+        _pivotTable.RemoveAxisItems();
         return this;
     }
 

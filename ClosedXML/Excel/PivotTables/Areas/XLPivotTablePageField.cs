@@ -204,14 +204,18 @@ internal class XLPivotTablePageField : IXLPivotField
         if (!TryGetFilterField(out var filterField))
             throw new InvalidOperationException($"The field '{SourceName}' is not in the filters of the pivot table.");
 
+        // The items of some caches are not supported. The exception must not change the pivot table.
+        var fieldItem = pivotField.GetOrAddItem(value);
+
         // The selected values are a filter of the field. The other filters can stay only if the pivot table allows several ones.
         if (!_pivotTable.AllowMultipleFilters)
             _pivotTable.OtherContent.RemoveFilters(filterField.Field);
 
+        _pivotTable.RemoveAxisItems();
+
         var nothingSelected = filterField.ItemIndex is null && !pivotField.MultipleItemSelectionAllowed;
         if (nothingSelected)
         {
-            var fieldItem = pivotField.GetOrAddItem(value);
             filterField.ItemIndex = pivotField.IndexOfItem(fieldItem);
             return this;
         }
@@ -231,14 +235,12 @@ internal class XLPivotTablePageField : IXLPivotField
                 selectedItem.Hidden = false;
 
             filterField.ItemIndex = null;
-            var fieldItem = pivotField.GetOrAddItem(value);
             fieldItem.Hidden = false;
             return this;
         }
         else
         {
             // Add another item to selected item filters.
-            var fieldItem = pivotField.GetOrAddItem(value);
             fieldItem.Hidden = false;
             return this;
         }

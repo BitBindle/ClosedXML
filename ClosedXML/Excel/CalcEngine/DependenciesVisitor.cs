@@ -303,6 +303,12 @@ namespace ClosedXML.Excel.CalcEngine
                 return null;
             }
 
+            if (node.Parameters.Count == 3 && XLHelper.FunctionComparer.Equals(node.Name, "LOOKUP"))
+            {
+                VisitLookup(context, node);
+                return null;
+            }
+
             if (XLHelper.FunctionComparer.Equals(node.Name, "ANCHORARRAY") && node.Parameters.Count == 1)
             {
                 context.HasSpillReference = true;
@@ -332,12 +338,19 @@ namespace ClosedXML.Excel.CalcEngine
 
             AddSettings(context, node.Name);
 
+            // The second argument of GETPIVOTDATA is any cell of the pivot table, and the function reads a different cell of the sheet.
+            var pivotTableNode = XLHelper.FunctionComparer.Equals(node.Name, "GETPIVOTDATA") ? node.Parameters.ElementAtOrDefault(1) : null;
+
             // All other functions can have references as arguments, but not as an output value.
             foreach (var parameterNode in node.Parameters)
             {
                 var paramReference = parameterNode.Accept(context, this);
-                if (paramReference is not null)
-                    context.AddAreas(paramReference);
+                if (paramReference is null)
+                    continue;
+
+                context.AddAreas(parameterNode == pivotTableNode
+                    ? paramReference.Select(static x => new SheetArea(x.Name, Area.Full)).Distinct().ToList()
+                    : paramReference);
             }
 
             return null;
@@ -347,6 +360,105 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return XLHelper.FunctionComparer.Equals(function, "INDIRECT") || XLHelper.FunctionComparer.Equals(function, "OFFSET");
         }
+
+        /// <summary>
+        /// Visit <c>LOOKUP</c> with a result range. The function reads a result range that is shorter than the searched range
+        /// further in its direction, e.g. <c>LOOKUP(3,A1:A3,B1:B2)</c> reads <c>B3</c>. A single cell has the direction of a row.
+        /// </summary>
+        private void VisitLookup(DependenciesContext context, FunctionNode node)
+        {
+            if (node.Parameters[0].Accept(context, this) is { } valueAreas)
+                context.AddAreas(valueAreas);
+
+            var searchedAreas = node.Parameters[1].Accept(context, this);
+            if (searchedAreas is not null)
+                context.AddAreas(searchedAreas);
+
+            if (node.Parameters[2].Accept(context, this) is not { } resultAreas)
+                return;
+
+            var length = context.HasSpillReference ? XLHelper.MaxRowNumber : GetSearchedLength();
+
+            // The result range can be a part of the area. A structured reference gives more than one area if only the calculation
+            // can find its column.
+            var isPart = GetReferenceNode(context, node.Parameters[2]) is null || resultAreas.Count > 1;
+            context.AddAreas(resultAreas.Select(x => new SheetArea(x.Name, Extend(x.Area))).ToList());
+
+            int GetSearchedLength()
+            {
+                var searched = node.Parameters[1];
+                if (searchedAreas is null)
+                    return GetMaxLength(context, searched);
+
+                var isReference = searched is BinaryNode { Operation: BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection } ||
+                                  GetReferenceNode(context, searched) is not null;
+                var areasLength = GetLength(searchedAreas);
+
+                // A function that can return a reference can also return a longer array, e.g. CHOOSE({1,2,3},A1,A2,A3).
+                return isReference ? areasLength : Math.Max(areasLength, GetMaxLength(context, searched));
+            }
+
+            Area Extend(Area area)
+            {
+                if (isPart)
+                    return area.ExtendBelow(length - 1).ExtendRight(length - 1);
+
+                // The result of a range with more than one row and more than one column is an error.
+                return (area.Height > 1, area.Width > 1) switch
+                {
+                    (true, true) => area,
+                    (true, false) => area.ExtendBelow(Math.Max(0, length - area.Height)),
+                    _ => area.ExtendRight(Math.Max(0, length - area.Width))
+                };
+            }
+        }
+
+        /// <summary>
+        /// Get the largest number of rows or columns that the value of a formula can have. The value is not a reference.
+        /// </summary>
+        /// <returns>The number, or the number of rows of a sheet if only the calculation knows it.</returns>
+        private int GetMaxLength(DependenciesContext context, ValueNode node)
+        {
+            FormulaParser.EnsureSufficientStack();
+            if (GetReferenceNode(context, node) is { } reference)
+                return reference.Accept(context, this) is { } areas ? GetLength(areas) : XLHelper.MaxRowNumber;
+
+            switch (node)
+            {
+                case ScalarNode:
+                    return 1;
+                case ArrayNode { Value: var array }:
+                    return Math.Max(array.Height, array.Width);
+                case UnaryNode { Operation: not UnaryOp.SpillRange } unary:
+                    return GetMaxLength(context, unary.Expression);
+                case BinaryNode { Operation: not (BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection) } binary:
+                    return Math.Max(GetMaxLength(context, binary.LeftExpression), GetMaxLength(context, binary.RightExpression));
+
+                // Without the flag, a function has one result for each item of its arguments.
+                case FunctionNode function when context.Workbook.CalcEngine.GetFunction(function.Name) is { } definition && !definition.ReturnsArray:
+                    return function.Parameters.Select(x => GetMaxLength(context, x)).DefaultIfEmpty(1).Max();
+                default:
+                    return XLHelper.MaxRowNumber;
+            }
+        }
+
+        /// <summary>
+        /// Get the node of a reference. The node can also be the name of a reference. A name with a different formula has no such
+        /// node. A name can use other names, so a visit of each formula can need a long time.
+        /// </summary>
+        private static ValueNode? GetReferenceNode(DependenciesContext context, ValueNode node)
+        {
+            if (node is NameNode name &&
+                !(name.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, name.Name, out _)) &&
+                TryGetName(context, name, out var definedName, out _) &&
+                context.TryGetNameNode(definedName.RefersTo, out var formula))
+                node = formula;
+
+            return node is ReferenceNode or StructuredReferenceNode ? node : null;
+        }
+
+        // The range operator across sheets can return an empty list.
+        private static int GetLength(List<SheetArea> areas) => areas.Select(static x => Math.Max(x.Area.Height, x.Area.Width)).DefaultIfEmpty(1).Max();
 
         /// <summary>
         /// Add the states of the workbook that the function reads.
@@ -683,8 +795,7 @@ namespace ClosedXML.Excel.CalcEngine
             string sheetName;
             if (prefix is not null)
             {
-                // We don't support external references, so there is no way to depend on something
-                // in different workbook at the moment.
+                // The file has the values of a different workbook. They do not change after the load.
                 if (prefix.File is not null)
                     return null;
 
@@ -716,7 +827,7 @@ namespace ClosedXML.Excel.CalcEngine
             // A name can refer to itself.
             FormulaParser.EnsureSufficientStack();
 
-            // External references are not supported for names
+            // The names of a different workbook do not change after the load.
             if (node.Prefix?.File is not null)
                 return null;
 
@@ -775,7 +886,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, StructuredReferenceNode node)
         {
-            // External links are not supported.
+            // The file does not have the tables of a different workbook.
             if (node.Prefix is not null)
                 return null;
 
