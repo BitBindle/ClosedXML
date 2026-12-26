@@ -438,8 +438,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (text.Length > 255)
                 return XLError.IncompatibleValue;
 
+            // The function accepts the prefix of a hexadecimal number.
+            var digits = text.AsSpan().TrimStart();
+            if (radix == 16 && digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                digits = digits[2..];
+
             var result = 0d;
-            foreach (var digit in text.AsSpan().TrimStart())
+            foreach (var digit in digits)
             {
                 ctx.ThrowIfCancelled();
                 var digitNumber = digit switch

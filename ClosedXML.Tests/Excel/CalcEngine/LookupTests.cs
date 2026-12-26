@@ -99,6 +99,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ADDRESS(2,3,1,FALSE,\"EXCEL SHEET\")", "'EXCEL SHEET'!R2C3")]
         [TestCase("ADDRESS(2.9,3.9,1,TRUE,\"Sheet1\")", "Sheet1!$C$2")]
         [TestCase("ADDRESS(1048576,16384)", "$XFD$1048576")]
+        [TestCase("ADDRESS(1,1,,,)", "$A$1")]
+        [TestCase("ADDRESS(1,1,1,TRUE,\"\")", "!$A$1")]
+        [TestCase("ADDRESS(1,1,1,TRUE,\"TRUE\")", "'TRUE'!$A$1")]
+        [TestCase("ADDRESS(1,1,1,TRUE,\"FALSE\")", "'FALSE'!$A$1")]
         public void Address(string formula, string expected)
         {
             Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));

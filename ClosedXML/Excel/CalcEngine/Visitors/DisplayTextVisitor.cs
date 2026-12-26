@@ -15,6 +15,8 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     private const string FuturePrefix = "_xlfn.";
     private const string WorksheetPrefix = "_xlws.";
     private const string SingleFunction = "SINGLE";
+    private const string LetFunction = "LET";
+    private const string LambdaFunction = "LAMBDA";
     private const string ThisRow = "[#This Row]";
     private static readonly DisplayTextVisitor Instance = new();
 
@@ -53,7 +55,14 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     public override object? ErrorNode(Changes context, SymbolRange range, ReadOnlySpan<char> error)
     {
         // The error can have a sheet, e.g. `Sheet1!#REF!`.
-        return context.ToUpper(new SymbolRange(context.Formula.LastIndexOf('#', range.End - 1), range.End));
+        var start = context.Formula.LastIndexOf('#', range.End - 1);
+        if (start > range.Start)
+        {
+            var sheet = context.Formula[range.Start..(start - 1)].UnescapeSheetName();
+            context.ReplaceSheets(range, sheet, sheet);
+        }
+
+        return context.ToUpper(new SymbolRange(start, range.End));
     }
 
     public override object? ErrorValue(Changes context, SymbolRange range, ReadOnlySpan<char> error) => context.ToUpper(range);
@@ -66,7 +75,20 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
 
     public override object? SheetReference(Changes context, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
     {
+        context.ReplaceSheets(range, sheet, sheet);
         return context.ToUpperAfterSheet(range);
+    }
+
+    public override object? SheetName(Changes context, SymbolRange range, ReadOnlySpan<char> sheet, ReadOnlySpan<char> name)
+    {
+        context.ReplaceSheets(range, sheet, sheet);
+        return null;
+    }
+
+    public override object? Function(Changes context, SymbolRange range, ReadOnlySpan<char> sheetName, ReadOnlySpan<char> functionName, IReadOnlyList<object?> args)
+    {
+        context.ReplaceSheets(range, sheetName, sheetName);
+        return null;
     }
 
     public override object? BangReference(Changes context, SymbolRange range, ReferenceArea reference) => context.ToUpper(range);
@@ -83,6 +105,7 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
 
     public override object? Reference3D(Changes context, SymbolRange range, ReadOnlySpan<char> firstSheet, ReadOnlySpan<char> lastSheet, ReferenceArea reference)
     {
+        context.ReplaceSheets(range, firstSheet, lastSheet);
         return context.ToUpperAfterSheet(range);
     }
 
@@ -91,9 +114,9 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         if (name.StartsWith(FunctionLambda.Prefix, StringComparison.OrdinalIgnoreCase))
             context.Replace(range.Start, name.Length, name[FunctionLambda.Prefix.Length..].ToString().ToUpperInvariant());
         else if (LocalName.HasPrefix(name.ToString()))
-            context.Replace(range.Start, name.Length, LocalName.RemovePrefix(name.ToString()));
+            return context.ReplaceLocalName(range.Start, name.ToString(), "{0}");
         else if (LocalName.HasOptionalPrefix(name.ToString()))
-            context.Replace(range.Start, name.Length, $"[{LocalName.RemovePrefix(name.ToString())}]");
+            return context.ReplaceLocalName(range.Start, name.ToString(), "[{0}]");
 
         return null;
     }
@@ -191,7 +214,7 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
 
         if (LocalName.HasPrefix(name))
         {
-            context.Replace(range.Start, functionName.Length, LocalName.RemovePrefix(name));
+            context.ReplaceLocalName(range.Start, name, "{0}");
         }
         else if (isFuture && arguments.Count == 1 && name.Equals(SingleFunction, StringComparison.OrdinalIgnoreCase))
         {
@@ -206,6 +229,12 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         else if (isFuture || FunctionNames.IsFunction(name))
         {
             context.Replace(range.Start, functionName.Length, name.ToUpperInvariant());
+
+            // LET has a value after each name.
+            if (name.Equals(LetFunction, StringComparison.OrdinalIgnoreCase))
+                context.UseDefinedNames(arguments, hasValues: true, range.End);
+            else if (name.Equals(LambdaFunction, StringComparison.OrdinalIgnoreCase))
+                context.UseDefinedNames(arguments, hasValues: false, range.End);
         }
 
         return null;
@@ -279,11 +308,24 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     }
 
     /// <summary>
+    /// A name of <c>LET</c> or a parameter of <c>LAMBDA</c> in the formula.
+    /// </summary>
+    /// <param name="Start">The position of the name.</param>
+    /// <param name="Length">The length of the name with the prefix.</param>
+    /// <param name="Name">The name without the prefix.</param>
+    internal sealed record LocalNameUse(int Start, int Length, string Name);
+
+    /// <summary>
     /// The texts that replace parts of a formula.
     /// </summary>
     internal sealed class Changes(string formula, XLWorksheet sheet, Point point)
     {
         private readonly SortedDictionary<int, (int Length, string Text)> _changes = [];
+
+        /// <summary>
+        /// The names that have no definition in the visited functions.
+        /// </summary>
+        private readonly List<LocalNameUse> _localNames = [];
 
         internal string Formula { get; } = formula;
 
@@ -304,6 +346,129 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         internal void ReplaceTrimmed(SymbolRange range, string text)
         {
             Replace(range.Start, Formula.AsSpan(range.Start, range.End - range.Start).TrimEnd().Length, text);
+        }
+
+        /// <summary>
+        /// Excel shows the names of the sheets as the workbook has them. It shows apostrophes only if a name needs them.
+        /// </summary>
+        internal void ReplaceSheets(SymbolRange range, ReadOnlySpan<char> first, ReadOnlySpan<char> last)
+        {
+            var worksheets = sheet.Workbook.WorksheetsInternal;
+            if (!worksheets.TryGetWorksheet(first.ToString(), out var firstSheet) || !worksheets.TryGetWorksheet(last.ToString(), out var lastSheet))
+                return;
+
+            var isQuoted = ShouldQuote(firstSheet.Name) || ShouldQuote(lastSheet.Name);
+            var names = first == last ? firstSheet.Name : $"{firstSheet.Name}:{lastSheet.Name}";
+            Replace(range.Start, GetSheetEnd(range.Start) - range.Start, isQuoted ? names.AlwaysEscapeSheetName() : names);
+
+            // The parser package does not quote TRUE and FALSE. Excel does, because they are also logical values.
+            static bool ShouldQuote(string name) => NameUtils.ShouldQuote(name.AsSpan()) || bool.TryParse(name, out _);
+        }
+
+        /// <summary>
+        /// Get the position after the names of the sheets. A name in apostrophes has two apostrophes for one in the name.
+        /// </summary>
+        private int GetSheetEnd(int start)
+        {
+            if (Formula[start] != '\'')
+                return Formula.IndexOf('!', start);
+
+            var end = Formula.IndexOf('\'', start + 1) + 1;
+            while (Formula[end] == '\'')
+                end = Formula.IndexOf('\'', end + 1) + 1;
+
+            return end;
+        }
+
+        internal LocalNameUse ReplaceLocalName(int start, string name, string format)
+        {
+            var localName = new LocalNameUse(start, name.Length, LocalName.RemovePrefix(name));
+            _localNames.Add(localName);
+            Replace(start, name.Length, string.Format(CultureInfo.InvariantCulture, format, localName.Name));
+            return localName;
+        }
+
+        /// <summary>
+        /// Excel shows a name in the case of its definition, e.g. <c>LET(Xy,1,Xy+1)</c> for <c>LET(Xy,1,xY+1)</c>.
+        /// </summary>
+        /// <param name="arguments">The arguments of the function that defines the names. The last one is the calculation.</param>
+        /// <param name="hasValues">Is a value after each name? The names in this value do not refer to the new name.</param>
+        /// <param name="end">The end of the function.</param>
+        internal void UseDefinedNames(IReadOnlyList<object?> arguments, bool hasValues, int end)
+        {
+            var step = hasValues ? 2 : 1;
+            for (var i = 0; i < arguments.Count - 1; i += step)
+            {
+                if (arguments[i] is not LocalNameUse definition)
+                    continue;
+
+                var definitionEnd = definition.Start + definition.Length;
+                var valueEnd = hasValues ? GetArgumentEnd(Formula.IndexOf(',', definitionEnd) + 1) : definitionEnd;
+
+                // The visitor visits an inner function first, so its names are no longer in the list.
+                _localNames.RemoveAll(use =>
+                {
+                    if (use != definition && (use.Start < valueEnd || use.Start >= end))
+                        return false;
+
+                    if (!XLHelper.NameComparer.Equals(use.Name, definition.Name))
+                        return false;
+
+                    if (use != definition)
+                        Replace(use.Start, use.Length, definition.Name);
+
+                    return true;
+                });
+            }
+        }
+
+        /// <summary>
+        /// Get the position of the comma after an argument.
+        /// </summary>
+        private int GetArgumentEnd(int start)
+        {
+            var depth = 0;
+            var brackets = 0;
+            for (var i = start; i < Formula.Length; ++i)
+            {
+                switch (Formula[i])
+                {
+                    case '[':
+                        ++brackets;
+                        break;
+
+                    case ']':
+                        --brackets;
+                        break;
+
+                    // An apostrophe is before a special character in the name of a column.
+                    case '\'' when brackets > 0:
+                        ++i;
+                        break;
+
+                    // The other characters have no meaning in the name of a column.
+                    case var _ when brackets > 0:
+                        break;
+
+                    case ',' when depth == 0:
+                        return i;
+
+                    case '(' or '{':
+                        ++depth;
+                        break;
+
+                    case ')' or '}':
+                        --depth;
+                        break;
+
+                    // The visitor visits only a valid formula, so each text and each sheet name has its end.
+                    case '"' or '\'':
+                        i = Formula.IndexOf(Formula[i], i + 1);
+                        break;
+                }
+            }
+
+            return Formula.Length;
         }
 
         internal object? ToUpper(SymbolRange range)
