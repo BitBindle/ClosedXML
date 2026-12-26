@@ -165,12 +165,12 @@ one for comparison.
 Table name
 ==========
 
-Table has a name. Name of the table must be unique across a workbook. A new name through the property
-`IXLTable.Name` checks the full workbook. `CreateTable`, `InsertTable` and `IXLTables.Add` also check the full workbook.
-They throw ``ArgumentException`` before they change the workbook. A table from `IXLRange.AsTable` can have the name of a
-table on a different sheet, because the file does not have such a table. A load accepts a file with equal names. The table name
-can be used in formulas through structured references, e.g. `=SUM(PastryTable[Sales])`
+Table has a name. The table name can be used in formulas through structured references, e.g. `=SUM(PastryTable[Sales])`
 instead of referencing column cells directly.
+
+Name of the table must be unique across a workbook. `IXLTable.Name`, `CreateTable`, `InsertTable` and `IXLTables.Add` check
+the full workbook. They throw ``ArgumentException`` before they change the workbook. A table from `IXLRange.AsTable` can have
+the name of a table on a different sheet, because the file does not have such a table. A load accepts a file with equal names.
 
 A table name can't have whitespace, and it can't be a cell reference or the name of a defined name. The API
 documentation of ``IXLTable.Name`` has all rules. The setter throws ``ArgumentException`` for a name

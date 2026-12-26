@@ -213,7 +213,10 @@ namespace ClosedXML.Excel
         {
             // Check the name before the workbook gets the sheet. Data without columns give no table.
             if (tableName is not null && dataTable is { Columns.Count: > 0 })
+            {
+                XLTable.ThrowIfNameIsNotValid(_workbook, tableName);
                 XLTable.ThrowIfNameIsUsed(this, tableName);
+            }
 
             var ws = Add(sheetName);
             ws.Cell(1, 1).InsertTable(dataTable, tableName);

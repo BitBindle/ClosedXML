@@ -202,8 +202,8 @@ namespace ClosedXML.Excel
         /// <param name="tableName">Excel Table name</param>
         /// <returns>Inserted Worksheet</returns>
         /// <exception cref="ArgumentException">
-        /// The name of the sheet or of the table is not valid, or the workbook already uses it. If a table of the workbook has the
-        /// name, the method does not add the worksheet.
+        /// The name of the sheet or of the table is not valid, or the workbook already uses it. The method then does not add the
+        /// worksheet.
         /// </exception>
         IXLWorksheet AddWorksheet(DataTable dataTable, String sheetName, String tableName);
 

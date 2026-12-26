@@ -397,6 +397,19 @@ namespace ClosedXML.Tests.Excel.Tables
             Assert.IsTrue(ws.Cell("A2").IsEmpty());
         }
 
+        [TestCase("My table")]
+        [TestCase("A1")]
+        [Issue("324")]
+        public void Worksheet_with_an_invalid_name_of_its_table_is_not_added(string name)
+        {
+            using var wb = new XLWorkbook();
+            wb.AddWorksheet("S1");
+
+            Assert.Throws<ArgumentException>(() => wb.AddWorksheet(CreateData(), "New", name));
+
+            Assert.AreEqual("S1", wb.Worksheets.Single().Name);
+        }
+
         [Test]
         [Issue("324")]
         public void Table_with_an_invalid_name_inserts_no_data_row()
