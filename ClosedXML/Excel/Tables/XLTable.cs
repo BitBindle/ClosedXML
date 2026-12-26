@@ -2702,14 +2702,15 @@ namespace ClosedXML.Excel
             using var copiedNames = new FieldNameHold();
 
             // The other rules of the sheet can use the source table, so they keep its name.
-            var otherDataValidations = new HashSet<XLDataValidation>(sheet.DataValidations, ReferenceEqualityComparer.Instance);
-            var otherConditionalFormats = new HashSet<XLConditionalFormat>(sheet.ConditionalFormats, ReferenceEqualityComparer.Instance);
+            var hasNewName = name != Name;
+            HashSet<XLDataValidation> otherDataValidations = hasNewName ? new(sheet.DataValidations, ReferenceEqualityComparer.Instance) : [];
+            HashSet<XLConditionalFormat> otherConditionalFormats = hasNewName ? new(sheet.ConditionalFormats, ReferenceEqualityComparer.Instance) : [];
             var copy = CopyTo(sheet, copyData: true, name, copiedNames);
             if (_nameInTotals is not null)
                 copy.RenameTotalsOfRemovedTable(_nameInTotals);
 
             // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
-            if (name != Name)
+            if (hasNewName)
             {
                 var newNames = new Dictionary<string, string> { { Name, name } };
                 sheet.RenameTablesInFormulas([copy], copy.Area, newNames);

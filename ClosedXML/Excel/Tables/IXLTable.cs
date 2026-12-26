@@ -446,7 +446,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// <para>
         /// The name of a table is unique in a workbook. If the workbook of the target already uses the name, the copy gets
-        /// a number after the name. The formulas of the copied cells then use the new name of the table.
+        /// a number after the name. The formulas of the copied cells, conditional formats and data validations then use the
+        /// new name of the table.
         /// </para>
         /// <para>
         /// If the filter has conditions, the method copies them and hides the same rows. If a row to hide has a
