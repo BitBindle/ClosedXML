@@ -152,9 +152,19 @@ namespace ClosedXML.Excel.Drawings
         /// Add a loaded picture. The picture uses the <paramref name="imageStream"/> without a copy
         /// and owns it.
         /// </summary>
-        internal XLPicture AddOwned(MemoryStream imageStream, string name, long id)
+        /// <returns><c>false</c> if the graphic engine can't read the image.</returns>
+        internal bool TryAddOwned(MemoryStream imageStream, string name, long id, [NotNullWhen(true)] out XLPicture? picture)
         {
-            var picture = Add(XLPicture.FromOwnedStream(_worksheet, imageStream));
+            try
+            {
+                picture = Add(XLPicture.FromOwnedStream(_worksheet, imageStream));
+            }
+            catch (ArgumentException)
+            {
+                // The graphic engine throws this exception. The other data of the workbook does not need the image.
+                picture = null;
+                return false;
+            }
 
             // Excel can save a picture with an empty name. Keep the generated name for it, as Excel does.
             if (!String.IsNullOrEmpty(name))
@@ -164,7 +174,7 @@ namespace ClosedXML.Excel.Drawings
             if (id <= Int32.MaxValue && _pictures.All(p => p.Id != id))
                 picture.Id = (Int32)id;
 
-            return picture;
+            return true;
         }
 
         /// <summary>
