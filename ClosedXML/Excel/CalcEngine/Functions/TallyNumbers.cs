@@ -61,15 +61,15 @@ internal class TallyNumbers : ITally
 
     /// <summary>
     /// The method tries to convert scalar arguments to numbers, but ignores non-numbers in
-    /// reference/array. Any error found is propagated to the result.
+    /// reference/array. An error is the result. Excel reads the single values first, so their errors come first.
     /// </summary>
     public OneOf<T, XLError> Tally<T>(CalcContext ctx, Span<AnyValue> args, T initialState)
         where T : ITallyState<T>
     {
         var tally = initialState;
-        foreach (var arg in args)
+        for (var i = 0; i < args.Length; ++i)
         {
-            if (arg.TryPickScalar(out var scalar, out var collection))
+            if (args[i].TryPickScalar(out var scalar, out var collection))
             {
                 ctx.ThrowIfCancelled();
                 if (_ignoreScalarBlank && scalar.IsBlank)
@@ -99,7 +99,7 @@ internal class TallyNumbers : ITally
                         if (_ignoreErrors)
                             continue;
 
-                        return error;
+                        return args[(i + 1)..].GetSingleNumberError(ctx) ?? error;
                     }
 
                     // For arrays and references, only the number type is used. Other types are ignored.

@@ -756,8 +756,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             // Examples from specification
             Assert.AreEqual(15, ws.Evaluate("MEDIAN(10, 20)"));
-            Assert.AreEqual(-1.05, ws.Evaluate("MEDIAN(-3.5, 1.4, 6.9, -4.5)"));
-            Assert.AreEqual(-1.05, ws.Evaluate("MEDIAN({ -3.5,1.4,6.9},-4.5)"));
+            Assert.AreEqual(-1.05, (double)ws.Evaluate("MEDIAN(-3.5, 1.4, 6.9, -4.5)"), 1e-15);
+            Assert.AreEqual(-1.05, (double)ws.Evaluate("MEDIAN({ -3.5,1.4,6.9},-4.5)"), 1e-15);
+
+            // The difference of the numbers is infinite, but the mean is not.
+            Assert.AreEqual(0, ws.Evaluate("MEDIAN(-1.7E308,1.7E308)"));
 
             // Reference with no value will return error
             ws.Cell("A1").Value = Blank.Value;
@@ -778,6 +781,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             AssertScalarToNumberConversion("MEDIAN", 0.5);
             AssertAnyErrorIsPropagated("MEDIAN");
+        }
+
+        [TestCase(1.2217839423746564E+207, -5.083584578054778E+206, 3.567127422845894E+206)]
+        [TestCase(1.576267863069383E-99, -2.8466908903248613E-100, 6.457993870184483E-100)]
+        [TestCase(3.892160808879416E+40, -2.269135251360029E+40, 8.115127787596939E+39)]
+        [TestCase(1.2573684866287666E-204, -1.0599168324034372E-204, 9.872582711266459E-206)]
+        [Issue("388")]
+        public void Median_AddsHalfOfTheDifference(double number1, double number2, double expected)
+        {
+            // Recorded results of Excel in the repository DnaCalc/DnaCalc (MIT license).
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = number1;
+            ws.Cell("B1").Value = number2;
+
+            Assert.AreEqual(expected, ws.Evaluate("MEDIAN(A1,B1)"));
         }
 
         [Test]
