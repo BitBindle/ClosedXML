@@ -49,7 +49,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("CHAR", 1, 1, Adapt(Char), FunctionFlags.Scalar); // Returns the character specified by the code number
             ce.RegisterFunction("CLEAN", 1, 1, Adapt(Clean), FunctionFlags.Scalar); //	Removes all nonprintable characters from text
             ce.RegisterFunction("CODE", 1, 1, Adapt(Code), FunctionFlags.Scalar); // Returns a numeric code for the first character in a text string
-            ce.RegisterFunction("CONCAT", 1, 255, Adapt(Concat), FunctionFlags.Future | FunctionFlags.Range, AllowRange.All); // Joins several text items into one text item
+            ce.RegisterFunction("CONCAT", 1, 255, Concat, FunctionFlags.Future | FunctionFlags.Range, AllowRange.All); // Joins several text items into one text item
             ce.RegisterFunction("CONCATENATE", 1, 255, Adapt(Concatenate), FunctionFlags.Scalar); //	Joins several text items into one text item
             ce.RegisterFunction("DBCS", 1, 1, Adapt(Dbcs), FunctionFlags.Scalar); // Changes half-width (single-byte) English letters or katakana within a character string to full-width (double-byte) characters
             ce.RegisterFunction("DOLLAR", 1, 2, AdaptLastOptional(Dollar, 2), FunctionFlags.Scalar); // Converts a number to text, using the $ (dollar) currency format
@@ -89,6 +89,9 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("USDOLLAR", 1, 2, AdaptLastOptional(Dollar, 2), FunctionFlags.Scalar); // The same as DOLLAR
             ce.RegisterFunction("VALUE", 1, 1, Adapt(Value), FunctionFlags.Scalar); // Converts a text argument to a number
             ce.RegisterFunction("VALUETOTEXT", 1, 2, ValueToText, FunctionFlags.Scalar | FunctionFlags.Future); // Returns a value as a text
+
+            ce.RefuseSheetRanges(XLError.IncompatibleValue, "T");
+            ce.RefuseSheetRanges(XLError.CellReference, "ARRAYTOTEXT");
         }
 
         /// <summary>
@@ -379,12 +382,15 @@ namespace ClosedXML.Excel.CalcEngine
             return code;
         }
 
-        private static ScalarValue Concat(CalcContext ctx, List<Array> texts)
+        private static AnyValue Concat(CalcContext ctx, Span<AnyValue> args)
         {
             var sb = new StringBuilder();
-            foreach (var array in texts)
+            foreach (var arg in args)
             {
-                foreach (var scalar in array)
+                if (arg.IsUnion)
+                    return XLError.IncompatibleValue;
+
+                foreach (var scalar in ctx.GetNonBlankValues(arg))
                 {
                     ctx.ThrowIfCancelled();
                     if (!scalar.ToText(ctx.Culture).TryPickT0(out var text, out var error))
