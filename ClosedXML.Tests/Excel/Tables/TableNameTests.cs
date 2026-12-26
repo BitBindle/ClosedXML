@@ -104,6 +104,7 @@ namespace ClosedXML.Tests.Excel.Tables
             var table = CreateTable(ws);
 
             var ex = Assert.Throws<ArgumentException>(() => table.Name = "sales");
+            Assert.AreEqual("value", ex.ParamName);
             StringAssert.Contains("defined name", ex!.Message);
         }
 
@@ -299,7 +300,7 @@ namespace ClosedXML.Tests.Excel.Tables
 
             var ex = Assert.Throws<ArgumentException>(() => create(ws, name));
 
-            Assert.AreEqual($"There is already a table named '{name}' in the workbook. (Parameter 'name')", ex!.Message);
+            Assert.That(ex!.Message, Does.StartWith($"There is already a table named '{name}' in the workbook."));
             Assert.AreEqual(3, wb.Worksheets.Count);
             CollectionAssert.AreEqual(new[] { "Same" }, ws.Tables.Select(static table => table.Name));
             CollectionAssert.AreEqual(new XLCellValue[] { "Header", 1, 2, Blank.Value }, ws.Cells("A1:A4").Select(static cell => cell.Value));
@@ -333,7 +334,8 @@ namespace ClosedXML.Tests.Excel.Tables
             var newTable = CreateTable(wb.AddWorksheet());
             newTable.Name = "sales";
 
-            Assert.Throws<ArgumentException>(() => ws.Tables.Add(table));
+            var ex = Assert.Throws<ArgumentException>(() => ws.Tables.Add(table));
+            Assert.AreEqual("table", ex.ParamName);
             newTable.Name = "Other";
             ws.Tables.Add(table);
 
@@ -405,7 +407,8 @@ namespace ClosedXML.Tests.Excel.Tables
             using var wb = new XLWorkbook();
             wb.AddWorksheet("S1");
 
-            Assert.Throws<ArgumentException>(() => wb.AddWorksheet(CreateData(), "New", name));
+            var ex = Assert.Throws<ArgumentException>(() => wb.AddWorksheet(CreateData(), "New", name));
+            Assert.AreEqual("tableName", ex.ParamName);
 
             Assert.AreEqual("S1", wb.Worksheets.Single().Name);
         }

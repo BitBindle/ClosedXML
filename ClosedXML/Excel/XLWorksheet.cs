@@ -2194,8 +2194,8 @@ namespace ClosedXML.Excel
         /// </param>
         private void ThrowIfTableNameCannotBeUsed(String name, Boolean addToTables)
         {
-            XLTable.ThrowIfNameIsNotValid(Workbook, name);
-            XLTable.ThrowIfNameIsUsed(addToTables ? Workbook.WorksheetsInternal : [this], name);
+            XLTable.ThrowIfNameIsNotValid(Workbook, name, nameof(name));
+            XLTable.ThrowIfNameIsUsed(addToTables ? Workbook.WorksheetsInternal : [this], name, nameof(name));
         }
 
         /// <param name="range">The range of the table.</param>

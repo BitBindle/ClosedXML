@@ -415,7 +415,9 @@ namespace ClosedXML.Excel
         /// NOTES:<br/>
         ///     The AsTable method will use the first row of the range as a header row.<br/>
         ///     If this range contains only one row, then an empty data row will be inserted into the returned table.<br/>
-        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.
+        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.<br/>
+        ///     The workbook does not reserve the name of the table. Before <see cref="IXLTables.Add(IXLTable)"/>, set a name that no
+        ///     table of the workbook has.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
@@ -432,7 +434,9 @@ namespace ClosedXML.Excel
         /// NOTES:<br/>
         ///     The AsTable method will use the first row of the range as a header row.<br/>
         ///     If this range contains only one row, then an empty data row will be inserted into the returned table.<br/>
-        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.
+        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.<br/>
+        ///     The workbook does not reserve the name of the table. Before <see cref="IXLTables.Add(IXLTable)"/>, set a name that no
+        ///     table of the workbook has.
         /// </remarks>
         /// <exception cref="ArgumentException">
         /// Excel does not accept the name, or a table of the sheet has the name. The method then does not change the workbook.

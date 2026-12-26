@@ -214,8 +214,8 @@ namespace ClosedXML.Excel
             // Check the name before the workbook gets the sheet. Data without columns give no table.
             if (tableName is not null && dataTable is { Columns.Count: > 0 })
             {
-                XLTable.ThrowIfNameIsNotValid(_workbook, tableName);
-                XLTable.ThrowIfNameIsUsed(this, tableName);
+                XLTable.ThrowIfNameIsNotValid(_workbook, tableName, nameof(tableName));
+                XLTable.ThrowIfNameIsUsed(this, tableName, nameof(tableName));
             }
 
             var ws = Add(sheetName);

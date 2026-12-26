@@ -1378,8 +1378,8 @@ namespace ClosedXML.Excel
             {
                 if (_name == value) return;
 
-                ThrowIfNameIsNotValid(Worksheet.Workbook, value);
-                ThrowIfNameIsUsed(Worksheet.Workbook.WorksheetsInternal, value, renamedTable: this);
+                ThrowIfNameIsNotValid(Worksheet.Workbook, value, nameof(value));
+                ThrowIfNameIsUsed(Worksheet.Workbook.WorksheetsInternal, value, nameof(value), renamedTable: this);
                 SetName(value, checkExcelRules: false);
             }
         }
@@ -1387,10 +1387,13 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Throw when Excel does not accept the text as the name of a table. The method does not look at the names of the tables.
         /// </summary>
-        internal static void ThrowIfNameIsNotValid(XLWorkbook workbook, String name)
+        /// <param name="workbook">The workbook of the table.</param>
+        /// <param name="name">The text.</param>
+        /// <param name="parameterName">The parameter of the caller that has the text.</param>
+        internal static void ThrowIfNameIsNotValid(XLWorkbook workbook, String name, String parameterName)
         {
             if (!XLHelper.ValidateName("table", name, out var message) || !CheckExcelNameRules(workbook, name, out message))
-                throw new ArgumentException(message, nameof(name));
+                throw new ArgumentException(message, parameterName);
         }
 
         /// <summary>
@@ -1398,15 +1401,16 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="sheets">The sheets where the name must be unique. For a table in the file, these are all sheets of the workbook.</param>
         /// <param name="name">The new name. It must be a valid name.</param>
+        /// <param name="parameterName">The parameter of the caller that has the name.</param>
         /// <param name="renamedTable">The table that gets the name, if it is a table of a sheet.</param>
         /// <exception cref="ArgumentException">A different table has the name.</exception>
-        internal static void ThrowIfNameIsUsed(IEnumerable<XLWorksheet> sheets, String name, XLTable? renamedTable = null)
+        internal static void ThrowIfNameIsUsed(IEnumerable<XLWorksheet> sheets, String name, String parameterName, XLTable? renamedTable = null)
         {
             // A load can give two tables the same name, so look at each sheet.
             foreach (var sheet in sheets)
             {
                 if (sheet.Tables.TryGetTable(name, out var table) && !ReferenceEquals(table, renamedTable))
-                    throw new ArgumentException($"There is already a table named '{name}' in the workbook.", nameof(name));
+                    throw new ArgumentException($"There is already a table named '{name}' in the workbook.", parameterName);
             }
         }
 
