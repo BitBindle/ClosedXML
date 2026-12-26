@@ -78,10 +78,10 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("SEARCHB", 2, 3, AdaptBytes(AdaptLastOptional(Search)), FunctionFlags.Scalar); // The same as SEARCH, because a character is one byte
             ce.RegisterFunction("SUBSTITUTE", 3, 4, AdaptSubstitute(Substitute), FunctionFlags.Scalar); // Substitutes new text for old text in a text string
             ce.RegisterFunction("T", 1, 1, Adapt(T), FunctionFlags.Range | FunctionFlags.ReturnsArray, AllowRange.All); // Converts its arguments to text
-            ce.RegisterFunction("TEXT", 2, 2, Adapt(_Text), FunctionFlags.Scalar); // Formats a number and converts it to text
+            ce.RegisterFunction("TEXT", 2, 2, WithErrorOrder(Adapt(_Text), 0), FunctionFlags.Scalar); // Formats a number and converts it to text
             ce.RegisterFunction("TEXTAFTER", 2, 6, TextAfter, DelimiterFlags, AllowRange.Only, 1); // Returns the text after a delimiter
             ce.RegisterFunction("TEXTBEFORE", 2, 6, TextBefore, DelimiterFlags, AllowRange.Only, 1); // Returns the text before a delimiter
-            ce.RegisterFunction("TEXTJOIN", 3, 255, WithDefaults(Adapt(TextJoin), 1, true), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0, 1); // Joins text via delimiter
+            ce.RegisterFunction("TEXTJOIN", 3, 255, WithErrorOrder(WithDefaults(Adapt(TextJoin), 1, true), 1), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0, 1); // Joins text via delimiter
             ce.RegisterFunction("TEXTSPLIT", 2, 6, TextSplit, DelimiterFlags | FunctionFlags.ReturnsArray, AllowRange.Only, 1, 2); // Splits a text into rows and columns at delimiters
             ce.RegisterFunction("TRIM", 1, 1, Adapt(Trim), FunctionFlags.Scalar); // Removes spaces from text
             ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
@@ -116,7 +116,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue ArrayToText(CalcContext ctx, Span<AnyValue> args)
         {
-            if (!DynamicArrays.TryGetArray(args[0], ctx, out var array, out var error) ||
+            if (!DynamicArrays.TryGetArrayWithoutError(args[0], ctx, out var array, out var error) ||
                 !TryGetTextFormat(ctx, args, out var isStrict, out error))
                 return error;
 
@@ -975,6 +975,9 @@ namespace ClosedXML.Excel.CalcEngine
             var sb = new StringBuilder();
             foreach (var textValue in texts)
             {
+                if (textValue.IsUnion)
+                    return XLError.IncompatibleValue;
+
                 // Optimization for large areas, e.g. column ranges
                 var textElements = ignoreEmpty
                     ? ctx.GetNonBlankValues(textValue)

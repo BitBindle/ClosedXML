@@ -27,7 +27,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("COLUMNS", 1, 1, Adapt(Columns), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the number of columns in a reference
             ce.RegisterFunction("FORMULATEXT", 1, 1, Information.FormulaText, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // Returns the formula at the given reference as text
             //ce.RegisterFunction("GETPIVOTDATA", , Getpivotdata); // Returns data stored in a PivotTable report
-            ce.RegisterFunction("HLOOKUP", 3, 4, AdaptLastOptional(Hlookup, true), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the top row of an array and returns the value of the indicated cell
+            ce.RegisterFunction("HLOOKUP", 3, 4, AdaptLookupInTable(Hlookup), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the top row of an array and returns the value of the indicated cell
             ce.RegisterFunction("HYPERLINK", 1, 2, Adapt(Hyperlink), FunctionFlags.Scalar | FunctionFlags.SideEffect); // Creates a shortcut or jump that opens a document stored on a network server, an intranet, or the Internet
             ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
             ce.RegisterFunction("INDIRECT", 1, 2, AdaptLastOptional(Indirect, true), FunctionFlags.Scalar | FunctionFlags.Volatile); // Returns a reference indicated by a text value
@@ -39,7 +39,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             //ce.RegisterFunction("RTD", , Rtd); // Retrieves real-time data from a program that supports COM automation
             ce.RegisterFunction("SINGLE", 1, 1, Single, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // A function form of the implicit intersection operator @
             ce.RegisterFunction("TRANSPOSE", 1, 1, Adapt(Transpose), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the transpose of an array
-            ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLastOptional(Vlookup, true), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
+            ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLookupInTable(Vlookup), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
         }
 
         private static AnyValue AnchorArray(CalcContext ctx, Span<AnyValue> p)
@@ -125,7 +125,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return RowsOrColumns(value, false);
         }
 
-        private static AnyValue Hlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, double rowNumber, bool approximateSearchFlag)
+        private static AnyValue Hlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, double? rowNumber, bool approximateSearchFlag)
         {
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
@@ -137,17 +137,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.TryPickText(out var lookupText, out _) && lookupText.Length > 255)
                 return XLError.IncompatibleValue;
 
-            if (rangeValue.TryPickScalar(out _, out var range))
+            if (rangeValue.TryPickSingleError(ctx, out _) || rangeValue.TryPickScalar(out _, out var range))
                 return XLError.NoValueAvailable;
             if (!range.TryPickT0(out var array, out var reference))
-            {
-                if (reference.Areas.Count > 1)
-                    return XLError.NoValueAvailable;
-
                 array = new ReferenceArray(reference.Areas.Single(), ctx);
-            }
 
-            var rowIndex = (int)XLMath.ToWholeNumber(rowNumber) - 1;
+            // The search goes before an error in the row number.
+            var rowIndex = rowNumber is not null ? (int)XLMath.ToWholeNumber(rowNumber.Value) - 1 : 0;
             if (rowIndex < 0)
                 return XLError.IncompatibleValue;
             if (rowIndex >= array.Height)
@@ -160,7 +156,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (foundColumn == -1)
                 return XLError.NoValueAvailable;
 
-            return array[rowIndex, foundColumn].ToAnyValue();
+            return rowNumber is not null ? array[rowIndex, foundColumn].ToAnyValue() : XLError.CellReference;
         }
 
         private static AnyValue Hyperlink(CalcContext ctx, string linkLocation, ScalarValue? friendlyName)
@@ -174,7 +170,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (areaNumber < 1)
                 return XLError.IncompatibleValue;
 
-            if (!value.IsReference && areaNumber > 1)
+            if (!value.IsReference && !value.IsError && areaNumber > 1)
                 return XLError.CellReference;
 
             // There must be two paths, one for array and one for reference. Reference path
@@ -197,6 +193,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
             else
             {
+                if (reference.IsThreeDimensional)
+                    return XLError.IncompatibleValue;
+
                 if (areaNumber > reference.Areas.Count)
                     return XLError.CellReference;
 
@@ -628,7 +627,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return new TransposedArray(multi);
         }
 
-        private static AnyValue Vlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, double columnNumber, bool approximateSearchFlag)
+        private static AnyValue Vlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, double? columnNumber, bool approximateSearchFlag)
         {
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
@@ -640,17 +639,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.TryPickText(out var lookupText, out _) && lookupText.Length > 255)
                 return XLError.IncompatibleValue;
 
-            if (rangeValue.TryPickScalar(out _, out var range))
+            if (rangeValue.TryPickSingleError(ctx, out _) || rangeValue.TryPickScalar(out _, out var range))
                 return XLError.NoValueAvailable;
             if (!range.TryPickT0(out var array, out var reference))
-            {
-                if (reference.Areas.Count > 1)
-                    return XLError.NoValueAvailable;
-
                 array = new ReferenceArray(reference.Areas.Single(), ctx);
-            }
 
-            var columnIdx = (int)XLMath.ToWholeNumber(columnNumber) - 1;
+            // The search goes before an error in the column number.
+            var columnIdx = columnNumber is not null ? (int)XLMath.ToWholeNumber(columnNumber.Value) - 1 : 0;
             if (columnIdx < 0)
                 return XLError.IncompatibleValue;
             if (columnIdx >= array.Width)
@@ -662,7 +657,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (foundRow == -1)
                 return XLError.NoValueAvailable;
 
-            return array[foundRow, columnIdx].ToAnyValue();
+            return columnNumber is not null ? array[foundRow, columnIdx].ToAnyValue() : XLError.CellReference;
         }
 
         private static AnyValue RowsOrColumns(AnyValue value, bool rows)
@@ -683,7 +678,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.IncompatibleValue;
 
             // Only thing left, if reference has multiple areas
-            return XLError.CellReference;
+            return value.IsUnion ? XLError.CellReference : XLError.IncompatibleValue;
         }
     }
 }

@@ -127,7 +127,14 @@ internal static class Regression
     {
         value = defaultValue;
         error = default;
-        return !HasArgument(args, index) || CoerceToLogical(args[index], ctx).TryPickT0(out value, out error);
+        if (!HasArgument(args, index) || CoerceToLogical(args[index], ctx).TryPickT0(out value, out _))
+            return true;
+
+        // Excel returns an error value, but not the error of a cell.
+        if (!args[index].TryPickError(out error))
+            error = XLError.IncompatibleValue;
+
+        return false;
     }
 
     /// <summary>
@@ -139,7 +146,8 @@ internal static class Regression
             ? new ScalarArray(scalar, 1, 1)
             : multi;
         numbers = new double[0, 0];
-        error = default;
+        if (arg.TryPickError(out error))
+            return false;
 
         // Allocate the memory only if the values are numbers. A full column usually has blank cells.
         for (var pass = 0; pass < 2; ++pass)
@@ -152,7 +160,8 @@ internal static class Regression
                     var value = array[row, column];
                     if (!value.TryPickNumber(out var number))
                     {
-                        error = value.TryPickError(out var valueError) ? valueError : XLError.IncompatibleValue;
+                        // Excel does not return the error of a cell.
+                        error = XLError.IncompatibleValue;
                         return false;
                     }
 
@@ -201,9 +210,9 @@ internal static class Regression
             for (var i = 0; i < x.Length; ++i)
                 x[i / width, i % width] = i + 1;
         }
-        else if (args[1].TryPickSingleOrMultiValue(out var single, out _, ctx) && single.IsBlank)
+        else if (args[1].TryPickSingleOrMultiValue(out var single, out _, ctx) && !args[1].IsError && (single.IsBlank || single.IsError))
         {
-            // A blank cell has no x-values, so their size is different from the size of the y-values.
+            // A blank cell or a cell with an error has no x-values, so their size is different from the size of the y-values.
             error = XLError.CellReference;
             return false;
         }

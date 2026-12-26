@@ -222,7 +222,7 @@ public class SelectionFunctionTests
         Assert.AreEqual(3, Calculate("SHEETS(AllCells)"));
         Assert.AreEqual(1, Calculate("SHEETS(A1:B2)"));
         Assert.AreEqual(1, Calculate("SHEETS((A1,Second!B2))"));
-        Assert.AreEqual(XLError.CellReference, Calculate("SHEETS(5)"));
+        Assert.AreEqual(XLError.NoValueAvailable, Calculate("SHEETS(5)"));
         Assert.AreEqual(XLError.NoValueAvailable, Calculate("SHEETS(NA())"));
 
         XLCellValue Calculate(string formula)

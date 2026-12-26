@@ -103,7 +103,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("RADIANS", 1, 1, Adapt(Radians), FunctionFlags.Scalar);
             ce.RegisterFunction("RAND", 0, 0, Adapt(Rand), FunctionFlags.Scalar | FunctionFlags.Volatile);
             ce.RegisterFunction("RANDARRAY", 0, 5, RandArray, FunctionFlags.Scalar | FunctionFlags.ReturnsArray | FunctionFlags.KeepsSingleValue | FunctionFlags.Future | FunctionFlags.Volatile); // Returns an array of random numbers
-            ce.RegisterFunction("RANDBETWEEN", 2, 2, WithoutOmitted(AdaptWithoutLogical(RandBetween), 2), FunctionFlags.Scalar | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue);
+            ce.RegisterFunction("RANDBETWEEN", 2, 2, WithoutOmitted(WithLastNumberFirst(AdaptWithoutLogical(RandBetween)), 2), FunctionFlags.Scalar | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("ROMAN", 1, 2, AdaptLastOptional(Roman, (ScalarValue)0), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUND", 2, 2, Adapt(Round), FunctionFlags.Scalar);
             ce.RegisterFunction("ROUNDDOWN", 2, 2, Adapt(RoundDown), FunctionFlags.Scalar);
@@ -1225,10 +1225,13 @@ namespace ClosedXML.Excel.CalcEngine
             // Microsoft describes the function as SUM(data_subset)/SUM(data_all), so it uses the rules of SUM.
             var subset = Sum(ctx, args[..1]);
             if (subset.IsError)
-                return subset;
+                return GetError(args[0], subset);
 
             var all = Sum(ctx, args[1..]);
-            return all.IsError ? all : AnyValue.BinaryDiv(subset, all, ctx);
+            return all.IsError ? GetError(args[1], all) : AnyValue.BinaryDiv(subset, all, ctx);
+
+            // The error of a cell or of an array is not the result.
+            static AnyValue GetError(in AnyValue arg, in AnyValue sum) => arg.TryPickScalar(out _, out _) ? sum : XLError.NumberInvalid;
         }
 
         internal static AnyValue Sum(CalcContext ctx, Span<AnyValue> args)
@@ -1301,8 +1304,15 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue SumOfPairs(CalcContext ctx, Array xArray, Array yArray, Func<double, double, double> pairFunc)
         {
             var count = xArray.Width * xArray.Height;
-            if (count != yArray.Width * yArray.Height)
+            var yCount = yArray.Width * yArray.Height;
+            if (count != yCount)
+            {
+                // Excel checks the size of an array, but not the size of a single error.
+                if ((count == 1 && xArray[0, 0].TryPickError(out var singleError)) || (yCount == 1 && yArray[0, 0].TryPickError(out singleError)))
+                    return singleError;
+
                 return XLError.NoValueAvailable;
+            }
 
             var sum = 0.0;
             var hasPair = false;

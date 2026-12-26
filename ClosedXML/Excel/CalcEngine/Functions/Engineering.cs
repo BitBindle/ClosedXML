@@ -45,12 +45,12 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("DEC2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a decimal number to binary
             ce.RegisterFunction("DEC2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a decimal number to hexadecimal
             ce.RegisterFunction("DEC2OCT", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 10, 8, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a decimal number to octal
-            ce.RegisterFunction("DELTA", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => x == (y ?? 0) ? 1 : 0)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether two values are equal
+            ce.RegisterFunction("DELTA", 1, 2, WithoutOmitted(WithLastNumberFirst(AdaptNumbers(static (x, y) => x == (y ?? 0) ? 1 : 0))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether two values are equal
             ce.RegisterFunction("ERF", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => y is null ? ErrorFunction.Erf(x) : ErrorFunction.Erf(x, y.Value))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the error function
             ce.RegisterFunction("ERF.PRECISE", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erf(x)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the error function
             ce.RegisterFunction("ERFC", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erfc(x)), FunctionFlags.Scalar); // Returns the complementary error function
             ce.RegisterFunction("ERFC.PRECISE", 1, 1, AdaptNumbers(static (x, _) => ErrorFunction.Erfc(x)), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the complementary ERF function integrated between x and infinity
-            ce.RegisterFunction("GESTEP", 1, 2, WithoutOmitted(AdaptNumbers(static (x, y) => x >= (y ?? 0) ? 1 : 0)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether a number is greater than a threshold value
+            ce.RegisterFunction("GESTEP", 1, 2, WithoutOmitted(WithLastNumberFirst(AdaptNumbers(static (x, y) => x >= (y ?? 0) ? 1 : 0))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Tests whether a number is greater than a threshold value
             ce.RegisterFunction("HEX2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a hexadecimal number to binary
             ce.RegisterFunction("HEX2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 16)), FunctionFlags.Scalar); // Converts a hexadecimal number to decimal
             ce.RegisterFunction("HEX2OCT", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 16, 8, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a hexadecimal number to octal
@@ -169,7 +169,7 @@ namespace ClosedXML.Excel.CalcEngine
                 foreach (var arg in args)
                 {
                     // Excel does not accept a union, e.g. IMSUM((A1,B1)).
-                    if (arg.TryPickReference(out var union, out _) && union is { Areas.Count: > 1, IsThreeDimensional: false })
+                    if (arg.IsUnion)
                         return XLError.IncompatibleValue;
 
                     // A reference can have all cells of a sheet, so read only the cells with a value and count the others.

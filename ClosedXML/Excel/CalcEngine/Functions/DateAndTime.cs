@@ -21,7 +21,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("DATEDIF", 3, 3, Adapt(DateDif), FunctionFlags.Scalar); // Calculates the number of days, months, or years between two dates
             ce.RegisterFunction("DATEVALUE", 1, 1, Adapt(dateValue), FunctionFlags.Scalar); // Converts a date in the form of text to a serial number
             ce.RegisterFunction("DAY", 1, 1, Adapt(Day), FunctionFlags.Scalar); // Converts a serial number to a day of the month
-            ce.RegisterFunction("DAYS", 2, 2, Adapt(Days), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of days between two dates.
+            ce.RegisterFunction("DAYS", 2, 2, WithErrorOrder(Adapt(Days), 0, 1), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of days between two dates.
             ce.RegisterFunction("DAYS360", 2, 3, AdaptLastOptional(Days360, false), FunctionFlags.Scalar); // Calculates the number of days between two dates based on a 360-day year
             ce.RegisterFunction("EDATE", 2, 2, WithoutOmitted(AdaptWithoutLogical(EDate), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the serial number of the date that is the indicated number of months before or after the start date
             ce.RegisterFunction("EOMONTH", 2, 2, WithoutOmitted(AdaptWithoutLogical(Eomonth), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the serial number of the last day of the month before or after a specified number of months
@@ -361,7 +361,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue NetWorkDaysIntl(CalcContext ctx, ScalarValue startDate, ScalarValue endDate, ScalarValue weekendArg, AnyValue holidays)
         {
-            if (!WeekendDays.Parse(ctx, weekendArg).TryPickT0(out var weekend, out var weekendError))
+            if (!WeekendDays.Parse(ctx, weekendArg, XLError.IncompatibleValue).TryPickT0(out var weekend, out var weekendError))
                 return weekendError;
 
             return NetWorkDays(ctx, startDate, endDate, weekend, holidays);
@@ -557,7 +557,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue WorkdayIntl(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, ScalarValue weekendArg, AnyValue holidays)
         {
-            if (!WeekendDays.Parse(ctx, weekendArg).TryPickT0(out var weekend, out var weekendError))
+            if (!WeekendDays.Parse(ctx, weekendArg, XLError.NumberInvalid).TryPickT0(out var weekend, out var weekendError))
                 return weekendError;
 
             if (weekend.WorkdaysPerWeek == 0)
@@ -948,8 +948,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             /// with seven characters. The first character is Monday, <c>1</c> is a weekend day and <c>0</c> is a workday. A
             /// blank cell is the number 0, so it is not a weekend number.
             /// </summary>
-            internal static OneOf<WeekendDays, XLError> Parse(CalcContext ctx, ScalarValue value)
+            /// <param name="ctx">The context of the calculation.</param>
+            /// <param name="value">The weekend argument.</param>
+            /// <param name="errorOfError">The result of the function, if the weekend argument is an error.</param>
+            internal static OneOf<WeekendDays, XLError> Parse(CalcContext ctx, ScalarValue value, XLError errorOfError)
             {
+                if (value.IsError)
+                    return errorOfError;
+
                 if (value.IsText)
                 {
                     var text = value.GetText();

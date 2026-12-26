@@ -142,7 +142,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.That(result.Ranges.All(r => r.RangeAddress.ToStringRelative() == "A1:A1"));
 
             // Evaluate cannot intersect a reference to more than one sheet. Without an address, it has no cell to intersect.
-            Assert.AreEqual(XLCellValue.FromObject(XLError.IncompatibleValue), form.Evaluate("Form:Data!$A$1", "B1"));
+            Assert.AreEqual(XLCellValue.FromObject(XLError.CellReference), form.Evaluate("Form:Data!$A$1", "B1"));
             Assert.Throws<MissingContextException>(() => form.Evaluate("Form:Data!$A$1"));
         }
 

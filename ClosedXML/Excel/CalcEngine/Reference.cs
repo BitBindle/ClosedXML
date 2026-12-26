@@ -53,6 +53,21 @@ namespace ClosedXML.Excel.CalcEngine
         internal bool IsThreeDimensional { get; init; }
 
         /// <summary>
+        /// Is the reference the result of a function, for example of <c>IF(TRUE,A1:B2)</c>?
+        /// </summary>
+        internal bool IsFunctionResult { get; init; }
+
+        /// <summary>
+        /// Does the reference have more than one area, and the areas are not a range of sheets?
+        /// </summary>
+        internal bool IsUnion => Areas.Count > 1 && !IsThreeDimensional;
+
+        /// <summary>
+        /// The error for a reference to more than one area, where the calculation needs a value or an array.
+        /// </summary>
+        internal XLError AreasError => IsThreeDimensional && !IsFunctionResult ? XLError.CellReference : XLError.IncompatibleValue;
+
+        /// <summary>
         /// Get total number of cells coverted by all areas (double counts overlapping areas).
         /// </summary>
         internal long NumberOfCells
@@ -111,9 +126,15 @@ namespace ClosedXML.Excel.CalcEngine
                 new XLAddress(sheet, maxRow, maxCol, false, false)));
         }
 
-        public static Reference UnionOp(Reference lhs, Reference rhs)
+        public static OneOf<Reference, XLError> UnionOp(Reference lhs, Reference rhs, XLWorksheet? contextWorksheet)
         {
-            return new Reference(lhs.Areas.Concat(rhs.Areas).ToList());
+            // Excel accepts only areas of one sheet.
+            var areas = lhs.Areas.Concat(rhs.Areas).ToList();
+            var worksheet = areas[0].Worksheet ?? contextWorksheet;
+            if (lhs.IsThreeDimensional || rhs.IsThreeDimensional || areas.Exists(area => (area.Worksheet ?? contextWorksheet) != worksheet))
+                return XLError.IncompatibleValue;
+
+            return new Reference(areas);
         }
 
         /// <summary>
@@ -163,7 +184,7 @@ namespace ClosedXML.Excel.CalcEngine
         public OneOf<Reference, XLError> ImplicitIntersection(IXLAddress formulaAddress)
         {
             if (Areas.Count != 1)
-                return XLError.IncompatibleValue;
+                return AreasError;
 
             var area = Areas.Single();
             if (area.RowSpan == 1 && area.ColumnSpan == 1)
@@ -208,7 +229,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal OneOf<Array, XLError> ToArray(CalcContext context)
         {
             if (Areas.Count != 1)
-                return XLError.IncompatibleValue;
+                return AreasError;
 
             var area = Areas.Single();
 
@@ -218,7 +239,7 @@ namespace ClosedXML.Excel.CalcEngine
         public OneOf<Array, XLError> Apply(Func<ScalarValue, ScalarValue> op, CalcContext context)
         {
             if (Areas.Count != 1)
-                return XLError.IncompatibleValue;
+                return AreasError;
 
             var area = Areas.Single();
             var width = area.ColumnSpan;

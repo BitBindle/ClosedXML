@@ -96,11 +96,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private static OneOf<List<ScalarValue>, XLError> GetFieldValues(CalcContext ctx, Span<AnyValue> args)
         {
-            if (args[0].TryPickSingleOrMultiValue(out var databaseError, out var database, ctx))
-                return databaseError.TryPickError(out var error) ? error : XLError.IncompatibleValue;
+            // An error value is the result. An error in a cell is one value, and one value is not a table with labels.
+            if (args[0].TryPickError(out var error) || args[2].TryPickError(out error))
+                return error;
 
-            if (args[2].TryPickSingleOrMultiValue(out var criteriaError, out var criteria, ctx))
-                return criteriaError.TryPickError(out var error) ? error : XLError.IncompatibleValue;
+            if (args[0].TryPickSingleOrMultiValue(out _, out var database, ctx) || args[2].TryPickSingleOrMultiValue(out _, out var criteria, ctx))
+                return XLError.IncompatibleValue;
 
             if (!GetFieldColumn(ctx, args[1], database).TryPickT0(out var fieldColumn, out var fieldError))
                 return fieldError;

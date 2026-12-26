@@ -102,7 +102,7 @@ public class ValueConversionFunctionTests
     [TestCase("PERCENTOF({1,2},{\"a\",\"b\"})", "#DIV/0!")]
     [TestCase("PERCENTOF(\"a\",10)", "#VALUE!")]
     [TestCase("PERCENTOF(#N/A,#REF!)", "#N/A")]
-    [TestCase("PERCENTOF(1,A2:A5)", "#VALUE!")]
+    [TestCase("PERCENTOF(1,A2:A5)", "#NUM!")]
     [TestCase("PERCENTOF(1E300,1E-300)", "#NUM!")]
     // TRIMRANGE
     [TestCase("TRIMRANGE(C1:F9)", "1,0;3,4")]

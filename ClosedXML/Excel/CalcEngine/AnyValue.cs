@@ -108,6 +108,11 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsReference => _index == ReferenceValue;
 
         /// <summary>
+        /// Is the value a reference to more than one area of a sheet, e.g. <c>(A1,B1)</c>?
+        /// </summary>
+        public bool IsUnion => _index == ReferenceValue && ReferenceOrThrow.IsUnion;
+
+        /// <summary>
         /// Is the value a scalar (blank, logical, number, text or error).
         /// </summary>
         public bool IsScalarType => IsBlank || IsLogical || IsNumber || IsText || IsError;
@@ -179,7 +184,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// Try to get a reference that is a one area from the value.
         /// </summary>
         /// <param name="area">The found area.</param>
-        /// <param name="error">Original error, if the value is error, <c>#VALUE!</c> if type is not a reference or #REF! if more than one area in the reference.</param>
+        /// <param name="error">Original error, if the value is error, <c>#VALUE!</c> if type is not a reference or #REF! if more than one area in the reference. A range of sheets is <c>#VALUE!</c>.</param>
         /// <returns>True if area could be determined, false otherwise.</returns>
         public bool TryPickArea(out XLRangeAddress area, out XLError error)
         {
@@ -193,7 +198,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (ReferenceOrThrow.Areas.Count > 1)
             {
                 area = default;
-                error = XLError.CellReference;
+                error = ReferenceOrThrow.IsThreeDimensional ? XLError.IncompatibleValue : XLError.CellReference;
                 return false;
             }
 
@@ -257,7 +262,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (reference.Areas.Count > 1)
             {
-                scalar = XLError.IncompatibleValue;
+                scalar = reference.AreasError;
                 return true;
             }
 
@@ -286,6 +291,16 @@ namespace ClosedXML.Excel.CalcEngine
         /// Implicit intersection for arguments of functions that don't accept range as a parameter (Excel 2016).
         /// </summary>
         /// <returns>Unchanged value for anything other than reference. Reference is changed into a single cell/#VALUE!</returns>
+        /// <summary>
+        /// Get the error, if the value is an error or a cell with an error. An array and a range with more than one cell can
+        /// have items with an error, but they are not an error.
+        /// </summary>
+        public bool TryPickSingleError(CalcContext ctx, out XLError error)
+        {
+            error = default;
+            return TryPickSingleOrMultiValue(out var single, out _, ctx) && single.TryPickError(out error);
+        }
+
         public AnyValue ImplicitIntersection(CalcContext context)
         {
             return Match(
@@ -366,7 +381,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// Create a new reference by combining areas of both arguments. Areas of the new reference can overlap = some overlapping
         /// cells might be counted multiple times (<c>SUM((A1;A1)) = 2</c> if <c>A1</c> is <c>1</c>).
         /// </summary>
-        public static AnyValue ReferenceUnion(in AnyValue left, in AnyValue right)
+        public static AnyValue ReferenceUnion(in AnyValue left, in AnyValue right, CalcContext ctx)
         {
             var leftConversionResult = ConvertToReference(left);
             if (!leftConversionResult.TryPickT0(out var leftReference, out var leftError))
@@ -376,7 +391,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (!rightConversionResult.TryPickT0(out var rightReference, out var rightError))
                 return rightError;
 
-            return Reference.UnionOp(leftReference, rightReference);
+            return Reference.UnionOp(leftReference, rightReference, ctx.HasWorksheet ? ctx.Worksheet : null).Match<AnyValue>(
+                reference => reference,
+                error => error);
         }
 
         private static OneOf<Reference, XLError> ConvertToReference(in AnyValue value)

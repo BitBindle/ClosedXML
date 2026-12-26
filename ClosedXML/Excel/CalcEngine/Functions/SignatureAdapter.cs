@@ -962,6 +962,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             return (ctx, args) =>
             {
+                // An error value is the result, but the function can have a different result for the error of a cell.
+                if (args.Length > 2 && args[2].TryPickError(out var errorValue))
+                    return errorValue;
+
                 var arg0Converted = ToScalarValue(args[0], ctx);
                 if (!arg0Converted.TryPickT0(out var arg0, out var err0))
                     return err0;
@@ -1069,9 +1073,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return err0;
 
                 var arg1 = args[1];
-                var arg2Converted = args.Length > 2 ? ToNumber(args[2], ctx) : 1;
-                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
-                    return err2;
+                var arg2 = 1.0;
+                if (args.Length > 2 && !ToNumber(args[2], ctx).TryPickT0(out arg2, out _))
+                    return arg0.TryPickError(out var error) ? error : XLError.CellReference;
 
                 return f(ctx, arg0, arg1, (int)arg2).ToAnyValue();
             };
@@ -1169,7 +1173,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 // and doesn't change denominator due to 0! = 1
                 var scalarCollections = new List<IEnumerable<ScalarValue>>(args.Length);
                 foreach (var arg in args)
+                {
+                    if (arg.IsUnion)
+                        return XLError.IncompatibleValue;
+
                     scalarCollections.Add(GetNonBlankScalars(arg, ctx));
+                }
 
                 return f(ctx, scalarCollections).ToAnyValue();
             };
@@ -1221,25 +1230,63 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
-        public static CalcEngineFunction AdaptLastOptional(Func<CalcContext, ScalarValue, AnyValue, double, bool, AnyValue> f, bool defaultValue0)
+        /// <summary>
+        /// Adapt a function that looks for a value in a table. The third parameter of <paramref name="f"/> is <c>null</c>, if
+        /// the number of the row or column of the result is an error.
+        /// </summary>
+        public static CalcEngineFunction AdaptLookupInTable(Func<CalcContext, ScalarValue, AnyValue, double?, bool, AnyValue> f)
         {
             return (ctx, args) =>
             {
-                var arg0Converted = ToScalarValue(args[0], ctx);
-                if (!arg0Converted.TryPickT0(out var arg0, out var err0))
-                    return err0;
+                if (!ToScalarValue(args[0], ctx).TryPickT0(out var lookupValue, out var error) || lookupValue.TryPickError(out error))
+                    return error;
 
-                var arg1 = args[1];
+                var isApproximate = true;
+                if (args.Length >= 4 && !CoerceToLogical(args[3], ctx).TryPickT0(out isApproximate, out error))
+                    return error;
 
-                var arg2Converted = ToNumber(args[2], ctx);
-                if (!arg2Converted.TryPickT0(out var arg2, out var err2))
-                    return err2;
+                double? index = ToNumber(args[2], ctx).TryPickT0(out var number, out _) ? number : null;
+                return f(ctx, lookupValue, args[1], index, isApproximate);
+            };
+        }
 
-                var arg3Converted = args.Length >= 4 ? CoerceToLogical(args[3], ctx) : defaultValue0;
-                if (!arg3Converted.TryPickT0(out var arg3, out var err3))
-                    return err3;
+        /// <summary>
+        /// Adapt a function that returns the error of an argument before other errors, for example before the error of a
+        /// text in another argument. A cell with an error is also such an argument.
+        /// </summary>
+        /// <param name="function">The function. Its result is an error, if one of its arguments is an error.</param>
+        /// <param name="indexes">Indexes of the arguments in the order of their errors.</param>
+        public static CalcEngineFunction WithErrorOrder(CalcEngineFunction function, params int[] indexes)
+        {
+            return (ctx, args) =>
+            {
+                var result = function(ctx, args);
+                if (!result.IsError)
+                    return result;
 
-                return f(ctx, arg0, arg1, arg2, arg3);
+                foreach (var index in indexes)
+                {
+                    if (args[index].TryPickSingleError(ctx, out var error))
+                        return error;
+                }
+
+                return result;
+            };
+        }
+
+        /// <summary>
+        /// Adapt a function of two numbers that converts the last argument first. Its error is the result, if both
+        /// arguments are not numbers.
+        /// </summary>
+        /// <param name="function">A function that does not accept logical values.</param>
+        public static CalcEngineFunction WithLastNumberFirst(CalcEngineFunction function)
+        {
+            return (ctx, args) =>
+            {
+                var result = function(ctx, args);
+                return result.IsError && args.Length == 2 && !ToNumberWithoutLogical(args[1], ctx).TryPickT0(out _, out var error)
+                    ? error
+                    : result;
             };
         }
 

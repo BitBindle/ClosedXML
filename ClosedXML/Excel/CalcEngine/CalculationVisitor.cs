@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using ClosedXML.Excel.CalcEngine.Functions;
 using ClosedXML.Parser;
 
@@ -53,7 +54,7 @@ namespace ClosedXML.Excel.CalcEngine
             return node.Operation switch
             {
                 BinaryOp.Range => AnyValue.ReferenceRange(leftArg, rightArg, context),
-                BinaryOp.Union => AnyValue.ReferenceUnion(leftArg, rightArg),
+                BinaryOp.Union => AnyValue.ReferenceUnion(leftArg, rightArg, context),
                 BinaryOp.Intersection => AnyValue.ReferenceIntersection(leftArg, rightArg, context),
                 BinaryOp.Concat => AnyValue.Concat(leftArg, rightArg, context),
                 BinaryOp.Add => AnyValue.BinaryPlus(leftArg, rightArg, context, node.IsLastOperation),
@@ -119,9 +120,14 @@ namespace ClosedXML.Excel.CalcEngine
                         selected = GetSelectedArgument(context, args[0]);
                 }
 
-                return !context.IsArrayCalculation
+                var result = !context.IsArrayCalculation
                     ? fn.CallFunction(context, args)
                     : fn.CallAsArray(context, args);
+
+                // Excel has a different error for a range of sheets that is the result of a function.
+                return result.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, IsFunctionResult: false }
+                    ? new Reference(reference.Areas.ToList()) { IsThreeDimensional = true, IsFunctionResult = true }
+                    : result;
             }
             finally
             {
