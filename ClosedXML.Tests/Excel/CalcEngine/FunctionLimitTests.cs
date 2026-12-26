@@ -252,15 +252,17 @@ public class FunctionLimitTests
 
     [TestCase("AND(\" TRUE \",TRUE)", true)]
     [TestCase("OR(\"  false\",FALSE)", false)]
-    [TestCase("_xlfn.XOR(\"true  \",FALSE)", true)]
+    [TestCase("OR(FALSE,\" TRUE\")", false)]
+    [TestCase("_xlfn.XOR(\"true  \",FALSE)", false)]
     [Issue("336")]
-    public void Logical_function_ignores_spaces_around_a_logical_text(string formula, bool expected)
+    [Issue("391")]
+    public void Logical_function_skips_a_logical_text_with_spaces(string formula, bool expected)
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
     }
 
-    [TestCase("AND(\" x \",TRUE)")]
-    [TestCase("OR(\" \",TRUE)")]
+    [TestCase("AND(\" x \")")]
+    [TestCase("OR(\" \")")]
     [TestCase("IF(\" TRUE \",1,2)")]
     [Issue("336")]
     public void Text_that_is_not_a_logical_value_is_an_error(string formula)

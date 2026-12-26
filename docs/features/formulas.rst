@@ -354,6 +354,12 @@ The functions read their arguments as Excel does:
   ``IRR``, ``ISFORMULA``, ``LOOKUP``, ``MATCH``, ``N``, ``PHONETIC``, ``SUBTOTAL``, ``T``, ``VLOOKUP`` and the functions that Excel had
   in the Analysis ToolPak. The result is ``#REF!`` in ``ARRAYTOTEXT``, ``EXPAND``, ``F.TEST``, ``FTEST``, ``MODE``,
   ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``WRAPCOLS`` and ``WRAPROWS``.
+* Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
+  ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
+  range.
+* ``AND``, ``OR`` and ``XOR`` skip a text that is not ``TRUE`` or ``FALSE``, e.g. in ``AND(TRUE,"x")``. If no argument has
+  a logical value, the result is ``#VALUE!``.
+* A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT`` and ``MODE.SNGL``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
   value. The result is ``#VALUE!``.

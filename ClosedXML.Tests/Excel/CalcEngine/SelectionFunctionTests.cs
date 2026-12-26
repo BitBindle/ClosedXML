@@ -74,6 +74,7 @@ public class SelectionFunctionTests
     [TestCase("XOR(A1:B3)", "TRUE")] // The texts are ignored
     [TestCase("XOR(A1:A3)", "#VALUE!")]
     [TestCase("XOR(\"a\")", "#VALUE!")]
+    [TestCase("XOR(TRUE,\"x\")", "TRUE")]
     [TestCase("XOR(TRUE,{TRUE,#N/A})", "#N/A")]
     // UNICODE and UNICHAR
     [TestCase("UNICODE(\" \")", "32")]
