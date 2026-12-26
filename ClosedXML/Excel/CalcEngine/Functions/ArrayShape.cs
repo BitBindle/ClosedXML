@@ -225,7 +225,7 @@ internal static class ArrayShape
     {
         var sheet = area.Worksheet ?? ctx.Worksheet;
         ArrayPart? used = null;
-        var cells = sheet.Internals.CellsCollection.ForValuesAndFormulas(Area.FromRangeAddress(area));
+        var cells = ctx.GetUsedCells(sheet, Area.FromRangeAddress(area));
         while (cells.MoveNext())
         {
             ctx.ThrowIfCancelled();

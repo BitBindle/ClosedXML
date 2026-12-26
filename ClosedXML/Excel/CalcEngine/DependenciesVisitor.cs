@@ -473,6 +473,8 @@ namespace ClosedXML.Excel.CalcEngine
                 context.Dependencies.Settings |= CalculationSettings.FileName;
             else if (XLHelper.FunctionComparer.Equals(function, "FORMULATEXT"))
                 context.Dependencies.Settings |= CalculationSettings.FormulaText;
+            else if (XLHelper.FunctionComparer.Equals(function, "RAND") || XLHelper.FunctionComparer.Equals(function, "RANDARRAY") || XLHelper.FunctionComparer.Equals(function, "RANDBETWEEN"))
+                context.Dependencies.Settings |= CalculationSettings.RandomNumbers;
         }
 
         /// <summary>

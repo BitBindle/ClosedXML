@@ -52,7 +52,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// The areas that the results of the dynamic array formulas need, also when a cell blocks the spill. The
-        /// key is the sheet name. A formula in this tree doesn't read the cells of the area.
+        /// key is the sheet name. A formula in this tree doesn't read the cells of the area. A data table has the areas that the
+        /// dynamic array formulas need for its input values.
         /// </summary>
         private readonly Dictionary<string, SheetDependencyTree> _spillTrees = new(XLHelper.SheetComparer);
 
@@ -60,6 +61,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// The area of each formula in <see cref="_spillTrees"/>.
         /// </summary>
         private readonly Dictionary<XLCellFormula, SheetArea> _spillAreas = new();
+
+        /// <summary>
+        /// The areas of each data table in <see cref="_spillTrees"/>, see <see cref="SetSpillAreas"/>.
+        /// </summary>
+        private readonly Dictionary<XLCellFormula, SheetArea[]> _dataTableSpillAreas = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>
         /// The formulas that were already dirty when the tree got them from the workbook, e.g. a formula without a value
@@ -87,6 +93,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal static DependencyTree CreateFrom(XLWorkbook workbook, bool skipUnparsable = false, bool hasCleanFormulas = false)
         {
             var tree = new DependencyTree();
+            var dataTables = new List<(string SheetName, XLCellFormula Formula)>();
 
             // Add tree before adding formulas, because formula can reference any sheet.
             foreach (var sheet in workbook.WorksheetsInternal)
@@ -125,9 +132,11 @@ namespace ClosedXML.Excel.CalcEngine
                                 tree.AddFormula(bookArea, formula, workbook, keepsResult);
                             }
                         }
-                        else
+                        else if (formula.Type == FormulaType.DataTable)
                         {
-                            // TODO: Implement other formulas. Don't throw on data table or shared formulas.
+                            tree.AddFormula(new SheetArea(sheet.Name, formula.Range), formula, workbook, keepsResult);
+                            if (!formula.IsDirty)
+                                dataTables.Add((sheet.Name, formula));
                         }
                     }
                     catch (ExpressionParseException) when (skipUnparsable)
@@ -137,8 +146,20 @@ namespace ClosedXML.Excel.CalcEngine
                 }
             }
 
+            // The calculation of a table finds the areas that the spill ranges need for its input values. Without it, a spill range
+            // can need each cell below the formula and to the right of it.
+            foreach (var (sheetName, dataTable) in dataTables)
+            {
+                var spillAreas = DataTableCalculation.FindDependents(tree, sheetName, dataTable)
+                    .Where(static x => x.Key.IsDynamic)
+                    .Select(static x => new SheetArea(x.Value.SheetName, GetLargestSpillRange(x.Value.Point)));
+                tree.SetSpillAreas(new SheetArea(sheetName, dataTable.Range), dataTable, spillAreas);
+            }
+
             return tree;
         }
+
+        private static Area GetLargestSpillRange(Point point) => new(point, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber));
 
         /// <summary>
         /// Add a formula to the dependency tree.
@@ -241,10 +262,36 @@ namespace ClosedXML.Excel.CalcEngine
             _spillAreas.Add(formula, spillArea);
         }
 
+        /// <summary>
+        /// Set the areas that the results of dynamic array formulas need for the input values of a data table. The table changes, if
+        /// a cell blocks a spill range for one input value.
+        /// </summary>
+        internal void SetSpillAreas(SheetArea tableArea, XLCellFormula dataTable, IEnumerable<SheetArea> areas)
+        {
+            var spillAreas = areas.ToArray();
+            if (_dataTableSpillAreas.TryGetValue(dataTable, out var oldAreas) && oldAreas.SequenceEqual(spillAreas))
+                return;
+
+            RemoveSpillArea(dataTable);
+            if (spillAreas.Length == 0)
+                return;
+
+            foreach (var (sheetName, area) in spillAreas)
+                _spillTrees[sheetName].AddDependent(area, new Dependent(tableArea, dataTable));
+
+            _dataTableSpillAreas.Add(dataTable, spillAreas);
+        }
+
         private void RemoveSpillArea(XLCellFormula formula)
         {
             if (_spillAreas.Remove(formula, out var spillArea))
                 _spillTrees[spillArea.Name].RemoveDependent(spillArea.Area, formula);
+
+            if (_dataTableSpillAreas.Remove(formula, out var areas))
+            {
+                foreach (var (sheetName, area) in areas)
+                    _spillTrees[sheetName].RemoveDependent(area, formula);
+            }
         }
 
         internal void AddSheetTree(IXLWorksheet sheet)
@@ -270,14 +317,24 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var (formula, dependent) in _settingDependents.ToList())
                 _settingDependents[formula] = dependent.RenameSheet(oldSheetName, newSheetName);
 
-            // A spill area is always in the sheet of its formula.
             _spillTrees.Remove(oldSheetName, out var renamedSpillTree);
-            renamedSpillTree!.RenameSheet(oldSheetName, newSheetName);
-            _spillTrees.Add(newSheetName, renamedSpillTree);
+            _spillTrees.Add(newSheetName, renamedSpillTree!);
+            foreach (var spillTree in _spillTrees.Values)
+                spillTree.RenameSheet(oldSheetName, newSheetName);
+
             foreach (var (formula, spillArea) in _spillAreas.ToList())
             {
                 if (XLHelper.SheetComparer.Equals(spillArea.Name, oldSheetName))
                     _spillAreas[formula] = new SheetArea(newSheetName, spillArea.Area);
+            }
+
+            foreach (var areas in _dataTableSpillAreas.Values)
+            {
+                for (var i = 0; i < areas.Length; ++i)
+                {
+                    if (XLHelper.SheetComparer.Equals(areas[i].Name, oldSheetName))
+                        areas[i] = new SheetArea(newSheetName, areas[i].Area);
+                }
             }
         }
 
@@ -305,6 +362,54 @@ namespace ClosedXML.Excel.CalcEngine
             var queue = new Queue<SheetArea>();
             queue.Enqueue(dirtyArea);
             return PropagateDirty(queue, FindSpills(dirtyArea, spillingFormula));
+        }
+
+        /// <summary>
+        /// Find all formulas that depend (directly or transitively) on the areas or on the <paramref name="settings"/>.
+        /// </summary>
+        /// <returns>The formulas with their first cell.</returns>
+        internal Dictionary<XLCellFormula, SheetPoint> FindDependents(IEnumerable<SheetArea> areas, CalculationSettings settings)
+        {
+            var formulas = new Dictionary<XLCellFormula, SheetPoint>(ReferenceEqualityComparer.Instance);
+            var queue = new Queue<SheetArea>(areas);
+            foreach (var dependent in FindSettingDependents(settings))
+                Add(dependent);
+
+            var visited = new HashSet<AreaDependents>();
+            while (queue.TryDequeue(out var affectedArea))
+            {
+                foreach (var area in _sheetTrees[affectedArea.Name].FindDependentsAreas(affectedArea.Area))
+                {
+                    if (!visited.Add(area))
+                        continue;
+
+                    foreach (var dependent in area.Dependents)
+                        Add(dependent);
+                }
+            }
+
+            return formulas;
+
+            void Add(Dependent dependent)
+            {
+                var area = dependent.FormulaArea.Area;
+                if (!formulas.TryAdd(dependent.Formula, new SheetPoint(dependent.FormulaArea.Name, area.FirstPoint)))
+                    return;
+
+                var sheetName = dependent.FormulaArea.Name;
+                if (dependent.Formula.IsDynamic)
+                {
+                    // The spill range can become smaller. A different formula can then spill to its cells.
+                    var spillRange = new SheetArea(sheetName, dependent.Formula.GetSpillRange(area.FirstPoint));
+                    foreach (var blocked in FindSpills(spillRange, dependent.Formula).ToArray())
+                        Add(blocked);
+
+                    // The spill range can become larger.
+                    area = new Area(area.TopRow, area.LeftColumn, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+                }
+
+                queue.Enqueue(new SheetArea(sheetName, area));
+            }
         }
 
         /// <summary>
@@ -390,9 +495,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void MarkSettingDependentsDirty(CalculationSettings settings)
         {
-            PropagateDirty(new Queue<SheetArea>(), _settingDependents
+            PropagateDirty(new Queue<SheetArea>(), FindSettingDependents(settings));
+        }
+
+        private IEnumerable<Dependent> FindSettingDependents(CalculationSettings settings)
+        {
+            return _settingDependents
                 .Where(x => (_dependencies[x.Key].Settings & settings) != CalculationSettings.None)
-                .Select(x => x.Value));
+                .Select(x => x.Value);
         }
 
         private IEnumerable<Dependent> FindSpills(SheetArea dirtyArea, XLCellFormula? spillingFormula)
@@ -453,8 +563,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// </param>
         private FormulaDependencies GetFormulaPrecedents(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook, bool keepsResult)
         {
-            var ast = formula.GetAst(workbook.CalcEngine);
             var context = new DependenciesContext(formulaArea, workbook);
+            if (formula.Type == FormulaType.DataTable)
+            {
+                context.AddAreas(DataTableCalculation.GetPrecedents(formulaArea.Name, formula));
+                return context.Dependencies;
+            }
+
+            var ast = formula.GetAst(workbook.CalcEngine);
             try
             {
                 var rootReference = ast.AstRoot.Accept(context, _visitor);

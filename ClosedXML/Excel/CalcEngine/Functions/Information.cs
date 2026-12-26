@@ -273,8 +273,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return GetValue(first).ToAnyValue();
 
             // The cells after the last formula all have the same value.
-            var rows = Math.Clamp(formulas.MaxRow - first.Row + 1, 1, area.RowSpan);
-            var columns = Math.Clamp(formulas.MaxColumn - first.Column + 1, 1, area.ColumnSpan);
+            var (maxRow, maxColumn) = formulas.GetLastDataTableCell();
+            (maxRow, maxColumn) = (Math.Max(maxRow, formulas.MaxRow), Math.Max(maxColumn, formulas.MaxColumn));
+
+            var rows = Math.Clamp(maxRow - first.Row + 1, 1, area.RowSpan);
+            var columns = Math.Clamp(maxColumn - first.Column + 1, 1, area.ColumnSpan);
             var result = ctx.AllocateArray<ScalarValue>(rows, columns);
             for (var row = 0; row < rows; ++row)
             {
@@ -287,7 +290,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             return new ResizedArray(new ConstArray(result), area.RowSpan, area.ColumnSpan, noFormula);
 
-            ScalarValue GetValue(Point point) => formulas.Get(point) is { } formula ? getValue(sheet, point, formula) : noFormula;
+            // Only the first cell of a data table has the formula, but Excel shows it in each cell.
+            ScalarValue GetValue(Point point) => (formulas.Get(point) ?? formulas.GetDataTable(point)) is { } formula ? getValue(sheet, point, formula) : noFormula;
         }
 
         private static bool IsLogical(ScalarValue value)

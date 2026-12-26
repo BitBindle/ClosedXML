@@ -695,7 +695,7 @@ namespace ClosedXML.Excel
 
                 var value = SliceCellValue;
                 var spills = _cellsCollection.FormulaSlice.Spills;
-                if (!spills.NeedsCalculation(Point, value.IsBlank))
+                if (!spills.NeedsCalculation(Point, value.IsBlank) && _cellsCollection.FormulaSlice.GetDataTable(Point) is null)
                     return value;
 
                 // A formula of another cell can fill this cell.
@@ -1180,7 +1180,7 @@ namespace ClosedXML.Excel
         {
             get
             {
-                if ((Formula ?? SpillOwner) is not { } formula)
+                if (GetValueFormula() is not { } formula)
                     return false;
 
                 if (!formula.IsDirty)

@@ -210,9 +210,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var first = area.FirstAddress;
             var point = new Point(first.RowNumber + row, first.ColumnNumber + column);
 
-            // The values of a dynamic array formula are in cells without a formula.
+            // The values of a dynamic array formula and of a data table are in cells without a formula.
             var formulas = sheet.Internals.CellsCollection.FormulaSlice;
-            return formulas.Get(point) is null && formulas.Spills.GetOwner(point) is null;
+            return formulas.Get(point) is null && formulas.GetOwner(point) is null && ctx.WhatIf?.GetSpillOwner(sheet, point) is null;
         }
 
         private static bool IsSelected(Array database, int row, List<List<(int Column, Criteria Criteria)>> criteriaRows)

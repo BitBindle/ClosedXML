@@ -58,6 +58,7 @@ internal sealed class CalcContext
         _memoryOwner = user._memoryOwner;
         NameScope = nameScope;
         RecalculateSheetName = user.RecalculateSheetName;
+        WhatIf = user.WhatIf;
         LambdaDepth = user.LambdaDepth;
 
         // The name has no cell, so an implicit intersection of an operand is not possible.
@@ -153,6 +154,11 @@ internal sealed class CalcContext
     /// values from other sheets, but not from this sheet.
     /// </summary>
     public string? RecalculateSheetName { get; set; }
+
+    /// <summary>
+    /// The input values of a data table that the formula uses. If <c>null</c>, all cells have the values of the workbook.
+    /// </summary>
+    internal WhatIf? WhatIf { get; init; }
 
     internal Point FormulaPoint => new(FormulaAddress.RowNumber, FormulaAddress.ColumnNumber);
 
@@ -263,13 +269,16 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var valueSlice = sheet.Internals.CellsCollection.ValueSlice;
         var point = new Point(rowNumber, columnNumber);
+        if (WhatIf is not null && WhatIf.TryGetValue(sheet, point, out var value))
+            return value;
+
         var formulaPoint = point;
         var formula = sheet.Internals.CellsCollection.FormulaSlice.Get(point);
 
         if (formula is null)
         {
-            // A dynamic array formula calculates the value of a spill cell.
-            formula = sheet.Internals.CellsCollection.FormulaSlice.Spills.GetOwner(point);
+            // A dynamic array formula or a data table can calculate the value of the cell.
+            formula = sheet.Internals.CellsCollection.FormulaSlice.GetOwner(point);
             if (formula is null)
                 return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
 
@@ -288,8 +297,9 @@ internal sealed class CalcContext
         // for them doesn't make sense.
         if (IsRecursive)
         {
-            var cell = sheet.GetCell(point);
-            return cell is null ? ScalarValue.Blank : ScalarValue.From(cell.Value, Use1904DateSystem);
+            // The cell can be blank until its formula in a different cell has a result, so read the cell of the formula first.
+            _ = sheet.GetCell(formulaPoint)?.Value;
+            return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
         }
 
         throw new GettingDataException(new SheetPoint(sheet.Name, formulaPoint));
@@ -307,21 +317,57 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Get the last row of the sheet with a cell that has a value or a formula, or 0.
+    /// Get a row of the sheet after which the area has no cell with a value or a formula, or 0.
     /// </summary>
-    internal int GetLastUsedRow(XLWorksheet? sheet)
+    internal int GetLastUsedRow(XLWorksheet? sheet, Area area)
     {
-        var cells = (sheet ?? Worksheet).Internals.CellsCollection;
-        return Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
+        sheet ??= Worksheet;
+        var cells = sheet.Internals.CellsCollection;
+        var lastRow = Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
+        lastRow = Math.Max(lastRow, cells.FormulaSlice.GetLastDataTableCell().Row);
+        return WhatIf is null ? lastRow : Math.Max(lastRow, WhatIf.GetLastRow(sheet, area));
     }
 
     /// <summary>
-    /// Get the last column of the sheet with a cell that has a value or a formula, or 0.
+    /// Get a column of the sheet after which the area has no cell with a value or a formula, or 0.
     /// </summary>
-    internal int GetLastUsedColumn(XLWorksheet? sheet)
+    internal int GetLastUsedColumn(XLWorksheet? sheet, Area area)
     {
-        var cells = (sheet ?? Worksheet).Internals.CellsCollection;
-        return Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
+        sheet ??= Worksheet;
+        var cells = sheet.Internals.CellsCollection;
+        var lastColumn = Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
+        lastColumn = Math.Max(lastColumn, cells.FormulaSlice.GetLastDataTableCell().Column);
+        return WhatIf is null ? lastColumn : Math.Max(lastColumn, WhatIf.GetLastColumn(sheet, area));
+    }
+
+    /// <summary>
+    /// Get an enumerator of the cells in the area that can have a value.
+    /// </summary>
+    internal XLCellsCollection.SlicesEnumerator GetUsedCells(XLWorksheet sheet, Area area)
+    {
+        var cells = sheet.Internals.CellsCollection;
+
+        // Only the first cell of a data table has the formula. The other cells can be blank until the table has its results, so
+        // the enumerator does not find them.
+        if (cells.FormulaSlice.GetDataTables().Count > 0)
+            CalculateDataTables(sheet, area);
+
+        return WhatIf is null
+            ? cells.ForValuesAndFormulas(area)
+            : new XLCellsCollection.SlicesEnumerator(false, [
+                cells.ValueSlice.GetEnumerator(area),
+                cells.FormulaSlice.GetEnumerator(area),
+                .. WhatIf.GetAreas(sheet, area).Select(static x => x.GetEnumerator())]);
+    }
+
+    private void CalculateDataTables(XLWorksheet sheet, Area area)
+    {
+        // The calculation of a table in a recursive context can change the collection.
+        foreach (var dataTable in sheet.Internals.CellsCollection.FormulaSlice.GetDataTables().ToArray())
+        {
+            if (dataTable.Range.Intersect(area) is { } cells)
+                GetCellValue(sheet, cells.TopRow, cells.LeftColumn);
+        }
     }
 
     /// <summary>
@@ -345,7 +391,8 @@ internal sealed class CalcContext
         if (formula.IsDirty)
             GetCellValue(sheet, point.Row, point.Column);
 
-        return new Reference(XLRangeAddress.FromSheetRange(sheet, formula.GetSpillRange(point)));
+        var range = WhatIf is null ? formula.GetSpillRange(point) : WhatIf.GetSpillRange(formula, point);
+        return new Reference(XLRangeAddress.FromSheetRange(sheet, range));
     }
 
     /// <summary>
@@ -361,7 +408,7 @@ internal sealed class CalcContext
             var range = Area.FromRangeAddress(area);
 
             // A value can be either in a non-empty value slice or a empty cell with a formula.
-            var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(range);
+            var enumerator = GetUsedCells(sheet, range);
             while (enumerator.MoveNext())
             {
                 var point = enumerator.Current;
@@ -397,7 +444,7 @@ internal sealed class CalcContext
         {
             // The criteria can never match blank cells. That means we can skip all blank
             // cells entirely and use optimized used enumerators.
-            var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(area);
+            var enumerator = GetUsedCells(sheet, area);
             while (enumerator.MoveNext())
             {
                 var point = enumerator.Current;
@@ -428,7 +475,7 @@ internal sealed class CalcContext
             var filteredRows = skipHiddenRows || !skipFilteredRows ? null : GetFilteredRows(sheet);
 
             // A value can be either in a non-empty value slice or a empty cell with a formula.
-            var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(range);
+            var enumerator = GetUsedCells(sheet, range);
             while (enumerator.MoveNext())
             {
                 var point = enumerator.Current;
@@ -449,7 +496,7 @@ internal sealed class CalcContext
 
                 // The values of a dynamic array formula are in cells without a formula.
                 var formulas = sheet.Internals.CellsCollection.FormulaSlice;
-                if (skipSubtotals && CallsSubtotal(formulas.Get(point) ?? formulas.Spills.GetOwner(point), visitor))
+                if (skipSubtotals && CallsSubtotal(formulas.Get(point) ?? WhatIf?.GetSpillOwner(sheet, point) ?? formulas.Spills.GetOwner(point), visitor))
                     continue;
 
                 var scalarValue = GetCellValue(sheet, point.Row, point.Column);
