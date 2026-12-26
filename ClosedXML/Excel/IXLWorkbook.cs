@@ -477,8 +477,8 @@ namespace ClosedXML.Excel
         /// </para>
         /// <para>
         /// If the write to the <paramref name="stream"/> fails, the workbook stays as it was before the save. In a save to the
-        /// source or in a save to the same <paramref name="stream"/> again, the method then writes the old content again. In the
-        /// other cases, the <paramref name="stream"/> can have a part of the package.
+        /// source or in a save to the same <paramref name="stream"/> again, the method then writes the old content again. If
+        /// this write also fails, or in the other cases, the <paramref name="stream"/> can have a part of the package.
         /// </para>
         /// <para>
         /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The

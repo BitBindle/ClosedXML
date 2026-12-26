@@ -80,7 +80,7 @@ namespace ClosedXML.Excel
                 throw new UnauthorizedAccessException($"Access to the path '{filePath}' is denied, the file is read-only.");
 
             // Without its source file, the workbook writes a new file from its model.
-            var hasSource = !IsSourceFile(filePath) || File.Exists(OriginalFile);
+            var hasSource = exists || !IsSourceFile(filePath);
             var (package, context) = SaveToMemory(options, documentType, hasSource);
             using (package)
             {
@@ -204,7 +204,8 @@ namespace ClosedXML.Excel
             UnixFileMode? permissions = null;
             if (!OperatingSystem.IsWindows() && sourcePath is not null)
             {
-                // The new file must never have more permissions than its source, also not before the end of the write.
+                // The new file must never have more permissions than its source, also not before the end of the write. The
+                // write permission of the owner is an exception, because the next save writes to the file.
                 permissions = File.GetUnixFileMode(sourcePath) | UnixFileMode.UserWrite;
                 options.UnixCreateMode = permissions;
             }

@@ -153,11 +153,12 @@ public class FailedSaveTests
         Assert.False(File.Exists(file.Path));
     }
 
-    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite)]
-    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)]
-    [TestCase(UnixFileMode.UserRead)]
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite, false)]
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite, true)]
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite, false)]
+    [TestCase(UnixFileMode.UserRead, false)]
     [Platform("Linux,Unix,MacOsX")]
-    public void New_file_has_the_permissions_of_its_source(UnixFileMode mode)
+    public void New_file_has_the_permissions_of_its_source(UnixFileMode mode, bool isLink)
     {
         if (OperatingSystem.IsWindows())
             return;
@@ -167,7 +168,10 @@ public class FailedSaveTests
         File.WriteAllBytes(file.Path, CreatePackage());
         File.SetUnixFileMode(file.Path, mode);
         File.Delete(target.Path);
-        using (var wb = new XLWorkbook(file.Path))
+        using var link = new TemporaryFile();
+        File.Delete(link.Path);
+        File.CreateSymbolicLink(link.Path, file.Path);
+        using (var wb = new XLWorkbook(isLink ? link.Path : file.Path))
             wb.SaveAs(target.Path);
 
         // The next save writes to the new file, so it is never read-only.
@@ -212,6 +216,28 @@ public class FailedSaveTests
                 return false;
             }
         }
+    }
+
+    [Test]
+    [Platform("Linux,Unix,MacOsX")]
+    public void Save_to_a_link_writes_a_new_file_after_a_delete_of_the_source()
+    {
+        using var source = new TemporaryFile();
+        using var link = new TemporaryFile();
+        File.WriteAllBytes(source.Path, CreatePackage());
+        File.Delete(link.Path);
+        File.CreateSymbolicLink(link.Path, source.Path);
+        using (var wb = new XLWorkbook(link.Path))
+        {
+            wb.AddWorksheet("New");
+            File.Delete(source.Path);
+
+            wb.Save();
+        }
+
+        Assert.AreEqual(source.Path, new FileInfo(link.Path).LinkTarget);
+        using var saved = new XLWorkbook(source.Path);
+        Assert.True(saved.Worksheets.Contains("New"));
     }
 
     [Test]
