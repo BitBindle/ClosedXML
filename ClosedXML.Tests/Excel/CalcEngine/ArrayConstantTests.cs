@@ -18,7 +18,14 @@ public class ArrayConstantTests
     [TestCase("SUM(LARGE(A1:A3,{1,2}))", "50")]
     [TestCase("SUM(MATCH({10,20},A1:A3,0))", "3")]
     [TestCase("SUM(XLOOKUP({10,20},A1:A3,A1:A3))", "30")]
+    [TestCase("SUM(XLOOKUP({10;20},A1:A3,A1:A3,{0,0}))", "30")] // The argument if_not_found has no effect on the size
+    [TestCase("SUM(XLOOKUP({10;20},A1:A3,A1:A3,D1:E1))", "30")]
+    [TestCase("SUM(XLOOKUP({10,99},A1:A3,A1:A3,{5,6}))", "#VALUE!")]
+    [TestCase("SUM(XLOOKUP({99,10},A1:A3,A1:A3,{5,6}))", "15")]
+    [TestCase("SUM(XLOOKUP({10,99},A1:A3,A1:A3,{5}))", "15")]
     [TestCase("SUM(SWITCH({1,2},1,5,2,6))", "11")]
+    [TestCase("SUM(LEN(SORT(B1:B3)))", "6")]
+    [TestCase("SUM(LEN(B1:B3&{\"\",\"x\"}))", "5")] // The range is still the cell of the same row
     [TestCase("SUM(IFERROR({1,2},0))", "3")]
     [TestCase("SUM(IF({1,0},3,2))", "5")]
     [TestCase("SUM(IF({1,0},A1:A3,2))", "66")]
@@ -48,6 +55,7 @@ public class ArrayConstantTests
     [TestCase("SUM(OFFSET(A1,{0,1,2},0)*1)", "10")]
     [TestCase("COUNT(OFFSET(A1,{0,1,2},0))", "1")]
     [TestCase("ISREF(OFFSET(A1,{0;1},0))", "TRUE")]
+    [TestCase("SUM(INDEX(A1:A3,{1,2}))", "10")]
     [TestCase("SUM(INDIRECT({\"A1\",\"A2\",\"A3\"}))", "10")]
     [TestCase("SUM(INDIRECT({\"A1:A2\",\"A2:A3\"}))", "30")]
     [Issue("384")]

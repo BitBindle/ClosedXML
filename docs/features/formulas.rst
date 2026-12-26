@@ -269,18 +269,22 @@ A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, 
 power that uses a logarithm can be smaller.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 1E-309 as ``0``.
 
-Array constants in a normal formula
-===================================
+Arrays in a normal formula
+==========================
 
-In a normal formula, a function calculates one result for each item of an array constant. The other functions then
-read all these results:
+In a normal formula, a function calculates one result for each item of an array. The array is a constant or the
+result of a function or an operator. The other functions then read all these results:
 
 * ``SUM(COUNTIF(A1:A9,{"a","b"}))`` counts the cells with ``a`` or ``b``.
 * ``VLOOKUP("x",CHOOSE({1,2},B1:B9,A1:A9),2,FALSE)`` searches in column ``B`` and gives the value of column ``A``.
+* ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``OFFSET``, ``INDEX`` and ``INDIRECT`` return
 references, so they use only the first item. A range in an argument of one value is still the cell in the same row or
 column.
+
+A full column in such a formula needs much time and memory, because each row is an item. For example,
+``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` 2,097,152 times. A smaller range such as ``B1:B999`` is faster.
 
 Arguments of functions
 ======================
