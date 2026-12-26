@@ -151,7 +151,6 @@ public class ErrorOrderTests
     [TestCase("AND(L2,\"x\")", "#N/A")]
     [TestCase("OR(H1,#N/A)", "#N/A")]
     [TestCase("XOR(L2,#DIV/0!)", "#DIV/0!")]
-    [Issue("388")]
     [Issue("391")]
     public void Error_of_a_single_value_comes_before_an_error_in_an_array_or_a_reference(string formula, string expected)
     {

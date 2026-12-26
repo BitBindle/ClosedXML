@@ -787,7 +787,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(1.576267863069383E-99, -2.8466908903248613E-100, 6.457993870184483E-100)]
         [TestCase(3.892160808879416E+40, -2.269135251360029E+40, 8.115127787596939E+39)]
         [TestCase(1.2573684866287666E-204, -1.0599168324034372E-204, 9.872582711266459E-206)]
-        [Issue("388")]
+        [Issue("391")]
         public void Median_AddsHalfOfTheDifference(double number1, double number2, double expected)
         {
             // Recorded results of Excel in the repository DnaCalc/DnaCalc (MIT license).

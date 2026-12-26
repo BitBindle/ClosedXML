@@ -61,7 +61,7 @@ internal class TallyNumbers : ITally
 
     /// <summary>
     /// The method tries to convert scalar arguments to numbers, but ignores non-numbers in
-    /// reference/array. An error is the result. Excel reads the single values first, so their errors come first.
+    /// reference/array. If a value is an error, the result is this error. Excel reads the single values first, so their errors come first.
     /// </summary>
     public OneOf<T, XLError> Tally<T>(CalcContext ctx, Span<AnyValue> args, T initialState)
         where T : ITallyState<T>
