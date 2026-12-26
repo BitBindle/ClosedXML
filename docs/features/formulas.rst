@@ -301,7 +301,7 @@ The functions read their arguments as Excel does:
   ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``,
   ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
-  ``EDATE(,3)``.
+  ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
 * ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For
   example, ``LCM(6,,8)`` is ``24``.
 * The same functions give ``#VALUE!`` for a reference to more than one cell in an argument of one value, e.g.

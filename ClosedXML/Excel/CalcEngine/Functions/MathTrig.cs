@@ -670,7 +670,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryRemoveBlankCells(arrays))
                 return XLError.IncompatibleValue;
 
-            var hasZero = false;
+            var numbers = new List<double>();
             foreach (var array in arrays)
             {
                 foreach (var scalar in array)
@@ -685,29 +685,22 @@ namespace ClosedXML.Excel.CalcEngine
                     if (number is < 0 or > MaxDivisorNumber)
                         return XLError.NumberInvalid;
 
-                    hasZero |= number < 1;
+                    numbers.Add(Math.Truncate(number));
                 }
             }
 
             // The result is 0 also after a multiple that is too large.
-            if (hasZero)
+            if (numbers.Contains(0))
                 return 0;
 
             // Excel starts with the last number. The order changes the result only if a multiple is approximately 2^53.
             var result = 1d;
-            for (var i = arrays.Count - 1; i >= 0; i--)
+            for (var i = numbers.Count - 1; i >= 0; i--)
             {
-                var array = arrays[i];
-                for (var row = array.Height - 1; row >= 0; row--)
-                {
-                    for (var column = array.Width - 1; column >= 0; column--)
-                    {
-                        ctx.ThrowIfCancelled();
-                        result = Lcm(result, Math.Truncate(array[row, column].ToNumber(ctx).Match(static x => x, static _ => 1)));
-                        if (result > MaxDivisorNumber)
-                            return XLError.NumberInvalid;
-                    }
-                }
+                ctx.ThrowIfCancelled();
+                result = Lcm(result, numbers[i]);
+                if (result > MaxDivisorNumber)
+                    return XLError.NumberInvalid;
             }
 
             return result;

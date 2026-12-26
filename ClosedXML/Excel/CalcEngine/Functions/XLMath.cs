@@ -198,7 +198,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static double RoundTo15Digits(double value)
         {
-            return value == 0 || !double.IsFinite(value) ? value : SignificantDigits.Read(value).ToDouble();
+            return HasNoDigits(value) ? value : SignificantDigits.Read(value).ToDouble();
         }
 
         /// <summary>
@@ -262,7 +262,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static double RoundDown(double value, double places)
         {
-            return RoundDown(value, ToDirectedPlaces(places, out _), out _);
+            if (HasNoDigits(value))
+                return value;
+
+            return RoundDown(SignificantDigits.Read(value), ToDirectedPlaces(places, out _), out _);
         }
 
         /// <summary>
@@ -271,9 +274,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static OneOf<double, XLError> RoundUp(double value, double places)
         {
+            if (HasNoDigits(value))
+                return value;
+
             var count = ToDirectedPlaces(places, out var isInRange);
-            var lower = RoundDown(value, count, out var isExact);
-            if (isExact || IsZeroAsLogical(ToZeroIfSubnormal(RoundTo15Digits(value)) - lower))
+            var digits = SignificantDigits.Read(value);
+            var lower = RoundDown(digits, count, out var isExact);
+            if (isExact)
+                return lower;
+
+            // Excel compares the removed part with zero. The part of a negative number is negative, so it is never zero.
+            if (IsZeroAsLogical(ToZeroIfSubnormal(digits.ToDouble()) - lower))
                 return lower;
 
             // Excel adds nothing if the number of places is too large. The smallest normal power of 10 is 1E-307.
@@ -290,14 +301,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return lower + Math.CopySign(double.Parse(unitText[..length], NumberStyles.Float, CultureInfo.InvariantCulture), value);
         }
 
-        private static double RoundDown(double value, int places, out bool isExact)
-        {
-            // A number in a formula can be too large, e.g. 1E999. It has no digits.
-            isExact = true;
-            if (value == 0 || !double.IsFinite(value))
-                return value;
+        /// <summary>
+        /// Has the number no digits? A number in a formula can be too large, e.g. <c>1E999</c>.
+        /// </summary>
+        private static bool HasNoDigits(double value) => value == 0 || !double.IsFinite(value);
 
-            var digits = SignificantDigits.Read(value);
+        private static double RoundDown(SignificantDigits digits, int places, out bool isExact)
+        {
             var kept = Math.Clamp(places + digits.Magnitude + 1, 0, SignificantDigits.Count);
             return digits.Truncate(kept, out isExact);
         }
