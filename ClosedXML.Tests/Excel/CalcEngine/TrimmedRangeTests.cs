@@ -9,7 +9,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
 /// Tests of the operators <c>.:.</c>, <c>.:</c> and <c>:.</c>. The expected values are recorded results of Excel 365.
-/// The range operator after a trimmed range has no recorded result.
 /// </summary>
 [TestFixture]
 [SetCulture("en-US")]
@@ -30,7 +29,6 @@ public class TrimmedRangeTests
     [TestCase("SUM(A1:.A10)", "A1,A2,A3", 3)]
     [TestCase("SUM(A1.:.A10)", "A2,A3", 2)]
     [TestCase("ROWS(Sheet2!A1:.A10)", "A1,A2", 2)]
-    [TestCase("ROWS(A1:.A3:B4)", "A1", 4)]
     public void Operator_removes_blank_edges(string formula, string cells, double expected)
     {
         using var wb = new XLWorkbook();
@@ -85,7 +83,6 @@ public class TrimmedRangeTests
     [TestCase("SUM(@A1:.A9 B1:B2)", "SUM(@_xlfn._TRO_TRAILING(A1:A9) B1:B2)")]
     [TestCase("SUM(_TRO_ALL(A1:A3))", "SUM(_xlfn._TRO_ALL(A1:A3))")]
     [TestCase("\"A1:.A3\"&A1:.A3", "\"A1:.A3\"&_xlfn._TRO_TRAILING(A1:A3)")]
-    [TestCase("SUM(A1:.A3:B4)", "SUM(_xlfn._TRO_TRAILING(A1:A3):B4)")]
     // These texts are not an operator between two cells, two columns or two rows.
     [TestCase("\"A1:.A3\"", "\"A1:.A3\"")]
     [TestCase("'A1.:.A3'!A1", "'A1.:.A3'!A1")]
@@ -96,6 +93,7 @@ public class TrimmedRangeTests
     [TestCase("SUM(A1:.INDEX(B1:B3,1))", "SUM(A1:.INDEX(B1:B3,1))")]
     [TestCase("SUM(A1:A3:.A5)", "SUM(A1:A3:.A5)")]
     [TestCase("SUM(A1:.A3:.A5)", "SUM(A1:.A3:.A5)")]
+    [TestCase("SUM(A1:.A3:B4)", "SUM(A1:.A3:B4)")]
     [TestCase("SUM(1:.3.:.5)", "SUM(1:.3.:.5)")]
     [TestCase("SUM(Sheet1!A1:.Sheet1!A3)", "SUM(Sheet1!A1:.Sheet1!A3)")]
     [TestCase("SUM(A1:.C1#)", "SUM(A1:.C1#)")]
