@@ -60,6 +60,12 @@ internal sealed class WhatIf
     /// </summary>
     private readonly OrderedDictionary<XLCellFormula, SheetPoint> _order;
 
+    /// <summary>
+    /// The area that contains all spill ranges of a formula, also the ranges that a cell blocks. The objects for all input values
+    /// of a table use the same collection.
+    /// </summary>
+    private readonly Dictionary<XLCellFormula, SheetArea> _spillAreas;
+
     private bool _isStarted;
 
     /// <summary>
@@ -77,7 +83,8 @@ internal sealed class WhatIf
     /// <param name="dependents">The formulas that the input cells can change, with their first cell.</param>
     /// <param name="dynamicDependents">The dynamic array formulas of the dependents.</param>
     /// <param name="order">The order of the calculation for the other input values of the table. The object adds its formulas.</param>
-    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents, OrderedDictionary<XLCellFormula, SheetPoint> order)
+    /// <param name="spillAreas">The object adds the areas that the results of the dynamic array formulas need.</param>
+    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents, OrderedDictionary<XLCellFormula, SheetPoint> order, Dictionary<XLCellFormula, SheetArea> spillAreas)
     {
         _engine = engine;
         _culture = culture;
@@ -87,6 +94,7 @@ internal sealed class WhatIf
         _dependents = dependents;
         _dynamicDependents = dynamicDependents;
         _order = order;
+        _spillAreas = spillAreas;
     }
 
     /// <summary>
@@ -313,6 +321,10 @@ internal sealed class WhatIf
     /// <param name="area">The area that the result of the formula needs.</param>
     internal bool IsBlocked(XLWorksheet sheet, Point origin, XLCellFormula formula, Area area)
     {
+        // All spill ranges of a formula start in the same cell.
+        var neededArea = _spillAreas.TryGetValue(formula, out var otherArea) ? otherArea.Area.Range(area) : area;
+        _spillAreas[formula] = new SheetArea(sheet.Name, neededArea);
+
         var spills = sheet.Internals.CellsCollection.FormulaSlice.Spills;
         if (spills.IsBlocked(origin, formula, area, _dependents))
             return true;

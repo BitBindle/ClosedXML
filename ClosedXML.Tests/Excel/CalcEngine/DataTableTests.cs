@@ -96,6 +96,105 @@ public class DataTableTests
         Assert.AreEqual("1;15;-1", GetText((XLWorksheet)wb.Worksheet(1), "D2:D4"));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Change_of_a_blocking_cell_calculates_the_table_again(bool isLoaded)
+    {
+        using var stream = new MemoryStream();
+        var wb = CreateSpillWorkbook("SEQUENCE(1,A1)", "IFERROR(SUM(B1#),-1)");
+        try
+        {
+            var ws = (XLWorksheet)wb.Worksheet(1);
+            Assert.AreEqual("1;15;21", GetText(ws, "D2:D4"));
+            if (isLoaded)
+            {
+                wb.SaveAs(stream);
+                wb.Dispose();
+                wb = new XLWorkbook(stream);
+                ws = (XLWorksheet)wb.Worksheet(1);
+            }
+
+            ws.Cell("G1").Value = 9;
+            Assert.AreEqual("1;15;-1", GetText(ws, "D2:D4"));
+
+            ws.Cell("G1").Clear();
+            Assert.AreEqual("1;15;21", GetText(ws, "D2:D4"));
+
+            ws.Range("F1:F2").Merge();
+            Assert.AreEqual("1;-1;-1", GetText(ws, "D2:D4"));
+
+            ws.Range("F1:F2").Unmerge();
+            Assert.AreEqual("1;15;21", GetText(ws, "D2:D4"));
+
+            ws.Range("G1:H2").CreateTable();
+            Assert.AreEqual("1;15;-1", GetText(ws, "D2:D4"));
+
+            // The table does not need this cell.
+            ws.Cell("J1").Value = 9;
+            Assert.IsFalse(ws.Cell("D3").NeedsRecalculation);
+        }
+        finally
+        {
+            wb.Dispose();
+        }
+    }
+
+    [Test]
+    public void Blocking_cell_can_be_in_a_renamed_sheet_or_a_moved_row()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet("Table");
+        var other = wb.AddWorksheet("Other");
+        ws.Cell("A1").Value = 1;
+        other.Cell("B1").SetDynamicFormulaA1("SEQUENCE(1,Table!A1)");
+        ws.Cell("D2").FormulaA1 = "IFERROR(SUM(Other!B1#),-1)";
+        ws.Cell("C3").Value = 5;
+        ws.Cell("C4").Value = 6;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
+        Assert.AreEqual("1;15;21", GetText(ws, "D2:D4"));
+
+        other.Name = "Renamed";
+        other.Cell("G1").Value = 9;
+        Assert.AreEqual("1;15;-1", GetText(ws, "D2:D4"));
+
+        ws.Name = "Renamed table";
+        other.Cell("F1").Value = 9;
+        Assert.AreEqual("1;-1;-1", GetText(ws, "D2:D4"));
+
+        other.Row(1).InsertRowsAbove(1);
+        other.Range("F2:G2").Clear();
+        Assert.AreEqual("1;15;21", GetText(ws, "D2:D4"));
+    }
+
+    [Test]
+    public void Cell_of_a_spill_range_for_an_input_value_can_cause_a_cycle()
+    {
+        using var wb = CreateSpillWorkbook("SEQUENCE(1,A1,G1)", "SUM(B1#)");
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Cell("G1").FormulaA1 = "C1+1";
+
+        Assert.That(() => GetText(ws, "D2:D4"), Throws.InvalidOperationException.With.Message.Contains("cycle"));
+    }
+
+    [Test]
+    public void Filter_uses_the_current_values_of_a_table()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("H1").Value = 10;
+        ws.Cell("B3").FormulaA1 = "A1";
+        ws.Cell("C3").FormulaA1 = "A1*H1";
+        ws.Range("A4:A6").Cells().ForEach(cell => cell.Value = cell.Address.RowNumber);
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B4:C6"), Point.Parse("A1"), false, false));
+        Assert.AreEqual("40;50;60", GetText(ws, "C4:C6"));
+        ws.Cell("H1").Value = -10;
+
+        ws.Range("A3:C6").SetAutoFilter().Column(3).AddFilter(-50);
+
+        Assert.AreEqual("True;False;True", string.Join(";", ws.Rows(4, 6).Select(row => row.IsHidden)));
+    }
+
     [TestCase("SUM(A1:A1048576)")] // Reads only used cells
     [TestCase("SUM((A1:A1048576)*1)")] // Reads all cells
     [TestCase("SUM(IFERROR(TRIMRANGE(A1:A9),0))")]

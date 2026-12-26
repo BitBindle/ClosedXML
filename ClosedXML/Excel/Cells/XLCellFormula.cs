@@ -384,6 +384,10 @@ namespace ClosedXML.Excel
 
         public void RenameSheet(Point origin, string oldSheetName, string newSheetName)
         {
+            // The input cells of a data table are always in the sheet of the data table.
+            if (Type == FormulaType.DataTable)
+                return;
+
             var a1 = A1;
             var res = FormulaConverter.ModifyA1(a1, newSheetName, origin.Row, origin.Column, new RenameRefModVisitor
             {

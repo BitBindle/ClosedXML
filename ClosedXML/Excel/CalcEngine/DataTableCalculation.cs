@@ -32,6 +32,22 @@ internal static class DataTableCalculation
     }
 
     /// <summary>
+    /// Find the formulas that can have a different result for the input values, with their first cell.
+    /// </summary>
+    internal static Dictionary<XLCellFormula, SheetPoint> FindDependents(DependencyTree tree, string sheetName, XLCellFormula table)
+    {
+        var inputs = new List<SheetArea>(2);
+        if (!table.Input1Deleted)
+            inputs.Add(new SheetArea(sheetName, new Area(table.Input1)));
+
+        if (table.Is2DDataTable && !table.Input2Deleted)
+            inputs.Add(new SheetArea(sheetName, new Area(table.Input2)));
+
+        // A formula with a random number has a different result for each set of input values.
+        return tree.FindDependents(inputs, CalculationSettings.RandomNumbers);
+    }
+
+    /// <summary>
     /// Calculate the values of all cells of the table.
     /// </summary>
     /// <param name="engine">The engine that calculates the formulas.</param>
@@ -55,30 +71,42 @@ internal static class DataTableCalculation
         if (table.Is2DDataTable)
             ReadCell(new Point(range.TopRow - 1, range.LeftColumn - 1));
 
-        // A formula with a random number has a different result for each set of input values.
-        var inputs = GetInputs(0, 0).Keys.Select(static x => new SheetArea(x.SheetName, new Area(x.Point)));
-        var dependents = tree.FindDependents(inputs, CalculationSettings.RandomNumbers);
+        var dependents = FindDependents(tree, sheet.Name, table);
         var dynamicDependents = dependents.Where(static x => x.Key.IsDynamic).ToArray();
         var order = new OrderedDictionary<XLCellFormula, SheetPoint>(ReferenceEqualityComparer.Instance);
-        WhatIf? whatIf = null;
-        for (var i = 0; i < range.Height * range.Width; ++i)
+        var spillAreas = new Dictionary<XLCellFormula, SheetArea>(ReferenceEqualityComparer.Instance);
+        try
         {
-            ctx.ThrowIfCancelled();
-
-            // The cells with the same input values are one after the other.
-            var isRowTable = !table.Is2DDataTable && table.IsRowDataTable;
-            var row = isRowTable ? i % range.Height : i / range.Width;
-            var column = isRowTable ? i / range.Height : i % range.Width;
-            if (table.Is2DDataTable || (isRowTable ? row : column) == 0)
-                whatIf = new WhatIf(engine, culture, sheet.Workbook, recalculateSheetName, GetInputs(row, column), dependents, dynamicDependents, order);
-
-            var formulaCell = new Point(
-                isRowTable ? range.TopRow + row : range.TopRow - 1,
-                isRowTable || table.Is2DDataTable ? range.LeftColumn - 1 : range.LeftColumn + column);
-            values[row, column] = whatIf!.Calculate(sheet, formulaCell).ToCellValue();
+            CalculateCells();
+        }
+        finally
+        {
+            // A change of a cell in these areas can also remove the cause of an exception.
+            tree.SetSpillAreas(new SheetArea(sheet.Name, range), table, spillAreas.Values);
         }
 
         return values;
+
+        void CalculateCells()
+        {
+            WhatIf? whatIf = null;
+            for (var i = 0; i < range.Height * range.Width; ++i)
+            {
+                ctx.ThrowIfCancelled();
+
+                // The cells with the same input values are one after the other.
+                var isRowTable = !table.Is2DDataTable && table.IsRowDataTable;
+                var row = isRowTable ? i % range.Height : i / range.Width;
+                var column = isRowTable ? i / range.Height : i % range.Width;
+                if (table.Is2DDataTable || (isRowTable ? row : column) == 0)
+                    whatIf = new WhatIf(engine, culture, sheet.Workbook, recalculateSheetName, GetInputs(row, column), dependents, dynamicDependents, order, spillAreas);
+
+                var formulaCell = new Point(
+                    isRowTable ? range.TopRow + row : range.TopRow - 1,
+                    isRowTable || table.Is2DDataTable ? range.LeftColumn - 1 : range.LeftColumn + column);
+                values[row, column] = whatIf!.Calculate(sheet, formulaCell).ToCellValue();
+            }
+        }
 
         ScalarValue ReadCell(Point point) => ctx.GetCellValue(sheet, point.Row, point.Column);
 

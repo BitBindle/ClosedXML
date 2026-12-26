@@ -215,14 +215,16 @@ namespace ClosedXML.Excel
             if (columnAreas.Count == 0)
                 return;
 
-            // The spill range of a dynamic array formula in a different column can fill a cell without a formula.
+            // The spill range of a dynamic array formula in a different column can fill a cell without a formula. Only the first
+            // cell of a data table has a formula.
             CalculateSpills(range.Worksheet);
             range.CalculateFormulasIn(columnAreas);
         }
 
         private static void CalculateSpills(XLWorksheet sheet)
         {
-            if (sheet.Internals.CellsCollection.FormulaSlice.Spills.Count > 0)
+            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+            if (formulas.Spills.Count > 0 || formulas.GetDataTables().Count > 0)
                 sheet.Workbook.CalcEngine.CalculateSpills(sheet.Workbook);
         }
 
