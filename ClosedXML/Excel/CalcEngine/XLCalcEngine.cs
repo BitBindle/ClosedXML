@@ -102,12 +102,31 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="wrongArgumentCountAsErrorValue">See <see cref="LoadOptions.WrongArgumentCountAsErrorValue"/>.</param>
         public XLCalcEngine(CultureInfo culture, bool wrongArgumentCountAsErrorValue = false)
         {
-            _culture = culture;
+            _culture = WithGregorianCalendar(culture);
             _functions = GetFunctionTable();
             _parser = new FormulaParser(_functions, wrongArgumentCountAsErrorValue);
             _visitor = new CalculationVisitor(_functions);
             _dependencyTree = null;
             _chain = null;
+        }
+
+        /// <summary>
+        /// Excel reads the year of a text as a year of the Gregorian calendar in each language. Some cultures of .NET have a
+        /// different calendar, e.g. the culture <c>th-TH</c> has the Buddhist calendar.
+        /// </summary>
+        private static CultureInfo WithGregorianCalendar(CultureInfo culture)
+        {
+            if (culture.DateTimeFormat.Calendar is GregorianCalendar)
+                return culture;
+
+            // A culture accepts only its optional calendars.
+            var calendar = culture.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault();
+            if (calendar is null)
+                return culture;
+
+            var gregorianCulture = (CultureInfo)culture.Clone();
+            gregorianCulture.DateTimeFormat.Calendar = calendar;
+            return gregorianCulture;
         }
 
         /// <summary>
