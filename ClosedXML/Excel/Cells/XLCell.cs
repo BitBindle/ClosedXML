@@ -890,7 +890,7 @@ namespace ClosedXML.Excel
                     return;
 
                 ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
-                ReplaceWithFormulaA1(value);
+                ReplaceWithFormulaA1(value, isUserText: true);
             }
         }
 
@@ -902,24 +902,29 @@ namespace ClosedXML.Excel
         internal void WriteFormulaA1(string? value)
         {
             if (!SkipWriteToMergedCell())
-                ReplaceWithFormulaA1(value);
+                ReplaceWithFormulaA1(value, isUserText: false);
         }
 
-        private void ReplaceWithFormulaA1(string? value)
+        /// <param name="value">The text of the formula.</param>
+        /// <param name="isUserText">
+        /// Is the text from the user? A user writes the name of a table without brackets. In the formula of a different cell or of a
+        /// file, the same text is a defined name. The sheet can get this name after the formula.
+        /// </param>
+        private void ReplaceWithFormulaA1(string? value, bool isUserText)
         {
             var formula = value?.TrimFormulaEqual();
-            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(formula));
+            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(formula, isUserText));
         }
 
         /// <inheritdoc cref="WriteFormulaA1"/>
         internal void WriteFormulaR1C1(string? value)
         {
             if (!SkipWriteToMergedCell())
-                ReplaceWithFormulaR1C1(value);
+                ReplaceWithFormulaR1C1(value, isUserText: false);
         }
 
         /// <summary>
-        /// Create a normal formula for the cell. The method does not change the cell.
+        /// Create a normal formula for the cell from the text of the user. The method does not change the cell.
         /// </summary>
         /// <param name="value">The text of the formula, or an empty text for no formula.</param>
         /// <param name="isR1C1">Is the text in the R1C1 notation?</param>
@@ -930,7 +935,7 @@ namespace ClosedXML.Excel
             if (String.IsNullOrWhiteSpace(text))
                 return null;
 
-            var formula = CreateNormalFormula(isR1C1 ? FormulaConverter.ToA1(text, _rowNumber, _columnNumber) : text);
+            var formula = CreateNormalFormula(isR1C1 ? FormulaConverter.ToA1(text, _rowNumber, _columnNumber) : text, isUserText: true);
             Worksheet.Workbook.CalcEngine.ThrowIfUnparsable(formula);
             return formula;
         }
@@ -943,10 +948,11 @@ namespace ClosedXML.Excel
                 ReplaceFormula(formula);
         }
 
-        private void ReplaceWithFormulaR1C1(string? value)
+        /// <inheritdoc cref="ReplaceWithFormulaA1"/>
+        private void ReplaceWithFormulaR1C1(string? value, bool isUserText)
         {
             var formula = value?.TrimFormulaEqual();
-            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaConverter.ToA1(formula, _rowNumber, _columnNumber)));
+            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaConverter.ToA1(formula, _rowNumber, _columnNumber), isUserText));
         }
 
         /// <summary>
@@ -966,18 +972,20 @@ namespace ClosedXML.Excel
             return true;
         }
 
-        private XLCellFormula CreateNormalFormula(string formulaA1)
+        private XLCellFormula CreateNormalFormula(string formulaA1, bool isUserText)
         {
-            return XLCellFormula.NormalA1(GetFileFormula(formulaA1));
+            return XLCellFormula.NormalA1(GetFileFormula(formulaA1, isUserText));
         }
 
         /// <summary>
-        /// Get the text that a file has for the formula of the user.
+        /// Get the text that a file has for the formula.
         /// </summary>
-        private string GetFileFormula(string formulaA1)
+        /// <param name="formulaA1">The text of the formula.</param>
+        /// <param name="isUserText">Is the text from the user? See <see cref="ReplaceWithFormulaA1"/>.</param>
+        private string GetFileFormula(string formulaA1, bool isUserText)
         {
             var formula = FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point);
-            return FormulaTransformation.AddTableBrackets(formula, Worksheet.Workbook, Worksheet);
+            return isUserText ? FormulaTransformation.AddTableBrackets(formula, Worksheet.Workbook, Worksheet) : formula;
         }
 
         /// <summary>
@@ -1018,7 +1026,7 @@ namespace ClosedXML.Excel
                 return this;
 
             ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
-            ReplaceWithDynamicFormulaA1(formulaA1);
+            ReplaceWithDynamicFormulaA1(formulaA1, isUserText: true);
             return this;
         }
 
@@ -1026,12 +1034,13 @@ namespace ClosedXML.Excel
         internal void WriteDynamicFormulaA1(string formulaA1)
         {
             if (!SkipWriteToMergedCell())
-                ReplaceWithDynamicFormulaA1(formulaA1);
+                ReplaceWithDynamicFormulaA1(formulaA1, isUserText: false);
         }
 
-        private void ReplaceWithDynamicFormulaA1(string formulaA1)
+        /// <inheritdoc cref="ReplaceWithFormulaA1"/>
+        private void ReplaceWithDynamicFormulaA1(string formulaA1, bool isUserText)
         {
-            ReplaceFormula(XLCellFormula.DynamicA1(GetFileFormula(formulaA1)));
+            ReplaceFormula(XLCellFormula.DynamicA1(GetFileFormula(formulaA1, isUserText)));
         }
 
         /// <summary>
@@ -1080,7 +1089,7 @@ namespace ClosedXML.Excel
                     return;
 
                 ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
-                ReplaceWithFormulaR1C1(value);
+                ReplaceWithFormulaR1C1(value, isUserText: true);
             }
         }
 
@@ -1899,7 +1908,7 @@ namespace ClosedXML.Excel
 
             // Do not use the setter of the formula, because it reads the data tables of the sheet. At this point, a data
             // table can already have its new range, but its formula is still in the old cell.
-            Formula = formula.IsDynamic ? formula.WithA1(shiftedFormulaA1) : CreateNormalFormula(shiftedFormulaA1);
+            Formula = formula.IsDynamic ? formula.WithA1(shiftedFormulaA1) : CreateNormalFormula(shiftedFormulaA1, isUserText: false);
             InvalidateFormula();
         }
 

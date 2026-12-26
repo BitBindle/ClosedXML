@@ -88,6 +88,46 @@ public class FullTableReferenceTests
     }
 
     [Test]
+    public void Defined_name_of_the_workbook_has_priority()
+    {
+        using var wb = CreateWorkbook();
+        wb.DefinedNames.Add("T", "100");
+        var ws = wb.Worksheet(1);
+        ws.Cell("F1").FormulaA1 = "SUM(T)";
+        wb.DefinedNames.Add("Data", "T");
+
+        Assert.AreEqual("SUM(T)", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual(100, ws.Cell("F1").Value);
+        Assert.AreEqual("T", wb.DefinedName("Data")!.RefersTo);
+    }
+
+    // The copy and the load set the formulas before the sheet has the name T. The text T of these formulas is always a name.
+    [Test]
+    public void Copy_and_load_keep_a_defined_name_with_the_text_of_a_table([Values] bool isLoad)
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.AddWorksheet("Names");
+        ws.DefinedNames.Add("Data", "1");
+        ws.DefinedNames.Add("T", "100");
+        ws.DefinedName("Data")!.RefersTo = "T";
+        ws.Cell("A1").FormulaA1 = "SUM(T)";
+        ws.Cell("A2").SetDynamicFormulaA1("SUM(T)");
+        ws.Cell("A3").FormulaA1 = "SUM(Data)";
+        ws.Range("A4").FormulaArrayA1 = "SUM(T)";
+        ws.CopyTo("Copy");
+
+        using var file = PackageEditor.Save(wb);
+        using var loaded = isLoad ? new XLWorkbook(file) : null;
+        var copy = (loaded ?? wb).Worksheet("Copy");
+        copy.Workbook.RecalculateAllFormulas();
+
+        CollectionAssert.AreEqual(new[] { "SUM(T)", "SUM(T)", "SUM(Data)", "SUM(T)" }, copy.Range("A1:A4").Cells().Select(cell => cell.FormulaA1));
+        Assert.AreEqual("T", copy.DefinedName("Data")!.RefersTo);
+        foreach (var cell in copy.Range("A1:A4").Cells())
+            Assert.AreEqual(100, cell.Value, cell.Address.ToString());
+    }
+
+    [Test]
     public void Formula_follows_the_table()
     {
         using var wb = CreateWorkbook();

@@ -16,7 +16,16 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     private String _formula;
     private FormulaReferences _references;
 
-    internal XLDefinedName(XLDefinedNames container, String name, Boolean validateName, String formula, String? comment)
+    /// <param name="container">The collection of the workbook or of the sheet. The constructor does not add the name to it.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="validateName">Throw if the name breaks a rule of Excel?</param>
+    /// <param name="formula">The formula of the name.</param>
+    /// <param name="comment">The comment of the name.</param>
+    /// <param name="isUserText">
+    /// Is the formula from the user? A user writes the name of a table without brackets. In a file or in a different sheet, the
+    /// same text is a defined name. The collection can get this name later.
+    /// </param>
+    internal XLDefinedName(XLDefinedNames container, String name, Boolean validateName, String formula, String? comment, Boolean isUserText)
     {
         // Excel accepts invalid names per grammar (e.g. `[Foo]Bar`) as a valid name and they can
         // encountered in existing workbooks. We shouldn't throw exception on load.
@@ -28,7 +37,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
         _container = container;
         _name = name;
-        SetFormula(formula);
+        SetFormula(formula, isUserText);
         Visible = true;
         Comment = comment;
     }
@@ -73,15 +82,22 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     public String RefersTo
     {
         get => _formula;
-        set
-        {
-            var oldFormula = _formula;
-            SetFormula(value);
+        set => WriteFormula(value, isUserText: true);
+    }
 
-            // A shift of cells sets each name again, also if its formula stays the same.
-            if (_formula != oldFormula && IsInContainer)
-                _container.OnChanged(_name);
-        }
+    /// <summary>
+    /// Set the formula for an operation of the library, for example a shift of cells.
+    /// </summary>
+    internal void WriteFormula(String formula) => WriteFormula(formula, isUserText: false);
+
+    private void WriteFormula(String formula, bool isUserText)
+    {
+        var oldFormula = _formula;
+        SetFormula(formula, isUserText);
+
+        // A shift of cells sets each name again, also if its formula stays the same.
+        if (_formula != oldFormula && IsInContainer)
+            _container.OnChanged(_name);
     }
 
     IXLDefinedName IXLDefinedName.CopyTo(IXLWorksheet targetSheet) => CopyTo((XLWorksheet)targetSheet);
@@ -127,7 +143,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             Sheets = new Dictionary<string, string> { { sheet.Name, targetSheet.Name } },
             Tables = tableRenames,
         });
-        var copiedName = new XLDefinedName(targetSheet.DefinedNames, Name, false, copiedFormula, Comment) { Visible = Visible };
+        var copiedName = new XLDefinedName(targetSheet.DefinedNames, Name, false, copiedFormula, Comment, isUserText: false) { Visible = Visible };
         return targetSheet.DefinedNames.Add(Name, copiedName);
     }
 
@@ -159,7 +175,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     /// <param name="rangeAddress">The absolute address of the range with its sheet.</param>
     internal void Add(String rangeAddress)
     {
-        RefersTo = _formula + "," + rangeAddress;
+        WriteFormula(_formula + "," + rangeAddress);
     }
 
     void IWorkbookListener.OnSheetRenamed(string oldSheetName, string newSheetName)
@@ -170,7 +186,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     void IWorkbookListener.OnSheetDeleted(string sheetName)
     {
         if (_references.ContainsSheet(sheetName))
-            RefersTo = FormulaConverter.ModifyA1(_formula, sheetName, 1, 1, new DeletedSheetVisitor(sheetName));
+            WriteFormula(FormulaConverter.ModifyA1(_formula, sheetName, 1, 1, new DeletedSheetVisitor(sheetName)));
     }
 
     void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
@@ -189,11 +205,11 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     private void RenameFormulaSheet(string oldSheetName, string newSheetName)
     {
         if (_references.ContainsSheet(oldSheetName) || _references.ContainsSheetRangeEnd(oldSheetName))
-            RefersTo = FormulaConverter.ModifyA1(_formula, newSheetName, 1, 1, RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
+            WriteFormula(FormulaConverter.ModifyA1(_formula, newSheetName, 1, 1, RenameRefModVisitor.ForSheet(oldSheetName, newSheetName)));
     }
 
     [MemberNotNull(nameof(_formula), nameof(_references))]
-    private void SetFormula(String value)
+    private void SetFormula(String value, bool isUserText)
     {
         if (value is null)
             throw new ArgumentNullException();
@@ -204,7 +220,9 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
 
         // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
         formula = FormulaTransformation.FixFutureFunctions(formula, string.Empty, new Point(1, 1));
-        formula = FormulaTransformation.AddTableBrackets(formula, _container.Workbook, _container.Worksheet);
+        if (isUserText)
+            formula = FormulaTransformation.AddTableBrackets(formula, _container.Workbook, _container.Worksheet);
+
         var references = FormulaReferences.ForFormula(formula);
         if (references.References.Any())
         {
