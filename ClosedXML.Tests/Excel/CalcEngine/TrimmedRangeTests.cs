@@ -8,7 +8,8 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// Tests of the operators <c>.:.</c>, <c>.:</c> and <c>:.</c>. The expected values are recorded results of Excel 365.
+/// Tests of the operators <c>.:.</c>, <c>.:</c> and <c>:.</c>. The expected values are recorded results of
+/// Excel 365. The values with a second reference operator have no record.
 /// </summary>
 [TestFixture]
 [SetCulture("en-US")]
@@ -28,6 +29,8 @@ public class TrimmedRangeTests
     [TestCase("ROWS(A1:.C10)*10+COLUMNS(A1:.C10)", "A1,B2", 22)]
     [TestCase("SUM(A1:.A10)", "A1,A2,A3", 3)]
     [TestCase("SUM(A1.:.A10)", "A2,A3", 2)]
+    [TestCase("ROWS(A1.:.A10:B4)", "A2,A3", 3)]
+    [TestCase("SUM(A1:.A10 A2:A9)", "A1,A3", 1)]
     [TestCase("ROWS(Sheet2!A1:.A10)", "A1,A2", 2)]
     public void Operator_removes_blank_edges(string formula, string cells, double expected)
     {
@@ -82,6 +85,7 @@ public class TrimmedRangeTests
     [TestCase("SUM('My ''A'' Sheet'!A1:.A10,[1]Other!B1:.B2)", "SUM(_xlfn._TRO_TRAILING('My ''A'' Sheet'!A1:A10),_xlfn._TRO_TRAILING([1]Other!B1:B2))")]
     [TestCase("SUM(@A1:.A9 B1:B2)", "SUM(@_xlfn._TRO_TRAILING(A1:A9) B1:B2)")]
     [TestCase("SUM(_TRO_ALL(A1:A3))", "SUM(_xlfn._TRO_ALL(A1:A3))")]
+    [TestCase("SUM(A1:.A3:B4)", "SUM(_xlfn._TRO_TRAILING(A1:A3):B4)")]
     [TestCase("\"A1:.A3\"&A1:.A3", "\"A1:.A3\"&_xlfn._TRO_TRAILING(A1:A3)")]
     // These texts are not an operator between two cells, two columns or two rows.
     [TestCase("\"A1:.A3\"", "\"A1:.A3\"")]
@@ -93,7 +97,6 @@ public class TrimmedRangeTests
     [TestCase("SUM(A1:.INDEX(B1:B3,1))", "SUM(A1:.INDEX(B1:B3,1))")]
     [TestCase("SUM(A1:A3:.A5)", "SUM(A1:A3:.A5)")]
     [TestCase("SUM(A1:.A3:.A5)", "SUM(A1:.A3:.A5)")]
-    [TestCase("SUM(A1:.A3:B4)", "SUM(A1:.A3:B4)")]
     [TestCase("SUM(1:.3.:.5)", "SUM(1:.3.:.5)")]
     [TestCase("SUM(Sheet1!A1:.Sheet1!A3)", "SUM(Sheet1!A1:.Sheet1!A3)")]
     [TestCase("SUM(A1:.C1#)", "SUM(A1:.C1#)")]

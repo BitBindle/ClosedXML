@@ -275,8 +275,8 @@ formats, data validations and totals. Each reference stays at its column, also i
 example, `InsertData` can write the names *B* and *A* over the names *A* and *B*. A load does not change a formula.
 
 If the table loses a field, the references to it become `#REF!` in the text of the formulas. Examples are a delete of the
-column and a `Resize`. This also applies if a reference can't have the new name. Such a name has a colon or has only
-white space. So a reference does not use a different field that gets the old name later.
+column and a `Resize`. This also applies if a reference can't have the new name, because it has only white space. So a
+reference does not use a different field that gets the old name later.
 
 A field can't have the name of another field. If a header cell, `IXLTableField.Name`, `IXLCell.InsertData`
 or `IXLRange.Transpose` gives two fields the same name, ClosedXML throws `ArgumentException` and does not change the sheet. If a

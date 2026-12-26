@@ -353,7 +353,8 @@ public class TableRenameTests
 
     private static readonly TestCaseData[] ChangesOfReferences =
     [
-        ColumnChange("New field name with a colon", ws => ws.Table("T").Field("A").Name = "x:y", "SUM(#REF!)+SUM(Other[X])"),
+        ColumnChange("New field name with only white space", ws => ws.Table("T").Field("A").Name = " ", "SUM(#REF!)+SUM(Other[X])"),
+        ColumnChange("New field name with a colon", ws => ws.Table("T").Field("A").Name = "x:y", "SUM(T[[#This Row],[x:y]:[B]])+SUM(Other[X])"),
         ColumnChange("Delete of a column", ws => ws.Table("T").Field("A").Delete(), "SUM(#REF!)+SUM(Other[X])"),
         ColumnChange("Resize without a column", ws => ws.Table("T").Resize("B1:C4"), "SUM(#REF!)+SUM(Other[X])"),
         ColumnChange("Remove of a table", ws => ws.Tables.Remove("Other"), "SUM(T[[#This Row],[A]:[B]])+SUM(Other[X])"),
