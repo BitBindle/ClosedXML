@@ -215,6 +215,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue IsFormula(CalcContext ctx, Span<AnyValue> args)
         {
+            if (args[0].TryPickReference(out var reference, out _) && reference.IsThreeDimensional)
+                return XLError.IncompatibleValue;
+
             // The parameter is a single value, but the function needs the reference and not the value of the cell.
             var value = ctx.IsArrayCalculation ? args[0] : args[0].ImplicitIntersection(ctx);
             return MapFormulas(ctx, value, false, static (_, _, _) => true);

@@ -337,6 +337,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return lookupValue.ToAnyValue();
 
             // An error value is the result also for an item that the search does not find. An error in a cell is not.
+            if (lookupValues.IsError)
+                return lookupValues;
+
             if (resultValues is { IsError: true })
                 return resultValues.Value;
 
