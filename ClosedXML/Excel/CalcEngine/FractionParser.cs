@@ -7,30 +7,27 @@ namespace ClosedXML.Excel.CalcEngine
     /// Parse a fraction for text-to-number type coercion.
     /// </summary>
     /// <remarks>
-    /// The accepted text is <c>^ *([+-]?) *([0-9]+) ([0-9]{1,5})/([0-9]{1,5}) *$</c>. As in a regular
-    /// expression, the <c>$</c> also accepts one line feed at the end.
+    /// The accepted text is <c>^([0-9]+) ([0-9]{1,5})/([0-9]{1,5})$</c>. <see cref="NumberTextParser"/> reads
+    /// the sign and the spaces around the fraction.
     /// </remarks>
     internal static class FractionParser
     {
         private const int MaxFractionDigits = 5;
 
-        public static bool TryParse(ReadOnlySpan<char> s, out double result)
+        /// <summary>
+        /// Parse the fraction.
+        /// </summary>
+        /// <param name="s">The text to parse.</param>
+        /// <param name="isPercent">Is the fraction a percentage? Then the method divides both parts by 100 before it adds them, as Excel.</param>
+        /// <param name="result">The value of the fraction.</param>
+        public static bool TryParse(ReadOnlySpan<char> s, bool isPercent, out double result)
         {
             result = default;
-            var i = SkipSpaces(s, 0);
-
-            var hasNegativeSign = false;
-            if (i < s.Length && s[i] is '+' or '-')
-            {
-                hasNegativeSign = s[i] == '-';
-                i = SkipSpaces(s, i + 1);
-            }
-
-            var wholeNumberDigits = ReadDigits(s, i);
+            var wholeNumberDigits = ReadDigits(s, 0);
             if (wholeNumberDigits.IsEmpty)
                 return false;
 
-            i += wholeNumberDigits.Length;
+            var i = wholeNumberDigits.Length;
             if (i >= s.Length || s[i] != ' ')
                 return false;
 
@@ -46,9 +43,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (denominatorDigits.IsEmpty || denominatorDigits.Length > MaxFractionDigits)
                 return false;
 
-            i = SkipSpaces(s, i + 1 + denominatorDigits.Length);
-            var isEnd = i == s.Length || (i == s.Length - 1 && s[i] == '\n');
-            if (!isEnd)
+            if (i + 1 + denominatorDigits.Length != s.Length)
                 return false;
 
             var denominator = ParseInt(denominatorDigits);
@@ -61,20 +56,13 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The whole number can have many digits, so parse it as a double.
             var wholeNumber = double.Parse(wholeNumberDigits, NumberStyles.None, CultureInfo.InvariantCulture);
-            var fraction = wholeNumber + numerator / (double)denominator;
+            var quotient = numerator / (double)denominator;
+            var fraction = isPercent ? wholeNumber / 100 + quotient / 100 : wholeNumber + quotient;
             if (!double.IsFinite(fraction))
                 return false;
 
-            result = hasNegativeSign ? -fraction : fraction;
+            result = fraction;
             return true;
-        }
-
-        private static int SkipSpaces(ReadOnlySpan<char> s, int index)
-        {
-            while (index < s.Length && s[index] == ' ')
-                index++;
-
-            return index;
         }
 
         /// <summary>
