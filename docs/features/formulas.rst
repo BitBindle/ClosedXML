@@ -338,7 +338,7 @@ which found them with recorded results of Excel. The file ``THIRD-PARTY-NOTICES.
 * The timeline and the values can have at most 1,048,576 cells each. This is one full column. More cells give ``#NUM!``. Excel
   has no documented limit.
 * The last digits of a result can be different from Excel.
-* Two seasons can have almost the same quality. Then a rounding error selects the season, and Excel can select the other one.
+* Two seasons can have almost the same quality. Then Excel can select the other one.
 * The intervals of a timeline can be very different, for example 25, 995, 881, 3024 and 995 days. Then the result can be
   different from Excel.
 
