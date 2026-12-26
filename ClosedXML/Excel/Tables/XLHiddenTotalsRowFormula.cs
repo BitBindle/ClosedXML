@@ -109,7 +109,7 @@ namespace ClosedXML.Excel
         {
             public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
             {
-                return KeepOuterSpaces(ctx, range, string.Concat(tableName, ctx.Formula.AsSpan(range.Start, range.End - range.Start).Trim()));
+                return TransformedSymbol.ToText(ctx.Formula, range, string.Concat(tableName, ctx.Formula.AsSpan(range.Start, range.End - range.Start)));
             }
 
             public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
