@@ -130,7 +130,7 @@ namespace ClosedXML.Excel
 
                 var formula = value.TrimFormulaEqual();
                 var fixedFunctionsFormula = FormulaTransformation.FixFutureFunctions(formula, Worksheet.Name, SheetRange.FirstPoint);
-                var arrayFormula = XLCellFormula.Array(fixedFunctionsFormula, range, false);
+                var arrayFormula = XLCellFormula.Array(FormulaTransformation.AddTableBrackets(fixedFunctionsFormula, Worksheet.Workbook, Worksheet), range, false);
                 Worksheet.Workbook.CalcEngine.ThrowIfNotAddable(arrayFormula);
                 Worksheet.ReadTableFieldsBeforeChange(range);
                 Worksheet.SetArrayFormula(arrayFormula);
