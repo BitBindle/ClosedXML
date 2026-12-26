@@ -99,6 +99,8 @@ public class ArgumentLimitTests
     [TestCase("SUMIFS(B1:B2,A1:A2,#)", XLError.IncompatibleValue)]
     [TestCase("AVERAGEIF(A1:A2,#,B1:B2)", XLError.IncompatibleValue)]
     [TestCase("AVERAGEIFS(B1:B2,A1:A2,#)", XLError.IncompatibleValue)]
+    [TestCase("MAXIFS(B1:B2,A1:A2,#)", XLError.IncompatibleValue)]
+    [TestCase("MINIFS(B1:B2,A1:A2,#)", XLError.IncompatibleValue)]
     [TestCase("INDIRECT(#)", XLError.IncompatibleValue)]
     public void Text_has_a_limit_of_255_characters(string formula, XLError expected)
     {
@@ -145,6 +147,7 @@ public class ArgumentLimitTests
     [TestCase(".x!A1", XLError.CellReference)]
     [TestCase("€!A1", XLError.CellReference)]
     [TestCase(" A1", XLError.CellReference)]
+    [TestCase("!A1", XLError.CellReference)]
     [TestCase("=A1", XLError.CellReference)]
     [TestCase("(A1)", XLError.CellReference)]
     [TestCase("A1\t", XLError.CellReference)]
@@ -212,6 +215,24 @@ public class ArgumentLimitTests
         wb.DefinedNames.Add("TAX09999999", "Sheet1!$A$3");
 
         Assert.AreEqual(expected, ws.Evaluate($"INDIRECT(\"{text}\")"));
+    }
+
+    [TestCase("T[Total!Q01]", 1)]
+    [TestCase("T[Total!Q1]", 2)]
+    [TestCase("T[[Total!Q01]:[Total!Q1]]", 3)]
+    [TestCase("T[[#Data],[A01]]", 4)]
+    [TestCase("'A01 B02'!A02:B0002", 3)]
+    [TestCase("'it''s A01'!A02", 5)]
+    public void Indirect_does_not_change_the_names_of_sheets_and_columns(string text, int expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("A01 B02");
+        ws.Cell("A1").InsertData(new object[] { "Total!Q01", "Total!Q1", "A01", "A1" }, true);
+        ws.Cell("A2").InsertData(new[] { 1, 2, 4, 8 }, true);
+        ws.Range("A1:D2").CreateTable("T");
+        wb.AddWorksheet("it's A01").Cell("A2").Value = 5;
+
+        Assert.AreEqual(expected, ws.Evaluate($"SUM(INDIRECT(\"{text}\"))"));
     }
 
     // Excel reads one or more periods between two cells as a range, but the end ".R1C1" changes the rule.

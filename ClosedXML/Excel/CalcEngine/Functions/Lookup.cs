@@ -422,20 +422,27 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private static string WithoutLeadingZeros(string text)
         {
-            var start = text.LastIndexOf('!') + 1;
-            return text.IndexOf('[', start) >= 0
-                ? text
-                : text[..start] + RowWithLeadingZeros().Replace(text[start..], static match =>
-                {
-                    var column = match.Groups["column"].Value;
-                    var row = match.Groups["row"].Value;
-                    return SheetNameText.IsCell(column.Trim('$') + row) ? column + row : match.Value;
-                });
+            // The other texts do not change, because the name of a sheet, a table or a column can also have such a part.
+            var match = CellOrRangeText().Match(text);
+            if (!match.Success)
+                return text;
+
+            var second = match.Groups["second"].Value;
+            return match.Groups["sheet"].Value + GetCell(match.Groups["first"].Value) + (second.Length > 0 ? ":" + GetCell(second) : string.Empty);
+
+            static string GetCell(string cell)
+            {
+                var rowStart = cell.IndexOfAnyInRange('0', '9');
+                var withoutZeros = cell[..rowStart] + cell.AsSpan(rowStart).TrimStart('0').ToString();
+                return SheetNameText.IsCell(withoutZeros.Replace("$", string.Empty)) ? withoutZeros : cell;
+            }
         }
 
-        // A name can have each character that is not an ASCII character, e.g. Plan–Q01.
-        [GeneratedRegex(@"(?<![\w.$\\?\u0080-\uFFFF])(?<column>\$?[A-Za-z]{1,3}\$?)0+(?<row>[1-9][0-9]*)(?![\w.\\?\u0080-\uFFFF])", RegexOptions.CultureInvariant)]
-        private static partial Regex RowWithLeadingZeros();
+        /// <summary>
+        /// A cell or a range of cells, with or without the name of a sheet.
+        /// </summary>
+        [GeneratedRegex(@"^(?<sheet>(?:(?:'(?:[^']|'')*'|[^'!\[\]]*)!)?[ \n]*)(?<first>\$?[A-Za-z]{1,3}\$?[0-9]+)(?::(?<second>\$?[A-Za-z]{1,3}\$?[0-9]+))?[ \n]*\z", RegexOptions.CultureInvariant)]
+        private static partial Regex CellOrRangeText();
 
         private static AnyValue LookupFunction(CalcContext ctx, ScalarValue lookupValue, AnyValue lookupValues, AnyValue? resultValues)
         {

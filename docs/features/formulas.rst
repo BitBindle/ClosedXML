@@ -345,8 +345,8 @@ The functions read their arguments as Excel does:
 The functions that search a value have these rules:
 
 * A text of more than 255 characters is ``#VALUE!`` in ``MATCH``, ``LOOKUP``, ``VLOOKUP`` and ``HLOOKUP``. The same
-  applies to ``INDIRECT`` and to the criterion of ``COUNTIF``, ``SUMIF``, ``AVERAGEIF`` and their variants for more
-  criteria.
+  applies to ``INDIRECT`` and to the criterion of ``COUNTIF``, ``COUNTIFS``, ``SUMIF``, ``SUMIFS``, ``AVERAGEIF``,
+  ``AVERAGEIFS``, ``MAXIFS`` and ``MINIFS``.
 * The character ``~`` in a criterion is an escape only if the criterion has a wildcard. Thus ``"a~b"`` finds the text
   ``a~b``, and ``"a~~b*"`` also finds it.
 * Only the sign of the match type of ``MATCH`` has an effect, so ``0.5`` is the same as ``1``. ``XMATCH`` and
@@ -359,7 +359,7 @@ The functions that search a value have these rules:
 
 * The text cannot have a space at the start, an equals sign or parentheses.
 * The name of a sheet needs apostrophes if it has a character such as ``;`` or ``$``, or if it is ``TRUE`` or ``FALSE``.
-* The row can have zeros at the start, e.g. ``A01``.
+* The row of a cell or of a range can have zeros at the start, e.g. ``A01`` or ``Sheet1!A01:B02``.
 * The reference can have the name of its own workbook, e.g. ``[Book1.xlsx]Sheet1!A1``.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
