@@ -296,7 +296,7 @@ public class DepreciationFunctionTests
     [TestCase("VDB(1E308,0,10,0,10,1E308)", 1e308)]
     [TestCase("AMORLINC(2400,39679,39813,300,1E9,1E-12,1)", 2.4e-9)]
     [TestCase("AMORDEGRC(2400,39679,39813,300,1E9,1E-12,1)", 0)]
-    [TestCase("AMORDEGRC(2400,39679,39813,300,1E300,1E-320,1)", 0)]
+    [TestCase("AMORDEGRC(2400,39679,39813,300,1E300,3E-308,1)", 0)]
     [CancelAfter(30_000)]
     public void Depreciation_of_many_periods_has_no_long_loop(string formula, double expected)
     {

@@ -211,7 +211,7 @@ public class StatisticalSampleTests
     // The ratio of the variances, or a reciprocal, is out of the range of a double.
     [TestCase("F.TEST({0,1E150},{0,1E-150})", XLError.NumberInvalid)]
     [TestCase("F.TEST({0,1E-150},{0,1E150})", XLError.NumberInvalid)]
-    [TestCase("HARMEAN({1E-320,5})", XLError.NumberInvalid)]
+    [TestCase("HARMEAN(EXP(-737),5)", XLError.NumberInvalid)]
     public void Function_of_sample_error(string formula, XLError expected)
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
