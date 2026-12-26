@@ -626,7 +626,7 @@ namespace ClosedXML.Excel
                 }
 
                 // Either just name or from different workbook
-                return this;
+                return new SparklineFormula(sourceSheet.Workbook.GetFormulaForCopy(Text, targetSheet.Workbook));
             }
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Xml;
 using ClosedXML.Extensions;
 using ClosedXML.Graphics;
@@ -42,30 +43,33 @@ internal sealed class ExternalLinkReader
         if (reference.Id?.Value is not { } id || !workbookPart.TryGetPartById(id, out var part) || part is not ExternalWorkbookPart)
             return null;
 
-        var book = new XLExternalBook(graphicEngine);
+        XLExternalBook? book = null;
         try
         {
             using var reader = createReader(part);
-            if (new ExternalLinkReader(reader, book).TryRead())
-                return book;
+            reader.Open("externalLink", Ns);
+
+            // The link can also be to data of a different program (ddeLink, oleLink).
+            if (!reader.TryOpen("externalBook", Ns))
+                return null;
+
+            var fileId = reader.GetOptionalString("id", OpenXmlConst.RelationshipsNs);
+            var file = part.ExternalRelationships.FirstOrDefault(x => x.Id == fileId);
+            book = new XLExternalBook(graphicEngine, file is null ? null : new XLExternalFile(file.Uri, file.RelationshipType));
+            new ExternalLinkReader(reader, book).ReadBook();
+            return book;
         }
         catch (Exception ex) when (ex is XmlException or PartStructureException or ArgumentException)
         {
             // The add of a sheet throws ArgumentException for a name that is not valid or that occurs two times.
         }
 
-        book.Dispose();
+        book?.Dispose();
         return null;
     }
 
-    private bool TryRead()
+    private void ReadBook()
     {
-        _reader.Open("externalLink", Ns);
-
-        // The link can also be to data of a different program (ddeLink, oleLink).
-        if (!_reader.TryOpen("externalBook", Ns))
-            return false;
-
         if (_reader.TryOpen("sheetNames", Ns))
         {
             while (_reader.TryOpen("sheetName", Ns))
@@ -99,7 +103,6 @@ internal sealed class ExternalLinkReader
         }
 
         _reader.Close("externalBook", Ns);
-        return true;
     }
 
     private void ReadSheet()

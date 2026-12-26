@@ -1055,7 +1055,17 @@ namespace ClosedXML.Excel
             if (source.Formula is not { Type: FormulaType.Normal } formula)
                 WriteFormulaA1(null);
             else
-                SetCopiedFormula(source.FormulaR1C1, formula.IsDynamic);
+                SetCopiedFormula(source.GetFormulaR1C1ForCopy(Worksheet.Workbook), formula.IsDynamic);
+        }
+
+        /// <inheritdoc cref="XLWorkbook.GetFormulaForCopy"/>
+        private string GetFormulaR1C1ForCopy(XLWorkbook target)
+        {
+            if (Formula is not { } formula)
+                return string.Empty;
+
+            var formulaA1 = Worksheet.Workbook.GetFormulaForCopy(formula.A1, target);
+            return ReferenceEquals(formulaA1, formula.A1) ? formula.GetFormulaR1C1(Point) : GetFormulaR1C1(formulaA1);
         }
 
         private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
@@ -1552,7 +1562,7 @@ namespace ClosedXML.Excel
                     // An array formula and a data table have one formula for many cells. The caller copies them separately.
                     if (source.Formula is { Type: FormulaType.Normal } formula)
                     {
-                        FormulaR1C1 = source.FormulaR1C1;
+                        FormulaR1C1 = source.GetFormulaR1C1ForCopy(target.Worksheet.Workbook);
                         IsDynamicFormula = formula.IsDynamic;
                     }
 

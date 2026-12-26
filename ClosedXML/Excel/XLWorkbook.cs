@@ -2,6 +2,7 @@ using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.IO;
 using ClosedXML.Graphics;
+using ClosedXML.Parser;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using System;
@@ -11,6 +12,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using static ClosedXML.Excel.XLProtectionAlgorithm;
@@ -118,6 +120,11 @@ namespace ClosedXML.Excel
         /// can't read the values.
         /// </summary>
         internal readonly List<XLExternalBook?> ExternalBooks = [];
+
+        /// <summary>
+        /// The numbers of the external books that a copy of formulas took from a different workbook.
+        /// </summary>
+        private readonly ConditionalWeakTable<XLExternalBook, CopiedExternalBook> _copiedExternalBooks = [];
 
         /// <summary>
         /// Is the workbook a part of a <see cref="XLExternalBook"/>?
@@ -1364,6 +1371,52 @@ namespace ClosedXML.Excel
             }
             return retVal;
         }
+
+        /// <summary>
+        /// Get the text of a formula for a copy to a different workbook. A reference to an external book has a number that belongs to
+        /// one workbook, for example <c>[1]Sheet1!A1</c>. So the copy needs the number that the target has for the same file. If the
+        /// target does not have the external book, the method adds a copy of it.
+        /// </summary>
+        /// <param name="formulaA1">The formula in this workbook.</param>
+        /// <param name="target">The workbook of the copy.</param>
+        internal string GetFormulaForCopy(string formulaA1, XLWorkbook target)
+        {
+            if (ReferenceEquals(this, target) || ExternalBooks.Count == 0 || !formulaA1.Contains('['))
+                return formulaA1;
+
+            try
+            {
+                return FormulaConverter.ModifyA1(formulaA1, string.Empty, 1, 1, new ExternalBookNumberVisitor(number => target.GetNumberOfCopiedBook(this, number)));
+            }
+            catch (ParsingException)
+            {
+                // The parser can't find the references of the formula, so its text stays the same.
+                return formulaA1;
+            }
+        }
+
+        private int GetNumberOfCopiedBook(XLWorkbook source, int number)
+        {
+            // The number 0 is the workbook of the formula. A link without a file has no source for a copy.
+            if (number < 1 || number > source.ExternalBooks.Count || source.ExternalBooks[number - 1] is not { File: { } file } book)
+                return number;
+
+            if (_copiedExternalBooks.TryGetValue(book, out var copied) && copied.Version == book.Version)
+                return copied.Number;
+
+            var index = ExternalBooks.FindIndex(x => x?.File is { } other && string.Equals(other.Path.OriginalString, file.Path.OriginalString, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                index = ExternalBooks.Count;
+                ExternalBooks.Add(new XLExternalBook(_graphicEngine, file));
+            }
+
+            ExternalBooks[index]!.AddContent(book);
+            _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version));
+            return index + 1;
+        }
+
+        private sealed record CopiedExternalBook(int Number, int Version);
 
         internal XLIdManager ShapeIdManager
         {

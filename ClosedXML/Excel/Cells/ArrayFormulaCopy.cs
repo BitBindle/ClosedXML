@@ -68,7 +68,7 @@ namespace ClosedXML.Excel
                 if ((targetRange.Width > 1 || targetRange.Height > 1) && target.Tables.Any<XLTable>(table => table.RangeAddress.IsValid && table.Area.Intersects(targetRange)))
                     throw new InvalidOperationException($"The copy puts the array formula in {targetRange} over a table. A table cannot contain an array formula with more than one cell.");
 
-                copies.Add(arrayFormula.GetArrayCopy(targetRange));
+                copies.Add(GetCopy(arrayFormula, source, target).GetArrayCopy(targetRange));
             }
 
             return copies;
@@ -106,10 +106,15 @@ namespace ClosedXML.Excel
         internal static void CopyAll(XLWorksheet source, XLWorksheet target)
         {
             foreach (var arrayFormula in GetArrayFormulas(source, Area.Full))
-                target.SetArrayFormula(arrayFormula.GetCopy());
+                target.SetArrayFormula(GetCopy(arrayFormula, source, target));
 
             foreach (var dataTable in source.Internals.CellsCollection.FormulaSlice.GetDataTables())
                 target.SetDataTable(dataTable.GetCopy());
+        }
+
+        private static XLCellFormula GetCopy(XLCellFormula arrayFormula, XLWorksheet source, XLWorksheet target)
+        {
+            return arrayFormula.GetCopy(source.Workbook.GetFormulaForCopy(arrayFormula.A1, target.Workbook));
         }
 
         /// <summary>

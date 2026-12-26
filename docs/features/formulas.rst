@@ -640,8 +640,10 @@ these values. It does not open the different workbook.
 * A load reads the values of all links, because it closes the file at its end. So a file with many values of a different workbook
   needs more time and memory.
 * A structured reference to a table of the different workbook is ``#REF!``.
-* A copy of a formula to a different ``XLWorkbook`` keeps the number of the link. The copy then uses the link with this number
-  in the target workbook, which can be a different file.
+* A copy of a formula to a different ``XLWorkbook`` keeps its file. The formula gets the number that the target has for the same
+  path. If the target does not have the file, the copy adds a link with its values. A path can be relative to the folder of the
+  workbook, and the copy keeps its text.
+* If a link has no file (a DDE link or an OLE link) or if ClosedXML can't read it, a copy of the formula keeps the old number.
 
 Data table
 ==========

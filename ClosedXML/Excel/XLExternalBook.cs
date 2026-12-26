@@ -11,13 +11,69 @@ namespace ClosedXML.Excel;
 /// <c>[1]Sheet1!A1</c>. ClosedXML does not open the file of the different workbook.
 /// </summary>
 /// <param name="graphicEngine">The graphic engine of the workbook with the formulas, so that the values do not need a new one.</param>
-internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposable
+/// <param name="file">The relationship to the file of the different workbook.</param>
+internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternalFile? file) : IDisposable
 {
     private readonly XLWorkbook _workbook = new(new LoadOptions { GraphicEngine = graphicEngine }) { IsExternalBook = true };
     private readonly List<ExternalSheet> _sheets = [];
     private readonly List<(string Name, uint? SheetIndex, string RefersTo)> _names = [];
 
+    /// <summary>
+    /// The file of the different workbook, or <c>null</c> if the link has no file.
+    /// </summary>
+    internal XLExternalFile? File { get; } = file;
+
+    internal IReadOnlyList<ExternalSheet> Sheets => _sheets;
+
+    internal IReadOnlyList<(string Name, uint? SheetIndex, string RefersTo)> Names => _names;
+
+    /// <summary>
+    /// The number of the changes by <see cref="AddContent"/>. A book that comes from the file of the workbook has the number 0.
+    /// </summary>
+    internal int Version { get; private set; }
+
     public void Dispose() => _workbook.Dispose();
+
+    /// <summary>
+    /// Add the sheets, the names and the values that only the other book has. Both books are for the same file.
+    /// </summary>
+    /// <remarks>A file has only the values that its formulas need. So a copied formula can need more values than the target has.</remarks>
+    internal void AddContent(XLExternalBook other)
+    {
+        var isChanged = false;
+        var sheetIndexes = new uint[other._sheets.Count];
+        for (var i = 0; i < sheetIndexes.Length; i++)
+        {
+            var otherSheet = other._sheets[i];
+            var index = _sheets.FindIndex(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, otherSheet.Worksheet.Name));
+            if (index < 0)
+            {
+                index = _sheets.Count;
+                AddSheet(otherSheet.Worksheet.Name);
+                isChanged = true;
+            }
+
+            sheetIndexes[i] = (uint)index;
+            isChanged |= _sheets[index].AddCells(otherSheet);
+        }
+
+        foreach (var (name, otherSheetIndex, refersTo) in other._names)
+        {
+            // The number of the sheet comes from the file, so it can be wrong.
+            if (otherSheetIndex >= sheetIndexes.Length)
+                continue;
+
+            var sheetIndex = otherSheetIndex is null ? (uint?)null : sheetIndexes[(int)otherSheetIndex.Value];
+            if (_names.Exists(x => x.SheetIndex == sheetIndex && XLHelper.NameComparer.Equals(x.Name, name)))
+                continue;
+
+            _names.Add((name, sheetIndex, refersTo));
+            isChanged = true;
+        }
+
+        if (isChanged)
+            Version++;
+    }
 
     /// <exception cref="ArgumentException">The name is not valid, or a different sheet has the name.</exception>
     internal void AddSheet(string name)
@@ -126,6 +182,61 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
 
         internal ExternalSheetState State { get; set; }
 
+        /// <summary>
+        /// Get the cells that the file has, from left to right and from top to bottom.
+        /// </summary>
+        internal IEnumerable<(Point Point, XLCellValue Value)> GetCells()
+        {
+            var values = Worksheet.Internals.CellsCollection.ValueSlice;
+            if (State == ExternalSheetState.NotRefreshed)
+            {
+                foreach (var point in _cells.OrderBy(static x => x.Row).ThenBy(static x => x.Column))
+                    yield return (point, values.GetCellValue(point));
+
+                yield break;
+            }
+
+            using var points = values.GetEnumerator(Area.Full);
+            while (points.MoveNext())
+                yield return (points.Current, values.GetCellValue(points.Current));
+        }
+
+        /// <summary>
+        /// Add the cells of a different copy of the sheet. If both copies have a value for a cell, the sheet keeps its value. But if
+        /// Excel could read only the other sheet, the sheet gets the value of the other one.
+        /// </summary>
+        /// <returns><c>true</c>, if the method changed the sheet.</returns>
+        internal bool AddCells(ExternalSheet other)
+        {
+            // The values of a sheet that Excel could not read can be old.
+            if (other.State == ExternalSheetState.NoValues || (State == ExternalSheetState.HasValues && other.State != State))
+                return false;
+
+            var values = Worksheet.Internals.CellsCollection.ValueSlice;
+            var replacesValues = State != other.State;
+            var isChanged = replacesValues;
+            if (replacesValues)
+            {
+                // The sheet can have the values before an unreadable one.
+                if (State == ExternalSheetState.NoValues)
+                    values.Clear(Area.Full);
+
+                _cells.Clear();
+                State = other.State;
+            }
+
+            foreach (var (point, value) in other.GetCells())
+            {
+                if (!replacesValues && (_cells.Contains(point) || !values.GetCellValue(point).IsBlank))
+                    continue;
+
+                SetCell(point, value);
+                isChanged = true;
+            }
+
+            return isChanged;
+        }
+
         internal void SetCell(Point point, XLCellValue value)
         {
             Worksheet.Internals.CellsCollection.ValueSlice.SetCellValue(point, value);
@@ -139,3 +250,10 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
         }
     }
 }
+
+/// <summary>
+/// The relationship to the file of a different workbook.
+/// </summary>
+/// <param name="Path">The path of the file. It can be relative to the file with the formulas.</param>
+/// <param name="RelationshipType">The type of the relationship. Excel has a different type for each kind of path.</param>
+internal sealed record XLExternalFile(Uri Path, string RelationshipType);
