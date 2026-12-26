@@ -127,7 +127,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (text.EndsWith(decimalSeparator))
                 text = text[..^decimalSeparator.Length].TrimEnd();
 
-            return DateTime.TryParseExact(text, InvariantTimeOfDayPatterns, CultureInfo.InvariantCulture, Style, out timeOfDay);
+            // .NET reads the single letter "A" or "P" only as a capital letter.
+            Span<char> upperText = stackalloc char[text.Length];
+            text.ToUpperInvariant(upperText);
+            return DateTime.TryParseExact(upperText, InvariantTimeOfDayPatterns, CultureInfo.InvariantCulture, Style, out timeOfDay);
         }
     }
 }
