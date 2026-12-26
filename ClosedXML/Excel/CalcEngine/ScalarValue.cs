@@ -91,7 +91,7 @@ namespace ClosedXML.Excel.CalcEngine
                 XLDataType.Text => cellValue.GetText(),
                 XLDataType.Error => cellValue.GetError(),
                 XLDataType.DateTime => cellValue.GetSerialDateTime(),
-                XLDataType.TimeSpan => cellValue.GetTimeSpan().ToSerialDateTime(),
+                XLDataType.TimeSpan => cellValue.GetUnifiedNumber(),
                 _ => throw new InvalidOperationException()
             };
         }

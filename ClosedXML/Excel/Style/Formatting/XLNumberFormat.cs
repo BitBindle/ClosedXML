@@ -63,7 +63,8 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
     }
 
     /// <summary>
-    /// Does the format show a time or an elapsed time (for example <c>[h]:mm</c>), but no day, month name or year?
+    /// Does the format show a time or an elapsed time (for example <c>[h]:mm</c>), but no day, month name or year? The elapsed time
+    /// can be in each section of the format, but <see cref="GetNumberDataType"/> uses the first section with a value.
     /// </summary>
     internal bool HasTimeWithoutDate()
     {
@@ -106,13 +107,27 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
         {
             var c = f[i];
             if (c == '"')
+            {
                 i = f.IndexOf('"', i + 1);
+                if (i == -1)
+                    return null;
+            }
+            else if (c is '\\' or '_' or '*')
+            {
+                // The next character is a text, a width or a fill character.
+                i++;
+            }
             else if (c == '[')
             {
                 // #1742 We need to skip locale prefixes in DateTime formats [...]
-                i = f.IndexOf(']', i + 1);
+                var start = i + 1;
+                i = f.IndexOf(']', start);
                 if (i == -1)
                     return null;
+
+                // A format with an elapsed time, for example [h]:mm, is a duration, unless it also has a date.
+                if (IsElapsedTime(f.AsSpan(start, i - start)))
+                    return DateRegex().IsMatch(_format) ? XLDataType.DateTime : XLDataType.TimeSpan;
             }
             else if (c is '0' or '#' or '?')
                 return XLDataType.Number;
@@ -129,6 +144,14 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
                 {
                     switch (f[j])
                     {
+                        case '\\' or '_' or '*':
+                            j++;
+                            continue;
+                        case '"':
+                            j = f.IndexOf('"', j + 1);
+                            if (j == -1)
+                                return XLDataType.DateTime;
+                            continue;
                         case 'm':
                             continue;
                         case 's':
@@ -142,5 +165,10 @@ internal readonly partial record struct XLNumberFormat : IEquatable<string>
             }
         }
         return null;
+
+        static bool IsElapsedTime(ReadOnlySpan<char> text)
+        {
+            return text is ['h' or 'm' or 's', ..] && !text.ContainsAnyExcept(text[0]);
+        }
     }
 }
