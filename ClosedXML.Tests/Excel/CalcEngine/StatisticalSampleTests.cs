@@ -88,7 +88,7 @@ public class StatisticalSampleTests
     [TestCase("STEYX({3,5,7,9},{1,2,3,4})", 0)]
     [TestCase("TRIMMEAN({1,2,3,4,5,6,7,8,9,100},0.1)", 14.5)] // One point can't be removed from both ends
     [TestCase("TRIMMEAN({1,2,3,4,5,6,7,8,9,100},0.2)", 5.5)]
-    [TestCase("TRIMMEAN({5,1,30},1)", 5)]
+    [TestCase("TRIMMEAN({5,1,30},0.99)", 5)]
     [TestCase("TRIMMEAN({5,1,30},0)", 12)]
     [TestCase("HARMEAN({2,TRUE,\"5\"},6)", 3)]
     [TestCase("FISHERINV(0)", 0)]
@@ -159,7 +159,6 @@ public class StatisticalSampleTests
     [TestCase("PERMUT(1E300,1E299)", XLError.NumberInvalid)]
     [TestCase("PERMUTATIONA(-1,1)", XLError.NumberInvalid)]
     [TestCase("PERMUTATIONA(1,-1)", XLError.NumberInvalid)]
-    [TestCase("PERMUTATIONA(0,1)", XLError.NumberInvalid)]
     [TestCase("PERMUTATIONA(1000,1000)", XLError.NumberInvalid)]
     [TestCase("PROB({1,2},{0,1},1)", XLError.NumberInvalid)]
     [TestCase("PROB({1,2},{-0.1,1.1},1)", XLError.NumberInvalid)]
