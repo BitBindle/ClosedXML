@@ -86,6 +86,9 @@ Whole autofilter (i.e. icons disappear, rows are visible) can be done either thr
 ``IXLAutoFilter.Clear()`` method, by setting ``IXLAutoFilter.IsEnabled`` to false or through
 ``IXLRange.SetAutoFilter(false)`` method.
 
+A removed autofilter keeps its range. If a table then gets a cell of this range, you can't enable the autofilter again.
+``IsEnabled`` and a new condition of a column throw an ``InvalidOperationException``.
+
 Sorting
 =======
 

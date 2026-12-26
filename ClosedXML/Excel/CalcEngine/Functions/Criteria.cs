@@ -37,13 +37,15 @@ internal class Criteria
     private readonly ScalarValue _value;
     private readonly CultureInfo _culture;
     private readonly TimeProvider _timeProvider;
+    private readonly bool _use1904DateSystem;
 
-    private Criteria(Comparison comparison, ScalarValue value, CultureInfo culture, TimeProvider timeProvider)
+    private Criteria(Comparison comparison, ScalarValue value, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
     {
         _comparison = comparison;
         _value = value;
         _culture = culture;
         _timeProvider = timeProvider;
+        _use1904DateSystem = use1904DateSystem;
     }
 
     /// <summary>
@@ -67,7 +69,7 @@ internal class Criteria
         }
     }
 
-    internal static Criteria Create(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider)
+    internal static Criteria Create(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
     {
         if (criteria.IsText)
         {
@@ -87,16 +89,16 @@ internal class Criteria
                     recorder.Locale();
             }
 
-            var operand = ScalarValue.Parse(operandText, culture, timeProvider);
-            return new Criteria(comparison, operand, culture, timeProvider);
+            var operand = ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
+            return new Criteria(comparison, operand, culture, timeProvider, use1904DateSystem);
         }
 
         // If criteria is real blank (either through cell reference or IF(TRUE,))
         // it is interpreted as number 0.
         if (criteria.IsBlank)
-            return new Criteria(Comparison.Equal, 0, culture, timeProvider);
+            return new Criteria(Comparison.Equal, 0, culture, timeProvider, use1904DateSystem);
 
-        return new Criteria(Comparison.None, criteria, culture, timeProvider);
+        return new Criteria(Comparison.None, criteria, culture, timeProvider, use1904DateSystem);
 
         static (string Prefix, Comparison Comparison) GetComparison(string criteriaText)
         {
@@ -114,9 +116,9 @@ internal class Criteria
     /// Create a criteria for a cell of a criteria range of a database function. A text without a comparison
     /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>.
     /// </summary>
-    internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider)
+    internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
     {
-        var result = Create(criteria, culture, timeProvider);
+        var result = Create(criteria, culture, timeProvider, use1904DateSystem);
         if (result._comparison != Comparison.None || !result._value.IsText)
             return result;
 
@@ -130,7 +132,7 @@ internal class Criteria
             text = text[..^1];
         }
 
-        return new Criteria(Comparison.Equal, text + "*", culture, timeProvider);
+        return new Criteria(Comparison.Equal, text + "*", culture, timeProvider, use1904DateSystem);
     }
 
     internal bool Match(ScalarValue value)
@@ -184,7 +186,7 @@ internal class Criteria
         {
             number = value.GetNumber();
         }
-        else if (value.IsText && ScalarValue.TextToNumber(value.GetText(), _culture, _timeProvider).TryPickT0(out var parsedNumber, out _))
+        else if (value.IsText && ScalarValue.TextToNumber(value.GetText(), _culture, _timeProvider, _use1904DateSystem).TryPickT0(out var parsedNumber, out _))
         {
             number = parsedNumber;
         }

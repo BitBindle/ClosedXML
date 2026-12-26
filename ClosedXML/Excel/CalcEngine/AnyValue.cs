@@ -416,7 +416,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue UnaryArithmeticOp(ScalarValue value, Func<double, double> op, CalcContext ctx)
         {
-            var conversionResult = value.ToNumber(ctx.Culture, ctx.TimeProvider);
+            var conversionResult = value.ToNumber(ctx);
             if (!conversionResult.TryPickT0(out var number, out var error))
                 return error;
 
@@ -610,13 +610,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue BinaryArithmeticOp(in ScalarValue left, in ScalarValue right, BinaryNumberFunc func, CalcContext ctx)
         {
-            var leftConversionResult = left.ToNumber(ctx.Culture, ctx.TimeProvider);
+            var leftConversionResult = left.ToNumber(ctx);
             if (!leftConversionResult.TryPickT0(out var leftNumber, out var leftError))
             {
                 return leftError;
             }
 
-            var rightConversionResult = right.ToNumber(ctx.Culture, ctx.TimeProvider);
+            var rightConversionResult = right.ToNumber(ctx);
             if (!rightConversionResult.TryPickT0(out var rightNumber, out var rightError))
             {
                 return rightError;

@@ -703,6 +703,7 @@ public class DynamicArrayTests
 
     [TestCase("SUM(_xlfn.ANCHORARRAY(C1),T['[a])", "SUM(C1#,T['[a])")]
     [TestCase("SUM(T[it''s],_xlfn.ANCHORARRAY(C1))", "SUM(T[it''s],C1#)")]
+    [TestCase("SUM(T[5\" pipe],_xlfn.ANCHORARRAY(C1))", "SUM(T[5\" pipe],C1#)")]
     [TestCase("_xlfn.ANCHORARRAY('[1]a b'!$A$1)&\"it's\"&_xlfn.anchorarray(x.y)", "'[1]a b'!$A$1#&\"it's\"&x.y#")]
     [TestCase("\"\"\"_xlfn.ANCHORARRAY(C1)\"&_xlfn.ANCHORARRAY(C1)", "\"\"\"_xlfn.ANCHORARRAY(C1)\"&C1#")]
     [TestCase("a_xlfn.ANCHORARRAY(C1)", "a_xlfn.ANCHORARRAY(C1)")]

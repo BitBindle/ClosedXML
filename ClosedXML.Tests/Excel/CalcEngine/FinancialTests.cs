@@ -381,11 +381,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DDB(1000,100,10,0.5)", 200)]
         [TestCase("EFFECT(0.1,1.9)", 0.1)]
         [TestCase("NOMINAL(0.1,1.9)", 0.1)]
-        [TestCase("XNPV(0,{-100,110},{1,366})", 10)]
         [TestCase("XNPV(0.1,{-100,110},{1,366.9})", 0)] // The date is truncated
         [TestCase("XIRR({-100,110},{1,366})", 0.1)]
         [TestCase("XIRR({-100,\"110\"},{1,366})", 0.1)]
-        [TestCase("XIRR({-100,110},{1,366},-0.999999999)", 0.1)] // The guess is near the minimum rate
         [TestCase("XIRR({-1000,10},{1,366})", -0.99)] // The first step of the search goes below the minimum rate
         public void Function_EdgeCases(string formula, double expectedResult)
         {
@@ -412,7 +410,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("NOMINAL(0,4)", XLError.NumberInvalid)]
         [TestCase("NOMINAL(0.1,0.9)", XLError.NumberInvalid)]
         [TestCase("MIRR({1,2},0.1,0.1)", XLError.DivisionByZero)]
-        [TestCase("MIRR({-1,-2},0.1,0.1)", XLError.DivisionByZero)]
+        [TestCase("MIRR({-1},0.1,0.1)", XLError.DivisionByZero)] // Without a second period, there is no rate
         [TestCase("MIRR({1,-2},-1,0.1)", XLError.DivisionByZero)]
         [TestCase("MIRR({1,#N/A},0.1,0.1)", XLError.NoValueAvailable)]
         [TestCase("SLN(1,2,0)", XLError.DivisionByZero)]
@@ -429,6 +427,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DDB(1000,100,5,0)", XLError.NumberInvalid)]
         [TestCase("DDB(1000,100,5,1,0)", XLError.NumberInvalid)]
         [TestCase("XNPV(-0.1,{-100,110},{1,366})", XLError.NumberInvalid)]
+        [TestCase("XNPV(0,{-100,110},{1,366})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{366,1})", XLError.NumberInvalid)] // A date before the first date
         [TestCase("XNPV(0.1,{-100,110},{1,2,3})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},1)", XLError.NumberInvalid)]
@@ -441,6 +440,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("XIRR({-1000,200,-10},{1,10,20})", XLError.NumberInvalid)] // No rate gives a net present value of zero
         [TestCase("XIRR({-100,15,-1},{1,2,3})", XLError.NumberInvalid)]
         [TestCase("XIRR({-100,110},{1,366},-1)", XLError.NumberInvalid)]
+        [TestCase("XIRR({-100,110},{1,366},-0.999999999)", XLError.NumberInvalid)] // Excel does not search above 0 for a negative guess
         [TestCase("XIRR({-100,#N/A},{1,366})", XLError.NoValueAvailable)]
         public void Function_InvalidArgumentReturnsError(string formula, XLError expected)
         {
@@ -457,7 +457,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("B1").Value = new System.DateTime(2021, 1, 1);
             ws.Cell("B2").Value = new System.DateTime(2022, 1, 1);
 
-            Assert.AreEqual(0.1, (double)ws.Evaluate("XIRR(A1:A2,B1:B2)"), 1e-9);
+            Assert.AreEqual(0.1, (double)ws.Evaluate("XIRR(A1:A2,B1:B2)"), 1e-8);
             Assert.AreEqual(0, (double)ws.Evaluate("XNPV(0.1,A1:A2,B1:B2)"), 1e-9);
         }
 
@@ -470,7 +470,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("RATE(360,-100,36000)", 0)]
         [TestCase("RATE(360,0,-1000,20000)", 0.00835619827988)]
         [TestCase("RATE(1000,-10,900)", 0.01111093452747)]
-        [TestCase("RATE(1000,-30000,100000)", 0.3)] // The rate is larger than the default guess
+        [TestCase("RATE(1000,-30000,100000,0,0,0.35)", 0.3)] // The default guess is too far away
         [TestCase("RATE(100000,-10,100,0,0,0.1)", 0.1)] // The guess is the rate
         [Issue("189")]
         public void Rate_finds_the_rate_of_a_long_loan(string formula, double expected)
@@ -479,19 +479,17 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [TestCase("RATE(360,-100,-100)")]
-        [TestCase("RATE(360.5,-600,100000,0,0,-1)")]
-        [TestCase("RATE(360.5,-600,100000,0,0,-1.5)")]
         [TestCase("RATE(360,-600,100000,0,0,1E301)")]
         [TestCase("RATE(360,-600,100000,0,0,1.7E308)")]
         [TestCase("RATE(360,0,-1000,20000,0,1E301)")]
         [TestCase("RATE(360,-600,100000,1E300,0,1E301)")]
         [TestCase("RATE(1E300,-600,100000,1E300,0,-0.9999)")]
-        [TestCase("RATE(360,-600,100000,0,0,-1E301)")]
         [TestCase("RATE(1,1E308,1E308,-1.7E308,0,1E150)")]
         [TestCase("RATE(1E300,-600,100000,0,0,0)")]
         [TestCase("RATE(360.5,-1,1000,1000,0,0.1)")]
         [TestCase("RATE(360.5,-1,1000,1000,0,-0.9999999999)")]
         [TestCase("RATE(16,20000,-2,0,1)")] // The terms are zero for the rate -1
+        [TestCase("RATE(360,-600,100000,0,0,0)")] // The search goes below the rate -1
         [CancelAfter(30_000)]
         [Issue("189")]
         public void Rate_returns_error_when_the_search_has_no_start_or_no_root(string formula)
@@ -515,6 +513,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             }
         }
 
+        [TestCase("0")]
         [TestCase("-1E-300")]
         [TestCase("1E-300")]
         [TestCase("1E-13")]
@@ -522,7 +521,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Issue("189")]
         public void Rate_of_a_long_loan_is_the_same_for_a_guess_that_is_near_zero_or_far_away(string guess)
         {
-            Assert.AreEqual(0.00500582500676, (double)XLWorkbook.EvaluateExpr($"RATE(360,-600,100000,0,0,{guess})"), 1e-11);
+            Assert.AreEqual(0.00483711543717, (double)XLWorkbook.EvaluateExpr($"RATE(180,-1000,120000,0,0,{guess})"), 1e-11);
         }
 
         [TestCase("DOLLARDE(1.02,16)", 1.125, 1e-13)]

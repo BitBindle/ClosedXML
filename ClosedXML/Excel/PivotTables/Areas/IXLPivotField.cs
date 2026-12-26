@@ -121,7 +121,7 @@ namespace ClosedXML.Excel
         /// A pivot cache has no type for a time. A time or a duration is the date that a cell shows for the same number. For
         /// example, the time 14:30 is 1899-12-31T14:30. A negative duration is the date in the file. For example, -06:00 is
         /// 1899-12-29T18:00. The numbers from 60 to 61 mean the day 1900-02-29, and no <see cref="DateTime"/> has this day. For such
-        /// a value, use <see cref="XLCellValue.GetUnifiedNumber"/> and not <see cref="XLCellValue.GetDateTime"/>.
+        /// a value, use <see cref="XLCellValue.GetUnifiedNumber()"/> and not <see cref="XLCellValue.GetDateTime"/>.
         /// </remarks>
         IReadOnlyList<XLCellValue> SelectedValues { get; }
 

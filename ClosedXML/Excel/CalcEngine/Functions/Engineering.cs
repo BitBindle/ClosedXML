@@ -354,8 +354,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="places">Minimum number of digits. It has no effect on a negative number.</param>
         private static ScalarValue ConvertBase(CalcContext ctx, ScalarValue value, int fromBase, int toBase, double? places)
         {
+            var isValidLength = places is null or (>= 1 and < MaxDigits + 1);
             if (!ToDecimal(ctx, value, fromBase).TryPickNumber(out var number, out var error))
-                return error;
+                return value.IsText && !isValidLength ? XLError.NumberInvalid : error;
 
             var modulus = GetModulus(toBase);
             number = Math.Truncate(number);
@@ -370,7 +371,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
             else if (places is not null)
             {
-                if (places.Value is < 1 or >= MaxDigits + 1)
+                if (!isValidLength)
                     return XLError.NumberInvalid;
 
                 minimumLength = (int)places.Value;
@@ -406,7 +407,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             if (fromBase == 10)
-                return value.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var decimalNumber, out var numberError) ? decimalNumber : numberError;
+                return value.ToNumber(ctx).TryPickT0(out var decimalNumber, out var numberError) ? decimalNumber : numberError;
 
             if (!value.ToText(ctx.Culture).TryPickT0(out var text, out var error))
                 return error;

@@ -1,4 +1,5 @@
 using ClosedXML.Excel.CalcEngine.Functions;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -384,6 +385,14 @@ namespace ClosedXML.Excel.CalcEngine
         {
             OnContentChanged();
             OnSettingChanged(CalculationSettings.FilteredRows);
+        }
+
+        /// <summary>
+        /// Call after a change of the date system. Each formula becomes dirty, because each cell with a date has a different number.
+        /// </summary>
+        internal void OnDateSystemChanged(XLWorkbook wb)
+        {
+            Purge(wb.WorksheetsInternal);
         }
 
         /// <summary>
@@ -1237,6 +1246,10 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return XLError.CellReference;
             }
+
+            // A user can write the name of a table without the brackets.
+            if (root is NameNode { Prefix: null } name && FormulaTransformation.IsTable(name.Name, ctx.Workbook, ctx.NameScope ?? (ctx.HasWorksheet ? ctx.Worksheet : null)))
+                root = new StructuredReferenceNode(null, name.Name, StructuredReferenceArea.None, null, null);
 
             if (root is ReferenceNode referenceNode)
             {

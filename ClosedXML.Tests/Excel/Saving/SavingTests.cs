@@ -1571,8 +1571,8 @@ namespace ClosedXML.Tests.Excel.Saving
                 ws.Cell("H1").Style.NumberFormat.Format = "0";
                 ws.Cell("I1").FormulaA1 = "0.25";
                 ws.Cell("I1").Style.NumberFormat.Format = "h:mm";
-                ws.Cell("A2").Value = 43831;
-                ws.Cell("A3").Value = 43831.5;
+                ws.Cell("A2").Value = 42369;
+                ws.Cell("A3").Value = 42369.5;
                 ws.Cell("H2").Value = 43831;
                 wb.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = true });
             }
@@ -1618,7 +1618,7 @@ namespace ClosedXML.Tests.Excel.Saving
 
                 // A number without a date format does not change.
                 Assert.AreEqual(43831, ws.Cell("H2").CachedValue.GetNumber());
-                Assert.AreEqual(43831, ws.Cell("H1").CachedValue.GetNumber());
+                Assert.AreEqual(42369, ws.Cell("H1").CachedValue.GetNumber());
                 Assert.AreEqual(TimeSpan.FromHours(6), ws.Cell("I1").CachedValue.GetTimeSpan());
             }
         }

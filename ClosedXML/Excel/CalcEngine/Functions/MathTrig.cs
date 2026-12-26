@@ -208,9 +208,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(angle) < 1)
                 return XLError.NumberInvalid;
 
-            // Above this limit, the logarithm has few digits.
-            const double maxLogarithm = 9722;
-            return Math.Abs(angle) > maxLogarithm
+            // The quotient loses the digits of a large number.
+            return Math.Abs(1 / angle) < XLMath.MaxSeriesATanh
                 ? XLMath.ATanh(1 / angle)
                 : 0.5 * Math.Log((angle + 1) / (angle - 1));
         }
@@ -364,7 +363,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.NumberInvalid;
 
             var n = number + chosen - 1;
-            if (n > int.MaxValue)
+            if (n >= int.MaxValue || (number == 0 && chosen > 0))
                 return XLError.NumberInvalid;
 
             var k = number - 1;
@@ -553,8 +552,22 @@ namespace ClosedXML.Excel.CalcEngine
             return XLMath.MultiplyStep(Math.Truncate(quotient), significance);
         }
 
+        /// <summary>
+        /// Remove the arguments that are one blank cell. <c>GCD</c> and <c>LCM</c> ignore them, but not the blank cells of a
+        /// larger area.
+        /// </summary>
+        /// <returns><c>false</c> when there is no other argument.</returns>
+        private static bool TryRemoveBlankCells(List<Array> arrays)
+        {
+            arrays.RemoveAll(static array => array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank);
+            return arrays.Count > 0;
+        }
+
         private static ScalarValue Gcd(CalcContext ctx, List<Array> arrays)
         {
+            if (!TryRemoveBlankCells(arrays))
+                return XLError.IncompatibleValue;
+
             var result = 0d;
             foreach (var array in arrays)
             {
@@ -564,7 +577,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     if (number is < 0 or > MaxDoubleInt)
@@ -618,6 +631,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Lcm(CalcContext ctx, List<Array> arrays)
         {
+            if (!TryRemoveBlankCells(arrays))
+                return XLError.IncompatibleValue;
+
             var result = 1d;
             var isTooLarge = false;
             foreach (var array in arrays)
@@ -628,7 +644,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     if (number is < 0 or > MaxDoubleInt)
@@ -806,7 +822,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     if (number < 0)
@@ -948,12 +964,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Roman(CalcContext ctx, ScalarValue numberValue, ScalarValue formValue)
         {
-            if (!numberValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var numberError))
+            if (!numberValue.ToNumber(ctx).TryPickT0(out var number, out var numberError))
                 return numberError;
 
             // TRUE is the classic form 0 and FALSE is the simplified form 4.
             var formNumber = formValue.TryPickLogical(out var isClassic) ? (isClassic ? 0 : 4) : formValue;
-            if (!formNumber.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var formOrError, out var formError))
+            if (!formNumber.ToNumber(ctx).TryPickT0(out var formOrError, out var formError))
                 return formError;
 
             if (number == 0)
@@ -1023,8 +1039,16 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!coefScalar.TryPickNumberOrBlank(out var coef, out var error))
                     return error;
 
-                total += XLMath.ToZeroIfSubnormal(coef * XLMath.ToZeroIfSubnormal(Math.Pow(input, initial + i * step)));
-                if (double.IsInfinity(total))
+                var exponent = initial + i * step;
+                if (input == 0 && exponent == 0)
+                    return XLError.NumberInvalid;
+
+                // Excel ignores the root of a negative number.
+                var power = XLMath.ToZeroIfSubnormal(Math.Pow(input, exponent));
+                if (!double.IsNaN(power))
+                    total += XLMath.ToZeroIfSubnormal(coef * power);
+
+                if (!double.IsFinite(total))
                     return XLError.NumberInvalid;
 
                 i++;
@@ -1229,7 +1253,7 @@ namespace ClosedXML.Excel.CalcEngine
                 sumRange = range;
 
             var tally = new TallyCriteria();
-            var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider);
+            var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
 
             // Excel doesn't support anything but area in the syntax, but we need to deal with it somehow.
             if (!range.TryPickArea(out var area, out var areaError))
@@ -1251,7 +1275,7 @@ namespace ClosedXML.Excel.CalcEngine
             var tally = new TallyCriteria();
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
             {
-                var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider);
+                var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
                 if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;
 

@@ -202,14 +202,14 @@ internal class TableDataReadTests
         ws.Range("B1:C3").CreateTable();
         var openReads = 0;
 
-        // The names of the columns or the first record give two fields the name Y.
+        // The table can't have the cells of a different table. The first record gives two fields the name x.
         TestDelegate insert = method switch
         {
             "table" => () => ws.Cell("A1").InsertTable(ReadRows(GetRows()), createTable: false),
             "data" => () => ws.Cell("B1").InsertData(ReadRecords(new object[] { "x", "x" })),
             _ => () => ws.Cell("XFD5").InsertData(ReadRecords(new object[] { 1 }, new object[] { 1, 2 }, new object[] { 1 })),
         };
-        Assert.Throws<ArgumentException>(insert);
+        Assert.Throws(method == "table" ? typeof(InvalidOperationException) : typeof(ArgumentException), insert);
 
         Assert.AreEqual(0, openReads);
 
