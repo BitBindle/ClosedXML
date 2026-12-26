@@ -1468,7 +1468,8 @@ namespace ClosedXML.Excel
         public XLCellValue Evaluate(String expression)
         {
             ThrowIfDisposed();
-            return CalcEngine.EvaluateFormula(FormulaTransformation.FixLocalNames(expression), this, recursive: true).ToCellValue();
+            var formula = FormulaTransformation.AddTableBrackets(FormulaTransformation.FixLocalNames(expression), this, null);
+            return CalcEngine.EvaluateFormula(formula, this, recursive: true).ToCellValue();
         }
 
         /// <summary>
