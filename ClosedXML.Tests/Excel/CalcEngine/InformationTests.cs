@@ -329,6 +329,24 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(true, actual);
         }
 
+        // Recorded results of Excel. A number that is nearly a whole number is this number.
+        [TestCase(2.99999999999, false)]
+        [TestCase(2.99999999991, false)]
+        [TestCase(2.99999999989, true)]
+        [TestCase(-2.99999999999, false)]
+        [TestCase(434.99999999999994, false)]
+        [TestCase(300000.9999999999, false)]
+        [TestCase(300000.9999999998, true)]
+        [TestCase(2.9, true)]
+        public void IsEven_and_IsOdd_round_a_number_that_is_nearly_whole(double number, bool isEven)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = number;
+            Assert.AreEqual(isEven, ws.Evaluate("ISEVEN(A1)"));
+            Assert.AreEqual(!isEven, ws.Evaluate("ISODD(A1)"));
+        }
+
         [TestCase("TRUE")]
         [TestCase("FALSE")]
         [TestCase("\"\"")]
