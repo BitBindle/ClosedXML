@@ -22,14 +22,14 @@ public class ExternalReferenceTests
           <externalBook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1">
             <xxl21:alternateUrls><xxl21:absoluteUrl r:id="rId2"/></xxl21:alternateUrls>
             <sheetNames><sheetName val="Sheet1"/><sheetName val="My Sheet"/><sheetName val="Unread"/></sheetNames>
-            <definedNames><definedName name="Rate" refersTo="='My Sheet'!$A$1"/><definedName name="Rate" refersTo="=Sheet1!$A$2" sheetId="0"/><definedName name="Lost" refersTo="=#REF!"/><definedName name="Total" refersTo="=SUM(Sheet1!$A$1:$A$3)"/><definedName name="Hidden"/><definedName name="Unreadable" refersTo="=Sheet1!("/></definedNames>
+            <definedNames><definedName name="Rate" refersTo="='My Sheet'!$A$1"/><definedName name="Rate" refersTo="=Sheet1!$A$2" sheetId="0"/><definedName name="Lost" refersTo="=#REF!"/><definedName name="Total" refersTo="=SUM(Sheet1!$A$1:$A$3)"/><definedName name="Hidden"/><definedName name="Unreadable" refersTo="=Sheet1!("/><definedName name="Union" refersTo="=Sheet1!$A$1,Sheet1!$A$3"/></definedNames>
             <sheetDataSet>
               <sheetData sheetId="0">
                 <row r="1"><cell r="A1"><v>1</v></cell><cell r="B1" t="str"><v>x</v></cell><cell r="D1"><v>10</v></cell></row>
                 <row r="2"><cell r="A2"><v>2</v></cell><cell r="B2" t="b"><v>1</v></cell></row>
                 <row r="3"><cell r="A3"><v>3</v></cell><cell r="B3" t="e"><v>#N/A</v></cell></row>
               </sheetData>
-              <sheetData sheetId="1"><row r="1"><cell r="A1"><v>10</v></cell><cell r="B1" t="b"><v>0</v></cell><cell r="C1" t="str"><v>a_x0041_</v></cell></row></sheetData>
+              <sheetData sheetId="1"><row r="1"><cell r="A1"><v>10</v></cell><cell r="B1" t="b"><v>0</v></cell><cell r="C1" t="str"><v>a_x0041_</v></cell><cell r="D1" t="str"/></row></sheetData>
             </sheetDataSet>
           </externalBook>
         </externalLink>
@@ -146,6 +146,10 @@ public class ExternalReferenceTests
     [TestCase("COUNTIF(A8:A9,[1]Sheet1!A1)", "0")]
     [TestCase("MAXIFS([1]Sheet1!A1:A3,[1]Sheet1!A1:A3,1)", "#VALUE!")]
     [TestCase("SUMIF(A8:A9,1,[1]Sheet1!A1:A2)", "#VALUE!")]
+    [TestCase("COUNTIF(INDIRECT(\"ExtRange\"),\">1\")", "#VALUE!")]
+    [TestCase("COUNTIF(INDIRECT({\"ExtRange\"}),\">1\")", "#VALUE!")]
+    [TestCase("COUNTIF(INDIRECT({\"ExtRange\",\"A8:A9\"}),\">1\")", "#VALUE!|0")]
+    [TestCase("ISBLANK('[1]My Sheet'!D1)&LEN('[1]My Sheet'!D1)", "FALSE0")]
     public void Name_and_range_of_sheets_use_the_values_of_the_file(string formula, string expected)
     {
         using var wb = CreateWorkbook(Book, NotRefreshedBook);
@@ -161,6 +165,7 @@ public class ExternalReferenceTests
     [TestCase("[1]!Total")] // Excel gives only the reference of a name
     [TestCase("[1]!Hidden")]
     [TestCase("[1]!Unreadable")]
+    [TestCase("[1]!Union")]
     [TestCase("[1]!Other")]
     public void Reference_without_values_can_not_be_calculated(string formula)
     {

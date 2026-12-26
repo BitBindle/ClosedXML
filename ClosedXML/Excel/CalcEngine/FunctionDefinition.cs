@@ -332,7 +332,11 @@ namespace ClosedXML.Excel.CalcEngine
                     if (HasResultForEachReference(i, items))
                     {
                         var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
-                        itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+                        if (IsRefusedExternalReference(reference))
+                            itemArg[i] = XLError.IncompatibleValue;
+                        else
+                            itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+
                         continue;
                     }
 
@@ -406,7 +410,7 @@ namespace ClosedXML.Excel.CalcEngine
                     continue;
 
                 var isSingleValue = IsParameterSingleValue(i, args.Length);
-                if (RefusesExternalReferences && !isSingleValue && reference.IsExternal)
+                if (!isSingleValue && IsRefusedExternalReference(args[i]))
                     args[i] = XLError.IncompatibleValue;
 
                 if (reference.IsSingleCell())
@@ -422,6 +426,11 @@ namespace ClosedXML.Excel.CalcEngine
                     args[i] = SheetRangeError!.Value;
                 }
             }
+        }
+
+        private bool IsRefusedExternalReference(in AnyValue value)
+        {
+            return RefusesExternalReferences && value.TryPickReference(out var reference, out _) && reference.IsExternal;
         }
 
         private bool IsRefusedSheetRange(in AnyValue value)

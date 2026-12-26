@@ -19,6 +19,11 @@ internal sealed class ExternalLinkReader
     private readonly XmlTreeReader _reader;
     private readonly XLExternalBook _book;
 
+    /// <summary>
+    /// The text of the last value. The reader does not make a string for each number.
+    /// </summary>
+    private char[] _valueBuffer = [];
+
     private ExternalLinkReader(XmlTreeReader reader, XLExternalBook book)
     {
         _reader = reader;
@@ -108,10 +113,12 @@ internal sealed class ExternalLinkReader
             {
                 var point = _reader.GetOptionalPoint("r") ?? throw PartStructureException.MissingAttribute("r");
                 var type = _reader.GetOptionalCellType("t");
-                XLCellValue value = Blank.Value;
+
+                // A text without a value element is an empty text, as in a cell of a worksheet.
+                XLCellValue value = type == "str" ? string.Empty : Blank.Value;
                 if (_reader.TryOpen("v", Ns))
                 {
-                    isReadable &= TryGetValue(type, _reader.GetContent(), out value);
+                    isReadable &= TryGetValue(type, ReadText(), out value);
                     _reader.Close("v", Ns);
                 }
 
@@ -129,7 +136,13 @@ internal sealed class ExternalLinkReader
         _reader.Close("sheetData", Ns);
     }
 
-    private static bool TryGetValue(string? type, string text, out XLCellValue value)
+    private ReadOnlySpan<char> ReadText()
+    {
+        var length = _reader.GetContent(ref _valueBuffer);
+        return _valueBuffer.AsSpan(0, length);
+    }
+
+    private static bool TryGetValue(string? type, ReadOnlySpan<char> text, out XLCellValue value)
     {
         value = Blank.Value;
         switch (type)
@@ -138,7 +151,7 @@ internal sealed class ExternalLinkReader
                 value = number;
                 return true;
             case "str":
-                value = XStringConvert.Decode(text);
+                value = XStringConvert.Decode(text.ToString());
                 return true;
             case "b" when text.Trim() is "1" or "true":
                 value = true;
@@ -146,7 +159,7 @@ internal sealed class ExternalLinkReader
             case "b" when text.Trim() is "0" or "false":
                 value = false;
                 return true;
-            case "e" when XLErrorParser.TryParseError(text.Trim(), out var error):
+            case "e" when XLErrorParser.TryParseError(text.ToString(), out var error):
                 value = error;
                 return true;
             default:
