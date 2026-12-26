@@ -284,8 +284,8 @@ The functions read their arguments as Excel does:
 * Some functions use the default value of an optional argument that has a comma but no value. For example,
   ``FIXED(2.344,)`` gives ``2.34``. A blank cell is ``0``. These are the functions with the rule: ``ACCRINT``,
   ``ACCRINTM``, ``ADDRESS``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``, ``DEC2OCT``,
-  ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``,
-  ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
+  ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``,
+  ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
@@ -321,6 +321,26 @@ The number format of ``TEXT`` has these rules:
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * ``bb`` and ``bbbb`` (the Buddhist year), the names of the Japanese eras and the digits of ``[DBNum1]`` are not
   supported.
+
+Forecasts with exponential smoothing
+====================================
+
+``FORECAST.ETS``, ``FORECAST.ETS.CONFINT``, ``FORECAST.ETS.SEASONALITY`` and ``FORECAST.ETS.STAT`` find the step of the
+timeline and the season as Excel does. Microsoft does not document this calculation. The rules are from the project DnaCalc,
+which found them with recorded results of Excel. The file ``THIRD-PARTY-NOTICES.md`` has its license.
+
+.. code-block:: csharp
+
+   ws.Cell("D1").FormulaA1 = "FORECAST.ETS(DATE(2027,1,1),B2:B37,A2:A37)";
+
+* The points can be in any order. A step can also be a month, a quarter, a half year or a number of years.
+* The timeline can have 30% missing points. More missing points, or intervals without a usual length, give ``#NUM!``.
+* The timeline and the values can have at most 1,048,576 cells each. This is one full column. More cells give ``#NUM!``. Excel
+  has no documented limit.
+* The last digits of a result can be different from Excel.
+* Two seasons can have almost the same quality. Then a rounding error selects the season, and Excel can select the other one.
+* The intervals of a timeline can be very different, for example 25, 995, 881, 3024 and 995 days. Then the result can be
+  different from Excel.
 
 Local names and lambdas
 =======================
