@@ -1068,7 +1068,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Calculate the result of a dynamic array formula, but do not change the cells.
         /// </summary>
-        /// <returns>The area that the result needs and the values. If the area is not empty, the value is an error.</returns>
+        /// <returns>
+        /// The area that the result needs and the values. If a different cell, a merged range or a table blocks the area, or if the
+        /// result is too large, the only value is <c>#SPILL!</c>.
+        /// </returns>
         private (Area SpillArea, XLCellValue[,] Values) CalculateSpill(XLCellFormula formula, Point point, XLWorksheet sheet, string? recalculateSheetName, WhatIf? whatIf)
         {
             var ctx = new CalcContext(this, _culture, sheet.Cell(point.Row, point.Column))

@@ -29,7 +29,7 @@ namespace ClosedXML.Excel
     {
         /// <summary>
         /// This is only a placeholder, so the data table formula looks like array formula for saving code.
-        /// First argument is replaced by value from current row, second is replaced by value from current column.
+        /// The first argument of a table with two inputs is <see cref="Input2"/>, the second one is <see cref="Input1"/>.
         /// </summary>
         private const string DataTableFormulaFormat = "{{TABLE({0},{1}}}";
 
@@ -67,7 +67,7 @@ namespace ClosedXML.Excel
         /// <para>
         /// If data table is in row (i.e. the value returns <c>true</c>) that means it calculates values in a row,
         /// it takes formula from a cell from a column one less than its range and replaces the input cell with value
-        /// at the intersection of current cell column and the top row of the range. When data table is a column, it works
+        /// at the intersection of current cell column and the row above the range. When data table is a column, it works
         /// pretty much same, except axis are reversed.
         /// </para>
         /// <para>

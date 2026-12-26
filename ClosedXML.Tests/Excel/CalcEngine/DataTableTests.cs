@@ -233,6 +233,33 @@ public class DataTableTests
     }
 
     [Test]
+    public void Table_can_depend_on_itself_only_for_an_input_value()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("D2").FormulaA1 = "IF(A1=5,F1,1)";
+        ws.Cell("F1").FormulaA1 = "SUM(D3:D4)";
+        ws.Cell("C3").Value = 4;
+        ws.Cell("C4").Value = 5;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
+
+        Assert.That(() => ws.Cell("D3").Value, Throws.InvalidOperationException.With.Message.Contains("cycle"));
+    }
+
+    [Test]
+    public void Input_value_replaces_one_cell_of_a_spill_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("SEQUENCE(3)");
+        ws.Cell("D2").FormulaA1 = "SUM(A1:A3)";
+        ws.Cell("C3").Value = 10;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D3"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual("6;15", GetText(ws, "D2:D3"));
+    }
+
+    [Test]
     public void Filter_uses_the_current_values_of_a_table()
     {
         using var wb = new XLWorkbook();

@@ -15,6 +15,7 @@ internal sealed class WhatIf
     private readonly XLCalcEngine _engine;
     private readonly CultureInfo _culture;
     private readonly XLWorkbook _workbook;
+    private readonly XLCellFormula _table;
     private readonly string? _recalculateSheetName;
     private readonly KeyValuePair<SheetPoint, ScalarValue>[] _inputs;
 
@@ -78,17 +79,19 @@ internal sealed class WhatIf
     /// <param name="engine">The engine that calculates the formulas.</param>
     /// <param name="culture">The culture of the calculation.</param>
     /// <param name="workbook">The workbook of the data table.</param>
+    /// <param name="table">The formula of the data table.</param>
     /// <param name="recalculateSheetName">See <see cref="CalcContext.RecalculateSheetName"/>.</param>
     /// <param name="inputs">The input cells with their values.</param>
     /// <param name="dependents">The formulas that the input cells can change, with their first cell.</param>
     /// <param name="dynamicDependents">The dynamic array formulas of the dependents.</param>
     /// <param name="order">The order of the calculation for the other input values of the table. The object adds its formulas.</param>
     /// <param name="spillAreas">The object adds the areas that the results of the dynamic array formulas need.</param>
-    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents, OrderedDictionary<XLCellFormula, SheetPoint> order, Dictionary<XLCellFormula, SheetArea> spillAreas)
+    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, XLCellFormula table, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents, OrderedDictionary<XLCellFormula, SheetPoint> order, Dictionary<XLCellFormula, SheetArea> spillAreas)
     {
         _engine = engine;
         _culture = culture;
         _workbook = workbook;
+        _table = table;
         _recalculateSheetName = recalculateSheetName;
         _inputs = inputs.ToArray();
         _dependents = dependents;
@@ -211,6 +214,9 @@ internal sealed class WhatIf
     /// <summary>
     /// Get the value of a cell that the inputs can change.
     /// </summary>
+    /// <remarks>
+    /// An input value replaces the value of one cell. If the cell is in a spill range, the other cells of the range keep their values.
+    /// </remarks>
     /// <returns><c>false</c>, if the cell has the same value as in the workbook.</returns>
     /// <exception cref="GettingDataException">The formula of the cell needs a calculation first.</exception>
     internal bool TryGetValue(XLWorksheet sheet, Point point, out ScalarValue value)
@@ -240,6 +246,9 @@ internal sealed class WhatIf
             value = default;
             return false;
         }
+
+        if (ReferenceEquals(formula, _table))
+            throw new InvalidOperationException($"Data table in {firstCell} is part of a cycle for an input value.");
 
         if (formula.Type == FormulaType.DataTable)
             throw new NotImplementedException("A data table that uses the results of a different data table is not supported.");

@@ -99,7 +99,7 @@ internal static class DataTableCalculation
                 var row = isRowTable ? i % range.Height : i / range.Width;
                 var column = isRowTable ? i / range.Height : i % range.Width;
                 if (table.Is2DDataTable || (isRowTable ? row : column) == 0)
-                    whatIf = new WhatIf(engine, culture, sheet.Workbook, recalculateSheetName, GetInputs(row, column), dependents, dynamicDependents, order, spillAreas);
+                    whatIf = new WhatIf(engine, culture, sheet.Workbook, table, recalculateSheetName, GetInputs(row, column), dependents, dynamicDependents, order, spillAreas);
 
                 var formulaCell = new Point(
                     isRowTable ? range.TopRow + row : range.TopRow - 1,
