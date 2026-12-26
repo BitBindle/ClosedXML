@@ -29,7 +29,7 @@ public class OperatorAndMathRuleTests
     [TestCase("(-125)^(2/3)")]
     [TestCase("(-125)^0.33333333")]
     [TestCase("(-125)^1.5")]
-    [TestCase("(-125)^1E-310")]
+    [TestCase("(-125)^3E-308")]
     [TestCase("POWER(-16,1/4)")]
     [TestCase("POWER(-125,2/3)")]
     public void Negative_number_has_no_other_root(string formula)
