@@ -351,8 +351,15 @@ namespace ClosedXML.Excel
             return range.Contains('-') ? range.Replace('-', ':').Split(':') : range.Split(':');
         }
 
+        /// <param name="insertFunc">The method that inserts the rows.</param>
+        /// <param name="tableRange">The data rows of the table.</param>
+        /// <param name="oldRow">The range that gets the new rows above it or below it.</param>
+        /// <param name="firstNewRow">The first new row.</param>
+        /// <param name="numberOfRows">The number of new rows.</param>
+        /// <param name="expandTable">Do the new rows below the last row become rows of the table?</param>
         internal static IXLTableRows InsertRowsWithoutEvents(Func<int, bool, IXLRangeRows> insertFunc,
-                                                             XLTableRange tableRange, Int32 numberOfRows,
+                                                             XLTableRange tableRange, XLRangeAddress oldRow,
+                                                             Int32 firstNewRow, Int32 numberOfRows,
                                                              Boolean expandTable)
         {
             var ws = tableRange.Worksheet;
@@ -361,6 +368,19 @@ namespace ClosedXML.Excel
             var oldArea = table.RangeAddress.IsValid ? table.Area : (Area?)null;
             var rows = new XLTableRows(ws);
             using var filterChange = ws.BeginFilterChange();
+
+            // The table gets the new rows after the insert, so the check of the insert does not know the new area of the table. The
+            // caller can also hold a row that has fewer columns than the table.
+            var isInTable = oldRow.IsValid && oldArea is { } oldTable && firstNewRow >= oldTable.TopRow + (table.ShowHeaderRow ? 1 : 0) &&
+                            firstNewRow <= oldTable.BottomRow + 1 && oldRow.FirstAddress.ColumnNumber <= oldTable.RightColumn &&
+                            oldRow.LastAddress.ColumnNumber >= oldTable.LeftColumn;
+
+            // An insert above the first row of a table without a header row expands the table, also if the table has a totals row.
+            var isAboveTable = !table.ShowHeaderRow && oldArea is { } tableArea && firstNewRow == tableArea.TopRow &&
+                               oldRow.FirstAddress.ColumnNumber <= tableArea.LeftColumn && oldRow.LastAddress.ColumnNumber >= tableArea.RightColumn;
+            if ((expandTable || isAboveTable) && isInTable && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
+                table.ThrowIfNewRowsOverlap(firstNewRow, numberOfRows, oldRow.FirstAddress.ColumnNumber, oldRow.LastAddress.ColumnNumber);
+
             var inserted = insertFunc(numberOfRows, false);
             inserted.ForEach(r => rows.Add(new XLTableRow(tableRange, (XLRangeRow)r)));
 

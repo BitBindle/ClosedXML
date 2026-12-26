@@ -46,7 +46,18 @@ namespace ClosedXML.Excel
             return false;
         }
 
-        public void Add(IXLTable table) => Add((XLTable)table, readCells: true);
+        public void Add(IXLTable table)
+        {
+            var xlTable = (XLTable)table;
+
+            // After the remove of the table, a shift can delete its cells or move them out of the sheet. The save needs the cells.
+            if (!xlTable.RangeAddress.IsValid)
+                throw new InvalidOperationException($"The table '{xlTable.Name}' has no cells in the sheet.");
+
+            // A table that the user removed can have cells of a newer table or of a newer filter now.
+            xlTable.Worksheet.CheckRangeNotOverlappingOtherEntities(xlTable, resizedTable: xlTable);
+            Add(xlTable, readCells: true);
+        }
 
         /// <param name="xlTable">The table.</param>
         /// <param name="readCells">
