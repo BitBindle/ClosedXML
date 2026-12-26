@@ -2177,11 +2177,25 @@ namespace ClosedXML.Excel
         {
             CheckRangeNotOverlappingOtherEntities(range);
 
-            // The load does not use this method, so a file with such a table still loads.
+            // The load does not use this method, so a file with such a table still loads. Check the name before the insert of a data row.
+            ThrowIfTableNameCannotBeUsed(name, addToTables);
             if (addToTables)
                 ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
 
             return Table(range, name, addToTables, setAutofilter, checkExcelNameRules: true);
+        }
+
+        /// <summary>
+        /// Throw when a new table can't have the name.
+        /// </summary>
+        /// <param name="name">The name of the new table.</param>
+        /// <param name="addToTables">
+        /// Is the new table a table of the sheet? If not, a table on a different sheet can have the same name.
+        /// </param>
+        private void ThrowIfTableNameCannotBeUsed(String name, Boolean addToTables)
+        {
+            XLTable.ThrowIfNameIsNotValid(Workbook, name, nameof(name));
+            XLTable.ThrowIfNameIsUsed(addToTables ? Workbook.WorksheetsInternal : [this], name, nameof(name));
         }
 
         /// <param name="range">The range of the table.</param>
@@ -2477,6 +2491,9 @@ namespace ClosedXML.Excel
             // An insert can move a table out of the sheet.
             if (createTable && Tables.Any<XLTable>(t => t.RangeAddress.IsValid && t.Area.Contains(origin)))
                 throw new InvalidOperationException($"This cell '{origin}' is already part of a table.");
+
+            if (tableName is not null)
+                ThrowIfTableNameCannotBeUsed(tableName, addToTables: createTable);
 
             var (rows, propCount) = GetInsertedRows(reader, addHeadings, transpose);
             rows = CheckInsertedTable(origin, rows, propCount, createTable);

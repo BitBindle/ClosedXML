@@ -897,10 +897,19 @@ public class TableFieldChangeTests
     [Issue("230")]
     public void Name_of_the_table_belongs_to_the_first_sheet_that_has_it()
     {
-        using var wb = new XLWorkbook();
-        CreateTable(wb);
-        var secondTable = CreateTable(wb, "S2");
-        var ws = secondTable.Worksheet;
+        // Only a file can have two tables with the same name.
+        using var file = new MemoryStream();
+        using (var newWorkbook = new XLWorkbook())
+        {
+            CreateTable(newWorkbook).Name = "First";
+            CreateTable(newWorkbook, "S2");
+            newWorkbook.SaveAs(file);
+        }
+
+        PackageEditor.Edit(file, "xl/tables/table1.xml", static xml => xml.Replace("\"First\"", "\"T\""));
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S2");
+        var secondTable = ws.Table("T");
         ws.Cell("F1").FormulaA1 = "SUM(T[A])";
         ws.Cell("B4").FormulaA1 = "ROWS([A])";
 
