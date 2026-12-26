@@ -283,60 +283,87 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             // Step 3: For each item in total array, calculate function
-            var references = _flags.HasFlag(FunctionFlags.ReturnsReferences) ? ctx.AllocateArray<AnyValue>(totalRows, totalColumns) : null;
-            var result = references is null ? ctx.AllocateArray<ScalarValue>(totalRows, totalColumns) : null;
-            for (var row = 0; row < totalRows; ++row)
+            var items = args.ToArray();
+            if (_flags.HasFlag(FunctionFlags.ReturnsReferences))
+            {
+                var references = ctx.AllocateArray<AnyValue>(totalRows, totalColumns);
+                for (var row = 0; row < totalRows; ++row)
+                {
+                    for (var column = 0; column < totalColumns; ++column)
+                        references[row, column] = InvokeForItem(row, column);
+                }
+
+                return new ReferencesArray(references);
+            }
+
+            return Array.CreateRows(totalRows, totalColumns, GetDistinctHeight(), (result, row) =>
             {
                 for (var column = 0; column < totalColumns; ++column)
                 {
-                    // One item can need a long time, and an array can have all its items in one row.
-                    ctx.ThrowIfCancelled();
-                    var itemArg = new AnyValue[args.Length];
-                    for (var i = 0; i < itemArg.Length; ++i)
-                    {
-                        ref var arg = ref args[i];
-                        if (HasResultForEachReference(i, args))
-                        {
-                            var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
-                            itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
-                            continue;
-                        }
-
-                        if (!IsItemParameter(i, args.Length) || arg.IsLambda)
-                        {
-                            itemArg[i] = arg;
-                            continue;
-                        }
-
-                        var item = arg.GetArray()[row, column];
-                        itemArg[i] = keepsSingleValue && item.IsBlank && !isOmitted[i]
-                            ? new ScalarArray(item, 1, 1)
-                            : item.ToAnyValue();
-                    }
-
-                    var itemResult = Invoke(ctx, itemArg);
-                    if (references is not null)
-                    {
-                        references[row, column] = itemResult;
-                        continue;
-                    }
-
+                    var itemResult = InvokeForItem(row, column);
                     if (itemResult.IsLambda)
                     {
                         // An array of values can't have a lambda.
-                        result![row, column] = XLError.Calculation;
+                        result[row, column] = XLError.Calculation;
                         continue;
                     }
 
                     // Even if function returns an array, only the top-left value of array is used
                     // as a result for the item, per tests with FILTERXML.
-                    result![row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
+                    result[row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
                         ? scalarResult
                         : arrayResult[0, 0];
                 }
+            }, ctx);
+
+            AnyValue InvokeForItem(int row, int column)
+            {
+                // One item can need a long time, and an array can have all its items in one row.
+                ctx.ThrowIfCancelled();
+                var itemArg = new AnyValue[items.Length];
+                for (var i = 0; i < itemArg.Length; ++i)
+                {
+                    ref var arg = ref items[i];
+                    if (HasResultForEachReference(i, items))
+                    {
+                        var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
+                        itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+                        continue;
+                    }
+
+                    if (!IsItemParameter(i, items.Length) || arg.IsLambda)
+                    {
+                        itemArg[i] = arg;
+                        continue;
+                    }
+
+                    var item = arg.GetArray()[row, column];
+                    itemArg[i] = keepsSingleValue && item.IsBlank && !isOmitted[i]
+                        ? new ScalarArray(item, 1, 1)
+                        : item.ToAnyValue();
+                }
+
+                return Invoke(ctx, itemArg);
             }
 
-            return references is not null ? new ReferencesArray(references) : new ConstArray(result!);
+            int GetDistinctHeight()
+            {
+                // Each item has its own random number, also for the same arguments. A lambda can also have random numbers.
+                if (_flags.HasFlag(FunctionFlags.Volatile) || LambdaParameter is not null)
+                    return totalRows;
+
+                var height = 0;
+                for (var i = 0; i < items.Length; ++i)
+                {
+                    if (HasResultForEachReference(i, items))
+                        return totalRows;
+
+                    if (IsItemParameter(i, items.Length) && !items[i].IsLambda)
+                        height = Math.Max(height, items[i].GetArray().DistinctHeight);
+                }
+
+                return height;
+            }
         }
 
         /// <summary>
