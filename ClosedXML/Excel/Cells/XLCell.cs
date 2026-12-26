@@ -1845,7 +1845,7 @@ namespace ClosedXML.Excel
             ArrayFormulaShiftCheck.ThrowIfClearSplits(this, XLClearOptions.Contents);
 
             // Create the copy of the array formula before the first change, because the parse can throw.
-            var arrayFormulaCopy = arrayFormula is null ? null : ArrayFormulaCopy.GetCopy(arrayFormula, source.Worksheet, Worksheet).GetArrayCopy(new Area(Point));
+            var arrayFormulaCopy = arrayFormula is null ? null : ArrayFormulaCopy.GetCopy(arrayFormula.GetArrayCopy(new Area(Point)), source.Worksheet, Worksheet);
             using (Worksheet.HoldTableFields(new Area(Point)))
             {
                 CopyFromInternal(source, options);

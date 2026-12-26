@@ -116,8 +116,8 @@ namespace ClosedXML.Excel
         internal readonly List<UnsupportedSheet> UnsupportedSheets = [];
 
         /// <summary>
-        /// The values of different workbooks. The first book has the number 1 in a formula. An item is <c>null</c>, if ClosedXML
-        /// can't read the values.
+        /// The values of different workbooks. The first book has the number 1 in a formula. An item is <c>null</c>, if the link has no
+        /// file of a workbook, for example a DDE link.
         /// </summary>
         internal readonly List<XLExternalBook?> ExternalBooks = [];
 
@@ -1384,17 +1384,34 @@ namespace ClosedXML.Excel
             if (ReferenceEquals(this, target) || ExternalBooks.Count == 0 || !formulaA1.Contains('['))
                 return formulaA1;
 
+            // The parser does not accept the equal sign, but the text of a data validation can have it.
+            var formula = formulaA1.TrimFormulaEqual();
+            var numbers = new HashSet<int>();
             try
             {
-                // The parser does not accept the equal sign, but the text of a data validation can have it.
-                var formula = formulaA1.TrimFormulaEqual();
-                var copiedFormula = FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, new ExternalBookNumberVisitor(number => target.GetNumberOfCopiedBook(this, number)));
-                return formula.Length < formulaA1.Length ? "=" + copiedFormula : copiedFormula;
+                // Read the complete formula first. An error at its end must not leave a new link in the target.
+                ModifyNumbers(number =>
+                {
+                    numbers.Add(number);
+                    return number;
+                });
             }
             catch (ParsingException)
             {
                 // The parser can't find the references of the formula, so its text stays the same.
                 return formulaA1;
+            }
+
+            var targetNumbers = numbers.ToDictionary(static number => number, number => target.GetNumberOfCopiedBook(this, number));
+            if (targetNumbers.All(static x => x.Key == x.Value))
+                return formulaA1;
+
+            var copiedFormula = ModifyNumbers(number => targetNumbers[number]);
+            return formula.Length < formulaA1.Length ? "=" + copiedFormula : copiedFormula;
+
+            string ModifyNumbers(Func<int, int> getNumber)
+            {
+                return FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, new ExternalBookNumberVisitor(getNumber));
             }
         }
 
@@ -1404,24 +1421,27 @@ namespace ClosedXML.Excel
             if (number < 1 || number > source.ExternalBooks.Count || source.ExternalBooks[number - 1] is not { File: { } file } book)
                 return number;
 
-            if (_copiedExternalBooks.TryGetValue(book, out var copied) && copied.Version == book.Version)
+            // A save can change the folder of a workbook.
+            if (_copiedExternalBooks.TryGetValue(book, out var copied) && copied.Version == book.Version && copied.SourcePath == source.FilePath && copied.TargetPath == FilePath)
                 return copied.Number;
 
-            var index = ExternalBooks.FindIndex(x => x?.File is { } other && string.Equals(other.Path.OriginalString, file.Path.OriginalString, StringComparison.OrdinalIgnoreCase));
+            // Without the folder of one workbook, only the text of a relative path is known. After the save, equal texts are the same file.
+            var absoluteFile = file.GetAbsolute(source.FilePath);
+            var index = ExternalBooks.FindIndex(x => x is { IsReadable: true, File: { } other } && (absoluteFile.Path.IsAbsoluteUri ? other.GetAbsolute(FilePath) : other) == absoluteFile);
             if (index < 0)
             {
                 index = ExternalBooks.Count;
-                ExternalBooks.Add(new XLExternalBook(_graphicEngine, file));
+                ExternalBooks.Add(new XLExternalBook(_graphicEngine, file.GetForCopy(source.FilePath, FilePath)));
             }
 
             if (ExternalBooks[index]!.AddContent(book))
                 _calcEngine?.OnExternalBookChanged(this);
 
-            _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version));
+            _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version, source.FilePath, FilePath));
             return index + 1;
         }
 
-        private sealed record CopiedExternalBook(int Number, int Version);
+        private sealed record CopiedExternalBook(int Number, int Version, string? SourcePath, string? TargetPath);
 
         internal XLIdManager ShapeIdManager
         {

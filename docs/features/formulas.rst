@@ -641,10 +641,12 @@ these values. It does not open the different workbook.
   needs more time and memory.
 * A structured reference to a table of the different workbook is ``#REF!``.
 * A copy of a formula to a different ``XLWorkbook`` keeps its file. The formula gets the number that the target has for the same
-  path. If the target does not have the file, the copy adds a link with its values. A path can be relative to the folder of the
-  workbook, and the copy keeps its text.
-* If a link has no file (DDE and OLE links), a copy of the formula keeps the old number. This also applies to a link that
-  ClosedXML can't read. In a new file, ClosedXML can't write such a link and the links after it. An example is a workbook from
+  file. If the target does not have the file, the copy adds a link with its values.
+* The path of a link can be relative to the folder of its workbook. If the target is in a different folder or has no file, the
+  new link has the absolute path. ClosedXML does not know the folder of a workbook that it loads from a stream. If the source has no
+  known folder, the copy compares and keeps the text of the path. So load both workbooks from files, if their paths are relative.
+* If a link has no file (DDE and OLE links), a copy of the formula keeps the old number. If the target has a link with this
+  number, the formula uses that link. In a new file, ClosedXML can't write a link without a file and the links after it. An example is a workbook from
   ``XLWorkbook.OpenFromTemplate``. A formula with such a link then has no file.
 
 Data table

@@ -35,8 +35,8 @@ internal sealed class ExternalLinkReader
     /// Read the book of an external reference.
     /// </summary>
     /// <returns>
-    /// <c>null</c>, if the part has no workbook or if the reader can't read it. The other content of the file stays usable, but
-    /// a formula with the reference can't be calculated.
+    /// <c>null</c>, if the part has no workbook. If the reader can't read the part, the book has the file, but no values. The other
+    /// content of the workbook stays usable, but a formula with the reference can't be calculated.
     /// </returns>
     internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader, IXLGraphicEngine? graphicEngine)
     {
@@ -64,8 +64,18 @@ internal sealed class ExternalLinkReader
             // The add of a sheet throws ArgumentException for a name that is not valid or that occurs two times.
         }
 
-        book?.Dispose();
-        return null;
+        using (book)
+        {
+            if (book?.File is not { } unreadableFile)
+                return null;
+
+            // A copy of a formula needs the file and the sheets, although the values are not known.
+            var unreadableBook = new XLExternalBook(graphicEngine, unreadableFile) { IsReadable = false };
+            foreach (var sheet in book.Sheets)
+                unreadableBook.AddSheet(sheet.Worksheet.Name);
+
+            return unreadableBook;
+        }
     }
 
     private void ReadBook()

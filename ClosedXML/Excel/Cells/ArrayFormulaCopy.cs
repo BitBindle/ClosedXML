@@ -68,10 +68,11 @@ namespace ClosedXML.Excel
                 if ((targetRange.Width > 1 || targetRange.Height > 1) && target.Tables.Any<XLTable>(table => table.RangeAddress.IsValid && table.Area.Intersects(targetRange)))
                     throw new InvalidOperationException($"The copy puts the array formula in {targetRange} over a table. A table cannot contain an array formula with more than one cell.");
 
-                copies.Add(GetCopy(arrayFormula, source, target).GetArrayCopy(targetRange));
+                copies.Add(arrayFormula.GetArrayCopy(targetRange));
             }
 
-            return copies;
+            // The copy can add a link to the target workbook, so do all checks before it.
+            return copies.ConvertAll(copy => GetCopy(copy, source, target));
         }
 
         /// <summary>

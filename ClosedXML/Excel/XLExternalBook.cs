@@ -28,6 +28,11 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
     internal IReadOnlyList<(string Name, uint? SheetIndex, string? RefersTo)> Names => _names;
 
     /// <summary>
+    /// Could the reader read the part of the book? If not, the book has no values and no names.
+    /// </summary>
+    internal bool IsReadable { get; init; } = true;
+
+    /// <summary>
     /// The number of the changes by <see cref="AddContent"/>. A book that comes from the file of the workbook has the number 0.
     /// </summary>
     internal int Version { get; private set; }
@@ -257,10 +262,3 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
         }
     }
 }
-
-/// <summary>
-/// The relationship to the file of a different workbook.
-/// </summary>
-/// <param name="Path">The path of the file. It can be relative to the file with the formulas.</param>
-/// <param name="RelationshipType">The type of the relationship. Excel has a different type for each kind of path.</param>
-internal sealed record XLExternalFile(Uri Path, string RelationshipType);

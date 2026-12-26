@@ -210,6 +210,140 @@ public class ExternalLinkCopyTests
         Assert.AreEqual(true, loaded.Worksheet(1).Cell("A1").Value);
     }
 
+    // The path of a link is relative to the folder of its workbook. The first folder has the source.
+    [TestCase("Jan", "data 1#.xlsx", "data 1#.xlsx", "[1]", "data 1#.xlsx")]
+    [TestCase("Jan", "other.xlsx", "data.xlsx", "[2]", "other.xlsx;data.xlsx")]
+    [TestCase("Feb", "data.xlsx", "data.xlsx", "[2]", "data.xlsx;*/Jan/data.xlsx")]
+    [TestCase("Feb", "../jan/data 1#.xlsx", "data 1#.xlsx", "[1]", "../jan/data 1#.xlsx")]
+    [TestCase("Feb", "data.xlsx", "../50%2.xlsx", "[2]", "data.xlsx;../50%2.xlsx")]
+    [TestCase(null, "data.xlsx", "../50%2.xlsx", "[2]", "data.xlsx;*/50%2.xlsx")]
+    [TestCase(null, "data.xlsx", "data.xlsx", "[2]", "data.xlsx;*/Jan/data.xlsx")]
+    public void Copy_keeps_the_file_of_a_relative_path(string targetFolder, string targetPath, string sourcePath, string number, string paths)
+    {
+        var root = Directory.CreateTempSubdirectory("closed xml#");
+        try
+        {
+            using var source = new XLWorkbook(CreateFileInFolder("Jan", sourcePath));
+            using var target = targetFolder is null ? Load(GetLink(targetPath)) : new XLWorkbook(CreateFileInFolder(targetFolder, targetPath));
+            source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!A1";
+
+            target.Worksheet(1).Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+            Assert.AreEqual(number + "Sheet1!A1", target.Worksheet(1).Cell("A1").FormulaA1);
+            using var stream = new MemoryStream();
+            target.SaveAs(stream, validate: true);
+            var expected = paths.Split(';').Select(path => path.StartsWith('*') ? new Uri(root.FullName + path[1..]).AbsoluteUri : Escape(path));
+            CollectionAssert.AreEqual(expected, GetPaths(stream));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+
+        string CreateFileInFolder(string folder, string path)
+        {
+            var file = Path.Combine(root.CreateSubdirectory(folder).FullName, Guid.NewGuid() + ".xlsx");
+            using var stream = CreateFile(GetLink(path));
+            File.WriteAllBytes(file, stream.ToArray());
+            return file;
+        }
+
+        static Link GetLink(string path) => BookA with { Path = Escape(path) };
+
+        static string Escape(string path) => string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
+    }
+
+    [Test]
+    public void Copy_after_a_save_to_a_different_folder_uses_the_new_folder()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sourcePath = Path.Combine(root.CreateSubdirectory("Jan").FullName, "source.xlsx");
+            using (var stream = CreateFile(BookA))
+                File.WriteAllBytes(sourcePath, stream.ToArray());
+
+            using var source = new XLWorkbook(sourcePath);
+            source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$1";
+            using var target = new XLWorkbook();
+            target.AddWorksheet().Cell("B1").Value = 1;
+            target.SaveAs(Path.Combine(root.FullName, "Jan", "target.xlsx"));
+            target.Worksheet(1).Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+            target.SaveAs(Path.Combine(root.CreateSubdirectory("Feb").FullName, "target.xlsx"));
+
+            target.Worksheet(1).Cell("A2").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+            Assert.AreEqual("[1]Sheet1!$A$1", target.Worksheet(1).Cell("A1").FormulaA1);
+            Assert.AreEqual("[2]Sheet1!$A$1", target.Worksheet(1).Cell("A2").FormulaA1);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [TestCase("https://example.com/a.xlsx", PathType)]
+    [TestCase("a.xlsx", "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlStartup")]
+    [TestCase("a%00.xlsx", PathType)]
+    public void Path_that_is_not_relative_to_the_workbook_stays(string path, string type)
+    {
+        var file = new XLExternalFile(new Uri(path, UriKind.RelativeOrAbsolute), type);
+
+        Assert.AreSame(file, file.GetAbsolute(Path.Combine(Path.GetTempPath(), "b.xlsx")));
+    }
+
+    [Test]
+    public void Files_are_equal_with_the_same_type_and_path()
+    {
+        var file = new XLExternalFile(new Uri("a.xlsx", UriKind.Relative), PathType);
+
+        Assert.AreEqual(file, new XLExternalFile(new Uri("A.xlsx", UriKind.Relative), PathType));
+        Assert.AreEqual(file.GetHashCode(), new XLExternalFile(new Uri("A.xlsx", UriKind.Relative), PathType).GetHashCode());
+        Assert.AreNotEqual(file, file with { RelationshipType = PathType + "/xlStartup" });
+        Assert.AreNotEqual(file, new XLExternalFile(new Uri("b.xlsx", UriKind.Relative), PathType));
+        Assert.False(file.Equals(null));
+    }
+
+    [Test]
+    public void Copy_keeps_the_file_of_a_link_that_is_not_readable()
+    {
+        // The second sheet has the name of the first one.
+        var link = new Link("a.xlsx", BookA.Content.Replace("My Sheet", "Sheet1"));
+        using var source = Load(link);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$1";
+        using var target = Load(BookB, link);
+        var ws = target.Worksheet(1);
+
+        ws.Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+        Assert.AreEqual("[3]Sheet1!$A$1", ws.Cell("A1").FormulaA1);
+        Assert.Throws<NotImplementedException>(() => _ = ws.Cell("A1").Value);
+        using var stream = new MemoryStream();
+        target.SaveAs(stream);
+        CollectionAssert.AreEqual(new[] { "b.xlsx", "a.xlsx", "a.xlsx" }, GetPaths(stream));
+
+        using var readable = Load(BookA);
+        readable.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$1";
+        ws.Cell("A2").CopyFrom(readable.Worksheet(1).Cell("A1"));
+        Assert.AreEqual("[3]Sheet1!$A$1", ws.Cell("A2").FormulaA1);
+        Assert.AreEqual(1.5, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Copy_that_throws_adds_no_link()
+    {
+        using var source = Load(BookA);
+        source.Worksheet(1).Range("A1:A2").FormulaArrayA1 = "[1]Sheet1!A1:A2";
+        source.Worksheet(1).Range("B1:B2").FormulaArrayA1 = "[1]Sheet1!A1:A2";
+        using var target = new XLWorkbook();
+        var ws = target.AddWorksheet();
+        ws.Cell("B1").InsertTable(new[] { 1, 2 });
+
+        Assert.Throws<InvalidOperationException>(() => ws.Cell("A1").CopyFrom(source.Worksheet(1).Range("A1:B2")));
+
+        Assert.IsEmpty(target.ExternalBooks);
+    }
+
     [Test]
     public void Copy_adds_the_missing_values_to_a_link_for_the_same_file()
     {
