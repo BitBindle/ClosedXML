@@ -693,7 +693,11 @@ namespace ClosedXML.Excel
 
             ForgetFieldNames();
             OnChanged();
-            RenameRemovedFields();
+
+            // As after a delete of columns, the sort does not change the formulas for a removed table. The garbage collector can
+            // remove such a table, so the result would depend on it.
+            if (IsInTables)
+                RenameRemovedFields();
         }
 
         /// <summary>
