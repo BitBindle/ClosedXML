@@ -27,10 +27,6 @@ namespace ClosedXML.Excel
     [DebuggerDisplay("Cell:{Range} - Type: {Type} - Formula: {A1}")]
     internal sealed class XLCellFormula
     {
-        /// <summary>
-        /// This is only a placeholder, so the data table formula looks like array formula for saving code.
-        /// The first argument of a table with two inputs is <see cref="Input2"/>, the second one is <see cref="Input1"/>.
-        /// </summary>
         private Point _input1;
         private Point _input2;
         private FormulaFlags _flags;
@@ -106,7 +102,7 @@ namespace ClosedXML.Excel
         internal Boolean Input1Deleted => _flags.HasFlag(FormulaFlags.Input1Deleted);
 
         /// <summary>
-        /// Returns true, if data table formula has its input1 deleted.
+        /// Returns true, if data table formula has its input2 deleted.
         /// This property is meaningless, if called for non-data-table formula.
         /// </summary>
         internal Boolean Input2Deleted => _flags.HasFlag(FormulaFlags.Input2Deleted);
