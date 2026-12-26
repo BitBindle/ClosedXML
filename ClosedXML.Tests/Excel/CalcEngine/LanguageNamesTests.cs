@@ -107,7 +107,7 @@ internal class LanguageNamesTests
         using var wb = new XLWorkbook();
         var cell = wb.AddWorksheet().Cell("A1");
         cell.Value = new DateTime(2023, 3, 2);
-        foreach (var format in new[] { "[$-7B]mmmm", "[$-F47B]mmmm" })
+        foreach (var format in new[] { "[$-7B]mmmm", "[$-F47B]mmmm", "[$-400]mmmm", "[$-800]mmmm" })
         {
             cell.Style.NumberFormat.Format = format;
             Assert.AreEqual("März", cell.GetFormattedString());
@@ -142,11 +142,13 @@ internal class LanguageNamesTests
     [TestCase(43585, "[$-411]ggge", "平成31")]
     [TestCase(43586, "[$-411]g", "R")]
     [TestCase(43586, "[$-411]ggge", "令和1")]
+    [TestCase(43586, "[$-30411]ggge", "令和1")]
+    [TestCase(43586, "[$-30409]ggge", "令和1")]
     // Only Japanese has eras.
     [TestCase(43586, "[$-407]gggd", "1")]
     [TestCase(43586, "[$411-407]gggd", "4111")]
     [Issue("380")]
-    public void Japanese_language_shows_the_era(double date, string format, string expected)
+    public void Japanese_language_or_calendar_shows_the_era(double date, string format, string expected)
     {
         Assert.AreEqual(expected, Format(date, format));
     }

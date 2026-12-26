@@ -10,8 +10,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
 /// The names of months and days that Excel writes for a language in a number format, e.g. <c>[$-407]mmm</c>. The class also has
-/// the texts for the morning and the afternoon. .NET has other names for many languages. The names are the recorded results of Excel in the project
-/// DnaCalc. The file <c>THIRD-PARTY-NOTICES.md</c> has its license.
+/// the texts for the morning and the afternoon. .NET has other names for many languages. The names are the recorded results of
+/// Excel in the project DnaCalc. The file <c>THIRD-PARTY-NOTICES.md</c> has its license.
 /// </summary>
 internal static partial class LanguageNames
 {
@@ -47,14 +47,18 @@ internal static partial class LanguageNames
     }
 
     /// <summary>
-    /// Is the token of a number format the language of Japan? Only this language has the years of the Japanese eras.
+    /// Does the token of a number format have the years of the Japanese eras? They are for the language of Japan, or for the
+    /// calendar 3 with each language.
     /// </summary>
     internal static bool IsJapanese(ReadOnlySpan<char> token)
     {
         const int japanese = 0x411;
         const int languageBits = 0xFFFFFF;
+        const int calendarBits = 0x7F0000;
+        const int eraCalendar = 0x030000;
         return token.StartsWith("$") &&
-               int.TryParse(token[(token.IndexOf('-') + 1)..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) && (id & languageBits) == japanese;
+               int.TryParse(token[(token.IndexOf('-') + 1)..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) &&
+               ((id & languageBits) == japanese || (id & calendarBits) == eraCalendar);
     }
 
     /// <summary>

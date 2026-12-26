@@ -658,7 +658,7 @@ internal static partial class LanguageNames
         6,406,da,da-DK;12;13;14;15;AM|PM
         7,407,de,de-DE;16;17;18;19;AM|PM
         8,408,el,el-GR;20;21;22;23;πμ|μμ
-        9,66,69,71,7F,409,466,469,471,800,809,C09,1009,2409,3409,3809,4009,4409,4C09,en,en-AU,en-CA,en-CB,en-GB,en-IN,en-PH,en-US,und;24;25;26;27;AM|PM
+        9,66,69,71,7F,409,466,469,471,809,C09,1009,2409,3409,3809,4009,4409,4C09,en,en-AU,en-CA,en-CB,en-GB,en-IN,en-PH,en-US,und;24;25;26;27;AM|PM
         A,es;28;29;30;31;a. m.|p. m.
         B,40B,fi,fi-FI;32;33;34;35;ap.|ip.
         C,40C,80C,C0C,100C,140C,180C,1C0C,200C,240C,280C,300C,340C,3C0C,fr,fr-BE,fr-CA,fr-CH,fr-FR,fr-LU,fr-MC;36;37;38;39;AM|PM

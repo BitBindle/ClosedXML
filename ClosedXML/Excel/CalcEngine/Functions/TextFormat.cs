@@ -28,7 +28,8 @@ internal sealed class TextFormat
     private string? _numerator;
 
     /// <summary>
-    /// The character in both formats for a slash that is not the slash of the fraction, e.g. in <c>0 1/8" km/h"</c>.
+    /// The character in the formats for a slash that is not the slash of the fraction, e.g. in <c>0 1/8" km/h"</c>. It is
+    /// <c>'\0'</c>, if the format has no such slash.
     /// </summary>
     private char _literalSlash;
     private readonly LocaleCultureResolver? _resolver;
@@ -76,13 +77,10 @@ internal sealed class TextFormat
         if (_isFraction)
             text = LimitFraction(text, number < 0);
 
-        if (_fractionFormat is null)
-            return text;
-
-        if (text.Contains('/'))
+        if (_fractionFormat is not null && text.Contains('/'))
             text = ReplaceNumerator(_fractionFormat.Format(number, culture, use1904DateSystem));
 
-        return text.Replace(_literalSlash, '/');
+        return _literalSlash == default ? text : text.Replace(_literalSlash, '/');
     }
 
     /// <summary>
@@ -202,6 +200,7 @@ internal sealed class TextFormat
         var isJapanese = culture.TwoLetterISOLanguageName == "ja";
         var numerator = default(Range);
         var hasFixedDenominator = false;
+        var slashIndex = 0;
         var result = new StringBuilder(text.Length + 8);
         var section = new Section();
         for (var i = 0; i < text.Length;)
@@ -277,7 +276,8 @@ internal sealed class TextFormat
                     section.AddSlash(text, i);
                     hasFraction = true;
                     numerator = GetFixedNumerator(result);
-                    hasFixedDenominator = IsFixedDenominator(text.AsSpan(i + 1));
+                    hasFixedDenominator = IsFixedDenominator(text.AsSpan(i + 1).TrimStart(' '));
+                    slashIndex = result.Length;
                     result.Append('/');
                     break;
 
@@ -312,10 +312,14 @@ internal sealed class TextFormat
             result.Append("\"\"");
 
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
-        var format = new TextFormat(new NumberFormat(result.ToString()), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, showsSignOfSmallNumber);
+        var formatText = result.ToString();
+        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, showsSignOfSmallNumber);
         format._isFraction = !hasSections && !format.IsDate && section.HasOneSlash;
         format._hasFixedDenominator = hasFixedDenominator;
-        return format._isFraction && !numerator.Equals(default) ? format.WithNumerator(result.ToString(), numerator) : format;
+        if (format._isFraction)
+            format.SetFraction(formatText, slashIndex, numerator);
+
+        return format;
     }
 
     /// <summary>
@@ -343,21 +347,30 @@ internal sealed class TextFormat
     }
 
     /// <summary>
-    /// Excel shows the numerator of the format, but only if the value has a fraction. The library calculates a numerator.
+    /// Prepare the format, so that the result has only the slash of the fraction. Excel shows the numerator of the format, but
+    /// only if the value has a fraction. The library calculates a numerator.
     /// </summary>
-    private TextFormat WithNumerator(string format, Range numerator)
+    private void SetFraction(string format, int slashIndex, Range numerator)
     {
-        const char firstPrivateCharacter = '\uE000';
-        _literalSlash = firstPrivateCharacter;
-        while (format.Contains(_literalSlash))
-            _literalSlash++;
+        if (format.AsSpan().Count('/') > 1)
+        {
+            const char firstPrivateCharacter = '\uE000';
+            _literalSlash = firstPrivateCharacter;
+            while (format.Contains(_literalSlash))
+                _literalSlash++;
 
-        var start = format[..numerator.Start].Replace('/', _literalSlash);
-        var end = "/" + format[(numerator.End.Value + 1)..].Replace('/', _literalSlash);
+            format = $"{format[..slashIndex].Replace('/', _literalSlash)}/{format[(slashIndex + 1)..].Replace('/', _literalSlash)}";
+            _format = new NumberFormat(format);
+        }
+
+        if (numerator.Equals(default))
+            return;
+
+        var start = format[..numerator.Start];
+        var end = format[slashIndex..];
         _numerator = format[numerator];
         _format = new NumberFormat(start + "#" + end);
         _fractionFormat = new NumberFormat(start + "?" + end);
-        return this;
     }
 
     /// <summary>
