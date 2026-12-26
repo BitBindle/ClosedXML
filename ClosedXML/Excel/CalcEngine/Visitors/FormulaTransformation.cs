@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using ClosedXML.Parser;
@@ -46,6 +48,99 @@ internal static partial class FormulaTransformation
             // an unparsable formula with a future function.
             return formula;
         }
+    }
+
+    /// <summary>
+    /// Add the brackets of a file to a reference to a full table, e.g. <c>SUM(T)</c> to <c>SUM(T[])</c>. A defined name with the
+    /// same text stays.
+    /// </summary>
+    /// <param name="formula">The formula in A1 form. The names of <c>LET</c> and <c>LAMBDA</c> already have their prefix.</param>
+    /// <param name="workbook">The workbook with the tables.</param>
+    /// <param name="sheet">The sheet of the formula, or null for a formula of the workbook.</param>
+    internal static string AddTableBrackets(string formula, XLWorkbook workbook, XLWorksheet? sheet)
+    {
+        // Most formulas have no name of a table, so don't parse them.
+        if (!MightContainTable(formula, workbook))
+            return formula;
+
+        // The evaluation accepts the equals sign, but the parser doesn't.
+        var tables = new TableVisitor(workbook, sheet);
+        var modified = formula.StartsWith('=')
+            ? "=" + XLCellFormula.ShiftText(formula[1..], string.Empty, new Point(1, 1), tables)
+            : XLCellFormula.ShiftText(formula, string.Empty, new Point(1, 1), tables);
+
+        // The converter also changes the text of a reference, e.g. 'Sheet1'!A1 to Sheet1!A1.
+        return tables.HasReplaced ? modified : formula;
+    }
+
+    /// <summary>
+    /// Does the name mean a table? A name in a sheet can have the text of a table, and it has priority.
+    /// </summary>
+    internal static bool IsTable(string name, XLWorkbook workbook, XLWorksheet? sheet)
+    {
+        return workbook.TryGetTable(name, out _) &&
+               !workbook.DefinedNamesInternal.Contains(name) &&
+               sheet?.DefinedNames.Contains(name) != true;
+    }
+
+    private static bool MightContainTable(ReadOnlySpan<char> formula, XLWorkbook workbook)
+    {
+        if (!workbook.WorksheetsInternal.Any<XLWorksheet>(static x => x.Tables.Any<XLTable>()))
+            return false;
+
+        var brackets = 0;
+        for (var i = 0; i < formula.Length;)
+        {
+            var c = formula[i];
+            if (brackets > 0 || c == '[')
+            {
+                // An apostrophe in brackets is before a special character of a column name, e.g. T['[a].
+                if (c == '\'')
+                    i++;
+                else if (c == '[')
+                    brackets++;
+                else if (c == ']')
+                    brackets--;
+
+                i++;
+            }
+            else if (c is '"' or '\'')
+            {
+                // A text, or the name of a sheet.
+                var length = formula[(i + 1)..].IndexOf(c);
+                i = length < 0 ? formula.Length : i + length + 2;
+            }
+            else if (IsNameCharacter(c))
+            {
+                var start = i;
+                while (i < formula.Length && IsNameCharacter(formula[i]))
+                    i++;
+
+                // A function, a sheet or a table with a column has one of the characters.
+                var isOther = char.IsAsciiDigit(c) || (i < formula.Length && formula[i] is '(' or '!' or '[');
+                if (!isOther && HasTable(workbook, formula[start..i]))
+                    return true;
+            }
+            else
+            {
+                i++;
+            }
+        }
+
+        return false;
+
+        static bool HasTable(XLWorkbook workbook, ReadOnlySpan<char> name)
+        {
+            foreach (var sheet in workbook.WorksheetsInternal)
+            {
+                if (sheet.Tables.Contains(name))
+                    return true;
+            }
+
+            return false;
+        }
+
+        static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark || c is '_' or '.' or '\\' or '?';
     }
 
     /// <summary>
@@ -135,7 +230,7 @@ internal static partial class FormulaTransformation
         while (i < formula.Length)
         {
             var c = formula[i];
-            if (c == '"' || (c == '\'' && brackets == 0))
+            if (c is '"' or '\'' && brackets == 0)
             {
                 // Two quotes in a text or a name are one quote. The loop reads them as the end and a new start.
                 var end = formula.IndexOf(c, i + 1);
@@ -219,6 +314,23 @@ internal static partial class FormulaTransformation
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Adds the brackets to the names of tables.
+    /// </summary>
+    private sealed class TableVisitor(XLWorkbook workbook, XLWorksheet? sheet) : ColumnKeepingVisitor
+    {
+        internal bool HasReplaced { get; private set; }
+
+        public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
+        {
+            if (!IsTable(name.ToString(), workbook, sheet))
+                return base.Name(ctx, range, name);
+
+            HasReplaced = true;
+            return ReplaceUnary(ctx, range, $"{name}[]");
+        }
     }
 
     /// <summary>
