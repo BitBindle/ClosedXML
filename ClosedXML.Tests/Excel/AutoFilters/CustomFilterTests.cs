@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -43,6 +44,16 @@ namespace ClosedXML.Tests.Excel.AutoFilters
                 .AddTrue("an", "banana", "ant", "pecan")
                 .AddFalse("apple")
                 .AssertVisibility();
+        }
+
+        /// <summary>
+        /// A formula uses only the first 15 digits of a text.
+        /// </summary>
+        [Test]
+        [Issue("340")]
+        public void Loaded_number_keeps_17_digits()
+        {
+            Assert.AreEqual(0.12345678901234568, XLCellValue.FromText("0.12345678901234568", CultureInfo.InvariantCulture).GetNumber());
         }
 
         [Test]

@@ -49,6 +49,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"a\"&\"b\"")]
         [TestCase("TEXT(1,\"0\")", Locale)]
         [TestCase("TEXT(\"abc\",\"0\")")]
+        [TestCase("TEXT(\"abc\",\">@<\")")]
+        [TestCase("TEXT(\"abc\",\"[Red]@\")", Locale)]
+        [TestCase("IFERROR(TEXT(\"abc\",\"[Rot]@\"),0)", Locale)]
+        // The separators of the culture decide if the text is 0 or an error.
+        [TestCase("NUMBERVALUE(\",,\")", Locale)]
+        [TestCase("NUMBERVALUE(\",,\",\".\")", Locale)]
+        [TestCase("NUMBERVALUE(\",,\",\".\",\",\")")]
+        [TestCase("NUMBERVALUE(\" \")")]
+        [TestCase("IFERROR(NUMBERVALUE(\"abc\"),0)")]
         [TestCase("FIXED(1)", Locale)]
         [TestCase("DOLLAR(1)", Locale)]
         // A text read as a logical value.
