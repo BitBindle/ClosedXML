@@ -2195,9 +2195,7 @@ namespace ClosedXML.Excel
             if (range.RowCount() == 1 && hasHeaderRow && !hasOwnFields)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
-                var newArea = ClosedXML.Excel.Area.FromRangeAddress(rangeAddress);
-                var insert = new XLCellShift(this, newArea.SliceFromBottom(1), IsInsert: true, IsRowShift: true);
-                TableOverlapCheck.ThrowIfTablesOverlap(this, [insert], newArea: newArea);
+                ThrowIfDataRowCannotBeInserted(ClosedXML.Excel.Area.FromRangeAddress(range.RangeAddress));
                 range.InsertRowsBelow(1);
             }
             else
@@ -2468,13 +2466,11 @@ namespace ClosedXML.Excel
                 throw new InvalidOperationException($"This cell '{origin}' is already part of a table.");
 
             var (rows, propCount) = GetInsertedRows(reader, addHeadings, transpose);
-            if (createTable)
-                rows = ThrowIfInsertedTableHasArrayFormula(origin, rows, propCount);
-
+            rows = CheckInsertedTable(origin, rows, propCount, createTable);
             var range = InsertData(origin, rows, propCount);
 
             if (createTable)
-                // Create a table and save it in the file. The check of array formulas is done.
+                // Create a table and save it in the file. The checks of the area are done.
                 return Table(range, tableName ?? TableNameGenerator.GetNewTableName(Workbook), addToTables: true, setAutofilter: true, checkExcelNameRules: true);
             else
                 // Create a table, but keep it in memory. Saved file will contain only "raw" data and column headers
@@ -2488,17 +2484,22 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Throw when the table of the inserted data has cells of an array formula or a data table with more than one cell.
+        /// Check the area of the table of the inserted data before the insert writes a cell. The table must not overlap a
+        /// different table or the filter of the sheet. A table of the file must not have cells of an array formula or a data
+        /// table with more than one cell.
         /// </summary>
         /// <remarks>
-        /// The source of the rows can allow only one read. The method reads the rows into a list only when an
+        /// The source of the rows can allow only one read. The method reads the rows into a list only when a table, a filter, an
         /// array formula or a data table is below and to the right of the origin.
         /// </remarks>
         /// <returns>The rows to insert.</returns>
-        private IEnumerable<IEnumerable<XLCellValue>> ThrowIfInsertedTableHasArrayFormula(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount)
+        private IEnumerable<IEnumerable<XLCellValue>> CheckInsertedTable(Point origin, IEnumerable<IEnumerable<XLCellValue>> rows, Int32 propCount, Boolean createTable)
         {
             var reachableArea = new ClosedXML.Excel.Area(origin, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber));
-            if (!ArrayFormulaShiftCheck.HasArrayFormulaWithMoreThanOneCell(this, reachableArea))
+            var isAreaFree = !Tables.Any<XLTable>(table => table.RangeAddress.IsValid && table.Area.Intersects(reachableArea)) &&
+                             !(AutoFilter.IsEnabled && AutoFilter.Range is { RangeAddress.IsValid: true } filterRange && ClosedXML.Excel.Area.FromRangeAddress(filterRange.RangeAddress).Intersects(reachableArea)) &&
+                             !ArrayFormulaShiftCheck.HasArrayFormulaWithMoreThanOneCell(this, reachableArea);
+            if (isAreaFree)
                 return rows;
 
             // The same size as the area of InsertData. The insert pads each row to the number of properties.
@@ -2506,8 +2507,26 @@ namespace ClosedXML.Excel
             var width = rowList.Aggregate(Math.Max(propCount, 1), static (max, row) => Math.Max(max, row.Count));
             var lastRow = Math.Min(origin.Row + Math.Max(rowList.Count, 1) - 1, XLHelper.MaxRowNumber);
             var lastColumn = Math.Min(origin.Column + width - 1, XLHelper.MaxColumnNumber);
-            ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, new ClosedXML.Excel.Area(origin, new Point(lastRow, lastColumn)));
+            var area = new ClosedXML.Excel.Area(origin, new Point(lastRow, lastColumn));
+            if (createTable)
+                ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(this, area);
+
+            CheckRangeNotOverlappingOtherEntities(_rangeFactory.CreateRange(XLRangeAddress.FromSheetRange(this, area)));
+            if (area.Height == 1 && area.BottomRow < XLHelper.MaxRowNumber)
+                ThrowIfDataRowCannotBeInserted(area);
+
             return rowList;
+        }
+
+        /// <summary>
+        /// Throw when a new table can't get a data row below its only row.
+        /// </summary>
+        private void ThrowIfDataRowCannotBeInserted(Area headerRow)
+        {
+            var newArea = new Area(headerRow.FirstPoint, new Point(headerRow.BottomRow + 1, headerRow.RightColumn));
+            ArrayFormulaShiftCheck.ThrowIfInsertSplits(this, rows: true, newArea.BottomRow, 1, newArea.LeftColumn, newArea.RightColumn);
+            var insert = new XLCellShift(this, newArea.SliceFromBottom(1), IsInsert: true, IsRowShift: true);
+            TableOverlapCheck.ThrowIfTablesOverlap(this, [insert], newArea: newArea);
         }
 
         internal static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)

@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
@@ -298,6 +299,72 @@ public class TableOverlapTests
 
         string GetTables() => string.Join(',', ws.Tables.Select(table => $"{table.Name}={table.RangeAddress}/{table.ShowTotalsRow}"));
     }
+
+    // The table Other has blank cells in its first column. The insert has a formula and a value in its cells.
+    [TestCase("A5:B7", "B5", 1, 0, true)]
+    [TestCase("A5:B7", "B5", 1, 0, false)]
+    [TestCase("B7:C9", "A5", 3, 4, true)]
+    [TestCase("B7:C9", "A5", 3, 4, false)]
+    [TestCase("C7:D9", "A5", 3, 4, true)]
+    [Issue("354")]
+    public void Insert_of_a_table_does_not_write_if_a_different_table_is_in_the_way(string otherAddress, string origin, int width, int count, bool createTable)
+    {
+        using var wb = CreateWorkbook("E1:E3", otherAddress);
+        var ws = wb.Worksheet(1);
+        var other = wb.Table("Other");
+        other.ShowHeaderRow = false;
+        other.DataRange!.FirstColumn().Clear(XLClearOptions.Contents);
+        ws.Cell(origin).FormulaA1 = "1+1";
+        wb.RecalculateAllFormulas();
+        var state = GetState(wb);
+        using var data = new DataTable();
+        foreach (var column in Enumerable.Range(1, width))
+            data.Columns.Add($"New{column}", typeof(int));
+
+        foreach (var row in Enumerable.Range(1, count))
+            data.Rows.Add(Enumerable.Repeat((object)row, width).ToArray());
+
+        Assert.Throws<InvalidOperationException>(() => ws.Cell(origin).InsertTable(data, "New", createTable));
+
+        Assert.AreEqual(state, GetState(wb));
+        Assert.AreEqual("1+1", ws.Cell(origin).FormulaA1);
+        AssertCanLoad(wb);
+    }
+
+    [Test]
+    [Issue("354")]
+    public void Insert_of_a_table_does_not_write_if_a_filter_or_an_array_formula_is_in_the_way([Values] bool isFilter)
+    {
+        using var wb = CreateWorkbook("E1:E3", "E6:E8");
+        var ws = wb.Worksheet(1);
+        if (isFilter)
+            ws.Range("B2:C4").SetAutoFilter();
+        else
+            ws.Range("B3:C4").FormulaArrayA1 = "1+1";
+
+        wb.RecalculateAllFormulas();
+        var state = GetState(wb);
+
+        // The data row of the table would move only one column of the array formula.
+        Assert.Throws<InvalidOperationException>(() => ws.Cell(isFilter ? "B2" : "B1").InsertTable(Array.Empty<Item>(), createTable: false));
+
+        Assert.AreEqual(state, GetState(wb));
+    }
+
+    [Test]
+    [Issue("354")]
+    public void Insert_of_a_table_without_records_moves_a_table_below()
+    {
+        using var wb = CreateWorkbook("E1:E3", "B6:B8");
+        var ws = wb.Worksheet(1);
+
+        Assert.AreEqual("B5:B6", ws.Cell("B5").InsertTable(Array.Empty<Item>()).RangeAddress.ToString());
+
+        Assert.AreEqual("B7:B9", wb.Table("Other").RangeAddress.ToString());
+        AssertCanLoad(wb);
+    }
+
+    private sealed record Item(int Number);
 
     private static XLWorkbook CreateWorkbook(string address, string otherAddress, Action<IXLWorksheet> prepare = null)
     {

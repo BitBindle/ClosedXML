@@ -7,7 +7,8 @@ namespace ClosedXML.Excel
     /// <summary>
     /// Stops an insert, a delete, a clear or a write that changes only part of an array formula or a data table.
     /// Excel does not allow these operations, because the cells of an array formula must stay
-    /// together as one rectangle.
+    /// together as one rectangle. The checks of an insert and of a delete also stop a change that puts two tables on the
+    /// same cells. See <see cref="TableOverlapCheck"/>.
     /// </summary>
     /// <remarks>
     /// The check uses lines and a cross span. For rows, a line is a row and the cross span is a
@@ -16,7 +17,7 @@ namespace ClosedXML.Excel
     internal static class ArrayFormulaShiftCheck
     {
         /// <summary>
-        /// Throw when an insert moves only part of an array formula.
+        /// Throw when an insert moves only part of an array formula or puts a table on cells of a different table.
         /// </summary>
         /// <param name="sheet">The sheet of the insert.</param>
         /// <param name="rows"><c>true</c> when the insert moves cells down, <c>false</c> when it moves cells right.</param>
@@ -24,7 +25,7 @@ namespace ClosedXML.Excel
         /// <param name="numberOfLines">The number of inserted lines.</param>
         /// <param name="crossFirst">The first line of the cross span that moves.</param>
         /// <param name="crossLast">The last line of the cross span that moves.</param>
-        /// <exception cref="InvalidOperationException">The insert moves only part of an array formula.</exception>
+        /// <exception cref="InvalidOperationException">The insert moves only part of an array formula or puts a table on cells of a different table.</exception>
         internal static void ThrowIfInsertSplits(XLWorksheet sheet, bool rows, int firstLine, int numberOfLines, int crossFirst, int crossLast)
         {
             if (sheet.ArrayFormulaChecksSuspended > 0)
@@ -64,12 +65,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Throw when a delete moves or deletes only part of an array formula.
+        /// Throw when a delete moves or deletes only part of an array formula or puts a table on cells of a different table.
         /// </summary>
         /// <param name="sheet">The sheet of the delete.</param>
         /// <param name="rows"><c>true</c> when the delete moves cells up, <c>false</c> when it moves cells left.</param>
         /// <param name="deleted">The deleted cells.</param>
-        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula.</exception>
+        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or puts a table on cells of a different table.</exception>
         internal static void ThrowIfDeleteSplits(XLWorksheet sheet, bool rows, Area deleted)
         {
             if (sheet.ArrayFormulaChecksSuspended > 0)
@@ -105,7 +106,7 @@ namespace ClosedXML.Excel
         /// <c>false</c> when the caller deletes the range objects, because the sheet moves a range object after each delete.
         /// </param>
         /// <returns>An object that resumes the check when you dispose it, or <c>null</c> for one part.</returns>
-        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula.</exception>
+        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or puts a table on cells of a different table.</exception>
         internal static IDisposable? BeginDeleteOfParts(IReadOnlyList<XLRangeBase> parts, bool rows, bool byFirstLineNumber)
         {
             // An earlier delete can make a range object not valid. The delete of that part does not change the cells.

@@ -58,7 +58,7 @@ internal sealed class InsertedRows
             if (!otherTable.ShowHeaderRow || !otherTable.RangeAddress.IsValid)
                 continue;
 
-            // The insert moves a table below. If it can't move the table, the new rows are not in the sheet.
+            // The insert moves a table below. If the new rows would be on such a table, an earlier check already threw.
             if (otherTable.Area.LeftColumn <= area.RightColumn)
                 continue;
 
