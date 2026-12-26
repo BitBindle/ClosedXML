@@ -49,6 +49,10 @@ non-trivial problem that is out of scope of ClosedXML.
 The font measurements is mostly used by ``AdjustToContent``. Image reading
 detects size and format of images added to workbook.
 
+If the graphic engine throws an ``ArgumentException`` for an image of a loaded file, the workbook does not have this
+picture. The same applies if the file does not have the image. A save keeps the picture in the file. A copy of the sheet and
+a workbook from a template do not have the picture. ``AddPicture`` throws the exception.
+
 Engine Creation
 ===============
 
