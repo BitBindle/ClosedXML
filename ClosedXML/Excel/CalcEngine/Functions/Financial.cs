@@ -243,6 +243,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (guess <= -1)
                 return XLError.IncompatibleValue;
 
+            // Excel returns an error value, but not the error of the only cell.
+            if (values.TryPickSingleError(ctx, out var singleError))
+                return values.IsError ? singleError : XLError.IncompatibleValue;
+
             if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
 
@@ -537,6 +541,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (!GetDatedCashFlows(ctx, values, dates, isXnpv: false).TryPickT0(out var cashFlows, out var error))
                 return error;
+
+            if (cashFlows.Count == 1)
+                return XLError.NoValueAvailable;
 
             if (!cashFlows.Exists(static x => x.Amount > 0) || !cashFlows.Exists(static x => x.Amount < 0))
                 return XLError.NumberInvalid;

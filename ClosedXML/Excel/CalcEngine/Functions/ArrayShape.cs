@@ -273,7 +273,7 @@ internal static class ArrayShape
 
     private static AnyValue Expand(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArray(args[0], ctx, out var array, out var error) ||
+        if (!TryGetArrayWithoutError(args[0], ctx, out var array, out var error) ||
             !TryGetSize(ctx, args, 1, array.Height, out var rows, out error) ||
             !TryGetSize(ctx, args, 2, array.Width, out var columns, out error))
             return error;
@@ -329,7 +329,13 @@ internal static class ArrayShape
         // The arrays of HSTACK are transposed, so the code is the same for both directions.
         var parts = new List<Array>(args.Length);
         foreach (var arg in args)
+        {
+            // An error in a cell or in an array is an item, but an error value is not.
+            if (arg.TryPickError(out var error))
+                return error;
+
             AddParts(ctx, arg, !isVertical, parts);
+        }
 
         if (!IsValidSize(parts.Sum(static x => (long)x.Height), parts.Max(static x => x.Width), isTransposed: !isVertical))
             return XLError.NumberInvalid;
@@ -428,7 +434,7 @@ internal static class ArrayShape
 
     private static AnyValue Wrap(CalcContext ctx, Span<AnyValue> args, bool toRows)
     {
-        if (!TryGetArray(args[0], ctx, out var vector, out var error))
+        if (!TryGetArrayWithoutError(args[0], ctx, out var vector, out var error))
             return error;
 
         if (vector.Width > 1 && vector.Height > 1)
@@ -472,7 +478,7 @@ internal static class ArrayShape
     /// </summary>
     private static void AddParts(CalcContext ctx, AnyValue arg, bool isTransposed, List<Array> parts)
     {
-        if (arg.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, Areas.Count: > 1 })
+        if (arg.TryPickReference(out var reference, out _) && reference.IsThreeDimensional)
         {
             foreach (var area in reference.Areas)
                 AddPart(new ReferenceArray(area, ctx));
