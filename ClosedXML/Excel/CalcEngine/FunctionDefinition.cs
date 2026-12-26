@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using ClosedXML.Excel.CalcEngine.Exceptions;
 
 namespace ClosedXML.Excel.CalcEngine
@@ -66,7 +67,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Do the <see cref="ResultParameters"/> accept only one value, when the function is calculated for more than one
         /// item of another argument? Then a larger range or array is <c>#VALUE!</c>, e.g. <c>XLOOKUP({1;9},{1;2},{3;4},{5;6})</c> is
-        /// <c>{3;#VALUE!}</c>.
+        /// <c>{3;#VALUE!}</c>. In a normal formula, the first item of the result still uses the first value of the array.
         /// </summary>
         public bool HasSingleResults { get; init; }
 
@@ -143,14 +144,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            try
-            {
-                return Invoke(ctx, args);
-            }
-            catch (ArrayTooLargeException)
-            {
-                return XLError.NumberInvalid;
-            }
+            // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But OFFSET, INDEX
+            // and INDIRECT use only the first item, e.g. SUM(OFFSET(A1,{0,1},0)) is SUM(A1).
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.ReturnsReference));
         }
 
         /// <summary>
@@ -159,9 +155,14 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
             ReplaceRefusedReferences(args);
+            return Call(ctx, args, callItems: true);
+        }
+
+        private AnyValue Call(CalcContext ctx, Span<AnyValue> args, bool callItems)
+        {
             try
             {
-                return CallItems(ctx, args);
+                return callItems ? CallItems(ctx, args) : Invoke(ctx, args);
             }
             catch (ArrayTooLargeException)
             {
@@ -187,11 +188,11 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             if (HasSingleResults && HasManyItems(args))
-                RejectLargeResults(args);
+                RejectLargeResults(ctx, args);
 
             // Step 1: For scalar parameters of function, determine maximum size of scalar
             // parameters from argument arrays
-            var (totalRows, totalColumns) = GetScalarArgsMaxSize(args);
+            var (totalRows, totalColumns) = GetScalarArgsMaxSize(args, countResults: true);
 
             var keepsSingleValue = _flags.HasFlag(FunctionFlags.KeepsSingleValue);
             var isOmitted = keepsSingleValue ? new bool[args.Length] : [];
@@ -348,24 +349,42 @@ namespace ClosedXML.Excel.CalcEngine
             return false;
         }
 
-        private void RejectLargeResults(Span<AnyValue> args)
+        /// <summary>
+        /// Replace each larger result with <c>#VALUE!</c>. In a normal formula, the first item still gets the first value.
+        /// </summary>
+        private void RejectLargeResults(CalcContext ctx, Span<AnyValue> args)
         {
+            var (rows, columns) = ctx.IsArrayCalculation ? (0, 0) : GetScalarArgsMaxSize(args, countResults: false);
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsResultParameter(i) && !arg.IsLambda && arg.GetArraySize() != (1, 1))
+                if (!IsResultParameter(i) || arg.IsLambda || arg.GetArraySize() == (1, 1))
+                    continue;
+
+                if (ctx.IsArrayCalculation)
+                {
                     arg = XLError.IncompatibleValue;
+                    continue;
+                }
+
+                arg.TryPickSingleOrMultiValue(out _, out var values, ctx);
+                var results = ctx.AllocateArray<ScalarValue>(rows, columns);
+                foreach (ref var result in MemoryMarshal.CreateSpan(ref results[0, 0], results.Length))
+                    result = XLError.IncompatibleValue;
+
+                results[0, 0] = values![0, 0];
+                arg = new ConstArray(results);
             }
         }
 
-        private (int Rows, int Columns) GetScalarArgsMaxSize(Span<AnyValue> args)
+        private (int Rows, int Columns) GetScalarArgsMaxSize(Span<AnyValue> args, bool countResults)
         {
             var maxRows = 1;
             var maxColumns = 1;
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsItemParameter(i, args.Length))
+                if (IsParameterSingleValue(i, args.Length) || (countResults && IsResultParameter(i)))
                 {
                     var (argRows, argColumns) = arg.GetArraySize();
                     maxRows = Math.Max(maxRows, argRows);
