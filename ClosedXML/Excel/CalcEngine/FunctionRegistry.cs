@@ -87,6 +87,24 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set how registered functions read the items of an array of references.
+        /// </summary>
+        public void ReadReferenceItems(ReferenceItems items, params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].ReferenceItems = items;
+        }
+
+        /// <summary>
+        /// Set how a registered function reads the items of an array of references in a parameter and the parameters after it.
+        /// </summary>
+        public void ReadReferenceItemsFrom(int paramIndex, ReferenceItems items, string functionName)
+        {
+            _func[functionName].ReferenceItems = items;
+            _func[functionName].FirstReferenceItems = paramIndex;
+        }
+
+        /// <summary>
         /// Set <see cref="FunctionDefinition.RefusesRanges"/> for functions of the former Analysis ToolPak. The functions
         /// also refuse a range of sheets.
         /// </summary>
