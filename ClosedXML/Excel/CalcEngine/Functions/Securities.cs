@@ -14,6 +14,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private const double DefaultPar = 1000;
 
+        /// <summary>
+        /// The first year of the dates in Excel.
+        /// </summary>
+        private const int MinYear = 1900;
+
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("ACCRINT", 6, 8, WithDefaults(WithoutOmitted(AdaptAccruedInterest(AccrInt), 6), 4, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays periodic interest
@@ -70,12 +75,18 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Excel uses the length of the period before the first interest date also for a later period.
             var lastPeriodStart = schedule.GetDate(lastPeriod);
+            if (lastPeriodStart.Year < MinYear)
+                return XLError.NumberInvalid;
+
             var start = issueDate > lastPeriodStart ? issueDate : lastPeriodStart;
             var periods = dayCount.GetDays(start, settlementDate) / dayCount.GetPeriodLength(schedule.GetDate(-1), firstInterestDate, couponsPerYear);
             if (lastPeriodStart > issueDate)
             {
                 var firstPeriod = schedule.GetIndex(issueDate);
                 var firstPeriodStart = schedule.GetDate(firstPeriod);
+                if (firstPeriodStart.Year < MinYear)
+                    return XLError.NumberInvalid;
+
                 var fullPeriods = lastPeriod - firstPeriod;
                 if (issueDate > firstPeriodStart)
                 {
@@ -146,7 +157,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue CoupNum(CalcContext ctx, double settlement, double maturity, double frequency, double basis)
         {
-            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
+            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true).TryPickT0(out var period, out var error))
                 return error;
 
             return period.CouponCount;
@@ -173,7 +184,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Duration(CalcContext ctx, double settlement, double maturity, double couponRate, double yield, double frequency, double basis)
         {
-            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
+            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true).TryPickT0(out var period, out var error))
                 return error;
 
             if (couponRate < 0 || yield < 0)
@@ -184,7 +195,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue MDuration(CalcContext ctx, double settlement, double maturity, double couponRate, double yield, double frequency, double basis)
         {
-            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
+            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true).TryPickT0(out var period, out var error))
                 return error;
 
             if (couponRate < 0 || yield < 0)
@@ -370,7 +381,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Price(CalcContext ctx, double settlement, double maturity, double rate, double yield, double redemption, double frequency, double basis)
         {
-            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
+            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true).TryPickT0(out var period, out var error))
                 return error;
 
             if (rate < 0 || yield < 0 || redemption <= 0)
@@ -401,6 +412,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             if (!InterestAtMaturity.Create(ctx, settlement, maturity, issue, basis).TryPickT0(out var term, out var error))
                 return error;
+
+            // Excel does not accept a settlement at the issue date. Its documentation does not say this.
+            if (Math.Truncate(issue) == Math.Truncate(settlement))
+                return XLError.NumberInvalid;
 
             if (rate < 0 || yield < 0)
                 return XLError.NumberInvalid;
@@ -480,7 +495,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Yield(CalcContext ctx, double settlement, double maturity, double rate, double price, double redemption, double frequency, double basis)
         {
-            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
+            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true).TryPickT0(out var period, out var error))
                 return error;
 
             if (rate < 0 || price <= 0 || redemption <= 0)
@@ -617,7 +632,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// The coupon period that contains the settlement.
         /// </summary>
-        /// <param name="Start">The last coupon date that is not after the settlement.</param>
+        /// <param name="Start">The last coupon date that is not after the settlement. It is not before the first date of Excel.</param>
         /// <param name="End">The first coupon date after the settlement.</param>
         /// <param name="AccruedDays">The number of days from the start to the settlement.</param>
         /// <param name="CouponCount">The number of coupons from the settlement to the maturity.</param>
@@ -632,7 +647,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             /// </summary>
             internal double TimeToEnd => (Length - AccruedDays) / Length;
 
-            internal static OneOf<CouponPeriod, XLError> Create(CalcContext ctx, double settlement, double maturity, double frequency, double basis)
+            /// <summary>
+            /// Get the coupon period of a settlement.
+            /// </summary>
+            /// <param name="ctx">Calculation context.</param>
+            /// <param name="settlement">The settlement date.</param>
+            /// <param name="maturity">The maturity date.</param>
+            /// <param name="frequency">The number of coupons per year.</param>
+            /// <param name="basis">The day count basis.</param>
+            /// <param name="needsStart">Is a period that starts before the first date of Excel an error?</param>
+            internal static OneOf<CouponPeriod, XLError> Create(CalcContext ctx, double settlement, double maturity, double frequency, double basis, bool needsStart = false)
             {
                 if (!Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out var error))
                     return error;
@@ -644,6 +668,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 var schedule = new CouponSchedule(maturityDate, couponsPerYear);
                 var index = schedule.GetIndex(settlementDate);
                 var start = schedule.GetDate(index);
+                if (start.Year < MinYear)
+                {
+                    if (needsStart)
+                        return XLError.NumberInvalid;
+
+                    start = DateParts.Epoch1900;
+                }
+
                 return new CouponPeriod(start, schedule.GetDate(index + 1), dayCount.GetDays(start, settlementDate), -index, couponsPerYear, dayCount);
             }
         }
