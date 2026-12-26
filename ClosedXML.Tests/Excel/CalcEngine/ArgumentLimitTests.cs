@@ -279,6 +279,33 @@ public class ArgumentLimitTests
         }
     }
 
+    [Test]
+    public void Indirect_with_a_file_name_changes_after_a_save_to_a_new_file()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A1").Value = 1;
+            ws.Cell("B1").FormulaA1 = "INDIRECT(\"[Book1.xlsx]Sheet1!A1\")";
+            ws.Cell("B2").FormulaA1 = "SUM(A1:A2)";
+            Assert.AreEqual((XLCellValue)XLError.CellReference, ws.Cell("B1").Value);
+            Assert.AreEqual((XLCellValue)1, ws.Cell("B2").Value);
+
+            wb.SaveAs(Path.Combine(folder.FullName, "Book1.xlsx"));
+            Assert.IsFalse(ws.Cell("B2").NeedsRecalculation);
+            Assert.AreEqual((XLCellValue)1, ws.Cell("B1").Value);
+
+            wb.SaveAs(Path.Combine(folder.FullName, "Book2.xlsx"));
+            Assert.AreEqual((XLCellValue)XLError.CellReference, ws.Cell("B1").Value);
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
     /// <summary>
     /// A cell does not keep the first apostrophe of a text.
     /// </summary>
