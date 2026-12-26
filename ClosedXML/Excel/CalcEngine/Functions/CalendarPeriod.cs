@@ -58,7 +58,8 @@ internal readonly record struct CalendarPeriod(int Months)
     }
 
     /// <summary>
-    /// Get the same day and time after a number of periods. If the month is too short, the day is in the next month.
+    /// Get the same day and time after a number of periods. If the month is too short, the day is in the next month. Excel has
+    /// no dates before 1900, so such a date is 0.
     /// </summary>
     internal double Add(CalcContext ctx, double time, int count)
     {
@@ -66,6 +67,9 @@ internal readonly record struct CalendarPeriod(int Months)
         var seconds = Math.Round((time - day) * SecondsPerDay, MidpointRounding.AwayFromZero);
         var date = DateParts.From(ctx, (int)day);
         var month = date.Year * 12 + date.Month - 1 + count * Months;
+        if (month < 1900 * 12)
+            return 0;
+
         return new DateParts(month / 12, month % 12 + 1, date.Day).SerialDate + seconds / SecondsPerDay;
     }
 
@@ -77,6 +81,9 @@ internal readonly record struct CalendarPeriod(int Months)
         var count = (int)Math.Floor((to - from) / UsualDays);
         while (Add(ctx, from, count) > to)
             count--;
+
+        if (to == 0 && Add(ctx, from, count) == 0)
+            return count;
 
         while (Add(ctx, from, count + 1) <= to)
             count++;

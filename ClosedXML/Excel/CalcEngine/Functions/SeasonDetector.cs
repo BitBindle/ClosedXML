@@ -81,7 +81,7 @@ internal sealed class SeasonDetector
             if (isDominant && _power[top] > 2 * power && (seasons.Count > 1 || IsDouble(longSeason, topPeriod)))
                 return topPeriod;
 
-            if (!seasons.Exists(season => season <= LongestShort && GetPowerAt(season) > 2 * power))
+            if (!seasons.Exists(season => season <= LongestShort && IsBetterShortSeason(season, longSeason)))
                 return longSeason;
         }
 
@@ -165,7 +165,7 @@ internal sealed class SeasonDetector
             var season = hill;
             if (hill == 0)
                 season = isStrong ? GetHalfSeason(window) : 0;
-            else if (!IsSeason(hill, window, isStrong, spansThree))
+            else if (!IsSeason(hill, period, window, isStrong, spansThree))
                 season = 0;
 
             if (season > 0 && !seasons.Contains(season))
@@ -209,7 +209,7 @@ internal sealed class SeasonDetector
     /// <summary>
     /// Is the top of a hill a season?
     /// </summary>
-    private bool IsSeason(int lag, Window window, bool isStrong, int? spansThree)
+    private bool IsSeason(int lag, int period, Window window, bool isStrong, int? spansThree)
     {
         if (lag < 3 || lag > LongestPeriod || _correlation[lag] <= LeastCorrelation || _correlation[lag] <= _correlation[lag - 1])
             return false;
@@ -223,6 +223,10 @@ internal sealed class SeasonDetector
         // A short period needs a correlation that decreases after it, or a second hill at two periods.
         if ((lag == 4 && FallsAfter(4)) || (lag == 5 && IsCrest(5) && FitLine(6, 9).Slope < 0))
             return true;
+
+        // The second hill of a lag before the suggested period does not count.
+        if (lag > 3 && lag < period)
+            return false;
 
         var last = lag == 3 ? Math.Max(spansThree!.Value, window.Last) : window.Last;
         var from = Math.Max(2 * window.First, lag + 2);
@@ -252,6 +256,7 @@ internal sealed class SeasonDetector
         return half >= 4 && half <= LongestPeriod && half != window.Last
                && _correlation[half] > LeastCorrelation
                && IsCrest(crest)
+               && _correlation[crest] > _correlation[crest - 2]
                && (half > LongestShort || FallsAfter(crest))
             ? half
             : 0;
@@ -277,6 +282,16 @@ internal sealed class SeasonDetector
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// Is a short season better than a long one? More than twice the power is better. A season of 4 or 5 points is also better
+    /// with the larger correlation, but not against more than twice the power.
+    /// </summary>
+    private bool IsBetterShortSeason(int season, int longSeason)
+    {
+        var (power, longPower) = (GetPowerAt(season), GetPowerAt(longSeason));
+        return power > 2 * longPower || (season > 3 && _correlation[season] > _correlation[longSeason] && longPower <= 2 * power);
     }
 
     /// <summary>

@@ -136,7 +136,10 @@ internal sealed class TimelineGrid
         _times.CopyTo(marks, 0);
         PlaceInDirection(positions, marks, period is null ? runLast : runFirst, -1);
         var last = PlaceInDirection(positions, marks, runFirst, 1);
-        var tailLast = period is null ? PlaceTail(positions.AsSpan(runLast), marks.AsSpan(runLast), runLast) : null;
+        int? tailLast = null;
+        if (period is null && !TryPlaceTail(positions.AsSpan(runLast), marks.AsSpan(runLast), runLast, out tailLast))
+            return false;
+
         if (period is { Months: < 12 })
             PlaceByDate(positions, marks, period.Value, runFirst, runLast, isBinStart);
 
@@ -239,22 +242,27 @@ internal sealed class TimelineGrid
     /// Count the steps after the run from the last time to the run. This is necessary if the next time is not near a position, or
     /// if points are missing.
     /// </summary>
-    /// <returns>
+    /// <param name="positions">The positions from the end of the run.</param>
+    /// <param name="marks">The marks from the end of the run.</param>
+    /// <param name="runLast">The index of the last time of the run.</param>
+    /// <param name="last">
     /// The index of the time that is nearest to the last position, or <c>null</c> if the steps do not change.
-    /// </returns>
-    private int? PlaceTail(Span<int> positions, Span<double> marks, int runLast)
+    /// </param>
+    /// <returns><c>false</c> if the count is necessary, but the times are not in the order of their positions.</returns>
+    private bool TryPlaceTail(Span<int> positions, Span<double> marks, int runLast, out int? last)
     {
+        last = null;
         if (positions.Length < 2)
-            return null;
+            return true;
 
         var times = _times.AsSpan(runLast);
         var next = positions[1] - positions[0];
         var isOffGrid = next <= 1 && Math.Abs(times[1] - times[0] - next * _step) > Tolerance * _step;
         var newPositions = positions.ToArray();
         var newMarks = marks.ToArray();
-        var last = PlaceBackward(times, newPositions, newMarks);
+        var newLast = PlaceBackward(times, newPositions, newMarks);
         if (!IsSorted(newPositions))
-            return null;
+            return !isOffGrid;
 
         if (!isOffGrid)
         {
@@ -265,12 +273,13 @@ internal sealed class TimelineGrid
 
             if (second == positions.Length || positions[second] - positions[0] <= 1 ||
                 Math.Abs(newMarks[second] - (newPositions[second] - newPositions[0]) * _step - times[0]) > Tolerance * _step)
-                return null;
+                return true;
         }
 
         newPositions.CopyTo(positions);
         newMarks.CopyTo(marks);
-        return last;
+        last = newLast;
+        return true;
     }
 
     /// <summary>

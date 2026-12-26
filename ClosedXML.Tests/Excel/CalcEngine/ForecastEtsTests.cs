@@ -202,6 +202,41 @@ public class ForecastEtsTests
         AssertNumber(ws, $"FORECAST.ETS(7,A1:A9,B1:B9,1,1,2)-FORECAST.ETS(7,{{1;1;1;1;1;2}},{Line})", 0);
     }
 
+    /// <summary>
+    /// The project DnaCalc gives these results. It has no recorded result of Excel for these series.
+    /// </summary>
+    [TestCase("0.46576319;-0.34068573;1.26433707;-0.11;0.22444197;-0.321;-1.37799735;0.758;0.29556436;1.23681219;" +
+              "0.536;-1.322;-0.029;-0.742;0.73022225;0.94125172;-0.31;0.82763136;-0.686;-0.057;-0.096;-0.81617426;" +
+              "1.233;0.327;0.80010649;-0.04;-1.60309075;0.19592404;-0.18;1.206;0.972", 5)]
+    [TestCase("-0.148;-0.777;-0.94124275;-0.63820178;-0.458;-0.75873169;-1.163;-1.079;-0.51831586;-0.08845669;" +
+              "-0.16228006;-0.37745207;-0.1533269;0.489;0.93707079;0.81720087;0.49443793;0.556;0.991;1.201;" +
+              "0.82610175;0.248;0.06922933;0.295;0.33874401;-0.148;-0.777;-0.941;-0.63820178;-0.45824298;-0.759;" +
+              "-1.16309178;-1.079;-0.518;-0.08845669;-0.162;-0.37745207;-0.153;0.4888205;0.937;0.81720087;" +
+              "0.49443793;0.556;0.991;1.201;0.826;0.24765587;0.069;0.295;0.339;-0.14787813;-0.77675383;-0.941;" +
+              "-0.638;-0.45824298;-0.75873169;-1.16309178;-1.079;-0.51831586;-0.088;-0.162;-0.377", 0)]
+    [TestCase("-0.08928791;-0.3331017;1.21097867;2.427;-1.18797846;1.977;2.316;5.127;2.586;2.928;1.566;7.599;3.082;" +
+              "4.725;3.999;9.02;7.68425868;8.384;5.18;8.85120082;9.057;8.54379375;9.16409502", 0)]
+    public void Short_season_and_half_season_follow_the_correlation(string values, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var numbers = values.Split(';').Select(static value => double.Parse(value, CultureInfo.InvariantCulture)).ToArray();
+        ws.Cell("A1").InsertData(numbers);
+        ws.Cell("B1").InsertData(Enumerable.Range(1, numbers.Length));
+
+        AssertNumber(ws, $"FORECAST.ETS.SEASONALITY(A1:A{numbers.Length},B1:B{numbers.Length})", expected);
+    }
+
+    [Test]
+    public void First_month_of_the_calendar_starts_at_zero()
+    {
+        const string months = "{15;46;75;106;136;167;197;228;259;289;320;350}";
+        const string values = "{3;1;4;1;5;9;2;6;5;3;5;8}";
+
+        // Day 5 is a third of the period from 0 to 15.
+        AssertNumber($"FORECAST.ETS(5,{values},{months},0)-(5/3*FORECAST.ETS(15,{values},{months},0)-2/3*FORECAST.ETS(46,{values},{months},0))", 0);
+    }
+
     [Test]
     public void Blank_cells_and_texts_are_missing_points()
     {
