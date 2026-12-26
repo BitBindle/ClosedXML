@@ -811,8 +811,8 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// A blank argument, a single cell without a number and a reference to more than one area are errors. All other
-        /// values that are not numbers have no effect.
+        /// A blank argument, a single cell without a number, a union and a range of sheets are errors. All other values that
+        /// are not numbers have no effect.
         /// </summary>
         private static XLError? GetModeArgumentError(CalcContext ctx, in AnyValue arg)
         {
@@ -823,7 +823,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return null;
 
             if (reference.Areas.Count > 1)
-                return XLError.IncompatibleValue;
+                return reference.AreasError;
 
             if (!reference.TryGetSingleCellValue(out var cellValue, ctx) || cellValue.IsNumber)
                 return null;

@@ -41,8 +41,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// Some functions skip elements in a array/reference that would be accepted as an argument,
         /// e.g. <c>SUM("1", {2,"4"})</c> is <c>3</c> - it converts string <c>"3"</c> to a number <c>3</c>
         /// in for root arguments, but omits element <c>"4"</c> in the array. This is a function that
-        /// determines which elements to include and which to skip. If null, all elements of array are included and
-        /// all values are treated same. Make sure the method is static lambda to avoid useless allocations.
+        /// determines which elements to include and which to skip. Make sure the method is static lambda to avoid useless
+        /// allocations.
         /// </param>
         public static OneOf<TValue, XLError> Aggregate<TValue>(
              this Span<AnyValue> args,

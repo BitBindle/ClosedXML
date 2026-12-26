@@ -169,6 +169,10 @@ public class ErrorOrderTests
     [TestCase("MODE((L1:L2,A1:A2),#N/A)", "#VALUE!")]
     [TestCase("MODE(#N/A,(L1:L2,A1:A2))", "#N/A")]
     [TestCase("MODE.MULT(L1:L2,\"a\")", "#N/A")]
+    // A range of sheets has a different error than a union.
+    [TestCase("MODE(Sheet1:Sheet2!A1)", "#REF!")]
+    [TestCase("MODE(1,Sheet1:Sheet2!A1)", "#REF!")]
+    [TestCase("MODE.MULT(1,Sheet1:Sheet2!A1)", "#REF!")]
     [Issue("391")]
     public void Mode_reads_single_cells_before_larger_areas(string formula, string expected)
     {
