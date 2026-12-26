@@ -267,7 +267,7 @@ internal class TableHeaderFormulaTests
         }
     }
 
-    // The table U has the header row C5:F5, and D5 has the formula. The new rows of the table Data write the cell C5.
+    // The table U has the header row D5:F5, and E5 has the formula. The table Data is A1:C4. Its new row also writes the cell D5.
     [TestCase("k", "\"m\"", false)]
     [TestCase("z", "\"m\"", true)]
     [TestCase("m", "\"m\"", true)]
@@ -279,14 +279,14 @@ internal class TableHeaderFormulaTests
     {
         using var wb = CreateWorkbook(out var table, "\"n\"");
         var ws = table.Worksheet;
-        ws.Cell("C5").Value = "o";
-        ws.Cell("D5").FormulaA1 = formula;
-        ws.Cell("E5").Value = "z";
-        ws.Range("C5:E6").CreateTable("U");
-        _ = ws.Cell("D5").Value;
+        ws.Cell("D5").Value = "o";
+        ws.Cell("E5").FormulaA1 = formula;
+        ws.Cell("F5").Value = "z";
+        ws.Range("D5:F6").CreateTable("U");
+        _ = ws.Cell("E5").Value;
         var other = ws.Table("U");
         var cells = ws.CellsUsed().Cast<IXLCell>().Select(cell => $"{cell.Address}={cell.Value}").ToList();
-        var record = new object[] { "v", 5, value };
+        var record = new object[] { "v", 5, "w", value };
 
         if (throws)
         {
@@ -298,14 +298,14 @@ internal class TableHeaderFormulaTests
         {
             table.AppendData(new[] { record });
             Assert.AreEqual(value, other.Field(0).Name);
-            Assert.AreEqual(formula, ws.Cell("D5").FormulaA1);
+            Assert.AreEqual(formula, ws.Cell("E5").FormulaA1);
             Assert.DoesNotThrow(() => PackageEditor.Save(wb));
         }
     }
 
     [Test]
     [Issue("256")]
-    public void Copy_of_an_extra_column_can_write_a_formula_to_the_header_row_of_a_different_table()
+    public void Copy_of_an_extra_column_cannot_write_a_formula_to_the_header_row_of_a_different_table()
     {
         using var wb = CreateWorkbook(out var table, "\"n\"");
         var ws = table.Worksheet;
@@ -314,10 +314,11 @@ internal class TableHeaderFormulaTests
         ws.Range("C5:D6").CreateTable("U");
         _ = ws.Table("U").Fields.Count();
 
-        table.AppendData(new[] { new object[] { "v", 5 } }, propagateExtraColumns: true);
+        // The table with the new row has the header cell C5.
+        Assert.Throws<InvalidOperationException>(() => table.AppendData(new[] { new object[] { "v", 5 } }, propagateExtraColumns: true));
         wb.RecalculateAllFormulas();
 
-        Assert.AreEqual("z2,z", GetNames((XLTable)ws.Table("U")));
+        Assert.AreEqual("Column1,z", GetNames((XLTable)ws.Table("U")));
         Assert.DoesNotThrow(() => PackageEditor.Save(wb));
     }
 
