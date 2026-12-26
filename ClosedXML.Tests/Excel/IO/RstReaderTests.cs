@@ -373,6 +373,24 @@ internal class RstReaderTests
     }
 
     [Test]
+    [Issue("338")]
+    public void Phonetic_runs_do_not_need_properties()
+    {
+        var richText = ParseRichText("""<si><t>東京</t><rPh sb="0" eb="2"><t>とうきょう</t></rPh></si>""");
+
+        Assert.AreEqual("東京", richText.Text);
+        Assert.That(richText.PhoneticRuns, Is.EqualTo([new PhoneticRun("とうきょう", 0, 2)]));
+        Assert.IsNull(richText.PhoneticsProperties);
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Text_with_only_invalid_phonetic_runs_is_a_plain_text()
+    {
+        AssertPlainText("""<si><t>ab</t><rPh sb="0" eb="4"><t>x</t></rPh></si>""", "ab");
+    }
+
+    [Test]
     public void Phonetic_runs_are_sorted_by_start_index()
     {
         var richText = ParseRichText(

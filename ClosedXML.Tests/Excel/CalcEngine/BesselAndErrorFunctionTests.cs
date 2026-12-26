@@ -43,10 +43,10 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELJ(2000,1990)", 0.0535920158047281)]
     [TestCase("BESSELJ(-2.5,3)", -0.2166003910391135)]
     [TestCase("BESSELJ(-2.5,0.9)", -0.04838377646819794)] // The order is truncated to 0
-    [TestCase("BESSELJ(1E10,2)", -2.175591751782193e-6)]
+    [TestCase("BESSELJ(1E8,2)", -3.20602938791338417e-5)]
     [TestCase("BESSELJ(0.00001,5)", 2.604166666655817e-29)]
-    [TestCase("BESSELJ(1E-310,1)", 5e-311)]
-    [TestCase("BESSELJ(-1E-310,1)", -5e-311)]
+    [TestCase("BESSELJ(1E-300,1)", 5e-301)]
+    [TestCase("BESSELJ(-1E-300,1)", -5e-301)]
     [TestCase("BESSELJ(50,1000)", 0)] // The result is smaller than the smallest number
     [TestCase("BESSELI(0,0)", 1)]
     [TestCase("BESSELI(0,2)", 0)]
@@ -78,7 +78,7 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELY(30,3)", -0.06803569025319872)]
     [TestCase("BESSELY(30,60)", -62466251044.72868)]
     [TestCase("BESSELY(1000,1)", -0.02478433129235178)]
-    [TestCase("BESSELY(1E10,1)", -2.175591750630717e-6)]
+    [TestCase("BESSELY(1E8,1)", -3.20602949750925202e-5)]
     [TestCase("BESSELY(5,100)", -5.084863916020223e+115)]
     [TestCase("ERF(0)", 0)]
     [TestCase("ERF(1E-300)", 1.1283791670955126e-300)]
@@ -153,14 +153,36 @@ public class BesselAndErrorFunctionTests
         Assert.That(XLWorkbook.EvaluateExpr(formula), Is.EqualTo((XLCellValue)expected));
     }
 
-    [TestCase("BESSELJ(1E300,1000000)")]
-    [TestCase("BESSELY(1E300,1000000)")]
-    [TestCase("BESSELJ(1.7E308,3)")]
     [TestCase("BESSELK(1E300,1000000)")]
     [TestCase("BESSELJ(1E-300,1000000)")]
     public void Extreme_argument_has_result_near_zero(string formula)
     {
         Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(0).Within(1E-100));
+    }
+
+    // The limit is different for the order 1. The results are from Excel 365.
+    [TestCase("BESSELJ(134217727.7,0)", false)]
+    [TestCase("BESSELJ(134217727.8,0)", true)]
+    [TestCase("BESSELJ(-134217729,1)", false)]
+    [TestCase("BESSELJ(134217729.3,1)", false)]
+    [TestCase("BESSELJ(134217729.4,1)", true)]
+    [TestCase("BESSELJ(-134217730,1)", true)]
+    [TestCase("BESSELJ(134217727.7,2)", false)]
+    [TestCase("BESSELJ(134217727.9,2)", true)]
+    [TestCase("BESSELJ(-1E300,3)", true)]
+    [TestCase("BESSELY(134217727,0)", false)]
+    [TestCase("BESSELY(134217728,0)", true)]
+    [TestCase("BESSELY(1E10,0)", true)]
+    // The other numbers have no recorded result.
+    [TestCase("BESSELJ(1.7E308,3)", true)]
+    [TestCase("BESSELJ(1E300,1000000)", true)]
+    [TestCase("BESSELY(1E300,1000000)", true)]
+    [Issue("339")]
+    public void Large_argument_has_no_result(string formula, bool isError)
+    {
+        var result = XLWorkbook.EvaluateExpr(formula);
+        Assert.AreEqual(isError, result.IsError && result.GetError() == XLError.NumberInvalid);
+        Assert.AreEqual(!isError, result.IsNumber);
     }
 
     [TestCase("BESSELI(1E300,0)")]

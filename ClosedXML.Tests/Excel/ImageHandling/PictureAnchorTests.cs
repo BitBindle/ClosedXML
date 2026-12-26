@@ -399,7 +399,7 @@ internal class PictureAnchorTests
     }
 
     /// <summary>
-    /// A failed save in place changes the source of the workbook, so the next save starts from the changed source.
+    /// A failed save in place does not change the source of the workbook. The next save must write all changes.
     /// </summary>
     [Test]
     [Issue("180")]
@@ -1046,12 +1046,13 @@ internal class PictureAnchorTests
         Assert.AreEqual(1, saved.Worksheets.Count);
     }
 
-    [TestCase("First", false, "First")]
-    [TestCase("New", false, "First")]
-    [TestCase("New", true, "Last")]
-    [TestCase("Last", false, "Last")]
+    [TestCase("First", false)]
+    [TestCase("New", false)]
+    [TestCase("New", true)]
+    [TestCase("Last", false)]
     [Issue("207")]
-    public void File_of_a_failed_save_has_no_index_of_a_removed_sheet(string activeSheet, bool isFirstHidden, string expectedActiveSheet)
+    [Issue("349")]
+    public void Save_after_a_failed_save_in_place_writes_the_names_of_a_new_sheet(string activeSheet, bool isFirstHidden)
     {
         using var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
@@ -1076,22 +1077,18 @@ internal class PictureAnchorTests
 
             using var image = GetImage();
             ws.AddPicture(image, "Broken").ImageStream.Dispose();
+            var source = ms.ToArray();
             Assert.Throws<ObjectDisposedException>(() => wb.Save());
-            AssertNames(expectedActiveSheet, "First", "Last");
+            CollectionAssert.AreEqual(source, ms.ToArray());
 
-            // The next save writes the names of the new sheet again.
             ws.Pictures.Delete("Broken");
             wb.Save(validate: true);
-            AssertNames(activeSheet, "First", "New", "Last");
         }
 
-        void AssertNames(string expectedActive, params string[] expectedSheets)
-        {
-            using var saved = new XLWorkbook(new MemoryStream(ms.ToArray()));
-            CollectionAssert.AreEqual(expectedSheets.Select(name => (name, $"Name{name}")), saved.Worksheets.Select(sheet => (sheet.Name, sheet.DefinedNames.Single().Name)));
-            Assert.AreEqual(expectedActive, saved.Worksheets.Single(sheet => sheet.TabActive).Name);
-            Assert.AreEqual(1, saved.DefinedNames.Count());
-        }
+        using var saved = new XLWorkbook(ms);
+        CollectionAssert.AreEqual(new[] { "First", "New", "Last" }.Select(name => (name, $"Name{name}")), saved.Worksheets.Select(sheet => (sheet.Name, sheet.DefinedNames.Single().Name)));
+        Assert.AreEqual(activeSheet, saved.Worksheets.Single(sheet => sheet.TabActive).Name);
+        Assert.AreEqual(1, saved.DefinedNames.Count());
     }
 
     private static byte[] ReadAll(Stream stream)

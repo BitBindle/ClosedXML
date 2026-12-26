@@ -14,7 +14,7 @@ internal static class FunctionNames
     private static readonly string[] MissingFunctions =
     [
         "CUBEKPIMEMBER", "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
-        "GETPIVOTDATA", "PHONETIC", "RTD",
+        "GETPIVOTDATA", "RTD",
     ];
 
     /// <summary>

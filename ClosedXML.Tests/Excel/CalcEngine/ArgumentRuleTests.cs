@@ -117,6 +117,7 @@ public class ArgumentRuleTests
     [TestCase("CEILING.MATH(2.2,Z9)", 0)]
     [TestCase("FIXED(2.344,Z9)", "2")]
     [TestCase("ADDRESS(3,2,Z9)", XLError.IncompatibleValue)]
+    [TestCase("ADDRESS(3,2,1,TRUE,Z9)", "!$B$3")]
     [TestCase("DEC2BIN(6,Z9)", XLError.NumberInvalid)]
     public void Omitted_optional_argument_has_default_value(string formula, object expected)
     {

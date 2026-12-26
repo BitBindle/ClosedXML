@@ -287,6 +287,10 @@ namespace ClosedXML.Excel
                 return true;
             if (StringComparer.OrdinalIgnoreCase.Equals("FALSE", text))
                 return false;
+
+            // A file can have 17 digits of a number. A formula uses only the first 15 digits of a text.
+            if (double.TryParse(text, NumberStyles.Float, culture, out var fileNumber) && double.IsFinite(fileNumber))
+                return fileNumber;
             if (ScalarValue.TextToNumber(text, culture, TimeProvider.System).TryPickT0(out var number, out _))
                 return number;
             if (XLErrorParser.TryParseError(text, out var error))
@@ -403,7 +407,8 @@ namespace ClosedXML.Excel
         public override string ToString() => ToString(CultureInfo.CurrentCulture);
 
         /// <summary>
-        /// Return text representation of a value in the specified culture.
+        /// Return text representation of a value in the specified culture. A date has a year of the Gregorian calendar, also if
+        /// the culture has a different calendar. The conversion of a text to a date uses the same calendar.
         /// </summary>
         public string ToString(CultureInfo culture) =>
             Type switch
@@ -413,7 +418,7 @@ namespace ClosedXML.Excel
                 XLDataType.Number => _value.ToString(culture),
                 XLDataType.Text => TextOrThrow,
                 XLDataType.Error => GetError().ToDisplayString(),
-                XLDataType.DateTime => GetDateTime().ToString(culture),
+                XLDataType.DateTime => GetDateTime().ToString(culture.WithGregorianCalendar()),
                 XLDataType.TimeSpan => GetTimeSpan().ToExcelString(culture),
                 _ => throw new InvalidOperationException()
             };
