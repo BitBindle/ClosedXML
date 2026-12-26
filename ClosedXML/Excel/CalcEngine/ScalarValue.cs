@@ -329,10 +329,32 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse a number. As for a number that a user writes in a cell, Excel replaces the digits after the first 15 with zeros.
         /// </summary>
-        internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number)
+        /// <param name="text">The text of the number.</param>
+        /// <param name="styles">The permitted parts of the number.</param>
+        /// <param name="culture">
+        /// The culture of the separators. Excel has the same separators for a number and for a currency. But some cultures have
+        /// different ones in .NET, e.g. <c>de-AT</c> and <c>fr-CH</c>. For this reason, the text can have the separators of both.
+        /// </param>
+        /// <param name="number">The parsed number.</param>
+        /// <param name="isCurrency">Do the separators of a currency come first?</param>
+        internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number, bool isCurrency = false)
+        {
+            var format = culture.NumberFormat;
+            if (format.CurrencyDecimalSeparator == format.NumberDecimalSeparator && format.CurrencyGroupSeparator == format.NumberGroupSeparator)
+                return TryParseNumber(text, styles, format, out number);
+
+            if (!isCurrency && TryParseNumber(text, styles, format, out number))
+                return true;
+
+            var currencyFormat = (NumberFormatInfo)format.Clone();
+            currencyFormat.NumberDecimalSeparator = format.CurrencyDecimalSeparator;
+            currencyFormat.NumberGroupSeparator = format.CurrencyGroupSeparator;
+            return TryParseNumber(text, styles, currencyFormat, out number) || (isCurrency && TryParseNumber(text, styles, format, out number));
+        }
+
+        private static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, NumberFormatInfo format, out double number)
         {
             // Hebrew and Arabic have a mark for the direction of the text before the hyphen. A user writes only the hyphen.
-            var format = culture.NumberFormat;
             if (format.NegativeSign is { Length: > 1 } sign && text.Contains('-') && !text.Contains(sign, StringComparison.Ordinal))
             {
                 format = (NumberFormatInfo)format.Clone();

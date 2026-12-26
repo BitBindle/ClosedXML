@@ -309,6 +309,56 @@ public class NumberAndDateTextTests
         AssertValue(text, culture, expected);
     }
 
+    // The Arabic percent sign, and the ASCII sign with a mark for the direction of the text.
+    [TestCase("\u066A\u061C", "5%", 0.05)]
+    [TestCase("\u066A\u061C", "%5", 0.05)]
+    [TestCase("\u066A\u061C", "(5 %)", -0.05)]
+    [TestCase("\u066A\u061C", "5\u066A\u061C", 0.05)]
+    [TestCase("\u066A\u061C", "5%%", null)]
+    [TestCase("\u200E%\u200E", "5%", 0.05)]
+    [TestCase("\u200E%\u200E", "5\u200E%\u200E", 0.05)]
+    public void Percent_sign_of_ASCII_is_valid_in_each_culture(string percentSymbol, string text, double? expected)
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.NumberFormat.PercentSymbol = percentSymbol;
+
+        AssertValue(text, culture, expected);
+    }
+
+    // The separators of .NET for Austria, for Switzerland in French and for Germany in English. The group separator is first.
+    [TestCase("\u00A0,", ".,", "1.234,5", 1234.5)]
+    [TestCase("\u00A0,", ".,", "1\u00A0234,5", 1234.5)]
+    [TestCase("\u00A0,", ".,", "\u20AC 1.234,5", 1234.5)]
+    [TestCase("\u00A0,", ".,", "1.2.2020", 43862)]
+    [TestCase("\u00A0,", "\u00A0.", "5.50", 5.5)]
+    [TestCase("\u00A0,", "\u00A0.", "5,50", 5.5)]
+    [TestCase("\u00A0,", "\u00A0.", "5.50%", 0.055)]
+    [TestCase(".,", ",.", "\u20AC1,234.50", 1234.5)]
+    [TestCase(".,", ",.", "\u20AC1.234,50", 1234.5)]
+    [TestCase(".,", ",.", "1,234.50", 1234.5)]
+    [TestCase(".,", ",.", "1.234,50", 1234.5)]
+    [TestCase(".,", ",.", "1,234", 1.234)]
+    public void Number_can_have_the_separators_of_a_currency(string numberSeparators, string currencySeparators, string text, double? expected)
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("de-DE").Clone();
+        culture.NumberFormat.NumberGroupSeparator = numberSeparators[..1];
+        culture.NumberFormat.NumberDecimalSeparator = numberSeparators[1..];
+        culture.NumberFormat.CurrencyGroupSeparator = currencySeparators[..1];
+        culture.NumberFormat.CurrencyDecimalSeparator = currencySeparators[1..];
+
+        AssertValue(text, culture, expected);
+    }
+
+    [TestCase("10-15-35", 13072)]
+    [TestCase("10 - 15 - 35", 13072)]
+    [TestCase("10 - 15 - 20", 44119)]
+    [SetCulture("en-US")]
+    public void Year_with_two_digits_has_the_same_century_for_a_date_with_spaces(string text, double expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"VALUE(\"{text}\")"));
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"DATEVALUE(\"{text}\")"));
+    }
+
     private static void AssertValue(string text, CultureInfo culture, double? expected, bool use1904DateSystem = false)
     {
         var clock = new FixedClock();

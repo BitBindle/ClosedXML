@@ -1175,7 +1175,7 @@ namespace ClosedXML.Excel.CalcEngine
             };
             const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
             if (DateTime.TryParseExact(text, dateFormats, culture, dateTimeStyle, out var date))
-                return ScalarValue.TryGetSerialDate(date, use1904DateSystem, out serialDate);
+                return ScalarValue.TryGetSerialDate(DateTextParser.LimitTwoDigitYear(date, text), use1904DateSystem, out serialDate);
 
             var timeFormats = new[]
             {

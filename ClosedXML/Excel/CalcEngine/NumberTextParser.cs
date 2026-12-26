@@ -42,10 +42,10 @@ internal static class NumberTextParser
                 isInParentheses = true;
                 length = 1;
             }
-            else if (!isPercent && StartsWith(text, format.PercentSymbol))
+            else if (!isPercent && GetPercentLength(text, format, atEnd: false) is > 0 and var percentLength)
             {
                 isPercent = true;
-                length = format.PercentSymbol.Length;
+                length = percentLength;
             }
             else if (!hasCurrency && GetCurrencyLength(text, format, atEnd: false) is > 0 and var currencyLength)
             {
@@ -72,10 +72,10 @@ internal static class NumberTextParser
                 isClosed = true;
                 length = 1;
             }
-            else if (!isPercent && format.PercentSymbol.Length > 0 && text.EndsWith(format.PercentSymbol))
+            else if (!isPercent && GetPercentLength(text, format, atEnd: true) is > 0 and var percentLength)
             {
                 isPercent = true;
-                length = format.PercentSymbol.Length;
+                length = percentLength;
             }
             else if (!hasCurrency && GetCurrencyLength(text, format, atEnd: true) is > 0 and var currencyLength)
             {
@@ -126,14 +126,10 @@ internal static class NumberTextParser
     /// </summary>
     private static bool TryParseAmount(ReadOnlySpan<char> text, bool isPercent, bool hasCurrency, CultureInfo culture, Span<char> buffer, out double number, out ReadOnlySpan<char> amount)
     {
-        // A currency can have other separators than a number.
-        var styles = NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands | NumberStyles.AllowExponent;
-        if (hasCurrency)
-            styles |= NumberStyles.AllowCurrencySymbol;
-
+        const NumberStyles styles = NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands | NumberStyles.AllowExponent;
         amount = text;
         if (!isPercent)
-            return ScalarValue.TryParseNumber(text, styles, culture, out number);
+            return ScalarValue.TryParseNumber(text, styles, culture, out number, hasCurrency);
 
         number = default;
         var exponent = 0;
@@ -146,7 +142,7 @@ internal static class NumberTextParser
             return false;
 
         amount = buffer[..length];
-        return ScalarValue.TryParseNumber(amount, styles, culture, out number);
+        return ScalarValue.TryParseNumber(amount, styles, culture, out number, hasCurrency);
     }
 
     /// <summary>
@@ -161,6 +157,19 @@ internal static class NumberTextParser
 
         isNegative = StartsWith(text, format.NegativeSign);
         return isNegative ? format.NegativeSign.Length : 0;
+    }
+
+    /// <summary>
+    /// Get the length of the percent sign at the start or at the end of the text. Arabic and Persian have a different sign, or a
+    /// mark for the direction of the text. But a user can write the ASCII sign in each culture.
+    /// </summary>
+    private static int GetPercentLength(ReadOnlySpan<char> text, NumberFormatInfo format, bool atEnd)
+    {
+        var symbol = format.PercentSymbol;
+        if (symbol.Length > 0 && (atEnd ? text.EndsWith(symbol) : text.StartsWith(symbol)))
+            return symbol.Length;
+
+        return text[atEnd ? ^1 : 0] == '%' ? 1 : 0;
     }
 
     /// <summary>

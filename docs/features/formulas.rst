@@ -346,7 +346,11 @@ The functions read their arguments as Excel does:
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.
-* The euro is a currency symbol in each culture, e.g. ``"12€"*1``.
+* The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
+  number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
+* A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``.
+* The ASCII percent sign is valid in each culture. A culture of .NET can have other separators for a currency than for a
+  number, e.g. ``de-AT``. A text can then have the separators of both.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 
