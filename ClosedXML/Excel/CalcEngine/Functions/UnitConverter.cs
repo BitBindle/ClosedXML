@@ -24,6 +24,7 @@ internal static class UnitConverter
     private const double ImperialGallon = 0.00454609;
     private const double Hour = 3600;
     private const double Atmosphere = 101325;
+    private const double ThermochemicalCalorie = 4.184;
     private const double Horsepower = 550 * Foot * PoundForce;
 
     private enum Quantity
@@ -52,6 +53,8 @@ internal static class UnitConverter
 
     private static readonly FrozenDictionary<string, Unit> Units = CreateUnits();
 
+    private static readonly Unit Picocalorie = new(Quantity.Energy, ThermochemicalCalorie * 1e-12);
+
     /// <summary>
     /// The decimal prefixes. <c>da</c> is before <c>d</c>, because the first prefix that gives a unit is used.
     /// </summary>
@@ -74,13 +77,29 @@ internal static class UnitConverter
     /// <returns>The converted number, or <c>null</c> if a unit doesn't exist or the units have a different quantity.</returns>
     internal static double? Convert(double number, string fromName, string toName)
     {
-        if (!TryGetUnit(fromName, out var from) || !TryGetUnit(toName, out var to) || from.Quantity != to.Quantity)
+        if (!TryGetUnit(fromName, out var source) || !TryGetUnit(toName, out var target))
             return null;
 
-        if (from == to)
+        // The name of the parsec is also the name of 1E-12 calories.
+        const string parsecOrPicocalorie = "pc";
+        if (fromName == parsecOrPicocalorie && target.Quantity == Quantity.Energy)
+            source = Picocalorie;
+        else if (toName == parsecOrPicocalorie && source.Quantity == Quantity.Energy)
+            target = Picocalorie;
+
+        if (source.Quantity != target.Quantity)
+            return null;
+
+        // Excel ignores the prefix of a kelvin in a conversion from or to these two units, e.g. 1 kK is 1.8 Rank.
+        if (fromName is "Rank" or "Reau" && target.Prefixes != Prefixes.None)
+            target = target with { Factor = 1 };
+        else if (toName is "Rank" or "Reau" && source.Prefixes != Prefixes.None)
+            source = source with { Factor = 1 };
+
+        if (source == target)
             return number;
 
-        return ((number * from.Factor) + (from.Zero - to.Zero)) / to.Factor;
+        return ((number * source.Factor) + (source.Zero - target.Zero)) / target.Factor;
     }
 
     private static bool TryGetUnit(string name, out Unit unit)
@@ -152,6 +171,9 @@ internal static class UnitConverter
         // Pressure in pascals
         Add(new Unit(Quantity.Pressure, 1, Prefixes.Decimal), "Pa", "p");
         Add(new Unit(Quantity.Pressure, Atmosphere, Prefixes.Decimal), "atm", "at");
+
+        // The technical atmosphere has 98066.5 Pa, but Excel uses this value.
+        Add(new Unit(Quantity.Pressure, 98066.51), "SI_at");
         Add(new Unit(Quantity.Pressure, 133.322, Prefixes.Decimal), "mmHg");
         Add(new Unit(Quantity.Pressure, PoundForce / (Inch * Inch)), "psi");
         Add(new Unit(Quantity.Pressure, Atmosphere / 760), "Torr");
@@ -164,7 +186,7 @@ internal static class UnitConverter
         // Energy in joules
         Add(new Unit(Quantity.Energy, 1, Prefixes.Decimal), "J");
         Add(new Unit(Quantity.Energy, 1e-7, Prefixes.Decimal), "e");
-        Add(new Unit(Quantity.Energy, 4.184, Prefixes.Decimal), "c");
+        Add(new Unit(Quantity.Energy, ThermochemicalCalorie, Prefixes.Decimal), "c");
         Add(new Unit(Quantity.Energy, 4.1868, Prefixes.Decimal), "cal");
         Add(new Unit(Quantity.Energy, 1.602176487e-19, Prefixes.Decimal), "eV", "ev");
         Add(new Unit(Quantity.Energy, Horsepower * Hour), "HPh", "hh");

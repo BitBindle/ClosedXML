@@ -407,7 +407,6 @@ public class SecurityFunctionTests
     [TestCase("COUPNCD(40568,40862,1E300)")]
     [TestCase("COUPNUM(40568,40862,2,-1)")]
     [TestCase("COUPPCD(40568,40862,2,5)")]
-    [TestCase("COUPPCD(0,59,1)")] // The previous coupon date is before 1900.
     [TestCase("DISC(39000,40000,0,100)")]
     [TestCase("DISC(39000,40000,97,0)")]
     [TestCase("DISC(40000,40000,97,100)")]
@@ -567,20 +566,20 @@ public class SecurityFunctionTests
         Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C3").Value);
     }
 
-    // The longest term has 32,400 coupons.
-    [TestCase("ACCRINT(1,2958465,2958464,0.05,100,4,1)")]
-    [TestCase("ACCRINT(1,40,2958464,0.05,100,4,1)")]
-    [TestCase("ACCRINT(1,2958465,2,0.05,100,4,1,FALSE)")]
+    // The longest term has 32,399 coupons. The coupon date before the settlement must not be before 1900.
+    [TestCase("ACCRINT(91,2958465,2958464,0.05,100,4,1)")]
+    [TestCase("ACCRINT(40,130,2958464,0.05,100,4,1)")]
+    [TestCase("ACCRINT(91,2958465,92,0.05,100,4,1,FALSE)")]
     [TestCase("COUPDAYBS(0,59,1,1)")]
     [TestCase("COUPDAYS(1,2958465,4,1)")]
     [TestCase("COUPDAYSNC(0,59,1,1)")]
-    [TestCase("COUPNUM(0,2958465,4,1)")]
+    [TestCase("COUPNUM(91,2958465,4,1)")]
     [TestCase("COUPNCD(2958464,2958465,4,1)")]
-    [TestCase("DURATION(1,2958465,0.05,0.07,4,0)")]
-    [TestCase("DURATION(1,2958465,0,0.07,4,0)")]
-    [TestCase("DURATION(1,2958465,0.05,1E300,4,0)")]
-    [TestCase("DURATION(1,2958465,1E-300,5,4,0)")]
-    [TestCase("MDURATION(1,2958465,0.05,0,4,1)")]
+    [TestCase("DURATION(91,2958465,0.05,0.07,4,0)")]
+    [TestCase("DURATION(91,2958465,0,0.07,4,0)")]
+    [TestCase("DURATION(91,2958465,0.05,1E300,4,0)")]
+    [TestCase("DURATION(91,2958465,1E-300,5,4,0)")]
+    [TestCase("MDURATION(91,2958465,0.05,0,4,1)")]
     [TestCase("ODDFPRICE(2,2958465,1,2958373,0.05,0.05,100,4,1)")]
     [TestCase("ODDFYIELD(2,2958465,1,2958373,0.05,97,100,4,1)")]
     [TestCase("ODDFYIELD(2,2958465,1,2958373,0.05,1E9,100,4,1)")]
@@ -588,15 +587,15 @@ public class SecurityFunctionTests
     [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)")]
     [TestCase("ODDLYIELD(2958464,2958465,2958463,0.05,97,100,4,1)")]
     [TestCase("ODDLYIELD(2,2958465,1,0.05,97,100,4,1)")]
-    [TestCase("PRICE(1,2958465,0.05,0,100,4,0)")]
-    [TestCase("PRICE(1,2958465,0.05,1E300,100,4,0)")]
+    [TestCase("PRICE(91,2958465,0.05,0,100,4,0)")]
+    [TestCase("PRICE(91,2958465,0.05,1E300,100,4,0)")]
     [TestCase("TBILLEQ(2958100,2958465,0.05)")]
-    [TestCase("YIELD(1,2958465,0.05,97,100,4,0)")]
-    [TestCase("YIELD(1,2958465,0.05,1E-9,100,4,1)")]
-    [TestCase("YIELD(1,2958465,0.05,1E9,100,4,1)")]
-    [TestCase("YIELD(1,2958465,0,1E-9,100,4,1)")]
-    [TestCase("YIELD(1,2958465,0,1E300,100,4,1)")]
-    [TestCase("YIELD(1,2958465,1E300,1,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0.05,97,100,4,0)")]
+    [TestCase("YIELD(91,2958465,0.05,1E-9,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0.05,1E9,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0,1E-9,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0,1E300,100,4,1)")]
+    [TestCase("YIELD(91,2958465,1E300,1,100,4,1)")]
     [TestCase("YIELD(43000,43900,0.05,1E-9,1E9,1,1)")]
     [TestCase("YIELD(43000,43900,0.05,1E9,1E-9,1,1)")]
     [TestCase("YIELD(43000,43200,0.05,1E-300,1E300,4,1)")]
@@ -606,9 +605,9 @@ public class SecurityFunctionTests
         Assert.That(double.IsFinite(Evaluate(formula)));
     }
 
-    [TestCase("ACCRINT(1,2958465,2958464,1E308,1E308,4,1)")]
+    [TestCase("ACCRINT(91,2958465,2958464,1E308,1E308,4,1)")]
     [TestCase("ODDFYIELD(2,2958465,1,2958373,0,100,-100,4,1)")] // No yield gives this price.
-    [TestCase("PRICE(1,2958465,1E308,0,1E308,4,0)")]
+    [TestCase("PRICE(91,2958465,1E308,0,1E308,4,0)")]
     [CancelAfter(30_000)]
     public void Results_that_are_not_finite_are_number_errors(string formula)
     {

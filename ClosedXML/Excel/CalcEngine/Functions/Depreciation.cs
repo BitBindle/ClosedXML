@@ -84,7 +84,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static ScalarValue Vdb(CalcContext ctx, double cost, double salvage, double life, double startPeriod, double endPeriod, double factor, bool noSwitch)
         {
-            if (cost < 0 || salvage < 0 || life <= 0 || startPeriod < 0 || endPeriod < startPeriod || endPeriod > life || factor <= 0)
+            if (cost < 0 || salvage < 0 || life <= 0 || startPeriod < 0 || endPeriod < startPeriod || endPeriod > life || factor < 0)
                 return XLError.NumberInvalid;
 
             // The rate can't take more than the full value in one period.
@@ -100,8 +100,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // Get the value of the asset after a number of periods.
             double GetValue(double value, double periods, double remainingLife)
             {
-                if (value <= salvage || periods == 0)
+                if (value == salvage || periods == 0)
                     return value;
+
+                // The depreciation of an asset with a salvage value above its cost is negative. The first period has all of it.
+                if (value < salvage)
+                    return value + (salvage - value) * Math.Min(periods, 1);
 
                 var switchPeriod = noSwitch ? double.PositiveInfinity : FindSwitchPeriod(value, remainingLife);
                 if (periods <= switchPeriod)
