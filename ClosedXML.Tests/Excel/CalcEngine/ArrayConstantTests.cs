@@ -72,6 +72,16 @@ public class ArrayConstantTests
         Assert.AreEqual("40", Calculate("SUM(ABS(A1:A3)*{1,1})"));
     }
 
+    [Test]
+    [Issue("384")]
+    public void EvaluateFormula_gives_all_items()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        Assert.AreEqual(new XLCellValue[,] { { 1, 2 } }, ws.EvaluateFormula("LEN({\"a\",\"bb\"})").Array);
+        Assert.AreEqual(1, ws.Evaluate("LEN({\"a\",\"bb\"})"));
+    }
+
     private static string Calculate(string formula)
     {
         using var wb = new XLWorkbook();
