@@ -89,6 +89,19 @@ public class GroupedArrayFunctionTests
         Assert.AreEqual(expected, Calculate(formula));
     }
 
+    // The expected values are recorded results of Excel.
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,2),3,0)", "a|6|60|3|30||||||||||")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,2),6,0)", "Total|6|60|3|30|||2|20|10|100||||")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,-2),6,0)", "Total|||||6|60|3|30|||2|20|10|100")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,2),4,0)", "a|6|50|3|30|9|50|||||||9|50")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,2),7,0)", "Total|6|50|3|30|9|50|2|20|10|60|12|60|21|60")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,-2),7,0)", "Total|21|60|9|50|6|50|3|30|12|60|2|20|10|60")]
+    [Issue("382")]
+    public void Totals_of_the_columns_depend_on_the_number_of_functions(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
     // The cells: A1:D7 has the headers Year, Category, Sales and Rating, and six rows.
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM)", "Bikes|90;Clothing|120;Total|210")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,3)", "Category|Sales;Bikes|90;Clothing|120;Total|210")]
@@ -341,6 +354,7 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX),,0)", XLCalculationRecordKind.EngineDifference)]
+    [TestCase("GROUPBY(A1:A7,C1:C7,LAMBDA(x,{7,8}),,0)", XLCalculationRecordKind.EngineDifference)]
     public void Possible_difference_to_Excel_has_record(string formula, params object[] expected)
     {
         using var wb = new XLWorkbook();

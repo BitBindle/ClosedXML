@@ -145,10 +145,11 @@ internal static class GroupedArrays
             var column = rowKeys.Width;
             foreach (var columnLine in columnAxis.Lines)
             {
+                // Excel does not calculate the totals and subtotals of the columns, if one function is for several columns with values.
+                var isBlank = columnLine.Level < columnKeys.Width && values.Width > 1 && columns.HasOneFunction;
                 for (var i = 0; i < columns.Items.Length; ++i)
                 {
-                    // Excel does not calculate the total of all columns if there are several columns with values.
-                    result[row, column++] = columnLine.Level == 0 && values.Width > 1
+                    result[row, column++] = isBlank
                         ? string.Empty
                         : calculator.Calculate(line, columnLine, i);
                 }
@@ -216,7 +217,7 @@ internal static class GroupedArrays
         for (var i = 0; i < items.Length; ++i)
             items[i] = new Column(valueCount == 1 ? 0 : i, functions[functions.Length == 1 ? 0 : i]);
 
-        columns = new Columns(items, vector is not null, labels);
+        columns = new Columns(items, vector is not null, functions.Length == 1, labels);
         return true;
     }
 
@@ -355,8 +356,9 @@ internal static class GroupedArrays
 
     /// <param name="Items">The columns with results.</param>
     /// <param name="HasLabels">Does the result have a row with the names of the functions?</param>
+    /// <param name="HasOneFunction">Does the argument have only one function?</param>
     /// <param name="Labels">The texts that replace the names of the functions.</param>
-    private readonly record struct Columns(Column[] Items, bool HasLabels, Array? Labels)
+    private readonly record struct Columns(Column[] Items, bool HasLabels, bool HasOneFunction, Array? Labels)
     {
         internal ScalarValue GetLabel(int column) => Labels is null
             ? Items[column].Function.Label
@@ -774,10 +776,13 @@ internal static class GroupedArrays
             if (result.TryPickScalar(out var scalar, out var collection))
                 return scalar;
 
-            // A cell of the result has one value, so an array is an error, also with one item.
-            return !collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx)
-                ? scalar
-                : XLError.IncompatibleValue;
+            if (!collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx))
+                return scalar;
+
+            // A cell of the result has one value, so an array is an error, also with one item. In Excel, a formula can read the
+            // items of the array.
+            CalculationRecorder.Current?.EngineDifference();
+            return XLError.IncompatibleValue;
         }
 
         private GroupArray? GetGroup(int value, Line row, Line column)
