@@ -38,7 +38,7 @@ namespace ClosedXML.Excel.CalcEngine
                 UnaryOp.Add => arg.UnaryPlus(context),
                 UnaryOp.Subtract => arg.UnaryMinus(context),
                 UnaryOp.Percentage => arg.UnaryPercent(context),
-                UnaryOp.SpillRange => context.GetSpillRange(arg),
+                UnaryOp.SpillRange => context.GetSpillRange(ReferencesArray.ToFirstInNormalFormula(arg, context)),
                 UnaryOp.ImplicitIntersection => arg.ImplicitIntersectionOperator(context),
                 _ => throw new NotSupportedException($"Unknown operator {node.Operation}.")
             };

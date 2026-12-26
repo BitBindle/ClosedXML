@@ -143,11 +143,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
+            // The first reference of an array can be a range that the function refuses.
+            ReadReferences(ctx, args);
             ReplaceRefusedReferences(args);
             if (HasLargeCellArgument(args))
                 return XLError.IncompatibleValue;
 
-            ReadReferences(ctx, args);
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
@@ -161,8 +162,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
-            ReplaceRefusedReferences(args);
             ReadReferences(ctx, args);
+            ReplaceRefusedReferences(args);
             return Call(ctx, args, callItems: true);
         }
 
@@ -194,9 +195,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private bool HasResultForEachReference(int paramIndex, Span<AnyValue> args)
         {
-            return GetReferenceItems(paramIndex, args.Length) is ReferenceItems.Each or ReferenceItems.EachInArrayFormula &&
-                   args[paramIndex].TryPickArray(out var array) &&
-                   array is ReferencesArray;
+            return args[paramIndex].TryPickArray(out var array) &&
+                   array is ReferencesArray &&
+                   GetReferenceItems(paramIndex, args.Length) is ReferenceItems.Each or ReferenceItems.EachInArrayFormula;
         }
 
         private ReferenceItems GetReferenceItems(int paramIndex, int argCount)
@@ -296,7 +297,8 @@ namespace ClosedXML.Excel.CalcEngine
                         ref var arg = ref args[i];
                         if (HasResultForEachReference(i, args))
                         {
-                            itemArg[i] = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
+                            var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
+                            itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
                             continue;
                         }
 
@@ -376,11 +378,16 @@ namespace ClosedXML.Excel.CalcEngine
                     if (RefusesRanges && i != IntersectedParameter)
                         args[i] = XLError.IncompatibleValue;
                 }
-                else if (reference.IsThreeDimensional && SheetRangeError is { } error)
+                else if (IsRefusedSheetRange(args[i]))
                 {
-                    args[i] = error;
+                    args[i] = SheetRangeError!.Value;
                 }
             }
+        }
+
+        private bool IsRefusedSheetRange(in AnyValue value)
+        {
+            return SheetRangeError is not null && value.TryPickReference(out var reference, out _) && reference.IsThreeDimensional;
         }
 
         private bool HasLargeCellArgument(Span<AnyValue> args)

@@ -6,8 +6,8 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// <c>OFFSET</c> and <c>INDIRECT</c> with an array in an argument of one value. Results without a comment are recorded results
-/// of Excel in the repository DnaCalc/DnaCalc.
+/// <c>OFFSET</c> and <c>INDIRECT</c> with an array in an argument of one value. The tests with the results of Excel use recorded
+/// results of the repository DnaCalc/DnaCalc. The other tests follow the rules of these results.
 /// </summary>
 [TestFixture]
 [SetCulture("en-US")]
@@ -21,25 +21,54 @@ public class ReferencesArrayTests
     [TestCase("SUMPRODUCT(COUNTIF(OFFSET(A1,{0,1},0,2),\">1\"))", "3")]
     [TestCase("SUMPRODUCT(AREAS(OFFSET(A1,{0;1},0)))", "2")]
     [TestCase("SUMPRODUCT(SUBTOTAL(9,INDIRECT({\"A1:A2\";\"B1:B2\"})))", "33")] // Recorded with different cells
-    [TestCase("SUMPRODUCT(SUMIFS(OFFSET(B1,{0;1},0,2),OFFSET(A1,{0;1},0,2),\">1\"))", "70")] // Not recorded
-    [TestCase("SUMPRODUCT(SUBTOTAL(3,OFFSET(A1,ROW(A1:A3)-ROW(A1),0))*(A1:A3>1))", "2")] // Not recorded
     [TestCase("SUM(OFFSET(A1,{0,1,2},0))", "1")]
     [TestCase("SUM(OFFSET(A1,{0;1},0,2))", "3")]
     [TestCase("ROWS(OFFSET(A1,{0;1;2},0))", "1")]
     [TestCase("ISREF(OFFSET(A1,{0;1},0))", "TRUE")]
     [TestCase("SUMPRODUCT(ROW(OFFSET(A1,{0;1},0)))", "1")]
-    [TestCase("OFFSET(A2,{0;1},0)", "2")] // Not recorded
-    [TestCase("@OFFSET(A2,{0;1},0)", "2")] // Not recorded
-    [TestCase("-OFFSET(A2,{0;1},0)", "-2")] // Not recorded
-    [TestCase("SUMPRODUCT(OFFSET(A1,{0;1},0,2)*1)", "3")] // Not recorded
-    [TestCase("SUM(A1:OFFSET(A1,{1;2},0))", "3")] // Not recorded
-    [TestCase("SUM(INDEX(OFFSET(A1,{0;1},0,2),2))", "2")] // Not recorded
     public void Normal_formula_has_the_result_of_excel(string formula, string expected)
     {
         using var wb = CreateWorkbook();
         var cell = wb.Worksheet(1).Cell("F1");
         cell.FormulaA1 = formula;
         Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [TestCase("SUMPRODUCT(SUMIFS(OFFSET(B1,{0;1},0,2),OFFSET(A1,{0;1},0,2),\">1\"))", "70")]
+    [TestCase("SUMPRODUCT(SUBTOTAL(3,OFFSET(A1,ROW(A1:A3)-ROW(A1),0))*(A1:A3>1))", "2")]
+    [TestCase("OFFSET(A2,{0;1},0)", "2")]
+    [TestCase("@OFFSET(A2,{0;1},0)", "2")]
+    [TestCase("-OFFSET(A2,{0;1},0)", "-2")]
+    [TestCase("SUMPRODUCT(OFFSET(A1,{0;1},0,2)*1)", "3")]
+    [TestCase("SUM(A1:OFFSET(A1,{1;2},0))", "3")]
+    [TestCase("SUM(INDEX(OFFSET(A1,{0;1},0,2),2))", "2")]
+    [TestCase("SUM(OFFSET(D1,{0;1},0)#)", "6")]
+    [TestCase("SUM(ANCHORARRAY(OFFSET(D1,{0;1},0)))", "6")]
+    public void Normal_formula_uses_first_reference_or_each_reference(string formula, string expected)
+    {
+        using var wb = CreateWorkbook();
+        wb.Worksheet(1).Cell("D1").SetDynamicFormulaA1("SEQUENCE(3)");
+        var cell = wb.Worksheet(1).Cell("F1");
+        cell.FormulaA1 = formula;
+        Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [TestCase("MROUND(OFFSET($A$1,{0;1},0,2),2)")]
+    [TestCase("EDATE(1,OFFSET($A$1,{0;1},0,2))")]
+    [TestCase("SUMPRODUCT(MROUND(OFFSET($A$1,{0;1},0,3),2))")]
+    [TestCase("DSUM($A$1:$B$6,OFFSET($A$1,{0;1},0,2),$H$1:$H$2)")]
+    [TestCase("SUMPRODUCT(DSUM($A$1:$B$6,OFFSET($A$1,{0;1},0,2),$H$1:$H$2))")]
+    [TestCase("N(INDIRECT({\"Sheets\"}))")]
+    [TestCase("SUBTOTAL(9,INDIRECT({\"Sheets\"}))")]
+    [TestCase("MATCH(1,INDIRECT({\"Sheets\"}),0)")]
+    public void Function_refuses_first_reference_as_it_refuses_a_range(string formula)
+    {
+        using var wb = CreateWorkbook();
+        wb.Worksheet(1).CopyTo("Second");
+        wb.DefinedNames.Add("Sheets", "Data:Second!$A$1");
+        var cell = wb.Worksheet(1).Cell("F1");
+        cell.FormulaA1 = formula;
+        Assert.AreEqual(XLError.IncompatibleValue, cell.Value);
     }
 
     [TestCase("SUM(OFFSET(A1,{0,1,2},0))", "6")]
@@ -85,19 +114,21 @@ public class ReferencesArrayTests
     [TestCase("ROW(OFFSET(OFFSET(A1,{0;1},0),1,0))", "2;3")]
     [TestCase("SUM(VSTACK(OFFSET(A1,{0;1},0),1000))", "1003")] // Recorded with different cells
     [TestCase("SUM(XLOOKUP(2,{1;2},OFFSET(B1,{0;1},0)))", "20")] // Recorded with different cells
-    [TestCase("LOOKUP(2,{1;2},OFFSET(B1,{0;1},0))", "20")] // Not recorded
-    [TestCase("OFFSET(A1,{0;-1},0)", "#VALUE!;#REF!")] // Not recorded
-    [TestCase("SUBTOTAL(9,OFFSET(A1,{0;-1},0))", "1;#REF!")] // Not recorded
-    [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{\">1\",\">2\"})", "1,0;2,1")] // Not recorded
-    [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{1;2;3})", "1;1;#N/A")] // Not recorded
     public void Dynamic_array_formula_has_the_result_of_excel(string formula, string expected)
     {
         using var wb = CreateWorkbook();
-        var cell = wb.Worksheet(1).Cell("F1");
-        cell.SetDynamicFormulaA1(formula);
-        _ = cell.Value;
-        var spill = cell.Worksheet.Range(cell.FormulaReference!).Rows();
-        Assert.AreEqual(expected, string.Join(";", spill.Select(row => string.Join(",", row.Cells().Select(x => x.GetString())))));
+        Assert.AreEqual(expected, CalculateDynamic(wb, formula));
+    }
+
+    [TestCase("LOOKUP(2,{1;2},OFFSET(B1,{0;1},0))", "20")]
+    [TestCase("OFFSET(A1,{0;-1},0)", "#VALUE!;#REF!")]
+    [TestCase("SUBTOTAL(9,OFFSET(A1,{0;-1},0))", "1;#REF!")]
+    [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{\">1\",\">2\"})", "1,0;2,1")]
+    [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{1;2;3})", "1;1;#N/A")]
+    public void Dynamic_array_formula_has_a_result_for_each_reference(string formula, string expected)
+    {
+        using var wb = CreateWorkbook();
+        Assert.AreEqual(expected, CalculateDynamic(wb, formula));
     }
 
     [Test]
@@ -122,6 +153,15 @@ public class ReferencesArrayTests
         ws.Cell("H1").InsertData(new[] { "Data", "Second" });
         ws.Cell("F1").FormulaA1 = "SUMPRODUCT(SUMIF(INDIRECT(\"'\"&H1:H2&\"'!A1:A6\"),\">2\"))";
         Assert.AreEqual(18 + 115, ws.Cell("F1").Value);
+    }
+
+    private static string CalculateDynamic(XLWorkbook wb, string formula)
+    {
+        var cell = wb.Worksheet(1).Cell("F1");
+        cell.SetDynamicFormulaA1(formula);
+        _ = cell.Value;
+        var spill = cell.Worksheet.Range(cell.FormulaReference!).Rows();
+        return string.Join(";", spill.Select(row => string.Join(",", row.Cells().Select(x => x.GetString()))));
     }
 
     private static XLWorkbook CreateWorkbook()
