@@ -2712,13 +2712,27 @@ namespace ClosedXML.Excel
 
             var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
             using var copiedNames = new FieldNameHold();
+
+            // The other rules of the sheet can use the source table, so they keep its name.
+            var hasNewName = name != Name;
+            HashSet<XLDataValidation> otherDataValidations = hasNewName ? new(sheet.DataValidations, ReferenceEqualityComparer.Instance) : [];
+            HashSet<XLConditionalFormat> otherConditionalFormats = hasNewName ? new(sheet.ConditionalFormats, ReferenceEqualityComparer.Instance) : [];
             var copy = CopyTo(sheet, copyData: true, name, copiedNames);
             if (_nameInTotals is not null)
                 copy.RenameTotalsOfRemovedTable(_nameInTotals);
 
             // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
-            if (name != Name)
-                sheet.RenameTablesInFormulas([copy], copy.Area, new Dictionary<string, string> { { Name, name } });
+            if (hasNewName)
+            {
+                var newNames = new Dictionary<string, string> { { Name, name } };
+                sheet.RenameTablesInFormulas([copy], copy.Area, newNames);
+                var rename = new XLTableRename(newNames);
+                foreach (var dataValidation in sheet.DataValidations.Where<XLDataValidation>(rule => !otherDataValidations.Contains(rule)))
+                    dataValidation.RenameReferences(rename);
+
+                foreach (var conditionalFormat in sheet.ConditionalFormats.Where<XLConditionalFormat>(rule => !otherConditionalFormats.Contains(rule)))
+                    conditionalFormat.RenameReferences(rename, sheet, conditionalFormat.Areas[0].FirstPoint);
+            }
 
             copiedNames.ReplaceChangedHeaderFormulas();
             return copy;
