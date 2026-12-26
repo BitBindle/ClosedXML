@@ -72,9 +72,9 @@ internal class TallyAll : ITally
         where T : ITallyState<T>
     {
         var state = initialState;
-        foreach (var arg in args)
+        for (var i = 0; i < args.Length; ++i)
         {
-            if (arg.TryPickScalar(out var scalar, out var collection))
+            if (args[i].TryPickScalar(out var scalar, out var collection))
             {
                 ctx.ThrowIfCancelled();
 
@@ -134,7 +134,7 @@ internal class TallyAll : ITally
                     else if (value.TryPickError(out var error))
                     {
                         if (!_includeErrors)
-                            return error;
+                            return args[(i + 1)..].GetSingleNumberError(ctx) ?? error;
 
                         state = state.Tally(0);
                     }
