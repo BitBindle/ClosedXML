@@ -304,6 +304,14 @@ namespace ClosedXML.Excel
             ChangeFormulas(formula => new XLFormula(FormulaConverter.ModifyA1(formula.Value, sheetName, origin.Row, origin.Column, refMod)) { IsFormula = true });
         }
 
+        /// <summary>
+        /// Change the structured references to the new names of the fields.
+        /// </summary>
+        internal void RenameFields(XLFieldRename rename, XLWorksheet sheet, Point origin)
+        {
+            ChangeFormulas(formula => new XLFormula(rename.Rename(formula.Value, sheet, origin)) { IsFormula = true });
+        }
+
         /// <inheritdoc/>
         IReadOnlyList<string> IXLAreaFormulas.GetRelativeFormulas()
         {

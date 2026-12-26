@@ -328,6 +328,21 @@ namespace ClosedXML.Excel
         /// </summary>
         internal IXLCell SetValue(XLCellValue value, bool setTableHeader, bool checkMergedRanges)
         {
+            return SetValue(value, setTableHeader, checkMergedRanges, hasQuotePrefix: true);
+        }
+
+        /// <summary>
+        /// Set the content for an operation of the library. The text keeps a <c>'</c> at its start, for example the text of a
+        /// different cell. A second <c>'</c> could make the text too long for a cell.
+        /// </summary>
+        /// <inheritdoc cref="SetValue(XLCellValue, bool, bool)"/>
+        internal IXLCell SetContent(XLCellValue content, bool setTableHeader, bool checkMergedRanges)
+        {
+            return SetValue(content, setTableHeader, checkMergedRanges, hasQuotePrefix: false);
+        }
+
+        private XLCell SetValue(XLCellValue value, bool setTableHeader, bool checkMergedRanges, bool hasQuotePrefix)
+        {
             if (checkMergedRanges && IsInferiorMergedCell())
                 return this;
 
@@ -337,7 +352,7 @@ namespace ClosedXML.Excel
                 foreach (var table in Worksheet.Tables)
                 {
                     if (table.IsHeaderRowIn(cellRange))
-                        table.ThrowIfHeaderValuesRepeatName(Point, [value]);
+                        table.ThrowIfHeaderValuesRepeatName(Point, [value], hasQuotePrefix);
                 }
             }
 
@@ -348,7 +363,7 @@ namespace ClosedXML.Excel
                 FormatValue = valueRequiredFormat;
 
             // Modify value after style, because we might need to strip the '
-            if (value.Type == XLDataType.Text)
+            if (hasQuotePrefix && value.Type == XLDataType.Text)
             {
                 var text = value.GetText();
                 if (text.Length > 0 && text[0] == '\'')
@@ -817,6 +832,9 @@ namespace ClosedXML.Excel
 
                 if (clearOptions.HasFlag(XLClearOptions.Contents))
                 {
+                    if (readTableFields)
+                        Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
+
                     SetHyperlink(null);
                     SliceCellValue = Blank.Value;
                     WriteFormulaA1(null);
@@ -900,6 +918,31 @@ namespace ClosedXML.Excel
                 ReplaceWithFormulaR1C1(value);
         }
 
+        /// <summary>
+        /// Create a normal formula for the cell. The method does not change the cell.
+        /// </summary>
+        /// <param name="value">The text of the formula, or an empty text for no formula.</param>
+        /// <param name="isR1C1">Is the text in the R1C1 notation?</param>
+        /// <exception cref="CalcEngine.ExpressionParseException">The write of the formula would throw, because the engine can't read it.</exception>
+        internal XLCellFormula? CreateFormula(string? value, bool isR1C1)
+        {
+            var text = value?.TrimFormulaEqual();
+            if (String.IsNullOrWhiteSpace(text))
+                return null;
+
+            var formula = CreateNormalFormula(isR1C1 ? FormulaConverter.ToA1(text, _rowNumber, _columnNumber) : text);
+            Worksheet.Workbook.CalcEngine.ThrowIfUnparsable(formula);
+            return formula;
+        }
+
+        /// <param name="formula">The formula from <see cref="CreateFormula"/>.</param>
+        /// <inheritdoc cref="WriteFormulaA1"/>
+        internal void WriteFormula(XLCellFormula? formula)
+        {
+            if (!SkipWriteToMergedCell())
+                ReplaceFormula(formula);
+        }
+
         private void ReplaceWithFormulaR1C1(string? value)
         {
             var formula = value?.TrimFormulaEqual();
@@ -934,10 +977,21 @@ namespace ClosedXML.Excel
         /// </summary>
         private void ReplaceFormula(XLCellFormula? formula)
         {
-            Worksheet.RemoveFormulaOfRange(Point, formula);
+            if (formula is not null)
+                Worksheet.ReadTableFieldsBeforeChange(new Area(Point));
+
+            var hadFormula = Formula is not null;
+            var removedArea = Worksheet.RemoveFormulaOfRange(Point, formula);
             Formula = formula;
+
+            // The other cells of an array formula can also be totals of a table.
+            if (removedArea is not null)
+                Worksheet.OnFormulaRemoved(removedArea.Value);
+
             if (formula is not null)
                 Worksheet.OnFormulaSet(new Area(Point));
+            else if (hadFormula)
+                Worksheet.OnFormulaRemoved(new Area(Point));
 
             InvalidateFormula();
         }
@@ -1542,20 +1596,23 @@ namespace ClosedXML.Excel
 
             // Check the array formulas of the full target one time. The copy writes the cells one by one.
             using var checkResumer = ArrayFormulaShiftCheck.BeginWrite([targetRange]);
-            targetRange.ClearCells();
-
-            foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
+            using (Worksheet.HoldTableFields(targetRange.SheetRange))
             {
-                copiedCell.Target.CopyFromInternal(copiedCell, CopiedCellOptions);
-                if (copiedCell.IsCopiedSpill)
-                    copiedCell.Target.SliceCellValue = Blank.Value;
+                targetRange.ClearCells();
+
+                foreach (var copiedCell in prepared.Cells ?? ReadCopiedCells(asRange))
+                {
+                    copiedCell.Target.CopyFromInternal(copiedCell, CopiedCellOptions);
+                    if (copiedCell.IsCopiedSpill)
+                        copiedCell.Target.SliceCellValue = Blank.Value;
+                }
+
+                foreach (var (point, value) in prepared.SpillValues)
+                    Worksheet.Cell(point.Row, point.Column).SliceCellValue = value;
+
+                // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
+                ArrayFormulaCopy.SetArrayFormulas(Worksheet, prepared.ArrayFormulas);
             }
-
-            foreach (var (point, value) in prepared.SpillValues)
-                Worksheet.Cell(point.Row, point.Column).SliceCellValue = value;
-
-            // The cell copy copies only the values of an array formula. A data table also stays as values, like in Excel.
-            ArrayFormulaCopy.SetArrayFormulas(Worksheet, prepared.ArrayFormulas);
 
             foreach (var mergedArea in prepared.MergedAreas)
                 Worksheet.Range(mergedArea).Merge(false);
@@ -1761,9 +1818,12 @@ namespace ClosedXML.Excel
 
             // Create the copy of the array formula before the first change, because the parse can throw.
             var arrayFormulaCopy = arrayFormula?.GetArrayCopy(new Area(Point));
-            CopyFromInternal(source, options);
-            if (arrayFormulaCopy is not null)
-                Worksheet.SetArrayFormula(arrayFormulaCopy);
+            using (Worksheet.HoldTableFields(new Area(Point)))
+            {
+                CopyFromInternal(source, options);
+                if (arrayFormulaCopy is not null)
+                    Worksheet.SetArrayFormula(arrayFormulaCopy);
+            }
 
             Worksheet.ReadTableFields(new Area(Point));
             return this;

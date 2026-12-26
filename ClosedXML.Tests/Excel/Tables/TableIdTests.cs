@@ -207,18 +207,22 @@ internal class TableIdTests
             ws.Tables.Add(table);
             ws.Column(2).Delete();
         }, [("b", 9)]),
-        ("swap of equal names", ws =>
+        ("correction of equal names", ws =>
         {
-            // Two equal names are not valid. The second write corrects the header row.
-            ws.Cell("A1").CopyFrom("B1");
+            // Two equal names are not valid. The last write corrects the header row.
+            var table = ws.Table("T");
+            ws.Tables.Remove("T");
+            ws.Cell("A1").Value = "b";
+            ws.Tables.Add(table);
             ws.Cell("B1").Value = "c";
         }, [("b", 5), ("c", 9)]),
-        ("swap of equal names after a read of the fields", ws =>
+        ("copy of the name of the next column", ws => ws.Cell("A1").CopyFrom("B1"), [("b2", 5), ("b", 9)]),
+        ("copy of the name of the next column after a read of the fields", ws =>
         {
             Assert.AreEqual("a", ws.Table("T").Field(0).Name);
             ws.Cell("A1").CopyFrom("B1");
             ws.Cell("B1").Value = "c";
-        }, [("b", 5), ("c", 9)]),
+        }, [("b2", 5), ("c", 9)]),
         ("copy of an empty cell after a read of the fields", ws =>
         {
             Assert.AreEqual("a", ws.Table("T").Field(0).Name);
@@ -287,7 +291,7 @@ internal class TableIdTests
 
     [Test]
     [Issue("192")]
-    public void Copy_of_a_header_cell_with_a_formula_or_an_equal_name_does_not_change_the_cells()
+    public void Copy_of_a_formula_to_a_header_cell_does_not_change_the_formula()
     {
         using var file = CreateWorkbook();
         using var wb = new XLWorkbook(file);
@@ -297,9 +301,6 @@ internal class TableIdTests
         ws.Cell("D1").FormulaA1 = "1+1";
         ws.Cell("A1").CopyFrom("D1");
         Assert.AreEqual("1+1", ws.Cell("A1").FormulaA1);
-
-        ws.Cell("A1").CopyFrom("B1");
-        Assert.AreEqual("b", ws.Cell("A1").Value);
     }
 
     [TestCase(true)]
@@ -584,11 +585,15 @@ internal class TableIdTests
         var ws = CreateTableWithTotal(wb, XLTotalsRowFunction.Sum).Worksheet;
         ws.Cell("E9").FormulaA1 = "SUM(T[b])";
         ws.Cell("E10").FormulaA1 = "SUM(T[c])";
-        ws.Cell("A1").CopyFrom("B1");
+        var table = ws.Table("T");
+        ws.Tables.Remove("T");
+        ws.Cell("A1").Value = "b";
+        ws.Tables.Add(table);
 
         ws.Cell("B4").Value = "total";
 
-        Assert.AreEqual((4, XLError.CellReference), ((double)ws.Cell("E9").Value, ws.Cell("E10").Value.GetError()));
+        // The reference stays at the column that had the name before.
+        Assert.AreEqual((6, XLError.CellReference), ((double)ws.Cell("E9").Value, ws.Cell("E10").Value.GetError()));
         ws.Cell("B1").Value = "c";
         Assert.AreEqual("total", ws.Table("T").Field("c").TotalsRowLabel);
     }
