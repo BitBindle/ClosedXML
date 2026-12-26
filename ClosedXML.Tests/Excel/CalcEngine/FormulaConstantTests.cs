@@ -4,13 +4,11 @@ using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
-/// <summary>
-/// The expected results are the recorded results of Excel in the repository <c>DnaCalc/DnaCalc</c>.
-/// </summary>
 [TestFixture]
 [SetCulture("en-US")]
 public class FormulaConstantTests
 {
+    /// <remarks>The expected results are the recorded results of Excel in the repository <c>DnaCalc/DnaCalc</c>.</remarks>
     [TestCase("134217727.99999999", 134217727.999999)]
     [TestCase("3.2999999999999998", 3.29999999999999)]
     [TestCase("0.0032999999999999998", 0.00329999999999999)]
@@ -70,6 +68,7 @@ public class FormulaConstantTests
         Assert.AreEqual(1.23456789012345, wb.Evaluate("IMREAL(\"1,234567890123456789+0i\")"));
     }
 
+    /// <remarks>The expected results are the recorded results of Excel in the repository <c>DnaCalc/DnaCalc</c>.</remarks>
     [TestCase("IFERROR(#GETTING_DATA,1)", 1)]
     [TestCase("ISERR(#GETTING_DATA)", true)]
     [TestCase("IFNA(#GETTING_DATA,1)", XLError.GettingData)]

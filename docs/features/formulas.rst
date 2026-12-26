@@ -234,8 +234,6 @@ Dynamic array formulas in a file
 A dynamic array formula in a file is an array formula with a property in the
 metadata part of the workbook. The load reads this property and the save writes it.
 
-A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
-
 The save writes ``#SPILL!`` and ``#CALC!`` as ``#VALUE!``, as Excel does. So a load
 marks a dynamic array formula with the value ``#VALUE!`` as dirty, and the next
 calculation finds the correct error.
@@ -305,6 +303,7 @@ The functions read their arguments as Excel does:
 * A formula uses the first 15 significant digits of a number in its text. The other digits are zeros, and Excel does
   not round the number. For example, ``=3.2999999999999998`` is ``3.29999999999999``. The same applies to a text that
   a formula converts to a number, and to the parts of a complex number. A cell with a number keeps all digits.
+* A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
