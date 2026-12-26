@@ -603,9 +603,9 @@ namespace ClosedXML.Excel
             });
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
-            ChangeFormulas((formula, origin) => formula.RenameFields(rename, _ws, origin));
+            ChangeFormulas((formula, origin) => formula.RenameReferences(rename, _ws, origin));
         }
 
         /// <summary>

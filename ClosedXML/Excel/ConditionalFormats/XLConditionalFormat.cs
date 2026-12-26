@@ -305,9 +305,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the structured references to the new names of the fields.
+        /// Change the structured references to the new names.
         /// </summary>
-        internal void RenameFields(XLFieldRename rename, XLWorksheet sheet, Point origin)
+        internal void RenameReferences(XLReferenceRename rename, XLWorksheet sheet, Point origin)
         {
             ChangeFormulas(formula => new XLFormula(rename.Rename(formula.Value, sheet, origin)) { IsFormula = true });
         }

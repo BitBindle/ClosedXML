@@ -397,7 +397,7 @@ namespace ClosedXML.Excel
         {
             return HasTotalWithFunction &&
                    table.ShownTotalsRow().Cell(Index + 1) is { HasFormula: true } cell &&
-                   GetFunctionOfFormula(cell.FormulaA1) == totalsRowFunction;
+                   GetFunctionOfFormula(cell.FormulaA1, string.Empty, table.NameInTotals) == totalsRowFunction;
         }
 
         /// <summary>
@@ -639,7 +639,8 @@ namespace ClosedXML.Excel
             var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
             if (cell.HasFormula)
             {
-                totalsRowFunction = GetFunctionOfFormula(cell.FormulaA1);
+                // Excel always writes the name of the table.
+                totalsRowFunction = GetFunctionOfFormula(cell.FormulaA1, string.Empty, table.NameInTotals);
                 totalsRowLabel = null;
             }
             else if (GetLabelOfTotalsCell() is null)
@@ -652,21 +653,42 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the function that has the formula. The user can also write the formula of a function in the cell.
         /// </summary>
-        private XLTotalsRowFunction GetFunctionOfFormula(string formula)
+        /// <param name="formula">The formula of the totals cell.</param>
+        /// <param name="tableNames">The possible names of the table. A name is empty if the formula omits the name.</param>
+        private XLTotalsRowFunction GetFunctionOfFormula(string formula, params string[] tableNames)
+        {
+            var isOfColumn = TryGetFunction(formula, out var function, out var argument) &&
+                             tableNames.Any(tableName => argument.Equals(GetArgumentOfFunction(tableName), StringComparison.OrdinalIgnoreCase));
+            return isOfColumn ? function : XLTotalsRowFunction.Custom;
+        }
+
+        /// <summary>
+        /// Get the function from a formula that has the form of a total with a function.
+        /// </summary>
+        /// <param name="formula">The formula.</param>
+        /// <param name="function">The function of the total.</param>
+        /// <param name="argument">The text of the second argument. It can be a different text than a reference to a column.</param>
+        internal static bool TryGetFunction(string formula, out XLTotalsRowFunction function, out string argument)
         {
             const string start = "SUBTOTAL(";
-            const int codeLength = 3;
-            if (!formula.StartsWith(start, StringComparison.OrdinalIgnoreCase) || formula.Length < start.Length + codeLength)
-                return XLTotalsRowFunction.Custom;
+            const int argumentStart = 13;
+            function = XLTotalsRowFunction.Custom;
+            argument = string.Empty;
+            if (!formula.StartsWith(start, StringComparison.OrdinalIgnoreCase) || !formula.EndsWith(')') ||
+                formula.Length <= argumentStart || formula[argumentStart - 1] != ',')
+                return false;
 
-            // Excel always writes the name of the table.
-            var code = formula.Substring(start.Length, codeLength);
-            var rest = formula[(start.Length + codeLength)..];
-            var columnReference = GetReferenceInTotal();
-            var hasColumn = new[] { string.Empty, table.Name }.Any(tableName => rest.Equals($",{tableName}{columnReference})", StringComparison.OrdinalIgnoreCase));
-            var functions = _functionCodes.Where(x => hasColumn && x.Code == code).Select(x => x.Function);
-            return functions.FirstOrDefault(XLTotalsRowFunction.Custom);
+            var code = formula[start.Length..(argumentStart - 1)];
+            function = _functionCodes.Where(x => x.Code == code).Select(x => x.Function).FirstOrDefault(XLTotalsRowFunction.Custom);
+            argument = formula[argumentStart..^1];
+            return function != XLTotalsRowFunction.Custom;
         }
+
+        /// <summary>
+        /// Get the reference to the column in the formula of a total with a function.
+        /// </summary>
+        /// <param name="tableName">The name of the table, or an empty text for a reference without the name.</param>
+        internal string GetArgumentOfFunction(string tableName) => tableName + GetReferenceInTotal();
 
         internal void UpdateTableFieldTotalsRowFormula()
         {
@@ -674,11 +696,10 @@ namespace ClosedXML.Excel
             if (HasTotalWithFunction && table.ShowTotalsRow)
             {
                 var cell = table.ShownTotalsRow().Cell(Index + 1);
-                var formulaCode = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
-                var columnReference = GetReferenceInTotal();
-                var prependTableName = columnReference.Contains(" ");
-
-                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({formulaCode},{(prependTableName ? table.Name : string.Empty)}{columnReference})");
+                var prependTableName = GetReferenceInTotal().Contains(' ');
+                var argument = GetArgumentOfFunction(prependTableName ? table.NameInTotals : string.Empty);
+                var code = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
+                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({code},{argument})");
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)
                 {

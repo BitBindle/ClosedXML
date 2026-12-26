@@ -68,8 +68,7 @@ namespace ClosedXML.Excel
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.Internals.CellsCollection.FormulaSlice.Spills.RetractAll(xlTable.Area);
 
-            if (readCells)
-                xlTable.OnAddedToTables();
+            xlTable.OnAddedToTables(readCells);
 
             xlTable.OnFilteredRowsChanged();
             if (xlTable.RangeAddress.IsValid)
@@ -158,8 +157,6 @@ namespace ClosedXML.Excel
         {
             _tables.Remove(oldName);
             _tables.Add(table.Name, table);
-            OnChanged(table, oldName);
-            OnChanged(table, table.Name);
         }
 
         /// <summary>
@@ -257,14 +254,20 @@ namespace ClosedXML.Excel
             ChangeNames(new DeletedSheetVisitor(sheetName));
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             var tables = GetAllTables();
             foreach (var formula in tables.SelectMany(table => table.TotalsRowFormulasWithoutCell))
-                formula.RenameFields(rename);
+                formula.RenameReferences(rename);
 
             foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
-                formula.RenameFields(rename);
+                formula.RenameReferences(rename);
+
+            if (rename is XLTableRename tableRename)
+            {
+                foreach (var table in tables.Where(table => !IsListed(table)))
+                    table.OnOtherTableRenamed(tableRename);
+            }
         }
 
         private void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
