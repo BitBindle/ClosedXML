@@ -14,7 +14,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal readonly record struct CalendarPeriod(int Months)
 {
     /// <summary>
-    /// The last date of Excel, 9999-12-31.
+    /// The last date of Excel, 9999-12-31, as a serial date of the 1900 date system.
     /// </summary>
     private const double LastDate = 2958465;
 
@@ -32,9 +32,9 @@ internal readonly record struct CalendarPeriod(int Months)
     /// Get the calendar period that has approximately the length of the step.
     /// </summary>
     /// <returns><c>null</c> if the step is a number of days.</returns>
-    internal static CalendarPeriod? Find(TimelineStep step, double[] times, double[] intervals)
+    internal static CalendarPeriod? Find(CalcContext ctx, TimelineStep step, double[] times, double[] intervals)
     {
-        if (times[0] < 0 || times[^1] > LastDate)
+        if (times[0] < 0 || times[^1] > LastDate - ctx.DateSystemOffset)
             return null;
 
         var years = Math.Round(step.Length / 365, MidpointRounding.AwayFromZero);
@@ -65,10 +65,16 @@ internal readonly record struct CalendarPeriod(int Months)
     {
         var day = Math.Floor(time);
         var seconds = Math.Round((time - day) * SecondsPerDay, MidpointRounding.AwayFromZero);
+        if (seconds == SecondsPerDay)
+            (day, seconds) = (day + 1, 0);
+
         var date = DateParts.From((int)day + ctx.DateSystemOffset);
         var month = date.Year * 12 + date.Month - 1 + count * Months;
+        if (month / 12 < (ctx.Use1904DateSystem ? 1904 : 1900))
+            return 0;
+
         var serialDate = new DateParts(month / 12, month % 12 + 1, date.Day).SerialDate - ctx.DateSystemOffset;
-        return Math.Max(serialDate + seconds / SecondsPerDay, 0);
+        return serialDate + seconds / SecondsPerDay;
     }
 
     /// <summary>

@@ -247,6 +247,45 @@ public class ForecastEtsTests
     }
 
     [Test]
+    public void Timeline_can_end_at_the_last_date([Values(1, 12)] int months, [Values] bool use1904DateSystem)
+    {
+        using var wb = new XLWorkbook { Use1904DateSystem = use1904DateSystem };
+        var ws = wb.AddWorksheet();
+        for (var i = 0; i < 10; ++i)
+        {
+            ws.Cell(i + 1, 1).Value = i;
+            ws.Cell(i + 1, 2).Value = new DateTime(9999, 12, 31).AddMonths((i - 9) * months);
+        }
+
+        AssertNumber(ws, "FORECAST.ETS(B10,A1:A10,B1:B10,1)", 9);
+        AssertNumber(ws, $"FORECAST.ETS(B10+{months}*30.5,A1:A10,B1:B10,1)", 10, 0.05);
+    }
+
+    // The results are from the source of DnaCalc, because no recorded result of Excel has such a timeline.
+    [TestCase("{0;7;15;23;31;40;49;58;72}", 8.076923076923077)]
+    [TestCase("{0;27;56;85;114;149;184;219;273}", 31.153846153846153)]
+    public void Interval_can_be_exactly_on_the_edge_of_a_bin(string times, double step)
+    {
+        AssertNumber($"FORECAST.ETS.STAT({{1;2;3;4;5;6;7;8;9}},{times},8)", step);
+    }
+
+    [Test]
+    public void Very_short_and_very_long_intervals_do_not_change_the_step()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var time = 0.0;
+        for (var i = 1; i <= 60; ++i)
+        {
+            ws.Cell(i, 1).Value = i;
+            ws.Cell(i, 2).Value = time;
+            time += i switch { 20 => 0.1, 40 => 100, _ => 10 + 0.013 * (i * 7 % 40) };
+        }
+
+        AssertNumber(ws, "FORECAST.ETS.STAT(A1:A60,B1:B60,8)", 10.25, 0.25);
+    }
+
+    [Test]
     public void First_month_of_the_calendar_starts_at_zero()
     {
         const string months = "{15;46;75;106;136;167;197;228;259;289;320;350}";

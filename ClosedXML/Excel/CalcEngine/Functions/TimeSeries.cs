@@ -62,7 +62,7 @@ internal sealed class TimeSeries
         if (TimelineStep.Find(intervals) is not { } step)
             return XLError.NumberInvalid;
 
-        var period = CalendarPeriod.Find(step, times, intervals);
+        var period = CalendarPeriod.Find(ctx, step, times, intervals);
         ctx.ThrowIfCancelled();
         if (TimelineGrid.Create(ctx, times, step, period) is not { } grid)
             return XLError.NumberInvalid;

@@ -37,7 +37,9 @@ internal readonly record struct TimelineStep(double Length, bool FitsAll, double
             return new TimelineStep(minimum, false);
 
         var span = maximum - minimum;
-        var finestWidth = Math.Max(minimum, 1e-5) / 25;
+
+        // The order of the operations has an effect on the last digit, and an interval can be exactly on the edge of a bin.
+        var finestWidth = Math.Max(minimum, 1e-5) / 5 / 5;
         var binCount = Math.Floor(span / finestWidth) + 1;
         if (!double.IsFinite(binCount))
             return null;
@@ -57,21 +59,21 @@ internal readonly record struct TimelineStep(double Length, bool FitsAll, double
             return FindOfThree(bins, minimum, maximum, binCount) is { } length ? new TimelineStep(length, false) : null;
 
         if (span / finestWidth <= LastBin)
-            return FindUsual(bins, (int)binCount, true);
+            return FindUsual(bins, (int)binCount, span);
 
         // The bins are wide if one interval is much longer than the others. If the step is only the start of a bin, narrower bins
         // near that step give a better one.
         var width = span / LastBin;
-        var step = FindUsual(bins with { Width = width }, LastBin, false);
+        var step = FindUsual(bins with { Width = width }, LastBin, null);
         while (step is { BinWidth: > 0, Length: var center })
         {
-            var reach = 0.8 * center;
+            var reach = center / 5 * 4;
             var narrower = finestWidth;
             while (2 * reach / narrower >= 2900)
                 narrower *= 2;
 
             var start = center - Math.Floor(2 * reach / narrower) * (narrower / 2);
-            step = FindUsual(new Bins(intervals, start, narrower), LastBin, false);
+            step = FindUsual(new Bins(intervals, start, narrower), LastBin, null);
             if (narrower >= width || narrower == finestWidth)
                 break;
 
@@ -84,7 +86,12 @@ internal readonly record struct TimelineStep(double Length, bool FitsAll, double
     /// <summary>
     /// Find a length that more than half of the intervals are near to. An interval is near if its bin starts within a tenth.
     /// </summary>
-    private static TimelineStep? FindUsual(Bins bins, int lastBin, bool hasAll)
+    /// <param name="bins">The bins of the histogram.</param>
+    /// <param name="lastBin">The index of the last bin.</param>
+    /// <param name="span">
+    /// The difference between the longest and the shortest interval if the histogram has all intervals, otherwise <c>null</c>.
+    /// </param>
+    private static TimelineStep? FindUsual(Bins bins, int lastBin, double? span)
     {
         var total = bins.Intervals.Length;
         var counts = bins.Count(lastBin);
@@ -92,10 +99,10 @@ internal readonly record struct TimelineStep(double Length, bool FitsAll, double
         for (var bin = 0; bin <= lastBin; ++bin)
         {
             nearCounts[bin] = counts[bin];
-            for (var other = bin - 1; other >= 0 && bins.IsNear(bin, other); --other)
+            for (var other = bin - 1; other >= 0 && IsNear(bin, other); --other)
                 nearCounts[bin] += counts[other];
 
-            for (var other = bin + 1; other <= lastBin && bins.IsNear(bin, other); ++other)
+            for (var other = bin + 1; other <= lastBin && IsNear(bin, other); ++other)
                 nearCounts[bin] += counts[other];
         }
 
@@ -105,7 +112,7 @@ internal readonly record struct TimelineStep(double Length, bool FitsAll, double
 
         // A bin with the majority wins, but not against a much larger number of near intervals.
         var fullest = System.Array.IndexOf(counts, counts.Max());
-        if (hasAll && 2 * counts[fullest] > total && !IsMuchMore(most, counts[fullest]))
+        if (span is not null && 2 * counts[fullest] > total && !IsMuchMore(most, counts[fullest]))
             return new TimelineStep(bins.GetInterval(fullest) ?? bins.GetStart(fullest), counts[fullest] == total);
 
         var best = -1;
@@ -117,13 +124,18 @@ internal readonly record struct TimelineStep(double Length, bool FitsAll, double
 
         for (var bin = 0; bin <= lastBin; ++bin)
         {
-            if (counts[bin] > counts[best] && bins.IsNear(best, bin) && !IsMuchMore(most, counts[bin]))
+            if (counts[bin] > counts[best] && IsNear(best, bin) && !IsMuchMore(most, counts[bin]))
                 return null;
         }
 
         var interval = bins.GetInterval(best);
         var fitsAll = most == total;
         return new TimelineStep(interval ?? bins.GetStart(best), fitsAll, interval is null && !fitsAll ? bins.Width : 0);
+
+        // Without a division, a bin that is exactly on the edge is near.
+        bool IsNear(int bin, int other) => span is { } width
+            ? (10 * Math.Abs(other - bin) - bin) * width <= bins.Start * lastBin
+            : bins.IsNear(bin, other);
 
         static bool IsMuchMore(int nearCount, int count) => nearCount - count >= 2 && 20 * (nearCount - count) >= 3 * nearCount;
     }

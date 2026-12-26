@@ -216,7 +216,7 @@ internal sealed class TimelineGrid
 
         var (first, last) = (0, runLast);
         if (runFirst == 0 && runLast < final)
-            (first, last) = (1, runLast - 1);
+            first = 1;
         else if (positions[runFirst] == positions[0])
             return;
 
