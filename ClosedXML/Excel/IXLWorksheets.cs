@@ -36,6 +36,16 @@ namespace ClosedXML.Excel
 
         IXLWorksheet Add(DataTable dataTable, String sheetName);
 
+        /// <summary>
+        /// Add a worksheet with a table at the cell <c>A1</c>.
+        /// </summary>
+        /// <param name="dataTable">The data of the table.</param>
+        /// <param name="sheetName">The name of the new worksheet.</param>
+        /// <param name="tableName">The name of the table. It is unique in the workbook.</param>
+        /// <exception cref="ArgumentException">
+        /// The name of the sheet or of the table is not valid, or the workbook already uses it. If a table of the workbook has the
+        /// name, the method does not add the worksheet.
+        /// </exception>
         IXLWorksheet Add(DataTable dataTable, String sheetName, String tableName);
 
         void Add(DataSet dataSet);

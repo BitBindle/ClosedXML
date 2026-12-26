@@ -166,7 +166,9 @@ Table name
 ==========
 
 Table has a name. Name of the table must be unique across a workbook. A new name through the property
-`IXLTable.Name` checks the full workbook. A new table checks only the names of its sheet. The table name
+`IXLTable.Name` checks the full workbook. `CreateTable`, `InsertTable` and `IXLTables.Add` also check the full workbook.
+They throw ``ArgumentException`` before they change the workbook. A table from `IXLRange.AsTable` can have the name of a
+table on a different sheet, because the file does not have such a table. A load accepts a file with equal names. The table name
 can be used in formulas through structured references, e.g. `=SUM(PastryTable[Sales])`
 instead of referencing column cells directly.
 

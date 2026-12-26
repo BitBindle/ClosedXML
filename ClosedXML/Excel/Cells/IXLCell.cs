@@ -631,6 +631,9 @@ namespace ClosedXML.Excel
         /// The method removes the formulas of the written cells. If a record throws, the sheet can keep the headings and the records
         /// before it.
         /// </remarks>
+        /// <exception cref="ArgumentException">
+        /// Excel does not accept the name, or a table of the workbook has the name. The method then does not change the workbook.
+        /// </exception>
         /// <exception cref="InvalidOperationException">
         /// A written cell is a part of an array formula or a data table with more than one cell. Or the new table overlaps a
         /// different table or the filter of the sheet. The method then writes no cell.
@@ -652,6 +655,10 @@ namespace ClosedXML.Excel
         /// cells. The other cells keep the values of the last calculation.
         /// If a record throws, the sheet can keep the headings and the records before it.
         /// </remarks>
+        /// <exception cref="ArgumentException">
+        /// Excel does not accept the name, or a table of the sheet has the name. If <paramref name="createTable"/> is <c>true</c>,
+        /// also a table of a different sheet must not have the name. The method then does not change the workbook.
+        /// </exception>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
         /// more than one cell. Or the new table overlaps a different table or the filter of the sheet. The method then writes no cell.
@@ -699,6 +706,9 @@ namespace ClosedXML.Excel
         /// <param name="tableName">Name of the table.</param>
         /// <returns>The table, or <c>null</c> if <paramref name="data"/> is <c>null</c> or has no columns.</returns>
         /// <remarks>The method removes the formulas of the written cells.</remarks>
+        /// <exception cref="ArgumentException">
+        /// Excel does not accept the name, or a table of the workbook has the name. The method then does not change the workbook.
+        /// </exception>
         /// <exception cref="InvalidOperationException">
         /// A written cell is a part of an array formula or a data table with more than one cell. Or the new table overlaps a
         /// different table or the filter of the sheet. The method then writes no cell.
@@ -720,6 +730,10 @@ namespace ClosedXML.Excel
         /// written cell is a part of an array formula or a data table, the method removes that formula from all its
         /// cells. The other cells keep the values of the last calculation.
         /// </remarks>
+        /// <exception cref="ArgumentException">
+        /// Excel does not accept the name, or a table of the sheet has the name. If <paramref name="createTable"/> is <c>true</c>,
+        /// also a table of a different sheet must not have the name. The method then does not change the workbook.
+        /// </exception>
         /// <exception cref="InvalidOperationException">
         /// <paramref name="createTable"/> is <c>true</c> and a written cell is a part of an array formula or a data table with
         /// more than one cell. Or the new table overlaps a different table or the filter of the sheet. The method then writes no cell.
