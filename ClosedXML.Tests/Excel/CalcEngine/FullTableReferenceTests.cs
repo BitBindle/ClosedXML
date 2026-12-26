@@ -94,9 +94,11 @@ public class FullTableReferenceTests
         wb.DefinedNames.Add("T", "100");
         var ws = wb.Worksheet(1);
         ws.Cell("F1").FormulaA1 = "SUM(T)";
+        ws.Cell("F2").FormulaA1 = $"T+'{ws.Name}'!E5";
         wb.DefinedNames.Add("Data", "T");
 
         Assert.AreEqual("SUM(T)", ws.Cell("F1").FormulaA1);
+        Assert.AreEqual($"T+'{ws.Name}'!E5", ws.Cell("F2").FormulaA1);
         Assert.AreEqual(100, ws.Cell("F1").Value);
         Assert.AreEqual("T", wb.DefinedName("Data")!.RefersTo);
     }

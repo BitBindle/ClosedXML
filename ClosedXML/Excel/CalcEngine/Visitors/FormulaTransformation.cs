@@ -63,9 +63,12 @@ internal static partial class FormulaTransformation
 
         // The evaluation accepts the equals sign, but the parser doesn't.
         var tables = new TableVisitor(workbook, sheet);
-        return formula.StartsWith('=')
+        var modified = formula.StartsWith('=')
             ? "=" + XLCellFormula.ShiftText(formula[1..], string.Empty, new Point(1, 1), tables)
             : XLCellFormula.ShiftText(formula, string.Empty, new Point(1, 1), tables);
+
+        // The converter also changes the text of a reference, e.g. 'Sheet1'!A1 to Sheet1!A1.
+        return tables.HasReplaced ? modified : formula;
     }
 
     /// <summary>
@@ -80,7 +83,7 @@ internal static partial class FormulaTransformation
 
     private static bool MightContainTable(ReadOnlySpan<char> formula, XLWorkbook workbook)
     {
-        if (!workbook.WorksheetsInternal.Any<XLWorksheet>(static x => x.Tables.Count<XLTable>() > 0))
+        if (!workbook.WorksheetsInternal.Any<XLWorksheet>(static x => x.Tables.Any<XLTable>()))
             return false;
 
         var brackets = 0;
@@ -315,11 +318,15 @@ internal static partial class FormulaTransformation
     /// </summary>
     private sealed class TableVisitor(XLWorkbook workbook, XLWorksheet? sheet) : ColumnKeepingVisitor
     {
+        internal bool HasReplaced { get; private set; }
+
         public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
         {
-            return IsTable(name.ToString(), workbook, sheet)
-                ? ReplaceUnary(ctx, range, $"{name}[]")
-                : base.Name(ctx, range, name);
+            if (!IsTable(name.ToString(), workbook, sheet))
+                return base.Name(ctx, range, name);
+
+            HasReplaced = true;
+            return ReplaceUnary(ctx, range, $"{name}[]");
         }
     }
 

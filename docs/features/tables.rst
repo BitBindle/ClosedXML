@@ -208,8 +208,8 @@ not change the formulas. The totals with a function get the new name when a shee
 
 A formula can also have only the name of the table, for example `=SUM(PastrySales)`. This is the data of the table without
 the header row and the totals row. A set of a cell formula or of a defined name adds the brackets that a file has, so
-`FormulaA1` is `SUM(PastrySales[])`. The table must be in the workbook before the set. A defined name with the same text
-has priority.
+`FormulaA1` is `SUM(PastrySales[])`. A defined name with the same text has priority. The table and the defined name must be
+in the workbook before the set.
 
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
