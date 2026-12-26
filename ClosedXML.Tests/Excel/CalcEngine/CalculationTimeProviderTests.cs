@@ -112,9 +112,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [Test]
         [SetCulture("th-TH")]
-        public void Day_and_month_text_uses_the_year_of_the_time_provider_in_the_calendar_of_the_culture()
+        public void Day_and_month_text_uses_the_gregorian_year_of_the_time_provider()
         {
-            // The culture th-TH reads a year in the Thai Buddhist calendar (2028 is 2571).
+            // The culture th-TH of .NET has the Thai Buddhist calendar (2028 is 2571). Excel uses the Gregorian calendar.
             using var wb = CreateWorkbook(new DateTimeOffset(2028, 6, 1, 12, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
             var february = CultureInfo.CurrentCulture.DateTimeFormat.AbbreviatedMonthNames[1];
 
