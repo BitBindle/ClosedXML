@@ -394,7 +394,8 @@ The functions that search a value have these rules:
   ``XLOOKUP`` use the next lower number, so ``-0.5`` is the same as ``-1``.
 * The search mode ``-2`` of ``XMATCH`` and ``XLOOKUP`` finds the last one of equal items, and the mode ``2`` finds the
   first one.
-* ``LOOKUP`` continues after the end of a short result range. A single cell continues to the right.
+* ``LOOKUP`` continues after the end of a short result range. A single cell continues to the right. A change of a cell after
+  the end calculates the formula again.
 
 ``INDIRECT`` accepts only the text of one reference or of one name:
 
