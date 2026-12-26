@@ -94,10 +94,6 @@ internal static class PivotTableData
 
     private static Point? FindDataCell(CalcContext ctx, XLPivotTable pivotTable, string dataFieldName, List<(string FieldName, ScalarValue Item)> filters)
     {
-        // An insert or a delete can move only a part of the cells.
-        if (!pivotTable.HasCellsOfFile)
-            return null;
-
         var comparer = XLTextComparer.Get(ctx.Culture);
         if (FindDataField(pivotTable, dataFieldName, comparer) is not { } dataFieldIndex)
             return null;
@@ -252,8 +248,9 @@ internal static class PivotTableData
     /// </summary>
     private static int? FindAxisPosition(XLPivotTable pivotTable, XLPivotTableAxis axis, Dictionary<int, HashSet<int>> wantedItems, int dataFieldIndex)
     {
+        // An axis without a field has one item in a file. A change of the pivot table removes it.
         if (axis.Fields.Count == 0)
-            return 0;
+            return axis.Items.Count > 0 ? 0 : null;
 
         // The axis shows the grand total, if the request has no field of the axis.
         var isGrandTotal = false;

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,7 +35,7 @@ public class GetPivotDataTests
         {
             var recorded = expected[cell.Address];
             var isEqual = recorded.IsNumber && cell.Value.IsNumber
-                ? System.Math.Abs(recorded.GetNumber() - cell.Value.GetNumber()) < 1e-9
+                ? Math.Abs(recorded.GetNumber() - cell.Value.GetNumber()) < 1e-9
                 : recorded.Equals(cell.Value);
             if (!isEqual)
                 differences.Add($"{cell.Address}: {cell.FormulaA1} is {cell.Value}, but {recorded} in Excel.");
@@ -57,29 +58,82 @@ public class GetPivotDataTests
         Assert.AreEqual(5, cell.Value);
     }
 
-    [Test]
-    public void Changed_pivot_table_has_no_values_before_the_refresh_in_Excel()
+    private static IEnumerable<TestCaseData> Changes()
     {
-        using var wb = Load();
-        const string formula = "GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"East\")";
-        Assert.AreEqual(2074.5, wb.Evaluate(formula));
+        yield return Create("PvOne", "add of a label", pt => pt.RowLabels.Add("Product"));
+        yield return Create("PvOne", "removal of the label", pt => pt.RowLabels.Remove("Region"));
+        yield return Create("PvOne", "removal of all labels", pt => pt.RowLabels.Clear());
+        yield return Create("PvOne", "new value field", pt => pt.Values.Add("Units"));
+        yield return Create("PvOne", "different value field", pt => { pt.Values.Clear(); pt.Values.Add("Units", "Sum of Amount"); });
+        yield return Create("PvOne", "function of the value field", pt => pt.Values.Get(0).SetSummaryFormula(XLPivotSummary.Average));
+        yield return Create("PvOne", "calculation of the value field", pt => pt.Values.Get(0).Calculation = XLPivotCalculation.PercentageOfTotal);
+        yield return Create("PvOne", "base field of the value field", pt => pt.Values.Get(0).SetBaseFieldName("Region"));
+        yield return Create("PvOne", "base item of the value field", pt => pt.Values.Get(0).SetBaseFieldName("Region").SetBaseItemValue("East"));
+        yield return Create("PvOne", "base item as calculation item", pt => pt.Values.Get(0).CalculationItem = XLPivotCalculationItem.Previous);
+        yield return Create("PvOne", "place of the subtotals", pt => pt.RowLabels.Get("Region").SetSubtotalsAtTop(false));
+        yield return Create("PvOne", "new subtotal", pt => pt.RowLabels.Get("Region").AddSubtotal(XLSubtotalFunction.Average));
+        yield return Create("PvOne", "collapsed items", pt => pt.RowLabels.Get("Region").SetCollapsed(true));
+        yield return Create("PvOne", "new report filter", pt => pt.ReportFilters.Add("Product"));
+        yield return Create("PvOne", "new place", pt => pt.TargetCell = pt.Worksheet.Cell("D3"));
+        yield return Create("PvOne", "refresh", pt => pt.PivotCache.Refresh());
+        yield return Create("PvOne", "delete of a row", pt => pt.Worksheet.Row(5).Delete());
+        yield return Create("PvOne", "insert of a row", pt => pt.Worksheet.Row(5).InsertRowsAbove(1));
+        yield return Create("PvTwoData", "removal of one of two value fields", pt => pt.Values.Remove(pt.Values.Get(0).CustomName));
+        yield return Create("PvFilter", "new selected item", pt => pt.ReportFilters.Get("Product").AddSelectedValue("Beta"));
+        yield return Create("PvFilter", "removal of the report filter", pt => pt.ReportFilters.Remove("Product"));
+        yield return Create("PvFilter", "removal of all report filters", pt => pt.ReportFilters.Clear());
 
-        wb.Worksheet("PvOne").PivotTables.Single().RowLabels.Add("Product");
+        static TestCaseData Create(string sheetName, string name, Action<IXLPivotTable> change)
+        {
+            return new TestCaseData(sheetName, change).SetArgDisplayNames(sheetName, name);
+        }
+    }
 
-        Assert.AreEqual(XLError.CellReference, wb.Evaluate(formula));
+    [TestCaseSource(nameof(Changes))]
+    public void Changed_pivot_table_has_no_values_before_the_refresh_in_Excel(string sheetName, Action<IXLPivotTable> change)
+    {
+        // A save reads the file again, so the stream stays open.
+        using var file = GetFile(RecordedResults);
+        using var wb = new XLWorkbook(file);
+        var pivotTable = wb.Worksheet(sheetName).PivotTables.Single();
+        var dataField = sheetName == "PvTwoData" ? pivotTable.Values.Get(1).CustomName : pivotTable.Values.Get(0).CustomName;
+        var formulas = new[] { $"GETPIVOTDATA(\"{dataField}\",{sheetName}!A3:Z40,\"Region\",\"East\")", $"GETPIVOTDATA(\"{dataField}\",{sheetName}!A3:Z40)" };
+        var cells = wb.AddWorksheet("Results").Range("A1:A2").Cells().ToList();
+        for (var i = 0; i < cells.Count; ++i)
+        {
+            cells[i].FormulaA1 = formulas[i];
+            Assert.IsTrue(cells[i].Value.IsNumber);
+        }
+
+        change(pivotTable);
+
+        AssertResults(wb);
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+        using var loaded = new XLWorkbook(saved);
+        loaded.RecalculateAllFormulas();
+        AssertResults(loaded);
+
+        static void AssertResults(XLWorkbook workbook)
+        {
+            foreach (var cell in workbook.Worksheet("Results").Range("A1:A2").Cells())
+                Assert.AreEqual((XLCellValue)XLError.CellReference, cell.Value);
+        }
     }
 
     [Test]
-    public void Formula_is_calculated_again_after_a_change_of_the_labels()
+    [CancelAfter(20_000)]
+    public void Nested_calls_are_read_one_time()
     {
         using var wb = Load();
+        var formula = "PvOne!A3";
+        for (var i = 0; i < 30; ++i)
+            formula = $"GETPIVOTDATA(\"Amount\",{formula})";
+
         var cell = wb.AddWorksheet().Cell("A1");
-        cell.FormulaA1 = "GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"East\")";
-        Assert.AreEqual(2074.5, cell.Value);
+        cell.FormulaA1 = formula;
 
-        wb.Worksheet("PvOne").PivotTables.Single().RowLabels.Add("Product");
-
-        Assert.AreEqual(XLError.CellReference, cell.Value);
+        Assert.AreEqual((XLCellValue)XLError.CellReference, cell.Value);
     }
 
     // The sheet is a sheet of a workbook of Excel in the repository DnaCalc. The expected values are the values in its cells.

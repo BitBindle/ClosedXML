@@ -547,10 +547,9 @@ source data.
 * The first argument is the name of a value field or of its source column. The name of a field and an item ignore the case.
 * An item can be the text of the label or the value. An item with a new name matches the new name and the old name.
 * The pivot table must have the values of Excel. So the result is ``#REF!`` for a new pivot table. It is also ``#REF!`` after
-  a change of its labels or its value fields, until Excel refreshes it. An insert or a delete of rows in the pivot table
-  has the same effect.
-* After a different change of the pivot table, call ``XLWorkbook.RecalculateAllFormulas``. Examples are a new name of a value
-  field or a new selected item of a report filter.
+  a change of its labels, subtotals, value fields or report filters, until Excel refreshes it. A refresh of the pivot cache
+  and an insert or a delete of rows in the pivot table have the same effect.
+* After a change of a name, e.g. of a value field, call ``XLWorkbook.RecalculateAllFormulas``.
 * A subtotal with a selected function, e.g. ``Average``, is ``#REF!``. Only the automatic subtotals have a result.
 * An item of a grouped field, e.g. a quarter, and an item of a calculated field are ``#REF!``.
 * The old form with the pivot table as the first argument, e.g. ``GETPIVOTDATA(A3,"East")``, is ``#N/A``.

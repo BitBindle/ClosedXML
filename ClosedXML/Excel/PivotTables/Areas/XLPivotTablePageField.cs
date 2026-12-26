@@ -208,6 +208,8 @@ internal class XLPivotTablePageField : IXLPivotField
         if (!_pivotTable.AllowMultipleFilters)
             _pivotTable.OtherContent.RemoveFilters(filterField.Field);
 
+        _pivotTable.RemoveAxisItems();
+
         var nothingSelected = filterField.ItemIndex is null && !pivotField.MultipleItemSelectionAllowed;
         if (nothingSelected)
         {

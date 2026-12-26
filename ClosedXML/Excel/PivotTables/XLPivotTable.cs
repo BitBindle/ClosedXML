@@ -954,11 +954,6 @@ namespace ClosedXML.Excel
         /// </summary>
         internal XLAreaList CellsOfFile { get; set; } = XLAreaList.Empty;
 
-        /// <summary>
-        /// Does the area of the pivot table have the same cells as in the file?
-        /// </summary>
-        internal bool HasCellsOfFile => CellsOfFile.Count == 1 && CellsOfFile[0] == Area;
-
         #endregion
 
         #region Attributes of PivotTableDefinition in same order as XSD
@@ -1658,6 +1653,10 @@ namespace ClosedXML.Excel
             var movedArea = GetAreaWithFilters();
             Area = Area.ShiftRows(rows).ShiftColumns(columns);
 
+            // An insert or a delete in the pivot table moves only a part of the cells, so the axis items have wrong positions.
+            if (CellsOfFile.Count != 1 || CellsOfFile[0] != Area)
+                RemoveAxisItems();
+
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
             var formats = _conditionalFormats.Select(cf => cf.Format).Where(movedFormats.Add).ToList();
@@ -1727,6 +1726,21 @@ namespace ClosedXML.Excel
         {
             ClearCells(_worksheet);
             CellsOfFile = XLAreaList.Empty;
+            RemoveAxisItems();
+        }
+
+        /// <summary>
+        /// Remove the items of both axes after a change of the pivot table. The items describe the cells that Excel filled, and Excel
+        /// makes them again when it refreshes the pivot table. Without them, <c>GETPIVOTDATA</c> does not use the old cells.
+        /// </summary>
+        internal void RemoveAxisItems()
+        {
+            if (RowAxis.Items.Count == 0 && ColumnAxis.Items.Count == 0)
+                return;
+
+            RowAxis.ClearItems();
+            ColumnAxis.ClearItems();
+            _worksheet.Workbook.CalcEngine.MarkDirty(_worksheet, Area);
         }
 
         /// <summary>
