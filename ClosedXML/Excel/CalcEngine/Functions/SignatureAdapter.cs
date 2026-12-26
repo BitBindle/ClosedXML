@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel.CalcEngine.Functions
 {
@@ -1117,10 +1118,20 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg1Converted.TryPickT0(out var arg1, out var err1))
                     return err1;
 
+                // The other separator separates the groups, if the formula uses the group separator of the culture for the
+                // decimals, e.g. in NUMBERVALUE("3,14",",").
                 var groupSeparator = ctx.Culture.NumberFormat.NumberGroupSeparator;
+                if (arg1.StartsWith(groupSeparator, StringComparison.Ordinal))
+                    groupSeparator = decimalSeparator;
+
                 var arg2Converted = ToText(args.Length > 2 ? args[2] : groupSeparator, ctx);
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))
                     return err2;
+
+                // A text without a digit, e.g. ",,", is 0 or an error. This depends on the separators of the culture. A text with a
+                // letter is an error in each culture.
+                if (args.Length < 3 && !string.IsNullOrWhiteSpace(arg0) && !arg0.Any(char.IsLetter))
+                    CalculationRecorder.Current?.Locale();
 
                 return f(ctx, arg0, arg1, arg2).ToAnyValue();
             };

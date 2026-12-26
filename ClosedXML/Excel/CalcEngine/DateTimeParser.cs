@@ -19,13 +19,23 @@ namespace ClosedXML.Excel.CalcEngine
         // .NET Core and .NET Framework also produce different patterns for GetAllDateTimePatterns.
         // This is not a perfect solution by any means, but best we can do in absence of knowledge
         // what patterns Excel uses for which cultures.
-        private static readonly ConcurrentDictionary<CultureInfo, (string[] Patterns, string[] PatternsWithSeconds)> CultureSpecificPatterns = new();
+        private static readonly ConcurrentDictionary<CultureInfo, (string[] DatePatterns, string[] Patterns, string[] PatternsWithSeconds)> CultureSpecificPatterns = new();
 
         private static readonly string[] TimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t" };
 
-        public static bool TryParseCultureDate(string s, CultureInfo culture, out DateTime date)
+        // The hour can be without minutes, e.g. "6 PM" or "6 P". The comparison with Excel has it only for the English letters.
+        private static readonly string[] InvariantTimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t", "h tt", "h t" };
+
+        /// <summary>
+        /// Parse a date in one of the patterns of the culture.
+        /// </summary>
+        /// <param name="s">The text to parse.</param>
+        /// <param name="culture">The culture of the patterns.</param>
+        /// <param name="hasTime">Can the text have a time after the date?</param>
+        /// <param name="date">The parsed date.</param>
+        public static bool TryParseCultureDate(string s, CultureInfo culture, bool hasTime, out DateTime date)
         {
-            var (datePatterns, datePatternsWithSeconds) = CultureSpecificPatterns.GetOrAdd(culture, static ci =>
+            var (datePatterns, dateTimePatterns, dateTimePatternsWithSeconds) = CultureSpecificPatterns.GetOrAdd(culture, static ci =>
             {
                 // Patterns that look for exactly two MM/dd that aren't part of longer sequence of MMM/ddd.
                 // The MM/dd matches only two digit month/day and date recognition should be more fuzzy, it
@@ -54,13 +64,15 @@ namespace ClosedXML.Excel.CalcEngine
                 // Excel reads a time with seconds alone (formats 19 and 21). The parse also reads it after a date.
                 var secondsPatterns = new[] { "h:m:s tt", "H:m:s" };
                 var patternsWithSeconds = patterns.Concat(WithTime(shortDatePatterns, secondsPatterns)).Distinct().ToArray();
-                return (patterns, patternsWithSeconds);
+                return (shortDatePatterns, patterns, patternsWithSeconds);
 
                 static IEnumerable<string> WithTime(string[] datePatterns, string[] timePatterns) => datePatterns
                     .SelectMany(datePattern => timePatterns.Select(timePattern => FormattableString.Invariant($"{datePattern} {timePattern}")));
             });
 
-            var patterns = MayHaveDateWithSeconds(s, culture) ? datePatternsWithSeconds : datePatterns;
+            var patterns = !hasTime ? datePatterns
+                : MayHaveDateWithSeconds(s, culture) ? dateTimePatternsWithSeconds
+                : dateTimePatterns;
             return DateTime.TryParseExact(s, patterns, culture, Style, out date);
         }
 
@@ -87,15 +99,35 @@ namespace ClosedXML.Excel.CalcEngine
             return false;
         }
 
+        /// <summary>
+        /// Is a letter or a sign directly after the last digit, e.g. in <c>1:30PM</c>? Excel does not read this text as a time.
+        /// </summary>
+        public static bool HasTextAfterLastDigit(string s)
+        {
+            var end = s.AsSpan().LastIndexOfAnyInRange('0', '9') + 1;
+            return end < s.Length && !char.IsWhiteSpace(s[end]);
+        }
+
+        /// <summary>
+        /// Parse a time with <c>AM</c> or <c>PM</c>. A space must be before these letters. A decimal separator can be after them,
+        /// e.g. <c>6 pm.</c>
+        /// </summary>
         public static bool TryParseTimeOfDay(string s, CultureInfo c, out DateTime timeOfDay)
         {
-            if (DateTime.TryParseExact(s, TimeOfDayPatterns, c, Style, out timeOfDay))
+            timeOfDay = default;
+            if (HasTextAfterLastDigit(s))
+                return false;
+
+            var text = s.AsSpan().TrimEnd();
+            if (DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
                 return true;
 
-            if (DateTime.TryParseExact(s, TimeOfDayPatterns, CultureInfo.InvariantCulture, Style, out timeOfDay))
-                return true;
+            // Some languages have a point in their own letters, e.g. "p. m.".
+            var decimalSeparator = c.NumberFormat.NumberDecimalSeparator;
+            if (text.EndsWith(decimalSeparator))
+                text = text[..^decimalSeparator.Length].TrimEnd();
 
-            return false;
+            return DateTime.TryParseExact(text, InvariantTimeOfDayPatterns, CultureInfo.InvariantCulture, Style, out timeOfDay);
         }
     }
 }
