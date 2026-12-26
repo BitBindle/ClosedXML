@@ -7,8 +7,9 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// Texts that a formula reads as a number, a date or a time. The expected results are the recorded results of Excel in the
-/// repository <c>DnaCalc/DnaCalc</c>, in the year 2026.
+/// Texts that a formula reads as a number, a date or a time. Most results for the culture of South Africa are recorded results
+/// of Excel in the repository <c>DnaCalc/DnaCalc</c>, in the year 2026. Most results of the other cultures follow the same rules
+/// without a record.
 /// </summary>
 [TestFixture]
 [Issue("387")]
@@ -227,6 +228,30 @@ public class NumberAndDateTextTests
     public void Date_text_uses_the_date_system(string text, bool use1904DateSystem, double? expected)
     {
         AssertValue(text, CreateSouthAfrica(), expected, use1904DateSystem);
+    }
+
+    // Each sign, parenthesis and currency can be in the text one time.
+    [TestCase("--5", null)]
+    [TestCase("--1 1/2", null)]
+    [TestCase("-+1 1/2", null)]
+    [TestCase("(-1 1/2)", null)]
+    [TestCase("(1 1/2)", -1.5)]
+    [TestCase("$$5", null)]
+    [TestCase("$ $5", null)]
+    [TestCase("\u20AC$5", null)]
+    [TestCase("$-$5", null)]
+    [TestCase("%%5", null)]
+    [TestCase("$.5", 0.5)]
+    // The white space of .NET can be around each number.
+    [TestCase("5\n", 5)]
+    [TestCase("5%\n", 0.05)]
+    [TestCase("\t$5\r\n", 5)]
+    [TestCase("1 1/2\n", 1.5)]
+    // The separators can be different, so this is 1/1/2002.
+    [TestCase("1 -1/2", 37257)]
+    public void Parts_of_a_number_text_have_the_rules_of_a_number(string text, double? expected)
+    {
+        AssertValue(text, CultureInfo.GetCultureInfo("en-US"), expected);
     }
 
     [Test]

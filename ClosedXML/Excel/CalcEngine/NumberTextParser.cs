@@ -27,7 +27,8 @@ internal static class NumberTextParser
         var hasCurrency = false;
         var isPercent = false;
 
-        text = text.Trim(' ');
+        // .NET also accepts this white space around a number without a symbol.
+        text = text.Trim(" \t\n\v\f\r");
         while (!text.IsEmpty && !char.IsAsciiDigit(text[0]))
         {
             int length;
@@ -90,8 +91,10 @@ internal static class NumberTextParser
         if (isClosed != isInParentheses || text.IsEmpty || (hasCurrency && isPercent))
             return false;
 
-        // A second currency can still be at the end, because .NET accepts it there.
-        if (!char.IsAsciiDigit(text[^1]) && !text.EndsWith(format.NumberDecimalSeparator) && !text.EndsWith(format.CurrencyDecimalSeparator))
+        // A second currency can still be at the start or the end, because .NET accepts it there.
+        var startsWithNumber = char.IsAsciiDigit(text[0]) || text.StartsWith(format.NumberDecimalSeparator) || text.StartsWith(format.CurrencyDecimalSeparator);
+        var endsWithNumber = char.IsAsciiDigit(text[^1]) || text.EndsWith(format.NumberDecimalSeparator) || text.EndsWith(format.CurrencyDecimalSeparator);
+        if (!startsWithNumber || !endsWithNumber)
             return false;
 
         double number;

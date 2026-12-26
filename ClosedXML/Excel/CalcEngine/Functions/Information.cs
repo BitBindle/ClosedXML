@@ -209,7 +209,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                     return error;
 
-                return XLMath.ToWholeNumber(number) % 2 == 0;
+                return !IsOddNumber(number);
             });
         }
 
@@ -313,8 +313,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                     return error;
 
-                return XLMath.ToWholeNumber(number) % 2 != 0;
+                return IsOddNumber(number);
             });
+        }
+
+        private static bool IsOddNumber(double number)
+        {
+            // Excel uses the next whole number for a number that is less than 1E-10 below it.
+            const double tolerance = 1E-10;
+            return Math.Truncate(Math.Abs(number) + tolerance) % 2 != 0;
         }
 
         private static AnyValue IsRef(CalcContext ctx, AnyValue value)
