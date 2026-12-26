@@ -1141,23 +1141,6 @@ namespace ClosedXML.Excel.CalcEngine
             if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem).TryPickT0(out var coercedNumber, out _))
                 return coercedNumber;
 
-            // The percents that a formula does not read as a number, for example "(100%)" or "$5%". The text can have
-            // only one percent sign, and the sign can't be between digits.
-            var percentIndex = text.IndexOf('%');
-            if (percentIndex >= 0)
-            {
-                var isSignBetweenDigits = text.AsSpan(0, percentIndex).IndexOfAnyInRange('0', '9') >= 0 &&
-                                          text.AsSpan(percentIndex).IndexOfAnyInRange('0', '9') >= 0;
-
-                // Excel has no NaN or infinity, for example "1E999%", "NaN%" or "Infinity%". The parse refuses a second
-                // percent sign.
-                return !isSignBetweenDigits &&
-                       ScalarValue.TryParseNumber(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
-                       double.IsFinite(percents)
-                    ? ScalarValue.LimitNumber(percents / 100d, text)
-                    : XLError.IncompatibleValue;
-            }
-
             return TryParseLongDate(text, ctx.Culture, ctx.Use1904DateSystem, out var serialDate)
                 ? serialDate
                 : XLError.IncompatibleValue;

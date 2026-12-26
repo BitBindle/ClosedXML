@@ -110,7 +110,8 @@ public class TextRuleTests
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("VALUE(REPT(\" \",255)&\"1\")"));
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("(REPT(\" \",255)&\"1\")+1"));
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("TIMEVALUE(\"1:30\"&REPT(\" \",252))"));
-        AssertValue("\u20AC1" + new string(' ', 253), "de-CH", null);
+        AssertValue("\u20AC1" + new string(' ', 253), "de-CH", 1);
+        AssertValue("\u20AC1" + new string(' ', 254), "de-CH", null);
         Assert.AreEqual(1d / 16, wb.Evaluate("TIMEVALUE(\"1:30\"&REPT(\" \",251))"));
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"2026-01-01\"&REPT(\" \",246))"));
         Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("DATEVALUE(\"1/1/2026\"&REPT(\" \",250))"));
@@ -163,6 +164,10 @@ public class TextRuleTests
             var hasSymbol = kinds != "n" && random.Next(4) == 0;
             if (hasSymbol)
                 text = random.Next(6) switch { 0 => "$" + text, 1 => text + "$", 2 => text + "%", 3 => "%" + text, 4 => "-" + text, _ => $"({text})" };
+
+            // Two numbers are a date, e.g. "5 -3".
+            if (kinds.Contains("nn"))
+                continue;
 
             double? expected = !hasSymbol && kinds is ("d" or "t" or "n" or "dt" or "td") ? value : null;
             accepted += expected is null ? 0 : 1;

@@ -1,0 +1,176 @@
+using System;
+using System.Globalization;
+
+namespace ClosedXML.Excel.CalcEngine;
+
+/// <summary>
+/// Parse a number with a sign, parentheses, the symbol of a currency and a percent sign for the conversion of a text to a number.
+/// Spaces can be between these parts, but .NET does not accept them at each position, e.g. in <c> - 5</c> and <c>( 5 % )</c>.
+/// </summary>
+internal static class NumberTextParser
+{
+    /// <summary>
+    /// Parse a number, or a whole number with a fraction, e.g. <c>1 1/2</c>. A sign, the symbol of a currency, a percent sign and
+    /// a parenthesis can be before the number. The last three can also be after it. Each part can be in the text one time.
+    /// </summary>
+    /// <param name="text">The text to parse.</param>
+    /// <param name="culture">The culture of the symbols and the separators.</param>
+    /// <param name="result">The number, or <see cref="XLError.IncompatibleValue"/> if Excel has a limit for the number.</param>
+    /// <returns>Has the text the form of a number?</returns>
+    public static bool TryParse(ReadOnlySpan<char> text, CultureInfo culture, out OneOf<double, XLError> result)
+    {
+        result = XLError.IncompatibleValue;
+        var format = culture.NumberFormat;
+        var hasSign = false;
+        var isNegative = false;
+        var isInParentheses = false;
+        var hasCurrency = false;
+        var isPercent = false;
+
+        text = text.Trim(' ');
+        while (!text.IsEmpty && !char.IsAsciiDigit(text[0]))
+        {
+            int length;
+            if (!hasSign && !isInParentheses && GetSignLength(text, format, out isNegative) is > 0 and var signLength)
+            {
+                hasSign = true;
+                length = signLength;
+            }
+            else if (text[0] == '(' && !hasSign && !isInParentheses)
+            {
+                isInParentheses = true;
+                length = 1;
+            }
+            else if (!isPercent && StartsWith(text, format.PercentSymbol))
+            {
+                isPercent = true;
+                length = format.PercentSymbol.Length;
+            }
+            else if (!hasCurrency && GetCurrencyLength(text, format, atEnd: false) is > 0 and var currencyLength)
+            {
+                hasCurrency = true;
+                length = currencyLength;
+            }
+            else
+            {
+                break;
+            }
+
+            text = text[length..].TrimStart(' ');
+        }
+
+        var isClosed = false;
+        while (!text.IsEmpty && !char.IsAsciiDigit(text[^1]))
+        {
+            int length;
+            if (text[^1] == ')' && isInParentheses && !isClosed)
+            {
+                isClosed = true;
+                length = 1;
+            }
+            else if (!isPercent && format.PercentSymbol.Length > 0 && text.EndsWith(format.PercentSymbol))
+            {
+                isPercent = true;
+                length = format.PercentSymbol.Length;
+            }
+            else if (!hasCurrency && GetCurrencyLength(text, format, atEnd: true) is > 0 and var currencyLength)
+            {
+                hasCurrency = true;
+                length = currencyLength;
+            }
+            else
+            {
+                break;
+            }
+
+            text = text[..^length].TrimEnd(' ');
+        }
+
+        // Excel does not accept a percentage of a currency.
+        if (isClosed != isInParentheses || text.IsEmpty || (hasCurrency && isPercent))
+            return false;
+
+        // A second currency can still be at the end, because .NET accepts it there.
+        if (!char.IsAsciiDigit(text[^1]) && !text.EndsWith(format.NumberDecimalSeparator) && !text.EndsWith(format.CurrencyDecimalSeparator))
+            return false;
+
+        double number;
+        if (text.Contains('/'))
+        {
+            if (!FractionParser.TryParse(text, isPercent, out number))
+                return false;
+
+            result = isNegative || isInParentheses ? -number : number;
+            return true;
+        }
+
+        if (!TryParseAmount(text, isPercent, hasCurrency, culture, out number, out var amount))
+            return false;
+
+        result = ScalarValue.LimitNumber(isNegative || isInParentheses ? -number : number, amount);
+        return true;
+    }
+
+    /// <summary>
+    /// Parse the digits. A percent sign decreases the exponent by 2. So the result is the nearest number of the text, and the
+    /// digits can have the exponent 308.
+    /// </summary>
+    private static bool TryParseAmount(ReadOnlySpan<char> text, bool isPercent, bool hasCurrency, CultureInfo culture, out double number, out ReadOnlySpan<char> amount)
+    {
+        // A currency can have other separators than a number.
+        var styles = NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands | NumberStyles.AllowExponent;
+        if (hasCurrency)
+            styles |= NumberStyles.AllowCurrencySymbol;
+
+        amount = text;
+        if (!isPercent)
+            return ScalarValue.TryParseNumber(text, styles, culture, out number);
+
+        number = default;
+        var exponent = 0;
+        var exponentIndex = text.IndexOfAny('e', 'E');
+        if (exponentIndex >= 0 && !int.TryParse(text[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent))
+            return false;
+
+        amount = $"{(exponentIndex < 0 ? text : text[..exponentIndex])}E{(exponent - 2L).ToString(CultureInfo.InvariantCulture)}";
+        return ScalarValue.TryParseNumber(amount, styles, culture, out number);
+    }
+
+    /// <summary>
+    /// Get the length of the sign at the start of the text. Some cultures have a different negative sign, e.g. with a mark for the
+    /// direction of the text. But Excel accepts the hyphen in each culture.
+    /// </summary>
+    private static int GetSignLength(ReadOnlySpan<char> text, NumberFormatInfo format, out bool isNegative)
+    {
+        isNegative = text[0] == '-';
+        if (isNegative || text[0] == '+')
+            return 1;
+
+        isNegative = StartsWith(text, format.NegativeSign);
+        return isNegative ? format.NegativeSign.Length : 0;
+    }
+
+    /// <summary>
+    /// Get the length of the symbol of a currency at the start or at the end of the text. Excel accepts the euro in each culture and
+    /// at both positions. The symbol of the culture must be at the position where the culture writes it. Japanese has the
+    /// full-width symbol of the yen in .NET, but Excel also accepts the half-width one.
+    /// </summary>
+    private static int GetCurrencyLength(ReadOnlySpan<char> text, NumberFormatInfo format, bool atEnd)
+    {
+        const char euro = '\u20AC';
+        const char yen = '\u00A5';
+        const string fullWidthYen = "\uFFE5";
+
+        var symbol = format.CurrencySymbol;
+        if (text[atEnd ? ^1 : 0] == euro || (symbol == fullWidthYen && !atEnd && text[0] == yen))
+            return 1;
+
+        // The patterns 1 and 3 are "n$" and "n $".
+        if (format.CurrencyPositivePattern is 1 or 3 != atEnd || symbol.Length == 0)
+            return 0;
+
+        return atEnd ? text.EndsWith(symbol) ? symbol.Length : 0 : text.StartsWith(symbol) ? symbol.Length : 0;
+    }
+
+    private static bool StartsWith(ReadOnlySpan<char> text, string symbol) => symbol.Length > 0 && text.StartsWith(symbol);
+}

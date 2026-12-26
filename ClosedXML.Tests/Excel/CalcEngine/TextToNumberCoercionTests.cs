@@ -26,7 +26,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("1%", 0.01)]
         [TestCase("+1%", 0.01)]
         [TestCase(" -75 % ", -0.75)]
-        [TestCase(" - 100 % ", -1, Ignore = ".NET parser doesn't allow whitespace between sign and number.")]
+        [TestCase(" - 100 % ", -1)]
         public void Percent_Format9(string percent, double? expectedValue) // Format 9 '0%'
         {
             AssertCoercion(percent, expectedValue);
@@ -34,7 +34,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [TestCase("100.5%", 1.005)]
         [TestCase("100 . 5%", null)]
-        [TestCase(" - 100.59 % ", -1.0059, Ignore = ".NET parser doesn't allow whitespace between sign and number.")]
+        [TestCase(" - 100.59 % ", -1.0059)]
         [TestCase("0.123456%", 0.00123456)]
         [TestCase(".5%", 0.005)]
         [TestCase("  -.375 % ", -0.00375)]
@@ -44,11 +44,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             AssertCoercion(percent, expectedValue);
         }
 
-        [TestCase("(100%)", -1, Ignore = ".NET parser doesn't parse percents.")]
+        [TestCase("(100%)", -1)]
         [TestCase("(-100%)", null)] // Can't have minus sign inside the brackets
         [TestCase("-(100%)", null)] // Can't have minus sign outside the brackets
         [TestCase("1,000.00%", 10)]
-        [TestCase("(1,000.00%)", -10, Ignore = ".NET parser doesn't parse percents.")]
+        [TestCase("(1,000.00%)", -10)]
         [TestCase(" % 100", 1)] // Percents can be at start or end, position doesn't matter
         public void Percent_UnlistedFormats(string percent, double? expectedValue) // 
         {
@@ -64,7 +64,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("1 32767/032767", null)] // Fraction can be only 5 digits at most
         [TestCase("1 00100/025", 5)]
         [TestCase("1 100/-2", null)] // Fractions can't be negative
-        [TestCase("1 -1/2", null)]
         [TestCase("- 1 1/2", -1.5)] // can use minus sign
         [TestCase("+1 1/2", 1.5)] // or plus sign
         [TestCase("1.5 1/2", null)] // Can't use dot in whole part
@@ -105,7 +104,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [TestCase("0-mar", null)] // Zero day not accepted
         [TestCase("1-mar", 44621)]
-        [TestCase("1-marc", 44621, Ignore = ".NET parser recognizes only abbreviation or full name of a month.")]
+        [TestCase("1-marc", 44621)]
         [TestCase("1-march", 44621)]
         [TestCase(" 1 - apr  ", 44652)] // Unlike many others, this format also allows space at the start, not just inside and at the end
         [TestCase("31-apr", null)] // April has only 30 days
@@ -128,6 +127,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("dec 31 ", 12, 31)]
         [TestCase("DEC1", 12, 1)]
         [TestCase("MARCH1", 3, 1)]
+        [TestCase("jan-02", 1, 2)]
+        [TestCase("jan-31", 1, 31)]
+        [TestCase("marc-2", 3, 2)] // The name can be longer than the abbreviation.
         public void Date_month_name_and_day_without_year(string text, int month, int day)
         {
             AssertCoercion(text, new DateTime(DateTime.Now.Year, month, day).ToOADate());
@@ -144,10 +146,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         // In en locale, there should be an extra pattern MMM-dd that is before the standard MMM-yy, but .NET Framework doesn't have it.
         // To overcome missing locale, use numbers over 31 for year (otherwise they should be interpreted as days)
-        [TestCase("jan-02", 44563, Ignore = ".NET misses culture, en interprets it as MMM-dd, but czech as MMM-yy, so the MMM-dd is the extra culture for en.")] // interpreted as 2022-01-02
-        [TestCase("jan-31", 44592, Ignore = "Missing excel culture mapping")] // 2022-01-02
         [TestCase("jan-32", 11689)] // 1932-01-01
-        [TestCase("feb-29", 47150, Ignore = "Missing excel culture mapping")] // 2029-02-01
         [TestCase("feb-30", 10990)] // 1930-02-01
         [TestCase("feb-31", 11355)] // 1931-02-01
         [TestCase("feb-003", null)] // three digits not allowed
@@ -155,7 +154,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(" aug-55", null, Ignore = ".NET allow whitespaces even without specified DateTimeStyle.AllowLeadingWhite")] // starting spaces not allowed 
         [TestCase("aug-55 ", 20302)] // trailing spaces allowed
         [TestCase("MaR-42", 15401)] // case insensitive
-        [TestCase("marc-2", 44622, Ignore = ".NET parser recognizes only abbreviation or full name of a month.")] // name can be more than three long abbr
         [TestCase("march-55", 20149)]
         [TestCase("ma-2", null)] // Name of month must be at least three chars long	
         public void Date_Format17(string text, double? expectedValue) // Format 17 'mmm-yy'
@@ -201,7 +199,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("11/30/2022 23:160", 44896.06944, Ignore = "Excel can have one of of range part, but .NET parser can't.")]
         [TestCase("11/30/2022 9999:59", 45311.66597, Ignore = "Excel parser accepts numbers over limit for hours.")]
         [TestCase("11/30/2022 10000:59", null)] // Hours can't be over 9999
-        [TestCase("aug 10, 2022 14:10", 44783.590277777781d, Ignore = "Excel specific parsing of months accepts anything from three letters up to full name, but such pattern is not in any en-US DateTimeFormat pattern.")]
+        [TestCase("aug 10, 2022 14:10", 44783.590277777781d)]
         [TestCase("august 10, 2022 14:10", 44783.590277777781d)]
         public void DateTime_Format22(string text, double? expectedValue) // Format 22 'm/d/yyyy h:mm'. Specification incorrectly states 'm/d/yy h:mm', but fixed per MS errata.
         {
@@ -283,7 +281,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [TestCase("1,000.15", 1000.15)]
         [TestCase("(1,000.54)", -1000.54)]
-        [TestCase("  (   1,000.54  )  ", -1000.54, Ignore = "Excel can parse spaces within braces, but .NET parse method can't.")]
+        [TestCase("  (   1,000.54  )  ", -1000.54)]
         public void Number_Format39_40(string number, double? expectedValue) // Format 39+40 '#,##0.00;(#,##0.00)'  '#,##0.00;[Red](#,##0.00)'
         {
             AssertCoercion(number, expectedValue);
@@ -304,7 +302,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [TestCase("$1", 1)]
-        [TestCase("1$", null, Ignore = ".NET parser allows currency symbol at the start or end, but Excel requires correct placement.")]
+        [TestCase("1$", null)]
         [TestCase("($1)", -1)]
         [TestCase("-($1)", null)]
         [TestCase("$100.5", 100.5)]
@@ -317,7 +315,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [SetCulture("cs-CZ")]
         [TestCase("$1", null)] // Fallback currency doesn't work nor it should
-        [TestCase("Kč 1", null, Ignore = "Excel requires correct placement of currency symbol, while .NET parser accepts any position.")] // incorrect placement
+        [TestCase("Kč 1", null)] // incorrect placement
         [TestCase("100.5", null)] // incorrect decimal placement
         [TestCase("10e2 Kč", 1000)]
         [TestCase("30-apr-2000", null)]

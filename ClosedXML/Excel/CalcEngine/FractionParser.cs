@@ -14,7 +14,13 @@ namespace ClosedXML.Excel.CalcEngine
     {
         private const int MaxFractionDigits = 5;
 
-        public static bool TryParse(ReadOnlySpan<char> s, out double result)
+        /// <summary>
+        /// Parse the fraction.
+        /// </summary>
+        /// <param name="s">The text to parse.</param>
+        /// <param name="isPercent">Is the fraction a percentage? Then the method divides both parts by 100 before it adds them, as Excel.</param>
+        /// <param name="result">The value of the fraction.</param>
+        public static bool TryParse(ReadOnlySpan<char> s, bool isPercent, out double result)
         {
             result = default;
             var i = SkipSpaces(s, 0);
@@ -61,7 +67,8 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The whole number can have many digits, so parse it as a double.
             var wholeNumber = double.Parse(wholeNumberDigits, NumberStyles.None, CultureInfo.InvariantCulture);
-            var fraction = wholeNumber + numerator / (double)denominator;
+            var quotient = numerator / (double)denominator;
+            var fraction = isPercent ? wholeNumber / 100 + quotient / 100 : wholeNumber + quotient;
             if (!double.IsFinite(fraction))
                 return false;
 

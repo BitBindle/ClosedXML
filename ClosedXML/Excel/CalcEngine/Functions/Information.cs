@@ -207,7 +207,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                     return error;
 
-                return Math.Truncate(number) % 2 == 0;
+                return XLMath.ToWholeNumber(number) % 2 == 0;
             });
         }
 
@@ -308,7 +308,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                     return error;
 
-                return Math.Truncate(number) % 2 != 0;
+                return XLMath.ToWholeNumber(number) % 2 != 0;
             });
         }
 
