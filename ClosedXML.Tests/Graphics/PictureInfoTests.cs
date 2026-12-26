@@ -116,6 +116,20 @@ namespace ClosedXML.Tests.Graphics
             AssertVectorImage("SampleImageOriginalWmf.wmf", XLPictureFormat.Wmf, new Size(12496, 6247));
         }
 
+        // The headers are correct, but the checksum is 0. The second file has no units per inch, so its size is in a record.
+        [TestCase("D7CDC69A00000000 0000A005D002A005 00000000 0000 010009000003 0C000000 0000 00000000 0000", 254, 127)]
+        [TestCase("D7CDC69A00000000 0000A005D0020000 00000000 0000 010009000003 11000000 0000 05000000 0000 050000000C02 3000 6000 03000000 0000", 254, 127)]
+        [Issue("400")]
+        public void Wmf_with_wrong_checksum_has_a_size(string hexadecimal, int width, int height)
+        {
+            using var stream = new MemoryStream(Convert.FromHexString(hexadecimal.Replace(" ", "")));
+
+            var info = DefaultGraphicEngine.Instance.Value.GetPictureInfo(stream, XLPictureFormat.Unknown);
+
+            Assert.AreEqual(XLPictureFormat.Wmf, info.Format);
+            Assert.AreEqual(new Size(width, height), info.SizePhys);
+        }
+
         [Test]
         public void CanReadEmf()
         {

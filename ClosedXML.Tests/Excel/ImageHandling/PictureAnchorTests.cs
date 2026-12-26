@@ -41,6 +41,51 @@ internal class PictureAnchorTests
         CollectionAssert.AreEqual(new[] { ("P1", "A1"), ("P2", "C3") }, GetPictures(savedAgain));
     }
 
+    [TestCase("")]
+    [TestCase("01020304")]
+    [TestCase("89504E470D0A1A0A0000000D49484452")]
+    [TestCase("3C7376672F3E")]
+    [TestCase("474946383961")]
+    [Issue("400")]
+    public void Unreadable_picture_stays_in_the_file(string image)
+    {
+        var data = Convert.FromHexString(image);
+        using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "Unreadable", "rId9")) + TwoCellAnchor(5, 10, Picture(3, "P2", "rId1")));
+        using (var document = SpreadsheetDocument.Open(ms, true))
+        {
+            var drawingsPart = document.WorkbookPart!.WorksheetParts.Single().DrawingsPart!;
+            drawingsPart.AddImagePart(ImagePartType.Png, "rId9").FeedData(new MemoryStream(data));
+        }
+
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            Assert.AreEqual(1, ws.Cell("A1").Value);
+            ws.Picture("P2").MoveTo(ws.Cell("C3"), ws.Cell("D4"));
+        });
+
+        CollectionAssert.AreEqual(new[] { ("P2", "C3") }, GetPictures(saved));
+        AssertDrawing(saved, (drawingsPart, drawing) =>
+        {
+            CollectionAssert.AreEqual(new[] { "Unreadable", "P2" }, drawing.Descendants<Xdr.NonVisualDrawingProperties>().Select(p => p.Name!.Value));
+            using var savedImage = new MemoryStream();
+            using var partStream = drawingsPart.GetPartById("rId9").GetStream();
+            partStream.CopyTo(savedImage);
+            CollectionAssert.AreEqual(data, savedImage.ToArray());
+        });
+    }
+
+    [Test]
+    [Issue("400")]
+    public void Picture_without_an_image_part_stays_in_the_file()
+    {
+        using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "Lost", "rId9")) + TwoCellAnchor(5, 10, Picture(3, "P2", "rId1")));
+
+        using var saved = LoadAndSave(ms);
+
+        CollectionAssert.AreEqual(new[] { ("P2", "F11") }, GetPictures(saved));
+        AssertDrawing(saved, (_, drawing) => Assert.AreEqual(2, drawing.ChildElements.Count));
+    }
+
     [Test]
     [Issue("180")]
     public void Delete_of_picture_keeps_other_pictures_and_shapes_with_the_same_image()

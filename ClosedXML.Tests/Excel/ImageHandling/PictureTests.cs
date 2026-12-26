@@ -501,7 +501,8 @@ namespace ClosedXML.Tests
             var imageStream = new MemoryStream();
             stream.Position = 0;
             stream.CopyTo(imageStream);
-            return ((XLPictures)ws.Pictures).AddOwned(imageStream, name, id);
+            Assert.True(((XLPictures)ws.Pictures).TryAddOwned(imageStream, name, id, out var picture));
+            return picture;
         }
 
         private static Xdr.TwoCellAnchor CreateRectangleAnchor(uint shapeId)
