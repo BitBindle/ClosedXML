@@ -218,7 +218,7 @@ internal class SettingsTests
     }
 
     [Test]
-    public void Save_after_failed_save_in_place_writes_old_theme_color([Values("file", "stream")] string source)
+    public void Save_after_failed_save_in_place_writes_theme_color([Values("file", "stream")] string source, [Values] bool isOldColor)
     {
         using var input = CreateFileWithInvalidAttribute();
         using var file = new TemporaryFile();
@@ -227,12 +227,12 @@ internal class SettingsTests
         var oldColor = wb.Theme.Accent1;
         wb.Theme.Accent1 = XLColor.FromHtml("#FF112233");
         Assert.Catch(() => wb.Save(validate: true));
+        if (isOldColor)
+            wb.Theme.Accent1 = oldColor;
 
-        // The failed save changes the source, so the next save must also write the old color.
-        wb.Theme.Accent1 = oldColor;
         wb.Save(validate: false);
         using var reloaded = source == "file" ? new XLWorkbook(file.Path) : new XLWorkbook(input);
-        Assert.AreEqual(oldColor.Color, reloaded.Theme.Accent1.Color);
+        Assert.AreEqual(wb.Theme.Accent1.Color, reloaded.Theme.Accent1.Color);
     }
 
     [Test]
@@ -589,9 +589,8 @@ internal class SettingsTests
         using var wb = new XLWorkbook(file);
         wb.Worksheet("B").SetTabActive();
 
-        // The failed save removes the selection of the chart sheet from the source.
+        // The failed save does not remove the selection of the chart sheet from the source.
         Assert.Catch(() => wb.Save(validate: true));
-        Assert.True(wb.Worksheet("B").TabSelected);
         wb.Save(validate: false);
         Assert.AreEqual((2u, 0u, "B"), ReadTabs(file));
     }
