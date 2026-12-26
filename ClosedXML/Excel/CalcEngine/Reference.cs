@@ -185,9 +185,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// Do an implicit intersection of an address.
         /// </summary>
         /// <param name="formulaAddress"></param>
-        /// <returns>An address of the intersection or error if intersection failed.</returns>
+        /// <returns>
+        /// An address of the intersection or error if intersection failed. A range of sheets has no intersection, also if
+        /// it is the result of a function, e.g. <c>@IF(TRUE,Jan:Mar!A1)</c> is <c>#REF!</c>.
+        /// </returns>
         public OneOf<Reference, XLError> ImplicitIntersection(IXLAddress formulaAddress)
         {
+            if (IsThreeDimensional)
+                return XLError.CellReference;
+
             if (Areas.Count != 1)
                 return AreasError;
 
