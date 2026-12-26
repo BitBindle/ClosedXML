@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Xml.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Excel.Drawings;
 using ClosedXML.Tests.Utils;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -34,6 +35,8 @@ public class ExternalLinkCopyTests
         </sheetData>
         <sheetData sheetId="1"><row r="1"><cell r="A1"><v>10</v></cell></row></sheetData>
         """));
+
+    private static readonly Link Dde = new(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b"/></externalLink>""");
 
     private static readonly Link BookB = new("b.xlsx", GetBook(
         "",
@@ -128,7 +131,7 @@ public class ExternalLinkCopyTests
         ws.Cell("B1").SetDynamicFormulaA1("[1]Sheet1!A1:A2");
         ws.DefinedNames.Add("Extern", "[1]Sheet1!$A$1");
         ws.Range("C1:C3").AddConditionalFormat().WhenIsTrue("C1>[1]Sheet1!$A$1").Fill.SetBackgroundColor(XLColor.Red);
-        ws.Range("D1:D3").CreateDataValidation().WholeNumber.Between("[1]Sheet1!$A$1", "[1]Sheet1!$A$3");
+        ws.Range("D1:D3").CreateDataValidation().WholeNumber.Between("[1]Sheet1!$A$1", "=[1]Sheet1!$A$3");
         ((XLSparklineGroup)ws.SparklineGroups.Add("E1:E2", "A1:C2")).SetSparkline(Point.Parse("E1"), "[1]Sheet1!A1:C1");
         ws.Cell("F1").Value = "Id";
         ws.Cell("G1").Value = "Value";
@@ -149,7 +152,7 @@ public class ExternalLinkCopyTests
         Assert.AreEqual("C1>[2]Sheet1!$A$1", copy.ConditionalFormats.Single().Values[1].Value);
         var validation = copy.DataValidations.Single();
         Assert.AreEqual("[2]Sheet1!$A$1", validation.MinValue);
-        Assert.AreEqual("[2]Sheet1!$A$3", validation.MaxValue);
+        Assert.AreEqual("=[2]Sheet1!$A$3", validation.MaxValue);
         Assert.AreEqual("[2]Sheet1!$A$1", copy.Cell("G2").FormulaA1);
         var copiedTable = copy.Tables.Single();
         copiedTable.ShowTotalsRow = true;
@@ -214,6 +217,82 @@ public class ExternalLinkCopyTests
         loaded.RecalculateAllFormulas();
         Assert.AreEqual(32, loaded.Worksheet(1).Cell("B1").Value);
         Assert.AreEqual(14, loaded.Worksheet(1).Cell("A1").Value);
+    }
+
+    // The target calculated its formulas with the values of its file. The copy adds a value for A5.
+    [TestCase("[1]Sheet1!A5", "0", "7")]
+    [TestCase("SUM([1]Sheet1!A1:A9)+1", "1", "8")]
+    [TestCase("SUM(Extern)+1", "1", "8")]
+    [TestCase("[1]!Late+1", "1", "8")]
+    public void New_values_of_a_link_make_its_formulas_dirty(string formula, string oldValue, string newValue)
+    {
+        using var source = Load(new Link("a.xlsx", GetBook("""<definedName name="Late" refersTo="=Sheet1!$A$5"/>""", """<sheetData sheetId="0"><row r="5"><cell r="A5"><v>7</v></cell></row></sheetData>""")));
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$5";
+        using var original = Load(new Link("a.xlsx", GetBook("""<definedName name="Late" refersTo="=Sheet1!$A$5"/>""", """<sheetData sheetId="0"/>""")));
+        original.DefinedNames.Add("Extern", "[1]Sheet1!$A$1:$A$9");
+        original.Worksheet(1).Cell("B1").FormulaA1 = formula;
+        original.Worksheet(1).Cell("C1").FormulaA1 = "B1&\"\"";
+        original.Worksheet(1).Cell("D1").FormulaA1 = "1+1";
+        using var stream = new MemoryStream();
+        original.SaveAs(stream, new ClosedXML.Excel.SaveOptions { EvaluateFormulasBeforeSaving = true });
+        using var loaded = new XLWorkbook(stream);
+        foreach (var target in new[] { original, loaded })
+        {
+            var ws = target.Worksheet(1);
+            Assert.AreEqual(oldValue, ws.Cell("C1").Value.ToString());
+
+            ws.Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+            Assert.True(ws.Cell("C1").NeedsRecalculation);
+            Assert.False(ws.Cell("D1").NeedsRecalculation);
+            Assert.AreEqual(newValue, ws.Cell("C1").Value.ToString());
+        }
+    }
+
+    [Test]
+    public void Copy_adds_the_names_of_a_link()
+    {
+        // The file can have a name without a reference.
+        using var source = Load(new Link("a.xlsx", GetBook("""<definedName name="First" refersTo="=Sheet1!$A$1"/><definedName name="Second"/><definedName name="Third" refersTo="=Sheet1!$A$3"/>""", "")));
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!First";
+        using var target = Load(new Link("a.xlsx", GetBook("""<definedName name="first"/><definedName name="Third" refersTo="=Sheet1!$A$9"/>""", "")));
+        target.Worksheet(1).Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+        using var stream = new MemoryStream();
+        target.SaveAs(stream, validate: true);
+
+        using var document = SpreadsheetDocument.Open(stream, false);
+        var root = XElement.Load(document.WorkbookPart.ExternalWorkbookParts.Single().GetStream());
+        CollectionAssert.AreEqual(
+            new[] { "First =Sheet1!$A$1", "Third =Sheet1!$A$9", "Second " },
+            root.Descendants(Main + "definedName").Select(x => $"{x.Attribute("name")?.Value} {x.Attribute("refersTo")?.Value}"));
+    }
+
+    [Test]
+    public void Copy_changes_the_number_in_the_link_of_a_picture()
+    {
+        using var file = DrawingLinkFile.CreateCameraPicture("[1]Sheet1!$A$1");
+        AddLinks(file, BookA);
+        using var source = new XLWorkbook(file);
+        using var target = Load(BookB);
+        source.Worksheet("Form").Pictures.Single().CopyTo(target.Worksheet(1));
+        using var stream = new MemoryStream();
+        target.SaveAs(stream);
+
+        using var document = SpreadsheetDocument.Open(stream, false);
+        StringAssert.Contains("cellRange=\"[2]Sheet1!$A$1\"", DrawingLinkFile.ReadText(document.WorkbookPart!.WorksheetParts.Single().DrawingsPart));
+        CollectionAssert.AreEqual(new[] { "b.xlsx", "a.xlsx" }, GetPaths(stream));
+    }
+
+    [Test]
+    public void Copy_keeps_a_formula_that_the_parser_does_not_know()
+    {
+        using var source = Load(BookA);
+        source.Worksheet(1).Cell("A1").CreateDataValidation().MinValue = "[1]Sheet1!A1+";
+        using var target = new XLWorkbook();
+
+        var copy = source.Worksheet(1).CopyTo(target);
+
+        Assert.AreEqual("[1]Sheet1!A1+", copy.DataValidations.Single().MinValue);
     }
 
     [Test]
@@ -305,8 +384,7 @@ public class ExternalLinkCopyTests
     [Test]
     public void Link_without_a_workbook_keeps_its_number()
     {
-        var dde = new Link(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b"/></externalLink>""");
-        using var source = Load(dde);
+        using var source = Load(Dde);
         source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
         using var target = new XLWorkbook();
 
@@ -325,8 +403,7 @@ public class ExternalLinkCopyTests
     public void Workbook_from_a_template_keeps_its_links(bool startsWithUnknownLink, string expected)
     {
         using var file = new TemporaryFile();
-        var unknown = new Link(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b"/></externalLink>""");
-        using (var stream = CreateFile(startsWithUnknownLink ? [unknown, BookA] : [BookA, BookB]))
+        using (var stream = CreateFile(startsWithUnknownLink ? [Dde, BookA] : [BookA, BookB]))
             File.WriteAllBytes(file.Path, stream.ToArray());
 
         using var wb = XLWorkbook.OpenFromTemplate(file.Path);
@@ -369,6 +446,12 @@ public class ExternalLinkCopyTests
             wb.SaveAs(stream);
         }
 
+        AddLinks(stream, links);
+        return stream;
+    }
+
+    private static void AddLinks(MemoryStream stream, params Link[] links)
+    {
         using var document = SpreadsheetDocument.Open(stream, true);
         var workbookPart = document.WorkbookPart!;
         var references = new ExternalReferences();
@@ -387,7 +470,6 @@ public class ExternalLinkCopyTests
         }
 
         workbookPart.Workbook!.InsertAfter(references, workbookPart.Workbook.Sheets);
-        return stream;
     }
 
     /// <summary>

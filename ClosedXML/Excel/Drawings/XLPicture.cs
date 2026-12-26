@@ -358,7 +358,7 @@ namespace ClosedXML.Excel.Drawings
             {
                 // The copy gets the current link. Only the later changes of the target workbook apply to it.
                 var references = targetSheet.Workbook.DrawingReferences;
-                newPicture.Template = template.WithNewLinks(Worksheet.Workbook.DrawingReferences.CreateUpdater(Worksheet.Name, LinkChangeCount));
+                newPicture.Template = template.WithNewLinks(Worksheet.Workbook.DrawingReferences.CreateUpdater(Worksheet.Name, LinkChangeCount, formula => Worksheet.Workbook.GetFormulaForCopy(formula, targetSheet.Workbook)));
                 newPicture.LinkChangeCount = references.ChangeCount;
 
                 // The target workbook can have no links before this copy.

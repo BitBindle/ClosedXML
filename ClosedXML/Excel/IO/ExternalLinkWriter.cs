@@ -81,12 +81,12 @@ internal static class ExternalLinkWriter
         root.Save(xml);
     }
 
-    private static XElement GetNameElement((string Name, uint? SheetIndex, string RefersTo) name)
+    private static XElement GetNameElement((string Name, uint? SheetIndex, string? RefersTo) name)
     {
         return new XElement(
             Main + "definedName",
             new XAttribute("name", Encode(name.Name)),
-            new XAttribute("refersTo", Encode("=" + name.RefersTo)),
+            name.RefersTo is null ? null : new XAttribute("refersTo", Encode("=" + name.RefersTo)),
             name.SheetIndex is null ? null : new XAttribute("sheetId", name.SheetIndex));
     }
 

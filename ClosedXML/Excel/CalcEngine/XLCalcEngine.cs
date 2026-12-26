@@ -421,11 +421,23 @@ namespace ClosedXML.Excel.CalcEngine
             return OnFunctionSettingChanged(wb, CalculationSettings.FormulaText, "FORMULATEXT");
         }
 
-        private bool OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, params string[] functionNames)
+        /// <summary>
+        /// Call after a change of the values that the workbook has for a different workbook. Each formula with a reference to a
+        /// different workbook becomes dirty.
+        /// </summary>
+        internal void OnExternalBookChanged(XLWorkbook wb)
         {
-            // Few workbooks have one of the functions. Without them, a loaded workbook does not need the dependency tree, and a
+            OnFunctionSettingChanged(wb, CalculationSettings.ExternalBook, "[");
+        }
+
+        /// <param name="wb">The workbook.</param>
+        /// <param name="setting">The changed setting.</param>
+        /// <param name="texts">Each formula that uses the setting has one of the texts, for example the name of a function.</param>
+        private bool OnFunctionSettingChanged(XLWorkbook wb, CalculationSettings setting, params string[] texts)
+        {
+            // Few workbooks have one of the texts. Without them, a loaded workbook does not need the dependency tree, and a
             // formula with unknown dependencies keeps its result.
-            if (!HasCleanFormulas || !ContainsText(wb, functionNames))
+            if (!HasCleanFormulas || !ContainsText(wb, texts))
                 return false;
 
             OnContentChanged();
@@ -442,10 +454,10 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Does the text of a formula or of a defined name contain one of the <paramref name="functionNames"/>? The text can also
-        /// be a part of a different name.
+        /// Does a formula or a defined name contain one of the <paramref name="texts"/>? The text can also be a part of a different
+        /// name.
         /// </summary>
-        private static bool ContainsText(XLWorkbook wb, string[] functionNames)
+        private static bool ContainsText(XLWorkbook wb, string[] texts)
         {
             if (NamesContainText(wb.DefinedNamesInternal))
                 return true;
@@ -467,7 +479,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             bool NamesContainText(XLDefinedNames names) => names.Any<XLDefinedName>(x => ContainsName(x.RefersTo));
 
-            bool ContainsName(string formula) => functionNames.Any(x => formula.Contains(x, StringComparison.OrdinalIgnoreCase));
+            bool ContainsName(string formula) => texts.Any(x => formula.Contains(x, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>

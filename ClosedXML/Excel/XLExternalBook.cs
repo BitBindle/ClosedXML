@@ -16,7 +16,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
 {
     private readonly XLWorkbook _workbook = new(new LoadOptions { GraphicEngine = graphicEngine }) { IsExternalBook = true };
     private readonly List<ExternalSheet> _sheets = [];
-    private readonly List<(string Name, uint? SheetIndex, string RefersTo)> _names = [];
+    private readonly List<(string Name, uint? SheetIndex, string? RefersTo)> _names = [];
 
     /// <summary>
     /// The file of the different workbook, or <c>null</c> if the link has no file.
@@ -25,7 +25,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
 
     internal IReadOnlyList<ExternalSheet> Sheets => _sheets;
 
-    internal IReadOnlyList<(string Name, uint? SheetIndex, string RefersTo)> Names => _names;
+    internal IReadOnlyList<(string Name, uint? SheetIndex, string? RefersTo)> Names => _names;
 
     /// <summary>
     /// The number of the changes by <see cref="AddContent"/>. A book that comes from the file of the workbook has the number 0.
@@ -38,7 +38,8 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
     /// Add the sheets, the names and the values that only the other book has. Both books are for the same file.
     /// </summary>
     /// <remarks>A file has only the values that its formulas need. So a copied formula can need more values than the target has.</remarks>
-    internal void AddContent(XLExternalBook other)
+    /// <returns><c>true</c>, if the method changed this book.</returns>
+    internal bool AddContent(XLExternalBook other)
     {
         var isChanged = false;
         var sheetIndexes = new uint[other._sheets.Count];
@@ -64,15 +65,21 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
                 continue;
 
             var sheetIndex = otherSheetIndex is null ? (uint?)null : sheetIndexes[(int)otherSheetIndex.Value];
-            if (_names.Exists(x => x.SheetIndex == sheetIndex && XLHelper.NameComparer.Equals(x.Name, name)))
+            var index = _names.FindIndex(x => x.SheetIndex == sheetIndex && XLHelper.NameComparer.Equals(x.Name, name));
+            if (index < 0)
+                _names.Add((name, sheetIndex, refersTo));
+            else if (_names[index].RefersTo is null && refersTo is not null)
+                _names[index] = (name, sheetIndex, refersTo);
+            else
                 continue;
 
-            _names.Add((name, sheetIndex, refersTo));
             isChanged = true;
         }
 
         if (isChanged)
             Version++;
+
+        return isChanged;
     }
 
     /// <exception cref="ArgumentException">The name is not valid, or a different sheet has the name.</exception>
@@ -86,7 +93,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
     /// </summary>
     internal ExternalSheet? GetSheet(uint index) => index < _sheets.Count ? _sheets[(int)index] : null;
 
-    internal void AddName(string name, uint? sheetIndex, string refersTo) => _names.Add((name, sheetIndex, refersTo));
+    internal void AddName(string name, uint? sheetIndex, string? refersTo) => _names.Add((name, sheetIndex, refersTo));
 
     /// <summary>
     /// Get the reference to cells of the book.

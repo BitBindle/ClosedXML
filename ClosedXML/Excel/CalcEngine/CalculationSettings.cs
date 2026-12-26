@@ -32,5 +32,10 @@ internal enum CalculationSettings
     /// </summary>
     FormulaText = 8,
 
-    All = FilteredRows | CalculationMode | FileName | FormulaText
+    /// <summary>
+    /// The values and the names of a different workbook. A copy of a formula from a different <see cref="XLWorkbook"/> can add some.
+    /// </summary>
+    ExternalBook = 16,
+
+    All = FilteredRows | CalculationMode | FileName | FormulaText | ExternalBook
 }

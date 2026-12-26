@@ -1377,7 +1377,7 @@ namespace ClosedXML.Excel
         /// one workbook, for example <c>[1]Sheet1!A1</c>. So the copy needs the number that the target has for the same file. If the
         /// target does not have the external book, the method adds a copy of it.
         /// </summary>
-        /// <param name="formulaA1">The formula in this workbook.</param>
+        /// <param name="formulaA1">The formula in this workbook. It can start with an equal sign.</param>
         /// <param name="target">The workbook of the copy.</param>
         internal string GetFormulaForCopy(string formulaA1, XLWorkbook target)
         {
@@ -1386,7 +1386,10 @@ namespace ClosedXML.Excel
 
             try
             {
-                return FormulaConverter.ModifyA1(formulaA1, string.Empty, 1, 1, new ExternalBookNumberVisitor(number => target.GetNumberOfCopiedBook(this, number)));
+                // The parser does not accept the equal sign, but the text of a data validation can have it.
+                var formula = formulaA1.TrimFormulaEqual();
+                var copiedFormula = FormulaConverter.ModifyA1(formula, string.Empty, 1, 1, new ExternalBookNumberVisitor(number => target.GetNumberOfCopiedBook(this, number)));
+                return formula.Length < formulaA1.Length ? "=" + copiedFormula : copiedFormula;
             }
             catch (ParsingException)
             {
@@ -1411,7 +1414,9 @@ namespace ClosedXML.Excel
                 ExternalBooks.Add(new XLExternalBook(_graphicEngine, file));
             }
 
-            ExternalBooks[index]!.AddContent(book);
+            if (ExternalBooks[index]!.AddContent(book))
+                _calcEngine?.OnExternalBookChanged(this);
+
             _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version));
             return index + 1;
         }

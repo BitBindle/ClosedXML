@@ -644,7 +644,8 @@ these values. It does not open the different workbook.
   path. If the target does not have the file, the copy adds a link with its values. A path can be relative to the folder of the
   workbook, and the copy keeps its text.
 * If a link has no file (DDE and OLE links), a copy of the formula keeps the old number. This also applies to a link that
-  ClosedXML can't read.
+  ClosedXML can't read. In a new file, ClosedXML can't write such a link and the links after it. An example is a workbook from
+  ``XLWorkbook.OpenFromTemplate``. A formula with such a link then has no file.
 
 Data table
 ==========

@@ -793,9 +793,12 @@ namespace ClosedXML.Excel.CalcEngine
             string sheetName;
             if (prefix is not null)
             {
-                // The file has the values of a different workbook. They do not change after the load.
+                // The file has the values of a different workbook. The dependency tree has only the cells of this workbook.
                 if (prefix.File is not null)
+                {
+                    context.Dependencies.Settings |= CalculationSettings.ExternalBook;
                     return null;
+                }
 
                 // 3D reference depends on the area in each sheet.
                 if (prefix.FirstSheet is not null && prefix.LastSheet is not null)
@@ -825,9 +828,11 @@ namespace ClosedXML.Excel.CalcEngine
             // A name can refer to itself.
             FormulaParser.EnsureSufficientStack();
 
-            // The names of a different workbook do not change after the load.
             if (node.Prefix?.File is not null)
+            {
+                context.Dependencies.Settings |= CalculationSettings.ExternalBook;
                 return null;
+            }
 
             // The caller can change the list, so give it a copy.
             if (node.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, node.Name, out var local))
