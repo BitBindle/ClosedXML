@@ -17,7 +17,7 @@ public class ArgumentLimitTests
 {
     /// <summary>
     /// Each line has a formula, the result that Excel gave for it, and the values of the cells <c>A1</c>, <c>B1</c> and so on.
-    /// The results are from the project DnaCalc.
+    /// The results are from the project DnaCalc. The end of the file has the license of this project.
     /// </summary>
     [TestCase("ADDRESS")]
     [TestCase("BIN2HEX")]
@@ -165,15 +165,55 @@ public class ArgumentLimitTests
         Assert.AreEqual(expected, ws.Evaluate("INDIRECT(B1)"));
     }
 
+    // A text after the last column or row is a name, also with a zero.
+    [TestCase("YTD01", 1)]
+    [TestCase("ytd1", 2)]
+    [TestCase("Sheet1!YTD01", 1)]
+    [TestCase("TAX09999999", 3)]
+    [TestCase("XFD01", 4)]
+    [TestCase("$XFD$001", 4)]
+    public void Indirect_removes_the_zeros_only_from_the_row_of_a_cell(string text, int expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
+        ws.Cell("XFD1").Value = 4;
+        wb.DefinedNames.Add("YTD01", "Sheet1!$A$1");
+        wb.DefinedNames.Add("YTD1", "Sheet1!$A$2");
+        wb.DefinedNames.Add("TAX09999999", "Sheet1!$A$3");
+
+        Assert.AreEqual(expected, ws.Evaluate($"INDIRECT(\"{text}\")"));
+    }
+
+    // Excel reads one or more periods between two cells as a range, but the end ".R1C1" changes the rule.
+    [TestCase("A1.B2", true)]
+    [TestCase("A1..B2", true)]
+    [TestCase("A1.B2.A1", true)]
+    [TestCase("A1.B2.R1C2", true)]
+    [TestCase("A1.B2..R1C1", true)]
+    [TestCase("R1.R1C1", true)]
+    [TestCase("C2.R1C1", true)]
+    [TestCase("R1.R2C2", false)]
+    [TestCase("R1..R1C1", false)]
+    [TestCase("R1048577.R1C1", false)]
+    [TestCase("C16385.R1C1", false)]
+    public void Address_puts_a_sheet_name_in_apostrophes_if_it_is_a_reference(string name, bool hasApostrophes)
+    {
+        var expected = hasApostrophes ? $"'{name}'!$A$1" : $"{name}!$A$1";
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"ADDRESS(1,1,1,TRUE,\"{name}\")"));
+    }
+
     [TestCase("[Book1.xlsx]Sheet1!A1", 1)]
     [TestCase("[BOOK1.XLSX]sheet1!$A$1", 1)]
     [TestCase("'[Book1.xlsx]My sheet'!A1", 2)]
+    [TestCase("'[Bob''s.xlsx]Sheet1'!A1", 1, "Bob's.xlsx")]
+    [TestCase("'[Bobs.xlsx]Sheet1'!A1", XLError.CellReference, "Bob's.xlsx")]
     [TestCase("[Book2.xlsx]Sheet1!A1", XLError.CellReference)]
     [TestCase("[Book1.xlsx]A1", XLError.CellReference)]
-    public void Indirect_accepts_the_name_of_the_own_workbook(string text, object expected)
+    public void Indirect_accepts_the_name_of_the_own_workbook(string text, object expected, string fileName = "Book1.xlsx")
     {
         var folder = Directory.CreateTempSubdirectory();
-        var path = Path.Combine(folder.FullName, "Book1.xlsx");
+        var path = Path.Combine(folder.FullName, fileName);
         try
         {
             using var wb = new XLWorkbook();

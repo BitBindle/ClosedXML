@@ -405,20 +405,33 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (end < start || text[start] != '[' || !text.AsSpan(end).Contains('!') || workbook.FilePath is not { } path)
                 return text;
 
-            var isOwn = text.AsSpan(start + 1, end - start - 1).Equals(Path.GetFileName(path.AsSpan()), StringComparison.OrdinalIgnoreCase);
+            // An apostrophe is doubled in a text between apostrophes.
+            var name = text[(start + 1)..end];
+            if (start == 1)
+                name = name.Replace("''", "'");
+
+            var isOwn = name.AsSpan().Equals(Path.GetFileName(path.AsSpan()), StringComparison.OrdinalIgnoreCase);
             return isOwn ? text.Remove(start, end - start + 1) : text;
         }
 
         /// <summary>
-        /// Remove the zeros before the row of a cell. Excel reads <c>A01</c> as <c>A1</c>.
+        /// Remove the zeros before the row of a cell. Excel reads <c>A01</c> as <c>A1</c>. A text after the last column or row, e.g.
+        /// <c>YTD01</c>, is a name.
         /// </summary>
         private static string WithoutLeadingZeros(string text)
         {
             var start = text.LastIndexOf('!') + 1;
-            return text.IndexOf('[', start) >= 0 ? text : text[..start] + RowWithLeadingZeros().Replace(text[start..], "$1");
+            return text.IndexOf('[', start) >= 0
+                ? text
+                : text[..start] + RowWithLeadingZeros().Replace(text[start..], static match =>
+                {
+                    var column = match.Groups["column"].Value;
+                    var row = match.Groups["row"].Value;
+                    return SheetNameText.IsCell(column.Trim('$') + row) ? column + row : match.Value;
+                });
         }
 
-        [GeneratedRegex(@"(?<![\w.$\\?])(\$?[A-Za-z]{1,3}\$?)0+(?=[1-9][0-9]*(?![\w.\\?]))", RegexOptions.CultureInvariant)]
+        [GeneratedRegex(@"(?<![\w.$\\?])(?<column>\$?[A-Za-z]{1,3}\$?)0+(?<row>[1-9][0-9]*)(?![\w.\\?])", RegexOptions.CultureInvariant)]
         private static partial Regex RowWithLeadingZeros();
 
         private static AnyValue LookupFunction(CalcContext ctx, ScalarValue lookupValue, AnyValue lookupValues, AnyValue? resultValues)

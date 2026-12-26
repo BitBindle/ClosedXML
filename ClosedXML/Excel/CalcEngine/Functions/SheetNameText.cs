@@ -88,7 +88,7 @@ internal static class SheetNameText
     /// <summary>
     /// Is the text a reference to one cell in the A1 style, e.g. <c>XFD1048576</c>?
     /// </summary>
-    private static bool IsCell(ReadOnlySpan<char> text)
+    internal static bool IsCell(ReadOnlySpan<char> text)
     {
         var letterCount = 0;
         var column = 0;

@@ -291,9 +291,9 @@ overload with records to find the formula cells that use such an operation:
 * A pattern of one of these functions that is too long after the change to a
   pattern of .NET.
 * A text whose search with one of these functions needs too much time.
-* A ``MATCH`` lookup text or a criterion longer than 255 characters.
+* A criterion of a database function longer than 255 characters, e.g. of ``DSUM``.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
-* A wildcard pattern with a ``~`` that is not followed by ``*``, ``?`` or ``~``.
+* A criterion of a database function with a ``~`` at the end of a wildcard pattern.
 * Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
 
 A cell gets at most one record of each kind. The records don't change the
