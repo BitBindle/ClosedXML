@@ -51,6 +51,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// <list type="bullet">
         /// <item>The new rows do not fit in the sheet, or they move a value out of it.</item>
+        /// <item>The new row would put a table on cells of a different table or of the autofilter of the sheet.</item>
         /// <item>The table has only a header row after a delete of its data rows, and the header row would be hidden.</item>
         /// </list>
         /// </exception>
@@ -79,7 +80,10 @@ namespace ClosedXML.Excel
         /// A loaded table can have no data row. The table then gets a data row before it shows the totals row.
         /// </para>
         /// </remarks>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         Boolean ShowTotalsRow { get; set; }
 
         XLTableTheme Theme { get; set; }
@@ -127,7 +131,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange? AppendData(IEnumerable? data, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -151,7 +158,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange? AppendData(IEnumerable? data, Boolean transpose, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -173,7 +183,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange? AppendData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -196,7 +209,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange? AppendData<T>(IEnumerable<T>? data, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -218,7 +234,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange ReplaceData(IEnumerable data, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -242,7 +261,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange ReplaceData(IEnumerable data, Boolean transpose, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -264,7 +286,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange ReplaceData(DataTable dataTable, Boolean propagateExtraColumns = false);
 
         /// <summary>
@@ -287,7 +312,10 @@ namespace ClosedXML.Excel
         /// The sheet has too few columns for the data. Or two fields of this table or of a different table get the same name. The
         /// table does not change.
         /// </exception>
-        /// <exception cref="InvalidOperationException">The new rows do not fit in the sheet, or they move a value out of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The new rows do not fit in the sheet, or they move a value out of it. Or they would put this table or a different table
+        /// on cells of a table or of the autofilter of the sheet.
+        /// </exception>
         IXLRange ReplaceData<T>(IEnumerable<T> data, Boolean propagateExtraColumns = false);
 
         /// <summary>
