@@ -485,7 +485,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("=[1]Sheet4!A1")]
         public void Prefix_can_be_file_and_sheet_token(string formula)
         {
-            AssertCanParseButNotEvaluate(formula, "References from other files are not yet implemented.");
+            // A new workbook does not have the values of a different workbook.
+            AssertCanParseButNotEvaluate(formula, "The workbook does not have the values of the different workbook for the reference.");
         }
 
         [Test]

@@ -175,7 +175,7 @@ public class ExternalReferenceTests
     [TestCase("<v>1</v>", "<v>one</v>")]
     [TestCase("sheetId=\"1\"", "sheetId=\"7\"")]
     [TestCase("<cell r=\"A1\">", "<cell>")]
-    public void Link_that_is_not_readable_does_not_stop_the_load(string part, string? replacement = null)
+    public void Link_that_is_not_readable_does_not_stop_the_load(string part, string replacement = null)
     {
         using var wb = CreateWorkbook(replacement is null ? part : Book.Replace(part, replacement));
 

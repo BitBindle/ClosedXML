@@ -298,7 +298,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 Assert.IsFalse(cell.NeedsRecalculation);
                 Assert.IsTrue(cell.HasFormula);
 
-                // This will fail when we start supporting external links
                 Assert.IsTrue(cell.FormulaA1.StartsWith("[1]"));
 
                 Assert.AreEqual("hello world", cell.CachedValue);
@@ -306,7 +305,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
                 Assert.AreEqual(11, ws.Evaluate("LEN(B2)"));
 
-                Assert.Throws(Is.TypeOf<NotImplementedException>().And.Message.EqualTo("References from other files are not yet implemented."), () => wb.RecalculateAllFormulas());
+                // The file has the value of the different workbook.
+                wb.RecalculateAllFormulas();
+                Assert.AreEqual("hello world", cell.Value);
             }
         }
 
