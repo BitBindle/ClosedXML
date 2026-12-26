@@ -147,14 +147,15 @@ internal static class ArrayShape
 
     private static AnyValue TrimRange(CalcContext ctx, Span<AnyValue> args)
     {
+        Array? array = null;
         XLError error;
-        var hasArea = args[0].TryPickArea(out _, out _);
-        if ((!hasArea && !TryGetArray(args[0], ctx, out _, out error)) ||
+        var hasArea = args[0].TryPickArea(out var area, out _);
+        if ((!hasArea && !TryGetArray(args[0], ctx, out array, out error)) ||
             !TryGetEdges(args, 1, ctx, out var trimsTop, out var trimsBottom, out error) ||
             !TryGetEdges(args, 2, ctx, out var trimsLeft, out var trimsRight, out error))
             return error;
 
-        return Trim(ctx, args[0], trimsTop, trimsBottom, trimsLeft, trimsRight);
+        return Trim(ctx, args[0], area, array, trimsTop, trimsBottom, trimsLeft, trimsRight);
 
         // 0 is no edge, 1 is the first edge, 2 is the last edge and 3 is both edges.
         static bool TryGetEdges(Span<AnyValue> args, int index, CalcContext ctx, out bool trimsFirst, out bool trimsLast, out XLError error)
@@ -176,23 +177,32 @@ internal static class ArrayShape
     /// </summary>
     private static AnyValue TrimReference(CalcContext ctx, AnyValue value, bool trimsFirst, bool trimsLast)
     {
-        return Trim(ctx, value, trimsFirst, trimsLast, trimsFirst, trimsLast);
-    }
-
-    private static AnyValue Trim(CalcContext ctx, AnyValue value, bool trimsTop, bool trimsBottom, bool trimsLeft, bool trimsRight)
-    {
-        // If the array is a reference, the result is also a reference, as for TAKE.
         Array? array = null;
-        var hasArea = value.TryPickArea(out var area, out _);
-        if (!hasArea && !TryGetArray(value, ctx, out array, out var error))
+        if (!value.TryPickArea(out var area, out _) && !TryGetArray(value, ctx, out array, out var error))
             return error;
 
+        return Trim(ctx, value, area, array, trimsFirst, trimsLast, trimsFirst, trimsLast);
+    }
+
+    /// <summary>
+    /// Remove the blank edges of the <paramref name="value"/>. If it is a reference, the result is also a reference, as for TAKE.
+    /// </summary>
+    /// <param name="ctx">The context of the calculation.</param>
+    /// <param name="value">A reference or an array.</param>
+    /// <param name="area">The area of the reference. The method does not use it for an array.</param>
+    /// <param name="array">The array, or <c>null</c> for a reference.</param>
+    /// <param name="trimsTop">Remove the blank rows at the top?</param>
+    /// <param name="trimsBottom">Remove the blank rows at the bottom?</param>
+    /// <param name="trimsLeft">Remove the blank columns at the left?</param>
+    /// <param name="trimsRight">Remove the blank columns at the right?</param>
+    private static AnyValue Trim(CalcContext ctx, AnyValue value, XLRangeAddress area, Array? array, bool trimsTop, bool trimsBottom, bool trimsLeft, bool trimsRight)
+    {
         // Excel has no reference to zero cells.
-        if ((hasArea ? GetUsedPart(ctx, area) : GetUsedPart(ctx, array!)) is not { } used)
+        if ((array is null ? GetUsedPart(ctx, area) : GetUsedPart(ctx, array)) is not { } used)
             return XLError.CellReference;
 
         // An array can be larger than a sheet, e.g. TRANSPOSE(A:A). So the parts are not areas.
-        var full = hasArea ? ArrayPart.From(Area.FromRangeAddress(area)) : new ArrayPart(1, 1, array!.Height, array.Width);
+        var full = array is null ? ArrayPart.From(Area.FromRangeAddress(area)) : new ArrayPart(1, 1, array.Height, array.Width);
         var part = new ArrayPart(
             trimsTop ? used.Top : full.Top,
             trimsLeft ? used.Left : full.Left,
@@ -201,9 +211,9 @@ internal static class ArrayShape
         if (part == full)
             return value;
 
-        return hasArea
+        return array is null
             ? new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, new Area(part.Top, part.Left, part.Bottom, part.Right)))
-            : new SlicedArray(array!, part.Top - 1, part.Bottom - part.Top + 1, part.Left - 1, part.Right - part.Left + 1);
+            : new SlicedArray(array, part.Top - 1, part.Bottom - part.Top + 1, part.Left - 1, part.Right - part.Left + 1);
     }
 
     /// <summary>

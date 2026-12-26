@@ -44,12 +44,13 @@ internal static class Phonetics
 
             // The result of a formula has no phonetics, but the cell can still have the rich text of an earlier value.
             var richText = cells.FormulaSlice.Get(point) is null ? cells.ValueSlice.GetRichText(point) : null;
+            var isShort = true;
             if (richText is not null)
-                AppendReading(ctx, result, richText);
+                isShort = TryAppendReading(ctx, result, richText);
             else
                 result.Append(text);
 
-            if (result.Length > Text.MaxTextLength)
+            if (!isShort || result.Length > Text.MaxTextLength)
                 return XLError.IncompatibleValue;
         }
 
@@ -61,25 +62,30 @@ internal static class Phonetics
     /// <summary>
     /// Append the text with the phonetics in place of their characters. A character without phonetics stays.
     /// </summary>
-    private static void AppendReading(CalcContext ctx, StringBuilder result, XLImmutableRichText richText)
+    /// <returns><c>false</c> if the phonetics are longer than the text of a cell.</returns>
+    private static bool TryAppendReading(CalcContext ctx, StringBuilder result, XLImmutableRichText richText)
     {
         var type = richText.PhoneticsProperties?.Type ?? XLPhoneticType.FullWidthKatakana;
         var start = 0;
         foreach (var run in richText.PhoneticRuns)
         {
             result.Append(richText.Text, start, run.StartIndex - start);
-            result.Append(Convert(ctx, run.Text, type));
+            if (!Convert(ctx, run.Text, type).TryPickText(out var reading, out _))
+                return false;
+
+            result.Append(reading);
             start = run.EndIndex;
         }
 
         result.Append(richText.Text, start, richText.Text.Length - start);
+        return true;
     }
 
     /// <summary>
     /// Excel keeps the phonetics as the user or the input method wrote them. The type is the setting of the user for the display
     /// and for the function.
     /// </summary>
-    private static string Convert(CalcContext ctx, string text, XLPhoneticType type)
+    private static ScalarValue Convert(CalcContext ctx, string text, XLPhoneticType type)
     {
         if (type == XLPhoneticType.NoConversion)
             return text;
@@ -87,7 +93,7 @@ internal static class Phonetics
         var katakana = ToFullWidthKatakana(ctx, text);
         return type switch
         {
-            XLPhoneticType.HalfWidthKatakana => GetText(Text.Asc(ctx, katakana)),
+            XLPhoneticType.HalfWidthKatakana => Text.Asc(ctx, katakana),
             XLPhoneticType.Hiragana => string.Create(katakana.Length, katakana, static (chars, source) =>
             {
                 for (var i = 0; i < chars.Length; ++i)
@@ -110,7 +116,7 @@ internal static class Phonetics
             if (i > start)
             {
                 // A half-width katakana and its sound mark are one full-width character.
-                result.Append(GetText(Text.Dbcs(ctx, text[start..i])));
+                result.Append(Text.Dbcs(ctx, text[start..i]).GetText());
                 continue;
             }
 
@@ -120,6 +126,4 @@ internal static class Phonetics
 
         return result.ToString();
     }
-
-    private static string GetText(ScalarValue value) => value.TryPickText(out var text, out _) ? text : string.Empty;
 }

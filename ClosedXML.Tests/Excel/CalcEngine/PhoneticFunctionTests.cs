@@ -78,6 +78,20 @@ public class PhoneticFunctionTests
 
     [Test]
     [Issue("338")]
+    public void Half_width_phonetics_that_are_too_long_are_an_error()
+    {
+        using var wb = new XLWorkbook();
+        var text = wb.AddWorksheet().Cell("A1").CreateRichText();
+        text.AddText("東京");
+
+        // Each character has two half-width characters.
+        text.Phonetics.Add(new string('ガ', 20_000), 0, 2).SetType(XLPhoneticType.HalfWidthKatakana);
+
+        Assert.AreEqual(XLError.IncompatibleValue, wb.Worksheet(1).Evaluate("PHONETIC(A1)"));
+    }
+
+    [Test]
+    [Issue("338")]
     public void Change_of_the_phonetics_changes_the_result()
     {
         using var wb = new XLWorkbook();

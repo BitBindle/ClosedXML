@@ -14,13 +14,14 @@ internal static partial class TrimmedRange
     internal const string Trailing = "_TRO_TRAILING";
 
     /// <summary>
-    /// The parts of a formula that are not a range of cells, but can have the text of one: a text, the name of a sheet, and the
-    /// brackets of a structured reference.
+    /// The parts of a formula that are not a range of cells, but can have the text of one. They are a text, the name of a sheet
+    /// and the brackets of a structured reference. A part without an end goes to the end of the formula. So the search reads
+    /// each character only a few times.
     /// </summary>
     private const string OtherText = """
-        "[^"]*"
-        |'(?>[^']|'')*'!?
-        |\[(?>[^\[\]']|'.|\[(?>[^\[\]']|'.)*\])*\]
+        "[^"]*"?
+        |'(?>[^']|'')*'?!?
+        |\[(?>[^\[\]']|'.|\[(?>[^\[\]']|'.)*\]?)*\]?
         """;
 
     private const string Sheet = @"(?<sheet>(?:'(?>(?:[^']|'')+)'|(?>\[[0-9]+\])?[\w.]+)!)?";

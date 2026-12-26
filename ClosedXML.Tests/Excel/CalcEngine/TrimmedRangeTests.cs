@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
@@ -140,12 +141,16 @@ public class TrimmedRangeTests
     public void Replacement_of_a_long_formula_has_linear_time()
     {
         // Each start of a name of a sheet and each bracket has no end.
-        foreach (var part in new[] { "'", "[", "['", "A.", "''", "A1:", "_TRO_ALL(" })
+        // With a quadratic time, one of these texts needs more than one minute.
+        var stopwatch = Stopwatch.StartNew();
+        foreach (var part in new[] { "\"", "'", "[", "['", "[[", "[]'", "A.", "''", "A1:", "'A", "_TRO_ALL(", "_TRO_ALL('" })
         {
-            var formula = string.Concat(Enumerable.Repeat(part, 8000)) + ".:";
+            var formula = string.Concat(Enumerable.Repeat(part, 250_000)) + ".:";
 
             Assert.AreEqual(formula, TrimmedRange.ReplaceOperators(formula));
             Assert.AreEqual(formula, TrimmedRange.RestoreOperators(formula));
         }
+
+        Assert.Less(stopwatch.Elapsed.TotalSeconds, 30);
     }
 }
