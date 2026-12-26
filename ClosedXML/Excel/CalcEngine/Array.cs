@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Exceptions;
 
 namespace ClosedXML.Excel.CalcEngine;
 
@@ -37,6 +38,13 @@ internal abstract class Array : IEnumerable<ScalarValue>
     /// a search for a value that is not blank does not have to read them. The calculation of a cell can increase it.
     /// </summary>
     public virtual int UsedHeight => Height;
+
+    /// <summary>
+    /// The number of rows before the repeated row. All rows from the repeated row to the last row have the same elements, so a
+    /// calculation needs only one of them. It is <see cref="Height"/> for an array without a repeated row. The calculation of a cell can
+    /// increase it.
+    /// </summary>
+    public virtual int DistinctHeight => Height;
 
     /// <summary>
     /// The number of arrays that a read of an element goes through before the array with the values. It is <c>0</c> for an
@@ -78,15 +86,11 @@ internal abstract class Array : IEnumerable<ScalarValue>
         if (!CanCreate(Height, Width))
             return XLError.NumberInvalid;
 
-        var data = ctx.AllocateArray<ScalarValue>(Height, Width);
-        for (var y = 0; y < Height; ++y)
+        return CreateRows(Height, Width, DistinctHeight, (data, y) =>
         {
-            ctx.ThrowIfCancelled();
             for (var x = 0; x < Width; ++x)
                 data[y, x] = op(this[y, x]);
-        }
-
-        return new ConstArray(data);
+        }, ctx);
     }
 
     /// <summary>
@@ -102,19 +106,15 @@ internal abstract class Array : IEnumerable<ScalarValue>
         if (!CanCreate(height, width))
             return XLError.NumberInvalid;
 
-        var data = ctx.AllocateArray<ScalarValue>(height, width);
-        for (var y = 0; y < height; ++y)
+        return CreateRows(height, width, Math.Max(leftArray.GetDistinctHeight(height), rightArray.GetDistinctHeight(height)), (data, y) =>
         {
-            ctx.ThrowIfCancelled();
             for (var x = 0; x < width; ++x)
             {
                 var leftItem = x < leftArray.Width && y < leftArray.Height ? leftArray[y, x] : XLError.NoValueAvailable;
                 var rightItem = x < rightArray.Width && y < rightArray.Height ? rightArray[y, x] : XLError.NoValueAvailable;
                 data[y, x] = func(leftItem, rightItem, ctx);
             }
-        }
-
-        return new ConstArray(data);
+        }, ctx);
     }
 
     /// <summary>
@@ -132,6 +132,38 @@ internal abstract class Array : IEnumerable<ScalarValue>
 
         return new ConstArray(data);
     }
+
+    /// <summary>
+    /// Create an array from the results of a calculation. The calculation reads only one of the rows that have the same elements.
+    /// </summary>
+    /// <param name="height">The number of rows of the array.</param>
+    /// <param name="width">The number of columns of the array.</param>
+    /// <param name="distinctHeight">The largest <see cref="DistinctHeight"/> of the arrays that the calculation reads.</param>
+    /// <param name="setRow">Calculate the results of a row.</param>
+    /// <param name="ctx">The context of the formula.</param>
+    internal static Array CreateRows(int height, int width, int distinctHeight, Action<ScalarValue[,], int> setRow, CalcContext ctx)
+    {
+        // Most functions read all elements of the array.
+        if (!CanCreate(height, width))
+            throw new ArrayTooLargeException();
+
+        // The height does not change here. In the calculation chain, a cell that adds a row starts the formula again. The methods
+        // of IXLWorksheet that evaluate a formula calculate all spill ranges before the formula.
+        var data = ctx.AllocateArray<ScalarValue>(Math.Min(distinctHeight + 1, height), width);
+        for (var y = 0; y < data.GetLength(0); ++y)
+        {
+            ctx.ThrowIfCancelled();
+            setRow(data, y);
+        }
+
+        return data.GetLength(0) == height ? new ConstArray(data) : new RepeatedLastRowArray(data, height);
+    }
+
+    /// <summary>
+    /// Get the <see cref="DistinctHeight"/> of the array, if the array has more rows with the same value in all elements after its
+    /// last row.
+    /// </summary>
+    protected internal int GetDistinctHeight(int height) => height > Height ? Height : Math.Min(DistinctHeight, height);
 
     /// <summary>
     /// Can the calculation create an array of values with this size?
@@ -178,6 +210,45 @@ internal class ConstArray : Array
     public override int Width => _data.GetLength(1);
 
     public override int Height => _data.GetLength(0);
+}
+
+/// <summary>
+/// An array of scalar values that has the last row of the values in all other rows. The result for a full column needs only the
+/// memory for the used rows.
+/// </summary>
+internal sealed class RepeatedLastRowArray : Array
+{
+    private readonly ScalarValue[,] _data;
+    private readonly int _lastRow;
+    private readonly bool _isLastRowBlank = true;
+
+    public RepeatedLastRowArray(ScalarValue[,] data, int height)
+    {
+        _data = data;
+        _lastRow = data.GetLength(0) - 1;
+        Height = height;
+        for (var column = 0; column < Width; ++column)
+            _isLastRowBlank &= data[_lastRow, column].IsBlank;
+    }
+
+    public override ScalarValue this[int y, int x]
+    {
+        get
+        {
+            if (y >= Height)
+                throw new IndexOutOfRangeException();
+
+            return _data[Math.Min(y, _lastRow), x];
+        }
+    }
+
+    public override int Width => _data.GetLength(1);
+
+    public override int Height { get; }
+
+    public override int UsedHeight => _isLastRowBlank ? _lastRow : Height;
+
+    public override int DistinctHeight => _lastRow;
 }
 
 /// <summary>
@@ -267,6 +338,8 @@ internal class ReferenceArray : Array
     public override int UsedWidth => Math.Clamp(_context.GetLastUsedColumn(_area.Worksheet) - _offsetColumn + 1, 0, Width);
 
     public override int UsedHeight => Math.Clamp(_context.GetLastUsedRow(_area.Worksheet) - _offsetRow + 1, 0, Height);
+
+    public override int DistinctHeight => UsedHeight;
 }
 
 internal class RepeatedColumnArray : Array
@@ -301,6 +374,8 @@ internal class RepeatedColumnArray : Array
             return _columnArray[row, 0];
         }
     }
+
+    public override int DistinctHeight => _columnArray.GetDistinctHeight(Height);
 }
 
 internal class RepeatedRowArray : Array
@@ -335,6 +410,8 @@ internal class RepeatedRowArray : Array
             return _rowArray[0, column];
         }
     }
+
+    public override int DistinctHeight => 0;
 }
 
 /// <summary>
@@ -407,6 +484,8 @@ internal class ResizedArray : Array
                 : _padding;
         }
     }
+
+    public override int DistinctHeight => _original.GetDistinctHeight(Height);
 }
 
 /// <summary>
@@ -598,6 +677,8 @@ internal class ScalarArray : Array
         }
     }
 
+    public override int DistinctHeight => 0;
+
     public override IEnumerator<ScalarValue> GetEnumerator()
     {
         return Enumerable.Range(0, _columns * _rows).Select(_ => _value).GetEnumerator();
@@ -668,6 +749,8 @@ internal class SlicedArray : Array
     public override int UsedWidth => Math.Clamp(_original.UsedWidth - _colOfs, 0, Width);
 
     public override int UsedHeight => Math.Clamp(_original.UsedHeight - _rowOfs, 0, Height);
+
+    public override int DistinctHeight => Math.Clamp(_original.DistinctHeight - _rowOfs, 0, Height);
 
     public override int ViewDepth { get; }
 }

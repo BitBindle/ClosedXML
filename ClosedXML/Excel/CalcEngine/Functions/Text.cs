@@ -811,31 +811,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             if (collection.TryPickT0(out var array, out var reference))
-            {
-                var arrayResult = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
-                for (var row = 0; row < array.Height; ++row)
-                {
-                    for (var col = 0; col < array.Width; ++col)
-                    {
-                        ctx.ThrowIfCancelled();
-                        var element = array[row, col];
-                        if (element.TryPickError(out var arrayError))
-                        {
-                            arrayResult[row, col] = arrayError;
-                        }
-                        else if (element.IsText)
-                        {
-                            arrayResult[row, col] = element.GetText();
-                        }
-                        else
-                        {
-                            arrayResult[row, col] = string.Empty;
-                        }
-                    }
-                }
-
-                return new ConstArray(arrayResult);
-            }
+                return array.Apply(static item => item.IsError || item.IsText ? item : string.Empty, ctx);
 
             var area = reference.Areas[0];
             var cellValue = ctx.GetCellValue(area.Worksheet, area.FirstAddress.RowNumber, area.FirstAddress.ColumnNumber);
@@ -1149,23 +1125,6 @@ namespace ClosedXML.Excel.CalcEngine
             if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem).TryPickT0(out var coercedNumber, out _))
                 return coercedNumber;
 
-            // The percents that a formula does not read as a number, for example "(100%)" or "$5%". The text can have
-            // only one percent sign, and the sign can't be between digits.
-            var percentIndex = text.IndexOf('%');
-            if (percentIndex >= 0)
-            {
-                var isSignBetweenDigits = text.AsSpan(0, percentIndex).IndexOfAnyInRange('0', '9') >= 0 &&
-                                          text.AsSpan(percentIndex).IndexOfAnyInRange('0', '9') >= 0;
-
-                // Excel has no NaN or infinity, for example "1E999%", "NaN%" or "Infinity%". The parse refuses a second
-                // percent sign.
-                return !isSignBetweenDigits &&
-                       ScalarValue.TryParseNumber(text.Remove(percentIndex, 1), NumberStyles.Any, ctx.Culture, out var percents) &&
-                       double.IsFinite(percents)
-                    ? ScalarValue.LimitNumber(percents / 100d, text)
-                    : XLError.IncompatibleValue;
-            }
-
             return TryParseLongDate(text, ctx.Culture, ctx.Use1904DateSystem, out var serialDate)
                 ? serialDate
                 : XLError.IncompatibleValue;
@@ -1194,7 +1153,7 @@ namespace ClosedXML.Excel.CalcEngine
             };
             const DateTimeStyles dateTimeStyle = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
             if (DateTime.TryParseExact(text, dateFormats, culture, dateTimeStyle, out var date))
-                return ScalarValue.TryGetSerialDate(date, use1904DateSystem, out serialDate);
+                return ScalarValue.TryGetSerialDate(DateTextParser.LimitTwoDigitYear(date, text), use1904DateSystem, out serialDate);
 
             var timeFormats = new[]
             {
