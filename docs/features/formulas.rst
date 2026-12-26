@@ -263,12 +263,26 @@ Powers and very small numbers
 
 The operator ``^`` and ``POWER`` calculate with the steps of Excel, so the result has the same rounding error. A whole power
 uses repeated squares, a different power uses a logarithm, and a negative power is a reciprocal. For example,
-``8^(1/3)`` is ``1.9999999999999998``. A text and a comparison have 15 digits, so ``8^(1/3)=2`` is ``TRUE``. But
-``INT(8^(1/3))`` is ``1``.
+``8^(1/3)`` is ``1.9999999999999998``. A text, a comparison and the rounding functions use 15 digits, so ``8^(1/3)=2`` is
+``TRUE`` and ``INT(8^(1/3))`` is ``2``.
 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
 power that uses a logarithm can be smaller.
-``IF``, ``NOT`` and ``SIGN`` read a positive number below 1E-309 as ``0``.
+``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
+
+Rounding
+========
+
+The functions that round a number use the steps of Excel:
+
+* ``ROUND``, ``ROUNDUP``, ``ROUNDDOWN`` and ``TRUNC`` first round the number to 15 significant digits. The same applies to
+  ``INT`` for a number below 1E15. For example, ``ROUNDDOWN(0.01234567890123456,99)`` is ``0.0123456789012346``.
+* ``CEILING``, ``FLOOR`` and their variants round the quotient to 15 significant digits. For example, ``CEILING(0.3,0.1)``
+  uses the quotient ``3``.
+* ``ROUNDUP`` adds a unit of the last place to the binary number. So ``ROUNDUP(3.535,2)`` is ``3.5399999999999996``.
+* ``MOD`` gives the exact remainder of the binary numbers. So ``MOD(10,0.1)`` is ``0.09999999999999945``.
+* ``QUOTIENT`` does not correct the quotient. So ``QUOTIENT(0.3,0.1)`` is ``2``.
+* ``GCD`` and ``LCM`` accept numbers up to 2\ :sup:`53`.
 
 Arrays in a normal formula
 ==========================
@@ -310,7 +324,9 @@ The functions read their arguments as Excel does:
   ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and
   ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
-  ``EDATE(,3)``.
+  ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
+* ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For
+  example, ``LCM(6,,8)`` is ``24``.
 * The same functions give ``#VALUE!`` for a reference to more than one cell in an argument of one value, e.g.
   ``EDATE(A1:A3,1)``. A unary plus makes an array from the range. So ``EDATE(+A1:A3,1)`` has a result for each cell in
   an array formula. In a normal formula, it has the result for the cell in the same row. The weekend of
