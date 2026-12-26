@@ -42,6 +42,12 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
 
         /// <summary>
+        /// The areas whose merged ranges or tables changed after the load of a workbook, before the dependency tree exists. The
+        /// change can block a spill range for an input value of a data table, or allow it. It does not change the value of a cell.
+        /// </summary>
+        private readonly HashSet<(XLWorksheet Sheet, Area Area)> _pendingSpillChanges = new();
+
+        /// <summary>
         /// The settings that changed after the load of a workbook, before the dependency tree exists.
         /// </summary>
         private CalculationSettings _pendingSettings;
@@ -508,7 +514,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _pendingSpillChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
 
         /// <summary>
         /// Mark the formulas that depend on a change after the load, or on a change of a table or a defined name, as dirty. Call
@@ -589,6 +595,7 @@ namespace ClosedXML.Excel.CalcEngine
             _hasLoadedResults = false;
             _pendingSettings = CalculationSettings.None;
             _pendingChanges.Clear();
+            _pendingSpillChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
             ForgetChangedObjects();
         }
@@ -702,6 +709,9 @@ namespace ClosedXML.Excel.CalcEngine
                 var tree = DependencyTree.CreateFrom(wb, skipUnparsable, _hasLoadedResults);
                 foreach (var (sheet, area) in _pendingChanges)
                     tree.MarkDirty(new SheetArea(sheet.Name, area));
+
+                foreach (var (sheet, area) in _pendingSpillChanges)
+                    tree.MarkSpillsDirty(new SheetArea(sheet.Name, area));
 
                 if (HasChangedTables)
                 {
@@ -1022,12 +1032,21 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Mark the dynamic array formulas that need a cell of the area for their spill as dirty.
+        /// Mark the formulas that need a cell of the area for a spill range as dirty.
         /// </summary>
         internal void MarkSpillsDirty(XLWorksheet sheet, Area area)
         {
             OnContentChanged();
-            _dependencyTree?.MarkSpillsDirty(new SheetArea(sheet.Name, area));
+            if (_dependencyTree is not null)
+                _dependencyTree.MarkSpillsDirty(new SheetArea(sheet.Name, area));
+            else if (_hasLoadedResults && HasDataTable(sheet.Workbook))
+                _pendingSpillChanges.Add((sheet, area));
+
+            // After a load, a blocked dynamic array formula is always dirty, so only a data table can need the area.
+            static bool HasDataTable(XLWorkbook wb)
+            {
+                return wb.WorksheetsInternal.Any<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.GetDataTables().Count > 0);
+            }
         }
 
         /// <summary>

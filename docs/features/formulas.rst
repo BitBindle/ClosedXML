@@ -611,3 +611,6 @@ reads, calculates and writes data tables. It has no method that creates one.
 * The same exception occurs if the different data table uses a random number, ``INDIRECT`` or ``OFFSET``.
 * If two dynamic array formulas need the same cell only for an input value, the calculation throws the same exception. In
   Excel, the order of the calculation selects the formula that gets the cell.
+* A change of a cell that the table uses makes the table dirty, also after a load. If the table throws, a read of a different
+  dirty formula can also throw, as for each formula that ClosedXML cannot calculate. ``RecalculateAllFormulas(failed)`` does
+  not throw for such a table.

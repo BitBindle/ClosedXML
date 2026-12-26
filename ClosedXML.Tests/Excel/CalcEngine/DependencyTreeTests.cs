@@ -33,6 +33,33 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.False(formula.IsDirty);
         }
 
+        [Test]
+        public void Renamed_sheet_keeps_spill_areas_of_data_table()
+        {
+            using var wb = new XLWorkbook();
+            wb.AddWorksheet("Old");
+            wb.AddWorksheet("Other");
+            var table = XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false);
+            var tree = DependencyTree.CreateFrom(wb);
+            tree.SetSpillAreas(new SheetArea("Old", table.Range), table, [new SheetArea("Old", Area.Parse("F1:H1")), new SheetArea("Other", Area.Parse("B1:C1"))]);
+
+            tree.RenameSheet("Old", "New");
+            Assert.True(IsMarked("New", "H1"));
+            Assert.True(IsMarked("Other", "C1"));
+            Assert.False(IsMarked("Other", "H1"));
+
+            tree.SetSpillAreas(new SheetArea("New", table.Range), table, []);
+            Assert.False(IsMarked("New", "H1"));
+            Assert.False(IsMarked("Other", "C1"));
+
+            bool IsMarked(string sheetName, string cell)
+            {
+                table.IsDirty = false;
+                tree.MarkSpillsDirty(new SheetArea(sheetName, Area.Parse(cell)));
+                return table.IsDirty;
+            }
+        }
+
         // The spill range can have any size, so the range can go to the end of the sheet.
         [TestCase("F2#:A7", "A2:XFD1048576")]
         [TestCase("SUM(F2#)", "F2")]

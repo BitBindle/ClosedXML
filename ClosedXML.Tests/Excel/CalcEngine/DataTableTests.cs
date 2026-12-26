@@ -139,6 +139,62 @@ public class DataTableTests
         }
     }
 
+    // The change is the first one after the load, and it changes no value.
+    [TestCase("merge", "1;-1;-1")]
+    [TestCase("unmerge", "1;15;21")]
+    [TestCase("table", "1;15;-1")]
+    [TestCase("none", "1;15;21")]
+    public void Loaded_table_is_calculated_after_a_change_of_its_spill_area(string change, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var original = CreateSpillWorkbook("SEQUENCE(1,A1)", "IFERROR(SUM(B1#),-1)"))
+        {
+            var sheet = original.Worksheet(1);
+            sheet.Range("G2:H2").Merge();
+            sheet.Range("L1:M2").CreateTable();
+            if (change == "unmerge")
+                sheet.Range("F1:F2").Merge();
+
+            original.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        using var wb = new XLWorkbook(stream);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        switch (change)
+        {
+            case "merge":
+                ws.Range("F1:F2").Merge();
+                break;
+            case "unmerge":
+                ws.Range("F1:F2").Unmerge();
+                break;
+            case "table":
+                ws.Range("G1:H2").CreateTable();
+                break;
+        }
+
+        Assert.AreEqual(change != "none", ws.Cell("D3").NeedsRecalculation);
+        Assert.AreEqual(expected, GetText(ws, "D2:D4"));
+    }
+
+    [Test]
+    public void Database_function_does_not_accept_a_criterion_without_a_label_in_a_spill_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Range("A8:A10").Cells().ForEach(cell => cell.Value = cell.Address.RowNumber == 8 ? "Value" : cell.Address.RowNumber);
+        ws.Cell("F1").SetDynamicFormulaA1("IF(SEQUENCE(MAX(A1,1))=1,\"Other\",\"x\")");
+        ws.Cell("D2").FormulaA1 = "DSUM(A8:A10,1,F1:F2)";
+        ws.Cell("C3").Value = 2;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D3"), Point.Parse("A1"), false, false));
+        var resultOfTable = ws.Cell("D3").Value;
+
+        ws.Cell("A1").Value = 2;
+
+        Assert.AreEqual(ws.Cell("D2").Value, resultOfTable);
+        Assert.AreEqual(XLError.IncompatibleValue, resultOfTable);
+    }
+
     [Test]
     public void Blocking_cell_can_be_in_a_renamed_sheet_or_a_moved_row()
     {
