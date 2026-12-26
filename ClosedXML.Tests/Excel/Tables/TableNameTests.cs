@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
@@ -102,6 +104,7 @@ namespace ClosedXML.Tests.Excel.Tables
             var table = CreateTable(ws);
 
             var ex = Assert.Throws<ArgumentException>(() => table.Name = "sales");
+            Assert.AreEqual("value", ex.ParamName);
             StringAssert.Contains("defined name", ex!.Message);
         }
 
@@ -259,6 +262,177 @@ namespace ClosedXML.Tests.Excel.Tables
                 .Select(part => part.TableDefinitionParts.Single().Table!.Name!.Value)
                 .ToList();
             CollectionAssert.AreEquivalent(new[] { "Sales", "SALES2" }, savedNames);
+        }
+
+        private static readonly (string Name, Action<IXLWorksheet, string> Create)[] TableCreations =
+        [
+            ("CreateTable", static (ws, name) => ws.Range("A1:A3").CreateTable(name)),
+            ("CreateTable of a column", static (ws, name) => ws.Range("A1:A3").FirstColumn().CreateTable(name)),
+            ("CreateTable that inserts a data row", static (ws, name) => ws.Range("A1:A1").CreateTable(name)),
+            ("InsertTable of records", static (ws, name) => ws.Cell("A1").InsertTable(new[] { new { A = 7 } }, name)),
+            ("InsertTable of a DataTable", static (ws, name) => ws.Cell("A1").InsertTable(CreateData(), name)),
+            ("Add of a worksheet", static (ws, name) => ws.Workbook.AddWorksheet(CreateData(), "New", name)),
+            ("Add of a table that is not in the sheet", static (ws, name) => ws.Tables.Add(ws.Range("A1:A3").AsTable(name))),
+        ];
+
+        private static IEnumerable<TestCaseData> UsedNames()
+        {
+            foreach (var (creation, create) in TableCreations)
+            {
+                yield return new TestCaseData(create, "First").SetArgDisplayNames(creation, "table on an earlier sheet");
+                yield return new TestCaseData(create, "LAST").SetArgDisplayNames(creation, "table on a later sheet, different case");
+                yield return new TestCaseData(create, "Same").SetArgDisplayNames(creation, "table on the same sheet");
+            }
+        }
+
+        [TestCaseSource(nameof(UsedNames))]
+        [Issue("324")]
+        public void New_table_with_the_name_of_a_table_of_the_workbook_throws_before_a_change(Action<IXLWorksheet, string> create, string name)
+        {
+            using var wb = new XLWorkbook();
+            CreateTable(wb.AddWorksheet("S1")).Name = "First";
+            var ws = wb.AddWorksheet("S2");
+            ws.Cell("A1").Value = "Header";
+            ws.Cell("A2").Value = 1;
+            ws.Cell("A3").Value = 2;
+            ws.Range("E1:E2").CreateTable("Same");
+            CreateTable(wb.AddWorksheet("S3")).Name = "Last";
+
+            var ex = Assert.Throws<ArgumentException>(() => create(ws, name));
+
+            Assert.That(ex!.Message, Does.StartWith($"There is already a table named '{name}' in the workbook."));
+            Assert.AreEqual(3, wb.Worksheets.Count);
+            CollectionAssert.AreEqual(new[] { "Same" }, ws.Tables.Select(static table => table.Name));
+            CollectionAssert.AreEqual(new XLCellValue[] { "Header", 1, 2, Blank.Value }, ws.Cells("A1:A4").Select(static cell => cell.Value));
+        }
+
+        [Test]
+        [Issue("324")]
+        public void Formula_keeps_its_table_if_a_new_table_cannot_get_the_name()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("S1");
+            var tableSheet = wb.AddWorksheet("S2");
+            tableSheet.Cell("A1").InsertTable(new[] { new { A = 1 }, new { A = 2 } }, "T");
+            var cell = wb.AddWorksheet("Other").Cell("A1");
+            cell.FormulaA1 = "SUM(T[A])";
+
+            Assert.Throws<ArgumentException>(() => ws.Cell("A1").InsertTable(new[] { new { A = 100 } }, "T"));
+
+            Assert.AreEqual(3, cell.Value);
+        }
+
+        [Test]
+        [Issue("324")]
+        public void Removed_table_cannot_come_back_if_a_newer_table_has_its_name()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = CreateTable(ws);
+            table.Name = "Sales";
+            ws.Tables.Remove("Sales");
+            var newTable = CreateTable(wb.AddWorksheet());
+            newTable.Name = "sales";
+
+            var ex = Assert.Throws<ArgumentException>(() => ws.Tables.Add(table));
+            Assert.AreEqual("table", ex.ParamName);
+            newTable.Name = "Other";
+            ws.Tables.Add(table);
+
+            Assert.AreSame(table, ws.Tables.Single());
+        }
+
+        [Test]
+        [Issue("324")]
+        public void Second_add_of_a_table_throws()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var table = CreateTable(ws);
+
+            Assert.Throws<ArgumentException>(() => ws.Tables.Add(table));
+            Assert.AreSame(table, ws.Tables.Single());
+        }
+
+        [Test]
+        [Issue("324")]
+        public void Table_that_is_not_in_the_sheet_can_have_the_name_of_a_table()
+        {
+            using var wb = new XLWorkbook();
+            CreateTable(wb.AddWorksheet()).Name = "Sales";
+            var ws = wb.AddWorksheet();
+
+            var inserted = ws.Cell("A1").InsertTable(new[] { new { A = 1 } }, "Sales", createTable: false);
+            var table = ws.Range("A1:A2").AsTable("Sales");
+
+            Assert.AreEqual("Sales", inserted.Name);
+            Assert.AreEqual("Sales", table.Name);
+            Assert.IsEmpty(ws.Tables);
+        }
+
+        [Test]
+        [Issue("324")]
+        public void Worksheet_of_data_without_columns_accepts_the_name_of_a_table()
+        {
+            using var wb = new XLWorkbook();
+            CreateTable(wb.AddWorksheet()).Name = "Sales";
+
+            var ws = wb.AddWorksheet(new DataTable(), "New", "Sales");
+
+            Assert.IsEmpty(ws.Tables);
+        }
+
+        [TestCase("My table", true)]
+        [TestCase("My table", false)]
+        [TestCase("Same", false)]
+        [Issue("324")]
+        public void Insert_of_a_table_with_an_invalid_name_writes_no_cell(string name, bool createTable)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Old";
+            ws.Range("E1:E2").CreateTable("Same");
+
+            Assert.Throws<ArgumentException>(() => ws.Cell("A1").InsertTable(new[] { new { A = 1 } }, name, createTable));
+
+            Assert.AreEqual("Old", ws.Cell("A1").Value);
+            Assert.IsTrue(ws.Cell("A2").IsEmpty());
+        }
+
+        [TestCase("My table")]
+        [TestCase("A1")]
+        [Issue("324")]
+        public void Worksheet_with_an_invalid_name_of_its_table_is_not_added(string name)
+        {
+            using var wb = new XLWorkbook();
+            wb.AddWorksheet("S1");
+
+            var ex = Assert.Throws<ArgumentException>(() => wb.AddWorksheet(CreateData(), "New", name));
+            Assert.AreEqual("tableName", ex.ParamName);
+
+            Assert.AreEqual("S1", wb.Worksheets.Single().Name);
+        }
+
+        [Test]
+        [Issue("324")]
+        public void Table_with_an_invalid_name_inserts_no_data_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Header";
+            ws.Cell("A2").Value = "Below";
+
+            Assert.Throws<ArgumentException>(() => ws.Range("A1:A1").CreateTable("My table"));
+
+            Assert.AreEqual("Below", ws.Cell("A2").Value);
+        }
+
+        private static DataTable CreateData()
+        {
+            var data = new DataTable();
+            data.Columns.Add("A", typeof(int));
+            data.Rows.Add(7);
+            return data;
         }
 
         /// <summary>

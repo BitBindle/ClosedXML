@@ -415,7 +415,9 @@ namespace ClosedXML.Excel
         /// NOTES:<br/>
         ///     The AsTable method will use the first row of the range as a header row.<br/>
         ///     If this range contains only one row, then an empty data row will be inserted into the returned table.<br/>
-        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.
+        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.<br/>
+        ///     The workbook does not reserve the name of the table. Before <see cref="IXLTables.Add(IXLTable)"/>, set a name that no
+        ///     table of the workbook has.
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
@@ -427,13 +429,18 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Use this range as a table with the passed name, but do not add it to the Tables list
         /// </summary>
-        /// <param name="name">Table name to be used.</param>
+        /// <param name="name">Table name to be used. A table on a different sheet can have the same name.</param>
         /// <remarks>
         /// NOTES:<br/>
         ///     The AsTable method will use the first row of the range as a header row.<br/>
         ///     If this range contains only one row, then an empty data row will be inserted into the returned table.<br/>
-        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.
+        ///     The table does not see a write of a cell in its header row. Set <see cref="IXLTableField.Name"/> instead.<br/>
+        ///     The workbook does not reserve the name of the table. Before <see cref="IXLTables.Add(IXLTable)"/>, set a name that no
+        ///     table of the workbook has.
         /// </remarks>
+        /// <exception cref="ArgumentException">
+        /// Excel does not accept the name, or a table of the sheet has the name. The method then does not change the workbook.
+        /// </exception>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
         /// A range with one row gets a data row. This new row would put a table on cells of a different table or of the
@@ -454,7 +461,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Create a table from this range and add it to the tables of the sheet.
         /// </summary>
-        /// <param name="name">The name of the table.</param>
+        /// <param name="name">The name of the table. It is unique in the workbook.</param>
+        /// <exception cref="ArgumentException">
+        /// Excel does not accept the name, or a table of the workbook has the name. The method then does not change the workbook.
+        /// </exception>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
         /// A range with one row gets a data row. This new row would put a table on cells of a different table or of the
