@@ -16,8 +16,7 @@ internal sealed record XLExternalFile(Uri Path, string RelationshipType)
     private string Text => Path.IsAbsoluteUri ? Path.AbsoluteUri : Path.OriginalString;
 
     /// <summary>
-    /// Get the relationship with an absolute path. A path that is relative to the folder of a workbook does not give the file, because
-    /// workbooks in different folders can have the same path for different files.
+    /// Get the relationship with an absolute path. Workbooks in different folders can have the same relative path for different files.
     /// </summary>
     /// <param name="workbookPath">The path of the workbook with the formulas, or <c>null</c> if the workbook has no file.</param>
     /// <returns>This object, if its path is absolute, if the workbook has no file or if the path is not relative to its folder.</returns>

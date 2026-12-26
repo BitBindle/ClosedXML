@@ -645,6 +645,7 @@ these values. It does not open the different workbook.
 * The path of a link can be relative to the folder of its workbook. If the target is in a different folder or has no file, the
   new link has the absolute path. ClosedXML does not know the folder of a workbook that it loads from a stream. If the source has no
   known folder, the copy compares and keeps the text of the path. So load both workbooks from files, if their paths are relative.
+* A save keeps the text of a relative path. So a save to a different folder changes the file of the link.
 * If a link has no file (DDE and OLE links), a copy of the formula keeps the old number. If the target has a link with this
   number, the formula uses that link. In a new file, ClosedXML can't write a link without a file and the links after it. An example is a workbook from
   ``XLWorkbook.OpenFromTemplate``. A formula with such a link then has no file.
