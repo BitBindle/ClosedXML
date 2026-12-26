@@ -1739,8 +1739,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (value.TryPickScalar(out var scalar, out var collection))
                 return scalar.ToText(ctx.Culture);
 
-            // As for a number, a function that ignores the other items uses [0,0] of an array, e.g. INDIRECT({"A1","A2"}) in a
-            // normal formula.
+            // As for a number, a function that ignores the other items uses [0,0] of an array.
             if (collection.TryPickT0(out var array, out var reference))
                 return array[0, 0].ToText(ctx.Culture);
 
