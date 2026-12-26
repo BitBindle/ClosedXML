@@ -1549,6 +1549,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("5%%")]
         [TestCase("%5%")]
         [TestCase("1E999%")]
+        [TestCase("$5%")]
         [TestCase("13-12-20")]
         [TestCase("January 1850")]
         [TestCase("1/1/0001")]
@@ -1568,10 +1569,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("10-15-20", 44119)]
         [TestCase("January 2020", 43831)]
         [TestCase("January 1900", 1)]
-        [TestCase("$5%", 0.05)]
         [Issue("189")]
         [SetCulture("en-US")]
-        public void Value_reads_a_date_with_the_month_first_and_a_percent_of_a_currency(string text, double expected)
+        public void Value_reads_a_date_with_the_month_first(string text, double expected)
         {
             using var wb = new XLWorkbook();
             Assert.AreEqual(expected, (double)wb.Evaluate($"VALUE(\"{text}\")"));
