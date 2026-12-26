@@ -27,7 +27,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("COLUMNS", 1, 1, Adapt(Columns), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the number of columns in a reference
             ce.RegisterFunction("FORMULATEXT", 1, 1, Information.FormulaText, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // Returns the formula at the given reference as text
             //ce.RegisterFunction("GETPIVOTDATA", , Getpivotdata); // Returns data stored in a PivotTable report
-            ce.RegisterFunction("HLOOKUP", 3, 4, AdaptLookupInTable(Hlookup), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the top row of an array and returns the value of the indicated cell
+            ce.RegisterFunction("HLOOKUP", 3, 4, AdaptLookupInTable(Hlookup), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks in the top row of an array and returns the value of the indicated cell
             ce.RegisterFunction("HYPERLINK", 1, 2, Adapt(Hyperlink), FunctionFlags.Scalar | FunctionFlags.SideEffect); // Creates a shortcut or jump that opens a document stored on a network server, an intranet, or the Internet
             ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
             ce.RegisterFunction("INDIRECT", 1, 2, AdaptLastOptional(Indirect, true), FunctionFlags.Scalar | FunctionFlags.Volatile); // Returns a reference indicated by a text value
@@ -39,7 +39,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             //ce.RegisterFunction("RTD", , Rtd); // Retrieves real-time data from a program that supports COM automation
             ce.RegisterFunction("SINGLE", 1, 1, Single, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // A function form of the implicit intersection operator @
             ce.RegisterFunction("TRANSPOSE", 1, 1, Adapt(Transpose), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the transpose of an array
-            ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLookupInTable(Vlookup), FunctionFlags.Range, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
+            ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLookupInTable(Vlookup), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
 
             ce.RefuseSheetRanges(XLError.IncompatibleValue, "HLOOKUP", "LOOKUP", "MATCH", "VLOOKUP");
         }

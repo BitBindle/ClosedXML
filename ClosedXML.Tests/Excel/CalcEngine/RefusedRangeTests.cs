@@ -124,6 +124,11 @@ public class RefusedRangeTests
     [TestCase("XNPV(1,1,Jan:Mar!A1)")]
     [TestCase("SUBTOTAL(1,Jan:Mar!A1)")]
     [TestCase("SUBTOTAL(1,A1:A3,Jan:Mar!A1)")]
+    [TestCase("SUBTOTAL(2,Jan:Mar!A1)")]
+    [TestCase("SUBTOTAL(3,Jan:Mar!A1)")]
+    [TestCase("SUBTOTAL(3,A1:A3,Jan:Mar!A1)")]
+    [TestCase("SUBTOTAL(102,Jan:Mar!A1)")]
+    [TestCase("SUBTOTAL(103,Jan:Mar!A1)")]
     [TestCase("HLOOKUP(1,Jan:Mar!A1,1)")]
     [TestCase("VLOOKUP(1,Jan:Mar!A1,1)")]
     [TestCase("LOOKUP(1,Jan:Mar!A1)")]
@@ -132,6 +137,7 @@ public class RefusedRangeTests
     {
         using var wb = CreateWorkbook();
         Assert.AreEqual(XLError.IncompatibleValue, Calculate(wb, formula));
+        Assert.AreEqual(XLError.IncompatibleValue, CalculateDynamic(wb, formula));
     }
 
     [TestCase("MODE(Jan:Mar!A1)")]
@@ -173,6 +179,27 @@ public class RefusedRangeTests
     {
         using var wb = CreateWorkbook();
         Assert.AreEqual(expected, Calculate(wb, formula));
+    }
+
+    [TestCase("SUBTOTAL({2;3},Jan:Mar!A1)", XLError.IncompatibleValue)]
+    [TestCase("SUBTOTAL({1;103},A1:A3,Jan:Mar!A1)", XLError.IncompatibleValue)]
+    [TestCase("VLOOKUP({1;2},Jan:Mar!A1,1)", XLError.IncompatibleValue)]
+    [TestCase("HLOOKUP({1;2},Jan:Mar!A1,1)", XLError.IncompatibleValue)]
+    [TestCase("LOOKUP({1;2},Jan:Mar!A1)", XLError.IncompatibleValue)]
+    [TestCase("MATCH({1;2},Jan:Mar!A1)", XLError.IncompatibleValue)]
+    [TestCase("VLOOKUP({1;2},#REF!,1)", XLError.CellReference)]
+    [TestCase("HLOOKUP({1;2},#REF!,1)", XLError.CellReference)]
+    [TestCase("IMSUM(1,Jan:Mar!A1,2)", XLError.IncompatibleValue)]
+    [TestCase("WORKDAY({1;2},1,Jan:Mar!A1)", XLError.IncompatibleValue)]
+    public void Each_item_of_an_array_has_the_error_of_the_range(string formula, XLError expected)
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet("Data");
+        ws.Cell("L2").SetDynamicFormulaA1(formula);
+
+        Assert.AreEqual(expected, ws.Cell("L2").Value);
+        if (formula.Contains('{'))
+            Assert.AreEqual(expected, ws.Cell("L3").Value);
     }
 
     private static XLWorkbook CreateWorkbook()

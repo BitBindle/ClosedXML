@@ -116,7 +116,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("SINH", 1, 1, Adapt(Sinh), FunctionFlags.Scalar);
             ce.RegisterFunction("SQRT", 1, 1, Adapt(Sqrt), FunctionFlags.Scalar);
             ce.RegisterFunction("SQRTPI", 1, 1, AdaptWithoutLogical(1, static (_, x) => SqrtPi(x[0])), FunctionFlags.Scalar);
-            ce.RegisterFunction("SUBTOTAL", 2, 255, Adapt(Subtotal), FunctionFlags.Range, AllowRange.Except, 0);
+            ce.RegisterFunction("SUBTOTAL", 2, 255, Adapt(Subtotal), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0);
             ce.RegisterFunction("SUM", 1, 255, Sum, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("SUMIF", 2, 3, AdaptLastOptional(SumIf), FunctionFlags.Range, AllowRange.Only, 0, 2);
             ce.RegisterFunction("SUMIFS", 3, 255, AdaptIfs(SumIfs), FunctionFlags.Range, AllowRange.Only, new[] { 0 }.Concat(Enumerable.Range(0, 128).Select(x => x * 2 + 1)).ToArray());
@@ -1112,7 +1112,14 @@ namespace ClosedXML.Excel.CalcEngine
             if (funcNumber < 0)
                 return XLError.IncompatibleValue;
 
+            // A count skips the error in a cell, but not an argument that is an error, e.g. a refused range of sheets.
             var args = fnArgs.AsSpan();
+            foreach (var arg in args)
+            {
+                if (arg.TryPickError(out var error))
+                    return error;
+            }
+
             return funcNumber switch
             {
                 1 => Statistical.Average(ctx, args, TallyNumbers.Subtotal10),
