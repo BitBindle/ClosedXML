@@ -37,7 +37,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// The largest number of characters in a cell.
         /// </summary>
-        private const int MaxTextLength = 32767;
+        internal const int MaxTextLength = 32767;
 
         private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue | FunctionFlags.ArrayParameters;
 
@@ -67,7 +67,6 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("MID", 3, 3, Adapt(Mid), FunctionFlags.Scalar); // Returns a specific number of characters from a text string starting at the position you specify
             ce.RegisterFunction("MIDB", 3, 3, AdaptBytes(Adapt(Mid)), FunctionFlags.Scalar); // The same as MID, because a character is one byte
             ce.RegisterFunction("NUMBERVALUE", 1, 3, AdaptNumberValue(NumberValue), FunctionFlags.Scalar | FunctionFlags.Future); // Converts a text argument to a number
-            //ce.RegisterFunction("PHONETIC	Extracts the phonetic (furigana) characters from a text string
             ce.RegisterFunction("PROPER", 1, 1, Adapt(Proper), FunctionFlags.Scalar); // Capitalizes the first letter in each word of a text value
             ce.RegisterFunction("REPLACE", 4, 4, Adapt(Replace), FunctionFlags.Scalar); // Replaces characters within text
             ce.RegisterFunction("REPLACEB", 4, 4, AdaptBytes(Adapt(Replace)), FunctionFlags.Scalar); // The same as REPLACE, because a character is one byte
@@ -204,7 +203,7 @@ namespace ClosedXML.Excel.CalcEngine
             return result!;
         }
 
-        private static ScalarValue Asc(CalcContext ctx, string text)
+        internal static ScalarValue Asc(CalcContext ctx, string text)
         {
             // Excel version only works when authoring language is set to a specific languages (e.g Japanese).
             // Function doesn't do anything when Excel is set to most locales (e.g. English). There is no further
@@ -285,7 +284,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// The opposite of <see cref="Asc"/>. Excel does it only if its default language is Japanese.
         /// </summary>
-        private static ScalarValue Dbcs(CalcContext ctx, string text)
+        internal static ScalarValue Dbcs(CalcContext ctx, string text)
         {
             // The characters from U+FF61 to U+FF9F
             const string katakana = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";

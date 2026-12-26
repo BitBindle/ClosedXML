@@ -1158,7 +1158,7 @@ Standard functions
      - **Yes**
 
    * - PHONETIC
-     - No
+     - **Yes**
 
    * - PROPER
      - **YES**
