@@ -397,8 +397,12 @@ public class ForecastEtsTests
     [Test]
     public void Very_small_forecast_is_zero()
     {
-        AssertNumber("FORECAST.ETS(7,{0;0;0;0},{1;2;3;4})", 0);
-        AssertNumber("FORECAST.ETS(6,{-0.3;-0.2;-0.1;0.00000001;0.1;0.2},{3;4;5;6;7;8},0)*0", 0);
+        // The calculation of these forecasts has a rounding error, so the result without the rule is not exactly 0.
+        Assert.AreEqual(0, XLWorkbook.EvaluateExpr("FORECAST.ETS(5,{-0.4;-0.3;-0.2;-0.1},{1;2;3;4},0)"));
+        Assert.AreEqual(0, XLWorkbook.EvaluateExpr("FORECAST.ETS(7,{-0.7;-0.6;-0.5;-0.4;-0.3},{0;1;2;3;4},0)"));
+
+        // The forecast is not small compared with the values.
+        AssertNumber("FORECAST.ETS(6,{-0.4;-0.3;-0.2;-0.1}/1000000000,{1;2;3;4},0)*1000000000", 0.1);
     }
 
     [TestCase("SIN(SEQUENCE(1048576)/7)")]

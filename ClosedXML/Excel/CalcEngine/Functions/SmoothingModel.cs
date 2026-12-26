@@ -76,7 +76,7 @@ internal sealed class SmoothingModel
 
     private SmoothingModel(CalcContext ctx, double[] values, int period)
     {
-        // The extension of a short series has a part of this size. It is always more than one full season.
+        // The search for the parameters uses the extended series. The last state uses only the known values.
         var extended = Extend(ctx, values, period);
         var searched = extended.AsSpan();
         var seasonStart = ctx.AllocateArray<double>(period);
