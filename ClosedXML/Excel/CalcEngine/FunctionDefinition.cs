@@ -112,6 +112,11 @@ namespace ClosedXML.Excel.CalcEngine
         public XLError? SheetRangeError { get; set; }
 
         /// <summary>
+        /// Does the function give <c>#VALUE!</c> for cells of a different workbook in a parameter that accepts a range?
+        /// </summary>
+        public bool RefusesExternalReferences { get; set; }
+
+        /// <summary>
         /// The index of the parameter that accepts one or more functions, e.g. <c>GROUPBY(A1:A9,B1:B9,HSTACK(SUM,COUNT))</c>.
         /// It is <see cref="LastParameter"/>, if the last argument is the function, e.g. <c>MAP(A1:A9,B1:B9,LAMBDA(x,y,x*y))</c>.
         /// </summary>
@@ -332,7 +337,11 @@ namespace ClosedXML.Excel.CalcEngine
                     if (HasResultForEachReference(i, items))
                     {
                         var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
-                        itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+                        if (IsRefusedExternalReference(reference))
+                            itemArg[i] = XLError.IncompatibleValue;
+                        else
+                            itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+
                         continue;
                     }
 
@@ -397,15 +406,22 @@ namespace ClosedXML.Excel.CalcEngine
 
         private void ReplaceRefusedReferences(Span<AnyValue> args)
         {
-            if (!RefusesRanges && SheetRangeError is null)
+            if (!RefusesRanges && !RefusesExternalReferences && SheetRangeError is null)
                 return;
 
             for (var i = 0; i < args.Length; ++i)
             {
-                if (!args[i].TryPickReference(out var reference, out _) || reference.IsSingleCell())
+                if (!args[i].TryPickReference(out var reference, out _))
                     continue;
 
-                if (IsParameterSingleValue(i, args.Length))
+                var isSingleValue = IsParameterSingleValue(i, args.Length);
+                if (!isSingleValue && IsRefusedExternalReference(args[i]))
+                    args[i] = XLError.IncompatibleValue;
+
+                if (reference.IsSingleCell())
+                    continue;
+
+                if (isSingleValue)
                 {
                     if (RefusesRanges && i != IntersectedParameter)
                         args[i] = XLError.IncompatibleValue;
@@ -415,6 +431,11 @@ namespace ClosedXML.Excel.CalcEngine
                     args[i] = SheetRangeError!.Value;
                 }
             }
+        }
+
+        private bool IsRefusedExternalReference(in AnyValue value)
+        {
+            return RefusesExternalReferences && value.TryPickReference(out var reference, out _) && reference.IsExternal;
         }
 
         private bool IsRefusedSheetRange(in AnyValue value)

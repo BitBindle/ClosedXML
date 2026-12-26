@@ -1,0 +1,169 @@
+using System;
+using System.Globalization;
+using System.Xml;
+using ClosedXML.Extensions;
+using ClosedXML.Graphics;
+using ClosedXML.IO;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
+using static ClosedXML.Excel.XLExternalBook;
+
+namespace ClosedXML.Excel.IO;
+
+/// <summary>
+/// A reader for the part with the values of a different workbook.
+/// </summary>
+internal sealed class ExternalLinkReader
+{
+    private const string Ns = OpenXmlConst.Main2006SsNs;
+    private readonly XmlTreeReader _reader;
+    private readonly XLExternalBook _book;
+
+    /// <summary>
+    /// The text of the last value. The reader does not make a string for each number.
+    /// </summary>
+    private char[] _valueBuffer = [];
+
+    private ExternalLinkReader(XmlTreeReader reader, XLExternalBook book)
+    {
+        _reader = reader;
+        _book = book;
+    }
+
+    /// <summary>
+    /// Read the book of an external reference.
+    /// </summary>
+    /// <returns>
+    /// <c>null</c>, if the part has no workbook or if the reader can't read it. The other content of the file stays usable, but
+    /// a formula with the reference can't be calculated.
+    /// </returns>
+    internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader, IXLGraphicEngine? graphicEngine)
+    {
+        if (reference.Id?.Value is not { } id || !workbookPart.TryGetPartById(id, out var part) || part is not ExternalWorkbookPart)
+            return null;
+
+        var book = new XLExternalBook(graphicEngine);
+        try
+        {
+            using var reader = createReader(part);
+            if (new ExternalLinkReader(reader, book).TryRead())
+                return book;
+        }
+        catch (Exception ex) when (ex is XmlException or PartStructureException or ArgumentException)
+        {
+            // The add of a sheet throws ArgumentException for a name that is not valid or that occurs two times.
+        }
+
+        book.Dispose();
+        return null;
+    }
+
+    private bool TryRead()
+    {
+        _reader.Open("externalLink", Ns);
+
+        // The link can also be to data of a different program (ddeLink, oleLink).
+        if (!_reader.TryOpen("externalBook", Ns))
+            return false;
+
+        if (_reader.TryOpen("sheetNames", Ns))
+        {
+            while (_reader.TryOpen("sheetName", Ns))
+            {
+                _book.AddSheet(_reader.GetXString("val"));
+                _reader.Close("sheetName", Ns);
+            }
+
+            _reader.Close("sheetNames", Ns);
+        }
+
+        if (_reader.TryOpen("definedNames", Ns))
+        {
+            while (_reader.TryOpen("definedName", Ns))
+            {
+                if (_reader.GetOptionalXString("refersTo") is { } refersTo)
+                    _book.AddName(_reader.GetXString("name"), _reader.GetOptionalUInt("sheetId"), refersTo.TrimStart('='));
+
+                _reader.Close("definedName", Ns);
+            }
+
+            _reader.Close("definedNames", Ns);
+        }
+
+        if (_reader.TryOpen("sheetDataSet", Ns))
+        {
+            while (_reader.TryOpen("sheetData", Ns))
+                ReadSheet();
+
+            _reader.Close("sheetDataSet", Ns);
+        }
+
+        _reader.Close("externalBook", Ns);
+        return true;
+    }
+
+    private void ReadSheet()
+    {
+        var sheet = _book.GetSheet(_reader.GetUInt("sheetId")) ?? throw PartStructureException.InvalidAttributeValue();
+        sheet.State = _reader.GetOptionalBool("refreshError") == true ? ExternalSheetState.NotRefreshed : ExternalSheetState.HasValues;
+        var isReadable = true;
+        while (_reader.TryOpen("row", Ns))
+        {
+            while (_reader.TryOpen("cell", Ns))
+            {
+                var point = _reader.GetOptionalPoint("r") ?? throw PartStructureException.MissingAttribute("r");
+                var type = _reader.GetOptionalCellType("t");
+
+                // A text without a value element is an empty text, as in a cell of a worksheet.
+                XLCellValue value = type == "str" ? string.Empty : Blank.Value;
+                if (_reader.TryOpen("v", Ns))
+                {
+                    isReadable &= TryGetValue(type, ReadText(), out value);
+                    _reader.Close("v", Ns);
+                }
+
+                sheet.SetCell(point, value);
+                _reader.Close("cell", Ns);
+            }
+
+            _reader.Close("row", Ns);
+        }
+
+        // A formula with a missing value has a wrong result, so it can't use the sheet. The other sheets stay usable.
+        if (!isReadable)
+            sheet.State = ExternalSheetState.NoValues;
+
+        _reader.Close("sheetData", Ns);
+    }
+
+    private ReadOnlySpan<char> ReadText()
+    {
+        var length = _reader.GetContent(ref _valueBuffer);
+        return _valueBuffer.AsSpan(0, length);
+    }
+
+    private static bool TryGetValue(string? type, ReadOnlySpan<char> text, out XLCellValue value)
+    {
+        value = Blank.Value;
+        switch (type)
+        {
+            case null or "n" when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number):
+                value = number;
+                return true;
+            case "str":
+                value = XStringConvert.Decode(text.ToString());
+                return true;
+            case "b" when text.Trim() is "1" or "true":
+                value = true;
+                return true;
+            case "b" when text.Trim() is "0" or "false":
+                value = false;
+                return true;
+            case "e" when XLErrorParser.TryParseError(text.ToString(), out var error):
+                value = error;
+                return true;
+            default:
+                return false;
+        }
+    }
+}

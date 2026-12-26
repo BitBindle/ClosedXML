@@ -786,8 +786,7 @@ namespace ClosedXML.Excel.CalcEngine
             string sheetName;
             if (prefix is not null)
             {
-                // We don't support external references, so there is no way to depend on something
-                // in different workbook at the moment.
+                // The file has the values of a different workbook. They do not change after the load.
                 if (prefix.File is not null)
                     return null;
 
@@ -819,7 +818,7 @@ namespace ClosedXML.Excel.CalcEngine
             // A name can refer to itself.
             FormulaParser.EnsureSufficientStack();
 
-            // External references are not supported for names
+            // The names of a different workbook do not change after the load.
             if (node.Prefix?.File is not null)
                 return null;
 
@@ -878,7 +877,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, StructuredReferenceNode node)
         {
-            // External links are not supported.
+            // The file does not have the tables of a different workbook.
             if (node.Prefix is not null)
                 return null;
 

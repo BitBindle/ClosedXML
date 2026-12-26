@@ -34,6 +34,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             void RegisterDatabaseFunction(string name, CalcEngineFunction function)
             {
                 ce.RegisterCellFunction(name, 3, 3, function, FunctionFlags.Range | FunctionFlags.KeepsSingleValue, 1, AllowRange.Except, 1);
+                ce.RefuseExternalReferences(name);
             }
         }
 

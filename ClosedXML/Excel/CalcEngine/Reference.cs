@@ -73,6 +73,11 @@ namespace ClosedXML.Excel.CalcEngine
         internal XLError AreasError => IsThreeDimensional && !IsFunctionResult ? XLError.CellReference : XLError.IncompatibleValue;
 
         /// <summary>
+        /// Are the cells in a different workbook?
+        /// </summary>
+        internal bool IsExternal => Areas[0].Worksheet is { Workbook.IsExternalBook: true };
+
+        /// <summary>
         /// Get total number of cells coverted by all areas (double counts overlapping areas).
         /// </summary>
         internal long NumberOfCells
