@@ -1338,6 +1338,7 @@ namespace ClosedXML.Excel.CalcEngine
             Statistical.Register(fr);
             Distributions.Register(fr);
             Regression.Register(fr);
+            ExponentialSmoothing.Register(fr);
             DateAndTime.Register(fr);
             Financial.Register(fr);
             Securities.Register(fr);
