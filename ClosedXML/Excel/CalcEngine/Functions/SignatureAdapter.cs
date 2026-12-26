@@ -1074,8 +1074,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 var arg1 = args[1];
                 var arg2 = 1.0;
-                if (args.Length > 2 && !ToNumber(args[2], ctx).TryPickT0(out arg2, out _))
-                    return arg0.TryPickError(out var error) ? error : XLError.CellReference;
+                if (args.Length > 2 && !ToNumber(args[2], ctx).TryPickT0(out arg2, out var typeError))
+                {
+                    if (arg0.TryPickError(out var error))
+                        return error;
+
+                    return args[2].TryPickSingleError(ctx, out _) ? XLError.CellReference : typeError;
+                }
 
                 return f(ctx, arg0, arg1, (int)arg2).ToAnyValue();
             };
@@ -1245,8 +1250,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (args.Length >= 4 && !CoerceToLogical(args[3], ctx).TryPickT0(out isApproximate, out error))
                     return error;
 
-                double? index = ToNumber(args[2], ctx).TryPickT0(out var number, out _) ? number : null;
-                return f(ctx, lookupValue, args[1], index, isApproximate);
+                var isNumber = ToNumber(args[2], ctx).TryPickT0(out var number, out error);
+                if (!isNumber && !args[2].TryPickSingleError(ctx, out _))
+                    return error;
+
+                return f(ctx, lookupValue, args[1], isNumber ? number : null, isApproximate);
             };
         }
 

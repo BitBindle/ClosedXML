@@ -126,7 +126,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // Excel has a different error for a range of sheets that is the result of a function.
                 return result.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, IsFunctionResult: false }
-                    ? new Reference(reference.Areas.ToList()) { IsThreeDimensional = true, IsFunctionResult = true }
+                    ? reference.ToFunctionResult()
                     : result;
             }
             finally

@@ -448,7 +448,7 @@ internal static class ArrayShape
     /// </summary>
     private static void AddParts(CalcContext ctx, AnyValue arg, bool isTransposed, List<Array> parts)
     {
-        if (arg.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, Areas.Count: > 1 })
+        if (arg.TryPickReference(out var reference, out _) && reference.IsThreeDimensional)
         {
             foreach (var area in reference.Areas)
                 AddPart(new ReferenceArray(area, ctx));

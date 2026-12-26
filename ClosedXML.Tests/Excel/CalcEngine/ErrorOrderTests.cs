@@ -6,7 +6,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 /// <summary>
 /// Tests for the error that a function returns if more than one argument has an error, or if a function does not accept an
 /// argument with an error or with a reference to more than one sheet. The expected values are recorded results of Excel for
-/// equal or similar arguments. The error value as an argument of WORKDAY.INTL and IRR has no recorded result.
+/// equal or similar arguments. The error value as an argument of WORKDAY.INTL and IRR and a text that is not a number have no
+/// recorded result.
 /// </summary>
 [TestFixture]
 public class ErrorOrderTests
@@ -24,6 +25,9 @@ public class ErrorOrderTests
     [TestCase("TEXTJOIN(H1,H2,1)", "#NUM!")]
     [TestCase("T.TEST(1,H1,H2,1)", "#DIV/0!")]
     [TestCase("EXPAND(B1,5,2,0)", "#N/A")]
+    [TestCase("TRIMMEAN(1/0,\"x\")", "#DIV/0!")]
+    [TestCase("TRIMMEAN(H1,H2)", "#NUM!")]
+    [TestCase("NETWORKDAYS.INTL(DATE(2024,1,1),DATE(2024,1,12),B1,{45292,45293})", "#VALUE!")]
     [Issue("334")]
     public void Function_with_two_errors_gives_the_error_of_Excel(string formula, string expected)
     {
@@ -36,6 +40,12 @@ public class ErrorOrderTests
     [TestCase("DMAX(D1:E4,H1,D1:D2)", "#VALUE!")]
     [TestCase("WORKDAY.INTL(DATE(2024,1,15),5,B1)", "#NUM!")]
     [TestCase("WORKDAY.INTL(DATE(2024,1,15),5,#N/A)", "#N/A")]
+    [TestCase("MATCH(2,{1;2;3},B1)", "#REF!")]
+    [TestCase("MATCH(#N/A,{1;2;3},H1)", "#N/A")]
+    [TestCase("VLOOKUP(\"b\",D1:E4,B1,FALSE)", "#REF!")]
+    [TestCase("SUMX2MY2({1;2;3},B1)", "#N/A")]
+    [TestCase("SUMX2MY2({1;2;3},A1)", "#N/A")]
+    [TestCase("XIRR(-2,39448)", "#N/A")]
     [TestCase("IRR(B1,0.15)", "#VALUE!")]
     [TestCase("IRR(#N/A,0.15)", "#N/A")]
     [Issue("334")]
@@ -47,6 +57,8 @@ public class ErrorOrderTests
     [TestCase("MULTINOMIAL((A1,A2))", "#VALUE!")]
     [TestCase("TEXTJOIN(\",\",TRUE,(A1,A2))", "#VALUE!")]
     [TestCase("COUNTIF(Sheet1:Sheet2!A1,1)", "#VALUE!")]
+    [TestCase("VLOOKUP(4,(A1:A2,D1:D3),1,FALSE)", "#N/A")]
+    [TestCase("HLOOKUP(4,(A1:A2,D1:D3),1,FALSE)", "#N/A")]
     [TestCase("ISREF(TwoSheets)", "FALSE")]
     [TestCase("SUM(TwoSheets)", "#VALUE!")]
     [TestCase("ISREF(Sheet1:Sheet2!A1)", "FALSE")]
@@ -61,6 +73,44 @@ public class ErrorOrderTests
     public void Function_refuses_a_union_or_a_reference_to_more_than_one_sheet(string formula, string expected)
     {
         AssertResult(formula, expected);
+    }
+
+    [TestCase("VLOOKUP(2,{1,2;2,3;4,7},\"x\",FALSE)")]
+    [TestCase("VLOOKUP(9,{1,2;2,3;4,7},\"x\",FALSE)")]
+    [TestCase("HLOOKUP(2,{1,2;2,3;4,7},\"x\",FALSE)")]
+    [TestCase("MATCH(2,{1;2;3},\"x\")")]
+    [Issue("334")]
+    public void Text_that_is_not_a_number_is_not_an_error_value(string formula)
+    {
+        AssertResult(formula, "#VALUE!");
+    }
+
+    [Test]
+    [Issue("334")]
+    public void Internal_rate_of_return_accepts_a_reference_to_more_than_one_area()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S1");
+        wb.AddWorksheet("S2").Cell("A1").Value = 121;
+        ws.Cell("A1").Value = -100;
+        ws.Cell("C2").Value = 121;
+
+        Assert.AreEqual(0.1, (double)ws.Evaluate("IRR((A1,C1:C2,C2))-IRR({-100;121;121})+0.1"), 1e-9);
+        Assert.AreEqual(0.21, (double)ws.Evaluate("IRR('S1:S2'!A1)"), 1e-9);
+    }
+
+    [TestCase("INDEX('S1:S1'!A1:B1,1,2)", 2)]
+    [TestCase("IF(ISREF('S1:S1'!A1),1,0)", 1)]
+    [TestCase("ROWS('S1:S1'!A1:A5)", 5)]
+    [TestCase("COLUMNS(HSTACK('S1:S1'!A1:B1,9))", 3)]
+    [Issue("334")]
+    public void Range_of_one_sheet_is_a_reference_to_the_sheet(string formula, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S1");
+        ws.Cell("B1").Value = 2;
+
+        Assert.AreEqual(expected, ws.Evaluate(formula));
     }
 
     private static void AssertResult(string formula, string expected)

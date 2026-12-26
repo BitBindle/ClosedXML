@@ -139,8 +139,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             if (rangeValue.TryPickSingleError(ctx, out _) || rangeValue.TryPickScalar(out _, out var range))
                 return XLError.NoValueAvailable;
+
             if (!range.TryPickT0(out var array, out var reference))
-                array = new ReferenceArray(reference.Areas.Single(), ctx);
+            {
+                if (reference.Areas.Count > 1)
+                    return XLError.NoValueAvailable;
+
+                array = new ReferenceArray(reference.Areas[0], ctx);
+            }
 
             // The search goes before an error in the row number.
             var rowIndex = rowNumber is not null ? (int)XLMath.ToWholeNumber(rowNumber.Value) - 1 : 0;
@@ -641,8 +647,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             if (rangeValue.TryPickSingleError(ctx, out _) || rangeValue.TryPickScalar(out _, out var range))
                 return XLError.NoValueAvailable;
+
             if (!range.TryPickT0(out var array, out var reference))
-                array = new ReferenceArray(reference.Areas.Single(), ctx);
+            {
+                if (reference.Areas.Count > 1)
+                    return XLError.NoValueAvailable;
+
+                array = new ReferenceArray(reference.Areas[0], ctx);
+            }
 
             // The search goes before an error in the column number.
             var columnIdx = columnNumber is not null ? (int)XLMath.ToWholeNumber(columnNumber.Value) - 1 : 0;

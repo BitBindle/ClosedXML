@@ -232,7 +232,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </para>
         /// <para>
         /// Single cell references are turned into a scalar, multi-area references are turned
-        /// into <see cref="XLError.IncompatibleValue"/> and single-area references are turned
+        /// into <see cref="Reference.AreasError"/> and single-area references are turned
         /// into arrays.
         /// </para>
         /// </summary>
@@ -270,6 +270,17 @@ namespace ClosedXML.Excel.CalcEngine
             return false;
         }
 
+        /// <summary>
+        /// Get the error, if the value is an error or a cell with an error. An array and a reference to more than one cell can
+        /// have items with an error, but they are not an error.
+        /// </summary>
+        public bool TryPickSingleError(CalcContext ctx, out XLError error)
+        {
+            error = default;
+            var isReferenceToAreas = TryPickReference(out var reference, out _) && reference.Areas.Count > 1;
+            return !isReferenceToAreas && TryPickSingleOrMultiValue(out var single, out _, ctx) && single.TryPickError(out error);
+        }
+
         public TResult Match<TResult>(Func<TResult> transformBlank, Func<bool, TResult> transformLogical, Func<double, TResult> transformNumber, Func<string, TResult> transformText, Func<XLError, TResult> transformError, Func<Array, TResult> transformArray, Func<Reference, TResult> transformReference)
         {
             return _index switch
@@ -291,16 +302,6 @@ namespace ClosedXML.Excel.CalcEngine
         /// Implicit intersection for arguments of functions that don't accept range as a parameter (Excel 2016).
         /// </summary>
         /// <returns>Unchanged value for anything other than reference. Reference is changed into a single cell/#VALUE!</returns>
-        /// <summary>
-        /// Get the error, if the value is an error or a cell with an error. An array and a range with more than one cell can
-        /// have items with an error, but they are not an error.
-        /// </summary>
-        public bool TryPickSingleError(CalcContext ctx, out XLError error)
-        {
-            error = default;
-            return TryPickSingleOrMultiValue(out var single, out _, ctx) && single.TryPickError(out error);
-        }
-
         public AnyValue ImplicitIntersection(CalcContext context)
         {
             return Match(

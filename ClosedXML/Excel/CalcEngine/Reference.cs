@@ -21,7 +21,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Ctor that reuses parameter to keep allocations low - don't modify the collection after it is passed to ctor.
         /// </summary>
-        public Reference(List<XLRangeAddress> areas)
+        public Reference(IReadOnlyList<XLRangeAddress> areas)
         {
             if (areas.Count < 1)
                 throw new ArgumentException();
@@ -56,6 +56,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// Is the reference the result of a function, for example of <c>IF(TRUE,A1:B2)</c>?
         /// </summary>
         internal bool IsFunctionResult { get; init; }
+
+        /// <summary>
+        /// Get the reference as the result of a function.
+        /// </summary>
+        internal Reference ToFunctionResult() => new(Areas) { IsThreeDimensional = IsThreeDimensional, IsFunctionResult = true };
 
         /// <summary>
         /// Does the reference have more than one area, and the areas are not a range of sheets?

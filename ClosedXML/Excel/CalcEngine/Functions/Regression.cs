@@ -210,7 +210,7 @@ internal static class Regression
             for (var i = 0; i < x.Length; ++i)
                 x[i / width, i % width] = i + 1;
         }
-        else if (args[1].TryPickSingleOrMultiValue(out var single, out _, ctx) && !args[1].IsError && (single.IsBlank || single.IsError))
+        else if (args[1].TryPickSingleOrMultiValue(out var single, out _, ctx) && !args[1].IsError && (single.IsBlank || args[1].TryPickSingleError(ctx, out _)))
         {
             // A blank cell or a cell with an error has no x-values, so their size is different from the size of the y-values.
             error = XLError.CellReference;
