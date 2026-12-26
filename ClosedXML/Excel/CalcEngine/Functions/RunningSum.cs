@@ -17,7 +17,7 @@ internal readonly record struct RunningSum(double Previous, double Last, int Cou
     /// The result of the last addition, or zero if it is almost zero. The rule is the same as for the last addition of a
     /// formula. It agrees with the recorded results of <c>SUM</c>, <c>AVERAGE</c>, <c>SUBTOTAL</c> and <c>AGGREGATE</c>.
     /// </summary>
-    public double Corrected => XLMath.ToZeroIfAlmostZero(Previous + Last, Previous, Last);
+    public double Corrected => XLMath.ToZeroIfAlmostZero(Previous + Last, Previous);
 
     public RunningSum Tally(double number) => new(Previous + Last, number, Count + 1);
 }
