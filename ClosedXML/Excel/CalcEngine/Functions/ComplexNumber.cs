@@ -190,10 +190,10 @@ internal readonly struct ComplexNumber
     /// <returns>The text or <c>null</c>, if a part is out of the range of a number with 15 digits.</returns>
     internal string? ToText(CultureInfo culture)
     {
-        CalculationRecorder.Current?.Locale();
         if (!IsInRange(Real) || !IsInRange(Imaginary))
             return null;
 
+        CalculationRecorder.Current?.Locale();
         if (Imaginary == 0)
             return ToText(Real, culture);
 
