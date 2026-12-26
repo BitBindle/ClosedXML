@@ -35,7 +35,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             return node.Operation switch
             {
-                UnaryOp.Add => arg.UnaryPlus(),
+                UnaryOp.Add => arg.UnaryPlus(context),
                 UnaryOp.Subtract => arg.UnaryMinus(context),
                 UnaryOp.Percentage => arg.UnaryPercent(context),
                 UnaryOp.SpillRange => context.GetSpillRange(arg),
