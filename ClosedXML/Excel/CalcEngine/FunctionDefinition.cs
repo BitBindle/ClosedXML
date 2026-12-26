@@ -59,6 +59,17 @@ namespace ClosedXML.Excel.CalcEngine
         public (int First, int Last)? ResultParameters { get; init; }
 
         /// <summary>
+        /// How the parameters that accept a range read an array of references.
+        /// </summary>
+        public ReferenceItems ReferenceItems { get; set; }
+
+        /// <summary>
+        /// The index of the first parameter with the rule of <see cref="ReferenceItems"/>. The parameters before it read each
+        /// reference as <c>#VALUE!</c>, e.g. the first reference of <c>AGGREGATE</c>.
+        /// </summary>
+        public int FirstReferenceItems { get; set; }
+
+        /// <summary>
         /// Is the last argument of an even number of arguments one of the <see cref="ResultParameters"/>? It is the default
         /// result of SWITCH. With one more argument, the same parameter is a value for the comparison.
         /// </summary>
@@ -132,6 +143,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
+            // The first reference of an array can be a range that the function refuses.
+            ReadReferences(ctx, args);
             ReplaceRefusedReferences(args);
             if (HasLargeCellArgument(args))
                 return XLError.IncompatibleValue;
@@ -139,9 +152,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But OFFSET, INDEX
-            // and INDIRECT use only the first item, e.g. SUM(OFFSET(A1,{0,1},0)) is SUM(A1).
-            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.ReturnsReference));
+            // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
+            // the first item.
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem));
         }
 
         /// <summary>
@@ -149,8 +162,47 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
+            ReadReferences(ctx, args);
             ReplaceRefusedReferences(args);
             return Call(ctx, args, callItems: true);
+        }
+
+        /// <summary>
+        /// Replace the arrays of references, if the function does not calculate a result for each reference.
+        /// </summary>
+        private void ReadReferences(CalcContext ctx, Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                ref var arg = ref args[i];
+                if (!arg.TryPickArray(out var array) || array is not ReferencesArray references)
+                    continue;
+
+                var items = GetReferenceItems(i, args.Length);
+                if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
+                    continue;
+
+                // The value of an item is #VALUE!, so there is no other array for it.
+                if (!ctx.IsArrayFormula)
+                    arg = references.First;
+                else if (items != ReferenceItems.ValueError)
+                    arg = references.Read(items, ctx);
+            }
+        }
+
+        /// <summary>
+        /// Does the function calculate a result for each reference of the argument?
+        /// </summary>
+        private bool HasResultForEachReference(int paramIndex, Span<AnyValue> args)
+        {
+            return args[paramIndex].TryPickArray(out var array) &&
+                   array is ReferencesArray &&
+                   GetReferenceItems(paramIndex, args.Length) is ReferenceItems.Each or ReferenceItems.EachInArrayFormula;
+        }
+
+        private ReferenceItems GetReferenceItems(int paramIndex, int argCount)
+        {
+            return paramIndex < FirstReferenceItems || IsParameterSingleValue(paramIndex, argCount) ? ReferenceItems.ValueError : ReferenceItems;
         }
 
         private AnyValue Call(CalcContext ctx, Span<AnyValue> args, bool callItems)
@@ -167,7 +219,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private AnyValue CallItems(CalcContext ctx, Span<AnyValue> args)
         {
-            if (_flags.HasFlag(FunctionFlags.ReturnsArray) && _allowRanges == AllowRange.All)
+            if (_flags.HasFlag(FunctionFlags.ReturnsArray) && _allowRanges == AllowRange.All && !HasMultiValueScalarArgument(args))
             {
                 return Invoke(ctx, args);
             }
@@ -204,7 +256,7 @@ namespace ClosedXML.Excel.CalcEngine
                     continue;
 
                 // Each item gets the lambda, not its error value.
-                if (arg.IsLambda)
+                if (arg.IsLambda || HasResultForEachReference(i, args))
                     continue;
 
                 // A single value has no array.
@@ -231,7 +283,8 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             // Step 3: For each item in total array, calculate function
-            var result = ctx.AllocateArray<ScalarValue>(totalRows, totalColumns);
+            var references = _flags.HasFlag(FunctionFlags.ReturnsReferences) ? ctx.AllocateArray<AnyValue>(totalRows, totalColumns) : null;
+            var result = references is null ? ctx.AllocateArray<ScalarValue>(totalRows, totalColumns) : null;
             for (var row = 0; row < totalRows; ++row)
             {
                 for (var column = 0; column < totalColumns; ++column)
@@ -242,6 +295,13 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var i = 0; i < itemArg.Length; ++i)
                     {
                         ref var arg = ref args[i];
+                        if (HasResultForEachReference(i, args))
+                        {
+                            var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
+                            itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+                            continue;
+                        }
+
                         if (!IsItemParameter(i, args.Length) || arg.IsLambda)
                         {
                             itemArg[i] = arg;
@@ -255,22 +315,28 @@ namespace ClosedXML.Excel.CalcEngine
                     }
 
                     var itemResult = Invoke(ctx, itemArg);
+                    if (references is not null)
+                    {
+                        references[row, column] = itemResult;
+                        continue;
+                    }
+
                     if (itemResult.IsLambda)
                     {
                         // An array of values can't have a lambda.
-                        result[row, column] = XLError.Calculation;
+                        result![row, column] = XLError.Calculation;
                         continue;
                     }
 
                     // Even if function returns an array, only the top-left value of array is used
                     // as a result for the item, per tests with FILTERXML.
-                    result[row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
+                    result![row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
                         ? scalarResult
                         : arrayResult[0, 0];
                 }
             }
 
-            return new ConstArray(result);
+            return references is not null ? new ReferencesArray(references) : new ConstArray(result!);
         }
 
         /// <summary>
@@ -312,11 +378,16 @@ namespace ClosedXML.Excel.CalcEngine
                     if (RefusesRanges && i != IntersectedParameter)
                         args[i] = XLError.IncompatibleValue;
                 }
-                else if (reference.IsThreeDimensional && SheetRangeError is { } error)
+                else if (IsRefusedSheetRange(args[i]))
                 {
-                    args[i] = error;
+                    args[i] = SheetRangeError!.Value;
                 }
             }
+        }
+
+        private bool IsRefusedSheetRange(in AnyValue value)
+        {
+            return SheetRangeError is not null && value.TryPickReference(out var reference, out _) && reference.IsThreeDimensional;
         }
 
         private bool HasLargeCellArgument(Span<AnyValue> args)
@@ -372,7 +443,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsParameterSingleValue(i, args.Length) || (countResults && IsResultParameter(i)))
+                if (IsParameterSingleValue(i, args.Length) || (countResults && IsResultParameter(i)) || HasResultForEachReference(i, args))
                 {
                     var (argRows, argColumns) = arg.GetArraySize();
                     maxRows = Math.Max(maxRows, argRows);
@@ -389,7 +460,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ref var arg = ref args[i];
                 var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray and not LambdaVector) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
-                if (isMultiValue && IsParameterSingleValue(i, args.Length))
+                if (isMultiValue && (IsParameterSingleValue(i, args.Length) || HasResultForEachReference(i, args)))
                     return true;
             }
 
