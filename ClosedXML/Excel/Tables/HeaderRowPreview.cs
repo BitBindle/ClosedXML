@@ -69,14 +69,4 @@ internal sealed class HeaderRowPreview
                 _texts[i] = names[i];
         }
     }
-
-    /// <summary>
-    /// Writes a formula to a cell. The cell keeps its text until the next calculation.
-    /// </summary>
-    internal void WriteFormula(int column)
-    {
-        var index = column - _firstColumn;
-        if (index >= 0 && index < _isCalculated.Count)
-            _isCalculated[index] = true;
-    }
 }

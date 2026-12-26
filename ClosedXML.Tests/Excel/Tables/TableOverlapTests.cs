@@ -200,7 +200,7 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
-    private static XLWorkbook CreateWorkbook(string address, string otherAddress, Action<IXLWorksheet>? prepare = null)
+    private static XLWorkbook CreateWorkbook(string address, string otherAddress, Action<IXLWorksheet> prepare = null)
     {
         var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("S");
