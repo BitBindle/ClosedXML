@@ -151,6 +151,20 @@ public class DataTableTests
     }
 
     [Test]
+    public void Full_column_has_the_rows_of_a_spill_range_for_an_input_value()
+    {
+        // The largest spill range ends below all cells of the sheet.
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("D1").SetDynamicFormulaA1("SEQUENCE(A1)");
+        AddTable(ws, "SUMPRODUCT(D:D*2)", 3, 100);
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual("2;12;10100", GetText(ws, "B20:B22"));
+    }
+
+    [Test]
     public void Formula_uses_a_spill_range_that_waits_for_a_later_formula()
     {
         // D5 reads cells near the spill range of B1. B1 reads the spill range of H1, and H1 needs D5.
