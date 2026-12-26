@@ -167,7 +167,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   as ``REGEXTEST`` does. The case of the letters matters, and a match with a part of the text is enough. A
   number, a logical value and a blank cell are texts for the search. An error never matches.
 * With more than one lookup value, the argument ``if_not_found`` of ``XLOOKUP`` must be one value. For a
-  range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find.
+  range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find. In
+  a normal formula, a first lookup value that the search does not find has the first value of ``if_not_found``.
 * An array that the calculation creates can have at most 67,108,864 items. This is the number of cells in
   64 full columns. A formula that needs a larger array gives ``#NUM!``, e.g. ``SUM(1:1048576*2)`` or
   ``MDETERM(1:1048576)``. The limit also applies to the array that ``IXLWorksheet.EvaluateFormula``
@@ -282,6 +283,23 @@ The functions that round a number use the steps of Excel:
 * ``MOD`` gives the exact remainder of the binary numbers. So ``MOD(10,0.1)`` is ``0.09999999999999945``.
 * ``QUOTIENT`` does not correct the quotient. So ``QUOTIENT(0.3,0.1)`` is ``2``.
 * ``GCD`` and ``LCM`` accept numbers up to 2\ :sup:`53`.
+
+Arrays in a normal formula
+==========================
+
+In a normal formula, a function calculates one result for each item of an array. The array is a constant or the
+result of a function or an operator. The other functions then read all these results:
+
+* ``SUM(COUNTIF(A1:A9,{"a","b"}))`` counts the cells with ``a`` or ``b``.
+* ``VLOOKUP("x",CHOOSE({1,2},B1:B9,A1:A9),2,FALSE)`` searches in column ``B`` and gives the value of column ``A``.
+* ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
+
+The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
+Only ``OFFSET``, ``INDEX`` and ``INDIRECT`` still use the first item of an array. A range in an argument of one value is still
+the cell in the same row or column.
+
+A full column in such a formula needs much time and memory, because each row is an item. For example,
+``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` 2,097,152 times. A smaller range such as ``B1:B999`` is faster.
 
 Arguments of functions
 ======================
