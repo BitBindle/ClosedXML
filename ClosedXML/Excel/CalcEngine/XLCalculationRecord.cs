@@ -14,9 +14,8 @@ namespace ClosedXML.Excel
         LocaleOperation,
 
         /// <summary>
-        /// The calculation engine can give another result than Excel for the operation. Examples are a criterion
-        /// longer than 255 characters and a wildcard pattern with a <c>~</c> that is not followed by <c>*</c>,
-        /// <c>?</c> or <c>~</c>.
+        /// The calculation engine can give another result than Excel for the operation. An example is a
+        /// criterion of a database function with more than 255 characters.
         /// </summary>
         EngineDifference,
     }
