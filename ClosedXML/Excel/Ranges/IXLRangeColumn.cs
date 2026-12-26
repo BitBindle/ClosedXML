@@ -173,6 +173,7 @@ namespace ClosedXML.Excel
 
         IXLTable CreateTable();
 
+        /// <inheritdoc cref="IXLRange.CreateTable(String)"/>
         IXLTable CreateTable(String name);
 
         /// <summary>
