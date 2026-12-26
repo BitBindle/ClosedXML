@@ -192,12 +192,21 @@ public class ArgumentLimitTests
     [TestCase("TAX09999999", 3)]
     [TestCase("XFD01", 4)]
     [TestCase("$XFD$001", 4)]
+    [TestCase("Plan–Q01", 5)]
+    [TestCase("Sheet1!Plan–Q01", 5)]
+    [TestCase("Q01–Plan", 5)]
+    [TestCase("売上・A01", 5)]
+    [TestCase("A01💡", 5)]
     public void Indirect_removes_the_zeros_only_from_the_row_of_a_cell(string text, int expected)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("Sheet1");
         ws.Cell("A1").InsertData(new[] { 1, 2, 3 });
         ws.Cell("XFD1").Value = 4;
+        ws.Cell("B1").Value = 5;
+        foreach (var name in new[] { "Plan–Q01", "Q01–Plan", "売上・A01", "A01💡" })
+            wb.DefinedNames.Add(name, "Sheet1!$B$1");
+
         wb.DefinedNames.Add("YTD01", "Sheet1!$A$1");
         wb.DefinedNames.Add("YTD1", "Sheet1!$A$2");
         wb.DefinedNames.Add("TAX09999999", "Sheet1!$A$3");

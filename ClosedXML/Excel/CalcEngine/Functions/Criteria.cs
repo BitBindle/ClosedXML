@@ -72,7 +72,8 @@ internal class Criteria
     }
 
     /// <summary>
-    /// Is the criterion a text that a function such as <c>COUNTIF</c> refuses? The operator is a part of the text.
+    /// Is the criterion or the lookup value a text that a function such as <c>COUNTIF</c> or <c>MATCH</c> refuses? The operator
+    /// is a part of the text. The limit also applies to a text without a wildcard.
     /// </summary>
     internal static bool IsTooLong(ScalarValue criterion) => criterion.IsText && criterion.GetText().Length > MaxTextLength;
 

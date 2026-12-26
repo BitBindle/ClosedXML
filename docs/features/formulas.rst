@@ -297,6 +297,7 @@ The functions read their arguments as Excel does:
   rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``MAKEARRAY``,
   ``MUNIT``, ``RANDARRAY``, ``REPLACE``, ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TEXTAFTER``,
   ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM``, ``XLOOKUP``, ``XMATCH`` and the database functions.
+  For a negative number, the limit of ``ADDRESS``, ``DATE``, ``TIME``, ``XLOOKUP`` and ``XMATCH`` is 2\ :sup:`-23`.
 * ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
   nearest second.
 * The year of ``DATE`` is below 10000 also if a negative month gives an earlier date. A year below 1900 gets 1900 years
@@ -304,9 +305,10 @@ The functions read their arguments as Excel does:
 * The number of digits of ``DEC2BIN`` and similar functions is from 1 to 10 also for a negative number.
 * Some functions use the default value of an optional argument that has a comma but no value. For example,
   ``FIXED(2.344,)`` gives ``2.34``. A blank cell is ``0``. These are the functions with the rule: ``ACCRINT``,
-  ``ACCRINTM``, ``ADDRESS``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``, ``DEC2OCT``,
-  ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``,
-  ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
+  ``ACCRINTM``, ``ADDRESS``, ``BASE``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``,
+  ``DEC2OCT``, ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``,
+  ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and
+  ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``.
 * The same functions give ``#VALUE!`` for a reference to more than one cell in an argument of one value, e.g.

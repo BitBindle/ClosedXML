@@ -153,7 +153,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.IsBlank)
                 lookupValue = 0;
 
-            if (IsTooLong(lookupValue))
+            if (Criteria.IsTooLong(lookupValue))
                 return XLError.IncompatibleValue;
 
             if (rangeValue.TryPickSingleError(ctx, out _) || rangeValue.TryPickScalar(out _, out var range))
@@ -433,7 +433,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 });
         }
 
-        [GeneratedRegex(@"(?<![\w.$\\?])(?<column>\$?[A-Za-z]{1,3}\$?)0+(?<row>[1-9][0-9]*)(?![\w.\\?])", RegexOptions.CultureInvariant)]
+        // A name can have each character that is not an ASCII character, e.g. Plan–Q01.
+        [GeneratedRegex(@"(?<![\w.$\\?\u0080-\uFFFF])(?<column>\$?[A-Za-z]{1,3}\$?)0+(?<row>[1-9][0-9]*)(?![\w.\\?\u0080-\uFFFF])", RegexOptions.CultureInvariant)]
         private static partial Regex RowWithLeadingZeros();
 
         private static AnyValue LookupFunction(CalcContext ctx, ScalarValue lookupValue, AnyValue lookupValues, AnyValue? resultValues)
@@ -441,7 +442,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
 
-            if (IsTooLong(lookupValue))
+            if (Criteria.IsTooLong(lookupValue))
                 return XLError.IncompatibleValue;
 
             // An error value is the result also for an item that the search does not find. An error in a cell is not.
@@ -495,11 +496,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return resultVector[index, 0].ToAnyValue();
         }
 
-        /// <summary>
-        /// The functions of this class don't accept a longer lookup text, also without a wildcard.
-        /// </summary>
-        private static bool IsTooLong(ScalarValue lookupValue) => lookupValue.IsText && lookupValue.GetText().Length > 255;
-
         private static ScalarValue Match(CalcContext ctx, ScalarValue target, AnyValue lookupArray, int matchType)
         {
             // Only the lookup value is converted to 0, not values in the array
@@ -509,7 +505,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (target.TryPickError(out var error))
                 return error;
 
-            if (IsTooLong(target))
+            if (Criteria.IsTooLong(target))
                 return XLError.IncompatibleValue;
 
             // A single value is not an array, so there is no search. Excel gives a different error for a text.
@@ -754,7 +750,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.IsBlank)
                 lookupValue = 0;
 
-            if (IsTooLong(lookupValue))
+            if (Criteria.IsTooLong(lookupValue))
                 return XLError.IncompatibleValue;
 
             if (rangeValue.TryPickSingleError(ctx, out _) || rangeValue.TryPickScalar(out _, out var range))
