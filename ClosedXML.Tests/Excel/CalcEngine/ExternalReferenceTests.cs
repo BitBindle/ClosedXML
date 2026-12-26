@@ -161,6 +161,7 @@ public class ExternalReferenceTests
     [TestCase("[0]!Rate")]
     [TestCase("[1]Other!A1")]
     [TestCase("[1]Sheet1:Other!A1")]
+    [TestCase("[1]Other!Rate")]
     [TestCase("[1]Unread!A1")] // The sheet has no values
     [TestCase("[1]!Total")] // Excel gives only the reference of a name
     [TestCase("[1]!Hidden")]

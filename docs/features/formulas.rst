@@ -616,6 +616,8 @@ these values. It does not open the different workbook.
 * A load reads the values of all links, because it closes the file at its end. So a file with many values of a different workbook
   needs more time and memory.
 * A structured reference to a table of the different workbook is ``#REF!``.
+* A copy of a formula to a different ``XLWorkbook`` keeps the number of the link. The copy then uses the link with this number
+  in the target workbook, which can be a different file.
 
 Data table
 ==========

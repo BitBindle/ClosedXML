@@ -68,10 +68,13 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposa
     /// <param name="sheetName">The sheet of the name in the formula, or <c>null</c>.</param>
     /// <param name="name">The name.</param>
     /// <param name="engine">The engine that reads the reference.</param>
-    /// <exception cref="NotImplementedException">The name does not refer to one range, or the file does not have the name.</exception>
+    /// <exception cref="NotImplementedException">The name does not refer to one range, or the file does not have the name or the sheet.</exception>
     internal AnyValue GetName(string? sheetName, string name, XLCalcEngine engine)
     {
         var sheetIndex = _sheets.FindIndex(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, sheetName));
+        if (sheetName is not null && sheetIndex == -1)
+            throw new NotImplementedException($"The file does not have the sheet '{sheetName}' of the different workbook for the name '{name}'.");
+
         var found = _names
             .Where(x => XLHelper.NameComparer.Equals(x.Name, name) && (x.SheetIndex is null || x.SheetIndex == sheetIndex))
             .OrderBy(x => x.SheetIndex is null)
