@@ -25,6 +25,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private readonly FunctionFlags _flags;
 
+        /// <summary>
+        /// Can the function return more items than its largest argument? See <see cref="FunctionFlags.ReturnsArray"/>.
+        /// </summary>
+        public bool ReturnsArray => _flags.HasFlag(FunctionFlags.ReturnsArray);
+
         private readonly AllowRange _allowRanges;
 
         /// <summary>
