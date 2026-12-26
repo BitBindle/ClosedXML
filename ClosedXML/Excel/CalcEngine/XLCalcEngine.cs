@@ -609,7 +609,7 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Calculate the workbook, if it has a dirty dynamic array formula or a dirty data table, so the cells have the values
+        /// Calculate the workbook, if it has a dirty dynamic array formula or a dirty data table. Then the cells have the values
         /// of the spill ranges and of the data tables. Call it before code reads the cells of the workbook without a formula. A
         /// formula that can't be calculated stays dirty, with its dependents. It fails when code reads its value.
         /// </summary>
