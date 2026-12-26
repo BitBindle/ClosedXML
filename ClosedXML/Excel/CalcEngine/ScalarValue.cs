@@ -81,7 +81,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         public static implicit operator ScalarValue(XLError error) => From(error);
 
-        public static implicit operator ScalarValue(XLCellValue cellValue)
+        /// <summary>
+        /// Get the value that a formula reads from a cell.
+        /// </summary>
+        /// <param name="cellValue">The value of the cell.</param>
+        /// <param name="use1904DateSystem">Does the calculation use the 1904 date system? A cell with a date keeps its day in each date system.</param>
+        public static ScalarValue From(XLCellValue cellValue, bool use1904DateSystem)
         {
             return cellValue.Type switch
             {
@@ -90,7 +95,7 @@ namespace ClosedXML.Excel.CalcEngine
                 XLDataType.Number => cellValue.GetNumber(),
                 XLDataType.Text => cellValue.GetText(),
                 XLDataType.Error => cellValue.GetError(),
-                XLDataType.DateTime => cellValue.GetSerialDateTime(),
+                XLDataType.DateTime => cellValue.GetSerialDateTime(use1904DateSystem),
                 XLDataType.TimeSpan => cellValue.GetUnifiedNumber(),
                 _ => throw new InvalidOperationException()
             };
@@ -224,16 +229,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Convert value to number. Error is not convertible.
         /// </summary>
-        /// <param name="culture">Culture used to convert a text.</param>
-        /// <param name="timeProvider">Clock used to convert a date text without a year.</param>
-        public OneOf<double, XLError> ToNumber(CultureInfo culture, TimeProvider timeProvider)
+        /// <param name="ctx">The context with the culture, the clock and the date system for the conversion of a text.</param>
+        public OneOf<double, XLError> ToNumber(CalcContext ctx)
         {
             return _index switch
             {
                 BlankValue => 0,
                 LogicalValue => _logical ? 1.0 : 0.0,
                 NumberValue => _number,
-                TextValue => TextToNumber(TextOrThrow, culture, timeProvider),
+                TextValue => TextToNumber(TextOrThrow, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem),
                 ErrorValue => _error,
                 _ => throw new InvalidOperationException()
             };
@@ -245,8 +249,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="text">Text to parse.</param>
         /// <param name="culture">Culture used for parsing numbers or dates.</param>
         /// <param name="timeProvider">Clock used to parse a date text without a year.</param>
+        /// <param name="use1904DateSystem">Is a serial date of a date text in the 1904 date system?</param>
         /// <returns>Parsed scalar value.</returns>
-        public static ScalarValue Parse(string text, CultureInfo culture, TimeProvider timeProvider)
+        public static ScalarValue Parse(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
         {
             if (text is null)
                 return Blank;
@@ -263,7 +268,7 @@ namespace ClosedXML.Excel.CalcEngine
                 CalculationRecorder.Current?.Locale();
                 return false;
             }
-            if (TextToNumber(text, culture, timeProvider).TryPickT0(out var number, out _))
+            if (TextToNumber(text, culture, timeProvider, use1904DateSystem).TryPickT0(out var number, out _))
                 return number;
             if (XLErrorParser.TryParseError(text, out var error))
             {
@@ -284,7 +289,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal const int MaxNumberTextLength = 255;
 
-        public static OneOf<double, XLError> TextToNumber(string text, CultureInfo culture, TimeProvider timeProvider)
+        public static OneOf<double, XLError> TextToNumber(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
         {
             if (string.IsNullOrWhiteSpace(text) || text.Length > MaxNumberTextLength)
                 return XLError.IncompatibleValue;
@@ -328,7 +333,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (FractionParser.TryParse(text, out var fraction))
                 return fraction;
 
-            if (ToSerialDateTime(text, culture, timeProvider, out var serialDateTime))
+            if (ToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out var serialDateTime))
                 return serialDateTime;
 
             return XLError.IncompatibleValue;
@@ -539,7 +544,7 @@ namespace ClosedXML.Excel.CalcEngine
             return DateTime.TryParseExact(buffer[..length], patterns, culture, style, out date);
         }
 
-        public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
+        public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
             serialDateTime = default;
             if (text.Length > MaxNumberTextLength)
@@ -548,9 +553,9 @@ namespace ClosedXML.Excel.CalcEngine
             // The date patterns and the names of the months depend on the locale.
             CalculationRecorder.Current?.LocaleIfDigit(text);
 
-            return TryParseDate(text, culture, timeProvider, hasTime: true, out serialDateTime) ||
+            return TryParseDate(text, culture, timeProvider, use1904DateSystem, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||
-                   TryParseDateAndTime(text, culture, timeProvider, out serialDateTime);
+                   TryParseDateAndTime(text, culture, timeProvider, use1904DateSystem, out serialDateTime);
         }
 
         /// <summary>
@@ -558,7 +563,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <c>2026/7/7 6 PM</c>. The time can also be first. The minutes and the seconds are less than 60. The text has only one
         /// time.
         /// </summary>
-        private static bool TryParseDateAndTime(string text, CultureInfo culture, TimeProvider timeProvider, out double serialDateTime)
+        private static bool TryParseDateAndTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
             serialDateTime = default;
             if (HasLargeMinutesOrSeconds(text))
@@ -577,13 +582,13 @@ namespace ClosedXML.Excel.CalcEngine
 
                 var first = text[..i];
                 var second = text[secondStart..];
-                if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, hasTime: false, out var date)) ||
-                    (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, hasTime: false, out date)))
+                if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, use1904DateSystem, hasTime: false, out var date)) ||
+                    (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, use1904DateSystem, hasTime: false, out date)))
                 {
                     // The last date of Excel is 9999-12-31.
                     const double endOfDates = 2958466;
                     serialDateTime = date + time;
-                    return serialDateTime < endOfDates;
+                    return serialDateTime < (use1904DateSystem ? endOfDates - XLHelper.Calendar1904Offset : endOfDates);
                 }
             }
 
@@ -633,9 +638,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="text">The text to parse.</param>
         /// <param name="culture">The culture of the patterns and of the names of months.</param>
         /// <param name="timeProvider">The clock that gives the year of a date without a year.</param>
+        /// <param name="use1904DateSystem">Is the serial date in the 1904 date system?</param>
         /// <param name="hasTime">Can the text have a time after the date?</param>
         /// <param name="serialDateTime">The parsed date.</param>
-        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, bool hasTime, out double serialDateTime)
+        private static bool TryParseDate(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, bool hasTime, out double serialDateTime)
         {
             const DateTimeStyles dateStyle = DateTimeStyles.NoCurrentDateDefault | DateTimeStyles.AllowInnerWhite | DateTimeStyles.AllowTrailingWhite;
             culture = culture.WithGregorianCalendar();
@@ -690,21 +696,18 @@ namespace ClosedXML.Excel.CalcEngine
             serialDateTime = default;
             return false;
 
-            static bool ToSerialDate(DateTime dateTime, out double serialDate)
-            {
-                if (dateTime.Year < 1900)
-                {
-                    serialDate = default;
-                    return false;
-                }
+            bool ToSerialDate(DateTime dateTime, out double serialDate) => TryGetSerialDate(dateTime, use1904DateSystem, out serialDate);
+        }
 
-                // Excel says 1900 was a leap year  :( Replicate an incorrect behavior thanks
-                // to Lotus 1-2-3 decision from 1983...
-                var oDate = dateTime.ToOADate();
-                const int march1900SerialDate = 61;
-                serialDate = oDate < march1900SerialDate ? oDate - 1 : oDate;
-                return true;
-            }
+        /// <summary>
+        /// Get the serial date of a date from a text. A text with a date before the first year of the date system is not a date.
+        /// </summary>
+        internal static bool TryGetSerialDate(DateTime dateTime, bool use1904DateSystem, out double serialDate)
+        {
+            // Check the year before the conversion, because a date in the years 1 to 99 has no serial date.
+            var hasSerialDate = dateTime.Year >= (use1904DateSystem ? 1904 : 1900);
+            serialDate = hasSerialDate ? dateTime.ToSerialDateTime(use1904DateSystem) : default;
+            return hasSerialDate;
         }
 
         public bool TryPickLogical(out bool logical)
