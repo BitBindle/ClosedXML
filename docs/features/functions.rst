@@ -1158,7 +1158,7 @@ Standard functions
      - **Yes**
 
    * - PHONETIC
-     - No
+     - **Yes**
 
    * - PROPER
      - **YES**
@@ -1380,6 +1380,15 @@ Future functions
      - **Yes**
 
    * - _xlfn.TRIMRANGE
+     - **Yes**
+
+   * - _xlfn._TRO_ALL
+     - **Yes**
+
+   * - _xlfn._TRO_LEADING
+     - **Yes**
+
+   * - _xlfn._TRO_TRAILING
      - **Yes**
 
    * - _xlfn.UNIQUE
