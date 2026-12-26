@@ -88,6 +88,8 @@ internal class LanguageNamesTests
     [TestCase("[$-7]mmm", "Mrz")]
     [TestCase("[$-10407]mmm", "Mrz")]
     [TestCase("[$€-407]mmm", "€Mrz")]
+    [TestCase("[$-0CEB]mmmm", "Marso")]
+    [TestCase("[$-0DE]mmmm", "March")] // This is an unknown id and not the name "de".
     [TestCase("[$-419]mmmmm", "М")]
     [TestCase("[$-411]h AM/PM", "6 午後")]
     [TestCase("[$-407]h AM/PM", "6 PM")]

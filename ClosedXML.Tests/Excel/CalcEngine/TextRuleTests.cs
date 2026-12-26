@@ -310,6 +310,8 @@ public class TextRuleTests
     [TestCase(45383, "ggge\u5E74m\u6708d\u65E5", "2024\u5E744\u67081\u65E5")]
     // A fraction of 0 has no sign.
     [TestCase(-0.001, "0/0", "0/1")]
+    [TestCase(0, "-0/0", "-0/1")] // The hyphen is a text of the format.
+    [TestCase(-0.001, "-0/0", "-0/1")]
     [TestCase(-0.001, "??/??", " 0/1 ")]
     [TestCase(-0.001, "?/10", "0/10")]
     [TestCase(-0.5, "?/?", "-1/2")]

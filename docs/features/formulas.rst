@@ -334,8 +334,8 @@ The number format of ``TEXT`` has these rules:
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.
 * The names of the Japanese eras need the language ``[$-411]`` or the culture ``ja-JP``, e.g.
   ``TEXT(DATE(2019,5,1),"[$-411]ggge")`` gives ``令和1``.
-* A fraction of ``0`` has no sign. A fraction with a fixed denominator, e.g. ``?/8``, and a numerator above 32,767 is
-  ``#VALUE!``.
+* A fraction of ``0`` has no sign, if the format has no whole number, e.g. ``0/0``.
+* A fraction with a fixed denominator, e.g. ``?/8``, and a numerator above 32,767 is ``#VALUE!``.
 * ``bb`` and ``bbbb`` (the Buddhist year) and the digits of ``[DBNum1]`` are not supported.
 
 Forecasts with exponential smoothing

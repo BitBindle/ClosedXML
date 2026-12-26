@@ -74,7 +74,7 @@ internal sealed class TextFormat
             ? FormatLargeNumber(number, culture, use1904DateSystem)
             : _format.Format(LimitSmallNumber(number), culture, use1904DateSystem, _resolver);
         if (_isFraction)
-            text = LimitFraction(text);
+            text = LimitFraction(text, number < 0);
 
         if (_fractionFormat is null)
             return text;
@@ -86,9 +86,10 @@ internal sealed class TextFormat
     }
 
     /// <summary>
-    /// Excel does not show a numerator above 32767 for a fixed denominator. A fraction of 0 has no sign.
+    /// Excel does not show a numerator above 32767 for a fixed denominator. A fraction of 0 has no sign, but the format can have a
+    /// hyphen as text.
     /// </summary>
-    private string LimitFraction(string text)
+    private string LimitFraction(string text, bool isNegative)
     {
         var (start, end) = GetNumerator(text);
         if (end <= start)
@@ -98,7 +99,7 @@ internal sealed class TextFormat
             throw new FormatException("The numerator is too large.");
 
         var isZero = text.AsSpan(0, end).IndexOfAnyInRange('1', '9') < 0;
-        return isZero && text.StartsWith('-') ? text[1..] : text;
+        return isNegative && isZero && text.StartsWith('-') ? text[1..] : text;
     }
 
     private static (int Start, int End) GetNumerator(string text)

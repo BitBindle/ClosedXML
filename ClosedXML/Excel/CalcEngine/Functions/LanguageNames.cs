@@ -15,7 +15,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal static partial class LanguageNames
 {
-    private static readonly Lazy<FrozenDictionary<string, CultureInfo>> Cultures = new(ReadCultures, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<(FrozenDictionary<int, CultureInfo> ById, FrozenDictionary<string, CultureInfo> ByName)> Cultures = new(ReadCultures, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>
     /// Get the resolver that the library for number formats needs for the names.
@@ -68,35 +68,41 @@ internal static partial class LanguageNames
     {
         // Excel was asked for all ids below this one.
         const int endOfKnownIds = 0x8000;
-        var cultures = Cultures.Value;
-        if (name is not null && cultures.TryGetValue(name, out var result))
+        if (name is not null && Cultures.Value.ByName.TryGetValue(name, out var result))
             return result;
 
         if (id is 0 or >= endOfKnownIds)
             return null;
 
         // Excel uses the names of the user for an id without a language.
-        return cultures.GetValueOrDefault(id.ToString("X", CultureInfo.InvariantCulture), culture);
+        return Cultures.Value.ById.GetValueOrDefault(id, culture);
     }
 
-    private static FrozenDictionary<string, CultureInfo> ReadCultures()
+    private static (FrozenDictionary<int, CultureInfo> ById, FrozenDictionary<string, CultureInfo> ByName) ReadCultures()
     {
         var lists = new List<string[]>();
         foreach (var line in Lists.AsSpan().EnumerateLines())
             lists.Add(Regex.Unescape(line.ToString()).Split('|'));
 
-        var result = new Dictionary<string, CultureInfo>(StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<int, CultureInfo>();
+        var byName = new Dictionary<string, CultureInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in Languages.AsSpan().EnumerateLines())
         {
             var fields = line.ToString().Split(';');
             var culture = CreateCulture(GetList(1), GetList(2), GetList(3), GetList(4), Regex.Unescape(fields[5]).Split('|'));
             foreach (var key in fields[0].Split(','))
-                result.Add(key, culture);
+            {
+                // A name starts with a lower case letter, e.g. "de". An id has only digits and upper case letters, e.g. "DE".
+                if (char.IsAsciiLetterLower(key[0]))
+                    byName.Add(key, culture);
+                else
+                    byId.Add(int.Parse(key, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture), culture);
+            }
 
             string[] GetList(int index) => lists[int.Parse(fields[index], CultureInfo.InvariantCulture)];
         }
 
-        return result.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        return (byId.ToFrozenDictionary(), byName.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
     }
 
     private static CultureInfo CreateCulture(string[] months, string[] shortMonths, string[] days, string[] shortDays, string[] designators)
