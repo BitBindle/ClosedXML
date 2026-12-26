@@ -33,9 +33,14 @@ internal enum CalculationSettings
     FormulaText = 8,
 
     /// <summary>
+    /// The next random number. Each calculation of <c>RAND</c>, <c>RANDARRAY</c> or <c>RANDBETWEEN</c> has a different one.
+    /// </summary>
+    RandomNumbers = 16,
+
+    /// <summary>
     /// The values and the names of a different workbook. A copy of a formula from a different <see cref="XLWorkbook"/> can add some.
     /// </summary>
-    ExternalBook = 16,
+    ExternalBook = 32,
 
-    All = FilteredRows | CalculationMode | FileName | FormulaText | ExternalBook
+    All = FilteredRows | CalculationMode | FileName | FormulaText | RandomNumbers | ExternalBook
 }

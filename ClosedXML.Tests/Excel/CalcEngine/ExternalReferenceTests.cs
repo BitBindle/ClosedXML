@@ -277,6 +277,28 @@ public class ExternalReferenceTests
         Assert.AreEqual(1, loaded.Worksheets.Count);
     }
 
+    // The input cell and the spill range are in a sheet with the same name as a sheet of the different workbook.
+    [TestCase("[1]Sheet1!A1", "1")]
+    [TestCase("SUM([1]Sheet1!A1:A3)", "6")]
+    [TestCase("SUM([1]Sheet1!A:A)", "6")]
+    [TestCase("COUNTA([1]Sheet1!A1:B3)", "6")]
+    [TestCase("[1]Sheet1!A1+A1", "3")]
+    [TestCase("SUM([1]Sheet1!A1:A3,A1:A3)", "308")]
+    public void Data_table_does_not_change_values_of_different_workbook(string formula, string expected)
+    {
+        using var wb = CreateWorkbook(Book);
+        var ws = (XLWorksheet)wb.Worksheet("Sheet1");
+        ws.Cell("A1").Value = 1;
+        ws.Cell("A2").SetDynamicFormulaA1("100*SEQUENCE(A1)");
+        ws.Cell("D2").FormulaA1 = formula;
+        ws.Cell("C3").Value = 2;
+        var table = XLCellFormula.DataTable1D(Area.Parse("D3:D3"), Point.Parse("A1"), false, false);
+        table.IsDirty = true;
+        ws.SetDataTable(table);
+
+        Assert.AreEqual(expected, ws.Cell("D3").Value.ToString());
+    }
+
     private static string Calculate(XLWorkbook wb, string formula)
     {
         var ws = wb.Worksheet(1);

@@ -335,9 +335,9 @@ internal class ReferenceArray : Array
 
     public override int Height => _area.RowSpan;
 
-    public override int UsedWidth => Math.Clamp(_context.GetLastUsedColumn(_area.Worksheet) - _offsetColumn + 1, 0, Width);
+    public override int UsedWidth => Math.Clamp(_context.GetLastUsedColumn(_area.Worksheet, Area.FromRangeAddress(_area)) - _offsetColumn + 1, 0, Width);
 
-    public override int UsedHeight => Math.Clamp(_context.GetLastUsedRow(_area.Worksheet) - _offsetRow + 1, 0, Height);
+    public override int UsedHeight => Math.Clamp(_context.GetLastUsedRow(_area.Worksheet, Area.FromRangeAddress(_area)) - _offsetRow + 1, 0, Height);
 
     public override int DistinctHeight => UsedHeight;
 }

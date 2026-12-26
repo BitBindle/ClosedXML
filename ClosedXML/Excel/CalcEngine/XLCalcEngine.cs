@@ -42,6 +42,20 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<(XLWorksheet Sheet, Area Area)> _pendingChanges = new();
 
         /// <summary>
+        /// The areas whose merged ranges or tables changed after the load of a workbook, before the dependency tree exists. The
+        /// change can block a spill range for an input value of a data table, or allow it. It does not change the value of a cell.
+        /// </summary>
+        /// <remarks>
+        /// After a load, a blocked dynamic array formula is always dirty. So only a workbook with a data table needs the areas.
+        /// </remarks>
+        private readonly HashSet<(XLWorksheet Sheet, Area Area)> _pendingSpillChanges = new();
+
+        /// <summary>
+        /// Did the workbook get a data table? The value stays <c>true</c> after the delete of the table.
+        /// </summary>
+        private bool _hasDataTable;
+
+        /// <summary>
         /// The settings that changed after the load of a workbook, before the dependency tree exists.
         /// </summary>
         private CalculationSettings _pendingSettings;
@@ -164,10 +178,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="skipUnparsable">Do not throw for a formula that the parser can't read?</param>
         internal void AddNormalFormula(SheetPoint point, string sheetName, XLCellFormula formula, XLWorkbook workbook, bool skipUnparsable)
         {
+            _hasDataTable |= formula.Type == FormulaType.DataTable;
             OnContentChanged();
             if (_chain is not null && _dependencyTree is not null)
             {
-                var pointArea = new SheetArea(sheetName, new Area(point.Point, point.Point));
+                var pointArea = new SheetArea(sheetName, formula.Type == FormulaType.DataTable ? formula.Range : new Area(point.Point));
                 try
                 {
                     _dependencyTree.AddFormula(pointArea, formula, workbook);
@@ -520,7 +535,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Did the content change without a mark of the dependent formulas?
         /// </summary>
-        internal bool HasPendingChanges => _pendingChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
+        internal bool HasPendingChanges => _pendingChanges.Count > 0 || _pendingSpillChanges.Count > 0 || HasChangedTables || _changedNames.Count > 0 || _pendingSettings != CalculationSettings.None;
 
         /// <summary>
         /// Mark the formulas that depend on a change after the load, or on a change of a table or a defined name, as dirty. Call
@@ -601,6 +616,7 @@ namespace ClosedXML.Excel.CalcEngine
             _hasLoadedResults = false;
             _pendingSettings = CalculationSettings.None;
             _pendingChanges.Clear();
+            _pendingSpillChanges.Clear();
             _pendingChangesLimit = MinPendingChangesLimit;
             ForgetChangedObjects();
         }
@@ -623,9 +639,9 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Calculate the workbook, if it has a dirty dynamic array formula, so the cells have the values of the
-        /// spill ranges. Call it before code reads the cells of the workbook without a formula. A formula that
-        /// can't be calculated stays dirty, with its dependents. It fails when code reads its value.
+        /// Calculate the workbook, if it has a dirty dynamic array formula or a dirty data table. Then the cells have the values
+        /// of the spill ranges and of the data tables. Call it before code reads the cells of the workbook without a formula. A
+        /// formula that can't be calculated stays dirty, with its dependents. It fails when code reads its value.
         /// </summary>
         internal void CalculateSpills(XLWorkbook wb)
         {
@@ -634,16 +650,17 @@ namespace ClosedXML.Excel.CalcEngine
                 return;
 
             ApplyPendingChanges(wb);
-            if (HasDirtyDynamicFormula(wb))
+            if (HasDirtyFormula(wb))
                 CalculateFormulas(wb);
 
             SpillsAreCurrent = true;
 
-            static bool HasDirtyDynamicFormula(XLWorkbook wb)
+            static bool HasDirtyFormula(XLWorkbook wb)
             {
                 foreach (var sheet in wb.WorksheetsInternal)
                 {
-                    if (sheet.Internals.CellsCollection.FormulaSlice.Spills.HasDirtyFormula)
+                    var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+                    if (formulas.Spills.HasDirtyFormula || formulas.GetDataTables().Any(static x => x.IsDirty))
                         return true;
                 }
 
@@ -685,7 +702,7 @@ namespace ClosedXML.Excel.CalcEngine
             return formula switch
             {
                 { IsDynamic: true } => formula.GetSpillRange(point),
-                { Type: FormulaType.Array } => formula.Range,
+                { Type: FormulaType.Array or FormulaType.DataTable } => formula.Range,
                 _ => new Area(point)
             };
         }
@@ -713,6 +730,9 @@ namespace ClosedXML.Excel.CalcEngine
                 var tree = DependencyTree.CreateFrom(wb, skipUnparsable, _hasLoadedResults);
                 foreach (var (sheet, area) in _pendingChanges)
                     tree.MarkDirty(new SheetArea(sheet.Name, area));
+
+                foreach (var (sheet, area) in _pendingSpillChanges)
+                    tree.MarkSpillsDirty(new SheetArea(sheet.Name, area));
 
                 if (HasChangedTables)
                 {
@@ -1033,12 +1053,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Mark the dynamic array formulas that need a cell of the area for their spill as dirty.
+        /// Mark the formulas that need a cell of the area for a spill range as dirty.
         /// </summary>
         internal void MarkSpillsDirty(XLWorksheet sheet, Area area)
         {
             OnContentChanged();
-            _dependencyTree?.MarkSpillsDirty(new SheetArea(sheet.Name, area));
+            if (_dependencyTree is not null)
+                _dependencyTree.MarkSpillsDirty(new SheetArea(sheet.Name, area));
+            else if (_hasLoadedResults && _hasDataTable)
+                _pendingSpillChanges.Add((sheet, area));
         }
 
         /// <summary>
@@ -1048,11 +1071,27 @@ namespace ClosedXML.Excel.CalcEngine
         private (Area OldRange, Area NewRange) ApplyDynamicFormula(XLCellFormula formula, Point point, XLWorksheet sheet, string? recalculateSheetName)
         {
             Debug.Assert(_dependencyTree is not null);
+            var (spillArea, values) = CalculateSpill(formula, point, sheet, recalculateSheetName, whatIf: null);
+            _dependencyTree.SetSpillArea(new SheetPoint(sheet.Name, point), formula, spillArea);
+            var oldRange = sheet.Internals.CellsCollection.FormulaSlice.Spills.SetValues(point, formula, values);
+            return (oldRange, formula.GetSpillRange(point));
+        }
+
+        /// <summary>
+        /// Calculate the result of a dynamic array formula, but do not change the cells.
+        /// </summary>
+        /// <returns>
+        /// The area that the result needs and the values. If a different cell, a merged range or a table blocks the area, or if the
+        /// result is too large, the only value is <c>#SPILL!</c>.
+        /// </returns>
+        private (Area SpillArea, XLCellValue[,] Values) CalculateSpill(XLCellFormula formula, Point point, XLWorksheet sheet, string? recalculateSheetName, WhatIf? whatIf)
+        {
             var ctx = new CalcContext(this, _culture, sheet.Cell(point.Row, point.Column))
             {
                 IsArrayCalculation = true,
                 IsArrayFormula = true,
-                RecalculateSheetName = recalculateSheetName
+                RecalculateSheetName = recalculateSheetName,
+                WhatIf = whatIf
             };
             var array = EvaluateArray(formula.A1, ctx);
             var spills = sheet.Internals.CellsCollection.FormulaSlice.Spills;
@@ -1063,7 +1102,7 @@ namespace ClosedXML.Excel.CalcEngine
                 (long)array.Width * array.Height <= SpillTracker.MaxCells)
             {
                 spillArea = new Area(point.Row, point.Column, point.Row + array.Height - 1, point.Column + array.Width - 1);
-                if (spillArea == new Area(point) || !spills.IsBlocked(point, formula, spillArea))
+                if (spillArea == new Area(point) || !(whatIf?.IsBlocked(sheet, point, formula, spillArea) ?? spills.IsBlocked(point, formula, spillArea)))
                 {
                     // Read all values before the first change of a cell. The read of a dirty cell stops the calculation.
                     values = ctx.AllocateArray<XLCellValue>(array.Height, array.Width);
@@ -1076,10 +1115,36 @@ namespace ClosedXML.Excel.CalcEngine
                 }
             }
 
-            values ??= new XLCellValue[,] { { XLError.Spill } };
-            _dependencyTree.SetSpillArea(new SheetPoint(sheet.Name, point), formula, spillArea);
-            var oldRange = spills.SetValues(point, formula, values);
-            return (oldRange, formula.GetSpillRange(point));
+            return (spillArea, values ?? new XLCellValue[,] { { XLError.Spill } });
+        }
+
+        /// <summary>
+        /// Calculate the values of all cells of a formula for the input values of a data table, but do not change the cells.
+        /// </summary>
+        internal XLCellValue[,] CalculateValues(XLCellFormula formula, Point point, XLWorksheet sheet, string? recalculateSheetName, WhatIf whatIf)
+        {
+            if (formula.IsDynamic)
+                return CalculateSpill(formula, point, sheet, recalculateSheetName, whatIf).Values;
+
+            if (formula.Type == FormulaType.Normal)
+            {
+                var address = new XLAddress(sheet, point.Row, point.Column, true, true);
+                return new[,] { { EvaluateFormula(formula.A1, sheet.Workbook, sheet, address, recalculateSheetName: recalculateSheetName, whatIf: whatIf).ToCellValue() } };
+            }
+
+            var range = formula.Range;
+            var masterCell = sheet.Cell(point.Row, point.Column);
+            var array = EvaluateArrayFormula(formula.A1, masterCell, recalculateSheetName, whatIf).Broadcast(range.Height, range.Width);
+            var ctx = new CalcContext(this, _culture, masterCell);
+            var values = ctx.AllocateArray<XLCellValue>(range.Height, range.Width);
+            for (var row = 0; row < range.Height; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                for (var column = 0; column < range.Width; ++column)
+                    values[row, column] = array[row, column].ToCellValue();
+            }
+
+            return values;
         }
 
         private void ApplyFormula(XLCellFormula formula, Point appliedPoint, XLWorksheet sheet, ValueSlice valueSlice, string? recalculateSheetName)
@@ -1121,7 +1186,10 @@ namespace ClosedXML.Excel.CalcEngine
             }
             else
             {
-                throw new NotImplementedException($"Evaluation of formula type '{formula.Type}' is not supported.");
+                Debug.Assert(formula.Type == FormulaType.DataTable && _dependencyTree is not null);
+                var values = DataTableCalculation.Calculate(this, _culture, _dependencyTree, formula, sheet, recalculateSheetName);
+                foreach (var point in formula.Range)
+                    valueSlice.SetCellValue(point, values[point.Row - formula.Range.TopRow, point.Column - formula.Range.LeftColumn]);
             }
         }
 
@@ -1137,6 +1205,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="recalculateSheetName">
         /// If set, calculation  will allow dirty reads from other sheets than the passed one.
         /// </param>
+        /// <param name="whatIf">The input values of a data table, or <c>null</c>.</param>
         /// <returns>The value of the expression.</returns>
         /// <remarks>
         /// If you are going to evaluate the same expression several times,
@@ -1144,14 +1213,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// method and then using the Expression.Evaluate method to evaluate
         /// the parsed expression.
         /// </remarks>
-        internal ScalarValue EvaluateFormula(string expression, XLWorkbook? wb = null, XLWorksheet? ws = null, IXLAddress? address = null, bool recursive = false, string? recalculateSheetName = null)
+        internal ScalarValue EvaluateFormula(string expression, XLWorkbook? wb = null, XLWorksheet? ws = null, IXLAddress? address = null, bool recursive = false, string? recalculateSheetName = null, WhatIf? whatIf = null)
         {
             if (wb is not null)
                 CalculateSpills(wb);
 
             var ctx = new CalcContext(this, _culture, wb, ws, address, recursive)
             {
-                RecalculateSheetName = recalculateSheetName
+                RecalculateSheetName = recalculateSheetName,
+                WhatIf = whatIf
             };
             var result = EvaluateFormula(expression, ctx);
             if (ctx.UseImplicitIntersection)
@@ -1171,7 +1241,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Evaluates a formula without implicit intersection of the result. A reference stays a reference, and an
-        /// array stays an array. As <see cref="EvaluateFormula(string, XLWorkbook?, XLWorksheet?, IXLAddress?, bool, string?)"/>
+        /// array stays an array. As <see cref="EvaluateFormula(string, XLWorkbook?, XLWorksheet?, IXLAddress?, bool, string?, WhatIf?)"/>
         /// with <c>recursive</c>, the engine calculates a dirty cell that the formula reads first.
         /// </summary>
         internal AnyValue EvaluateFormulaWithoutIntersection(string expression, XLWorksheet ws, IXLAddress? address)
@@ -1181,13 +1251,14 @@ namespace ClosedXML.Excel.CalcEngine
             return EvaluateFormula(expression, ctx);
         }
 
-        private Array EvaluateArrayFormula(string expression, XLCell masterCell, string? recalculateSheetName)
+        private Array EvaluateArrayFormula(string expression, XLCell masterCell, string? recalculateSheetName, WhatIf? whatIf = null)
         {
             var ctx = new CalcContext(this, _culture, masterCell)
             {
                 IsArrayCalculation = true,
                 IsArrayFormula = true,
-                RecalculateSheetName = recalculateSheetName
+                RecalculateSheetName = recalculateSheetName,
+                WhatIf = whatIf
             };
             return EvaluateArray(expression, ctx);
         }

@@ -166,9 +166,14 @@ public class FormulaTextFunctionTests
         var formula = isRowDataTable is { } isRow
             ? XLCellFormula.DataTable1D(range, new Point(1, 1), false, isRow)
             : XLCellFormula.DataTable2D(range, new Point(1, 1), false, new Point(2, 1), false);
-        ws.Internals.CellsCollection.FormulaSlice.SetArray(formula.Range, formula);
+        ws.Internals.CellsCollection.FormulaSlice.Set(formula.Range.FirstPoint, formula);
         ws.Cell("H1").FormulaA1 = "FORMULATEXT(C3)";
+        ws.Cell("H2").FormulaA1 = "ISFORMULA(C3)";
+        ws.Range("I1:J2").FormulaArrayA1 = "FORMULATEXT(C3:D4)";
         Assert.AreEqual(expected, ws.Cell("H1").Value);
+        Assert.AreEqual(true, ws.Cell("H2").Value);
+        Assert.AreEqual(expected, ws.Cell("I1").Value);
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("J2").Value);
     }
 
     [Test]

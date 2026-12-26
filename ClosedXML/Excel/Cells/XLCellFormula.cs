@@ -29,7 +29,7 @@ namespace ClosedXML.Excel
     {
         /// <summary>
         /// This is only a placeholder, so the data table formula looks like array formula for saving code.
-        /// First argument is replaced by value from current row, second is replaced by value from current column.
+        /// The first argument of a table with two inputs is <see cref="Input2"/>, the second one is <see cref="Input1"/>.
         /// </summary>
         private const string DataTableFormulaFormat = "{{TABLE({0},{1}}}";
 
@@ -67,7 +67,7 @@ namespace ClosedXML.Excel
         /// <para>
         /// If data table is in row (i.e. the value returns <c>true</c>) that means it calculates values in a row,
         /// it takes formula from a cell from a column one less than its range and replaces the input cell with value
-        /// at the intersection of current cell column and the top row of the range. When data table is a column, it works
+        /// at the intersection of current cell column and the row above the range. When data table is a column, it works
         /// pretty much same, except axis are reversed.
         /// </para>
         /// <para>
@@ -79,8 +79,8 @@ namespace ClosedXML.Excel
         internal Boolean IsRowDataTable => _flags.HasFlag(FormulaFlags.Is1DRow);
 
         /// <summary>
-        /// True, if data table is 2D and uses both inputs. Input1 is replaced by
-        /// value from current row, input2 is replaced by a value from current column.
+        /// True, if data table is 2D and uses both inputs. Input1 gets the value above the table in the
+        /// current column. Input2 gets the value to the left of the table in the current row.
         /// This property is meaningless, if called for non-data-table formula.
         /// </summary>
         internal Boolean Is2DDataTable => _flags.HasFlag(FormulaFlags.Is2D);
@@ -95,7 +95,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Returns a cell that 2D data table formula uses as a variable to replace with values
-        /// for the actual table. The value is taken from the top of range of the current column.
+        /// for the actual table. The value is to the left of the table in the current row.
         /// Must be present for 2D, even if input marked as deleted.
         /// This property is meaningless, if called for non-data-table formula.
         /// </summary>
@@ -384,6 +384,10 @@ namespace ClosedXML.Excel
 
         public void RenameSheet(Point origin, string oldSheetName, string newSheetName)
         {
+            // The input cells of a data table are always in the sheet of the data table.
+            if (Type == FormulaType.DataTable)
+                return;
+
             var a1 = A1;
             var res = FormulaConverter.ModifyA1(a1, newSheetName, origin.Row, origin.Column, new RenameRefModVisitor
             {

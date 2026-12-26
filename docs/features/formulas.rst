@@ -653,4 +653,22 @@ these values. It does not open the different workbook.
 Data table
 ==========
 
-Data table formulas can be read and written, but manipulation doesn't work.
+A data table ("What-if analysis") has the results of a formula for different values of one or two input cells. ClosedXML
+reads, calculates and writes data tables. It has no method that creates one.
+
+* The calculation does not change the input cells.
+* The calculation uses the input value in each formula between the input cell and the formula of the table.
+* A formula with a random number has a different result for each input value. So a simulation can use a blank input cell.
+* The calculation mode "Automatic except for data tables" has no effect in ClosedXML.
+* If the input cell is in the spill range of a dynamic array formula, the other cells of the range keep their values. The result
+  of Excel for this case is not known.
+* If the input cell was deleted, the values above the table or beside it have no effect.
+* A data table that needs the results of a different data table throws ``NotImplementedException``, if the input cell can
+  change these results. The cells below and to the right of a dynamic array formula can change with its spill range. So a
+  different data table in these cells also causes the exception, if the input cell changes the dynamic array formula.
+* The same exception occurs if the different data table uses a random number, ``INDIRECT`` or ``OFFSET``.
+* If two dynamic array formulas need the same cell only for an input value, the calculation throws the same exception. In
+  Excel, the order of the calculation selects the formula that gets the cell.
+* A change of a cell that the table uses makes the table dirty, also after a load. If the table throws, a read of a different
+  dirty formula can also throw, as for each formula that ClosedXML cannot calculate. ``RecalculateAllFormulas(failed)`` does
+  not throw for such a table.
