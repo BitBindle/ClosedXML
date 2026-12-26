@@ -408,7 +408,7 @@ public class TableRenameTests
         }, "D2"),
     ];
 
-    private const string Formula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+";
+    private const string Formula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+[[ z]]+[1]!T[[ z]]+";
 
     private static void SetFormulas(IXLWorksheet ws, string column)
     {
@@ -435,6 +435,24 @@ public class TableRenameTests
 
         var field = (XLTableField)wb.Table("T").Fields.Last();
         Assert.AreEqual(Formula + expectedCell, field.GetCalculatedColumnFormula()?.Text);
+    }
+
+    [Test]
+    [Issue("317")]
+    public void Sort_that_moves_a_column_out_of_a_removed_table_does_not_change_formulas()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { ("Z", "B", "C"), (1, 2, 3), (4, 5, 6) });
+        var table = ws.Range("A1:B3").CreateTable("T");
+        ws.Cell("F1").FormulaA1 = "SUM(T[Z])";
+        ws.Tables.Remove("T");
+
+        ws.Range("A1:C3").SortLeftToRight();
+
+        Assert.AreEqual("B,C,Z", string.Join(',', ws.Cells("A1:C1").Select(cell => cell.Value)));
+        Assert.AreEqual("SUM(T[Z])", ws.Cell("F1").FormulaA1);
+        GC.KeepAlive(table);
     }
 
     [Test]
