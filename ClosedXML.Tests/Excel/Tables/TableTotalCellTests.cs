@@ -216,6 +216,30 @@ public class TableTotalCellTests
         Assert.AreEqual(((XLCellValue)"=SUM(T[Z])", (XLCellValue)"=SUM(T[Z])!"), (ws.Cell("F2").Value, ws.Cell("F3").Value));
     }
 
+    [Test]
+    [Issue("230")]
+    public void New_total_in_a_cell_of_an_array_formula_changes_the_totals_of_all_its_cells([Values] bool setsFunction)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        var ws = table.Worksheet;
+        table.ShowTotalsRow = true;
+
+        // A table does not accept an array formula with more than one cell, but a file can have one.
+        ws.Tables.Remove("T");
+        ws.Range("A5:B5").FormulaArrayA1 = "7";
+        ws.Tables.Add(table);
+        if (setsFunction)
+            table.Field("A").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        else
+            table.Field("A").TotalsRowLabel = "x";
+
+        Assert.False(ws.Cell("B5").HasFormula);
+        Assert.AreEqual(
+            (setsFunction ? XLTotalsRowFunction.Sum : XLTotalsRowFunction.None, XLTotalsRowFunction.None),
+            (table.Field("A").TotalsRowFunction, table.Field("B").TotalsRowFunction));
+    }
+
     private static readonly TestCaseData[] FormulaWrites =
     [
         Write("A1 formula", ws => ws.Cell("B5").FormulaA1 = "MAX(B2:B4)"),

@@ -390,6 +390,53 @@ public class TableRenameTests
         Assert.AreEqual(expected, field.GetCalculatedColumnFormula()?.Text);
     }
 
+    private static readonly TestCaseData[] MovesOfColumnFormula =
+    [
+        ColumnChange("Insert of a row above the first data row", ws => ws.Row(2).InsertRowsAbove(1), "C2"),
+        ColumnChange("Insert of a column", ws => ws.Column(1).InsertColumnsBefore(2), "E2"),
+        ColumnChange("Insert of a column in the table", ws => ws.Column(2).InsertColumnsBefore(1), "D2"),
+        ColumnChange("Resize to a different first row", ws =>
+        {
+            ws.Cell("A2").Value = " z";
+            ws.Table("T").Resize("A2:B4");
+        }, "C3"),
+        ColumnChange("New formula of the cells", ws => SetFormulas(ws, "D"), "D2"),
+        ColumnChange("New formula of the cells without the first row", ws =>
+        {
+            SetFormulas(ws, "D");
+            ws.Row(2).InsertRowsAbove(1);
+        }, "D2"),
+    ];
+
+    private const string Formula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+";
+
+    private static void SetFormulas(IXLWorksheet ws, string column)
+    {
+        for (var row = 2; row <= 4; ++row)
+            ws.Cell(row, "B").FormulaA1 = $"{Formula}{column}{row}";
+    }
+
+    [TestCaseSource(nameof(MovesOfColumnFormula))]
+    [Issue("317")]
+    public void Move_of_the_formula_of_a_column_keeps_the_text_of_its_structured_references(Action<IXLWorksheet> move, string expectedCell)
+    {
+        using var file = new MemoryStream();
+        using (var source = new XLWorkbook())
+        {
+            var sheet = source.AddWorksheet("S");
+            sheet.Cell("A1").InsertData(new object[] { (" z", "B"), (1, 2), (4, 5), (7, 8) }).CreateTable("T");
+            sheet.Cell("H10").InsertData(new object[] { ("X", "Y"), (1, 2) }).CreateTable("Other");
+            SetFormulas(sheet, "C");
+            source.SaveAs(file);
+        }
+
+        using var wb = new XLWorkbook(file);
+        move(wb.Worksheet("S"));
+
+        var field = (XLTableField)wb.Table("T").Fields.Last();
+        Assert.AreEqual(Formula + expectedCell, field.GetCalculatedColumnFormula()?.Text);
+    }
+
     [Test]
     [Issue("317")]
     public void Table_cannot_get_the_name_of_two_equal_names([Values("T", "t")] string name)
