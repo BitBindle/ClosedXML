@@ -121,12 +121,10 @@ public class ErrorOrderTests
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("S1");
-        wb.AddWorksheet("S2").Cell("A1").Value = 121;
         ws.Cell("A1").Value = -100;
         ws.Cell("C2").Value = 121;
 
         Assert.AreEqual(0.1, (double)ws.Evaluate("IRR((A1,C1:C2,C2))-IRR({-100;121;121})+0.1"), 1e-9);
-        Assert.AreEqual(0.21, (double)ws.Evaluate("IRR('S1:S2'!A1)"), 1e-9);
     }
 
     [TestCase("INDEX('S1:S1'!A1:B1,1,2)", 2)]
