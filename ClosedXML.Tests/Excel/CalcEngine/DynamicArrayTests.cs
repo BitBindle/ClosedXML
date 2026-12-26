@@ -946,7 +946,21 @@ public class DynamicArrayTests
         Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("F1").Value);
     }
 
+    // The operator needs a cell, and the last column or row of a range is not a cell.
+    [TestCase("SUM(A:C#)")]
+    [TestCase("SUM(1:3#)")]
+    public void Spill_range_of_columns_or_rows_throws(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("F1").FormulaA1 = formula;
+
+        Assert.Throws<ExpressionParseException>(() => _ = ws.Cell("F1").Value);
+        Assert.AreEqual(formula, ws.Cell("F1").FormulaA1);
+    }
+
     [TestCase("SUM(C1#:D1)", "SUM(_xlfn.ANCHORARRAY(C1):D1)", 16)]
+    [TestCase("SUM(D1:C1#)", "SUM(D1:_xlfn.ANCHORARRAY(C1))", 16)]
     [TestCase("SUM(C1# C3:C9)", "SUM(_xlfn.ANCHORARRAY(C1) C3:C9)", 3)]
     [TestCase("SUM('My sheet''s'!$C$1#)", "SUM(_xlfn.ANCHORARRAY('My sheet''s'!$C$1))", 6)]
     [TestCase("SUM(anchor#)", "SUM(_xlfn.ANCHORARRAY(anchor))", 6)]

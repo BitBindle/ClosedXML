@@ -102,7 +102,7 @@ namespace ClosedXML.Excel
                     return TransformedSymbol.CopyOriginal(ctx.Formula, range);
 
                 return isLost
-                    ? KeepOuterSpaces(ctx, range, XLHelper.RefError)
+                    ? TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError)
                     : base.StructureReference(ctx, range, area, firstColumn, lastColumn);
             }
 
@@ -112,7 +112,7 @@ namespace ClosedXML.Excel
                     return TransformedSymbol.CopyOriginal(ctx.Formula, range);
 
                 return isLost
-                    ? KeepOuterSpaces(ctx, range, XLHelper.RefError)
+                    ? TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError)
                     : base.StructureReference(ctx, range, table, area, firstColumn, lastColumn);
             }
 

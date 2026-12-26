@@ -316,6 +316,10 @@ public class TableFieldChangeTests
     [TestCase(" a", "SUM(T[[ a]])")]
     [TestCase("a ", "SUM(T[[a ]])")]
     [TestCase("a  b", "SUM(T[a  b])")]
+    [TestCase("x:y", "SUM(T[[x:y]])")]
+    [TestCase(":", "SUM(T[[:]])")]
+    [TestCase("\u00A0", "SUM(T[\u00A0])")]
+    [TestCase("\n", "SUM(T[\n])")]
     [TestCase("a,b", "SUM(T[a,b])")]
     [TestCase("2024", "SUM(T[2024])")]
     [TestCase("a\nb", "SUM(T[a\nb])")]
@@ -347,8 +351,8 @@ public class TableFieldChangeTests
         Assert.AreEqual("ROWS([A])", loadedSheet.Cell("A2").FormulaA1);
     }
 
-    [TestCase("A:B")]
     [TestCase(" ")]
+    [TestCase("  ")]
     [Issue("230")]
     public void Reference_that_cannot_have_the_new_name_becomes_an_error(string name)
     {
@@ -393,7 +397,7 @@ public class TableFieldChangeTests
 
     [Test]
     [Issue("230")]
-    public void New_result_that_a_reference_cannot_have_gives_an_error([Values("x:y", " ")] string result, [Values] bool recalculatesAll)
+    public void New_result_that_a_reference_cannot_have_gives_an_error([Values(" ", "  ")] string result, [Values] bool recalculatesAll)
     {
         using var wb = new XLWorkbook();
         var ws = CreateTable(wb).Worksheet;
@@ -420,6 +424,7 @@ public class TableFieldChangeTests
 
     [TestCase("n", "SUBTOTAL(109,[n])")]
     [TestCase("a b", "SUBTOTAL(109,[a b])")]
+    [TestCase("Q1: Sales", "SUBTOTAL(109,[[Q1: Sales]])")]
     [TestCase(" z", "SUBTOTAL(109,[[ z]])")]
     [TestCase("it's [1] #2", "SUBTOTAL(109,[it''s '[1'] '#2])")]
     [Issue("230")]
@@ -550,7 +555,7 @@ public class TableFieldChangeTests
 
     [Test]
     [Issue("230")]
-    public void Reference_that_cannot_have_the_new_name_does_not_use_the_next_field_with_the_old_name([Values("x:y", " ")] string name)
+    public void Reference_that_cannot_have_the_new_name_does_not_use_the_next_field_with_the_old_name([Values(" ", "  ")] string name)
     {
         using var wb = new XLWorkbook();
         var table = CreateTableWithSums(wb);
@@ -822,7 +827,7 @@ public class TableFieldChangeTests
         var ws = CreateTable(wb).Worksheet;
         ws.Cell("F1").FormulaA1 = formula;
 
-        ws.Cell("A1").InsertData(new object[] { ("x:y", "A") });
+        ws.Cell("A1").InsertData(new object[] { (" ", "A") });
 
         Assert.AreEqual(expected, ws.Cell("F1").FormulaA1);
     }
