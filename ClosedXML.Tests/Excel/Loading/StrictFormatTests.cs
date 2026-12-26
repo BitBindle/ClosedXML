@@ -127,6 +127,8 @@ internal class StrictFormatTests
     [TestCase("1", "yyyy-mm-dd", "1900-02-29", 60)]
     [TestCase("1", "yyyy-mm-dd", "1900-02-29T12:00:00Z", 60.5)]
     [TestCase("1", "[h]:mm", "1900-02-29T12:00:00", 60.5)]
+    // An elapsed time in a later section also shows a duration.
+    [TestCase("0", "[=0]0;[h]:mm", "1899-12-31T06:00:00", 1.25)]
     // A format with a day or a year shows a date.
     [TestCase("0", "hh:mm dd/mm/yyyy", "1900-01-01T12:00:00", 1.5)]
     // ECMA-376 does not define a duration. According to the source code of openpyxl, Excel writes it.
