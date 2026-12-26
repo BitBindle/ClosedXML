@@ -50,6 +50,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("LOOKUP(2,-Calculated,B1:B2)", "A1:A5", "B1:B1048576")]
         [TestCase("LOOKUP(2,LET(x,A1:A5,-x),B1:B2)", "A1:A5", "B1:B1048576")]
         [TestCase("LOOKUP(2,A1#,B1:B2)", "A1", "B1:B1048576")]
+        // A function that returns a reference can also return an array that is longer than each of its ranges.
+        [TestCase("LOOKUP(3,CHOOSE({1,2,3},A1,A2,A3),B1:B2)", "A1", "A2", "A3", "B1:B1048576")]
+        [TestCase("LOOKUP(3,IF(H1,A1:A2,{1,2,3}),B1:B2)", "H1", "A1:A2", "B1:B3")]
+        [TestCase("LOOKUP(3,A1:A2:A5,B1:B2)", "A1:A5", "B1:B5")]
         // A function can return a part of its area.
         [TestCase("LOOKUP(3,A1:A5,INDEX(B1:C9,1,0))", "A1:A5", "B1:G13")]
         [TestCase("LOOKUP(3,A1:A5,Part)", "A1:A5", "B1:G13")]
@@ -415,14 +419,16 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(50, ws.Cell("D1").Value);
         }
 
-        [Test]
+        [TestCase("LOOKUP(3,A1:A3,B1:B2)")]
+        [TestCase("LOOKUP(3,CHOOSE({1,2,3},A1,A2,A3),B1:B2)")]
+        [TestCase("LOOKUP(3,IF(H1,A1:A2,{1,2,3}),B1:B2)")]
         [Issue("403")]
-        public void Mark_dirty_affects_lookup_with_short_result_range()
+        public void Mark_dirty_affects_lookup_with_short_result_range(string formula)
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
             ws.Cell("A1").InsertData(new[] { new[] { 1, 10 }, new[] { 2, 20 }, new[] { 3, 30 } });
-            ws.Cell("D1").FormulaA1 = "LOOKUP(3,A1:A3,B1:B2)";
+            ws.Cell("D1").FormulaA1 = formula;
             Assert.AreEqual(30, ws.Cell("D1").Value);
 
             // B3 is outside of the written result range, but LOOKUP reads it.

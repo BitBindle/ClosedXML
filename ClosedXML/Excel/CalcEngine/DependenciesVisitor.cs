@@ -370,14 +370,26 @@ namespace ClosedXML.Excel.CalcEngine
             if (node.Parameters[2].Accept(context, this) is not { } resultAreas)
                 return;
 
-            var length = context.HasSpillReference
-                ? XLHelper.MaxRowNumber
-                : searchedAreas is not null ? GetLength(searchedAreas) : GetMaxLength(context, node.Parameters[1]);
+            var length = context.HasSpillReference ? XLHelper.MaxRowNumber : GetSearchedLength();
 
             // The result range can be a part of the area. A structured reference gives more than one area if only the calculation
             // can find its column.
             var isPart = GetReferenceNode(context, node.Parameters[2]) is null || resultAreas.Count > 1;
             context.AddAreas(resultAreas.Select(x => new SheetArea(x.Name, Extend(x.Area))).ToList());
+
+            int GetSearchedLength()
+            {
+                var searched = node.Parameters[1];
+                if (searchedAreas is null)
+                    return GetMaxLength(context, searched);
+
+                var isReference = searched is BinaryNode { Operation: BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection } ||
+                                  GetReferenceNode(context, searched) is not null;
+                var areasLength = GetLength(searchedAreas);
+
+                // A function that can return a reference can also return a longer array, e.g. CHOOSE({1,2,3},A1,A2,A3).
+                return isReference ? areasLength : Math.Max(areasLength, GetMaxLength(context, searched));
+            }
 
             Area Extend(Area area)
             {
