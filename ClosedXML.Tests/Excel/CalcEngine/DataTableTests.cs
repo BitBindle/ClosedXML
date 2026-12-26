@@ -253,7 +253,7 @@ public class DataTableTests
         Assert.That(() => wb.Worksheet(1).Cell("B4").Value, Throws.InstanceOf<OperationCanceledException>());
     }
 
-    private static XLWorkbook CreateWorkbook(LoadOptions? options = null)
+    private static XLWorkbook CreateWorkbook(LoadOptions options = null)
     {
         var wb = new XLWorkbook(options ?? new LoadOptions());
         var ws = (XLWorksheet)wb.AddWorksheet();
