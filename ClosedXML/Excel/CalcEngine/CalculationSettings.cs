@@ -22,7 +22,7 @@ internal enum CalculationSettings
     CalculationMode = 2,
 
     /// <summary>
-    /// The file of the workbook is a result of <c>CELL</c>.
+    /// The file of the workbook is a result of <c>CELL</c>. <c>INDIRECT</c> compares its name with the name in the text.
     /// </summary>
     FileName = 4,
 

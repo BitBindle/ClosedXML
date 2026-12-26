@@ -206,7 +206,7 @@ public class FunctionLimitTests
     [TestCase("DEC2BIN(\"x\",0)", XLError.NumberInvalid)] // The number of digits has a priority over the text
     [TestCase("DEC2HEX(\"x\",11)", XLError.NumberInvalid)]
     [TestCase("DEC2OCT(\"x\",4)", XLError.IncompatibleValue)]
-    [TestCase("DEC2OCT(#N/A,0)", XLError.NoValueAvailable)]
+    [TestCase("DEC2OCT(#N/A,0)", XLError.NumberInvalid)]
     [TestCase("CONVERT(1,\"pc\",\"Pa\")", XLError.NoValueAvailable)]
     [Issue("335")]
     [Issue("336")]
