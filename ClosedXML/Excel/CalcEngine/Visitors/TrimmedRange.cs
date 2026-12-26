@@ -95,8 +95,9 @@ internal static partial class TrimmedRange
                (XLHelper.IsValidRow(first.Replace("$", string.Empty)) && XLHelper.IsValidRow(last.Replace("$", string.Empty)));
     }
 
+    // The first operator of A1:.A3:.A5 and of A1:.A3:B4:.C5 does not change, because the function of the second one needs two cells.
     [GeneratedRegex(
-        Start + Sheet + @"(?<first>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?<operator>\.:\.?|:\.)(?<last>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?![\w.(!?$#\\:])|" + OtherText,
+        Start + Sheet + @"(?<first>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?<operator>\.:\.?|:\.)(?<last>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?![\w.(!?$#\\]|(?::[A-Za-z0-9$]+)*(?:\.:|:\.))|" + OtherText,
         RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant)]
     private static partial Regex OperatorRegex();
 

@@ -357,12 +357,9 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             if (!worksheets.TryGetWorksheet(first.ToString(), out var firstSheet) || !worksheets.TryGetWorksheet(last.ToString(), out var lastSheet))
                 return;
 
-            var isQuoted = ShouldQuote(firstSheet.Name) || ShouldQuote(lastSheet.Name);
+            var isQuoted = NameUtils.ShouldQuote(firstSheet.Name) || NameUtils.ShouldQuote(lastSheet.Name);
             var names = first == last ? firstSheet.Name : $"{firstSheet.Name}:{lastSheet.Name}";
             Replace(range.Start, GetSheetEnd(range.Start) - range.Start, isQuoted ? names.AlwaysEscapeSheetName() : names);
-
-            // The parser package does not quote TRUE and FALSE. Excel does, because they are also logical values.
-            static bool ShouldQuote(string name) => NameUtils.ShouldQuote(name.AsSpan()) || bool.TryParse(name, out _);
         }
 
         /// <summary>
