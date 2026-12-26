@@ -403,7 +403,8 @@ namespace ClosedXML.Excel
         public override string ToString() => ToString(CultureInfo.CurrentCulture);
 
         /// <summary>
-        /// Return text representation of a value in the specified culture.
+        /// Return text representation of a value in the specified culture. A date has a year of the Gregorian calendar, also if
+        /// the culture has a different calendar. The conversion of a text to a date uses the same calendar.
         /// </summary>
         public string ToString(CultureInfo culture) =>
             Type switch
@@ -413,7 +414,7 @@ namespace ClosedXML.Excel
                 XLDataType.Number => _value.ToString(culture),
                 XLDataType.Text => TextOrThrow,
                 XLDataType.Error => GetError().ToDisplayString(),
-                XLDataType.DateTime => GetDateTime().ToString(culture),
+                XLDataType.DateTime => GetDateTime().ToString(culture.WithGregorianCalendar()),
                 XLDataType.TimeSpan => GetTimeSpan().ToExcelString(culture),
                 _ => throw new InvalidOperationException()
             };

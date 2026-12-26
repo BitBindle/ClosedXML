@@ -57,6 +57,46 @@ public class CalendarOfCultureTests
         });
     }
 
+    // The filter converts the date to a text and reads the text again.
+    [TestCase("th-TH")]
+    [TestCase("fa-IR")]
+    [TestCase("ar-SA")]
+    [Issue("359")]
+    public void Text_of_a_date_is_the_same_date_again(string culture)
+    {
+        RunWithCulture(culture, () =>
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = "Date";
+            ws.Cell("A2").Value = new DateTime(2024, 3, 15);
+            ws.Cell("A3").Value = new DateTime(2024, 3, 16);
+
+            StringAssert.Contains("2024", ws.Cell("A2").GetString());
+            ws.Cell("B2").Value = ws.Cell("A2").GetString();
+            Assert.AreEqual(45366, ws.Cell("B2").GetValue<double>());
+
+            ws.Range("A1:A3").SetAutoFilter().Column(1).NotEqualTo(new DateTime(2024, 3, 15));
+            Assert.AreEqual((true, false), (ws.Row(2).IsHidden, ws.Row(3).IsHidden));
+        });
+    }
+
+    [Test]
+    [Issue("359")]
+    public void Change_of_a_culture_object_changes_the_result()
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.Value = 1.5;
+        cell.Style.NumberFormat.Format = "0.0";
+        var culture = new CultureInfo("th-TH");
+        Assert.AreEqual("1.5", cell.GetFormattedString(culture));
+
+        culture.NumberFormat.NumberDecimalSeparator = ",";
+
+        Assert.AreEqual("1,5", cell.GetFormattedString(culture));
+    }
+
     [TestCase("th-TH")]
     [TestCase("fa-IR")]
     [TestCase("ar-SA")]
