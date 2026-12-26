@@ -48,7 +48,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("BAHTTEXT(12345678901234)", "สิบสองล้านสามแสนสี่หมื่นห้าพันหกร้อยเจ็ดสิบแปดล้านเก้าแสนหนึ่งพันสองร้อยสามสิบสี่บาทถ้วน")]
         [TestCase("BAHTTEXT(99999999999999)", "เก้าสิบเก้าล้านเก้าแสนเก้าหมื่นเก้าพันเก้าร้อยเก้าสิบเก้าล้านเก้าแสนเก้าหมื่นเก้าพันเก้าร้อยเก้าสิบเก้าบาทถ้วน")]
         [TestCase("BAHTTEXT(1E15)", "หนึ่งพันล้านล้านบาทถ้วน")]
-        [TestCase("BAHTTEXT(8199021833575806)", "แปดพันหนึ่งร้อยเก้าสิบเก้าล้านสองหมื่นหนึ่งพันแปดร้อยสามสิบสามล้านห้าแสนเจ็ดหมื่นห้าพันแปดร้อยสิบบาทถ้วน")]
+        [TestCase("BAHTTEXT(8199021833575800+6)", "แปดพันหนึ่งร้อยเก้าสิบเก้าล้านสองหมื่นหนึ่งพันแปดร้อยสามสิบสามล้านห้าแสนเจ็ดหมื่นห้าพันแปดร้อยสิบบาทถ้วน")]
         [TestCase("BAHTTEXT(1E16)", "หนึ่งหมื่นล้านล้านบาทถ้วน")]
         [TestCase("BAHTTEXT(1E14)", "หนึ่งร้อยล้านล้านบาทถ้วน")]
         [TestCase("BAHTTEXT(123456)", "หนึ่งแสนสองหมื่นสามพันสี่ร้อยห้าสิบหกบาทถ้วน")]
@@ -1500,8 +1500,16 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Text_of_a_number_has_15_significant_digits(string number, string expected)
         {
             using var wb = new XLWorkbook();
-            Assert.AreEqual(expected, wb.Evaluate($"({number})&\"\""));
-            Assert.AreEqual(expected.Length, wb.Evaluate($"LEN({number})"));
+            var ws = wb.AddWorksheet();
+
+            // A formula does not have the digits after the first 15 of a number, but a cell has them.
+            if (double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                ws.Cell("A1").Value = value;
+            else
+                ws.Cell("A1").FormulaA1 = number;
+
+            Assert.AreEqual(expected, ws.Evaluate("A1&\"\""));
+            Assert.AreEqual(expected.Length, ws.Evaluate("LEN(A1)"));
         }
 
         [TestCase("-1.5&\"\"", "-1,5")]

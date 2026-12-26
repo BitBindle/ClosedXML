@@ -302,8 +302,11 @@ The functions read their arguments as Excel does:
 
   For example, ``"2,500"*1`` gives ``2500`` in the culture ``en-US``. But ``"3,7"*1``, ``"0,750"*1`` and
   ``"1,23,456"*1`` give ``#VALUE!``.
-* A text with more than 255 characters is not a number. A formula uses the first 15 digits of a text, and the other
-  digits are zeros.
+* A text with more than 255 characters is not a number.
+* A formula uses the first 15 significant digits of a number in its text. The other digits are zeros, and Excel does
+  not round the number. For example, ``=3.2999999999999998`` is ``3.29999999999999``. The same applies to a text that
+  a formula converts to a number, and to the parts of a complex number. A cell with a number keeps all digits.
+* A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.

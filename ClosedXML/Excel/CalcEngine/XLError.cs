@@ -55,6 +55,12 @@ namespace ClosedXML.Excel
         NoValueAvailable = 6,
 
         /// <summary>
+        /// <c>#GETTING_DATA</c> - Excel waits for data of an external source, e.g. for the result of a <c>CUBE</c> function.
+        /// </summary>
+        /// <remarks>ClosedXML never calculates this error. A file or a formula can contain it.</remarks>
+        GettingData = 7,
+
+        /// <summary>
         /// <c>#SPILL!</c> - The result of a dynamic array formula can't spill.
         /// </summary>
         /// <remarks>
