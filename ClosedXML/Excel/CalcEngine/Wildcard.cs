@@ -52,8 +52,8 @@ internal readonly struct Wildcard
     /// <returns>Pattern matches whole input.</returns>
     public bool Matches(ReadOnlySpan<char> input)
     {
-        if (CalculationRecorder.Current is { } recorder)
-            Record(recorder, input);
+        // The match compares the upper case of the characters. Only the one of the letter i depends on the language.
+        CalculationRecorder.Current?.LocaleIfBothHaveLetterI(_pattern, input);
 
         var pattern = _pattern.AsSpan();
         if (_pattern.Length > 255)
@@ -64,29 +64,6 @@ internal readonly struct Wildcard
 
         var (isMatch, inputEndIndex) = MatchFromStart(pattern, input, matchWholeInput: true);
         return isMatch && inputEndIndex == input.Length;
-    }
-
-    private void Record(CalculationRecorder recorder, ReadOnlySpan<char> input)
-    {
-        // The match compares the upper case of the characters. Only the one of the letter i depends on the language.
-        recorder.LocaleIfBothHaveLetterI(_pattern, input);
-
-        // Excel documents a ~ only before *, ? or ~. For another ~, the result can differ from Excel.
-        var pattern = _pattern.AsSpan();
-        for (var i = 0; i < pattern.Length; i++)
-        {
-            if (pattern[i] != '~')
-                continue;
-
-            if (i + 1 < pattern.Length && pattern[i + 1] is '*' or '?' or '~')
-            {
-                i++;
-                continue;
-            }
-
-            recorder.EngineDifference();
-            return;
-        }
     }
 
     /// <summary>

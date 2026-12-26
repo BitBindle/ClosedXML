@@ -88,7 +88,8 @@ so that the formulas that read the cell become dirty too.
 
 A loaded formula keeps the value of the file until a change of a cell that the
 formula reads. A formula that a change of an autofilter, a table or a defined
-name marks keeps the value only until this change. The first read of a formula
+name marks keeps the value only until this change. A save to a file with a new name marks each formula with ``INDIRECT`` or
+``CELL``. If the workbook has such a formula, it also marks each formula with ``OFFSET``. The first read of a formula
 value after the first change parses all formulas of the workbook one time to find
 the dependencies. A load, a change and a save without evaluation don't need this
 step. A sort by a column with formulas and an autofilter with a condition for such a
@@ -291,9 +292,9 @@ overload with records to find the formula cells that use such an operation:
 * A pattern of one of these functions that is too long after the change to a
   pattern of .NET.
 * A text whose search with one of these functions needs too much time.
-* A ``MATCH`` lookup text or a criterion longer than 255 characters.
+* A criterion of a database function longer than 255 characters, e.g. of ``DSUM``.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
-* A wildcard pattern with a ``~`` that is not followed by ``*``, ``?`` or ``~``.
+* A criterion of a database function with a ``~`` at the end and without a comparison such as ``=`` or ``<>``.
 * Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
 
 A cell gets at most one record of each kind. The records don't change the

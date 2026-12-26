@@ -329,14 +329,19 @@ The functions read their arguments as Excel does:
   ``INDEX({4,5,6},2.9999999)`` gives ``6``. The other functions remove the fraction. These are the functions with the
   rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``MAKEARRAY``,
   ``MUNIT``, ``RANDARRAY``, ``REPLACE``, ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TEXTAFTER``,
-  ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM`` and the database functions.
+  ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM``, ``XLOOKUP``, ``XMATCH`` and the database functions.
+  For a negative number, the limit of ``ADDRESS``, ``DATE``, ``TIME``, ``XLOOKUP`` and ``XMATCH`` is 2\ :sup:`-23`.
 * ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
   nearest second.
+* The year of ``DATE`` is below 10000 also if a negative month gives an earlier date. A year below 1900 gets 1900 years
+  more, and the result is not before 1900.
+* The number of digits of ``DEC2BIN`` and similar functions is from 1 to 10 also for a negative number.
 * Some functions use the default value of an optional argument that has a comma but no value. For example,
   ``FIXED(2.344,)`` gives ``2.34``. A blank cell is ``0``. These are the functions with the rule: ``ACCRINT``,
-  ``ACCRINTM``, ``ADDRESS``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``, ``DEC2OCT``,
-  ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``, ``OCT2BIN``,
-  ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and ``XIRR``.
+  ``ACCRINTM``, ``ADDRESS``, ``BASE``, ``BIN2HEX``, ``BIN2OCT``, ``CEILING.MATH``, ``DEC2BIN``, ``DEC2HEX``,
+  ``DEC2OCT``, ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``,
+  ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and
+  ``XIRR``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
 * ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For
@@ -377,6 +382,27 @@ The functions read their arguments as Excel does:
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``.
+
+The functions that search a value have these rules:
+
+* A text of more than 255 characters is ``#VALUE!`` in ``MATCH``, ``LOOKUP``, ``VLOOKUP`` and ``HLOOKUP``. The same
+  applies to ``INDIRECT`` and to the criterion of ``COUNTIF``, ``COUNTIFS``, ``SUMIF``, ``SUMIFS``, ``AVERAGEIF``,
+  ``AVERAGEIFS``, ``MAXIFS`` and ``MINIFS``.
+* The character ``~`` in a criterion is an escape only if the criterion has a wildcard. Thus ``"a~b"`` finds the text
+  ``a~b``, and ``"a~~b*"`` also finds it.
+* Only the sign of the match type of ``MATCH`` has an effect, so ``0.5`` is the same as ``1``. ``XMATCH`` and
+  ``XLOOKUP`` use the next lower number, so ``-0.5`` is the same as ``-1``.
+* The search mode ``-2`` of ``XMATCH`` and ``XLOOKUP`` finds the last one of equal items, and the mode ``2`` finds the
+  first one.
+* ``LOOKUP`` continues after the end of a short result range. A single cell continues to the right.
+
+``INDIRECT`` accepts only the text of one reference or of one name:
+
+* The text cannot have a space at the start, an equals sign or parentheses.
+* The name of a sheet needs apostrophes if it has a character such as ``;`` or ``$``, or if it is ``TRUE`` or ``FALSE``.
+* The row of a cell or of a range can have zeros at the start, e.g. ``A01`` or ``Sheet1!A01:B02``.
+* The reference can have the name of its own workbook, e.g. ``[Book1.xlsx]Sheet1!A1``. A save calculates the formula before
+  the workbook has the new file name. So the saved file has the result for the previous name.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 
