@@ -219,7 +219,6 @@ internal class XLPivotDataField : IXLPivotValue
         }
         set
         {
-            _pivotTable.RemoveAxisItems();
             switch (value)
             {
                 case XLPivotCalculationItem.Previous:
@@ -245,6 +244,8 @@ internal class XLPivotDataField : IXLPivotValue
                 default:
                     throw new UnreachableException();
             }
+
+            _pivotTable.RemoveAxisItems();
         }
     }
 

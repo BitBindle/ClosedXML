@@ -216,12 +216,12 @@ Refresh
 
 Data in the pivot cache are not updated automatically, when the data in
 a worksheet change. In order to update the data from the source, they must be
-refreshed. The content of the pivot table will be updated to reflect the new
-data. E.g.
+refreshed. The refresh updates the definition of the pivot table. E.g.
 
 * If a field was removed, it is also removed from the pivot table.
-* Calculated values in the table can change.
 * Values across row/column axis can change.
+
+The cells of the pivot table change only when Excel opens the file. See `Cells of a pivot table`_.
 
 Refresh data from the source through `IXLPivotCache.Refresh()` method.
 

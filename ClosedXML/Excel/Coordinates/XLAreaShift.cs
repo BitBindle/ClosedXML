@@ -140,13 +140,8 @@ internal sealed class XLAreaShift
     internal ReferenceArea? ShiftReference(ReferenceArea reference) => _shiftReference(reference);
 
     /// <summary>
-    /// Get the new areas of cells of the changed sheet.
-    /// </summary>
-    internal XLAreaList ShiftAreas(XLAreaList areas) => _shiftAreas(areas);
-
-    /// <summary>
-    /// Get the areas that existing cells of the changed sheet have after the shift. <see cref="ShiftAreas"/> also gives the new
-    /// cells of an insert in an area or at its edge. This method does not.
+    /// Get the areas that existing cells of the changed sheet have after the shift. The result does not have the new cells of an
+    /// insert in an area or at its edge.
     /// </summary>
     internal XLAreaList ShiftExistingCells(XLAreaList areas)
     {

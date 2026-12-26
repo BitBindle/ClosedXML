@@ -147,6 +147,7 @@ public class GetPivotDataTests
         var value = wb.Worksheet("PvOne").PivotTables.Single().Values.Single();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => value.SetBaseFieldName("Unknown"));
+        Assert.Catch(() => value.CalculationItem = (XLPivotCalculationItem)99);
 
         Assert.AreEqual(2074.5, wb.Evaluate("GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"East\")"));
     }
