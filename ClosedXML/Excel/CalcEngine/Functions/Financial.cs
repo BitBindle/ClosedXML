@@ -529,10 +529,17 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Syd(CalcContext ctx, double cost, double salvage, double life, double period)
         {
-            if (salvage < 0 || period < 1 || period > life)
+            if (salvage < 0 || !IsPositive(life) || !IsPositive(period) || IsPositive(period - life))
                 return XLError.NumberInvalid;
 
-            return (cost - salvage) * (life - period + 1) * 2 / (life * (life + 1));
+            var sumOfYears = XLMath.ToZeroIfSubnormal(life * (life + 1) / 2);
+            if (sumOfYears == 0 || !double.IsFinite(sumOfYears))
+                return XLError.DivisionByZero;
+
+            // The calculation of the remaining life loses the same digits as Excel for a very long life.
+            return XLMath.ToZeroIfSubnormal(XLMath.ToZeroIfSubnormal(cost - salvage) * (life + 1 - period) / sumOfYears);
+
+            static bool IsPositive(double number) => number > 0 && !XLMath.IsZeroAsLogical(number);
         }
 
         /// <summary>
