@@ -267,6 +267,21 @@ If you need to refresh all pivot tables, iterate over the individual caches
 from `XLWorkbook.PivotCaches` and call `IXLPivotCache.Refresh()`
 individually.
 
+Cells of a pivot table
+----------------------
+
+Only Excel writes the values of a pivot table to the cells of the sheet. A load and a save keep the cells. They have the
+values of the last refresh in Excel, also after a change of the pivot table or of its cache. Excel refreshes the pivot
+tables when it opens a file of ClosedXML.
+
+These operations clear the cells of the area that the file has for the pivot table:
+
+* a delete of the pivot table,
+* a new ``IXLPivotTable.TargetCell``, or a change of the report filters that moves the pivot table,
+* a copy of the sheet, for the cells of the copy.
+
+A new pivot table has no values until Excel opens the file.
+
 Changes of a pivot table
 ------------------------
 

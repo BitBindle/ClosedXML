@@ -41,9 +41,6 @@ internal class PivotTableDefinitionPartReader
         if (pivotTableDefinition.Location?.Reference?.Value is { } locationReference)
         {
             var locationRange = ws.Range(locationReference) ?? throw PartStructureException.InvalidAttributeFormat("ref", locationReference);
-            // The load keeps the cells of a file. A clear of part of an array formula must not stop the load.
-            using (ArrayFormulaShiftCheck.SuspendChecks(ws))
-                locationRange.Clear(XLClearOptions.All);
             target = locationRange.FirstCell();
         }
 
@@ -52,6 +49,7 @@ internal class PivotTableDefinitionPartReader
             var pt = LoadPivotTableDefinition(pivotTableDefinition, ws, pivotSource, context);
             ws.PivotTables.Add(pt);
 
+            pt.HasCellsOfFile = true;
             pt.RelId = worksheetPart.GetIdOfPart(pivotTablePart);
             pt.CacheDefinitionRelId = pivotTablePart.GetIdOfPart(cache);
         }

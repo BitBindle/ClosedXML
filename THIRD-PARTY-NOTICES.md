@@ -14,6 +14,9 @@ Excel. ClosedXML uses these parts of DnaCalc:
 - The lists of smoothing parameters, the initial state and the final state of the exponential smoothing.
 - Recorded results of Excel, in the tests.
 
+ClosedXML also uses the rules for the arguments of `GETPIVOTDATA`, in `PivotTableData.cs`. A test has the workbook with the
+recorded results of this function.
+
 The C# code is a new implementation of the rules. It is in these files of the directory
 `ClosedXML/Excel/CalcEngine/Functions`:
 

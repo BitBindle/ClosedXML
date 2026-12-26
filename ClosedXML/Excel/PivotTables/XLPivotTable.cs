@@ -62,7 +62,7 @@ namespace ClosedXML.Excel
                 var filterRows = Filters.GetSizeWithGap().Height;
                 var valuePoint = ((XLCell)value).Point;
                 var tableCorner = valuePoint.ShiftRow(filterRows);
-                Area = Area.At(tableCorner);
+                MoveTo(Area.At(tableCorner));
             }
         }
 
@@ -948,6 +948,11 @@ namespace ClosedXML.Excel
         /// </summary>
         internal uint FirstDataCol { get; set; }
 
+        /// <summary>
+        /// Does the sheet have the cells of the pivot table from the file?
+        /// </summary>
+        internal bool HasCellsOfFile { get; set; }
+
         #endregion
 
         #region Attributes of PivotTableDefinition in same order as XSD
@@ -1693,7 +1698,41 @@ namespace ClosedXML.Excel
             change();
             var newHeight = Filters.GetSizeWithGap().Height;
             if (newHeight != oldHeight)
-                Area = Area.ShiftRows(topRow + newHeight - Area.TopRow);
+                MoveTo(Area.ShiftRows(topRow + newHeight - Area.TopRow));
+        }
+
+        /// <summary>
+        /// Move the pivot table to a different area of the sheet. Excel fills the cells of the new area.
+        /// </summary>
+        internal void MoveTo(Area area)
+        {
+            if (area != Area)
+                ClearCells();
+
+            Area = area;
+        }
+
+        /// <summary>
+        /// Clear the cells that Excel filled. The cells of a new pivot table can have only values of the user, so they stay.
+        /// </summary>
+        internal void ClearCells()
+        {
+            if (!HasCellsOfFile)
+                return;
+
+            HasCellsOfFile = false;
+            ClearCells(_worksheet);
+        }
+
+        /// <summary>
+        /// Clear the cells in the area of the pivot table.
+        /// </summary>
+        /// <param name="sheet">The sheet of the pivot table, or a copy of the sheet.</param>
+        internal void ClearCells(XLWorksheet sheet)
+        {
+            // A file can have a part of an array formula in the area.
+            using (ArrayFormulaShiftCheck.SuspendChecks(sheet))
+                sheet.Range(Area).Clear(XLClearOptions.All);
         }
 
         /// <summary>

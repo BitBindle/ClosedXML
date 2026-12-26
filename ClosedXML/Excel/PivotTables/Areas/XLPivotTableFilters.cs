@@ -39,7 +39,7 @@ internal class XLPivotTableFilters : IXLPivotFields
             _pivotTable.RemoveFieldFromAxis(_fields[position].Field, XLPivotAxis.AxisPage, position);
 
         _fields.Clear();
-        _pivotTable.Area = movedArea;
+        _pivotTable.MoveTo(movedArea);
     }
 
     public Boolean Contains(String sourceName)
@@ -108,7 +108,7 @@ internal class XLPivotTableFilters : IXLPivotFields
         _pivotTable.RemoveFieldFromAxis(fieldIndex, XLPivotAxis.AxisPage, index);
         _fields.RemoveAt(index);
 
-        _pivotTable.Area = movedArea;
+        _pivotTable.MoveTo(movedArea);
     }
 
     internal IReadOnlyList<XLPivotPageField> Fields => _fields;
@@ -125,7 +125,7 @@ internal class XLPivotTableFilters : IXLPivotFields
         var filterField = new XLPivotPageField(fieldIndex);
         _fields.Add(filterField);
 
-        _pivotTable.Area = movedArea;
+        _pivotTable.MoveTo(movedArea);
         return new XLPivotTablePageField(_pivotTable, filterField);
     }
 

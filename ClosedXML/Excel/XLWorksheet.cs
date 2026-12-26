@@ -743,6 +743,10 @@ namespace ClosedXML.Excel
                 }
 
                 pivotTable.CopyTo(targetSheet.Cell(pivotTable.TargetCell.Address.CastTo<XLAddress>().WithoutWorksheet()), targetCache);
+
+                // The area of the copy is one cell until Excel fills it. Excel asks the user before it replaces other cells.
+                if (pivotTable.HasCellsOfFile)
+                    pivotTable.ClearCells(targetSheet);
             }
             foreach (var cf in ConditionalFormats)
                 cf.CopyTo(targetSheet);

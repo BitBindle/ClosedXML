@@ -332,6 +332,13 @@ namespace ClosedXML.Excel.CalcEngine
 
             AddSettings(context, node.Name);
 
+            // The function reads a cell of the pivot table, and the reference is any cell of the pivot table.
+            if (XLHelper.FunctionComparer.Equals(node.Name, "GETPIVOTDATA") && node.Parameters.Count > 1 &&
+                node.Parameters[1].Accept(context, this) is { } pivotTableAreas)
+            {
+                context.AddAreas(pivotTableAreas.Select(static x => new SheetArea(x.Name, Area.Full)).Distinct().ToList());
+            }
+
             // All other functions can have references as arguments, but not as an output value.
             foreach (var parameterNode in node.Parameters)
             {
