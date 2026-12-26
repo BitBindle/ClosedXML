@@ -150,8 +150,17 @@ internal readonly struct ComplexNumber
                 position = end;
         }
 
+        scoped var digits = text[digitsStart..position];
+        if (digits.Length > ScalarValue.MaxNumberDigits)
+        {
+            const int maxStackLength = 64;
+            var limited = digits.Length <= maxStackLength ? stackalloc char[digits.Length] : new char[digits.Length];
+            digits.CopyTo(limited);
+            ScalarValue.CutDigits(limited);
+            digits = limited;
+        }
+
         // The sign is always an ASCII character, but a culture can have a different sign.
-        var digits = text[digitsStart..position];
         number = separator == "."
             ? double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture)
             : double.Parse(digits.ToString().Replace(separator, "."), NumberStyles.Float, CultureInfo.InvariantCulture);

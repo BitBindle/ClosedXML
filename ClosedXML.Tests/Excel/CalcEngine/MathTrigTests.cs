@@ -1885,9 +1885,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(1.123456, 1E+100, ExpectedResult = 1.123456)] // Excel says 0 for anything over 2147483646
         public double Round(double number, double digits)
         {
-            // A text with 17 significant digits parses back to the same double.
-            var numberText = number.ToString("G17", CultureInfo.InvariantCulture);
-            return (double)XLWorkbook.EvaluateExpr($"ROUND({numberText}, {digits})");
+            // A formula does not have the digits after the first 15 of a number, but a cell has them.
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = number;
+            return (double)ws.Evaluate($"ROUND(A1, {digits.ToString(CultureInfo.InvariantCulture)})");
         }
 
         [TestCase(3.2, 0, ExpectedResult = 3.0)]
@@ -2982,7 +2984,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ROUNDDOWN(4.35,2)", 4.35)]
         [TestCase("ROUNDDOWN(4.1,15)", 4.1)]
         [TestCase("ROUNDDOWN(1234567890123.45,2)", 1234567890123.45)]
-        [TestCase("ROUNDDOWN(1234567890123456.5,0)", 1234567890123456)]
+        [TestCase("ROUNDDOWN(1234567890123450+6.5,0)", 1234567890123456)]
         [TestCase("TRUNC(4.35,2)", 4.35)]
         [TestCase("TRUNC(1234.567,1.9)", 1234.5)]
         [TestCase("FLOOR(0.7,0.1)", 0.7)]
@@ -3140,7 +3142,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ROUND(6E-28,27)", 1E-27)]
         [TestCase("ROUND(5E-29,27)", 0)]
         [TestCase("ROUND(1.25E-99,99)", 1E-99)]
-        [TestCase("ROUND(1.2345678901234567,28)", 1.2345678901234567)]
+        [TestCase("ROUND(1.23456789012345+6.7E-15,28)", 1.2345678901234567)]
         [TestCase("ROUND(0.1,1E300)", 0.1)]
         [TestCase("ROUND(5E15,99)", 5E15)]
         [TestCase("ROUND(0,99)", 0)]
