@@ -106,7 +106,7 @@ public class OperatorAndMathRuleTests
     }
 
     /// <summary>
-    /// A logical test and <c>SIGN</c> read a positive number below 1E-309 as zero. The comparison operators do not.
+    /// A logical test and <c>SIGN</c> read a positive number below 2^-1026 as zero. The comparison operators do not.
     /// </summary>
     [TestCase("IF(EXP(-720),1,0)", 0)]
     [TestCase("IF(0-EXP(-720),1,0)", 1)]
