@@ -933,7 +933,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// An adapter for <c>RANK</c>. The last argument is a number, any number except 0 is <c>true</c>.
+        /// An adapter for <c>RANK</c>. The last argument is a number, any number except 0 is <c>true</c>. It has no conversion
+        /// from a text.
         /// </summary>
         public static CalcEngineFunction AdaptRank(Func<CalcContext, double, AnyValue, bool, AnyValue> f)
         {
@@ -942,6 +943,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 var arg0Converted = ToNumber(args[0], ctx);
                 if (!arg0Converted.TryPickT0(out var arg0, out var err0))
                     return err0;
+
+                if (args.Length > 2 && args[2].TryPickScalar(out var order, out _) && order.IsText)
+                    return XLError.IncompatibleValue;
 
                 var arg2Converted = args.Length > 2 ? ToNumber(args[2], ctx) : 0;
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))

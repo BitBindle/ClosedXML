@@ -208,7 +208,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(angle) < 1)
                 return XLError.NumberInvalid;
 
-            return 0.5 * Math.Log((angle + 1) / (angle - 1));
+            // The quotient loses the digits of a large number.
+            return Math.Abs(1 / angle) < XLMath.MaxSeriesATanh
+                ? XLMath.ATanh(1 / angle)
+                : 0.5 * Math.Log((angle + 1) / (angle - 1));
         }
 
         private static ScalarValue Arabic(CalcContext ctx, string input)
@@ -360,7 +363,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.NumberInvalid;
 
             var n = number + chosen - 1;
-            if (n > int.MaxValue)
+            if (n >= int.MaxValue || (number == 0 && chosen > 0))
                 return XLError.NumberInvalid;
 
             var k = number - 1;
@@ -544,8 +547,22 @@ namespace ClosedXML.Excel.CalcEngine
             return XLMath.MultiplyStep(Math.Truncate(quotient), significance);
         }
 
+        /// <summary>
+        /// Remove the arguments that are one blank cell. <c>GCD</c> and <c>LCM</c> ignore them, but not the blank cells of a
+        /// larger area.
+        /// </summary>
+        /// <returns><c>false</c> when there is no other argument.</returns>
+        private static bool TryRemoveBlankCells(List<Array> arrays)
+        {
+            arrays.RemoveAll(static array => array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank);
+            return arrays.Count > 0;
+        }
+
         private static ScalarValue Gcd(CalcContext ctx, List<Array> arrays)
         {
+            if (!TryRemoveBlankCells(arrays))
+                return XLError.IncompatibleValue;
+
             var result = 0d;
             foreach (var array in arrays)
             {
@@ -609,6 +626,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Lcm(CalcContext ctx, List<Array> arrays)
         {
+            if (!TryRemoveBlankCells(arrays))
+                return XLError.IncompatibleValue;
+
             var result = 1d;
             var isTooLarge = false;
             foreach (var array in arrays)
@@ -1022,8 +1042,16 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!coefScalar.TryPickNumberOrBlank(out var coef, out var error))
                     return error;
 
-                total += coef * Math.Pow(input, initial + i * step);
-                if (double.IsInfinity(total))
+                var exponent = initial + i * step;
+                if (input == 0 && exponent == 0)
+                    return XLError.NumberInvalid;
+
+                // Excel ignores the root of a negative number.
+                var power = Math.Pow(input, exponent);
+                if (!double.IsNaN(power))
+                    total += coef * power;
+
+                if (!double.IsFinite(total))
                     return XLError.NumberInvalid;
 
                 i++;

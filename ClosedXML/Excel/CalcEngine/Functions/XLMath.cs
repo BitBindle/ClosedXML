@@ -7,7 +7,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
     {
         public static double Asinh(double x)
         {
-            return (Math.Log(x + Math.Sqrt(x * x + 1.0)));
+            // The sum loses the digits of a negative number and of a number near zero.
+            var size = Math.Abs(x);
+            const double maxSeries = 1e-4;
+
+            // The square of a larger number is too large for a double.
+            const double maxSquare = 1e150;
+            var result = size switch
+            {
+                < maxSeries => size - size * size * size / 6,
+                <= maxSquare => Math.Log(size + Math.Sqrt(size * size + 1.0)),
+                _ => Math.Log(size) + Math.Log(2)
+            };
+            return Math.CopySign(result, x);
         }
 
         public static double ACosh(double x)
@@ -15,8 +27,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return (Math.Log(x + Math.Sqrt((x * x) - 1.0)));
         }
 
+        /// <summary>
+        /// <see cref="ATanh"/> uses a series for a number that is nearer to zero than this value. The logarithm loses the
+        /// digits of a small number. The results of Excel show the change at about this value.
+        /// </summary>
+        internal const double MaxSeriesATanh = 1.0285e-4;
+
         public static double ATanh(double x)
         {
+            if (Math.Abs(x) < MaxSeriesATanh)
+                return x + x * x * x / 3;
+
             return (Math.Log((1.0 + x) / (1.0 - x)) / 2.0);
         }
 

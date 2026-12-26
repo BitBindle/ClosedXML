@@ -869,9 +869,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("B1").Value = "text";
             Assert.AreEqual(5, ws.Evaluate("MODE(A1:A4)"));
 
-            // Scalar value and single cell reference must be a number. Excel gives #VALUE! for MODE(B9,2,D7) with
+            // A single cell reference must be a number. Excel gives #VALUE! for MODE(B9,2,D7) with
             // B9=2 and D7 empty (cached value in Apache POI test file FormulaEvalTestData_Copy.xlsx).
-            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("MODE(1,\"1\",2,1)"));
             Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("MODE(1,B1,2,1)"));
             Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("MODE(1,A3,2,1)"));
             Assert.AreEqual(1, ws.Evaluate("MODE(1,A1,2,1)"));

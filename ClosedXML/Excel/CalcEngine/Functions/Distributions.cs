@@ -126,7 +126,8 @@ internal static class Distributions
 
     private static AnyValue BetaInv(double probability, double alpha, double beta, double lowerBound, double upperBound)
     {
-        if (probability is <= 0 or > 1 || alpha <= 0 || beta <= 0 || lowerBound >= upperBound)
+        // Excel does not accept the probability 1. Its documentation accepts it.
+        if (probability is <= 0 or >= 1 || alpha <= 0 || beta <= 0 || lowerBound >= upperBound)
             return XLError.NumberInvalid;
 
         // The ratio is infinite at the upper bound.
@@ -199,9 +200,14 @@ internal static class Distributions
         if (x < 0 || lambda <= 0)
             return XLError.NumberInvalid;
 
+        // Excel has an error for an exponent that is too large for a double, not the limit of the function.
+        var exponent = -lambda * x;
+        if (double.IsInfinity(exponent))
+            return XLError.NumberInvalid;
+
         return cumulative
-            ? -SpecialFunctions.ExpMinusOne(-lambda * x)
-            : lambda * Math.Exp(-lambda * x);
+            ? -SpecialFunctions.ExpMinusOne(exponent)
+            : lambda * Math.Exp(exponent);
     }
 
     private static ScalarValue FUpperTail(CalcContext ctx, double x, double degreesOfFreedom1, double degreesOfFreedom2)
@@ -261,6 +267,10 @@ internal static class Distributions
 
     private static AnyValue GammaDist(CalcContext ctx, double x, double alpha, double beta, bool cumulative)
     {
+        // Excel has no density for the shape 1 at the bound, but CHISQ.DIST has one for two degrees of freedom.
+        if (x == 0 && alpha == 1 && !cumulative)
+            return XLError.NumberInvalid;
+
         return GetGammaDist(x, alpha, beta, cumulative).ToAnyValue();
     }
 
@@ -272,7 +282,11 @@ internal static class Distributions
         if (x == 0)
             return cumulative ? 0 : GetDensityAtBound(alpha, 1 / beta);
 
+        // Excel has an error for a quotient that is too large for a double, not the limit of the function.
         var z = x / beta;
+        if (double.IsPositiveInfinity(z))
+            return XLError.NumberInvalid;
+
         if (z < SpecialFunctions.MinNormal)
         {
             // The quotient has no digits. The distribution is z^alpha/gamma(alpha+1) for a small z.
@@ -285,7 +299,7 @@ internal static class Distributions
         if (cumulative)
             return SpecialFunctions.IncompleteGamma(alpha, z).Lower;
 
-        return double.IsPositiveInfinity(z) ? 0 : alpha * SpecialFunctions.GammaKernel(alpha, z) / z / beta;
+        return alpha * SpecialFunctions.GammaKernel(alpha, z) / z / beta;
     }
 
     private static ScalarValue GammaInv(CalcContext ctx, double probability, double alpha, double beta)
@@ -424,6 +438,10 @@ internal static class Distributions
         if (cumulative)
             return SpecialFunctions.IncompleteBeta(successes, failures + 1, successProbability, 1 - successProbability).Lower;
 
+        // Excel has no mass for a probability of 0 or 1. Its documentation accepts them.
+        if (successProbability is 0 or 1)
+            return XLError.NumberInvalid;
+
         // The last trial is always a success.
         var trials = failures + successes;
         return Statistical.GetBinomialMass(ctx, successes, trials, successProbability) * (successes / trials);
@@ -447,6 +465,9 @@ internal static class Distributions
     private static ScalarValue TDist(CalcContext ctx, double x, double degreesOfFreedom, bool cumulative)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
+        if (degreesOfFreedom == 0 && !cumulative)
+            return XLError.DivisionByZero;
+
         if (degreesOfFreedom < 1)
             return XLError.NumberInvalid;
 
@@ -523,14 +544,19 @@ internal static class Distributions
         if (x < 0 || alpha <= 0 || beta <= 0)
             return XLError.NumberInvalid;
 
+        // The density for the shape 1 is 1/beta at the bound, but Excel returns 0.
         if (x == 0)
-            return cumulative ? 0 : GetDensityAtBound(alpha, 1 / beta);
+            return cumulative || alpha == 1 ? 0 : GetDensityAtBound(alpha, 1 / beta);
 
         // If the quotient is out of the range of a double, its logarithm still has digits.
         var z = x / beta;
         var isInRange = z >= SpecialFunctions.MinNormal && double.IsFinite(z);
         var logarithm = alpha * (Math.Log(x) - Math.Log(beta));
         var power = isInRange ? Math.Pow(z, alpha) : Math.Exp(logarithm);
+        // Excel has an error for a power that is too large for a double, not the limit of the function.
+        if (double.IsPositiveInfinity(power))
+            return XLError.NumberInvalid;
+
         if (cumulative)
             return -SpecialFunctions.ExpMinusOne(-power);
 
