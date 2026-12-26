@@ -433,6 +433,7 @@ public class Date1904SystemTests
         using var wb = CreateWorkbook();
         try
         {
+            // The calculation engine keeps the culture of its creation. A change of the date system must not create it.
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
 
             Assert.AreEqual("1,5", wb.Evaluate("1.5&\"\"").GetText());

@@ -362,7 +362,8 @@ the other date system also keeps the numbers. In both cases, a cell with a
 The functions have these rules in the 1904 date system. They agree with recorded
 results of Excel, except for ``DATE``, ``WORKDAY``, ``WORKDAY.INTL`` and
 ``COUPPCD``. For a date before 1904-01-01 in these four functions, there is no
-recorded result.
+recorded result. ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` have no recorded result
+for a negative serial date and for a text without a date.
 
 * A text with a date before 1904-01-01 is not a date, e.g.
   ``=DATEVALUE("1903-12-31")`` gives ``#VALUE!``.
