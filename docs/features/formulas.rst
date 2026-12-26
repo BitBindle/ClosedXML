@@ -643,7 +643,8 @@ these values. It does not open the different workbook.
 * A copy of a formula to a different ``XLWorkbook`` keeps its file. The formula gets the number that the target has for the same
   path. If the target does not have the file, the copy adds a link with its values. A path can be relative to the folder of the
   workbook, and the copy keeps its text.
-* If a link has no file (a DDE link or an OLE link) or if ClosedXML can't read it, a copy of the formula keeps the old number.
+* If a link has no file (DDE and OLE links), a copy of the formula keeps the old number. This also applies to a link that
+  ClosedXML can't read.
 
 Data table
 ==========

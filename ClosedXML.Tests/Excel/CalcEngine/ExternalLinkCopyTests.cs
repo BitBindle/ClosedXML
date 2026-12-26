@@ -258,7 +258,7 @@ public class ExternalLinkCopyTests
         Assert.AreEqual(2, ws.Cell("A2").Value);
     }
 
-    // The file of the target has the values 7 and 8 of A1 and A9, and the file of the source has the value 1.5 of A1.
+    // The target has the values 7 and 8 of A1 and A9. The source has the value 1.5 of A1.
     [TestCase(false, "1.5|8|2")]
     [TestCase(true, "1.5|8|2")]
     public void Copy_replaces_old_values_of_a_sheet_that_excel_could_not_read(bool isSaved, string expected)
