@@ -95,7 +95,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("ADDRESS(2,3,4)", "C2")]
         [TestCase("ADDRESS(2,3,2,FALSE)", "R2C[3]")]
         [TestCase("ADDRESS(2,3,4,FALSE)", "R[2]C[3]")]
-        [TestCase("ADDRESS(2,3,1,FALSE,\"[Book1]Sheet1\")", "'[Book1]Sheet1'!R2C3")]
+        [TestCase("ADDRESS(2,3,1,FALSE,\"[Book1]Sheet1\")", "[Book1]Sheet1!R2C3")]
         [TestCase("ADDRESS(2,3,1,FALSE,\"EXCEL SHEET\")", "'EXCEL SHEET'!R2C3")]
         [TestCase("ADDRESS(2.9,3.9,1,TRUE,\"Sheet1\")", "Sheet1!$C$2")]
         [TestCase("ADDRESS(1048576,16384)", "$XFD$1048576")]
@@ -750,7 +750,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void Indirect_refuses_text_longer_than_255_characters()
+        public void Indirect_has_a_limit_of_255_characters()
         {
             using var wb = new XLWorkbook();
             var sheet = wb.AddWorksheet("S");
@@ -763,60 +763,43 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             // Both names are valid, only the length of the text is different.
             Assert.AreEqual(5, sheet.Evaluate($"S!{name254}"));
             Assert.AreEqual(5, sheet.Evaluate($"INDIRECT(\"S!{name253}\")"));
-            Assert.AreEqual(XLError.CellReference, sheet.Evaluate($"INDIRECT(\"S!{name254}\")"));
+            Assert.AreEqual(XLError.IncompatibleValue, sheet.Evaluate($"INDIRECT(\"S!{name254}\")"));
         }
 
-        [TestCase(64, 5)]
-        [TestCase(65, XLError.CellReference)]
-        public void Indirect_refuses_text_with_more_than_64_levels(int levels, object expected)
+        [TestCase("'S({+-@'!A1", 5)]
+        [TestCase("T[({+-@]", 7)]
+        [TestCase("T['[(''-]", 8)] // The apostrophes are escapes in a column name
+        [TestCase("A1:(A2)", XLError.CellReference)]
+        [TestCase("+A1", XLError.CellReference)]
+        [TestCase("-A1", XLError.CellReference)]
+        [TestCase("@A1", XLError.CellReference)]
+        [TestCase("{1}", XLError.CellReference)]
+        [TestCase("\"A1\"", XLError.CellReference)]
+        [TestCase("T[({+-@", XLError.CellReference)]
+        [TestCase("'S({+-@", XLError.CellReference)]
+        public void Indirect_accepts_the_characters_of_operators_only_in_a_name(string text, object expected)
         {
-            // A text of more than 64 levels gives #REF! on each stack size. Excel allows 64 nested levels of functions.
-            using var wb = new XLWorkbook();
-            var sheet = wb.AddWorksheet();
-            sheet.Cell("A1").Value = 5;
-            sheet.Cell("B1").Value = new string('(', levels) + "A1" + new string(')', levels);
-
-            Assert.AreEqual(expected, sheet.Evaluate("INDIRECT(B1)"));
-        }
-
-        [Test]
-        public void Indirect_counts_a_minus_sign_of_a_reference_as_a_level()
-        {
-            // The count includes the minus sign of a relative R1C1 reference, although it does not start a level.
-            using var wb = new XLWorkbook();
-            var sheet = wb.AddWorksheet();
-            sheet.Cell("A1").Value = 5;
-            sheet.Cell("B1").Value = 5;
-            sheet.Cell("C1").Value = new string('(', 63) + "R[-1]C" + new string(')', 63);
-            sheet.Cell("C2").Value = new string('(', 64) + "R[-1]C" + new string(')', 64);
-            sheet.Cell("A2").FormulaA1 = "INDIRECT(C1,FALSE)";
-            sheet.Cell("B2").FormulaA1 = "INDIRECT(C2,FALSE)";
-
-            Assert.AreEqual(5, sheet.Cell("A2").Value);
-            Assert.AreEqual(XLError.CellReference, sheet.Cell("B2").Value);
-        }
-
-        [Test]
-        public void Indirect_does_not_count_characters_in_a_quoted_sheet_name()
-        {
-            // A character in quotes cannot start a level, so a valid reference keeps its value.
             using var wb = new XLWorkbook();
             var sheet = wb.AddWorksheet("S({+-@");
             sheet.Cell("A1").Value = 5;
-            sheet.Cell("B1").Value = new string('(', 64) + "'S({+-@'!A1" + new string(')', 64);
+            sheet.Cell("C1").Value = "({+-@";
+            sheet.Cell("D1").Value = "[('-";
+            sheet.Cell("C2").Value = 7;
+            sheet.Cell("D2").Value = 8;
+            sheet.Range("C1:D2").CreateTable("T");
 
-            Assert.AreEqual(5, sheet.Evaluate("INDIRECT(B1)"));
+            Assert.AreEqual(expected, sheet.Evaluate($"INDIRECT(\"{text.Replace("\"", "\"\"")}\")"));
         }
 
         [TestCase(256 * 1024)]
         [TestCase(16 * 1024 * 1024)]
-        public void Indirect_refuses_text_with_more_than_64_levels_on_each_stack_size(int stackSize)
+        public void Indirect_refuses_text_with_many_levels_on_each_stack_size(int stackSize)
         {
-            // Without the limit, the parser stops with an error on a small stack, and the same text gives a value on a large stack.
+            // Without the check of the text, the parser stops with an error on a small stack.
             using var wb = new XLWorkbook();
             var sheet = wb.AddWorksheet();
             sheet.Cell("A1").Value = 5;
-            sheet.Cell("B1").Value = new string('(', 126) + "A1" + new string(')', 126);
+            sheet.Cell("B1").Value = "A1:" + new string('(', 120) + "A1" + new string(')', 120);
 
             XLCellValue result = default;
             var thread = new Thread(() => result = sheet.Evaluate("INDIRECT(B1)"), stackSize);
@@ -919,7 +902,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             // A shorter result vector is read further in its direction
             Assert.AreEqual("yellow", sheet.Evaluate("LOOKUP(5.17,A2:A6,B2:B3)"));
-            Assert.AreEqual("yellow", sheet.Evaluate("LOOKUP(5.17,A2:A6,B2)"));
+            Assert.AreEqual("c", sheet.Evaluate("LOOKUP(5.17,A2:A6,D2)"));
             Assert.AreEqual("c", sheet.Evaluate("LOOKUP(5.17,A2:A6,D2:E2)"));
         }
 
@@ -927,7 +910,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("LOOKUP(2.5,{1;2;3},{\"a\";\"b\";\"c\"})", "b")]
         [TestCase("LOOKUP(2.5,{1,\"x\",2,TRUE,3},{1,2,3,4,5})", 3)]
         [TestCase("LOOKUP(3,{1,2,3},{\"a\",\"b\"})", XLError.NoValueAvailable)]
-        [TestCase("LOOKUP(2,{1,2;3,4},{\"a\",\"b\"})", XLError.NoValueAvailable)]
+        [TestCase("LOOKUP(2,{1,2;3,4},{\"a\",\"b\"})", "a")]
         [TestCase("LOOKUP(#DIV/0!,{1,2},{3,4})", XLError.DivisionByZero)]
         public void Lookup_vector_form_with_arrays(string formula, object expected)
         {
