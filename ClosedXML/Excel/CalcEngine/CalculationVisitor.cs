@@ -347,6 +347,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static int? GetSelectedArgument(CalcContext context, AnyValue condition)
         {
+            condition = ReferencesArray.ToFirstInNormalFormula(condition, context);
             if (!context.IsArrayCalculation)
                 condition = condition.ImplicitIntersection(context);
 
