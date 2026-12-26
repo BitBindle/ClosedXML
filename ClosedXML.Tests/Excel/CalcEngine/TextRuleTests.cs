@@ -124,7 +124,7 @@ public class TextRuleTests
     }
 
     [Test]
-    public void Criterion_longer_than_255_characters_is_not_number()
+    public void Criterion_longer_than_255_characters_is_value_error()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -132,7 +132,7 @@ public class TextRuleTests
         ws.Cell("B1").FormulaA1 = "COUNTIF(A1,REPT(\" \",254)&\"1\")";
         ws.Cell("B2").FormulaA1 = "COUNTIF(A1,REPT(\" \",255)&\"1\")";
         Assert.AreEqual(1, ws.Cell("B1").Value);
-        Assert.AreEqual(0, ws.Cell("B2").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("B2").Value);
     }
 
     [Test]

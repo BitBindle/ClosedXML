@@ -48,8 +48,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             return XLWorkbook.EvaluateExpr($"DATE({year},{month},{day})").GetNumber();
         }
 
-        [TestCase(10000, -32767, 3, "7269-05-03")] // Month can be [-32767..32767)
-        [TestCase(10000, -32767.1, 3, XLError.NumberInvalid)]
+        [TestCase(9999, -32767, 3, "7268-05-03")] // Month can be [-32767..32767)
+        [TestCase(9999, -32767.1, 3, XLError.NumberInvalid)]
         [TestCase(2000, 32766.9, 1, "4730-06-01")]
         [TestCase(2000, 32767, 1, XLError.NumberInvalid)]
         [TestCase(2000, 1, 32767.9, "2089-09-16")] // Day is clamped to at most 32767
@@ -58,9 +58,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(2000, 1, -32768, "1910-04-14")] // When day is < -32768, day uses 32767 value instead
         [TestCase(2000, 1, -32768.1, "2089-09-16")]
         [TestCase(2000, 1, -1E+100, "2089-09-16")]
-        [TestCase(10000, -32000, 1, "7333-04-01")] // Year is clamped to 10000
-        [TestCase(10001, -32000, 1, "7333-04-01")]
-        [TestCase(1E+100, -32000, 1, "7333-04-01")]
+        [TestCase(9999.9, -32000, 1, "7332-04-01")]
+        [TestCase(10000, -32000, 1, XLError.NumberInvalid)] // The month does not correct the year
+        [TestCase(1E+100, -32000, 1, XLError.NumberInvalid)]
         [TestCase(-1E+100, 1, 1, XLError.NumberInvalid)] // Even if year is less than int.MinValue, there is no error
         public void Date_matches_excel_behavior_for_out_of_range_arguments(double year, double month, double day, object expectedResult)
         {
