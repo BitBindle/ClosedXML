@@ -92,6 +92,8 @@ public class TrimmedRangeTests
     [TestCase("SUM(XFE1:.XFE2)", "SUM(XFE1:.XFE2)")]
     [TestCase("SUM(A1:.INDEX(B1:B3,1))", "SUM(A1:.INDEX(B1:B3,1))")]
     [TestCase("SUM(A1:A3:.A5)", "SUM(A1:A3:.A5)")]
+    [TestCase("SUM(A1:.C1#)", "SUM(A1:.C1#)")]
+    [TestCase("SUM(A1:.C10#)", "SUM(A1:.C10#)")]
     public void Formula_gets_the_function_of_the_operator(string formula, string expected)
     {
         Assert.AreEqual(expected, FormulaTransformation.FixFutureFunctions(formula, "Sheet1", new Point(1, 1)));

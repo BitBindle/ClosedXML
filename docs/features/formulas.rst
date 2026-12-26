@@ -142,9 +142,11 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   The load puts the operator ``#`` back if the
   argument is a cell or a name, e.g. ``C1#``. A loaded formula keeps ``SINGLE``.
 * The operators ``.:.``, ``.:`` and ``:.`` remove the blank rows and columns at the edges of a range,
-  e.g. ``SUM(A1.:.A10)``. The operator can be between two cells, two columns or two rows. A set of a cell
-  formula or of a defined name replaces it with the function of the file, e.g. ``_xlfn._TRO_ALL(A1:A10)``.
-  ``.:`` is ``_xlfn._TRO_LEADING`` and ``:.`` is ``_xlfn._TRO_TRAILING``.
+  e.g. ``SUM(A1.:.A10)``. The operator can be between two cells, two columns or two rows. If you set
+  ``FormulaA1`` or a defined name, ClosedXML replaces the operator with the function of the file, e.g.
+  ``_xlfn._TRO_ALL(A1:A10)``. ``.:`` is ``_xlfn._TRO_LEADING`` and ``:.`` is ``_xlfn._TRO_TRAILING``. Write the
+  function in ``FormulaR1C1``, a data validation and a conditional format, because ClosedXML does not replace
+  the operator there.
 * ``SORT``, ``SORTBY``, ``XLOOKUP`` and ``XMATCH`` use the order of texts of Excel,
   as ``IXLRange.Sort`` does. An approximate search of ``MATCH``, ``VLOOKUP``, ``HLOOKUP`` and
   ``LOOKUP`` also uses this order. See :ref:`order-of-texts`.

@@ -96,7 +96,7 @@ internal static partial class TrimmedRange
     }
 
     [GeneratedRegex(
-        Start + Sheet + @"(?<first>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?<operator>\.:\.?|:\.)(?<last>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?![\w.(!?$\\])|" + OtherText,
+        Start + Sheet + @"(?<first>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?<operator>\.:\.?|:\.)(?<last>\$?[A-Za-z]{1,3}(?:\$?[0-9]{1,7})?|\$?[0-9]{1,7})(?![\w.(!?$#\\])|" + OtherText,
         RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant)]
     private static partial Regex OperatorRegex();
 
