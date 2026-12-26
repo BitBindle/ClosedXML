@@ -373,7 +373,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (text[0] == '\'' || nameEnd < 0)
                 return true;
 
-            // The name of a table column can also have the character.
+            // The name of a table column can also have an exclamation mark.
             var name = text[..nameEnd];
             if (name.IsEmpty)
                 return false;

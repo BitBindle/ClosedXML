@@ -278,7 +278,7 @@ The functions read their arguments as Excel does:
   ``INDEX({4,5,6},2.9999999)`` gives ``6``. The other functions remove the fraction. These are the functions with the
   rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``MAKEARRAY``,
   ``MUNIT``, ``RANDARRAY``, ``REPLACE``, ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TEXTAFTER``,
-  ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM`` and the database functions.
+  ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM``, ``XLOOKUP``, ``XMATCH`` and the database functions.
 * ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
   nearest second.
 * The year of ``DATE`` is below 10000 also if a negative month gives an earlier date. A year below 1900 gets 1900 years

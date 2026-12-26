@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
@@ -13,8 +14,8 @@ internal static class SheetNameText
     /// Can the character be in a name without apostrophes?
     /// </summary>
     /// <remarks>
-    /// Excel has its own table of characters. For characters above U+00FF, this method uses the Unicode category. It refuses
-    /// some symbols that Excel accepts.
+    /// Excel has its own table of characters. The parser has the part of the table above U+00FF. It does not have the
+    /// surrogate pairs, and Excel accepts them.
     /// </remarks>
     internal static bool IsNameCharacter(char c, bool isFirst)
     {
@@ -24,11 +25,10 @@ internal static class SheetNameText
         if (c <= '\u00FF')
             return c is '\u00A1' or '\u00A4' or '\u00A7' or '\u00A8' or '\u00AA' or '\u00AD' or (>= '\u00AF' and not '\u00BB');
 
-        var category = char.GetUnicodeCategory(c);
-        if (isFirst)
-            return char.IsLetter(c) || char.IsHighSurrogate(c) || category == UnicodeCategory.LetterNumber;
+        if (char.IsSurrogate(c))
+            return true;
 
-        return !char.IsPunctuation(c) && category != UnicodeCategory.OtherNotAssigned;
+        return !NameUtils.ShouldQuote(isFirst ? [c] : ['_', c]);
     }
 
     /// <summary>

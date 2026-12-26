@@ -64,6 +64,7 @@ public class ArgumentLimitTests
     // Recorded results of Excel.
     [TestCase("MATCH(2,A1:A6,0.5)", 4)] // Only the sign of the match type has an effect
     [TestCase("MATCH(2,A1:A6,-0.5)", XLError.NoValueAvailable)]
+    [TestCase("XMATCH(0.3,{0.30000000000000004},0)", 1)]
     [TestCase("XMATCH(2.5,A1:A6,-0.5)", 2)] // The match mode is the next lower number
     [TestCase("XMATCH(2,A1:A6,-1.5)", XLError.IncompatibleValue)]
     [TestCase("XMATCH(2,{3,2,2,2,1},,-2)", 4)] // The last one of the equal items
@@ -163,6 +164,25 @@ public class ArgumentLimitTests
         ws.Cell("B1").Value = ToCellText(text);
 
         Assert.AreEqual(expected, ws.Evaluate("INDIRECT(B1)"));
+    }
+
+    // Excel accepts these characters without apostrophes, also if they are punctuation.
+    [TestCase("売上・原価")]
+    [TestCase("Plan–2024")]
+    [TestCase("Plan—2024")]
+    [TestCase("a、b")]
+    [TestCase("a「b」")]
+    [TestCase("a’b")]
+    [TestCase("a€")]
+    public void Indirect_and_address_accept_the_characters_of_excel_without_apostrophes(string sheetName)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet(sheetName);
+        ws.Cell("A1").Value = 7;
+        ws.Cell("B1").Value = $"{sheetName}!A1";
+
+        Assert.AreEqual(7, ws.Evaluate("INDIRECT(B1)"));
+        Assert.AreEqual($"{sheetName}!$A$1", ws.Evaluate($"ADDRESS(1,1,1,TRUE,\"{sheetName}\")"));
     }
 
     // A text after the last column or row is a name, also with a zero.
