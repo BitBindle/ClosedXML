@@ -53,7 +53,7 @@ namespace ClosedXML.Tests.Excel.AutoFilters
         [Issue("340")]
         public void Loaded_number_keeps_17_digits()
         {
-            Assert.AreEqual(0.12345678901234568, XLCellValue.FromText("0.12345678901234568", CultureInfo.InvariantCulture).GetNumber());
+            Assert.AreEqual(0.12345678901234568, XLCellValue.FromText("0.12345678901234568", CultureInfo.InvariantCulture, use1904DateSystem: false).GetNumber());
         }
 
         [Test]

@@ -256,12 +256,18 @@ namespace ClosedXML.Excel.IO
                     sharedItems.MinDate = minDateTicks is not null ? new DateTime(minDateTicks.Value) : null;
                     sharedItems.MaxDate = maxDateTicks is not null ? new DateTime(maxDateTicks.Value) : null;
 
-                    static long GetTicks(double number)
+                    long GetTicks(double number)
                     {
                         // A date can't have each number. Use the nearest date.
                         const double firstDate = -657434;
                         const double lastDate = 2958465;
-                        return DateTime.FromOADate(number.IsValidOADateNumber() ? number : Math.Clamp(number, firstDate, lastDate)).Ticks;
+                        if (!pivotCache.Workbook.Use1904DateSystem)
+                            return DateTime.FromOADate(number.IsValidOADateNumber() ? number : Math.Clamp(number, firstDate, lastDate)).Ticks;
+
+                        if (XLHelper.TryGetDate1904(number, out var date))
+                            return date.Ticks;
+
+                        return DateTime.FromOADate(number < 0 ? firstDate : lastDate).Ticks;
                     }
 
                     static long? Min(long? val1, long? val2)

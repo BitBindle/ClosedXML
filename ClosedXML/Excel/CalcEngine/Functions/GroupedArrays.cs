@@ -277,7 +277,7 @@ internal static class GroupedArrays
         foreach (var item in array)
         {
             ctx.ThrowIfCancelled();
-            if (!item.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out error))
+            if (!item.ToNumber(ctx).TryPickT0(out var number, out error))
                 return false;
 
             number = Math.Truncate(number);
