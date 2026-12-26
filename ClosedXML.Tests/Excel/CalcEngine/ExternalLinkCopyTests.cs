@@ -417,6 +417,69 @@ public class ExternalLinkCopyTests
         }
     }
 
+    // ClosedXML can't calculate a formula with a DDE link, but it can use its result from the file. The copy adds a link, or it
+    // adds values to the second link.
+    [Test]
+    public void Copy_keeps_the_results_of_formulas_with_other_links([Values] bool hasLink, [Values] bool hasDependencies)
+    {
+        using var source = Load(BookA);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$2";
+        using var stream = CreateFile(hasLink ? [Dde, new Link("a.xlsx", GetBook("", """<sheetData sheetId="0"/>"""))] : [Dde]);
+        using (var document = SpreadsheetDocument.Open(stream, true))
+        {
+            var cell = new Cell { CellReference = "A1", CellFormula = new CellFormula("[1]!Item"), CellValue = new CellValue("5") };
+            document.WorkbookPart!.WorksheetParts.Single().Worksheet!.GetFirstChild<SheetData>()!.AppendChild(new Row(cell) { RowIndex = 1 });
+        }
+
+        using var target = new XLWorkbook(stream);
+        var ws = target.Worksheet(1);
+        if (hasDependencies)
+        {
+            ws.Cell("C1").FormulaA1 = "1+1";
+            Assert.AreEqual(2, ws.Cell("C1").Value);
+        }
+
+        ws.Cell("B1").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+        Assert.AreEqual("[2]Sheet1!$A$2", ws.Cell("B1").FormulaA1);
+        Assert.False(ws.Cell("A1").NeedsRecalculation);
+        Assert.AreEqual(5, ws.Cell("A1").Value);
+        Assert.AreEqual(2, ws.Cell("B1").Value);
+    }
+
+    [Test]
+    public void Copy_adds_old_values_of_a_sheet_that_excel_could_not_read()
+    {
+        // The source has old values, because Excel could not read the sheet. The target has a new value for A1.
+        using var source = Load(new Link("a.xlsx", GetBook("", """<sheetData sheetId="0" refreshError="1"><row r="1"><cell r="A1"><v>7</v></cell><cell r="B1"/></row><row r="5"><cell r="A5"><v>8</v></cell></row></sheetData>""")));
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$1&\"|\"&[1]Sheet1!$A$5&\"|\"&ISBLANK([1]Sheet1!$B$1)";
+        using var target = Load(new Link("a.xlsx", GetBook("", """<sheetData sheetId="0"><row r="1"><cell r="A1"><v>1</v></cell></row></sheetData>""")));
+
+        target.Worksheet(1).Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+        Assert.AreEqual("1|8|TRUE", target.Worksheet(1).Cell("A1").Value);
+    }
+
+    [Test]
+    public void Unreadable_sheet_gets_no_values_of_a_copy()
+    {
+        // With the values of the source, the unreadable cell A9 would be blank.
+        using var source = Load(BookA);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]Sheet1!$A$1";
+        using var target = Load(new Link("a.xlsx", GetBook("", """<sheetData sheetId="0"><row r="2"><cell r="A2"><v>5</v></cell></row><row r="9"><cell r="A9"><v>unreadable</v></cell></row></sheetData>""")));
+        var ws = target.Worksheet(1);
+
+        ws.Cell("A1").CopyFrom(source.Worksheet(1).Cell("A1"));
+
+        Assert.AreEqual("[1]Sheet1!$A$1", ws.Cell("A1").FormulaA1);
+        Assert.Throws<NotImplementedException>(() => _ = ws.Cell("A1").Value);
+        using var stream = new MemoryStream();
+        target.SaveAs(stream);
+        using var document = SpreadsheetDocument.Open(stream, false);
+        var root = XElement.Load(document.WorkbookPart.ExternalWorkbookParts.Single().GetStream());
+        CollectionAssert.AreEqual(new[] { "5", "unreadable", "10" }, root.Descendants(Main + "v").Select(x => x.Value));
+    }
+
     [Test]
     public void Copy_adds_the_names_of_a_link()
     {

@@ -118,7 +118,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
             var area = node.GetNormalAddress(sheet.Worksheet);
             switch (sheet.State)
             {
-                case ExternalSheetState.NoValues:
+                case ExternalSheetState.NoValues or ExternalSheetState.Unreadable:
                     throw new NotImplementedException($"The file does not have readable values of the sheet '{sheet.Worksheet.Name}' of a different workbook.");
                 case ExternalSheetState.NotRefreshed when !sheet.HasAllCells(Area.FromRangeAddress(area)):
                     return XLError.CellReference;
@@ -171,9 +171,15 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
     internal enum ExternalSheetState
     {
         /// <summary>
-        /// The file has no cells for the sheet, or it has a value that is not readable.
+        /// The file has no cells for the sheet.
         /// </summary>
         NoValues,
+
+        /// <summary>
+        /// The file has a value for the sheet that is not readable. A formula with a missing value has a wrong result, so no formula
+        /// can use the sheet.
+        /// </summary>
+        Unreadable,
 
         /// <summary>
         /// The file has the values of the cells that the formulas need. All other cells are blank.
@@ -217,29 +223,29 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
         /// Add the cells of a different copy of the sheet. If both copies have a value for a cell, the sheet keeps its value. But if
         /// Excel could read only the other sheet, the sheet gets the value of the other one.
         /// </summary>
+        /// <remarks>
+        /// An unreadable sheet stays the same. If it had the cells of the other sheet, its unreadable cells would be blank.
+        /// </remarks>
         /// <returns><c>true</c>, if the method changed the sheet.</returns>
         internal bool AddCells(ExternalSheet other)
         {
-            // The values of a sheet that Excel could not read can be old.
-            if (other.State == ExternalSheetState.NoValues || (State == ExternalSheetState.HasValues && other.State != State))
+            if (State == ExternalSheetState.Unreadable || other.State is ExternalSheetState.NoValues or ExternalSheetState.Unreadable)
                 return false;
 
+            // The values of a sheet that Excel could not read can be old. So they do not replace a value.
             var values = Worksheet.Internals.CellsCollection.ValueSlice;
-            var replacesValues = State != other.State;
+            var replacesValues = State != other.State && State != ExternalSheetState.HasValues;
             var isChanged = replacesValues;
             if (replacesValues)
             {
-                // The sheet can have the values before an unreadable one.
-                if (State == ExternalSheetState.NoValues)
-                    values.Clear(Area.Full);
-
                 _cells.Clear();
                 State = other.State;
             }
 
             foreach (var (point, value) in other.GetCells())
             {
-                if (!replacesValues && (_cells.Contains(point) || !values.GetCellValue(point).IsBlank))
+                var hasCell = State == ExternalSheetState.NotRefreshed ? _cells.Contains(point) : value.IsBlank;
+                if (!replacesValues && (hasCell || !values.GetCellValue(point).IsBlank))
                     continue;
 
                 SetCell(point, value);

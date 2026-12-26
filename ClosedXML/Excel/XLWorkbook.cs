@@ -1431,11 +1431,14 @@ namespace ClosedXML.Excel
             if (index < 0)
             {
                 index = ExternalBooks.Count;
-                ExternalBooks.Add(new XLExternalBook(_graphicEngine, file.GetForCopy(source.FilePath, FilePath)));
+                var newBook = new XLExternalBook(_graphicEngine, file.GetForCopy(source.FilePath, FilePath));
+                newBook.AddContent(book);
+                ExternalBooks.Add(newBook);
             }
-
-            if (ExternalBooks[index]!.AddContent(book))
-                _calcEngine?.OnExternalBookChanged(this);
+            else if (ExternalBooks[index]!.AddContent(book))
+            {
+                _calcEngine?.OnExternalBookChanged(this, index + 1);
+            }
 
             _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version, source.FilePath, FilePath));
             return index + 1;

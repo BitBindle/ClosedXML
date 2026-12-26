@@ -39,6 +39,7 @@ internal enum CalculationSettings
 
     /// <summary>
     /// The values and the names of a different workbook. A copy of a formula from a different <see cref="XLWorkbook"/> can add some.
+    /// <see cref="FormulaDependencies.ExternalBooks"/> has the numbers of the workbooks.
     /// </summary>
     ExternalBook = 32,
 

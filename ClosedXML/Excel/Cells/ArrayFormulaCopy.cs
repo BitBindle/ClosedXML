@@ -72,7 +72,7 @@ namespace ClosedXML.Excel
             }
 
             // The copy can add a link to the target workbook, so do all checks before it.
-            return copies.ConvertAll(copy => GetCopy(copy, source, target));
+            return copies.ConvertAll(copy => ToWorkbookOf(target, copy, source));
         }
 
         /// <summary>
@@ -107,18 +107,20 @@ namespace ClosedXML.Excel
         internal static void CopyAll(XLWorksheet source, XLWorksheet target)
         {
             foreach (var arrayFormula in GetArrayFormulas(source, Area.Full))
-                target.SetArrayFormula(GetCopy(arrayFormula, source, target));
+                target.SetArrayFormula(arrayFormula.GetCopy(source.Workbook.GetFormulaForCopy(arrayFormula.A1, target.Workbook)));
 
             foreach (var dataTable in source.Internals.CellsCollection.FormulaSlice.GetDataTables())
                 target.SetDataTable(dataTable.GetCopy());
         }
 
         /// <summary>
-        /// Get a copy of an array formula for a sheet that can be in a different workbook. The range stays the same.
+        /// Get the copy of an array formula for a sheet that can be in a different workbook. The range stays the same.
         /// </summary>
-        internal static XLCellFormula GetCopy(XLCellFormula arrayFormula, XLWorksheet source, XLWorksheet target)
+        /// <returns>The <paramref name="copy"/>, if its text does not change.</returns>
+        internal static XLCellFormula ToWorkbookOf(XLWorksheet target, XLCellFormula copy, XLWorksheet source)
         {
-            return arrayFormula.GetCopy(source.Workbook.GetFormulaForCopy(arrayFormula.A1, target.Workbook));
+            var formulaA1 = source.Workbook.GetFormulaForCopy(copy.A1, target.Workbook);
+            return ReferenceEquals(formulaA1, copy.A1) ? copy : copy.GetCopy(formulaA1);
         }
 
         /// <summary>

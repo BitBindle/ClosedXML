@@ -642,6 +642,9 @@ these values. It does not open the different workbook.
 * A structured reference to a table of the different workbook is ``#REF!``.
 * A copy of a formula to a different ``XLWorkbook`` keeps its file. The formula gets the number that the target has for the same
   file. If the target does not have the file, the copy adds a link with its values.
+* If both workbooks have the link, the target gets the missing values. A cell without a value in both workbooks is blank, also if
+  Excel or ClosedXML could not read the sheet of the source. If ClosedXML can't read the values of the sheet of the target, the
+  sheet gets no values. Then the copied formula throws ``NotImplementedException``.
 * The path of a link can be relative to the folder of its workbook. If the target is in a different folder or has no file, the
   new link has the absolute path. ClosedXML does not know the folder of a workbook that it loads from a stream. If the source has no
   known folder, the copy compares and keeps the text of the path. So load both workbooks from files, if their paths are relative.

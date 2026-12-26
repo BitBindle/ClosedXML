@@ -72,7 +72,7 @@ internal static class ExternalLinkWriter
             bookElement.Add(new XElement(Main + "definedNames", book.Names.Select(GetNameElement)));
 
         var sheets = book.Sheets
-            .SelectMany((sheet, index) => sheet.State == ExternalSheetState.NoValues ? oldSheets[index] : [GetSheetElement(index, sheet)])
+            .SelectMany((sheet, index) => sheet.State is ExternalSheetState.NoValues or ExternalSheetState.Unreadable ? oldSheets[index] : [GetSheetElement(index, sheet)])
             .ToList();
         if (sheets.Count > 0)
             bookElement.Add(new XElement(Main + "sheetDataSet", sheets));

@@ -798,7 +798,9 @@ namespace ClosedXML.Excel.CalcEngine
                 // The file has the values of a different workbook. The dependency tree has only the cells of this workbook.
                 if (prefix.File is not null)
                 {
-                    context.Dependencies.Settings |= CalculationSettings.ExternalBook;
+                    if (prefix.File.Numeric is { } number)
+                        context.Dependencies.AddExternalBook(number);
+
                     return null;
                 }
 
@@ -830,9 +832,11 @@ namespace ClosedXML.Excel.CalcEngine
             // A name can refer to itself.
             FormulaParser.EnsureSufficientStack();
 
-            if (node.Prefix?.File is not null)
+            if (node.Prefix?.File is { } file)
             {
-                context.Dependencies.Settings |= CalculationSettings.ExternalBook;
+                if (file.Numeric is { } number)
+                    context.Dependencies.AddExternalBook(number);
+
                 return null;
             }
 

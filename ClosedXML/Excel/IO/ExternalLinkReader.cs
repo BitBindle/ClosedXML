@@ -140,9 +140,9 @@ internal sealed class ExternalLinkReader
             _reader.Close("row", Ns);
         }
 
-        // A formula with a missing value has a wrong result, so it can't use the sheet. The other sheets stay usable.
+        // The other sheets stay usable.
         if (!isReadable)
-            sheet.State = ExternalSheetState.NoValues;
+            sheet.State = ExternalSheetState.Unreadable;
 
         _reader.Close("sheetData", Ns);
     }
