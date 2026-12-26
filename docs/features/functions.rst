@@ -1535,6 +1535,18 @@ Future functions
    * - _xlfn.F.TEST
      - **Yes**
 
+   * - _xlfn.FORECAST.ETS
+     - **Yes**
+
+   * - _xlfn.FORECAST.ETS.CONFINT
+     - **Yes**
+
+   * - _xlfn.FORECAST.ETS.SEASONALITY
+     - **Yes**
+
+   * - _xlfn.FORECAST.ETS.STAT
+     - **Yes**
+
    * - _xlfn.FORECAST.LINEAR
      - **Yes**
 
