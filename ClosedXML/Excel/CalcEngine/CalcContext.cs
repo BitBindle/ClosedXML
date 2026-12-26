@@ -297,8 +297,9 @@ internal sealed class CalcContext
         // for them doesn't make sense.
         if (IsRecursive)
         {
-            var cell = sheet.GetCell(point);
-            return cell is null ? ScalarValue.Blank : ScalarValue.From(cell.Value, Use1904DateSystem);
+            // The cell can be blank until its formula in a different cell has a result, so read the cell of the formula first.
+            _ = sheet.GetCell(formulaPoint)?.Value;
+            return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
         }
 
         throw new GettingDataException(new SheetPoint(sheet.Name, formulaPoint));
@@ -323,6 +324,9 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var lastRow = Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
+        foreach (var dataTable in cells.FormulaSlice.GetDataTables())
+            lastRow = Math.Max(lastRow, dataTable.Range.BottomRow);
+
         return WhatIf is null ? lastRow : Math.Max(lastRow, WhatIf.GetLastRow(sheet));
     }
 
@@ -334,6 +338,9 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var lastColumn = Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
+        foreach (var dataTable in cells.FormulaSlice.GetDataTables())
+            lastColumn = Math.Max(lastColumn, dataTable.Range.RightColumn);
+
         return WhatIf is null ? lastColumn : Math.Max(lastColumn, WhatIf.GetLastColumn(sheet));
     }
 
@@ -343,9 +350,25 @@ internal sealed class CalcContext
     internal XLCellsCollection.SlicesEnumerator GetUsedCells(XLWorksheet sheet, Area area)
     {
         var cells = sheet.Internals.CellsCollection;
+
+        // Only the first cell of a data table has the formula. The other cells can be blank until the table has its results, so
+        // the enumerator does not find them.
+        if (cells.FormulaSlice.GetDataTables().Count > 0)
+            CalculateDataTables(sheet, area);
+
         return WhatIf is null
             ? cells.ForValuesAndFormulas(area)
             : new XLCellsCollection.SlicesEnumerator(false, cells.ValueSlice.GetEnumerator(area), cells.FormulaSlice.GetEnumerator(area), WhatIf.GetPoints(sheet, area));
+    }
+
+    private void CalculateDataTables(XLWorksheet sheet, Area area)
+    {
+        // The calculation of a table in a recursive context can change the collection.
+        foreach (var dataTable in sheet.Internals.CellsCollection.FormulaSlice.GetDataTables().ToArray())
+        {
+            if (dataTable.Range.Intersect(area) is { } cells)
+                GetCellValue(sheet, cells.TopRow, cells.LeftColumn);
+        }
     }
 
     /// <summary>

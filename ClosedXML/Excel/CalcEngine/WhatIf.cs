@@ -61,7 +61,8 @@ internal sealed class WhatIf
     /// <param name="recalculateSheetName">See <see cref="CalcContext.RecalculateSheetName"/>.</param>
     /// <param name="inputs">The input cells with their values.</param>
     /// <param name="dependents">The formulas that the input cells can change, with their first cell.</param>
-    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents)
+    /// <param name="dynamicDependents">The dynamic array formulas of the dependents.</param>
+    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents)
     {
         _engine = engine;
         _culture = culture;
@@ -69,7 +70,7 @@ internal sealed class WhatIf
         _recalculateSheetName = recalculateSheetName;
         _inputs = inputs.ToArray();
         _dependents = dependents;
-        _dynamicDependents = dependents.Where(static x => x.Key.IsDynamic).ToArray();
+        _dynamicDependents = dynamicDependents;
     }
 
     /// <summary>

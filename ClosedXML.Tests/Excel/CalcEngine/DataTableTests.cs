@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
@@ -342,6 +343,91 @@ public class DataTableTests
         SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B1:B2"), Point.Parse("D1"), false, false));
 
         Assert.That(() => ws.Cell("B2").Value, Throws.InvalidOperationException.With.Message.Contains("no cells"));
+    }
+
+    // The formula is before the table and does not read the cell with the formula of the table.
+    [TestCase("SUM(C4:C6)", 14)]
+    [TestCase("SUM(B5:B6,C5)", 64)]
+    [TestCase("SUMIF(C4:C6,\">1\")", 13)]
+    [TestCase("COUNTIF(C5:C6,\"\")", 0)]
+    [TestCase("SUBTOTAL(9,C4:C6)", 14)]
+    [TestCase("ROWS(TRIMRANGE(C4:C9))", 3)]
+    [TestCase("MATCH(9,C1:C6,0)", 6)]
+    [TestCase("SUMPRODUCT(C4:C6*1)", 14)]
+    public void Formula_reads_blank_cells_of_a_table_without_results(string formula, double expected)
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Cell("A1").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Evaluate(formula));
+
+        using var other = CreateWorkbook();
+        other.Worksheet(1).Cell("A1").FormulaA1 = formula;
+        other.RecalculateAllFormulas();
+        Assert.AreEqual(expected, other.Worksheet(1).Cell("A1").Value);
+    }
+
+    [Test]
+    public void Formula_reads_the_last_blank_cells_of_a_table_without_results()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("C2").FormulaA1 = "A1+1";
+
+        // The input values in B3:B6 are blank, so no cell is below the first row of the table.
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("C3:C6"), Point.Parse("A1"), false, false));
+        ws.Cell("A2").FormulaA1 = "SUMPRODUCT(C4:C9*1)";
+
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(3, ws.Cell("A2").Value);
+    }
+
+    [Test]
+    public void New_formula_above_a_column_of_the_table_changes_a_formula_that_reads_the_column()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Cell("C3").Clear();
+        ws.Cell("A1").FormulaA1 = "SUM(C4:C6)";
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual(0, ws.Cell("A1").Value);
+
+        ws.Cell("C3").FormulaA1 = "B1^2";
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(14, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void File_can_have_a_table_without_values()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = CreateWorkbook())
+        {
+            wb.Worksheet(1).Cell("A1").FormulaA1 = "SUM(C4:C6)";
+            wb.SaveAs(stream);
+        }
+
+        PackageEditor.Edit(stream, "xl/worksheets/sheet1.xml", xml => Regex.Replace(xml, "(</x:f>|<x:f [^>]*/>)<x:v>[^<]*</x:v>", "$1"));
+        using var loaded = new XLWorkbook(stream);
+        loaded.RecalculateAllFormulas();
+
+        Assert.AreEqual(14, loaded.Worksheet(1).Cell("A1").Value);
+        Assert.AreEqual("15|1;25|4;35|9", GetText((XLWorksheet)loaded.Worksheet(1), "B4:C6"));
+    }
+
+    [Test]
+    public void Blank_cell_of_a_table_blocks_a_spill()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Cell("A6").Clear();
+        ws.Cell("A6").SetDynamicFormulaA1("{3,4}");
+
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(XLError.Spill, ws.Cell("A6").Value);
     }
 
     [Test]

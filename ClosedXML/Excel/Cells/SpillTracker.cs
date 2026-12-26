@@ -254,6 +254,13 @@ internal sealed class SpillTracker
                 return true;
         }
 
+        // Only the first cell of a data table has the formula, and the other cells can be blank.
+        foreach (var dataTable in cells.FormulaSlice.GetDataTables())
+        {
+            if (dataTable.Range.Intersects(area))
+                return true;
+        }
+
         return false;
     }
 
