@@ -149,6 +149,11 @@ namespace ClosedXML.Excel
             return null;
         }
 
+        /// <summary>
+        /// Get the formula that calculates the value of a cell without a formula. It is a dynamic array formula or a data table.
+        /// </summary>
+        internal XLCellFormula? GetOwner(Point point) => Spills.GetOwner(point) ?? GetDataTable(point);
+
         private bool IsRemovedDataTable(XLCellFormula dataTable)
         {
             return !ReferenceEquals(_formulas[dataTable.Range.FirstPoint], dataTable);

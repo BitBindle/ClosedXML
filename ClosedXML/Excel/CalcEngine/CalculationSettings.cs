@@ -32,5 +32,10 @@ internal enum CalculationSettings
     /// </summary>
     FormulaText = 8,
 
-    All = FilteredRows | CalculationMode | FileName | FormulaText
+    /// <summary>
+    /// The next random number. Each calculation of <c>RAND</c>, <c>RANDARRAY</c> or <c>RANDBETWEEN</c> has a different one.
+    /// </summary>
+    RandomNumbers = 16,
+
+    All = FilteredRows | CalculationMode | FileName | FormulaText | RandomNumbers
 }

@@ -1,0 +1,308 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// The results with the note "Recorded" are from Excel 16.0. The repository DnaCalc/DnaCalc has them.
+/// </summary>
+[TestFixture]
+[Issue("382")]
+[SetCulture("en-US")]
+public class DataTableTests
+{
+    // Recorded
+    [Test]
+    public void Table_has_the_result_of_the_formula_for_each_input_value()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet(1);
+
+        Assert.AreEqual("15|1;25|4;35|9", GetText(ws, "B4:C6"));
+        Assert.AreEqual("100|200|300", GetText(ws, "E3:G3"));
+        Assert.AreEqual("7001|8001;7002|8002", GetText(ws, "B11:C12"));
+        Assert.AreEqual(75, ws.Cell("E10").Value);
+        Assert.AreEqual(76, ws.Cell("E11").Value);
+    }
+
+    // Recorded
+    [Test]
+    public void Change_of_a_cell_that_the_formulas_read_changes_the_table()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        wb.RecalculateAllFormulas();
+
+        ws.Cell("C1").Value = 6;
+
+        Assert.IsTrue(ws.Cell("C5").NeedsRecalculation);
+        Assert.AreEqual(26, ws.Cell("B5").Value);
+        Assert.AreEqual(79, ws.Cell("E11").Value);
+        Assert.AreEqual("100|200|300", GetText(ws, "E3:G3"));
+        Assert.AreEqual(2, ws.Cell("B1").Value);
+        Assert.AreEqual(26, ws.Cell("B3").Value);
+    }
+
+    [Test]
+    public void Table_of_a_file_keeps_its_values_until_a_cell_changes()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = CreateWorkbook())
+        {
+            wb.RecalculateAllFormulas();
+            wb.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        stream.Position = 0;
+        using var loaded = new XLWorkbook(stream);
+        var ws = (XLWorksheet)loaded.Worksheet(1);
+
+        Assert.IsFalse(ws.Cell("B5").NeedsRecalculation);
+        ws.Cell("A5").Value = 20;
+        Assert.AreEqual("15|1;205|400;35|9", GetText(ws, "B4:C6"));
+
+        ws.Cell("C1").Value = 6;
+        using var changed = new MemoryStream();
+        loaded.SaveAs(changed, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        changed.Position = 0;
+        using var reloaded = new XLWorkbook(changed);
+        Assert.AreEqual("16|1;206|400;36|9", GetText((XLWorksheet)reloaded.Worksheet(1), "B4:C6"));
+    }
+
+    // Recorded
+    [TestCase("SEQUENCE(1,2,A1)", "A1*10+C1", "2;12;56;67")]
+    [TestCase("SEQUENCE(1,A1)", "COUNT(B1:J1)*100+COUNT(B1#)", ";101;505;606")]
+    [TestCase("SEQUENCE(1,7-A1)", "G1+COUNT(B1:J1)*100", "2;606;200;100")]
+    public void Spill_range_has_the_size_for_the_input_value(string array, string formula, string expected)
+    {
+        using var wb = CreateSpillWorkbook(array, formula);
+
+        Assert.AreEqual(expected, GetText((XLWorksheet)wb.Worksheet(1), "C1:C1") + ";" + GetText((XLWorksheet)wb.Worksheet(1), "D2:D4"));
+    }
+
+    // Recorded
+    [Test]
+    public void Cell_with_a_value_blocks_the_spill_for_an_input_value()
+    {
+        using var wb = CreateSpillWorkbook("SEQUENCE(1,A1)", "IFERROR(SUM(B1#),-1)");
+        wb.Worksheet(1).Cell("G1").Value = 9;
+
+        Assert.AreEqual("1;15;-1", GetText((XLWorksheet)wb.Worksheet(1), "D2:D4"));
+    }
+
+    [TestCase("SUM(A1:A1048576)")] // Reads only used cells
+    [TestCase("SUM((A1:A1048576)*1)")] // Reads the used part of an array
+    [TestCase("SUM(IFERROR(TRIMRANGE(A1:A9),0))")]
+    [TestCase("SUMIF(A1:A1048576,\">0\")")]
+    [TestCase("INDIRECT(\"A\"&1)")]
+    [TestCase("Input")] // The name has a formula
+    public void Input_cell_can_be_blank(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        wb.DefinedNames.Add("Input", "Sheet1!$A$1+0");
+        ws.Cell("D2").SetDynamicFormulaA1(formula);
+        ws.Cell("C3").Value = 5;
+        ws.Cell("C4").Value = 6;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual("0;5;6", GetText(ws, "D2:D4"));
+        Assert.IsTrue(ws.Cell("A1").Value.IsBlank);
+    }
+
+    [Test]
+    public void Formulas_between_the_input_and_the_table_use_the_input_value()
+    {
+        // The formulas are in a different sheet, and each kind of formula is a part of the chain.
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet("Table");
+        var other = wb.AddWorksheet("Other");
+        ws.Cell("A1").Value = 1;
+        other.Range("A1:A2").FormulaArrayA1 = "Table!A1*{1;10}";
+        other.Cell("B1").SetDynamicFormulaA1("A1:A2+1");
+        other.Cell("C1").FormulaA1 = "SUM(B1:B2)";
+        other.Cell("C2").FormulaA1 = "100";
+        ws.Cell("D2").FormulaA1 = "Other!C1+Other!C2";
+        ws.Cell("C3").Value = 5;
+        ws.Cell("C4").Value = 6;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual("113;157;168", GetText(ws, "D2:D4"));
+        Assert.AreEqual(10, other.Cell("A2").Value);
+    }
+
+    [Test]
+    public void Long_chain_of_formulas_does_not_need_a_deep_stack()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 0;
+        for (var row = 2; row <= 5000; ++row)
+            ws.Cell(row, 1).FormulaA1 = $"A{row - 1}+1";
+
+        ws.Cell("D2").FormulaA1 = "A5000";
+        ws.Cell("C3").Value = 5;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D3"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual("4999;5004", GetText(ws, "D2:D3"));
+    }
+
+    [Test]
+    public void Random_number_is_different_for_each_input_value()
+    {
+        // A simulation uses an input cell that no formula reads.
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("B1").FormulaA1 = "RAND()";
+        ws.Cell("D2").FormulaA1 = "B1*1";
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D22"), Point.Parse("A1"), false, false));
+
+        _ = ws.Cell("D3").Value;
+        Assert.AreEqual(20, ws.Range("D3:D22").Cells().Select(x => x.Value.GetNumber()).Distinct().Count());
+    }
+
+    [Test]
+    public void Value_above_the_table_can_replace_a_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = "1+1";
+        ws.Cell("D2").Value = "constant";
+        ws.Cell("E2").FormulaA1 = "A1&\"!\"";
+        ws.Cell("C3").Value = "x";
+        ws.Cell("C4").FormulaA1 = "A1+1";
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:E5"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual("constant|x!;constant|3!;constant|!", GetText(ws, "D3:E5"));
+    }
+
+    [Test]
+    public void Deleted_input_cell_replaces_no_value()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("B1").Value = 2;
+        ws.Cell("C2").FormulaA1 = "A1*10+B1";
+        ws.Cell("D2").Value = 5;
+        ws.Cell("C3").Value = 7;
+        SetTable(ws, XLCellFormula.DataTable2D(Area.Parse("D3:D3"), Point.Parse("A1"), false, Point.Parse("B1"), true));
+
+        Assert.AreEqual(52, ws.Cell("D3").Value);
+    }
+
+    [Test]
+    public void Table_that_depends_on_itself_is_a_cycle()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("D2").FormulaA1 = "SUM(D3:D4)+A1";
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
+
+        Assert.That(() => ws.Cell("D3").Value, Throws.InvalidOperationException.With.Message.Contains("cycle"));
+    }
+
+    [Test]
+    public void Cycle_for_one_input_value_stops_the_calculation()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("B1").FormulaA1 = "IF(A1>0,B2,1)";
+        ws.Cell("B2").FormulaA1 = "B1+1";
+        ws.Cell("D2").FormulaA1 = "B1";
+        ws.Cell("C3").Value = 5;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D3"), Point.Parse("A1"), false, false));
+
+        Assert.That(() => ws.Cell("D3").Value, Throws.InvalidOperationException.With.Message.Contains("cycle"));
+    }
+
+    [Test]
+    public void Table_that_uses_a_different_table_is_not_supported()
+    {
+        using var wb = CreateWorkbook();
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Cell("J2").FormulaA1 = "B4";
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("J3:J3"), Point.Parse("C1"), false, false));
+
+        Assert.That(() => ws.Cell("J3").Value, Throws.TypeOf<NotImplementedException>());
+    }
+
+    [Test]
+    public void Table_without_a_row_above_it_can_not_be_calculated()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B1:B2"), Point.Parse("D1"), false, false));
+
+        Assert.That(() => ws.Cell("B2").Value, Throws.InvalidOperationException.With.Message.Contains("no cells"));
+    }
+
+    [Test]
+    public void Cancellation_stops_the_calculation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var wb = CreateWorkbook(new LoadOptions { CancellationToken = cancellation.Token });
+        cancellation.Cancel();
+
+        Assert.That(() => wb.Worksheet(1).Cell("B4").Value, Throws.InstanceOf<OperationCanceledException>());
+    }
+
+    private static XLWorkbook CreateWorkbook(LoadOptions? options = null)
+    {
+        var wb = new XLWorkbook(options ?? new LoadOptions());
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("B1").Value = 2;
+        ws.Cell("C1").Value = 5;
+
+        // The input values are in a column.
+        ws.Cell("B3").FormulaA1 = "B1*10+C1";
+        ws.Cell("C3").FormulaA1 = "B1^2";
+        ws.Cell("A4").InsertData(new[] { 1, 2, 3 });
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B4:C6"), Point.Parse("B1"), false, false));
+
+        // The input values are in a row.
+        ws.Cell("D3").FormulaA1 = "C1*100";
+        ws.Cell("E2").InsertData(new[] { 1, 2, 3 }, transpose: true);
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("E3:G3"), Point.Parse("C1"), false, true));
+
+        // The table has two inputs.
+        ws.Cell("A10").FormulaA1 = "B1*1000+C1";
+        ws.Cell("B10").InsertData(new[] { 7, 8 }, transpose: true);
+        ws.Cell("A11").InsertData(new[] { 1, 2 });
+        SetTable(ws, XLCellFormula.DataTable2D(Area.Parse("B11:C12"), Point.Parse("B1"), false, Point.Parse("C1"), false));
+
+        ws.Cell("E10").FormulaA1 = "SUM(B4:B6)";
+        ws.Cell("E11").FormulaA1 = "E10+1";
+        return wb;
+    }
+
+    private static XLWorkbook CreateSpillWorkbook(string array, string formula)
+    {
+        var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("B1").SetDynamicFormulaA1(array);
+        ws.Cell("D2").SetDynamicFormulaA1(formula);
+        ws.Cell("C3").Value = 5;
+        ws.Cell("C4").Value = 6;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
+        return wb;
+    }
+
+    private static void SetTable(XLWorksheet ws, XLCellFormula table)
+    {
+        table.IsDirty = true;
+        ws.SetDataTable(table);
+    }
+
+    private static string GetText(XLWorksheet ws, string range)
+    {
+        return string.Join(";", ws.Range(range).Rows().Select(row => string.Join("|", row.Cells().Select(x => x.Value.ToString()))));
+    }
+}

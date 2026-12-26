@@ -58,6 +58,7 @@ internal sealed class CalcContext
         _memoryOwner = user._memoryOwner;
         NameScope = nameScope;
         RecalculateSheetName = user.RecalculateSheetName;
+        WhatIf = user.WhatIf;
         LambdaDepth = user.LambdaDepth;
 
         // The name has no cell, so an implicit intersection of an operand is not possible.
@@ -146,6 +147,11 @@ internal sealed class CalcContext
     /// values from other sheets, but not from this sheet.
     /// </summary>
     public string? RecalculateSheetName { get; set; }
+
+    /// <summary>
+    /// The input values of a data table that the formula uses. If <c>null</c>, all cells have the values of the workbook.
+    /// </summary>
+    internal WhatIf? WhatIf { get; init; }
 
     internal Point FormulaPoint => new(FormulaAddress.RowNumber, FormulaAddress.ColumnNumber);
 
@@ -256,13 +262,16 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var valueSlice = sheet.Internals.CellsCollection.ValueSlice;
         var point = new Point(rowNumber, columnNumber);
+        if (WhatIf is not null && WhatIf.TryGetValue(sheet, point, out var value))
+            return value;
+
         var formulaPoint = point;
         var formula = sheet.Internals.CellsCollection.FormulaSlice.Get(point);
 
         if (formula is null)
         {
-            // A dynamic array formula calculates the value of a spill cell.
-            formula = sheet.Internals.CellsCollection.FormulaSlice.Spills.GetOwner(point);
+            // A dynamic array formula or a data table can calculate the value of the cell.
+            formula = sheet.Internals.CellsCollection.FormulaSlice.GetOwner(point);
             if (formula is null)
                 return ScalarValue.From(valueSlice.GetCellValue(point), Use1904DateSystem);
 
@@ -304,8 +313,10 @@ internal sealed class CalcContext
     /// </summary>
     internal int GetLastUsedRow(XLWorksheet? sheet)
     {
-        var cells = (sheet ?? Worksheet).Internals.CellsCollection;
-        return Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
+        sheet ??= Worksheet;
+        var cells = sheet.Internals.CellsCollection;
+        var lastRow = Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
+        return WhatIf is null ? lastRow : Math.Max(lastRow, WhatIf.GetLastRow(sheet));
     }
 
     /// <summary>
@@ -313,8 +324,21 @@ internal sealed class CalcContext
     /// </summary>
     internal int GetLastUsedColumn(XLWorksheet? sheet)
     {
-        var cells = (sheet ?? Worksheet).Internals.CellsCollection;
-        return Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
+        sheet ??= Worksheet;
+        var cells = sheet.Internals.CellsCollection;
+        var lastColumn = Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
+        return WhatIf is null ? lastColumn : Math.Max(lastColumn, WhatIf.GetLastColumn(sheet));
+    }
+
+    /// <summary>
+    /// Get an enumerator of the cells in the area that can have a value.
+    /// </summary>
+    internal XLCellsCollection.SlicesEnumerator GetUsedCells(XLWorksheet sheet, Area area)
+    {
+        var cells = sheet.Internals.CellsCollection;
+        return WhatIf is null
+            ? cells.ForValuesAndFormulas(area)
+            : new XLCellsCollection.SlicesEnumerator(false, cells.ValueSlice.GetEnumerator(area), cells.FormulaSlice.GetEnumerator(area), WhatIf.GetPoints(sheet, area));
     }
 
     /// <summary>
@@ -338,7 +362,8 @@ internal sealed class CalcContext
         if (formula.IsDirty)
             GetCellValue(sheet, point.Row, point.Column);
 
-        return new Reference(XLRangeAddress.FromSheetRange(sheet, formula.GetSpillRange(point)));
+        var range = WhatIf is null ? formula.GetSpillRange(point) : WhatIf.GetSpillRange(formula, point);
+        return new Reference(XLRangeAddress.FromSheetRange(sheet, range));
     }
 
     /// <summary>
@@ -354,7 +379,7 @@ internal sealed class CalcContext
             var range = Area.FromRangeAddress(area);
 
             // A value can be either in a non-empty value slice or a empty cell with a formula.
-            var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(range);
+            var enumerator = GetUsedCells(sheet, range);
             while (enumerator.MoveNext())
             {
                 var point = enumerator.Current;
@@ -390,7 +415,7 @@ internal sealed class CalcContext
         {
             // The criteria can never match blank cells. That means we can skip all blank
             // cells entirely and use optimized used enumerators.
-            var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(area);
+            var enumerator = GetUsedCells(sheet, area);
             while (enumerator.MoveNext())
             {
                 var point = enumerator.Current;
@@ -421,7 +446,7 @@ internal sealed class CalcContext
             var filteredRows = skipHiddenRows || !skipFilteredRows ? null : GetFilteredRows(sheet);
 
             // A value can be either in a non-empty value slice or a empty cell with a formula.
-            var enumerator = sheet.Internals.CellsCollection.ForValuesAndFormulas(range);
+            var enumerator = GetUsedCells(sheet, range);
             while (enumerator.MoveNext())
             {
                 var point = enumerator.Current;

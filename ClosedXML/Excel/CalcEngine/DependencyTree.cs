@@ -125,9 +125,9 @@ namespace ClosedXML.Excel.CalcEngine
                                 tree.AddFormula(bookArea, formula, workbook, keepsResult);
                             }
                         }
-                        else
+                        else if (formula.Type == FormulaType.DataTable)
                         {
-                            // TODO: Implement other formulas. Don't throw on data table or shared formulas.
+                            tree.AddFormula(new SheetArea(sheet.Name, formula.Range), formula, workbook, keepsResult);
                         }
                     }
                     catch (ExpressionParseException) when (skipUnparsable)
@@ -308,6 +308,46 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Find all formulas that depend (directly or transitively) on the areas or on the <paramref name="settings"/>.
+        /// </summary>
+        /// <returns>The formulas with their first cell.</returns>
+        internal Dictionary<XLCellFormula, SheetPoint> FindDependents(IEnumerable<SheetArea> areas, CalculationSettings settings)
+        {
+            var formulas = new Dictionary<XLCellFormula, SheetPoint>(ReferenceEqualityComparer.Instance);
+            var queue = new Queue<SheetArea>(areas);
+            foreach (var dependent in FindSettingDependents(settings))
+                Add(dependent);
+
+            var visited = new HashSet<AreaDependents>();
+            while (queue.TryDequeue(out var affectedArea))
+            {
+                foreach (var area in _sheetTrees[affectedArea.Name].FindDependentsAreas(affectedArea.Area))
+                {
+                    if (!visited.Add(area))
+                        continue;
+
+                    foreach (var dependent in area.Dependents)
+                        Add(dependent);
+                }
+            }
+
+            return formulas;
+
+            void Add(Dependent dependent)
+            {
+                var area = dependent.FormulaArea.Area;
+                if (!formulas.TryAdd(dependent.Formula, new SheetPoint(dependent.FormulaArea.Name, area.FirstPoint)))
+                    return;
+
+                // The spill range can become larger.
+                if (dependent.Formula.IsDynamic)
+                    area = new Area(area.TopRow, area.LeftColumn, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+
+                queue.Enqueue(new SheetArea(dependent.FormulaArea.Name, area));
+            }
+        }
+
+        /// <summary>
         /// Update the areas of the formulas that depend on the changed tables. Mark these formulas and their dependents
         /// as dirty.
         /// </summary>
@@ -390,9 +430,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal void MarkSettingDependentsDirty(CalculationSettings settings)
         {
-            PropagateDirty(new Queue<SheetArea>(), _settingDependents
+            PropagateDirty(new Queue<SheetArea>(), FindSettingDependents(settings));
+        }
+
+        private IEnumerable<Dependent> FindSettingDependents(CalculationSettings settings)
+        {
+            return _settingDependents
                 .Where(x => (_dependencies[x.Key].Settings & settings) != CalculationSettings.None)
-                .Select(x => x.Value));
+                .Select(x => x.Value);
         }
 
         private IEnumerable<Dependent> FindSpills(SheetArea dirtyArea, XLCellFormula? spillingFormula)
@@ -453,8 +498,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// </param>
         private FormulaDependencies GetFormulaPrecedents(SheetArea formulaArea, XLCellFormula formula, XLWorkbook workbook, bool keepsResult)
         {
-            var ast = formula.GetAst(workbook.CalcEngine);
             var context = new DependenciesContext(formulaArea, workbook);
+            if (formula.Type == FormulaType.DataTable)
+            {
+                context.AddAreas(DataTableCalculation.GetPrecedents(formulaArea.Name, formula));
+                return context.Dependencies;
+            }
+
+            var ast = formula.GetAst(workbook.CalcEngine);
             try
             {
                 var rootReference = ast.AstRoot.Accept(context, _visitor);

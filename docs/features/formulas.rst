@@ -482,4 +482,13 @@ the pattern to a pattern of .NET.
 Data table
 ==========
 
-Data table formulas can be read and written, but manipulation doesn't work.
+A data table ("What-if analysis") has the results of a formula for different values of one or two input cells. ClosedXML
+reads, calculates and writes data tables. It has no method that creates one.
+
+* The calculation does not change the input cells.
+* The calculation uses the input value in each formula between the input cell and the formula of the table.
+* A formula with a random number has a different result for each input value. So a simulation can use a blank input cell.
+* The calculation mode "Automatic except for data tables" has no effect in ClosedXML.
+* If the input cell was deleted, the values above the table or beside it have no effect.
+* A data table that needs the results of a different data table throws ``NotImplementedException``, if the input cell also
+  changes these results.
