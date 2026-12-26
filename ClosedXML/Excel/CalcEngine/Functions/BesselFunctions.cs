@@ -33,6 +33,17 @@ internal static class BesselFunctions
     private const double OverflowLogarithm = 711;
 
     /// <summary>
+    /// Is the argument of <see cref="J"/> or <see cref="Y"/> too large for Excel? The function for a large argument is the cosine or
+    /// the sine of a phase, and the phase has a limit. A larger order starts with the results of the orders 0 and 1.
+    /// </summary>
+    internal static bool IsTooLarge(double x, double order)
+    {
+        const double maxPhase = (1 << 27) - 1;
+        var phase = Math.Abs(x) - (order == 1 ? 3 * Math.PI / 4 : Math.PI / 4);
+        return phase >= maxPhase;
+    }
+
+    /// <summary>
     /// The Bessel function of the first kind.
     /// </summary>
     internal static double J(CalcContext ctx, double x, int order)
@@ -285,7 +296,6 @@ internal static class BesselFunctions
             _ => (cos, -sin),
         };
 
-        // The product of pi and x can be too large.
         var amplitude = Math.Sqrt(2 / Math.PI / x);
         return (amplitude * (p * cos - q * sin), amplitude * (p * sin + q * cos));
     }

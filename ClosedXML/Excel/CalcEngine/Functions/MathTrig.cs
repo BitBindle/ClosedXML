@@ -208,7 +208,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(angle) < 1)
                 return XLError.NumberInvalid;
 
-            return 0.5 * Math.Log((angle + 1) / (angle - 1));
+            // Above this limit, the logarithm has few digits.
+            const double maxLogarithm = 9722;
+            return Math.Abs(angle) > maxLogarithm
+                ? XLMath.ATanh(1 / angle)
+                : 0.5 * Math.Log((angle + 1) / (angle - 1));
         }
 
         private static ScalarValue Arabic(CalcContext ctx, string input)
@@ -725,7 +729,7 @@ namespace ClosedXML.Excel.CalcEngine
                     for (var k = 0; k < matrixA.GetLength(1); k++)
                     {
                         ctx.ThrowIfCancelled();
-                        matrixC[i, j] += matrixA[i, k] * matrixB[k, j];
+                        matrixC[i, j] += XLMath.ToZeroIfSubnormal(matrixA[i, k] * matrixB[k, j]);
                     }
 
                     if (!double.IsFinite(matrixC[i, j]))
@@ -741,6 +745,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Excel has no result for a quotient that is this large.
             const double maxQuotient = 1125900000000;
 
+            divisor = XLMath.ToZeroIfSubnormal(divisor);
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
@@ -748,7 +753,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(quotient) >= maxQuotient)
                 return XLError.NumberInvalid;
 
-            return number - Math.Floor(quotient) * divisor;
+            var remainder = number - Math.Floor(quotient) * divisor;
+            return double.IsSubnormal(remainder) ? XLError.NumberInvalid : remainder;
         }
 
         private static ScalarValue MRound(CalcContext ctx, double number, double multiple)
@@ -840,17 +846,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Power(CalcContext ctx, double x, double y)
         {
-            if (x == 0 && y == 0)
-                return XLError.NumberInvalid;
-
-            if (x == 0 && y < 0)
-                return XLError.DivisionByZero;
-
-            var power = XLMath.Pow(x, y);
-            if (double.IsInfinity(power) || double.IsNaN(power))
-                return XLError.NumberInvalid;
-
-            return power;
+            return XLMath.Pow(x, y).Match<ScalarValue>(static power => power, static error => error);
         }
 
         private static AnyValue Product(CalcContext ctx, Span<AnyValue> args)
@@ -1022,7 +1018,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!coefScalar.TryPickNumberOrBlank(out var coef, out var error))
                     return error;
 
-                total += coef * Math.Pow(input, initial + i * step);
+                total += XLMath.ToZeroIfSubnormal(coef * XLMath.ToZeroIfSubnormal(Math.Pow(input, initial + i * step)));
                 if (double.IsInfinity(total))
                     return XLError.NumberInvalid;
 
@@ -1034,7 +1030,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sign(double number)
         {
-            return Math.Sign(number);
+            return XLMath.IsZeroAsLogical(number) ? 0 : Math.Sign(number);
         }
 
         private static ScalarValue Sin(double radians)
@@ -1354,7 +1350,7 @@ namespace ClosedXML.Excel.CalcEngine
                         if (!scalar.TryPickNumber(out var number))
                             number = 0;
 
-                        product *= number;
+                        product = XLMath.ToZeroIfSubnormal(product * number);
                     }
 
                     sum += product;
@@ -1375,18 +1371,20 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue SumX2MY2(CalcContext ctx, Array[] arrays)
         {
-            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => x * x - y * y);
+            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(x) - Square(y));
         }
 
         private static AnyValue SumX2PY2(CalcContext ctx, Array[] arrays)
         {
-            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => x * x + y * y);
+            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(x) + Square(y));
         }
 
         private static AnyValue SumXMY2(CalcContext ctx, Array[] arrays)
         {
-            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => (x - y) * (x - y));
+            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(x - y));
         }
+
+        private static double Square(double number) => XLMath.ToZeroIfSubnormal(number * number);
 
         private static ScalarValue Tan(double radians)
         {
@@ -1465,13 +1463,13 @@ namespace ClosedXML.Excel.CalcEngine
         {
             public SumSqState Tally(double number)
             {
-                return new SumSqState(Sum + number * number);
+                return new SumSqState(Sum + XLMath.ToZeroIfSubnormal(number * number));
             }
         }
 
         private readonly record struct ProductState(double Product, bool HasValues) : ITallyState<ProductState>
         {
-            public ProductState Tally(double number) => new(Product * number, true);
+            public ProductState Tally(double number) => new(HasValues ? XLMath.ToZeroIfSubnormal(Product * number) : number, true);
         }
     }
 }

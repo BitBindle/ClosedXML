@@ -131,7 +131,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            return sum.Count == 0 ? XLError.DivisionByZero : sum.Corrected / sum.Count;
+            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(sum.Corrected / sum.Count);
         }
 
         /// <summary>
@@ -142,7 +142,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            return sum.Count == 0 ? XLError.DivisionByZero : sum.Exact / sum.Count;
+            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(sum.Exact / sum.Count);
         }
 
         private static AnyValue AverageA(CalcContext ctx, Span<AnyValue> args)
@@ -1751,7 +1751,7 @@ namespace ClosedXML.Excel.CalcEngine
             public SquareDiff Tally(double sampleValue)
             {
                 var diff = sampleValue - SampleMean;
-                var sum = Sum + diff * diff;
+                var sum = Sum + XLMath.ToZeroIfSubnormal(diff * diff);
                 return new SquareDiff(sum, Count + 1, SampleMean);
             }
         }

@@ -29,9 +29,9 @@ namespace ClosedXML.Excel.CalcEngine
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("BESSELI", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.I)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the modified Bessel function In(x)
-            ce.RegisterFunction("BESSELJ", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.J)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Jn(x)
+            ce.RegisterFunction("BESSELJ", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.J, hasPhase: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Jn(x)
             ce.RegisterFunction("BESSELK", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.K, onlyPositive: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the modified Bessel function Kn(x)
-            ce.RegisterFunction("BESSELY", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.Y, onlyPositive: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Yn(x)
+            ce.RegisterFunction("BESSELY", 2, 2, WithoutOmitted(AdaptBessel(BesselFunctions.Y, onlyPositive: true, hasPhase: true)), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Bessel function Yn(x)
             ce.RegisterFunction("BIN2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 2)), FunctionFlags.Scalar); // Converts a binary number to decimal
             ce.RegisterFunction("BIN2HEX", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 16, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a binary number to hexadecimal
             ce.RegisterFunction("BIN2OCT", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 2, 8, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a binary number to octal
@@ -103,7 +103,7 @@ namespace ClosedXML.Excel.CalcEngine
             };
         }
 
-        private static CalcEngineFunction AdaptBessel(Func<CalcContext, double, int, double> f, bool onlyPositive = false)
+        private static CalcEngineFunction AdaptBessel(Func<CalcContext, double, int, double> f, bool onlyPositive = false, bool hasPhase = false)
         {
             return AdaptWithoutLogical((ctx, x, order) =>
             {
@@ -115,7 +115,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (order > BesselFunctions.MaxOrder || (onlyPositive && x <= 0))
                     return XLError.NumberInvalid;
 
-                return f(ctx, x, (int)order);
+                if (hasPhase && BesselFunctions.IsTooLarge(x, order))
+                    return XLError.NumberInvalid;
+
+                return XLMath.ToZeroIfSubnormal(f(ctx, x, (int)order));
             });
         }
 
