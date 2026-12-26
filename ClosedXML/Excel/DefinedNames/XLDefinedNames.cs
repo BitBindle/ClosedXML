@@ -114,7 +114,7 @@ namespace ClosedXML.Excel
                 }
             }
 
-            return Add(name, new XLDefinedName(this, name, validateName, rangeAddress, comment));
+            return Add(name, new XLDefinedName(this, name, validateName, rangeAddress, comment, isUserText: validateRangeAddress));
         }
 
         public IXLDefinedName Add(String name, IXLRange range, String? comment)
@@ -126,7 +126,7 @@ namespace ClosedXML.Excel
         public IXLDefinedName Add(String name, IXLRanges ranges, String? comment)
         {
             var formula = string.Join(",", ranges.Select(r => r.RangeAddress.ToStringFixed(XLReferenceStyle.A1, true)));
-            return Add(name, new XLDefinedName(this, name, true, formula, comment));
+            return Add(name, new XLDefinedName(this, name, true, formula, comment, isUserText: false));
         }
 
         internal XLDefinedName Add(String name, XLDefinedName namedRange)
@@ -270,7 +270,7 @@ namespace ClosedXML.Excel
                 // only absolute references with a sheet -> use empty sheet that should never match
                 // and the cell point is thus never used and can be left at A1.
                 var shiftedFormula = FormulaConverter.ModifyA1(nameFormula, string.Empty, 1, 1, refMod);
-                definedName.SetRefersTo(shiftedFormula);
+                definedName.WriteFormula(shiftedFormula);
             }
         }
         #endregion
