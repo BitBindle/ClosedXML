@@ -403,7 +403,9 @@ namespace ClosedXML.Excel.CalcEngine
                 if (sheets is null)
                     return XLError.CellReference;
 
-                return new Reference(sheets.Select(GetNormalAddress).ToList()) { IsThreeDimensional = true };
+                // Excel changes a range of one sheet to a normal reference.
+                var areas = sheets.Select(GetNormalAddress).ToList();
+                return new Reference(areas) { IsThreeDimensional = areas.Count > 1 };
             }
 
             if (!Prefix.GetWorksheet(ctx.Workbook).TryPickT0(out var ws, out var err))

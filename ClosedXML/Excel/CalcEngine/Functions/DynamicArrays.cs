@@ -83,7 +83,7 @@ internal static class DynamicArrays
 
     private static AnyValue Sort(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArray(args[0], ctx, out var array, out var error) || !TryGetLogical(args, 3, ctx, out var byColumn, out error))
+        if (!TryGetArrayWithoutError(args[0], ctx, out var array, out var error) || !TryGetLogical(args, 3, ctx, out var byColumn, out error))
             return error;
 
         var indexes = GetOptionalArray(args, 1, ctx);
@@ -139,14 +139,14 @@ internal static class DynamicArrays
 
     private static AnyValue SortBy(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArray(args[0], ctx, out var array, out var error))
+        if (!TryGetArrayWithoutError(args[0], ctx, out var array, out var error))
             return error;
 
         var keys = new SortKey[args.Length / 2];
         var sortRows = false;
         for (var i = 0; i < keys.Length; ++i)
         {
-            if (!TryGetArray(args[2 * i + 1], ctx, out var by, out error))
+            if (!TryGetArrayWithoutError(args[2 * i + 1], ctx, out var by, out error))
                 return error;
 
             var isColumn = by.Width == 1 && by.Height == array.Height;
@@ -179,7 +179,7 @@ internal static class DynamicArrays
 
     private static AnyValue Unique(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArray(args[0], ctx, out var array, out var error) ||
+        if (!TryGetArrayWithoutError(args[0], ctx, out var array, out var error) ||
             !TryGetLogical(args, 1, ctx, out var byColumn, out error) ||
             !TryGetLogical(args, 2, ctx, out var exactlyOnce, out error))
             return error;
@@ -548,6 +548,15 @@ internal static class DynamicArrays
 
         array = multi;
         return true;
+    }
+
+    /// <summary>
+    /// Get an argument as an array. Unlike for <see cref="TryGetArray"/>, a cell with an error is an error and not an array
+    /// with one item.
+    /// </summary>
+    internal static bool TryGetArrayWithoutError(in AnyValue value, CalcContext ctx, out Array array, out XLError error)
+    {
+        return TryGetArray(value, ctx, out array, out error) && !value.TryPickSingleError(ctx, out error);
     }
 
     /// <summary>
