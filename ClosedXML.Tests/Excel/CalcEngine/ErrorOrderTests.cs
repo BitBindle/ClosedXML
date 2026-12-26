@@ -6,8 +6,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 /// <summary>
 /// Tests for the error that a function returns if more than one argument has an error, or if a function does not accept an
 /// argument with an error or with a reference to more than one sheet. The expected values are recorded results of Excel for
-/// equal or similar arguments. The error value as an argument of WORKDAY.INTL and IRR and a text that is not a number have no
-/// recorded result.
+/// equal or similar arguments. An error value as an argument of WORKDAY.INTL, IRR and MATCH or as the row or column number of
+/// VLOOKUP and HLOOKUP has no recorded result. A text that is not a number also has none.
 /// </summary>
 [TestFixture]
 public class ErrorOrderTests
@@ -83,6 +83,19 @@ public class ErrorOrderTests
     public void Text_that_is_not_a_number_is_not_an_error_value(string formula)
     {
         AssertResult(formula, "#VALUE!");
+    }
+
+    // VLOOKUP often has the function MATCH as its column number. IFNA must find the error of MATCH.
+    [TestCase("VLOOKUP(\"b\",D1:E4,MATCH(\"missing\",D1:E1,0),FALSE)", "#N/A")]
+    [TestCase("VLOOKUP(\"b\",D1:E4,1/0,FALSE)", "#DIV/0!")]
+    [TestCase("HLOOKUP(\"v\",D1:E4,MATCH(\"missing\",D1:D4,0),FALSE)", "#N/A")]
+    [TestCase("HLOOKUP(\"v\",D1:E4,1/0,FALSE)", "#DIV/0!")]
+    [TestCase("HLOOKUP(\"v\",D1:E4,H1,FALSE)", "#REF!")]
+    [TestCase("MATCH(2,{1;2;3},1/0)", "#DIV/0!")]
+    [Issue("334")]
+    public void Error_value_of_a_function_stays_the_result(string formula, string expected)
+    {
+        AssertResult(formula, expected);
     }
 
     [Test]

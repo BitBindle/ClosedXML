@@ -277,8 +277,10 @@ namespace ClosedXML.Excel.CalcEngine
         public bool TryPickSingleError(CalcContext ctx, out XLError error)
         {
             error = default;
-            var isReferenceToAreas = TryPickReference(out var reference, out _) && reference.Areas.Count > 1;
-            return !isReferenceToAreas && TryPickSingleOrMultiValue(out var single, out _, ctx) && single.TryPickError(out error);
+            var isSingle = TryPickReference(out var reference, out _)
+                ? reference.TryGetSingleCellValue(out var single, ctx)
+                : TryPickScalar(out single, out _);
+            return isSingle && single.TryPickError(out error);
         }
 
         public TResult Match<TResult>(Func<TResult> transformBlank, Func<bool, TResult> transformLogical, Func<double, TResult> transformNumber, Func<string, TResult> transformText, Func<XLError, TResult> transformError, Func<Array, TResult> transformArray, Func<Reference, TResult> transformReference)
