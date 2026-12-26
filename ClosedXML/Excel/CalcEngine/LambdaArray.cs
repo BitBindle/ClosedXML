@@ -77,7 +77,7 @@ internal abstract class LambdaArray : ScalarArray
         caller.IsArrayCalculation = true;
         try
         {
-            return Call(caller, args);
+            return ReferencesArray.ToFirstInNormalFormula(Call(caller, args), caller);
         }
         finally
         {

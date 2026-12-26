@@ -76,10 +76,15 @@ namespace ClosedXML.Excel.CalcEngine
         KeepsSingleValue = 64,
 
         /// <summary>
-        /// In a normal formula, the function uses only the first item of an array. The flag is only for <c>OFFSET</c>,
-        /// <c>INDEX</c> and <c>INDIRECT</c>. Other functions can also return a reference, e.g. <c>IF</c> and <c>CHOOSE</c>, but
-        /// they calculate each item.
+        /// In a normal formula, the function uses only the first item of an array. The flag is only for <c>INDEX</c>. Other
+        /// functions can also return a reference, e.g. <c>IF</c> and <c>CHOOSE</c>, but they calculate each item.
         /// </summary>
-        ReturnsReference = 128
+        UsesFirstItem = 128,
+
+        /// <summary>
+        /// The function has one reference for each item of its arguments. The result is a <see cref="ReferencesArray"/>.
+        /// </summary>
+        /// <example>OFFSET</example>
+        ReturnsReferences = 256
     }
 }
