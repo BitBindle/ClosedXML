@@ -269,6 +269,19 @@ A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, 
 power that uses a logarithm can be smaller.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 1E-309 as ``0``.
 
+Array constants in a normal formula
+===================================
+
+In a normal formula, a function calculates one result for each item of an array constant. The other functions then
+read all these results:
+
+* ``SUM(COUNTIF(A1:A9,{"a","b"}))`` counts the cells with ``a`` or ``b``.
+* ``VLOOKUP("x",CHOOSE({1,2},B1:B9,A1:A9),2,FALSE)`` searches in column ``B`` and gives the value of column ``A``.
+
+The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``OFFSET``, ``INDEX`` and ``INDIRECT`` return
+references, so they use only the first item. A range in an argument of one value is still the cell in the same row or
+column.
+
 Arguments of functions
 ======================
 

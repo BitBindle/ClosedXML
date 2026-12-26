@@ -119,14 +119,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            try
-            {
-                return Invoke(ctx, args);
-            }
-            catch (ArrayTooLargeException)
-            {
-                return XLError.NumberInvalid;
-            }
+            // An array constant has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But a
+            // function that returns references only has the first one, e.g. SUM(OFFSET(A1,{0,1},0)) is SUM(A1).
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.ReturnsReference));
         }
 
         /// <summary>
@@ -134,9 +129,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
+            return Call(ctx, args, callItems: true);
+        }
+
+        private AnyValue Call(CalcContext ctx, Span<AnyValue> args, bool callItems)
+        {
             try
             {
-                return CallItems(ctx, args);
+                return callItems ? CallItems(ctx, args) : Invoke(ctx, args);
             }
             catch (ArrayTooLargeException)
             {
@@ -161,7 +161,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return Invoke(ctx, args);
             }
 
-            if (HasSingleResults && HasManyItems(args))
+            // A normal formula shows only the first item, and this item accepts a larger array as a result.
+            if (HasSingleResults && ctx.IsArrayCalculation && HasManyItems(args))
                 RejectLargeResults(args);
 
             // Step 1: For scalar parameters of function, determine maximum size of scalar

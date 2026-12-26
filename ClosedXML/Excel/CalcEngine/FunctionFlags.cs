@@ -73,6 +73,13 @@ namespace ClosedXML.Excel.CalcEngine
         ///   </item>
         /// </list>
         /// </summary>
-        KeepsSingleValue = 64
+        KeepsSingleValue = 64,
+
+        /// <summary>
+        /// The result of the function is a reference, if its arguments select cells. In a normal formula, the function uses only
+        /// the first item of an array constant.
+        /// </summary>
+        /// <example>OFFSET</example>
+        ReturnsReference = 128
     }
 }
