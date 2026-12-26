@@ -40,8 +40,8 @@ internal static class GroupedArrays
     private static AnyValue GroupBy(CalcContext ctx, Span<AnyValue> args)
     {
         // Excel returns the error of the values or of the function first.
-        if (!TryGetArray(args[1], ctx, out var values, out var error) ||
-            !TryGetColumns(args[2], values.Width, out var columns, out error) ||
+        if (!TryGetArrayWithoutError(args[1], ctx, out var values, out var error) ||
+            !TryGetColumns(ctx, args[2], values.Width, out var columns, out error) ||
             !TryGetArray(args[0], ctx, out var rowKeys, out error) ||
             !TryGetHeaders(args, 3, ctx, out var headers, out error) ||
             !TryGetDepth(args, 4, ctx, rowKeys.Width, out var totalDepth, out error) ||
@@ -86,8 +86,8 @@ internal static class GroupedArrays
 
     private static AnyValue PivotBy(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArray(args[2], ctx, out var values, out var error) ||
-            !TryGetColumns(args[3], values.Width, out var columns, out error) ||
+        if (!TryGetArrayWithoutError(args[2], ctx, out var values, out var error) ||
+            !TryGetColumns(ctx, args[3], values.Width, out var columns, out error) ||
             !TryGetArray(args[0], ctx, out var rowKeys, out error) ||
             !TryGetArray(args[1], ctx, out var columnKeys, out error) ||
             !TryGetHeaders(args, 4, ctx, out var headers, out error) ||
@@ -182,10 +182,10 @@ internal static class GroupedArrays
     /// <summary>
     /// Get the columns of the result from the argument with the functions.
     /// </summary>
-    private static bool TryGetColumns(in AnyValue argument, int valueCount, out Columns columns, out XLError error)
+    private static bool TryGetColumns(CalcContext ctx, in AnyValue argument, int valueCount, out Columns columns, out XLError error)
     {
         columns = default;
-        if (argument.TryPickError(out error))
+        if (argument.TryPickSingleError(ctx, out error))
             return false;
 
         error = XLError.IncompatibleValue;

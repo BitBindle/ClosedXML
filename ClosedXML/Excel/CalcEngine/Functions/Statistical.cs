@@ -73,7 +73,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("PERMUTATIONA", 2, 2, Adapt(PermutationA), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the number of permutations with repetitions for a given number of objects
             ce.RegisterFunction("POISSON", 3, 3, Adapt(Poisson), FunctionFlags.Scalar); // Returns the Poisson distribution
             ce.RegisterFunction("POISSON.DIST", 3, 3, Adapt(Poisson), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("PROB", 3, 4, Prob, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1); // Returns the probability that values in a range are between two limits
+            ce.RegisterFunction("PROB", 3, 4, WithErrorOrder(Prob, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1); // Returns the probability that values in a range are between two limits
             ce.RegisterFunction("QUARTILE", 2, 2, Adapt(Quartile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the quartile of a data set
             ce.RegisterFunction("QUARTILE.EXC", 2, 2, Adapt(QuartileExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the quartile of a data set, without the minimum and the maximum
             ce.RegisterFunction("QUARTILE.INC", 2, 2, Adapt(Quartile), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
@@ -93,9 +93,9 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("STDEV.S", 1, 255, StDev, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STDEV.P", 1, 255, StDevP, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STEYX", 2, 2, Adapt(StEyx), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the standard error of the predicted y-value for each x in the regression
-            ce.RegisterFunction("TRIMMEAN", 2, 2, Adapt(TrimMean), FunctionFlags.Range, AllowRange.Only, 0); // Returns the mean of the interior of a data set
-            ce.RegisterFunction("T.TEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
-            ce.RegisterFunction("TTEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
+            ce.RegisterFunction("TRIMMEAN", 2, 2, TrimMean, FunctionFlags.Range, AllowRange.Only, 0); // Returns the mean of the interior of a data set
+            ce.RegisterFunction("T.TEST", 4, 4, WithErrorOrder(TTest, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
+            ce.RegisterFunction("TTEST", 4, 4, WithErrorOrder(TTest, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
             ce.RegisterFunction("VAR", 1, 255, Var, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARA", 1, 255, VarA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARP", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
@@ -1295,13 +1295,21 @@ namespace ClosedXML.Excel.CalcEngine
             return Math.Sqrt(sum / (sample.Count - 2));
         }
 
-        private static AnyValue TrimMean(CalcContext ctx, AnyValue arrayParam, double percent)
+        private static AnyValue TrimMean(CalcContext ctx, Span<AnyValue> args)
         {
+            // Excel checks a value in the formula first, but a cell or an array after the percentage.
+            var isValue = args[0].TryPickScalar(out _, out _);
+            if (isValue && !GetNumbers(ctx, args[..1]).TryPickT0(out _, out var valueError))
+                return valueError;
+
+            if (!ToNumber(args[1], ctx).TryPickT0(out var percent, out var error))
+                return error;
+
             // Excel does not accept 100%. Its documentation accepts it.
             if (percent is < 0 or >= 1)
                 return XLError.NumberInvalid;
 
-            if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
+            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var numbers, out error))
                 return error;
 
             // The number of values to remove from each end.
