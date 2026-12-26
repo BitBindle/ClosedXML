@@ -1614,6 +1614,7 @@ public class DynamicArrayTests
 
     #region Errors
 
+    [TestCase(XLError.GettingData, "#GETTING_DATA", 8)]
     [TestCase(XLError.Spill, "#SPILL!", 9)]
     [TestCase(XLError.Calculation, "#CALC!", 14)]
     public void Error_has_text_and_type(XLError error, string text, int type)
@@ -1629,7 +1630,7 @@ public class DynamicArrayTests
         Assert.AreEqual(1, ws.Cell("A3").Value);
     }
 
-    [TestCase(7)]
+    [TestCase(-1)]
     [TestCase(9)]
     [TestCase(14)]
     public void Unknown_error_is_not_a_value(int error)
