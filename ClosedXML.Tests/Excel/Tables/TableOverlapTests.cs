@@ -146,6 +146,21 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
+    // The second row is equal to the first one, so only one delete moves the table up.
+    [Test]
+    [Issue("354")]
+    public void Delete_of_equal_rows_of_a_range_has_the_check_of_one_delete()
+    {
+        using var wb = CreateWorkbook("A7:B9", "A1:C4");
+        var ws = wb.Worksheet(1);
+
+        ws.Range("A5:B6").Rows("1,1").Delete();
+
+        Assert.AreEqual("A6:B8", wb.Table("T").RangeAddress.ToString());
+        AssertCanLoad(wb);
+        AssertThrowsWithoutChange(wb, () => ws.Range("A4:B5").Rows("1,1,2").Delete());
+    }
+
     [Test]
     [Issue("354")]
     public void New_table_with_one_row_does_not_get_a_row_of_a_different_table()
