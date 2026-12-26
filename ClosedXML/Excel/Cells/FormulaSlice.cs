@@ -150,6 +150,22 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the last row and the last column of the ranges of all data tables, or 0. A calculation can call the method for each
+        /// cell of a range, so it does not allocate.
+        /// </summary>
+        internal (int Row, int Column) GetLastDataTableCell()
+        {
+            if (GetDataTables().Count == 0)
+                return (0, 0);
+
+            var (row, column) = (0, 0);
+            foreach (var dataTable in _dataTables)
+                (row, column) = (Math.Max(row, dataTable.Range.BottomRow), Math.Max(column, dataTable.Range.RightColumn));
+
+            return (row, column);
+        }
+
+        /// <summary>
         /// Get the formula that calculates the value of a cell without a formula. It is a dynamic array formula or a data table.
         /// </summary>
         internal XLCellFormula? GetOwner(Point point) => Spills.GetOwner(point) ?? GetDataTable(point);

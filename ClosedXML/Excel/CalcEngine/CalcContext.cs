@@ -324,9 +324,7 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var lastRow = Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
-        foreach (var dataTable in cells.FormulaSlice.GetDataTables())
-            lastRow = Math.Max(lastRow, dataTable.Range.BottomRow);
-
+        lastRow = Math.Max(lastRow, cells.FormulaSlice.GetLastDataTableCell().Row);
         return WhatIf is null ? lastRow : Math.Max(lastRow, WhatIf.GetLastRow(sheet));
     }
 
@@ -338,9 +336,7 @@ internal sealed class CalcContext
         sheet ??= Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var lastColumn = Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
-        foreach (var dataTable in cells.FormulaSlice.GetDataTables())
-            lastColumn = Math.Max(lastColumn, dataTable.Range.RightColumn);
-
+        lastColumn = Math.Max(lastColumn, cells.FormulaSlice.GetLastDataTableCell().Column);
         return WhatIf is null ? lastColumn : Math.Max(lastColumn, WhatIf.GetLastColumn(sheet));
     }
 
@@ -358,7 +354,10 @@ internal sealed class CalcContext
 
         return WhatIf is null
             ? cells.ForValuesAndFormulas(area)
-            : new XLCellsCollection.SlicesEnumerator(false, cells.ValueSlice.GetEnumerator(area), cells.FormulaSlice.GetEnumerator(area), WhatIf.GetPoints(sheet, area));
+            : new XLCellsCollection.SlicesEnumerator(false, [
+                cells.ValueSlice.GetEnumerator(area),
+                cells.FormulaSlice.GetEnumerator(area),
+                .. WhatIf.GetAreas(sheet, area).Select(static x => x.GetEnumerator())]);
     }
 
     private void CalculateDataTables(XLWorksheet sheet, Area area)
@@ -497,7 +496,7 @@ internal sealed class CalcContext
 
                 // The values of a dynamic array formula are in cells without a formula.
                 var formulas = sheet.Internals.CellsCollection.FormulaSlice;
-                if (skipSubtotals && CallsSubtotal(formulas.Get(point) ?? formulas.Spills.GetOwner(point), visitor))
+                if (skipSubtotals && CallsSubtotal(formulas.Get(point) ?? WhatIf?.GetSpillOwner(sheet, point) ?? formulas.Spills.GetOwner(point), visitor))
                     continue;
 
                 var scalarValue = GetCellValue(sheet, point.Row, point.Column);

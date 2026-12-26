@@ -1,4 +1,5 @@
 using ClosedXML.Excel.CalcEngine.Exceptions;
+using ClosedXML.Excel.Exceptions;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -53,6 +54,18 @@ internal sealed class WhatIf
     /// </summary>
     private XLCellFormula? _possibleSpill;
 
+    /// <summary>
+    /// The formulas in the order of their calculation. The objects for all input values of a table use the same collection.
+    /// </summary>
+    private readonly OrderedDictionary<XLCellFormula, SheetPoint> _order;
+
+    private bool _isStarted;
+
+    /// <summary>
+    /// A formula whose spill range needs the same cells as a different spill range.
+    /// </summary>
+    private SheetPoint? _overlappingSpill;
+
     private int _passes;
 
     /// <param name="engine">The engine that calculates the formulas.</param>
@@ -62,7 +75,8 @@ internal sealed class WhatIf
     /// <param name="inputs">The input cells with their values.</param>
     /// <param name="dependents">The formulas that the input cells can change, with their first cell.</param>
     /// <param name="dynamicDependents">The dynamic array formulas of the dependents.</param>
-    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents)
+    /// <param name="order">The order of the calculation for the other input values of the table. The object adds its formulas.</param>
+    internal WhatIf(XLCalcEngine engine, CultureInfo culture, XLWorkbook workbook, string? recalculateSheetName, Dictionary<SheetPoint, ScalarValue> inputs, Dictionary<XLCellFormula, SheetPoint> dependents, KeyValuePair<XLCellFormula, SheetPoint>[] dynamicDependents, OrderedDictionary<XLCellFormula, SheetPoint> order)
     {
         _engine = engine;
         _culture = culture;
@@ -71,6 +85,7 @@ internal sealed class WhatIf
         _inputs = inputs.ToArray();
         _dependents = dependents;
         _dynamicDependents = dynamicDependents;
+        _order = order;
     }
 
     /// <summary>
@@ -84,17 +99,47 @@ internal sealed class WhatIf
             RecalculateSheetName = _recalculateSheetName,
             WhatIf = this
         };
+        CalculateInKnownOrder();
         while (true)
         {
             try
             {
                 var value = ctx.GetCellValue(sheet, point.Row, point.Column);
-                if (CheckAssumedResults())
-                    return value;
+                if (!CheckAssumedResults())
+                    continue;
+
+                if (_overlappingSpill is { } spill)
+                    throw new NotImplementedException($"The spill range of the formula in {spill} needs the same cells as a different spill range for an input value of a data table. This is not supported.");
+
+                return value;
             }
             catch (GettingDataException ex) when (GetPendingFormula(ex.Point) is { } formula)
             {
                 CalculateFormula(formula, ReferenceEquals(formula, _possibleSpill));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Calculate the formulas that the other input values needed. A chain of formulas then does not cause an exception for each
+    /// formula. A formula in a branch of <c>IF</c> is possibly not necessary, so its exception has no effect here.
+    /// </summary>
+    private void CalculateInKnownOrder()
+    {
+        // The result of a dynamic array formula can be an assumption, and a formula that is not necessary must not cause one.
+        if (_isStarted || _dynamicDependents.Length > 0)
+            return;
+
+        _isStarted = true;
+        foreach (var (formula, firstCell) in _order)
+        {
+            try
+            {
+                _results.Add(formula, _engine.CalculateValues(formula, firstCell.Point, GetSheet(firstCell), _recalculateSheetName, this));
+            }
+            catch (Exception ex) when (ex is GettingDataException or NotImplementedException or InvalidOperationException or LimitExceededException)
+            {
+                // If the result is necessary, the next calculation throws the exception again.
             }
         }
     }
@@ -128,6 +173,7 @@ internal sealed class WhatIf
 
         _assumedAreas.Clear();
         _results.Clear();
+        _overlappingSpill = null;
         return false;
 
         bool IsCorrect(XLCellFormula formula, HashSet<Area> areas)
@@ -196,28 +242,99 @@ internal sealed class WhatIf
     }
 
     /// <inheritdoc cref="CalcContext.GetLastUsedRow"/>
-    internal int GetLastRow(XLWorksheet sheet) => GetAreas(sheet, Area.Full).Select(static x => x.BottomRow).DefaultIfEmpty().Max();
+    internal int GetLastRow(XLWorksheet sheet)
+    {
+        var lastRow = 0;
+        foreach (var (input, _) in _inputs)
+        {
+            if (IsInSheet(input, sheet))
+                lastRow = Math.Max(lastRow, input.Point.Row);
+        }
+
+        // A calculation can call the method for each cell of a range, so it only allocates for a dynamic array formula.
+        if (_dynamicDependents.Length > 0)
+        {
+            foreach (var (_, firstCell, result) in GetSpills(sheet, Area.Full))
+                lastRow = Math.Max(lastRow, GetArea(firstCell, result).BottomRow);
+        }
+
+        return lastRow;
+    }
 
     /// <inheritdoc cref="CalcContext.GetLastUsedColumn"/>
-    internal int GetLastColumn(XLWorksheet sheet) => GetAreas(sheet, Area.Full).Select(static x => x.RightColumn).DefaultIfEmpty().Max();
-
-    /// <summary>
-    /// Get the cells of the area that can have a value only because of the inputs. The order is from left to right, then from top
-    /// to bottom.
-    /// </summary>
-    internal IEnumerator<Point> GetPoints(XLWorksheet sheet, Area area)
+    internal int GetLastColumn(XLWorksheet sheet)
     {
-        return GetAreas(sheet, area)
-            .SelectMany(static x => x)
-            .Distinct()
-            .Order()
-            .GetEnumerator();
+        var lastColumn = 0;
+        foreach (var (input, _) in _inputs)
+        {
+            if (IsInSheet(input, sheet))
+                lastColumn = Math.Max(lastColumn, input.Point.Column);
+        }
+
+        if (_dynamicDependents.Length > 0)
+        {
+            foreach (var (_, firstCell, result) in GetSpills(sheet, Area.Full))
+                lastColumn = Math.Max(lastColumn, GetArea(firstCell, result).RightColumn);
+        }
+
+        return lastColumn;
     }
 
     /// <summary>
-    /// Get the parts of the area that have an input cell or a spill range that can have a different size.
+    /// Get the dynamic array formula whose spill range has the cell for the input values.
     /// </summary>
-    private IEnumerable<Area> GetAreas(XLWorksheet sheet, Area area)
+    internal XLCellFormula? GetSpillOwner(XLWorksheet sheet, Point point)
+    {
+        if (_dynamicDependents.Length > 0)
+        {
+            foreach (var (formula, firstCell, result) in GetSpills(sheet, new Area(point)))
+            {
+                if (GetArea(firstCell, result).Contains(point))
+                    return formula;
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc cref="SpillTracker.IsBlocked"/>
+    /// <param name="sheet">The sheet of the formula.</param>
+    /// <param name="origin">The cell of the formula.</param>
+    /// <param name="formula">The formula.</param>
+    /// <param name="area">The area that the result of the formula needs.</param>
+    internal bool IsBlocked(XLWorksheet sheet, Point origin, XLCellFormula formula, Area area)
+    {
+        var spills = sheet.Internals.CellsCollection.FormulaSlice.Spills;
+        if (spills.IsBlocked(origin, formula, area, _dependents))
+            return true;
+
+        // Each spill range can have a different size for the input values, so the range in the workbook is not enough.
+        foreach (var (other, firstCell, result) in GetSpills(sheet, area, formula))
+        {
+            if (GetArea(firstCell, result).Intersect(area) is not { } overlap)
+                continue;
+
+            // The spill range that has the cells in the workbook keeps them.
+            var hasCells = overlap.Any(point => ReferenceEquals(spills.GetOwner(point), formula));
+            var otherHasCells = overlap.Any(point => ReferenceEquals(spills.GetOwner(point), other));
+            if (hasCells && !otherHasCells)
+                continue;
+
+            // In Excel, the order of the calculation selects the formula that gets the cells.
+            if (hasCells == otherHasCells)
+                _overlappingSpill = new SheetPoint(sheet.Name, origin);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Get the parts of the area that have an input cell or a spill range that can have a different size. The cells of a part can
+    /// have a value only because of the inputs.
+    /// </summary>
+    internal IEnumerable<Area> GetAreas(XLWorksheet sheet, Area area)
     {
         foreach (var (input, _) in _inputs)
         {
@@ -225,7 +342,7 @@ internal sealed class WhatIf
                 yield return new Area(input.Point);
         }
 
-        foreach (var (firstCell, result) in GetSpills(sheet, area))
+        foreach (var (_, firstCell, result) in GetSpills(sheet, area))
         {
             if (GetArea(firstCell, result).Intersect(area) is { } part)
                 yield return part;
@@ -235,10 +352,13 @@ internal sealed class WhatIf
     /// <summary>
     /// Get the results of the dynamic array formulas that can have a cell in the area.
     /// </summary>
-    private IEnumerable<(Point FirstCell, XLCellValue[,] Result)> GetSpills(XLWorksheet sheet, Area area)
+    private IEnumerable<(XLCellFormula Formula, Point FirstCell, XLCellValue[,] Result)> GetSpills(XLWorksheet sheet, Area area, XLCellFormula? exceptFormula = null)
     {
         foreach (var (formula, firstCell) in _dynamicDependents)
         {
+            if (ReferenceEquals(formula, exceptFormula))
+                continue;
+
             // A spill range starts at the formula, so the formula does not change the cells above it and to the left of it.
             var origin = firstCell.Point;
             if (!IsInSheet(firstCell, sheet) || area.BottomRow < origin.Row || area.RightColumn < origin.Column)
@@ -261,7 +381,7 @@ internal sealed class WhatIf
             }
 
             if (result is not null)
-                yield return (origin, result);
+                yield return (formula, origin, result);
         }
     }
 
@@ -271,7 +391,7 @@ internal sealed class WhatIf
         if (_dynamicDependents.Length == 0)
             return false;
 
-        foreach (var (origin, result) in GetSpills(sheet, new Area(point)))
+        foreach (var (_, origin, result) in GetSpills(sheet, new Area(point)))
         {
             if (GetArea(origin, result).Contains(point))
             {
@@ -332,6 +452,7 @@ internal sealed class WhatIf
                 var firstCell = _dependents[current];
                 _results.Add(current, _engine.CalculateValues(current, firstCell.Point, GetSheet(firstCell), _recalculateSheetName, this));
                 _calculatedFormulas.Remove(_formulas.Pop().Formula);
+                _order.TryAdd(current, firstCell);
             }
             catch (GettingDataException ex) when (GetPendingFormula(ex.Point) is { } needed)
             {

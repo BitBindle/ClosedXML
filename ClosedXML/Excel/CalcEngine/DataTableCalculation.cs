@@ -59,6 +59,7 @@ internal static class DataTableCalculation
         var inputs = GetInputs(0, 0).Keys.Select(static x => new SheetArea(x.SheetName, new Area(x.Point)));
         var dependents = tree.FindDependents(inputs, CalculationSettings.RandomNumbers);
         var dynamicDependents = dependents.Where(static x => x.Key.IsDynamic).ToArray();
+        var order = new OrderedDictionary<XLCellFormula, SheetPoint>(ReferenceEqualityComparer.Instance);
         WhatIf? whatIf = null;
         for (var i = 0; i < range.Height * range.Width; ++i)
         {
@@ -69,7 +70,7 @@ internal static class DataTableCalculation
             var row = isRowTable ? i % range.Height : i / range.Width;
             var column = isRowTable ? i / range.Height : i % range.Width;
             if (table.Is2DDataTable || (isRowTable ? row : column) == 0)
-                whatIf = new WhatIf(engine, culture, sheet.Workbook, recalculateSheetName, GetInputs(row, column), dependents, dynamicDependents);
+                whatIf = new WhatIf(engine, culture, sheet.Workbook, recalculateSheetName, GetInputs(row, column), dependents, dynamicDependents, order);
 
             var formulaCell = new Point(
                 isRowTable ? range.TopRow + row : range.TopRow - 1,

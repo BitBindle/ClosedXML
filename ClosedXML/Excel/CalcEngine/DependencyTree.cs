@@ -339,11 +339,19 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!formulas.TryAdd(dependent.Formula, new SheetPoint(dependent.FormulaArea.Name, area.FirstPoint)))
                     return;
 
-                // The spill range can become larger.
+                var sheetName = dependent.FormulaArea.Name;
                 if (dependent.Formula.IsDynamic)
-                    area = new Area(area.TopRow, area.LeftColumn, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+                {
+                    // The spill range can become smaller. A different formula can then spill to its cells.
+                    var spillRange = new SheetArea(sheetName, dependent.Formula.GetSpillRange(area.FirstPoint));
+                    foreach (var blocked in FindSpills(spillRange, dependent.Formula).ToArray())
+                        Add(blocked);
 
-                queue.Enqueue(new SheetArea(dependent.FormulaArea.Name, area));
+                    // The spill range can become larger.
+                    area = new Area(area.TopRow, area.LeftColumn, XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber);
+                }
+
+                queue.Enqueue(new SheetArea(sheetName, area));
             }
         }
 

@@ -1065,7 +1065,7 @@ namespace ClosedXML.Excel.CalcEngine
                 (long)array.Width * array.Height <= SpillTracker.MaxCells)
             {
                 spillArea = new Area(point.Row, point.Column, point.Row + array.Height - 1, point.Column + array.Width - 1);
-                if (spillArea == new Area(point) || !spills.IsBlocked(point, formula, spillArea))
+                if (spillArea == new Area(point) || !(whatIf?.IsBlocked(sheet, point, formula, spillArea) ?? spills.IsBlocked(point, formula, spillArea)))
                 {
                     // Read all values before the first change of a cell. The read of a dirty cell stops the calculation.
                     values = ctx.AllocateArray<XLCellValue>(array.Height, array.Width);

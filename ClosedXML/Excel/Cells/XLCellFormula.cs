@@ -79,8 +79,8 @@ namespace ClosedXML.Excel
         internal Boolean IsRowDataTable => _flags.HasFlag(FormulaFlags.Is1DRow);
 
         /// <summary>
-        /// True, if data table is 2D and uses both inputs. Input1 is replaced by
-        /// value from current row, input2 is replaced by a value from current column.
+        /// True, if data table is 2D and uses both inputs. Input1 gets the value above the table in the
+        /// current column. Input2 gets the value to the left of the table in the current row.
         /// This property is meaningless, if called for non-data-table formula.
         /// </summary>
         internal Boolean Is2DDataTable => _flags.HasFlag(FormulaFlags.Is2D);
@@ -95,7 +95,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Returns a cell that 2D data table formula uses as a variable to replace with values
-        /// for the actual table. The value is taken from the top of range of the current column.
+        /// for the actual table. The value is to the left of the table in the current row.
         /// Must be present for 2D, even if input marked as deleted.
         /// This property is meaningless, if called for non-data-table formula.
         /// </summary>

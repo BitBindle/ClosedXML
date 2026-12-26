@@ -266,9 +266,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return GetValue(first).ToAnyValue();
 
             // The cells after the last formula all have the same value.
-            var (maxRow, maxColumn) = (formulas.MaxRow, formulas.MaxColumn);
-            foreach (var dataTable in formulas.GetDataTables())
-                (maxRow, maxColumn) = (Math.Max(maxRow, dataTable.Range.BottomRow), Math.Max(maxColumn, dataTable.Range.RightColumn));
+            var (maxRow, maxColumn) = formulas.GetLastDataTableCell();
+            (maxRow, maxColumn) = (Math.Max(maxRow, formulas.MaxRow), Math.Max(maxColumn, formulas.MaxColumn));
 
             var rows = Math.Clamp(maxRow - first.Row + 1, 1, area.RowSpan);
             var columns = Math.Clamp(maxColumn - first.Column + 1, 1, area.ColumnSpan);

@@ -417,6 +417,86 @@ public class DataTableTests
         Assert.AreEqual("15|1;25|4;35|9", GetText((XLWorksheet)loaded.Worksheet(1), "B4:C6"));
     }
 
+    // The ranges of D1 and B3 need the cell D3.
+    [TestCase(1, "SEQUENCE(A1)", "SEQUENCE(1,A1)", 3)]
+    public void Two_spill_ranges_that_need_the_same_cell_for_an_input_value_are_not_supported(int current, string column, string row, int input)
+    {
+        using var wb = CreateOverlapWorkbook(current, column, row, input);
+
+        Assert.That(() => wb.Worksheet(1).Cell("H11").Value, Throws.TypeOf<NotImplementedException>().With.Message.Contains("spill range"));
+    }
+
+    // The range of D1 has the cell D3 in the workbook, so B3 is an error there.
+    [TestCase(3, "SEQUENCE(A1)", "SEQUENCE(1,3)", 1, "7", "#SPILL!")]
+    [TestCase(3, "SEQUENCE(A1)", "SEQUENCE(1,3)", 4, "#SPILL!", "#SPILL!")]
+    // The range of B3 does not change and has the cell D3.
+    [TestCase(1, "SEQUENCE(A1)", "SEQUENCE(1,3)", 3, "#SPILL!", "7")]
+    [TestCase(1, "SEQUENCE(A1)", "SEQUENCE(1,3)", 2, "9", "7")]
+    // Both ranges change. B3 has the cell D3 in the workbook.
+    [TestCase(1, "SEQUENCE(A1)", "SEQUENCE(1,3,A1)", 3, "#SPILL!", "7")]
+    [TestCase(1, "SEQUENCE(A1)", "SEQUENCE(1,3,A1)", 2, "12", "7")]
+    public void Spill_range_blocks_a_different_spill_range_for_an_input_value(int current, string column, string row, int input, string expected, string expectedNow)
+    {
+        using var wb = CreateOverlapWorkbook(current, column, row, input);
+        var ws = wb.Worksheet(1);
+
+        Assert.AreEqual(expectedNow, ws.Cell("H10").Value.ToString());
+        Assert.AreEqual(expected, ws.Cell("H11").Value.ToString());
+
+        // The result is the same after a change of the input cell, if the formula of the table does not have an error.
+        ws.Cell("A1").Value = input;
+        if (expected != "#SPILL!")
+            Assert.AreEqual(expected, ws.Cell("H10").Value.ToString());
+    }
+
+    [Test]
+    public void File_can_have_a_spill_range_that_blocks_a_different_one()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = CreateOverlapWorkbook(3, "SEQUENCE(A1)", "SEQUENCE(1,3)", 1))
+        {
+            wb.RecalculateAllFormulas();
+            wb.SaveAs(stream);
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        loaded.Worksheet(1).Cell("G11").Value = 2;
+
+        Assert.AreEqual(9, loaded.Worksheet(1).Cell("H11").Value);
+    }
+
+    [TestCase("SUBTOTAL(9,B1:B10)")]
+    [TestCase("AGGREGATE(9,0,B1:B10)")]
+    public void Subtotal_ignores_the_spill_range_of_a_subtotal_for_an_input_value(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("F1").Value = 5;
+        ws.Cell("B9").Value = 100;
+        ws.Cell("B1").SetDynamicFormulaA1("SEQUENCE(A1,1,SUBTOTAL(9,F1:F3))");
+        ws.Cell("H10").FormulaA1 = formula;
+        ws.Cell("G11").Value = 3;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("H11:H11"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual(100, ws.Cell("H11").Value);
+    }
+
+    [Test]
+    public void Formula_of_a_branch_that_an_input_value_does_not_use_has_no_effect()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("B1").FormulaA1 = "IF(A1=2,INDIRECT(\"B2\"),A1*10)";
+        ws.Cell("B2").FormulaA1 = "IF(A1=2,5,B1)";
+        ws.Cell("H10").FormulaA1 = "IF(A1=2,B1,B2)";
+        ws.Cell("G11").InsertData(new[] { 1, 2, 3, 2 });
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("H11:H14"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual("10;5;30;5", GetText(ws, "H11:H14"));
+    }
+
     [Test]
     public void Blank_cell_of_a_table_blocks_a_spill()
     {
@@ -466,6 +546,22 @@ public class DataTableTests
 
         ws.Cell("E10").FormulaA1 = "SUM(B4:B6)";
         ws.Cell("E11").FormulaA1 = "E10+1";
+        return wb;
+    }
+
+    private static XLWorkbook CreateOverlapWorkbook(int current, string column, string row, int input)
+    {
+        var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = current;
+        ws.Cell("D1").SetDynamicFormulaA1(column);
+        ws.Cell("B3").SetDynamicFormulaA1(row);
+
+        // The first calculated range keeps the cells.
+        _ = current == 1 ? ws.Cell("B3").Value : ws.Cell("D1").Value;
+        ws.Cell("H10").FormulaA1 = "SUM(B3#)+SUM(D1#)";
+        ws.Cell("G11").Value = input;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("H11:H11"), Point.Parse("A1"), false, false));
         return wb;
     }
 

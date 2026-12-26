@@ -222,13 +222,17 @@ internal sealed class SpillTracker
     /// <summary>
     /// Does something other than the formula use a cell of the area? The cell of the formula is not checked.
     /// </summary>
-    internal bool IsBlocked(Point origin, XLCellFormula formula, Area area)
+    /// <param name="origin">The cell of the formula.</param>
+    /// <param name="formula">The formula.</param>
+    /// <param name="area">The area that the result of the formula needs.</param>
+    /// <param name="ignoredFormulas">The formulas whose spill ranges have no effect, or <c>null</c>.</param>
+    internal bool IsBlocked(Point origin, XLCellFormula formula, Area area, IReadOnlyDictionary<XLCellFormula, SheetPoint>? ignoredFormulas = null)
     {
         using (var owners = new Slice<XLCellFormula?>.Enumerator(_owners, area))
         {
             while (owners.MoveNext())
             {
-                if (owners.Current is { } owner && !ReferenceEquals(owner, formula))
+                if (owners.Current is { } owner && !CanUse(owner))
                     return true;
             }
         }
@@ -238,7 +242,7 @@ internal sealed class SpillTracker
         while (used.MoveNext())
         {
             var point = used.Current;
-            if (point == origin || ReferenceEquals(_owners[point], formula))
+            if (point == origin || (_owners[point] is { } owner && CanUse(owner)))
                 continue;
 
             if (cells.FormulaSlice.Get(point) is not null || !cells.ValueSlice.GetCellValue(point).IsBlank)
@@ -262,6 +266,8 @@ internal sealed class SpillTracker
         }
 
         return false;
+
+        bool CanUse(XLCellFormula owner) => ReferenceEquals(owner, formula) || ignoredFormulas?.ContainsKey(owner) == true;
     }
 
     /// <summary>

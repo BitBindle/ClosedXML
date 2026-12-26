@@ -608,3 +608,7 @@ reads, calculates and writes data tables. It has no method that creates one.
 * A data table that needs the results of a different data table throws ``NotImplementedException``, if the input cell can
   change these results. The cells below and to the right of a dynamic array formula can change with its spill range. So a
   different data table in these cells also causes the exception, if the input cell changes the dynamic array formula.
+* A data table that needs the results of a different data table also throws this exception, if the different table uses a random
+  number, ``INDIRECT`` or ``OFFSET``.
+* If two dynamic array formulas need the same cell only for an input value, the calculation throws the same exception. In
+  Excel, the order of the calculation selects the formula that gets the cell.
