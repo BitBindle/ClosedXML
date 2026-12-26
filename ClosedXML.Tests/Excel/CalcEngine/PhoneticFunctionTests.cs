@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -110,6 +111,26 @@ public class PhoneticFunctionTests
         // The result of a formula has no phonetics.
         ws.Cell("A1").FormulaA1 = "\"東\"&\"京\"";
         Assert.AreEqual("東京", ws.Cell("B1").Value.GetText());
+    }
+
+    // The element with the properties of the phonetics is optional in a file.
+    [Test]
+    [Issue("338")]
+    public void File_can_have_phonetics_without_properties()
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet().Cell("A1").Value = "東京";
+        using var file = PackageEditor.Save(wb);
+        const string text = "<x:t>東京</x:t>";
+        using var edited = PackageEditor.Edit(file, "xl/sharedStrings.xml", xml =>
+        {
+            StringAssert.Contains(text, xml);
+            return xml.Replace(text, text + "<x:rPh sb=\"0\" eb=\"2\"><x:t>トウキョウ</x:t></x:rPh>");
+        });
+
+        using var loaded = new XLWorkbook(edited);
+
+        Assert.AreEqual("トウキョウ", loaded.Worksheet(1).Evaluate("PHONETIC(A1)"));
     }
 
     private static XLWorkbook CreateWorkbook()

@@ -288,7 +288,7 @@ internal partial class RstReader
     private OneOf<string, XLImmutableRichText> OnRstParsed(string? fullText, List<(string Text, XLDifferentialFontValue Font)>? richRuns, List<PhoneticRunDto>? phoneticRuns, PhoneticProperties? phoneticProps)
     {
         // The reader makes a list only when it finds a run.
-        if (richRuns is null && phoneticProps is null)
+        if (richRuns is null && phoneticRuns is null && phoneticProps is null)
             return fullText ?? string.Empty;
 
         richRuns ??= new List<(string Text, XLDifferentialFontValue Font)>();

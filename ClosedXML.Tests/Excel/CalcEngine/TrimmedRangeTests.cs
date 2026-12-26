@@ -83,6 +83,7 @@ public class TrimmedRangeTests
     [TestCase("SUM(@A1:.A9 B1:B2)", "SUM(@_xlfn._TRO_TRAILING(A1:A9) B1:B2)")]
     [TestCase("SUM(_TRO_ALL(A1:A3))", "SUM(_xlfn._TRO_ALL(A1:A3))")]
     [TestCase("\"A1:.A3\"&A1:.A3", "\"A1:.A3\"&_xlfn._TRO_TRAILING(A1:A3)")]
+    [TestCase("SUM(A1:.A3:B4)", "SUM(_xlfn._TRO_TRAILING(A1:A3):B4)")]
     // These texts are not an operator between two cells, two columns or two rows.
     [TestCase("\"A1:.A3\"", "\"A1:.A3\"")]
     [TestCase("'A1.:.A3'!A1", "'A1.:.A3'!A1")]
@@ -92,6 +93,9 @@ public class TrimmedRangeTests
     [TestCase("SUM(XFE1:.XFE2)", "SUM(XFE1:.XFE2)")]
     [TestCase("SUM(A1:.INDEX(B1:B3,1))", "SUM(A1:.INDEX(B1:B3,1))")]
     [TestCase("SUM(A1:A3:.A5)", "SUM(A1:A3:.A5)")]
+    [TestCase("SUM(A1:.A3:.A5)", "SUM(A1:.A3:.A5)")]
+    [TestCase("SUM(1:.3.:.5)", "SUM(1:.3.:.5)")]
+    [TestCase("SUM(Sheet1!A1:.Sheet1!A3)", "SUM(Sheet1!A1:.Sheet1!A3)")]
     [TestCase("SUM(A1:.C1#)", "SUM(A1:.C1#)")]
     [TestCase("SUM(A1:.C10#)", "SUM(A1:.C10#)")]
     public void Formula_gets_the_function_of_the_operator(string formula, string expected)
