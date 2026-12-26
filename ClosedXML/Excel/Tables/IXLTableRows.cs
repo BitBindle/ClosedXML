@@ -42,7 +42,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <exception cref="System.InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         void Delete();
 

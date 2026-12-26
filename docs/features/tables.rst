@@ -360,7 +360,7 @@ Two tables cannot have the same cells. The totals row moves the cells below the
 table down. A table below moves only if the first table has all its columns.
 Otherwise the property throws an ``InvalidOperationException`` if the totals row
 would be in the other table. An insert, a delete and ``AppendData`` have the same
-rule.
+rule. The autofilter of the sheet has the same rule as a table.
 
 Methods that modify totals row will throw an exception if the table doesn't
 show totals row.

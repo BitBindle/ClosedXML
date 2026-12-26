@@ -5,8 +5,9 @@ using System.Linq;
 namespace ClosedXML.Excel;
 
 /// <summary>
-/// Stops an insert or a delete of cells that puts two tables on the same cells. A shift that moves only some cells of a table
-/// does not move the table, so a different table can move to its place. ClosedXML can't load a file with such tables.
+/// Stops an insert or a delete of cells that puts a table on cells of a different table or of the autofilter of the sheet.
+/// A shift that moves only some cells of a table does not move the table, so a different table can move to its place.
+/// ClosedXML can't load a file with such tables.
 /// </summary>
 internal static class TableOverlapCheck
 {
@@ -17,7 +18,9 @@ internal static class TableOverlapCheck
     /// <param name="shifts">The inserts and the deletes in the order of the operation.</param>
     /// <param name="changedTable">The table that gets a new area from the operation, or <c>null</c>.</param>
     /// <param name="newArea">The new area of <paramref name="changedTable"/>. Without an area, the check ignores the table.</param>
-    /// <exception cref="InvalidOperationException">The operation puts a table on cells of a different table.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The operation puts a table on cells of a different table or of the autofilter of the sheet.
+    /// </exception>
     internal static void ThrowIfTablesOverlap(XLWorksheet sheet, IReadOnlyList<XLCellShift> shifts, XLTable? changedTable = null, Area? newArea = null)
     {
         // A shift of full rows or full columns moves each table with all its cells.
@@ -26,12 +29,20 @@ internal static class TableOverlapCheck
 
         var tables = new List<MovedTable>();
         if (newArea is { } area)
-            tables.Add(new MovedTable(changedTable, changedTable?.Area ?? area.SliceFromTop(1), area));
+            tables.Add(new MovedTable(changedTable is null ? $"new table {area}" : GetDescription(changedTable), changedTable?.Area ?? area.SliceFromTop(1), area));
 
         foreach (var table in sheet.Tables.Cast<XLTable>())
         {
             if (table != changedTable && table.RangeAddress.IsValid && Apply(shifts, table.Area) is { } movedArea)
-                tables.Add(new MovedTable(table, table.Area, movedArea));
+                tables.Add(new MovedTable(GetDescription(table), table.Area, movedArea));
+        }
+
+        // The filter moves by the same rules as a table.
+        if (sheet.AutoFilter is { IsEnabled: true, Range: { RangeAddress.IsValid: true } filterRange })
+        {
+            var filterArea = Area.FromRangeAddress(filterRange.RangeAddress);
+            if (Apply(shifts, filterArea) is { } movedFilterArea)
+                tables.Add(new MovedTable("autofilter of the sheet", filterArea, movedFilterArea));
         }
 
         foreach (var moved in tables.Where(static table => table.IsChanged))
@@ -44,6 +55,8 @@ internal static class TableOverlapCheck
             }
         }
     }
+
+    private static string GetDescription(XLTable table) => $"table '{table.Name}'";
 
     private static Area? Apply(IReadOnlyList<XLCellShift> shifts, Area area)
     {
@@ -59,10 +72,8 @@ internal static class TableOverlapCheck
         return moved;
     }
 
-    private sealed record MovedTable(XLTable? Table, Area OldArea, Area NewArea)
+    private sealed record MovedTable(string Description, Area OldArea, Area NewArea)
     {
         internal bool IsChanged => OldArea != NewArea;
-
-        internal string Description => Table is null ? $"new table {NewArea}" : $"table '{Table.Name}'";
     }
 }

@@ -31,7 +31,7 @@ namespace ClosedXML.Excel
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeColumns InsertColumnsAfter(int numberOfColumns);
 
@@ -47,7 +47,7 @@ namespace ClosedXML.Excel
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeColumns InsertColumnsBefore(int numberOfColumns);
 
@@ -63,7 +63,7 @@ namespace ClosedXML.Excel
         /// <param name="numberOfRows">Number of cells to insert.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLCells InsertCellsAbove(int numberOfRows);
 
@@ -79,7 +79,7 @@ namespace ClosedXML.Excel
         /// <param name="numberOfRows">Number of cells to insert.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLCells InsertCellsBelow(int numberOfRows);
 
@@ -93,7 +93,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         void Delete();
 
@@ -103,7 +103,7 @@ namespace ClosedXML.Excel
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table. The method does not change the sheet.
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         void Delete(XLShiftDeletedCells shiftDeleteCells);
 

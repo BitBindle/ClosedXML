@@ -229,6 +229,49 @@ public class TableOverlapTests
         AssertThrowsWithoutChange(wb, () => table.ShowHeaderRow = true);
     }
 
+    [TestCaseSource(nameof(OverlappingRows))]
+    [Issue("364")]
+    public void Change_does_not_put_a_table_on_a_filter_below(Action<IXLTable> change, string filterAddress)
+    {
+        using var wb = CreateWorkbook("B2:B4", filterAddress);
+        var ws = wb.Worksheet(1);
+        ws.Tables.Remove("Other");
+        ws.Range(filterAddress).SetAutoFilter();
+
+        AssertThrowsWithoutChange(wb, () => change(wb.Table("T")));
+    }
+
+    [Test]
+    [Issue("364")]
+    public void Delete_does_not_move_the_filter_to_a_table()
+    {
+        using var wb = CreateWorkbook("A1:C4", "E1:F3");
+        var ws = wb.Worksheet(1);
+        ws.Range("A7:B9").SetAutoFilter();
+
+        AssertThrowsWithoutChange(wb, () => ws.Range("A4:B6").Delete(XLShiftDeletedCells.ShiftCellsUp));
+        ws.Range("A5:B6").Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        Assert.AreEqual("A5:B7", ws.AutoFilter.Range.RangeAddress.ToString());
+        AssertCanLoad(wb);
+    }
+
+    // The rows of the sheet move the table and the filter. The totals row moves the filter if the table has all its columns.
+    [Test]
+    [Issue("364")]
+    public void Table_grows_if_the_filter_moves()
+    {
+        using var wb = CreateWorkbook("A2:C4", "E1:F3");
+        var ws = wb.Worksheet(1);
+        ws.Range("A5:B7").SetAutoFilter();
+
+        ws.Row(1).InsertRowsAbove(1);
+        wb.Table("T").ShowTotalsRow = true;
+
+        Assert.AreEqual(("A3:C6", "A7:B9"), (wb.Table("T").RangeAddress.ToString(), ws.AutoFilter.Range.RangeAddress.ToString()));
+        AssertCanLoad(wb);
+    }
+
     // The insert would move only some cells of the listed table.
     [Test]
     [Issue("354")]
