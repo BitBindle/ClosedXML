@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine.Functions;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Extensions;
 
 namespace ClosedXML.Excel.CalcEngine
@@ -190,8 +191,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return VisitLambdaCall(context, node);
 
             // According to grammar, ref functions are: CHOOSE, IF, INDEX, INDIRECT, OFFSET, XLOOKUP, SINGLE, ANCHORARRAY,
-            // LET, LAMBDA, TAKE, DROP, IFS, SWITCH, TRIMRANGE. Only these functions and a call of a lambda are allowed to
-            // return references, per grammar.
+            // LET, LAMBDA, TAKE, DROP, IFS, SWITCH, TRIMRANGE and the functions of trimmed ranges. Only these functions and a
+            // call of a lambda are allowed to return references, per grammar.
             // However, OFFSET and INDIRECT are volatile function that always have to be
             // recalculated (=are always marked dirty).
             if (ReturnsUnknownReference(node.Name))
@@ -259,7 +260,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The result is a reference to a part of the array.
             if (XLHelper.FunctionComparer.Equals(node.Name, "TAKE") || XLHelper.FunctionComparer.Equals(node.Name, "DROP") ||
-                XLHelper.FunctionComparer.Equals(node.Name, "TRIMRANGE"))
+                XLHelper.FunctionComparer.Equals(node.Name, "TRIMRANGE") || TrimmedRange.IsFunction(node.Name))
                 return VisitResultFunction(context, node, static (i, _) => i == 0);
 
             if (node.Parameters.Count == 3 &&

@@ -43,7 +43,7 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             return formula;
         }
 
-        return changes.Apply();
+        return TrimmedRange.RestoreOperators(changes.Apply());
     }
 
     public override object? LogicalNode(Changes context, SymbolRange range, bool value) => context.ToUpper(range);

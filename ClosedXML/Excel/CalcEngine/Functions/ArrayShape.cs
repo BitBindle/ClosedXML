@@ -23,6 +23,9 @@ internal static class ArrayShape
         ce.RegisterFunction("TOCOL", 1, 3, ToCol, ArrayFlags, AllowRange.Only, 0); // Returns the items of an array in one column
         ce.RegisterFunction("TOROW", 1, 3, ToRow, ArrayFlags, AllowRange.Only, 0); // Returns the items of an array in one row
         ce.RegisterFunction("TRIMRANGE", 1, 3, TrimRange, ArrayFlags, AllowRange.Only, 0); // Removes the blank rows and columns at the edges of an array
+        ce.RegisterFunction("_TRO_ALL", 1, 1, static (ctx, args) => TrimReference(ctx, args[0], trimsFirst: true, trimsLast: true), ArrayFlags, AllowRange.All); // A function form of the operator `.:.`
+        ce.RegisterFunction("_TRO_LEADING", 1, 1, static (ctx, args) => TrimReference(ctx, args[0], trimsFirst: true, trimsLast: false), ArrayFlags, AllowRange.All); // A function form of the operator `.:`
+        ce.RegisterFunction("_TRO_TRAILING", 1, 1, static (ctx, args) => TrimReference(ctx, args[0], trimsFirst: false, trimsLast: true), ArrayFlags, AllowRange.All); // A function form of the operator `:.`
         ce.RegisterFunction("VSTACK", 1, 254, VStack, ArrayFlags, AllowRange.All); // Puts arrays one below the other in one array
         ce.RegisterFunction("WRAPCOLS", 2, 3, WrapCols, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in columns of a given size
         ce.RegisterFunction("WRAPROWS", 2, 3, WrapRows, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in rows of a given size
@@ -144,32 +147,14 @@ internal static class ArrayShape
 
     private static AnyValue TrimRange(CalcContext ctx, Span<AnyValue> args)
     {
-        // If the array is a reference, the result is also a reference, as for TAKE.
-        Array? array = null;
         XLError error;
-        var hasArea = args[0].TryPickArea(out var area, out _);
-        if ((!hasArea && !TryGetArray(args[0], ctx, out array, out error)) ||
+        var hasArea = args[0].TryPickArea(out _, out _);
+        if ((!hasArea && !TryGetArray(args[0], ctx, out _, out error)) ||
             !TryGetEdges(args, 1, ctx, out var trimsTop, out var trimsBottom, out error) ||
             !TryGetEdges(args, 2, ctx, out var trimsLeft, out var trimsRight, out error))
             return error;
 
-        // Excel has no reference to zero cells.
-        if ((hasArea ? GetUsedPart(ctx, area) : GetUsedPart(ctx, array!)) is not { } used)
-            return XLError.CellReference;
-
-        // An array can be larger than a sheet, e.g. TRANSPOSE(A:A). So the parts are not areas.
-        var full = hasArea ? ArrayPart.From(Area.FromRangeAddress(area)) : new ArrayPart(1, 1, array!.Height, array.Width);
-        var part = new ArrayPart(
-            trimsTop ? used.Top : full.Top,
-            trimsLeft ? used.Left : full.Left,
-            trimsBottom ? used.Bottom : full.Bottom,
-            trimsRight ? used.Right : full.Right);
-        if (part == full)
-            return args[0];
-
-        return hasArea
-            ? new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, new Area(part.Top, part.Left, part.Bottom, part.Right)))
-            : new SlicedArray(array!, part.Top - 1, part.Bottom - part.Top + 1, part.Left - 1, part.Right - part.Left + 1);
+        return Trim(ctx, args[0], trimsTop, trimsBottom, trimsLeft, trimsRight);
 
         // 0 is no edge, 1 is the first edge, 2 is the last edge and 3 is both edges.
         static bool TryGetEdges(Span<AnyValue> args, int index, CalcContext ctx, out bool trimsFirst, out bool trimsLast, out XLError error)
@@ -184,6 +169,41 @@ internal static class ArrayShape
             error = XLError.IncompatibleValue;
             return edges is >= 0 and <= 3;
         }
+    }
+
+    /// <summary>
+    /// The function of an operator of trimmed ranges. The operator uses the same edges for the rows and the columns.
+    /// </summary>
+    private static AnyValue TrimReference(CalcContext ctx, AnyValue value, bool trimsFirst, bool trimsLast)
+    {
+        return Trim(ctx, value, trimsFirst, trimsLast, trimsFirst, trimsLast);
+    }
+
+    private static AnyValue Trim(CalcContext ctx, AnyValue value, bool trimsTop, bool trimsBottom, bool trimsLeft, bool trimsRight)
+    {
+        // If the array is a reference, the result is also a reference, as for TAKE.
+        Array? array = null;
+        var hasArea = value.TryPickArea(out var area, out _);
+        if (!hasArea && !TryGetArray(value, ctx, out array, out var error))
+            return error;
+
+        // Excel has no reference to zero cells.
+        if ((hasArea ? GetUsedPart(ctx, area) : GetUsedPart(ctx, array!)) is not { } used)
+            return XLError.CellReference;
+
+        // An array can be larger than a sheet, e.g. TRANSPOSE(A:A). So the parts are not areas.
+        var full = hasArea ? ArrayPart.From(Area.FromRangeAddress(area)) : new ArrayPart(1, 1, array!.Height, array.Width);
+        var part = new ArrayPart(
+            trimsTop ? used.Top : full.Top,
+            trimsLeft ? used.Left : full.Left,
+            trimsBottom ? used.Bottom : full.Bottom,
+            trimsRight ? used.Right : full.Right);
+        if (part == full)
+            return value;
+
+        return hasArea
+            ? new Reference(XLRangeAddress.FromSheetRange(area.Worksheet, new Area(part.Top, part.Left, part.Bottom, part.Right)))
+            : new SlicedArray(array!, part.Top - 1, part.Bottom - part.Top + 1, part.Left - 1, part.Right - part.Left + 1);
     }
 
     /// <summary>

@@ -1382,6 +1382,15 @@ Future functions
    * - _xlfn.TRIMRANGE
      - **Yes**
 
+   * - _xlfn._TRO_ALL
+     - **Yes**
+
+   * - _xlfn._TRO_LEADING
+     - **Yes**
+
+   * - _xlfn._TRO_TRAILING
+     - **Yes**
+
    * - _xlfn.UNIQUE
      - **Yes**
 
