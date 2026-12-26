@@ -30,6 +30,13 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// The deleted cells or the new cells, and all cells after them that the change can move.
+        /// </summary>
+        internal Area MovedArea => IsRowShift
+            ? new Area(Area.TopRow, Area.LeftColumn, XLHelper.MaxRowNumber, Area.RightColumn)
+            : new Area(Area.TopRow, Area.LeftColumn, Area.BottomRow, XLHelper.MaxColumnNumber);
+
+        /// <summary>
         /// Does the change move or remove cells in each column of the area, or in each row for a shift to the right or to the
         /// left? If not, it moves only a part of the area.
         /// </summary>

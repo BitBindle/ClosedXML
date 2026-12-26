@@ -18,7 +18,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// </item>
 /// </list>
 /// </remarks>
-internal class MovedAreaRefModVisitor : CopyVisitor
+internal class MovedAreaRefModVisitor : ColumnKeepingVisitor
 {
     private readonly SheetArea _movedArea;
     private readonly int _rows;

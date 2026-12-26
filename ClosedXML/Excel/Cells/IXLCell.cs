@@ -305,6 +305,8 @@ namespace ClosedXML.Excel
         /// data validation with the cells.
         /// A copy of a cell without a hyperlink removes the hyperlink of the target cell.
         /// A copied comment keeps its size. At a different address, it gets the default position beside the target cell.
+        /// In the header row of a table, the copied text is the new name of the field. If a different field has the name, the
+        /// copy gets a number, for example <c>Sales2</c>.
         /// </remarks>
         /// <param name="target">The cell that gets the copy.</param>
         /// <returns>The target cell.</returns>

@@ -213,9 +213,16 @@ namespace ClosedXML.Excel
             tableCheck.ThrowIfTablesOverlap();
             using var resumer = check.Tables(tableCheck).Begin();
             ThrowIfTransposeRepeatsFieldName(transposition);
-            MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
-            TransposeMerged();
-            TransposeRange(squareSide);
+
+            // The shifts can also move cells outside the square to a header row.
+            var square = new Area(firstCell.Address.RowNumber, firstCell.Address.ColumnNumber, firstCell.Address.RowNumber + squareSide - 1, firstCell.Address.ColumnNumber + squareSide - 1);
+            var changedArea = rowCount == columnCount ? square : new Area(square.FirstPoint, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber));
+            using (Worksheet.HoldTableFields(changedArea))
+            {
+                MoveOrClearForTranspose(transposeOption, rowCount, columnCount);
+                TransposeMerged();
+                TransposeRange(squareSide);
+            }
 
             // The rows of the filter are now its columns, so no column has the sorted cells.
             var sheetFilter = ReferenceEquals(Worksheet.AutoFilter.Range, this) ? Worksheet.AutoFilter : null;
@@ -251,9 +258,7 @@ namespace ClosedXML.Excel
                 rng.Delete(XLShiftDeletedCells.ShiftCellsLeft);
             }
 
-            // The shifts can also move cells outside the square to a header row.
-            var square = new Area(firstCell.Address.RowNumber, firstCell.Address.ColumnNumber, firstCell.Address.RowNumber + squareSide - 1, firstCell.Address.ColumnNumber + squareSide - 1);
-            Worksheet.ReadTableFields(rowCount == columnCount ? square : new Area(square.FirstPoint, new Point(XLHelper.MaxRowNumber, XLHelper.MaxColumnNumber)));
+            Worksheet.ReadTableFields(changedArea);
 
             foreach (IXLCell c in Range(1, 1, columnCount, rowCount).Cells())
             {

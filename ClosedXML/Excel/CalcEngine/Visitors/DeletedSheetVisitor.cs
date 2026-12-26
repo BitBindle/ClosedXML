@@ -8,7 +8,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// A visitor that replaces each area, name and function of a deleted sheet with <c>#REF!</c>. A 3D reference does not
 /// change. It stays valid after the delete of its first or last sheet, if other sheets remain between them.
 /// </summary>
-internal class DeletedSheetVisitor(string deletedSheet) : CopyVisitor
+internal class DeletedSheetVisitor(string deletedSheet) : ColumnKeepingVisitor
 {
     public override TransformedSymbol SheetReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea reference)
     {

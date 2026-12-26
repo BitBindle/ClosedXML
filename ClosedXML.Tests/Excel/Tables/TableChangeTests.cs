@@ -211,8 +211,10 @@ namespace ClosedXML.Tests.Excel
             var ws = table.Worksheet;
             Assert.AreEqual(new[] { "A", "B", "C" }, Names(table));
 
-            // The copy of a cell does not change the field. The insert of a column makes the table read the header row.
-            ws.Cell("A1").CopyTo(ws.Cell("B1"));
+            // A removed table does not see the write. The insert of a column makes the table read the header row.
+            ws.Tables.Remove(table.Name);
+            ws.Cell("B1").Value = "A";
+            ws.Tables.Add(table);
             ws.Column(3).InsertColumnsBefore(1);
 
             for (var i = 0; i < 2; ++i)

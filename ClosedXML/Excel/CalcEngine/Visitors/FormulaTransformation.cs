@@ -221,7 +221,7 @@ internal static partial class FormulaTransformation
     /// <summary>
     /// Replaces the operators of dynamic arrays with the functions that a file has for them.
     /// </summary>
-    private sealed class OperatorVisitor : CopyVisitor
+    private sealed class OperatorVisitor : ColumnKeepingVisitor
     {
         public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
         {
