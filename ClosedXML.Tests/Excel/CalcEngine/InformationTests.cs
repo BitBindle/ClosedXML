@@ -26,7 +26,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("#NAME?", 5)]
         [TestCase("#NUM!", 6)]
         [TestCase("#N/A", 7)]
-        //[TestCase("#GETTING_DATA", 8)] OLAP Cube not supported
+        [TestCase("#GETTING_DATA", 8)]
         public void ErrorType_ReturnsNumberForError(string error, int expectedNumber)
         {
             Assert.AreEqual(expectedNumber, XLWorkbook.EvaluateExpr($"ERROR.TYPE({error})"));
