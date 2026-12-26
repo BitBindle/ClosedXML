@@ -1,4 +1,5 @@
 using System.Collections;
+using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
@@ -191,6 +192,30 @@ internal class XLPhoneticsTests
         Assert.False(phonetics.Equals(CreatePhonetics(ws.Cell("A3")).SetItalic()));
         Assert.False(phonetics.Equals(CreatePhonetics(ws.Cell("A4")).SetType(XLPhoneticType.HalfWidthKatakana)));
         Assert.False(phonetics.Equals(CreatePhonetics(ws.Cell("A5")).SetAlignment(XLPhoneticAlignment.Center)));
+    }
+
+    [Test]
+    [Issue("353")]
+    public void Copy_to_a_different_workbook_keeps_the_font([Values("sheet", "cell", "range")] string source)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("Data");
+        var phonetics = CreatePhonetics(ws.Cell("A1")).SetFontName("MS Gothic").SetFontSize(7);
+        using var saved = new MemoryStream();
+        using (var other = new XLWorkbook())
+        {
+            if (source == "sheet")
+                ws.CopyTo(other, "Copy");
+            else if (source == "cell")
+                ws.Cell("A1").CopyTo(other.AddWorksheet("Copy").Cell("A1"));
+            else
+                ws.Range("A1:A2").CopyTo(other.AddWorksheet("Copy").Cell("A1"));
+
+            other.SaveAs(saved, validate: true);
+        }
+
+        using var copy = new XLWorkbook(saved);
+        Assert.True(phonetics.Equals(copy.Worksheet("Copy").Cell("A1").GetRichText().Phonetics));
     }
 
     private static IXLPhonetics CreatePhonetics(IXLCell cell)
