@@ -14,6 +14,8 @@ internal static class Phonetics
     internal static void Register(FunctionRegistry ce)
     {
         ce.RegisterFunction("PHONETIC", 1, 1, Phonetic, FunctionFlags.Range, AllowRange.All); // Extracts the phonetic (furigana) characters from a text string
+
+        ce.RefuseSheetRanges(XLError.IncompatibleValue, "PHONETIC");
     }
 
     private static AnyValue Phonetic(CalcContext ctx, Span<AnyValue> args)
