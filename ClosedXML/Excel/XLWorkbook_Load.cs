@@ -706,7 +706,10 @@ namespace ClosedXML.Excel
                     //If imgId is null, we're probably dealing with a TextBox (or another shape) instead of a picture
                     if (imgId == null || GetPictureFromAnchor(anchor) is not { } anchorPicture) continue;
 
-                    var imagePart = drawingsPart.GetPartById(imgId);
+                    // The save keeps the anchor of a picture that is not loaded, as it does for a shape.
+                    if (!drawingsPart.TryGetPartById(imgId, out var imagePart))
+                        continue;
+
                     // The picture owns the copy, because the part stream can be forward only. The load closes the stream before
                     // it opens the related parts, because a template permits only one open stream for each part.
                     var ms = new MemoryStream();
@@ -716,7 +719,9 @@ namespace ClosedXML.Excel
                     var vsdp = anchorPicture.NonVisualPictureProperties?.NonVisualDrawingProperties ?? throw PartStructureException.RequiredElementIsMissing("cNvPr");
                     var pictureId = vsdp.Id?.Value ?? throw PartStructureException.MissingAttribute("id");
 
-                    var picture = ((XLPictures)ws.Pictures).AddOwned(ms, vsdp.Name?.Value ?? String.Empty, pictureId);
+                    if (!((XLPictures)ws.Pictures).TryAddOwned(ms, vsdp.Name?.Value ?? String.Empty, pictureId, out var picture))
+                        continue;
+
                     picture.RelId = imgId;
                     if (String.IsNullOrEmpty(vsdp.Name))
                         unnamedPictures.Add(picture);
