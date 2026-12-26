@@ -1028,7 +1028,7 @@ internal class PivotTableSlicerTests
     }
 
     /// <summary>
-    /// The failed save can write the new state to the source. The next save must write the old state again.
+    /// The failed save must not leave the new state in the workbook or in its source.
     /// </summary>
     [Test]
     [Issue("326")]

@@ -31,21 +31,15 @@ namespace ClosedXML.Excel.IO
         private readonly Dictionary<string, XLPivotSlicer> _slicers;
 
         internal SlicerPivotTables()
-            : this(new Dictionary<Key, Link>(), new Dictionary<string, XLPivotSlicer>(), false)
+            : this(new Dictionary<Key, Link>(), new Dictionary<string, XLPivotSlicer>())
         {
         }
 
-        private SlicerPivotTables(Dictionary<Key, Link> links, Dictionary<string, XLPivotSlicer> slicers, bool hasCaches)
+        private SlicerPivotTables(Dictionary<Key, Link> links, Dictionary<string, XLPivotSlicer> slicers)
         {
             _links = links;
             _slicers = slicers;
-            HasCaches = hasCaches;
         }
-
-        /// <summary>
-        /// Did the loaded package have a slicer cache or a timeline cache? A cache of a table column also counts.
-        /// </summary>
-        internal bool HasCaches { get; }
 
         /// <summary>
         /// Find the pivot tables of the references in a loaded package. A reference to a pivot table that is not on a worksheet
@@ -57,7 +51,7 @@ namespace ClosedXML.Excel.IO
             if (cacheParts.Count == 0)
                 return new SlicerPivotTables();
 
-            var result = new SlicerPivotTables(new Dictionary<Key, Link>(), new Dictionary<string, XLPivotSlicer>(), hasCaches: true);
+            var result = new SlicerPivotTables(new Dictionary<Key, Link>(), new Dictionary<string, XLPivotSlicer>());
             var pivotTables = new Dictionary<(uint, string), XLPivotTable>();
             foreach (var sheet in workbook.WorksheetsInternal)
             {
@@ -183,7 +177,7 @@ namespace ClosedXML.Excel.IO
         /// <summary>
         /// Create a copy for the changes of a save. After a failed save, the workbook must keep the old links and the old slicers.
         /// </summary>
-        internal SlicerPivotTables Copy() => new(new Dictionary<Key, Link>(_links), _slicers.ToDictionary(slicer => slicer.Key, slicer => slicer.Value.Copy()), HasCaches);
+        internal SlicerPivotTables Copy() => new(new Dictionary<Key, Link>(_links), _slicers.ToDictionary(slicer => slicer.Key, slicer => slicer.Value.Copy()));
 
         /// <summary>
         /// Forget the caches that the save deleted.

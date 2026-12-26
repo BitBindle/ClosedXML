@@ -635,7 +635,7 @@ public class TablePropertiesTests
     }
 
     /// <summary>
-    /// A failed save in place changes the source of the workbook, so the next save starts from the changed source.
+    /// A failed save in place does not change the source of the workbook. The next save must write all changes.
     /// </summary>
     [Test]
     [Issue("243")]

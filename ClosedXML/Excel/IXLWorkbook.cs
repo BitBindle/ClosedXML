@@ -412,6 +412,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
         /// signature of a VBA project stays.
+        /// A save that throws does not change the file or the stream. If the write to them fails, the method writes the old
+        /// content again. If this write also fails, the file or the stream has only a part of the content.
         /// </remarks>
         /// <param name="options">The options of the save.</param>
         void Save(SaveOptions options);
@@ -432,6 +434,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
         /// signature of a VBA project stays.
+        /// A save that throws does not change an existing file. If the write to the file fails, the method writes the old content
+        /// again. If this write also fails, the file has only a part of the content.
         /// </remarks>
         /// <param name="file">The path of the file.</param>
         /// <param name="options">The options of the save.</param>
@@ -470,6 +474,11 @@ namespace ClosedXML.Excel
         /// data in the <paramref name="stream"/>. If you dispose the <paramref name="stream"/>, a later
         /// <see cref="Save()"/> throws <see cref="ObjectDisposedException"/>. Then use one of the
         /// <c>SaveAs</c> methods.
+        /// </para>
+        /// <para>
+        /// If the write to the <paramref name="stream"/> fails, the workbook stays as it was before the save. In a save to the
+        /// source or in a save to the same <paramref name="stream"/> again, the method then writes the old content again. If
+        /// this write also fails, or in the other cases, the <paramref name="stream"/> can have a part of the package.
         /// </para>
         /// <para>
         /// Each save removes the digital signatures of a loaded workbook, because it writes the signed parts again. The
