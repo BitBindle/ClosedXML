@@ -474,7 +474,8 @@ namespace ClosedXML.Excel.CalcEngine
         internal void OnLoading() => _formulasCalculatedInLoad = new();
 
         /// <summary>
-        /// Call after the load sets a result that the file does not have. The formula and its dependents need a calculation.
+        /// Call after the load sets a result that the file does not have, or if the result in the file can be wrong. The formula and
+        /// its dependents need a calculation.
         /// </summary>
         internal void OnResultSetInLoad(XLWorksheet sheet, Point point, XLCellFormula formula)
         {
