@@ -354,7 +354,8 @@ internal static class DateTextParser
 
     /// <summary>
     /// A fast check before the slow comparison of the culture. Two different ASCII letters are not equal in a culture. The letter
-    /// I is an exception, because Turkish has two of them.
+    /// I is an exception, because Turkish has two of them. An ASCII digit is a number, but the comparison gives the same value to a
+    /// digit of a different script, e.g. a Tibetan one.
     /// </summary>
     private static bool CanHaveSameStart(ReadOnlySpan<char> monthName, ReadOnlySpan<char> name)
     {
@@ -362,6 +363,9 @@ internal static class DateTextParser
             return false;
 
         var (first, second) = (char.ToUpperInvariant(monthName[0]), char.ToUpperInvariant(name[0]));
+        if (char.IsAsciiDigit(first) || char.IsAsciiDigit(second))
+            return first == second;
+
         return first == second || !char.IsAscii(first) || !char.IsAscii(second) || first == 'I' || second == 'I';
     }
 

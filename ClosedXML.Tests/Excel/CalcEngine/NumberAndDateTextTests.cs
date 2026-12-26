@@ -248,6 +248,8 @@ public class NumberAndDateTextTests
     [TestCase("zh-CN", "\u4E09\u6708 15", 46096)]
     [TestCase("hi-IN", "\u092E\u093E\u0930\u094D\u091A 15", 42064)]
     [TestCase("ca-ES", "15 de mar\u00E7", 46096)]
+    [TestCase("dz-BT", "1-2", 46024)]
+    [TestCase("dz-BT", "15-\u0F23", 46096)]
     [TestCase("en-GB", "Mar 15", 42064)]
     [TestCase("en-US", "Mar 15", 46096)]
     [TestCase("en-US", "Mar-20", 46101)]
