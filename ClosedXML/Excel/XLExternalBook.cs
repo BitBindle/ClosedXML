@@ -2,16 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Graphics;
 
 namespace ClosedXML.Excel;
 
 /// <summary>
 /// The values of a different workbook that the file keeps for its formulas. A formula has the number of the book, for example
-/// <c>[1]Sheet1!A1</c>. ClosedXML does not open the file of the other workbook.
+/// <c>[1]Sheet1!A1</c>. ClosedXML does not open the file of the different workbook.
 /// </summary>
-internal sealed class XLExternalBook : IDisposable
+/// <param name="graphicEngine">The graphic engine of the workbook with the formulas, so that the values do not need a new one.</param>
+internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine) : IDisposable
 {
-    private readonly XLWorkbook _workbook = new() { IsExternalBook = true };
+    private readonly XLWorkbook _workbook = new(new LoadOptions { GraphicEngine = graphicEngine }) { IsExternalBook = true };
     private readonly List<ExternalSheet> _sheets = [];
     private readonly List<(string Name, uint? SheetIndex, string RefersTo)> _names = [];
 
@@ -49,7 +51,7 @@ internal sealed class XLExternalBook : IDisposable
             switch (sheet.State)
             {
                 case ExternalSheetState.NoValues:
-                    throw new NotImplementedException($"The file does not have the values of the sheet '{sheet.Worksheet.Name}' of a different workbook.");
+                    throw new NotImplementedException($"The file does not have readable values of the sheet '{sheet.Worksheet.Name}' of a different workbook.");
                 case ExternalSheetState.NotRefreshed when !sheet.HasAllCells(Area.FromRangeAddress(area)):
                     return XLError.CellReference;
             }
@@ -85,7 +87,7 @@ internal sealed class XLExternalBook : IDisposable
     internal enum ExternalSheetState
     {
         /// <summary>
-        /// The file has no cells for the sheet.
+        /// The file has no cells for the sheet, or it has a value that is not readable.
         /// </summary>
         NoValues,
 
@@ -117,7 +119,7 @@ internal sealed class XLExternalBook : IDisposable
 
         internal bool HasAllCells(Area area)
         {
-            return (long)area.Width * area.Height == _cells.Count(area.Contains);
+            return (long)area.Width * area.Height <= _cells.Count && area.All(_cells.Contains);
         }
     }
 }

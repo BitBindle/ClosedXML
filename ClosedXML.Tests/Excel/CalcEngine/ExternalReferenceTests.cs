@@ -212,8 +212,32 @@ public class ExternalReferenceTests
         Assert.AreEqual((XLCellValue)2, ws.EvaluateFormula("[1]Sheet1!A2").Value);
         Assert.AreEqual((XLCellValue)Blank.Value, ws.EvaluateFormula("[1]Sheet1!C1").Value);
         CollectionAssert.AreEqual(new XLCellValue[,] { { 1, "x" }, { 2, true } }, ws.EvaluateFormula("[1]Sheet1!A1:B2").Array);
-        Assert.AreEqual((XLCellValue)XLError.IncompatibleValue, ws.EvaluateFormula("'[1]Sheet1:My Sheet'!A1").Value);
         Assert.AreEqual((XLCellValue)XLError.NumberInvalid, ws.EvaluateFormula("[1]Sheet1!A:XFD").Value);
+    }
+
+    [TestCase("'[1]Sheet1:My Sheet'!A1", XLError.CellReference)]
+    [TestCase("([1]Sheet1!A1,[1]Sheet1!B1)", XLError.IncompatibleValue)]
+    public void Reference_with_several_areas_is_the_same_error_as_in_a_cell(string formula, XLError expected)
+    {
+        using var wb = CreateWorkbook(Book);
+        var ws = wb.Worksheet(1);
+        ws.Cell("D1").FormulaA1 = formula;
+        ws.Cell("E1").SetDynamicFormulaA1(formula);
+
+        Assert.AreEqual((XLCellValue)expected, ws.EvaluateFormula(formula).Value);
+        Assert.AreEqual((XLCellValue)expected, ws.Cell("D1").Value);
+        Assert.AreEqual((XLCellValue)expected, ws.Cell("E1").Value);
+    }
+
+    [TestCase("<v>1</v>", "<v/>")]
+    [TestCase("<v>1</v>", "<v>1E999</v>")]
+    [TestCase("<v>#N/A</v>", "<v>#UNKNOWN!</v>")]
+    public void Value_that_is_not_readable_stops_only_the_formulas_with_its_sheet(string value, string replacement)
+    {
+        using var wb = CreateWorkbook(Book.Replace(value, replacement));
+
+        Assert.AreEqual("10", Calculate(wb, "'[1]My Sheet'!A1"));
+        Assert.That(() => Calculate(wb, "[1]Sheet1!A2"), Throws.TypeOf<NotImplementedException>());
     }
 
     [Test]

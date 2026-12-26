@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Xml;
 using ClosedXML.Extensions;
+using ClosedXML.Graphics;
 using ClosedXML.IO;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -31,12 +32,12 @@ internal sealed class ExternalLinkReader
     /// <c>null</c>, if the part has no workbook or if the reader can't read it. The other content of the file stays usable, but
     /// a formula with the reference can't be calculated.
     /// </returns>
-    internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader)
+    internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader, IXLGraphicEngine? graphicEngine)
     {
         if (reference.Id?.Value is not { } id || !workbookPart.TryGetPartById(id, out var part) || part is not ExternalWorkbookPart)
             return null;
 
-        var book = new XLExternalBook();
+        var book = new XLExternalBook(graphicEngine);
         try
         {
             using var reader = createReader(part);
@@ -100,6 +101,7 @@ internal sealed class ExternalLinkReader
     {
         var sheet = _book.GetSheet(_reader.GetUInt("sheetId")) ?? throw PartStructureException.InvalidAttributeValue();
         sheet.State = _reader.GetOptionalBool("refreshError") == true ? ExternalSheetState.NotRefreshed : ExternalSheetState.HasValues;
+        var isReadable = true;
         while (_reader.TryOpen("row", Ns))
         {
             while (_reader.TryOpen("cell", Ns))
@@ -109,7 +111,7 @@ internal sealed class ExternalLinkReader
                 XLCellValue value = Blank.Value;
                 if (_reader.TryOpen("v", Ns))
                 {
-                    value = GetValue(type, _reader.GetContent());
+                    isReadable &= TryGetValue(type, _reader.GetContent(), out value);
                     _reader.Close("v", Ns);
                 }
 
@@ -120,25 +122,35 @@ internal sealed class ExternalLinkReader
             _reader.Close("row", Ns);
         }
 
+        // A formula with a missing value has a wrong result, so it can't use the sheet. The other sheets stay usable.
+        if (!isReadable)
+            sheet.State = ExternalSheetState.NoValues;
+
         _reader.Close("sheetData", Ns);
     }
 
-    private static XLCellValue GetValue(string? type, string text)
+    private static bool TryGetValue(string? type, string text, out XLCellValue value)
     {
+        value = Blank.Value;
         switch (type)
         {
             case null or "n" when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number):
-                return number;
+                value = number;
+                return true;
             case "str":
-                return XStringConvert.Decode(text);
+                value = XStringConvert.Decode(text);
+                return true;
             case "b" when text.Trim() is "1" or "true":
+                value = true;
                 return true;
             case "b" when text.Trim() is "0" or "false":
-                return false;
+                value = false;
+                return true;
             case "e" when XLErrorParser.TryParseError(text.Trim(), out var error):
-                return error;
+                value = error;
+                return true;
             default:
-                throw PartStructureException.IncorrectElementFormat("v");
+                return false;
         }
     }
 }

@@ -92,7 +92,7 @@ namespace ClosedXML.Excel
         {
             // A cell with a reference to several areas shows the same error.
             if (reference.Areas.Count > 1)
-                return new XLFormulaResult(XLFormulaResultType.Value, XLError.IncompatibleValue, null, null);
+                return new XLFormulaResult(XLFormulaResultType.Value, reference.AreasError, null, null);
 
             var area = reference.Areas[0];
             var cells = area.Worksheet!.Internals.CellsCollection.ValueSlice;
