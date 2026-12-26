@@ -34,7 +34,7 @@ internal static class Phonetics
         var sheet = area.Worksheet ?? ctx.Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var result = new StringBuilder();
-        var enumerator = cells.ForValuesAndFormulas(Area.FromRangeAddress(area));
+        var enumerator = ctx.GetUsedCells(sheet, Area.FromRangeAddress(area));
         while (enumerator.MoveNext())
         {
             ctx.ThrowIfCancelled();
@@ -45,7 +45,9 @@ internal static class Phonetics
                 continue;
 
             // The result of a formula has no phonetics, but the cell can still have the rich text of an earlier value.
-            var richText = cells.FormulaSlice.Get(point) is null ? cells.ValueSlice.GetRichText(point) : null;
+            // The value of a data table for the cell has no phonetics.
+            var hasOwnText = cells.FormulaSlice.Get(point) is null && ctx.WhatIf?.TryGetValue(sheet, point, out _) is not true;
+            var richText = hasOwnText ? cells.ValueSlice.GetRichText(point) : null;
             var isShort = true;
             if (richText is not null)
                 isShort = TryAppendReading(ctx, result, richText);

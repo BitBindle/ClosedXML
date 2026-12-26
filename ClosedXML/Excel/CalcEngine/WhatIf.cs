@@ -30,11 +30,30 @@ internal sealed class WhatIf
     private readonly Dictionary<XLCellFormula, XLCellValue[,]> _results = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
-    /// The formulas whose calculation is in progress. Each one needs the result of the next one.
+    /// The formulas whose calculation is in progress. Each one needs the result of the next one. A formula is possibly not
+    /// necessary, if the one before it only reads a cell that the spill range can have.
     /// </summary>
-    private readonly Stack<XLCellFormula> _formulas = new();
+    private readonly Stack<(XLCellFormula Formula, bool IsPossiblyNecessary)> _formulas = new();
 
     private readonly HashSet<XLCellFormula> _calculatedFormulas = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The results that the calculation uses for the dynamic array formulas without a result. The value <c>null</c> means that
+    /// the formula has no spill range.
+    /// </summary>
+    private readonly Dictionary<XLCellFormula, XLCellValue[,]?> _assumedResults = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The areas that a formula read while the result of the dynamic array formula was an assumption.
+    /// </summary>
+    private readonly Dictionary<XLCellFormula, HashSet<Area>> _assumedAreas = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The formula of the last exception, if the reader only needs to know its spill range.
+    /// </summary>
+    private XLCellFormula? _possibleSpill;
+
+    private int _passes;
 
     /// <param name="engine">The engine that calculates the formulas.</param>
     /// <param name="culture">The culture of the calculation.</param>
@@ -68,12 +87,60 @@ internal sealed class WhatIf
         {
             try
             {
-                return ctx.GetCellValue(sheet, point.Row, point.Column);
+                var value = ctx.GetCellValue(sheet, point.Row, point.Column);
+                if (CheckAssumedResults())
+                    return value;
             }
             catch (GettingDataException ex) when (GetPendingFormula(ex.Point) is { } formula)
             {
-                CalculateFormula(formula);
+                CalculateFormula(formula, ReferenceEquals(formula, _possibleSpill));
             }
+        }
+    }
+
+    /// <summary>
+    /// Compare the assumed results with the results of the formulas. If a formula used a different value, the next pass
+    /// calculates all formulas again with the new results.
+    /// </summary>
+    /// <returns><c>true</c>, if all formulas used the correct values.</returns>
+    private bool CheckAssumedResults()
+    {
+        if (_assumedAreas.Count == 0)
+            return true;
+
+        // The calculation of a formula can use more assumed results.
+        while (_assumedAreas.Keys.FirstOrDefault(x => !_results.ContainsKey(x)) is { } formula)
+            CalculateFormula(formula, false);
+
+        if (_assumedAreas.All(x => IsCorrect(x.Key, x.Value)))
+        {
+            _assumedAreas.Clear();
+            return true;
+        }
+
+        // Each other formula can change the spill range of a formula, and also free or block its cells.
+        if (++_passes > 2 * _dynamicDependents.Length + 10)
+            throw new InvalidOperationException($"Formula in a cell {_dependents[_assumedAreas.First(x => !IsCorrect(x.Key, x.Value)).Key]} is part of a cycle.");
+
+        foreach (var formula in _assumedAreas.Keys)
+            _assumedResults[formula] = _results[formula];
+
+        _assumedAreas.Clear();
+        _results.Clear();
+        return false;
+
+        bool IsCorrect(XLCellFormula formula, HashSet<Area> areas)
+        {
+            var origin = _dependents[formula].Point;
+            var assumed = _assumedResults.GetValueOrDefault(formula);
+            var result = _results[formula];
+            if (assumed is not null && assumed.GetLength(0) == result.GetLength(0) && assumed.GetLength(1) == result.GetLength(1) &&
+                assumed.Cast<XLCellValue>().SequenceEqual(result.Cast<XLCellValue>()))
+                return true;
+
+            return !areas.Any(area => IsInResult(area, assumed) || IsInResult(area, result));
+
+            bool IsInResult(Area area, XLCellValue[,]? values) => values is not null && GetArea(origin, values).Intersects(area);
         }
     }
 
@@ -128,10 +195,10 @@ internal sealed class WhatIf
     }
 
     /// <inheritdoc cref="CalcContext.GetLastUsedRow"/>
-    internal int GetLastRow(XLWorksheet sheet) => GetAreas(sheet).Select(static x => x.BottomRow).DefaultIfEmpty().Max();
+    internal int GetLastRow(XLWorksheet sheet) => GetAreas(sheet, Area.Full).Select(static x => x.BottomRow).DefaultIfEmpty().Max();
 
     /// <inheritdoc cref="CalcContext.GetLastUsedColumn"/>
-    internal int GetLastColumn(XLWorksheet sheet) => GetAreas(sheet).Select(static x => x.RightColumn).DefaultIfEmpty().Max();
+    internal int GetLastColumn(XLWorksheet sheet) => GetAreas(sheet, Area.Full).Select(static x => x.RightColumn).DefaultIfEmpty().Max();
 
     /// <summary>
     /// Get the cells of the area that can have a value only because of the inputs. The order is from left to right, then from top
@@ -139,43 +206,72 @@ internal sealed class WhatIf
     /// </summary>
     internal IEnumerator<Point> GetPoints(XLWorksheet sheet, Area area)
     {
-        return GetAreas(sheet)
+        return GetAreas(sheet, area)
             .SelectMany(static x => x)
-            .Where(point => area.Contains(point))
             .Distinct()
             .Order()
             .GetEnumerator();
     }
 
     /// <summary>
-    /// Get the areas of the input cells and of the spill ranges that can have a different size.
+    /// Get the parts of the area that have an input cell or a spill range that can have a different size.
     /// </summary>
-    private IEnumerable<Area> GetAreas(XLWorksheet sheet)
+    private IEnumerable<Area> GetAreas(XLWorksheet sheet, Area area)
     {
         foreach (var (input, _) in _inputs)
         {
-            if (IsInSheet(input, sheet))
+            if (IsInSheet(input, sheet) && area.Contains(input.Point))
                 yield return new Area(input.Point);
         }
 
-        foreach (var (formula, firstCell) in _dynamicDependents)
+        foreach (var (firstCell, result) in GetSpills(sheet, area))
         {
-            // A formula that is in calculation can read the cells around it.
-            if (IsInSheet(firstCell, sheet) && !_calculatedFormulas.Contains(formula))
-                yield return GetArea(firstCell.Point, GetResult(formula, firstCell));
+            if (GetArea(firstCell, result).Intersect(area) is { } part)
+                yield return part;
         }
     }
 
-    private bool TryGetSpillValue(XLWorksheet sheet, Point point, out ScalarValue value)
+    /// <summary>
+    /// Get the results of the dynamic array formulas that can have a cell in the area.
+    /// </summary>
+    private IEnumerable<(Point FirstCell, XLCellValue[,] Result)> GetSpills(XLWorksheet sheet, Area area)
     {
         foreach (var (formula, firstCell) in _dynamicDependents)
         {
             // A spill range starts at the formula, so the formula does not change the cells above it and to the left of it.
             var origin = firstCell.Point;
-            if (!IsInSheet(firstCell, sheet) || point.Row < origin.Row || point.Column < origin.Column || _calculatedFormulas.Contains(formula))
+            if (!IsInSheet(firstCell, sheet) || area.BottomRow < origin.Row || area.RightColumn < origin.Column)
                 continue;
 
-            var result = GetResult(formula, firstCell);
+            if (!_results.TryGetValue(formula, out var result))
+            {
+                // A formula that is in calculation can read the cells around it.
+                if (!_calculatedFormulas.Contains(formula) && !_assumedResults.ContainsKey(formula))
+                {
+                    _possibleSpill = formula;
+                    throw new GettingDataException(firstCell);
+                }
+
+                if (!_assumedAreas.TryGetValue(formula, out var areas))
+                    _assumedAreas.Add(formula, areas = []);
+
+                areas.Add(area);
+                result = _assumedResults.GetValueOrDefault(formula);
+            }
+
+            if (result is not null)
+                yield return (origin, result);
+        }
+    }
+
+    private bool TryGetSpillValue(XLWorksheet sheet, Point point, out ScalarValue value)
+    {
+        value = ScalarValue.Blank;
+        if (_dynamicDependents.Length == 0)
+            return false;
+
+        foreach (var (origin, result) in GetSpills(sheet, new Area(point)))
+        {
             if (GetArea(origin, result).Contains(point))
             {
                 value = GetValue(result, origin, point);
@@ -184,13 +280,16 @@ internal sealed class WhatIf
         }
 
         // The spill range can be smaller than in the workbook.
-        value = ScalarValue.Blank;
-        return sheet.Internals.CellsCollection.FormulaSlice.Spills.GetOwner(point) is { } owner && _results.ContainsKey(owner);
+        return sheet.Internals.CellsCollection.FormulaSlice.Spills.GetOwner(point) is { } owner && _dependents.ContainsKey(owner);
     }
 
     private XLCellValue[,] GetResult(XLCellFormula formula, SheetPoint firstCell)
     {
-        return _results.TryGetValue(formula, out var result) ? result : throw new GettingDataException(firstCell);
+        if (_results.TryGetValue(formula, out var result))
+            return result;
+
+        _possibleSpill = null;
+        throw new GettingDataException(firstCell);
     }
 
     private ScalarValue GetValue(XLCellValue[,] result, Point origin, Point point)
@@ -221,29 +320,51 @@ internal sealed class WhatIf
     /// <summary>
     /// Calculate a formula and the formulas that it needs. The method is not recursive, because a chain of formulas can be long.
     /// </summary>
-    private void CalculateFormula(XLCellFormula formula)
+    private void CalculateFormula(XLCellFormula formula, bool isPossiblyNecessary)
     {
-        Start(formula);
-        while (_formulas.TryPeek(out var current))
+        Start(formula, isPossiblyNecessary);
+        while (_formulas.TryPeek(out var item))
         {
+            var current = item.Formula;
             try
             {
                 var firstCell = _dependents[current];
                 _results.Add(current, _engine.CalculateValues(current, firstCell.Point, GetSheet(firstCell), _recalculateSheetName, this));
-                _calculatedFormulas.Remove(_formulas.Pop());
+                _calculatedFormulas.Remove(_formulas.Pop().Formula);
             }
             catch (GettingDataException ex) when (GetPendingFormula(ex.Point) is { } needed)
             {
-                Start(needed);
+                Start(needed, ReferenceEquals(needed, _possibleSpill));
             }
         }
 
-        void Start(XLCellFormula started)
+        void Start(XLCellFormula started, bool isPossible)
         {
-            if (!_calculatedFormulas.Add(started))
+            if (_calculatedFormulas.Add(started))
+                _formulas.Push((started, isPossible));
+            else if (!TryAssumeResult(started))
                 throw new InvalidOperationException($"Formula in a cell {_dependents[started]} is part of a cycle.");
+        }
+    }
 
-            _formulas.Push(started);
+    /// <summary>
+    /// A formula needs a different formula that waits for it. If one of the formulas between them is possibly not necessary,
+    /// stop its calculation. The formula before it then uses an assumed result.
+    /// </summary>
+    private bool TryAssumeResult(XLCellFormula waiting)
+    {
+        if (!_formulas.TakeWhile(x => !ReferenceEquals(x.Formula, waiting)).Any(static x => x.IsPossiblyNecessary))
+            return false;
+
+        while (true)
+        {
+            var (formula, isPossiblyNecessary) = _formulas.Pop();
+            _calculatedFormulas.Remove(formula);
+            if (isPossiblyNecessary)
+            {
+                _assumedResults.TryAdd(formula, null);
+                return true;
+            }
         }
     }
 }

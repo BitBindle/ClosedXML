@@ -96,7 +96,7 @@ public class DataTableTests
     }
 
     [TestCase("SUM(A1:A1048576)")] // Reads only used cells
-    [TestCase("SUM((A1:A1048576)*1)")] // Reads the used part of an array
+    [TestCase("SUM((A1:A1048576)*1)")] // Reads all cells
     [TestCase("SUM(IFERROR(TRIMRANGE(A1:A9),0))")]
     [TestCase("SUMIF(A1:A1048576,\">0\")")]
     [TestCase("INDIRECT(\"A\"&1)")]
@@ -114,6 +114,93 @@ public class DataTableTests
 
         Assert.AreEqual("0;5;6", GetText(ws, "D2:D4"));
         Assert.IsTrue(ws.Cell("A1").Value.IsBlank);
+    }
+
+    [TestCase("SUM(TRIMRANGE(A9:A1048576))", "A9")]
+    [TestCase("SUM(TRIMRANGE(Z1:XFD1))", "Z1")]
+    [TestCase("XLOOKUP(5,A1:A1048576,A1:A1048576,0)+XLOOKUP(6,A1:A1048576,A1:A1048576,0)", "A9")]
+    public void Blank_input_cell_can_be_after_the_last_used_cell(string formula, string input)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("D2").FormulaA1 = formula;
+        ws.Cell("C3").Value = 5;
+        ws.Cell("C4").Value = 6;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse(input), false, false));
+
+        Assert.AreEqual("5;6", GetText(ws, "D3:D4"));
+    }
+
+    // The dynamic array formula depends on the formula of the table, and the formula of the table reads cells near its spill range.
+    [TestCase("SUM(C7:C9)*A1", "F1", "SEQUENCE(D5)", "3;6")] // The spill range is in a different column
+    [TestCase("SUM(C7:C9)*A1", "C1", "SEQUENCE(D5)", "3;6")] // The spill range ends above the cells
+    [TestCase("A1*C7", "B1", "SEQUENCE(1,D5)", "1;2")] // The cell has a constant
+    [TestCase("SUM(A7:XFD7)*A1", "B1", "SEQUENCE(1,D5)", "1;2")]
+    public void Spill_range_near_the_read_cells_is_not_a_cycle(string formula, string dynamicCell, string dynamicFormula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Range("C7:C9").Value = 1;
+        ws.Cell("D5").FormulaA1 = formula;
+        ws.Cell(dynamicCell).SetDynamicFormulaA1(dynamicFormula);
+        AddTable(ws, "D5", 1, 2);
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(expected, GetText(ws, "B21:B22"));
+    }
+
+    [Test]
+    public void Formula_uses_a_spill_range_that_waits_for_a_later_formula()
+    {
+        // D5 reads cells near the spill range of B1. B1 reads the spill range of H1, and H1 needs D5.
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Range("C7:C8").Value = 1;
+        ws.Cell("D5").FormulaA1 = "SUM(C7:C9)*A1";
+        ws.Cell("B1").SetDynamicFormulaA1("SEQUENCE(1,1,SUM(H2:H9))");
+        ws.Cell("H1").SetDynamicFormulaA1("SEQUENCE(D5)");
+        AddTable(ws, "D5*100+B1", 1, 2);
+        wb.RecalculateAllFormulas();
+
+        Assert.AreEqual(2, ws.Cell("B1").Value);
+        Assert.AreEqual("202;409", GetText(ws, "B21:B22"));
+    }
+
+    [Test]
+    public void Spill_range_that_changes_its_own_size_for_an_input_value_is_a_cycle()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Cell("D5").FormulaA1 = "IF(COUNT(C7:C9)>0,1,A1)";
+        ws.Cell("C1").SetDynamicFormulaA1("SEQUENCE(D5)");
+        AddTable(ws, "D5", 6, 7);
+
+        Assert.That(() => ws.Cell("B21").Value, Throws.InvalidOperationException.With.Message.Contains("cycle"));
+    }
+
+    [SetCulture("ja-JP")]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Phonetic_reads_the_input_value(bool hasPhonetics)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        if (hasPhonetics)
+        {
+            var text = ws.Cell("A1").CreateRichText();
+            text.AddText("東京");
+            text.Phonetics.Add("とうきょう", 0, 2);
+        }
+
+        ws.Cell("B20").FormulaA1 = "PHONETIC(A1)";
+        ws.Cell("A21").Value = "a";
+        ws.Cell("A22").Value = "b";
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B21:B22"), Point.Parse("A1"), false, false));
+
+        Assert.AreEqual((hasPhonetics ? "トウキョウ" : string.Empty) + ";a;b", GetText(ws, "B20:B22"));
     }
 
     [Test]
@@ -293,6 +380,14 @@ public class DataTableTests
         ws.Cell("C4").Value = 6;
         SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("A1"), false, false));
         return wb;
+    }
+
+    private static void AddTable(XLWorksheet ws, string formula, int firstInput, int secondInput)
+    {
+        ws.Cell("B20").FormulaA1 = formula;
+        ws.Cell("A21").Value = firstInput;
+        ws.Cell("A22").Value = secondInput;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B21:B22"), Point.Parse("A1"), false, false));
     }
 
     private static void SetTable(XLWorksheet ws, XLCellFormula table)

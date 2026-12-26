@@ -1096,10 +1096,13 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             var range = formula.Range;
-            var array = EvaluateArrayFormula(formula.A1, sheet.Cell(point.Row, point.Column), recalculateSheetName, whatIf).Broadcast(range.Height, range.Width);
-            var values = new XLCellValue[range.Height, range.Width];
+            var masterCell = sheet.Cell(point.Row, point.Column);
+            var array = EvaluateArrayFormula(formula.A1, masterCell, recalculateSheetName, whatIf).Broadcast(range.Height, range.Width);
+            var ctx = new CalcContext(this, _culture, masterCell);
+            var values = ctx.AllocateArray<XLCellValue>(range.Height, range.Width);
             for (var row = 0; row < range.Height; ++row)
             {
+                ctx.ThrowIfCancelled();
                 for (var column = 0; column < range.Width; ++column)
                     values[row, column] = array[row, column].ToCellValue();
             }
