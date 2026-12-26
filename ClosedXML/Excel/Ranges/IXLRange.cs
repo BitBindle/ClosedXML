@@ -419,6 +419,7 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// Or the new data row of a range with one row would put a table on cells of a different table.
         /// </exception>
         IXLTable AsTable();
 
@@ -434,6 +435,7 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// Or the new data row of a range with one row would put a table on cells of a different table.
         /// </exception>
         IXLTable AsTable(String name);
 
@@ -442,6 +444,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// Or the new data row of a range with one row would put a table on cells of a different table.
         /// </exception>
         IXLTable CreateTable();
 
@@ -451,6 +454,7 @@ namespace ClosedXML.Excel
         /// <param name="name">The name of the table.</param>
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
+        /// Or the new data row of a range with one row would put a table on cells of a different table.
         /// </exception>
         IXLTable CreateTable(String name);
 

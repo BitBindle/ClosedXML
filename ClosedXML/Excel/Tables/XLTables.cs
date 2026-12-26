@@ -46,7 +46,15 @@ namespace ClosedXML.Excel
             return false;
         }
 
-        public void Add(IXLTable table) => Add((XLTable)table, readCells: true);
+        public void Add(IXLTable table)
+        {
+            // A table that the user removed can have cells of a newer table now.
+            var xlTable = (XLTable)table;
+            if (xlTable.RangeAddress.IsValid)
+                xlTable.Worksheet.CheckRangeNotOverlappingTables(xlTable, resizedTable: xlTable);
+
+            Add(xlTable, readCells: true);
+        }
 
         /// <param name="xlTable">The table.</param>
         /// <param name="readCells">

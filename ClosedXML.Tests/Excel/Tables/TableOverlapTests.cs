@@ -146,6 +146,57 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
+    // An insert that is larger than the table moves the table below the other table. The table then also gets the new rows.
+    [TestCase(1, false)]
+    [TestCase(1, true)]
+    [TestCase(5, false)]
+    [TestCase(5, true)]
+    [Issue("354")]
+    public void Insert_above_the_first_row_of_a_table_without_header_row_does_not_put_it_on_a_table_below(int rows, bool isRow)
+    {
+        using var wb = CreateWorkbook("B1:B3", "A6:B7");
+        var table = wb.Table("T");
+        table.ShowTotalsRow = true;
+        table.ShowHeaderRow = false;
+
+        if (rows == 1)
+        {
+            InsertRows();
+            Assert.AreEqual("B2:B5", table.RangeAddress.ToString());
+            AssertCanLoad(wb);
+        }
+        else
+        {
+            AssertThrowsWithoutChange(wb, InsertRows);
+        }
+
+        void InsertRows()
+        {
+            if (isRow)
+                table.DataRange.FirstRow().InsertRowsAbove(rows);
+            else
+                table.DataRange.InsertRowsAbove(rows);
+        }
+    }
+
+    [Test]
+    [Issue("354")]
+    public void Removed_table_cannot_come_back_to_the_cells_of_a_new_table()
+    {
+        using var wb = CreateWorkbook("A1:B3", "D1:E3");
+        var ws = wb.Worksheet(1);
+        var table = wb.Table("T");
+        ws.Tables.Remove("T");
+        ws.Range("B3:C5").CreateTable("New");
+
+        Assert.Throws<InvalidOperationException>(() => ws.Tables.Add(table));
+        Assert.AreEqual("New,Other", string.Join(',', ws.Tables.Select(t => t.Name).Order()));
+
+        ws.Tables.Remove("New");
+        ws.Tables.Add(table);
+        AssertCanLoad(wb);
+    }
+
     // The second row is equal to the first one, so only one delete moves the table up.
     [Test]
     [Issue("354")]

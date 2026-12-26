@@ -23,8 +23,24 @@ namespace ClosedXML.Excel
 
         IXLTableRow? FirstRowUsed(Func<IXLTableRow, Boolean>? predicate = null);
 
+        /// <summary>
+        /// Inserts rows above these rows. The new rows are rows of the table.
+        /// </summary>
+        /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         new IXLTableRows InsertRowsAbove(int numberOfRows);
 
+        /// <summary>
+        /// Inserts rows below these rows. The new rows are rows of the table.
+        /// </summary>
+        /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         new IXLTableRows InsertRowsBelow(int numberOfRows);
 
         /// <summary>

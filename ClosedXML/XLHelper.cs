@@ -374,7 +374,11 @@ namespace ClosedXML.Excel
             var isInTable = oldRow.IsValid && oldArea is { } oldTable && firstNewRow >= oldTable.TopRow + (table.ShowHeaderRow ? 1 : 0) &&
                             firstNewRow <= oldTable.BottomRow + 1 && oldRow.FirstAddress.ColumnNumber <= oldTable.RightColumn &&
                             oldRow.LastAddress.ColumnNumber >= oldTable.LeftColumn;
-            if (expandTable && isInTable && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
+
+            // An insert above the first row of a table without a header row expands the table, also if the table has a totals row.
+            var isAboveTable = !table.ShowHeaderRow && oldArea is { } tableArea && firstNewRow == tableArea.TopRow &&
+                               oldRow.FirstAddress.ColumnNumber <= tableArea.LeftColumn && oldRow.LastAddress.ColumnNumber >= tableArea.RightColumn;
+            if ((expandTable || isAboveTable) && isInTable && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
                 table.ThrowIfNewRowsOverlap(firstNewRow, numberOfRows, oldRow.FirstAddress.ColumnNumber, oldRow.LastAddress.ColumnNumber);
 
             var inserted = insertFunc(numberOfRows, false);
