@@ -89,7 +89,7 @@ internal sealed class TimeSeries
     /// </summary>
     internal double GetSteps(CalcContext ctx, double target)
     {
-        // Later dates have no calendar.
+        // A negative time is not a date. Excel has a date up to the year 9999, which is near the time 3E+6.
         return _period is { } period && target is >= 0 and <= 3e6 ? period.GetCount(ctx, _last, target) : (target - _last) / Step;
     }
 

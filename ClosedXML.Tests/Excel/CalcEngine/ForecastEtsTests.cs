@@ -74,6 +74,8 @@ public class ForecastEtsTests
     [TestCase("FORECAST.ETS(0,{3;1;4;1;5;9},{1;2;3;4;5;6})")]
     [TestCase("FORECAST.ETS(1E+300,{3;1;4;1;5;9},{1;2;3;4;5;6})")]
     [TestCase("FORECAST.ETS(-1E+300,{3;1;4;1;5;9},{1;2;3;4;5;6})")]
+    [TestCase("FORECAST.ETS(0,{1;2;3;4},{0;366;731;1096})")] // One year before the first time
+    [TestCase("FORECAST.ETS(0,{1;2},{0;366})")]
     [TestCase("FORECAST.ETS.CONFINT(6,{3;1;4;1;5;9},{1;2;3;4;5;6})")]
     [TestCase("FORECAST.ETS.CONFINT(4.5,{3;1;4;1;5;9},{1;2;3;4;5;6})")]
     [TestCase("FORECAST.ETS.CONFINT(0,{3;1;4;1;5;9},{1;2;3;4;5;6})")]

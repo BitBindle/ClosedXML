@@ -52,10 +52,12 @@ internal static class ExponentialSmoothing
         if (!arguments.GetSeries(ctx).TryPickT0(out var series, out error))
             return error;
 
-        // A target can be less than one step before the first time.
+        // A target can be less than one step before the first time. The dates before 1900 all have the time 0, so in a calendar
+        // the target 0 can be one step before a first time of 0.
         var steps = series.GetSteps(ctx, target);
         var stepsBefore = 1 - series.Values.Length - steps;
-        if (steps > int.MaxValue || (target < series.First && (stepsBefore >= 1 || (!series.IsCalendar && stepsBefore > 1 - Tolerance))))
+        var isBefore = series.IsCalendar ? stepsBefore >= 1 : target < series.First && stepsBefore > 1 - Tolerance;
+        if (steps > int.MaxValue || isBefore)
             return XLError.NumberInvalid;
 
         steps = Snap(series, steps);

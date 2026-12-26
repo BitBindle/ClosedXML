@@ -258,23 +258,25 @@ internal sealed class TimelineGrid
         var times = _times.AsSpan(runLast);
         var next = positions[1] - positions[0];
         var isOffGrid = next <= 1 && Math.Abs(times[1] - times[0] - next * _step) > Tolerance * _step;
-        var newPositions = positions.ToArray();
-        var newMarks = marks.ToArray();
+        var second = 1;
+        while (second < positions.Length && positions[second] == positions[0])
+            second++;
+
+        // If the next time is on the grid, points must be missing immediately after the run.
+        if (!isOffGrid && (second == positions.Length || positions[second] - positions[0] <= 1))
+            return true;
+
+        var newPositions = _ctx.AllocateArray<int>(positions.Length);
+        positions.CopyTo(newPositions);
+        var newMarks = _ctx.AllocateArray<double>(marks.Length);
+        marks.CopyTo(newMarks);
         var newLast = PlaceBackward(times, newPositions, newMarks);
         if (!IsSorted(newPositions))
             return !isOffGrid;
 
-        if (!isOffGrid)
-        {
-            // Points must be missing immediately after the run, and the count must come back to the run.
-            var second = 1;
-            while (second < positions.Length && positions[second] == positions[0])
-                second++;
-
-            if (second == positions.Length || positions[second] - positions[0] <= 1 ||
-                Math.Abs(newMarks[second] - (newPositions[second] - newPositions[0]) * _step - times[0]) > Tolerance * _step)
-                return true;
-        }
+        // The count must come back to the run.
+        if (!isOffGrid && Math.Abs(newMarks[second] - (newPositions[second] - newPositions[0]) * _step - times[0]) > Tolerance * _step)
+            return true;
 
         newPositions.CopyTo(positions);
         newMarks.CopyTo(marks);
