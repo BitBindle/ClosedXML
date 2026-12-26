@@ -7,7 +7,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 /// Tests for the error that a function returns if more than one argument has an error, or if a function does not accept an
 /// argument with an error or with a reference to more than one sheet. The expected values are recorded results of Excel for
 /// equal or similar arguments. An error value as an argument of WORKDAY.INTL, IRR and MATCH or as the row or column number of
-/// VLOOKUP and HLOOKUP has no recorded result. A text that is not a number also has none.
+/// VLOOKUP and HLOOKUP has no recorded result. A text that is not a number also has none, and ROW of a range of
+/// sheets and SUMX2MY2 of a union also have none.
 /// </summary>
 [TestFixture]
 public class ErrorOrderTests
@@ -20,7 +21,18 @@ public class ErrorOrderTests
     [TestCase("VLOOKUP(H1,1,H2)", "#DIV/0!")]
     [TestCase("HLOOKUP(H1,1,H2)", "#DIV/0!")]
     [TestCase("VLOOKUP(2,B1,2,FALSE)", "#N/A")]
+    [TestCase("VLOOKUP(\"b\",D1:E4,1/0,NA())", "#DIV/0!")]
     [TestCase("UNIQUE(H1,H2)", "#DIV/0!")]
+    [TestCase("RANDBETWEEN(H1,H2)", "#NUM!")]
+    [TestCase("TEXT(H1,H2)", "#DIV/0!")]
+    [TestCase("TTEST(1,H1,H2,1)", "#DIV/0!")]
+    [TestCase("PIVOTBY(1,1,H1,H2)", "#DIV/0!")]
+    [TestCase("SORTBY(B1,D1:D3,1)", "#N/A")]
+    [TestCase("WRAPROWS(B1,2,0)", "#N/A")]
+    [TestCase("WRAPCOLS(B1,2,0)", "#N/A")]
+    [TestCase("GROUPBY(B1,1,SUM)", "#N/A")]
+    [TestCase("ARRAYTOTEXT(\"hi\",B1)", "#N/A")]
+    [TestCase("PROB(B1,D1:D3,2,4)", "#N/A")]
     [TestCase("SORT(H1,H2)", "#DIV/0!")]
     [TestCase("TEXTJOIN(H1,H2,1)", "#NUM!")]
     [TestCase("T.TEST(1,H1,H2,1)", "#DIV/0!")]
@@ -57,6 +69,8 @@ public class ErrorOrderTests
     [TestCase("MULTINOMIAL((A1,A2))", "#VALUE!")]
     [TestCase("TEXTJOIN(\",\",TRUE,(A1,A2))", "#VALUE!")]
     [TestCase("COUNTIF(Sheet1:Sheet2!A1,1)", "#VALUE!")]
+    [TestCase("ROW(Sheet1:Sheet2!A1)", "#VALUE!")]
+    [TestCase("SUMX2MY2((A1,A2),{1;2;3})", "#VALUE!")]
     [TestCase("VLOOKUP(4,(A1:A2,D1:D3),1,FALSE)", "#N/A")]
     [TestCase("HLOOKUP(4,(A1:A2,D1:D3),1,FALSE)", "#N/A")]
     [TestCase("ISREF(TwoSheets)", "FALSE")]

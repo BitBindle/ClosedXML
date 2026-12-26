@@ -1246,12 +1246,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!ToScalarValue(args[0], ctx).TryPickT0(out var lookupValue, out var error) || lookupValue.TryPickError(out error))
                     return error;
 
-                var isApproximate = true;
-                if (args.Length >= 4 && !CoerceToLogical(args[3], ctx).TryPickT0(out isApproximate, out error))
-                    return error;
-
                 var isNumber = ToNumber(args[2], ctx).TryPickT0(out var number, out error);
                 if (!isNumber && !IsCellWithError(args[2], ctx))
+                    return error;
+
+                var isApproximate = true;
+                if (args.Length >= 4 && !CoerceToLogical(args[3], ctx).TryPickT0(out isApproximate, out error))
                     return error;
 
                 return f(ctx, lookupValue, args[1], isNumber ? number : null, isApproximate);
