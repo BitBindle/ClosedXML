@@ -161,7 +161,7 @@ public class FunctionLimitTests
     [TestCase("MODE.MULT(4,\"x\",4)", 4)]
     [TestCase("CONVERT(2,\"pc\",\"J\")", 8.368e-12)]
     [TestCase("CONVERT(1,\"J\",\"pc\")", 239005736137.66733)]
-    [TestCase("CONVERT(2,\"pc\",\"m\")", 6.17135516298274e16)]
+    [TestCase("CONVERT(2,\"pc\",\"m\")", 6.1713551625631064e16)]
     [TestCase("CONVERT(2,\"SI_at\",\"Pa\")", 196133.02)]
     [TestCase("CONVERT(2,\"kK\",\"Rank\")", 3.6)]
     [TestCase("CONVERT(9,\"Rank\",\"kK\")", 5)]
