@@ -7,7 +7,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// <summary>
 /// A RefModVisitor that adjusts a reference in a formula when an area is inserted and cells are shifted down/right.
 /// </summary>
-internal class ReferenceShiftOnInsertRefModVisitor : CopyVisitor
+internal class ReferenceShiftOnInsertRefModVisitor : ColumnKeepingVisitor
 {
     private readonly SheetArea _insertedBookArea;
     private readonly bool _shiftDown;

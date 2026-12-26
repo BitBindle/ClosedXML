@@ -22,4 +22,10 @@ internal interface IWorkbookListener
     /// </summary>
     /// <param name="sheetName">The name of the deleted sheet.</param>
     void OnSheetDeleted(string sheetName);
+
+    /// <summary>
+    /// The user gave new names to fields of a table. Each component changes the structured references of its formulas.
+    /// </summary>
+    /// <param name="rename">The table and all new names of the change.</param>
+    void OnFieldsRenamed(XLFieldRename rename);
 }

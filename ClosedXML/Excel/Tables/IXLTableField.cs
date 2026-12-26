@@ -70,6 +70,15 @@ namespace ClosedXML.Excel
         /// If the header cell has a formula, the name is the text of its last result. A read of the name does not calculate.
         /// A result that is equal to the text of a different header cell gets a number. A set name replaces
         /// the formula, also if the result has the same text.
+        /// <para>
+        /// All structured references of the workbook get a set name. This also applies to a new text of the header cell, and to a
+        /// new result of a header formula after the calculation. So each reference stays at its column. If a reference can't have
+        /// the name, or if the table loses the field, the reference becomes <c>#REF!</c>. The references also get the names of a
+        /// removed table, because the user can add it again.
+        /// </para>
+        /// <para>
+        /// A <c>'</c> at the start of a set name is a quote prefix, as in <see cref="IXLCell.Value"/>. The name does not have it.
+        /// </para>
         /// </remarks>
         /// <value>
         /// The name.
@@ -88,7 +97,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row formula a1.
         /// </value>
-        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>.</remarks>
+        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>. An empty text removes the total.</remarks>
         String TotalsRowFormulaA1 { get; set; }
 
         /// <summary>
@@ -97,7 +106,7 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row formula r1 c1.
         /// </value>
-        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>.</remarks>
+        /// <remarks>The formula replaces the <see cref="TotalsRowLabel"/>. An empty text removes the total.</remarks>
         String TotalsRowFormulaR1C1 { get; set; }
 
         /// <summary>
@@ -106,7 +115,12 @@ namespace ClosedXML.Excel
         /// <value>
         /// The totals row function.
         /// </value>
-        /// <remarks>The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>.</remarks>
+        /// <remarks>
+        /// The function replaces the <see cref="TotalsRowLabel"/>. Its formula follows a new <see cref="Name"/>. A new formula in
+        /// the <see cref="TotalsCell"/> replaces the function.
+        /// <see cref="XLTotalsRowFunction.None"/> removes the formula of the cell, also a formula of the user. A label stays.
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">The value is not a member of the enumeration.</exception>
         XLTotalsRowFunction TotalsRowFunction { get; set; }
 
         /// <summary>

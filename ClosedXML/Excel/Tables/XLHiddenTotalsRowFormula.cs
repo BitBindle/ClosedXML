@@ -57,6 +57,11 @@ namespace ClosedXML.Excel
         internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor) => Modify(visitor);
 
         /// <summary>
+        /// Change the structured references to the new names of the fields.
+        /// </summary>
+        internal void RenameFields(XLFieldRename rename) => _text = rename.Rename(_text, _table);
+
+        /// <summary>
         /// Change the references after a move of the totals row to a different row. The references to the row follow it.
         /// </summary>
         /// <param name="tableArea">The area of the table with the old totals row.</param>
@@ -66,6 +71,19 @@ namespace ClosedXML.Excel
         internal void MoveTotalsRow(Area tableArea, int newTotalsRow, XLCellShift? delete, XLCellShift insert)
         {
             Modify(new MoveVisitor(tableArea, newTotalsRow, delete, insert));
+        }
+
+        /// <summary>
+        /// Write the name of the table in the structured references that omit it.
+        /// </summary>
+        /// <returns>Did the formula change?</returns>
+        internal bool TryAddTableName()
+        {
+            var oldText = _text;
+            if (oldText.Contains('['))
+                Modify(new TableNameVisitor(_table.Name));
+
+            return _text != oldText;
         }
 
         /// <summary>
@@ -87,10 +105,23 @@ namespace ClosedXML.Excel
             _text = XLCellFormula.ShiftText(_text, _table.Worksheet.Name, new Point(1, 1), visitor);
         }
 
+        private sealed class TableNameVisitor(string tableName) : ColumnReferenceVisitor
+        {
+            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+            {
+                return KeepOuterSpaces(ctx, range, string.Concat(tableName, ctx.Formula.AsSpan(range.Start, range.End - range.Start).Trim()));
+            }
+
+            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+            {
+                return TransformedSymbol.CopyOriginal(ctx.Formula, range);
+            }
+        }
+
         /// <summary>
         /// Changes the references to the sheet of the table when the totals row moves.
         /// </summary>
-        private sealed class MoveVisitor : CopyVisitor
+        private sealed class MoveVisitor : ColumnKeepingVisitor
         {
             private readonly Area _tableArea;
             private readonly int _newTotalsRow;

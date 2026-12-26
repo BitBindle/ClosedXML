@@ -7,7 +7,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// <summary>
 /// A RefModVisitor that adjusts a reference in a formula when an area is deleted and shifted up/left.
 /// </summary>
-internal class ReferenceShiftOnDeleteRefModVisitor : CopyVisitor
+internal class ReferenceShiftOnDeleteRefModVisitor : ColumnKeepingVisitor
 {
     private readonly SheetArea _deletedBookArea;
     private readonly XLShiftDeletedCells _shift;

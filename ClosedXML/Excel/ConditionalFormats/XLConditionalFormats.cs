@@ -369,12 +369,22 @@ namespace ClosedXML.Excel
             ChangeFormulas(new DeletedSheetVisitor(sheetName));
         }
 
+        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        {
+            ChangeFormats((format, origin) => format.RenameFields(rename, _worksheet, origin));
+        }
+
         private void ChangeFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
+        {
+            ChangeFormats((format, origin) => format.ModifyFormulas(_worksheet.Name, origin, refMod));
+        }
+
+        private void ChangeFormats(Action<XLConditionalFormat, Point> change)
         {
             foreach (var conditionalFormat in _conditionalFormats.Concat(GetPivotTableFormats()))
             {
                 var origin = conditionalFormat.Areas.Count > 0 ? conditionalFormat.Areas[0].FirstPoint : new Point(1, 1);
-                conditionalFormat.ModifyFormulas(_worksheet.Name, origin, refMod);
+                change(conditionalFormat, origin);
             }
         }
 

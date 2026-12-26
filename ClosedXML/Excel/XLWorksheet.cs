@@ -766,6 +766,26 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Read the names of the fields one time before a change of several header cells, and hold them until the dispose. Then
+        /// call <see cref="ReadTableFields"/>.
+        /// </summary>
+        internal FieldNameHold HoldTableFields(Area area) => FieldNameHold.ForChange(Tables.Where<XLTable>(table => table.IsHeaderRowIn(area)));
+
+        /// <summary>
+        /// Read the names of the fields before a change of their header cells. The formulas use these names, and after the change
+        /// no cell has them. The read also writes the names to the empty header cells, because the name of an empty cell depends
+        /// on the other cells. Call <see cref="ReadTableFields"/> after the change.
+        /// </summary>
+        internal void ReadTableFieldsBeforeChange(Area area)
+        {
+            foreach (var table in Tables)
+            {
+                if (table.IsHeaderRowIn(area))
+                    table.ReadUniqueFieldNames();
+            }
+        }
+
+        /// <summary>
         /// Change the fields and the totals of the tables to the contents of the cells in the area.
         /// </summary>
         internal void ReadTableFields(Area changedArea)
@@ -775,12 +795,31 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Call after the area gets a new formula. A new formula does not change the fields. The calculation can change them.
+        /// Call after the area gets a new formula. A new formula does not change the names of the fields. The calculation can
+        /// change them.
         /// </summary>
         internal void OnFormulaSet(Area changedArea)
         {
             foreach (var table in Tables)
                 table.OnFormulaSet(changedArea);
+        }
+
+        /// <summary>
+        /// Call after the area loses a formula. The formula can be the total of a field.
+        /// </summary>
+        internal void OnFormulaRemoved(Area changedArea)
+        {
+            foreach (var table in Tables)
+                table.ReadTotals(changedArea);
+        }
+
+        /// <summary>
+        /// Get the tables that a shift does not move, but that can get different header cells or totals cells. Call the method
+        /// before the tables move.
+        /// </summary>
+        private List<XLTable> GetTablesWithChangedCells(XLCellShift shift)
+        {
+            return Tables.Where<XLTable>(table => table.RangeAddress.IsValid && !table.IsMovedBy(shift) && table.Area.Intersects(shift.MovedArea)).ToList();
         }
 
         /// <summary>
@@ -1589,11 +1628,7 @@ namespace ClosedXML.Excel
         /// </summary>
         private List<XLTable> GetTablesToShift()
         {
-            return Tables
-                .Union(_rangesWithoutEntry.Select(pair => pair.Key).OfType<XLTable>(), ReferenceEqualityComparer.Instance)
-                .Cast<XLTable>()
-                .Where(table => table.RangeAddress.IsValid)
-                .ToList();
+            return Tables.GetAllTables().Where(table => table.RangeAddress.IsValid).ToList();
         }
 
         private List<ISheetListener> GetSheetListeners()
@@ -1984,6 +2019,13 @@ namespace ClosedXML.Excel
             var lostArea = isDelete ? area : GetLostArea(area, rowsShifted, rows: true);
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: true) : BeforeInsertOfRange(area, lostArea, rows: true);
             var tablesWithoutTotalsRow = GetTablesWithTotalsRowIn(lostArea);
+            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: true);
+            var changedTables = GetTablesWithChangedCells(shift);
+
+            // Without its header row, a table gets the names from the next row.
+            var tablesWithNewHeaderRow = isDelete
+                ? Tables.Where<XLTable>(table => table.IsMovedBy(shift) && table.IsHeaderRowIn(area)).ToList()
+                : [];
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.RowNumber, address => address.LastAddress.RowNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2000,6 +2042,12 @@ namespace ClosedXML.Excel
             foreach (var table in tablesWithoutTotalsRow)
                 table.OnLostTotalsRow();
 
+            foreach (var table in changedTables)
+                table.ReadFieldsAfterChange(shift.MovedArea);
+
+            foreach (var table in tablesWithNewHeaderRow)
+                table.ReadFieldNamesWithoutCellChange();
+
             MoveMarkers(isDelete ? area.TopRow : XLHelper.MaxRowNumber, rows: true, markers);
             if (!isDelete)
                 KeepOrderOfMarkers(rows: true);
@@ -2013,6 +2061,8 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
+            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: false);
+            var changedTables = GetTablesWithChangedCells(shift);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2029,6 +2079,12 @@ namespace ClosedXML.Excel
             MoveMarkers(isDelete ? area.LeftColumn : XLHelper.MaxColumnNumber, rows: false, markers);
             if (!isDelete)
                 KeepOrderOfMarkers(rows: false);
+
+            foreach (var table in Tables)
+                table.RenameRemovedFields();
+
+            foreach (var table in changedTables)
+                table.ReadFieldsAfterChange(shift.MovedArea);
         }
 
         /// <summary>
@@ -2154,6 +2210,9 @@ namespace ClosedXML.Excel
             if (table.NameOrNull != name)
                 table.SetName(name, checkExcelNameRules);
 
+            if (!addToTables)
+                Tables.AddUnlisted(table);
+
             if (addToTables && !Tables.Contains(table))
             {
                 // A header is a text. The table blocks the spill of the formula, so its value would become an error. The
@@ -2161,10 +2220,15 @@ namespace ClosedXML.Excel
                 if (checkExcelNameRules)
                 {
                     foreach (var cell in range.FirstRow().Cells().Cast<XLCell>().Where(x => x.HasDynamicFormula))
-                        cell.SetValue(cell.Value, setTableHeader: false, checkMergedRanges: false);
+                        cell.SetContent(cell.Value, setTableHeader: false, checkMergedRanges: false);
                 }
 
                 Tables.Add(table, readCells: !hasOwnFields);
+
+                // A formula can use a name before the first read of the fields. A write of the header cell then needs the old
+                // name. The other callers add the fields with their names after this method.
+                if (!hasOwnFields)
+                    table.ReadFieldNamesWithoutCellChange();
             }
 
             if (setAutofilter && !table.ShowAutoFilter)
@@ -2650,12 +2714,13 @@ namespace ClosedXML.Excel
         /// <param name="point">The cell.</param>
         /// <param name="replacement">The new formula of the cell. If the calculation engine can't read it, the method throws
         /// before the first change.</param>
-        internal void RemoveFormulaOfRange(Point point, XLCellFormula? replacement = null)
+        /// <returns>The range of the removed formula.</returns>
+        internal Area? RemoveFormulaOfRange(Point point, XLCellFormula? replacement = null)
         {
             var formulaSlice = Internals.CellsCollection.FormulaSlice;
             var formula = formulaSlice.Get(point) is { Type: FormulaType.Array } arrayFormula ? arrayFormula : formulaSlice.GetDataTable(point);
             if (formula is null)
-                return;
+                return null;
 
             if (replacement is not null)
                 Workbook.CalcEngine.ThrowIfNotAddable(replacement);
@@ -2672,6 +2737,7 @@ namespace ClosedXML.Excel
 
             // The other cells of the range can allow a spill that they blocked before.
             Workbook.CalcEngine.MarkDirty(Worksheet, area);
+            return area;
         }
 
         /// <summary>

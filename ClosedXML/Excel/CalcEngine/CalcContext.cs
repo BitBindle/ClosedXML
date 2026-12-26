@@ -105,6 +105,11 @@ internal sealed class CalcContext
     internal LocalNames<AnyValue>? LocalNames { get; set; }
 
     /// <summary>
+    /// Is the evaluated reference a text, for example for <c>INDIRECT</c>? A new name of a table field does not change the text.
+    /// </summary>
+    internal bool IsReferenceText { get; set; }
+
+    /// <summary>
     /// The number of lambda calls that are in progress.
     /// </summary>
     internal int LambdaDepth { get; set; }

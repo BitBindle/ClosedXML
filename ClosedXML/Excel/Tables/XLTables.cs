@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Parser;
 
@@ -17,6 +18,11 @@ namespace ClosedXML.Excel
         internal static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
 
         private readonly Dictionary<String, XLTable> _tables;
+
+        /// <summary>
+        /// The table objects that are not in the list of the sheet. The garbage collector removes an object that nobody holds.
+        /// </summary>
+        private readonly ConditionalWeakTable<XLTable, Object?> _unlistedTables = [];
 
         public XLTables()
         {
@@ -50,6 +56,7 @@ namespace ClosedXML.Excel
         internal void Add(XLTable xlTable, bool readCells)
         {
             _tables.Add(xlTable.Name, xlTable);
+            xlTable.IsRemoved = false;
             if (xlTable.RangeAddress.IsValid)
                 xlTable.Worksheet.RememberTable(xlTable);
 
@@ -105,6 +112,8 @@ namespace ClosedXML.Excel
                 throw new ArgumentOutOfRangeException(nameof(name), $"Unable to delete table because the table name {name} could not be found.");
 
             _tables.Remove(name);
+            AddUnlisted(table);
+            table.IsRemoved = true;
             table.Worksheet.ForgetTable(table);
             table.OnFilteredRowsChanged();
 
@@ -118,6 +127,28 @@ namespace ClosedXML.Excel
 
             if (relId is not null)
                 Deleted.Add(relId);
+        }
+
+        /// <summary>
+        /// Call for a table that the sheet does not have, for example from <see cref="IXLRange.AsTable()"/>. The user can hold a
+        /// removed table and add it again. The object changes with the cells and the names of the workbook, like the other tables.
+        /// </summary>
+        internal void AddUnlisted(XLTable table) => _unlistedTables.AddOrUpdate(table, null);
+
+        /// <summary>
+        /// Is the object a table of the sheet? A new table has no name yet.
+        /// </summary>
+        internal bool IsListed(XLTable table) => table.NameOrNull is { } name && TryGetTable(name, out var listedTable) && listedTable == table;
+
+        /// <summary>
+        /// Get the tables of the sheet and the other table objects that the user can still hold.
+        /// </summary>
+        internal List<XLTable> GetAllTables()
+        {
+            // An object can become a table of the sheet later.
+            var tables = _tables.Values.ToList();
+            tables.AddRange(_unlistedTables.Select(pair => pair.Key).Where(table => !IsListed(table)));
+            return tables;
         }
 
         /// <summary>
@@ -203,13 +234,14 @@ namespace ClosedXML.Excel
 
         private void Shift(XLCellShift shift)
         {
-            foreach (var table in _tables.Values)
+            var tables = GetAllTables();
+            foreach (var table in tables)
                 table.ShiftFields(shift);
 
-            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.Shift(shift);
 
-            foreach (var formula in _tables.Values.SelectMany(table => table.CalculatedColumnFormulas))
+            foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
                 formula.Shift(shift);
         }
 
@@ -225,12 +257,23 @@ namespace ClosedXML.Excel
             ChangeNames(new DeletedSheetVisitor(sheetName));
         }
 
+        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        {
+            var tables = GetAllTables();
+            foreach (var formula in tables.SelectMany(table => table.TotalsRowFormulasWithoutCell))
+                formula.RenameFields(rename);
+
+            foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
+                formula.RenameFields(rename);
+        }
+
         private void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
-            foreach (var formula in _tables.Values.SelectMany(table => table.HiddenTotalsRowFormulas))
+            var tables = GetAllTables();
+            foreach (var formula in tables.SelectMany(table => table.HiddenTotalsRowFormulas))
                 formula.ChangeNames(visitor);
 
-            foreach (var formula in _tables.Values.SelectMany(table => table.CalculatedColumnFormulas))
+            foreach (var formula in tables.SelectMany(table => table.CalculatedColumnFormulas))
                 formula.ChangeNames(visitor);
         }
     }
