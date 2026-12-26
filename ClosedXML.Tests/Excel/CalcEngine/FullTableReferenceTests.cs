@@ -17,6 +17,9 @@ public class FullTableReferenceTests
     [TestCase("ROWS(T)&\"T\"", "ROWS(T[])&\"T\"", "3T")]
     [TestCase("SUM(T Sheet1!A3:A9)", "SUM(T[] Sheet1!A3:A9)", 5)]
     [TestCase("SUM(T[A])+ROWS(T)", "SUM(T[A])+ROWS(T[])", 9)]
+    [TestCase("SUM(S['[a],T)", "SUM(S['[a],T[])", 16)]
+    [TestCase("SUM(S[Item '#])+ROWS(T)", "SUM(S[Item '#])+ROWS(T[])", 23)]
+    [TestCase("SUM(S[5\" T],T)", "SUM(S[5\" T],T[])", 36)]
     [TestCase("LET(T,5,T+1)", "_xlfn.LET(_xlpm.T,5,_xlpm.T+1)", 6)]
     [TestCase("LET(x,T,SUM(x))", "_xlfn.LET(_xlpm.x,T[],SUM(_xlpm.x))", 6)]
     [TestCase("SUM(INDIRECT(\"T\"))", "SUM(INDIRECT(\"T\"))", 6)]
@@ -122,7 +125,8 @@ public class FullTableReferenceTests
     }
 
     /// <summary>
-    /// The table <c>T</c> has 1, 2 and 3. The table <c>Table.1</c> has 4.
+    /// The table <c>T</c> has 1, 2 and 3. The table <c>Table.1</c> has 4. The table <c>S</c> has columns with
+    /// special characters.
     /// </summary>
     private static XLWorkbook CreateWorkbook()
     {
@@ -130,6 +134,7 @@ public class FullTableReferenceTests
         var ws = wb.AddWorksheet("Sheet1");
         ws.Cell("A1").InsertData(new object[] { "A", 1, 2, 3 }).CreateTable("T");
         ws.Cell("C1").InsertData(new object[] { "A", 4 }).CreateTable("Table.1");
+        ws.Cell("J1").InsertData(new object[] { ("[a", "Item #", "5\" T"), (10, 20, 30) }).CreateTable("S");
         return wb;
     }
 }

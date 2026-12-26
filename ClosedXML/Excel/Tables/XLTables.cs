@@ -188,6 +188,14 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Does the sheet have a table with the name? Unlike the method with a <see cref="string"/>, the search needs no new text.
+        /// </summary>
+        internal bool Contains(ReadOnlySpan<char> name)
+        {
+            return _tables.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(name);
+        }
+
+        /// <summary>
         /// Try to find the table that contains the cell.
         /// </summary>
         internal bool TryGetTable(Point point, [NotNullWhen(true)] out XLTable? table)

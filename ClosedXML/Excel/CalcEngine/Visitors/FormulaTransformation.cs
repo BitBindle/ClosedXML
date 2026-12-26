@@ -58,7 +58,7 @@ internal static partial class FormulaTransformation
     internal static string AddTableBrackets(string formula, XLWorkbook workbook, XLWorksheet? sheet)
     {
         // Most formulas have no name of a table, so don't parse them.
-        if (!MightContainTable(formula, workbook, sheet))
+        if (!MightContainTable(formula, workbook))
             return formula;
 
         // The evaluation accepts the equals sign, but the parser doesn't.
@@ -78,19 +78,32 @@ internal static partial class FormulaTransformation
                sheet?.DefinedNames.Contains(name) != true;
     }
 
-    private static bool MightContainTable(string formula, XLWorkbook workbook, XLWorksheet? sheet)
+    private static bool MightContainTable(ReadOnlySpan<char> formula, XLWorkbook workbook)
     {
         if (!workbook.WorksheetsInternal.Any<XLWorksheet>(static x => x.Tables.Count<XLTable>() > 0))
             return false;
 
+        var brackets = 0;
         for (var i = 0; i < formula.Length;)
         {
             var c = formula[i];
-            if (c is '"' or '\'')
+            if (brackets > 0 || c == '[')
+            {
+                // An apostrophe in brackets is before a special character of a column name, e.g. T['[a].
+                if (c == '\'')
+                    i++;
+                else if (c == '[')
+                    brackets++;
+                else if (c == ']')
+                    brackets--;
+
+                i++;
+            }
+            else if (c is '"' or '\'')
             {
                 // A text, or the name of a sheet.
-                var end = formula.IndexOf(c, i + 1);
-                i = end < 0 ? formula.Length : end + 1;
+                var length = formula[(i + 1)..].IndexOf(c);
+                i = length < 0 ? formula.Length : i + length + 2;
             }
             else if (IsNameCharacter(c))
             {
@@ -100,7 +113,7 @@ internal static partial class FormulaTransformation
 
                 // A function, a sheet or a table with a column has one of the characters.
                 var isOther = char.IsAsciiDigit(c) || (i < formula.Length && formula[i] is '(' or '!' or '[');
-                if (!isOther && IsTable(formula[start..i], workbook, sheet))
+                if (!isOther && HasTable(workbook, formula[start..i]))
                     return true;
             }
             else
@@ -110,6 +123,17 @@ internal static partial class FormulaTransformation
         }
 
         return false;
+
+        static bool HasTable(XLWorkbook workbook, ReadOnlySpan<char> name)
+        {
+            foreach (var sheet in workbook.WorksheetsInternal)
+            {
+                if (sheet.Tables.Contains(name))
+                    return true;
+            }
+
+            return false;
+        }
 
         static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark || c is '_' or '.' or '\\' or '?';
     }
@@ -200,7 +224,7 @@ internal static partial class FormulaTransformation
         while (i < formula.Length)
         {
             var c = formula[i];
-            if (c == '"' || (c == '\'' && brackets == 0))
+            if (c is '"' or '\'' && brackets == 0)
             {
                 // Two quotes in a text or a name are one quote. The loop reads them as the end and a new start.
                 var end = formula.IndexOf(c, i + 1);
