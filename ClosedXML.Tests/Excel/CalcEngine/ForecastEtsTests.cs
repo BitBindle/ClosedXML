@@ -228,6 +228,25 @@ public class ForecastEtsTests
     }
 
     [Test]
+    public void Months_of_the_1904_date_system_give_the_same_forecast()
+    {
+        const string values = "{3;1;4;1;5;9;2;6;5;3;5;8}";
+        using var wb1900 = new XLWorkbook();
+        using var wb1904 = new XLWorkbook { Use1904DateSystem = true };
+
+        Assert.AreEqual(Forecast(wb1900), Forecast(wb1904));
+
+        static XLCellValue Forecast(XLWorkbook wb)
+        {
+            var ws = wb.AddWorksheet();
+            for (var month = 1; month <= 12; ++month)
+                ws.Cell(month, 1).Value = new DateTime(2023, month, 1);
+
+            return ws.Evaluate($"FORECAST.ETS(DATE(2024,2,10),{values},A1:A12,0)");
+        }
+    }
+
+    [Test]
     public void First_month_of_the_calendar_starts_at_zero()
     {
         const string months = "{15;46;75;106;136;167;197;228;259;289;320;350}";
