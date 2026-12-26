@@ -129,8 +129,11 @@ public class PhoneticFunctionTests
         });
 
         using var loaded = new XLWorkbook(edited);
-
         Assert.AreEqual("トウキョウ", loaded.Worksheet(1).Evaluate("PHONETIC(A1)"));
+
+        using var savedFile = PackageEditor.Save(loaded);
+        using var saved = new XLWorkbook(savedFile);
+        Assert.AreEqual("トウキョウ", saved.Worksheet(1).Evaluate("PHONETIC(A1)"));
     }
 
     private static XLWorkbook CreateWorkbook()

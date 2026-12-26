@@ -21,24 +21,24 @@ namespace ClosedXML.Excel.IO
                 }
             }
 
+            foreach (var p in richText.PhoneticRuns)
+            {
+                w.WriteStartElement("rPh", Main2006SsNs);
+                w.WriteAttribute("sb", p.StartIndex);
+                w.WriteAttribute("eb", p.EndIndex);
+
+                w.WriteStartElement("t", Main2006SsNs);
+                if (p.Text.PreserveSpaces())
+                    w.WritePreserveSpaceAttr();
+
+                w.WriteString(XmlEncoder.EncodeString(p.Text));
+                w.WriteEndElement(); // t
+                w.WriteEndElement(); // rPh
+            }
+
             if (richText.PhoneticsProperties is not null)
             {
                 var phoneticsProps = richText.PhoneticsProperties.Value;
-                foreach (var p in richText.PhoneticRuns)
-                {
-                    w.WriteStartElement("rPh", Main2006SsNs);
-                    w.WriteAttribute("sb", p.StartIndex);
-                    w.WriteAttribute("eb", p.EndIndex);
-
-                    w.WriteStartElement("t", Main2006SsNs);
-                    if (p.Text.PreserveSpaces())
-                        w.WritePreserveSpaceAttr();
-
-                    w.WriteString(XmlEncoder.EncodeString(p.Text));
-                    w.WriteEndElement(); // t
-                    w.WriteEndElement(); // rPh
-                }
-
                 var phoneticsFont = phoneticsProps.Font;
                 var phoneticsFontId = context.GetFontId(phoneticsFont);
 
