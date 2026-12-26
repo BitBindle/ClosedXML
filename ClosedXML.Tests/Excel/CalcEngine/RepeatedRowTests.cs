@@ -80,7 +80,7 @@ internal class RepeatedRowTests
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
-        ws.Range("D1:D1").FormulaArrayA1 = "ROWS(UNIQUE(RANDBETWEEN(A1:A100,1E9)))";
+        ws.Range("D1:D1").FormulaArrayA1 = "ROWS(UNIQUE(RANDBETWEEN(A1:A100+0,1E9)))";
 
         Assert.Greater(ws.Cell("D1").Value.GetNumber(), 50);
     }
