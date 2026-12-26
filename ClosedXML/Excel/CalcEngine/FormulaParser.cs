@@ -497,7 +497,8 @@ namespace ClosedXML.Excel.CalcEngine
 
             private static XLError GetErrorValue(ReadOnlySpan<char> error)
             {
-                if (!XLErrorParser.TryParseError(error.ToString(), out var errorEnum))
+                // The parser keeps the case of an error with a sheet, e.g. `Sheet1!#ref!`.
+                if (!XLErrorParser.TryParseError(error.ToString().ToUpperInvariant(), out var errorEnum))
                     throw new InvalidOperationException($"'{error.ToString()}' is not error.");
                 return errorEnum;
             }

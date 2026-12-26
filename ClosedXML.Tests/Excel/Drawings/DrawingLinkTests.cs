@@ -315,7 +315,7 @@ public class DrawingLinkTests
         foreach (var target in new[] { data, source.Worksheet("Data") })
             source.Worksheet("Form").Pictures.First().CopyTo(target).Name = "Copy";
 
-        // A failed save in place writes the copy to the source.
+        // A failed save in place does not write the copy to the source. The copy still has its old changes.
         var failing = wb.AddWorksheet("Failing");
         failing.Cell("A1").InsertData(new[] { "h", "1" });
         failing.Range("A1:A2").CreateTable();
