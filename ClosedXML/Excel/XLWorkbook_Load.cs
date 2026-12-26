@@ -286,6 +286,7 @@ namespace ClosedXML.Excel
             // e.g. when reading calculations that reference other sheets, we know that those sheets always already exist.
             // That consistency point isn't required yet but could be taken advantage of in the future.
             var sheets = workbook.Sheets ?? throw PartStructureException.RequiredElementIsMissing("sheets");
+            SheetElementRepair.Repair(workbookPart);
             Int32 position = 0;
             foreach (var dSheet in sheets.OfType<Sheet>())
             {
