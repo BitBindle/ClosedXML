@@ -67,6 +67,8 @@ public class ReferencesArrayTests
     [TestCase("STDEV(OFFSET(A1,{0;1;2},0,2))", "1")]
     [TestCase("ROUND(NPV(0.1,OFFSET(A1,{0;1;2},0,2)),9)", "4.815927874")]
     [TestCase("SUMPRODUCT(OFFSET(A1,{0;1;2},0,2))", "0")]
+    [TestCase("FORECAST.ETS(5,OFFSET(A1,{0;1;2;3},0),{1;2;3;4})", "#DIV/0!")]
+    [TestCase("FORECAST.ETS.STAT(OFFSET(A1,{0;1;2;3},0),{1;2;3;4},1)", "#DIV/0!")]
     [TestCase("MEDIAN(OFFSET(A1,{0;1;2},0,2))", "#VALUE!")]
     [TestCase("MATCH(2,OFFSET(A1,{0;1;2},0,2),0)", "#N/A")]
     [TestCase("CORREL(OFFSET(A1,{0;1;2},0,2),OFFSET(A1,{0;1;2},0,2))", "#NUM!")]

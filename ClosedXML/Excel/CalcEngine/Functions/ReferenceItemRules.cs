@@ -29,7 +29,8 @@ internal static class ReferenceItemRules
         ce.ReadReferenceItemsFrom(2, ReferenceItems.FirstCell, "LOOKUP");
         ce.ReadReferenceItemsFrom(2, ReferenceItems.FirstCell, "XLOOKUP");
 
-        ce.ReadReferenceItems(ReferenceItems.Text, "SUMPRODUCT");
+        ce.ReadReferenceItems(ReferenceItems.Text,
+            "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "SUMPRODUCT");
         ce.ReadReferenceItems(ReferenceItems.NumberError,
             "CHISQ.TEST", "CHITEST", "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "F.TEST", "FORECAST", "FORECAST.LINEAR", "FTEST",
             "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2");
