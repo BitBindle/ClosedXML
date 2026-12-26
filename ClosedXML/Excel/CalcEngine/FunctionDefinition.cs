@@ -67,7 +67,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Do the <see cref="ResultParameters"/> accept only one value, when the function is calculated for more than one
         /// item of another argument? Then a larger range or array is <c>#VALUE!</c>, e.g. <c>XLOOKUP({1;9},{1;2},{3;4},{5;6})</c> is
-        /// <c>{3;#VALUE!}</c>.
+        /// <c>{3;#VALUE!}</c>. In a normal formula, the first item of the result still uses the first value of the array.
         /// </summary>
         public bool HasSingleResults { get; init; }
 
@@ -120,8 +120,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            // An array constant has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But a
-            // function that returns references only has the first one, e.g. SUM(OFFSET(A1,{0,1},0)) is SUM(A1).
+            // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But OFFSET, INDEX
+            // and INDIRECT use only the first item, e.g. SUM(OFFSET(A1,{0,1},0)) is SUM(A1).
             return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.ReturnsReference));
         }
 
