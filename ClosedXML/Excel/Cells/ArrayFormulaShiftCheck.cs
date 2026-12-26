@@ -7,8 +7,8 @@ namespace ClosedXML.Excel
     /// <summary>
     /// Stops an insert, a delete, a clear or a write that changes only part of an array formula or a data table.
     /// Excel does not allow these operations, because the cells of an array formula must stay
-    /// together as one rectangle. The checks of an insert and of a delete also stop a change that puts two tables, or a
-    /// table and the autofilter of the sheet, on the same cells. See <see cref="TableOverlapCheck"/>.
+    /// together as one rectangle. The checks of an insert and of a delete also stop an overlap
+    /// of two tables, or of a table and the autofilter. See <see cref="TableOverlapCheck"/>.
     /// </summary>
     /// <remarks>
     /// The check uses lines and a cross span. For rows, a line is a row and the cross span is a

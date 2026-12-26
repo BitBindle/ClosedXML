@@ -199,7 +199,7 @@ public class TableOverlapTests
     }
 
     [Test]
-    [Issue("354")]
+    [Issue("364")]
     public void Removed_table_cannot_come_back_to_the_cells_of_a_filter()
     {
         using var wb = CreateWorkbook("A1:B3", "D1:E3");
@@ -310,6 +310,26 @@ public class TableOverlapTests
         ws.Tables.Remove("New");
         ws.AutoFilter.IsEnabled = true;
         AssertCanLoad(wb);
+    }
+
+    [Test]
+    [Issue("364")]
+    public void Condition_stays_if_the_filter_cannot_come_back([Values] bool reapply)
+    {
+        using var wb = CreateWorkbook("A1:B3", "E1:F3");
+        var ws = wb.Worksheet(1);
+        ws.Range("A5:B8").SetAutoFilter().Column(1).EqualTo("A6");
+        ws.AutoFilter.IsEnabled = false;
+        ws.Range("B8:C10").CreateTable("New");
+
+        Assert.Throws<InvalidOperationException>(() => ws.AutoFilter.Column(1).EqualTo("A7", reapply));
+        Assert.Throws<InvalidOperationException>(() => ws.AutoFilter.Column(1).AddFilter("A7", reapply));
+
+        ws.Tables.Remove("New");
+        ws.AutoFilter.IsEnabled = true;
+        ws.AutoFilter.Reapply();
+        Assert.AreEqual(XLFilterType.Custom, ws.AutoFilter.Column(1).FilterType);
+        Assert.AreEqual("A5,A6", string.Join(',', ws.AutoFilter.VisibleRows.Select(row => row.Cell(1).GetText())));
     }
 
     // The rows of the sheet move the table and the filter. The totals row moves the filter if the table has all its columns.

@@ -507,12 +507,44 @@ namespace ClosedXML.Excel
         /// </remarks>
         IXLRichText GetRichText();
 
+        /// <summary>
+        /// Inserts cells above this cell. This cell and the cells below it move down.
+        /// </summary>
+        /// <param name="numberOfRows">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsAbove(int numberOfRows);
 
+        /// <summary>
+        /// Inserts cells to the right of this cell. The cells to the right of it move right.
+        /// </summary>
+        /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsAfter(int numberOfColumns);
 
+        /// <summary>
+        /// Inserts cells to the left of this cell. This cell and the cells to the right of it move right.
+        /// </summary>
+        /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsBefore(int numberOfColumns);
 
+        /// <summary>
+        /// Inserts cells below this cell. The cells below it move down.
+        /// </summary>
+        /// <param name="numberOfRows">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsBelow(int numberOfRows);
 
         /// <summary>
