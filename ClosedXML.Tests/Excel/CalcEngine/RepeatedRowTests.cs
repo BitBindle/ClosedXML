@@ -74,6 +74,18 @@ internal class RepeatedRowTests
         Assert.AreEqual(2550, ws.Cell("A1").Value.GetNumber());
     }
 
+    [TestCase("SUM(C:C*2)")]
+    [TestCase("SUM(IF(C:C>0,C:C*2))")]
+    [Issue("389")]
+    public void Evaluation_uses_the_rows_of_a_spill_range_that_is_not_calculated(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("C1").SetDynamicFormulaA1("SEQUENCE(50)");
+
+        Assert.AreEqual(2550, ws.Evaluate(formula));
+    }
+
     [TestCase("ROWS(UNIQUE(RANDBETWEEN(A1:A100+0,1E9)))")]
     [TestCase("ROWS(UNIQUE(MAKEARRAY(A1:A100+1,1,LAMBDA(r,c,RAND()))))")]
     [Issue("389")]

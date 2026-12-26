@@ -147,7 +147,8 @@ internal abstract class Array : IEnumerable<ScalarValue>
         if (!CanCreate(height, width))
             throw new ArrayTooLargeException();
 
-        // A calculation that adds a row to a sheet starts the formula again, so the height does not change here.
+        // The height does not change here. In the calculation chain, a cell that adds a row starts the formula again. The methods
+        // of IXLWorksheet that evaluate a formula calculate all spill ranges before the formula.
         var data = ctx.AllocateArray<ScalarValue>(Math.Min(distinctHeight + 1, height), width);
         for (var y = 0; y < data.GetLength(0); ++y)
         {
