@@ -89,8 +89,8 @@ namespace ClosedXML.Excel.CalcEngine
         public int? IntersectedParameter { get; set; }
 
         /// <summary>
-        /// The error that replaces an argument that is a range of sheets, e.g. <c>Jan:Mar!A1</c>. It is <c>null</c>, if the
-        /// function reads the range of sheets or finds the error.
+        /// The error that replaces a range of sheets in a parameter that accepts a range, e.g. <c>N(Jan:Mar!A1)</c>. It is
+        /// <c>null</c>, if the function reads the range of sheets or finds the error.
         /// </summary>
         public XLError? SheetRangeError { get; set; }
 
@@ -303,13 +303,18 @@ namespace ClosedXML.Excel.CalcEngine
 
             for (var i = 0; i < args.Length; ++i)
             {
-                if (!args[i].TryPickReference(out var reference, out _))
+                if (!args[i].TryPickReference(out var reference, out _) || reference.IsSingleCell())
                     continue;
 
-                if (reference.IsThreeDimensional && SheetRangeError is { } error)
+                if (IsParameterSingleValue(i, args.Length))
+                {
+                    if (RefusesRanges && i != IntersectedParameter)
+                        args[i] = XLError.IncompatibleValue;
+                }
+                else if (reference.IsThreeDimensional && SheetRangeError is { } error)
+                {
                     args[i] = error;
-                else if (RefusesRanges && i != IntersectedParameter && !reference.IsSingleCell() && IsParameterSingleValue(i, args.Length))
-                    args[i] = XLError.IncompatibleValue;
+                }
             }
         }
 

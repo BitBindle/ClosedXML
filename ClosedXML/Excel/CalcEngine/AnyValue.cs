@@ -413,10 +413,17 @@ namespace ClosedXML.Excel.CalcEngine
 
         #region Arithmetic unary operations
 
-        public AnyValue UnaryPlus()
+        /// <summary>
+        /// Unary plus doesn't convert to a number, so the type and the value stay. A reference to more than one cell is an
+        /// operand as in other operators, so the result is one cell or an array of the values.
+        /// </summary>
+        public AnyValue UnaryPlus(CalcContext context)
         {
-            // Unary plus doesn't even convert to number. Type and value is retained.
-            return this;
+            var value = IntersectOperand(this, context);
+            if (!value.TryPickReference(out var reference, out _) || reference.IsSingleCell())
+                return value;
+
+            return reference.ToArray(context).Match<AnyValue>(array => array, error => error);
         }
 
         public AnyValue UnaryMinus(CalcContext context)
