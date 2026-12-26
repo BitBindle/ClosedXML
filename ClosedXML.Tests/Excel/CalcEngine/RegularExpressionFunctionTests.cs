@@ -541,6 +541,9 @@ public class RegularExpressionFunctionTests
         using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
         var ws = wb.AddWorksheet();
         ws.Cell("A1").Value = new string('a', 32767);
+
+        // With a value in the last row, the calculation needs a result for each row.
+        ws.Cell("C100000").Value = 0;
         ws.Cell("B1").SetDynamicFormulaA1("SUM(--REGEXTEST(IF(C1:C100000=0,A1),\"a+?b\"))");
         var watch = Stopwatch.StartNew();
         Assert.Throws<OperationCanceledException>(() => wb.RecalculateAllFormulas(new List<IXLCell>()));

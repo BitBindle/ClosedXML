@@ -284,8 +284,10 @@ The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWor
 Only ``INDEX`` still uses the first item of an array. A range in an argument of one value is still the cell in the same row or
 column.
 
-A full column in such a formula needs much time and memory, because each row is an item. For example,
-``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` 2,097,152 times. A smaller range such as ``B1:B999`` is faster.
+All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
+For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.
+The same applies to the operators, e.g. ``SUM((A:A>5)*B:B)``. A function with random numbers, e.g. ``RANDBETWEEN``, still
+calculates each row.
 
 More than one reference from ``OFFSET`` or ``INDIRECT``
 =======================================================

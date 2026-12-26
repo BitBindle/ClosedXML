@@ -803,31 +803,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             if (collection.TryPickT0(out var array, out var reference))
-            {
-                var arrayResult = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
-                for (var row = 0; row < array.Height; ++row)
-                {
-                    for (var col = 0; col < array.Width; ++col)
-                    {
-                        ctx.ThrowIfCancelled();
-                        var element = array[row, col];
-                        if (element.TryPickError(out var arrayError))
-                        {
-                            arrayResult[row, col] = arrayError;
-                        }
-                        else if (element.IsText)
-                        {
-                            arrayResult[row, col] = element.GetText();
-                        }
-                        else
-                        {
-                            arrayResult[row, col] = string.Empty;
-                        }
-                    }
-                }
-
-                return new ConstArray(arrayResult);
-            }
+                return array.Apply(static item => item.IsError || item.IsText ? item : string.Empty, ctx);
 
             var area = reference.Areas[0];
             var cellValue = ctx.GetCellValue(area.Worksheet, area.FirstAddress.RowNumber, area.FirstAddress.ColumnNumber);
