@@ -301,7 +301,7 @@ column.
 All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
 For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.
 The same applies to the operators, e.g. ``SUM((A:A>5)*B:B)``. A function with random numbers, e.g. ``RANDBETWEEN``, still
-calculates each row.
+calculates each row. ``MAKEARRAY``, ``GROUPBY`` and ``PIVOTBY`` also do this, because their lambda can have random numbers.
 
 More than one reference from ``OFFSET`` or ``INDIRECT``
 =======================================================

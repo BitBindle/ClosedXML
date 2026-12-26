@@ -296,7 +296,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return new ReferencesArray(references);
             }
 
-            return Array.CreateRows(totalRows, totalColumns, GetDistinctHeight, (result, row) =>
+            return Array.CreateRows(totalRows, totalColumns, GetDistinctHeight(), (result, row) =>
             {
                 for (var column = 0; column < totalColumns; ++column)
                 {
@@ -348,8 +348,8 @@ namespace ClosedXML.Excel.CalcEngine
 
             int GetDistinctHeight()
             {
-                // Each item has its own random number, also for the same arguments.
-                if (_flags.HasFlag(FunctionFlags.Volatile))
+                // Each item has its own random number, also for the same arguments. A lambda can also have random numbers.
+                if (_flags.HasFlag(FunctionFlags.Volatile) || LambdaParameter is not null)
                     return totalRows;
 
                 var height = 0;

@@ -12,7 +12,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 internal class RepeatedRowTests
 {
     /// <summary>
-    /// The memory for approximately 10,000 items. A full column has 1,048,576 rows.
+    /// The memory for approximately 20,000 items. A full column has 1,048,576 rows.
     /// </summary>
     private const long MaxBytes = 500_000;
 
@@ -74,13 +74,14 @@ internal class RepeatedRowTests
         Assert.AreEqual(2550, ws.Cell("A1").Value.GetNumber());
     }
 
-    [Test]
+    [TestCase("ROWS(UNIQUE(RANDBETWEEN(A1:A100+0,1E9)))")]
+    [TestCase("ROWS(UNIQUE(MAKEARRAY(A1:A100+1,1,LAMBDA(r,c,RAND()))))")]
     [Issue("389")]
-    public void Each_row_has_its_own_random_number()
+    public void Each_row_has_its_own_random_number(string formula)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
-        ws.Range("D1:D1").FormulaArrayA1 = "ROWS(UNIQUE(RANDBETWEEN(A1:A100+0,1E9)))";
+        ws.Range("D1:D1").FormulaArrayA1 = formula;
 
         Assert.Greater(ws.Cell("D1").Value.GetNumber(), 50);
     }

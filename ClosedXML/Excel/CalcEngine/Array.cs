@@ -86,7 +86,7 @@ internal abstract class Array : IEnumerable<ScalarValue>
         if (!CanCreate(Height, Width))
             return XLError.NumberInvalid;
 
-        return CreateRows(Height, Width, () => DistinctHeight, (data, y) =>
+        return CreateRows(Height, Width, DistinctHeight, (data, y) =>
         {
             for (var x = 0; x < Width; ++x)
                 data[y, x] = op(this[y, x]);
@@ -106,7 +106,7 @@ internal abstract class Array : IEnumerable<ScalarValue>
         if (!CanCreate(height, width))
             return XLError.NumberInvalid;
 
-        return CreateRows(height, width, () => Math.Max(leftArray.GetDistinctHeight(height), rightArray.GetDistinctHeight(height)), (data, y) =>
+        return CreateRows(height, width, Math.Max(leftArray.GetDistinctHeight(height), rightArray.GetDistinctHeight(height)), (data, y) =>
         {
             for (var x = 0; x < width; ++x)
             {
@@ -138,37 +138,24 @@ internal abstract class Array : IEnumerable<ScalarValue>
     /// </summary>
     /// <param name="height">The number of rows of the array.</param>
     /// <param name="width">The number of columns of the array.</param>
-    /// <param name="getDistinctHeight">Get the largest <see cref="DistinctHeight"/> of the arrays that the calculation reads.</param>
+    /// <param name="distinctHeight">The largest <see cref="DistinctHeight"/> of the arrays that the calculation reads.</param>
     /// <param name="setRow">Calculate the results of a row.</param>
     /// <param name="ctx">The context of the formula.</param>
-    internal static Array CreateRows(int height, int width, Func<int> getDistinctHeight, Action<ScalarValue[,], int> setRow, CalcContext ctx)
+    internal static Array CreateRows(int height, int width, int distinctHeight, Action<ScalarValue[,], int> setRow, CalcContext ctx)
     {
         // Most functions read all elements of the array.
         if (!CanCreate(height, width))
             throw new ArrayTooLargeException();
 
-        var data = ctx.AllocateArray<ScalarValue>(GetRowCount(), width);
+        // A calculation that adds a row to a sheet starts the formula again, so the height does not change here.
+        var data = ctx.AllocateArray<ScalarValue>(Math.Min(distinctHeight + 1, height), width);
         for (var y = 0; y < data.GetLength(0); ++y)
         {
             ctx.ThrowIfCancelled();
             setRow(data, y);
-
-            // The calculation of a cell can add rows with values.
-            if (y < data.GetLength(0) - 1 || y == height - 1)
-                continue;
-
-            var rowCount = GetRowCount();
-            if (rowCount <= data.GetLength(0))
-                break;
-
-            var largerData = ctx.AllocateArray<ScalarValue>(rowCount, width);
-            System.Array.Copy(data, largerData, data.Length);
-            data = largerData;
         }
 
         return data.GetLength(0) == height ? new ConstArray(data) : new RepeatedLastRowArray(data, height);
-
-        int GetRowCount() => Math.Min(getDistinctHeight() + 1, height);
     }
 
     /// <summary>
