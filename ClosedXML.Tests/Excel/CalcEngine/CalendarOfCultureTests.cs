@@ -112,6 +112,9 @@ public class CalendarOfCultureTests
             var march = new CultureInfo(culture) { DateTimeFormat = { Calendar = new GregorianCalendar(GregorianCalendarTypes.Localized) } }.DateTimeFormat.MonthNames[2];
 
             Assert.AreEqual(march, cell.GetFormattedString());
+            cell.Value = 45366;
+            cell.Style.NumberFormat.Format = "[>50000]0;mmmm";
+            Assert.AreEqual(march, cell.GetFormattedString());
             Assert.AreEqual(march, wb.Evaluate("TEXT(45366,\"mmmm\")"));
             Assert.AreEqual(45366, wb.Evaluate($"DATEVALUE(\"15-{march}-2024\")"));
         });

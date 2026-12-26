@@ -15,8 +15,8 @@ namespace ClosedXML.Extensions
         /// <summary>
         /// Get the culture with the Gregorian calendar. Excel uses this calendar in each language, for the year of a text and
         /// for the name of a month. Some cultures of .NET have a different calendar, e.g. the culture <c>th-TH</c> has the
-        /// Buddhist calendar. .NET sets the date patterns and the date separator again for the new calendar, so the copy does not
-        /// have a custom pattern of the caller.
+        /// Buddhist calendar. .NET sets the date patterns, the date separator and the names of the months and the days again for
+        /// the new calendar. So the copy does not have the custom values of the caller for them.
         /// </summary>
         internal static CultureInfo WithGregorianCalendar(this CultureInfo culture)
         {
