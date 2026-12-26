@@ -21,10 +21,11 @@ public class FileRepairTests
     private const string WorkbookPart = "xl/workbook.xml";
     private const string SheetPart = "xl/worksheets/sheet1.xml";
 
-    [TestCase("<x:f ca=\"1\" />")]
-    [TestCase("<x:f>1+1</x:f>")]
-    [TestCase("")]
-    public void Cell_of_an_array_has_the_formula_of_the_array(string formula)
+    [TestCase("<x:f ca=\"1\" />", 7)]
+    [TestCase("", 7)]
+    [TestCase("<x:f>1+1</x:f>", 4)]
+    [TestCase("<x:f t=\"shared\" ref=\"A2:A2\" si=\"0\">1+1</x:f>", 4)]
+    public void Cell_of_an_array_has_the_formula_of_the_array(string formula, int valueAfterLoad)
     {
         using var file = CreateFile(ws =>
         {
@@ -37,6 +38,9 @@ public class FileRepairTests
         using var wb = new XLWorkbook(file);
         var ws = wb.Worksheet("S1");
         Assert.AreEqual(7, ws.Cell("A2").CachedValue);
+
+        // Excel calculates the array if it removes a formula in the array.
+        Assert.AreEqual(valueAfterLoad, ws.Cell("A2").Value);
         wb.RecalculateAllFormulas();
 
         Assert.AreEqual(new XLCellValue[] { 2, 4, 6 }, ws.Range("A1:A3").Cells().Select(cell => cell.Value).ToArray());
@@ -44,6 +48,39 @@ public class FileRepairTests
 
         using var saved = PackageEditor.Save(wb);
         CollectionAssert.AreEqual(new[] { "<f t=\"array\" ref=\"A1:A3\">B1:B3*2</f>" }, PackageEditor.ReadElements(saved, SheetPart, "f"));
+    }
+
+    [Test]
+    public void Group_of_shared_formulas_can_have_a_cell_in_an_array([Values("A2", "C1")] string first)
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Cell("B1").InsertData(new[] { 1, 2, 3 });
+            ws.Range("A1:A3").FormulaArrayA1 = "B1:B3*2";
+            ws.Cell("C1").Value = 0;
+            ws.Cell("C3").Value = 0;
+        });
+        PackageEditor.Edit(file, SheetPart, xml =>
+        {
+            xml = ReplaceCell(xml, "C1", $"<x:c r=\"C1\">{GetFormula("C1")}</x:c>");
+            xml = ReplaceCell(xml, "A2", $"<x:c r=\"A2\">{GetFormula("A2")}<x:v>7</x:v></x:c>");
+            return ReplaceCell(xml, "C3", $"<x:c r=\"C3\">{GetFormula("C3")}</x:c>");
+        });
+
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet("S1");
+        Assert.AreEqual(4, ws.Cell("A2").Value);
+        Assert.AreEqual("A1:A3", ws.Cell("A2").FormulaReference.ToString());
+        Assert.AreEqual("1+1", ws.Cell("C3").FormulaA1);
+        Assert.AreEqual(2, ws.Cell("C3").Value);
+
+        string GetFormula(string address)
+        {
+            if (address == "C1" && first == "A2")
+                return "<x:f>0</x:f>";
+
+            return address == first ? "<x:f t=\"shared\" ref=\"A1:C3\" si=\"0\">1+1</x:f>" : "<x:f t=\"shared\" si=\"0\" />";
+        }
     }
 
     [Test]
@@ -133,8 +170,9 @@ public class FileRepairTests
     {
         using var wb = new XLWorkbook();
         fill(wb.AddWorksheet("S1"));
-        wb.RecalculateAllFormulas();
-        return PackageEditor.Save(wb);
+        var file = new MemoryStream();
+        wb.SaveAs(file, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        return file;
     }
 
     private static MemoryStream CreateFileWithSheets(int[] ids)

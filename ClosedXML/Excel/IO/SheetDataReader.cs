@@ -309,8 +309,7 @@ internal partial class SheetDataReader
         if (formulaType == CellFormulaValues.Normal)
         {
             // Excel writes <f ca="1"/> for the other cells of an array with a volatile function. The formula is in the first cell.
-            // A formula with a text in such a cell is an error of the file, and the repair of Excel removes it.
-            if (formulaText.Length == 0 || formulaSlice.Get(cellAddress) is { Type: FormulaType.Array })
+            if (formulaText.Length == 0 || IsInArray())
                 return null;
 
             formula = XLCellFormula.NormalA1(formulaText);
@@ -352,17 +351,23 @@ internal partial class SheetDataReader
             {
                 // Spec: The first formula in a group of shared formulas is saved
                 // in the f element. This is considered the 'master' formula cell.
-                formula = XLCellFormula.NormalA1(formulaText);
-                formulaSlice.Set(cellAddress, formula);
-
+                // The other cells of the group need the text, also if this cell can't have the formula.
                 // The key reason why Excel hates shared formulas is likely relative addressing and the messy situation it creates
                 var formulaR1C1 = FormulaConverter.ToR1C1(formulaText, cellAddress.Row, cellAddress.Column);
                 _sharedFormulasR1C1.Add(sharedIndex, formulaR1C1);
+                if (IsInArray())
+                    return null;
+
+                formula = XLCellFormula.NormalA1(formulaText);
+                formulaSlice.Set(cellAddress, formula);
             }
             else
             {
                 // Spec: The formula expression for a cell that is specified to be part of a shared formula
                 // (and is not the master) shall be ignored, and the master formula shall override.
+                if (IsInArray())
+                    return null;
+
                 var sharedFormulaA1 = FormulaConverter.ToA1(sharedR1C1Formula, cellAddress.Row, cellAddress.Column);
                 formula = XLCellFormula.NormalA1(sharedFormulaA1);
                 formulaSlice.Set(cellAddress, formula);
@@ -394,6 +399,17 @@ internal partial class SheetDataReader
         }
 
         return formula;
+
+        // A formula with a text in a cell of an array is an error of the file. The repair of Excel removes the formula. The value of
+        // the cell can be the result of the removed formula, so the array needs a calculation.
+        bool IsInArray()
+        {
+            if (formulaSlice.Get(cellAddress) is not { Type: FormulaType.Array } array)
+                return false;
+
+            _ws.Workbook.CalcEngine.OnResultSetInLoad(_ws, array.Range.FirstPoint, array);
+            return true;
+        }
     }
 
     /// <summary>
