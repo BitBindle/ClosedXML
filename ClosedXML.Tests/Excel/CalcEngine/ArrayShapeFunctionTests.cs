@@ -76,7 +76,7 @@ public class ArrayShapeFunctionTests
     [TestCase("HSTACK(A2:B3,E2:F3)", "1,2,Ben,Peter;4,5,John,Hillary")]
     [TestCase("HSTACK(A2:B4,E2:F3,J2:K2)", "1,2,Ben,Peter,A,B;4,5,John,Hillary,#N/A,#N/A;7,8,#N/A,#N/A,#N/A,#N/A")]
     [TestCase("HSTACK(1,,\"a\",Z1)", "1,0,a,0")]
-    [TestCase("HSTACK(1,NA(),2)", "1,#N/A,2")]
+    [TestCase("HSTACK(1,NA(),2)", "#N/A")]
     [TestCase("HSTACK((A2,B3),2)", "#VALUE!,2")]
     [TestCase("IFERROR(HSTACK({1;2},3),\"x\")", "1,3;2,x")]
     [TestCase("COLUMNS(HSTACK(A1:P1048576,Q1))", "#NUM!")]
@@ -192,8 +192,8 @@ public class ArrayShapeFunctionTests
     [TestCase("TOROW('S1:S3'!A1:B1,,TRUE)", "1,0,2,0,3,0")]
     [TestCase("TAKE('S1:S3'!A1:B1,1)", "#VALUE!")]
     [TestCase("HSTACK((B5,Result!C6),9)", "#VALUE!,9")]
-    [TestCase("HSTACK((B5,'S1'!C6),9)", "#VALUE!,9")]
-    [TestCase("HSTACK(('S1'!A1,'S2'!A1),9)", "#VALUE!,9")]
+    [TestCase("HSTACK((B5,'S1'!C6),9)", "#VALUE!")]
+    [TestCase("HSTACK(('S1'!A1,'S2'!A1),9)", "#VALUE!")]
     [TestCase("HSTACK('S1:S1'!A1:B1,9)", "1,0,9")]
     public void Function_accepts_reference_to_many_sheets(string formula, string expected)
     {

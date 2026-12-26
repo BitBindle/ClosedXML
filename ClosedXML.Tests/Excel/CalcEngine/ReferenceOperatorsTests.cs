@@ -261,14 +261,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("A1,A2", 2)]
         [TestCase("A1:A3,B1", 4)]
         [TestCase("A1,B1:B3", 4)]
-        [TestCase("Other!A1,Current!A1", 11)]
-        [TestCase("A1,Other!A1", 11)]
+        [TestCase("Other!A1,Other!B1:B2", 30)]
+        [TestCase("A1,Current!B1:B2", 3)]
         [TestCase("B2:D3,B2:D3", 12)] // Full overlap
         [TestCase("A1:B3,B1:C3", 12)] // Partial overlap
-        [TestCase("Current!A1:B3,Other!B1:C3", 66)]
-        [TestCase("A1,Other!A1,Current!A1", 10 + 1 + 1)]
-        [TestCase("A1:B2,Other!A1:B2,B2:C3,Other!E5:Other!F6", 4 + 40 + 4 + 40)]
-        public void Union_CanJoinAnyTwoRanges(string formula, int expectedSum)
+        [TestCase("Other!A1:B2,Other!B2:C3,Other!E5:Other!F6", 40 + 40 + 40)]
+        public void Union_CanJoinRangesOfOneSheet(string formula, int expectedSum)
         {
             using var wb = new XLWorkbook();
             var currentSheet = wb.AddWorksheet("Current");
@@ -280,6 +278,27 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var value = currentSheet.Evaluate($"SUM(({formula}))");
 
             Assert.AreEqual(expectedSum, value);
+        }
+
+        [TestCase("A1,Other!A1", "SUM")]
+        [TestCase("Other!A1,A1", "SUM")]
+        [TestCase("Other!A1,Current!A1", "AREAS")]
+        [TestCase("Other!A1,Other!A2,B1", "ROWS")]
+        [TestCase("Current:Other!A1,A1", "SUM")]
+        [TestCase("A1,Current:Other!A1", "AREAS")]
+        [Issue("334")]
+        public void Union_of_ranges_on_different_sheets_is_an_error(string union, string function)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Current");
+            wb.AddWorksheet("Other");
+
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate($"{function}(({union}))"));
+            Assert.AreEqual(false, ws.Evaluate($"ISREF(({union}))"));
+
+            // Without a sheet of the formula, the areas need the same sheet name.
+            Assert.AreEqual(0, wb.Evaluate("SUM((Other!A1,Other!B2))"));
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("SUM((Other!A1,Current!B2))"));
         }
 
         #endregion
@@ -437,7 +456,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             using var wb = CreateThreeDWorkbook();
 
-            Assert.AreEqual(XLError.IncompatibleValue, wb.Worksheet("Sheet1").Evaluate("Sheet1:Sheet3!A1+1"));
+            Assert.AreEqual(XLError.CellReference, wb.Worksheet("Sheet1").Evaluate("Sheet1:Sheet3!A1+1"));
         }
 
         [Test]

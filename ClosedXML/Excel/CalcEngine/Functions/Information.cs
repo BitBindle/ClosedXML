@@ -314,7 +314,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue IsRef(CalcContext ctx, AnyValue value)
         {
-            return value.IsReference;
+            // Excel does not accept a range of sheets as a reference here.
+            return value.TryPickReference(out var reference, out _) && !reference.IsThreeDimensional;
         }
 
         private static bool IsText(ScalarValue value)
@@ -388,7 +389,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             return args[0].TryPickReference(out var reference, out _)
                 ? reference.Areas.Select(x => x.Worksheet ?? ctx.Worksheet).Distinct().Count()
-                : XLError.CellReference;
+                : XLError.NoValueAvailable;
         }
 
         private static AnyValue Type(CalcContext ctx, AnyValue value)

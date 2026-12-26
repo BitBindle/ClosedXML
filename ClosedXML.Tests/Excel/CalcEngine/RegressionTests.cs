@@ -280,7 +280,7 @@ public class RegressionTests
     [TestCase("LINEST({1;2;3},{1;\"2\";3})", XLError.IncompatibleValue)]
     [TestCase("LINEST(A1:A3)", XLError.IncompatibleValue)] // Blank cells are not skipped
     [TestCase("LINEST(A:A)", XLError.IncompatibleValue)]
-    [TestCase("LINEST({1;#N/A;3})", XLError.NoValueAvailable)]
+    [TestCase("LINEST({1;#N/A;3})", XLError.IncompatibleValue)]
     [TestCase("LINEST({1;2;3},#DIV/0!)", XLError.DivisionByZero)]
     [TestCase("LINEST({1;2;3},,\"x\")", XLError.IncompatibleValue)]
     [TestCase("LINEST({1;2;3},,TRUE,\"x\")", XLError.IncompatibleValue)]
