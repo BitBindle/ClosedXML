@@ -275,7 +275,7 @@ namespace ClosedXML.Excel
 
             var rename = new XLFieldRename(this, renamedFields, isAfterCalculation);
             var workbook = Worksheet.Workbook;
-            workbook.WorksheetsInternal.OnFieldsRenamed(rename);
+            workbook.WorksheetsInternal.OnReferencesRenamed(rename);
 
             // The calculation had the old text of the formulas.
             var isTextUsed = workbook.CalcEngine.OnFormulaTextChanged(workbook);
@@ -693,7 +693,11 @@ namespace ClosedXML.Excel
 
             ForgetFieldNames();
             OnChanged();
-            RenameRemovedFields();
+
+            // As after a delete of columns, the sort does not change the formulas for a removed table. The garbage collector can
+            // remove such a table, so the result would depend on it.
+            if (IsInTables)
+                RenameRemovedFields();
         }
 
         /// <summary>
@@ -1370,7 +1374,17 @@ namespace ClosedXML.Excel
         public String Name
         {
             get { return _name ?? throw new InvalidOperationException("The table has no name."); }
-            set { SetName(value, checkExcelRules: true); }
+            set
+            {
+                if (_name == value) return;
+
+                // Else the formulas of the other table would use this table. A load can give two tables the same name. The check
+                // accepts only a valid text, and SetName throws for the other texts.
+                if (XLHelper.ValidateName("table", value, out _) && Worksheet.Workbook.WorksheetsInternal.Any<XLWorksheet>(sheet => sheet.Tables.TryGetTable(value, out var table) && !ReferenceEquals(table, this)))
+                    throw new ArgumentException($"There is already a table named '{value}' in the workbook.", nameof(value));
+
+                SetName(value, checkExcelRules: true);
+            }
         }
 
         /// <summary>
@@ -1406,23 +1420,123 @@ namespace ClosedXML.Excel
                              Worksheet.Tables.TryGetTable(oldname, out var listedTable) &&
                              ReferenceEquals(listedTable, this);
 
-            // Two sheets can have tables with the same name. A pivot table uses only the table that the lookup finds.
-            var isPivotSource = isInTables &&
-                                Worksheet.Workbook.TryGetTable(oldname, out var sourceTable) &&
-                                ReferenceEquals(sourceTable, this);
+            if (!isInTables)
+            {
+                // The formulas mean a table of the workbook, so they stay the same.
+                if (oldname.Length > 0)
+                    _nameInTotals ??= oldname;
 
-            // Some totals row formula depend on the table name. The read of the fields throws if two header cells have the same
-            // text, so it is before the first change.
-            var fields = _fieldNames.Any() ? Fields.ToList() : [];
-            ReadTotals();
+                _name = value;
+                return;
+            }
+
+            // Two sheets can have tables with the same name. A pivot table and a formula use only the table that the lookup finds.
+            var hasReferences = IsTableOfName();
             _name = value;
-            fields.ForEach(f => f.UpdateTableFieldTotalsRowFormula());
-
-            if (isInTables)
-                Worksheet.Tables.Rename(oldname, this);
-
-            if (isPivotSource)
+            Worksheet.Tables.Rename(oldname, this);
+            if (hasReferences)
                 Worksheet.Workbook.PivotCachesInternal.OnTableRenamed(oldname, value);
+
+            // The totals of a different table with the old name stay. After the rename, their name means their own table.
+            var otherTables = Worksheet.Workbook.WorksheetsInternal
+                .Select<XLWorksheet, XLTable?>(sheet => sheet.Tables.TryGetTable(oldname, out var table) && !ReferenceEquals(table, this) ? table : null)
+                .OfType<XLTable>()
+                .ToList();
+
+            if (hasReferences)
+            {
+                var rename = new XLTableRename(new Dictionary<string, string> { { oldname, value } }, otherTables);
+                Worksheet.Workbook.WorksheetsInternal.OnReferencesRenamed(rename);
+                if (otherTables.Count == 0)
+                {
+                    Worksheet.Workbook.CalcEngine.OnTableRenamed(oldname, this, rename.HasFormulaWithNewName);
+                    return;
+                }
+            }
+            else
+            {
+                RenameTotals(oldname);
+            }
+
+            XLTables.OnChanged(this, oldname);
+            OnChanged();
+        }
+
+        /// <summary>
+        /// The name that the formulas of the totals have, if it is not the name of the table. The name of a removed table can change,
+        /// and a different table can get the name and change it in all formulas. A table of the sheet never has this name.
+        /// </summary>
+        private string? _nameInTotals;
+
+        /// <summary>
+        /// The name that the formulas of the totals have. A removed table can have a different name.
+        /// </summary>
+        internal string NameInTotals => _nameInTotals ?? Name;
+
+        /// <summary>
+        /// Call after a rename of a different table, if the sheet does not have this table.
+        /// </summary>
+        internal void OnOtherTableRenamed(XLTableRename rename)
+        {
+            if (_name is not null && rename.TryGetNewName(NameInTotals, out var newName))
+                _nameInTotals = newName;
+        }
+
+        /// <summary>
+        /// Is the cell a total with a function?
+        /// </summary>
+        internal bool IsTotalWithFunction(XLWorksheet sheet, Point point)
+        {
+            return sheet == Worksheet && ShowTotalsRow && RangeAddress.IsValid && point.Row == Area.BottomRow && Area.Contains(point) &&
+                   _fieldNames.Values.Any(field => field.HasTotalWithFunction && field.Index == point.Column - Area.LeftColumn);
+        }
+
+        /// <summary>
+        /// Does the name of the table mean this table in a formula?
+        /// </summary>
+        internal bool IsTableOfName() => Worksheet.Workbook.TryGetTable(Name, out var table) && ReferenceEquals(table, this);
+
+        /// <summary>
+        /// Change the name in the formulas of the totals with a function. The other formulas stay the same.
+        /// </summary>
+        /// <param name="oldName">The name of the table in the formulas.</param>
+        private void RenameTotals(string oldName)
+        {
+            if (!ShowTotalsRow || !RangeAddress.IsValid)
+                return;
+
+            var rename = new XLTableRename(new Dictionary<string, string> { { oldName, Name } });
+            foreach (var field in _fieldNames.Values)
+            {
+                if (!field.HasTotalWithFunction || field.Index >= ColumnCount())
+                    continue;
+
+                var cell = (XLCell)ShownTotalsRow().Cell(field.Index + 1);
+                var formula = cell.FormulaA1;
+                var renamedFormula = rename.Rename(formula);
+                if (renamedFormula != formula)
+                    cell.WriteFormulaA1(renamedFormula);
+            }
+        }
+
+        /// <summary>
+        /// Change the name in the totals row of a removed table, if a formula is the one of a function for a field. The user can
+        /// write a different formula in the totals row, and this formula stays.
+        /// </summary>
+        /// <param name="oldName">The name of the table in the formulas.</param>
+        private void RenameTotalsOfRemovedTable(string oldName)
+        {
+            if (!ShowTotalsRow)
+                return;
+
+            // A sort can put the header cell of a field in a different column than its total.
+            var rename = new XLTableRename(new Dictionary<string, string> { { oldName, Name } });
+            var arguments = _fieldNames.Values.Select(field => field.GetArgumentOfFunction(oldName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var cell in ShownTotalsRow().Cells().Cast<XLCell>().Where(cell => cell.HasFormula))
+            {
+                if (XLTableField.TryGetFunction(cell.FormulaA1, out _, out var argument) && arguments.Contains(argument))
+                    cell.WriteFormulaA1(rename.Rename(cell.FormulaA1));
+            }
         }
 
         /// <summary>
@@ -1477,6 +1591,12 @@ namespace ClosedXML.Excel
             if (XLHelper.IsValidA1Address(name) || XLHelper.IsValidRCAddress(name))
             {
                 message = $"The table name '{name}' is a cell reference.";
+                return false;
+            }
+
+            if (bool.TryParse(name, out _))
+            {
+                message = $"The table name '{name}' is a logical value.";
                 return false;
             }
 
@@ -2145,11 +2265,25 @@ namespace ClosedXML.Excel
             _fieldNames = CreateFieldNames();
         }
 
-        internal void OnAddedToTables()
+        /// <summary>
+        /// Call when the table goes into the list of the sheet.
+        /// </summary>
+        /// <param name="readCells">
+        /// Read the fields from the cells? If not, the caller sets the fields and their totals after this method.
+        /// </param>
+        internal void OnAddedToTables(bool readCells)
         {
+            // From now on, each rename changes the name of the table in the totals.
+            var nameInTotals = _nameInTotals;
+            _nameInTotals = null;
+
             // An insert can move a removed table out of the sheet.
-            if (!RangeAddress.IsValid)
+            if (!readCells || !RangeAddress.IsValid)
                 return;
+
+            // A header formula can use a total, so the totals get the name first.
+            if (nameInTotals is not null)
+                RenameTotalsOfRemovedTable(nameInTotals);
 
             // The header cells of a removed table can change.
             ForgetFieldNames();
@@ -2162,13 +2296,8 @@ namespace ClosedXML.Excel
             CalculateCells(Area.SliceFromTop(1));
             WriteNamesToEmptyHeaderCells();
 
-            // A sort does not move the fields of a removed table. Then all names are the same, but in a different order.
-            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
-            var fields = GetHeaderTexts(headerCells).Select(text => _fieldNames.GetValueOrDefault(text)).OfType<XLTableField>().Distinct().ToList();
-            if (fields.Count == _fieldNames.Count && fields.Count == headerCells.Count && fields.Where((field, i) => field.Index != i).Any())
-                _hasMovedFields = true;
-
             // A new table has no fields. Its first read makes them.
+            var headerCells = ShownHeadersRow(false).Cells().Cast<XLCell>().ToList();
             if (_fieldNames.Count > 0 && HasUniqueNames(headerCells))
                 ReadFieldNamesWithoutCellChange(headerCells);
 
@@ -2576,6 +2705,8 @@ namespace ClosedXML.Excel
             var name = TableNameGenerator.GetCopyName(sheet.Workbook, Name, TableNameGenerator.GetTableNames(sheet.Workbook));
             using var copiedNames = new FieldNameHold();
             var copy = CopyTo(sheet, copyData: true, name, copiedNames);
+            if (_nameInTotals is not null)
+                copy.RenameTotalsOfRemovedTable(_nameInTotals);
 
             // A copied formula that uses the table refers to the copy, as in the copy of a sheet.
             if (name != Name)
@@ -2650,37 +2781,6 @@ namespace ClosedXML.Excel
         internal IEnumerable<XLCalculatedColumnFormula> CalculatedColumnFormulas => _fieldNames.Values.Select(f => f.CalculatedColumnFormula).OfType<XLCalculatedColumnFormula>();
 
         /// <summary>
-        /// Get the fields from the first name to the last name. The method does not read the header row.
-        /// </summary>
-        /// <returns>
-        /// The fields in the order of the columns, or <c>null</c> if the table does not have a field with one of the names.
-        /// The list is empty if the names are empty.
-        /// </returns>
-        internal IReadOnlyList<XLTableField>? GetFieldsBetween(string firstName, string lastName)
-        {
-            if (firstName.Length == 0)
-                return [];
-
-            if (!_fieldNames.TryGetValue(firstName, out var first) || !_fieldNames.TryGetValue(lastName, out var last))
-                return null;
-
-            if (first == last)
-                return [first];
-
-            var firstIndex = Math.Min(first.Index, last.Index);
-            var lastIndex = Math.Max(first.Index, last.Index);
-            return _fieldNames.Values.Where(f => f.Index >= firstIndex && f.Index <= lastIndex).OrderBy(f => f.Index).ToList();
-        }
-
-        /// <summary>
-        /// Does the table still have the field? A delete can remove it.
-        /// </summary>
-        internal bool HasField(XLTableField field)
-        {
-            return FieldNames.TryGetValue(field.LastReadName, out var tableField) && tableField == field && field.Index < ColumnCount();
-        }
-
-        /// <summary>
         /// The custom formulas of a hidden totals row. The sheet does not have these formulas.
         /// </summary>
         internal IEnumerable<XLHiddenTotalsRowFormula> HiddenTotalsRowFormulas => _fieldNames.Values.Select(f => f.HiddenTotalsRowFormula).OfType<XLHiddenTotalsRowFormula>();
@@ -2690,8 +2790,7 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="targetSheet">The sheet of the copy.</param>
         /// <param name="copyData">
-        /// If false, the sheet already has the cells of the table and the visibility of its rows. The caller copies the
-        /// formulas of the columns, because they can refer to a table that has no copy yet.
+        /// If false, the sheet already has the cells of the table and the visibility of its rows.
         /// </param>
         /// <param name="name">The name of the copy.</param>
         internal XLTable CopyTo(XLWorksheet targetSheet, bool copyData, string name)
@@ -2729,6 +2828,7 @@ namespace ClosedXML.Excel
             {
                 var copiedField = newTable.AddField(field.LastReadName);
                 copiedField.CopyTotalsRowFrom(field);
+                copiedField.CalculatedColumnFormula = field.CalculatedColumnFormula?.CopyTo(copiedField);
                 copiedField.HeaderFormatValue = GetTargetFormat(field.HeaderFormatValue);
                 copiedField.DataFormatValue = GetTargetFormat(field.DataFormatValue);
                 copiedField.TotalFormatValue = GetTargetFormat(field.TotalFormatValue);
@@ -2748,13 +2848,6 @@ namespace ClosedXML.Excel
             newTable.CellStyles = CellStyles;
             newTable.Comment = Comment;
             newTable.Extensions = Extensions;
-
-            if (copyData)
-            {
-                var copies = new XLTableCopies();
-                copies.Add(this, newTable);
-                copies.CopyCalculatedColumnFormulas();
-            }
 
             if (!copyData)
                 newTable.AutoFilter.CopyConditionsFrom(AutoFilter);
