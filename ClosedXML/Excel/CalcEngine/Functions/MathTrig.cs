@@ -577,7 +577,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     if (number is < 0 or > MaxDoubleInt)
@@ -644,7 +644,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     if (number is < 0 or > MaxDoubleInt)
@@ -822,7 +822,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (scalar.IsLogical)
                         return XLError.IncompatibleValue;
 
-                    if (!scalar.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var error))
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
                     if (number < 0)
@@ -964,12 +964,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Roman(CalcContext ctx, ScalarValue numberValue, ScalarValue formValue)
         {
-            if (!numberValue.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out var numberError))
+            if (!numberValue.ToNumber(ctx).TryPickT0(out var number, out var numberError))
                 return numberError;
 
             // TRUE is the classic form 0 and FALSE is the simplified form 4.
             var formNumber = formValue.TryPickLogical(out var isClassic) ? (isClassic ? 0 : 4) : formValue;
-            if (!formNumber.ToNumber(ctx.Culture, ctx.TimeProvider).TryPickT0(out var formOrError, out var formError))
+            if (!formNumber.ToNumber(ctx).TryPickT0(out var formOrError, out var formError))
                 return formError;
 
             if (number == 0)
@@ -1256,7 +1256,7 @@ namespace ClosedXML.Excel.CalcEngine
                 sumRange = range;
 
             var tally = new TallyCriteria();
-            var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider);
+            var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
 
             // Excel doesn't support anything but area in the syntax, but we need to deal with it somehow.
             if (!range.TryPickArea(out var area, out var areaError))
@@ -1278,7 +1278,7 @@ namespace ClosedXML.Excel.CalcEngine
             var tally = new TallyCriteria();
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
             {
-                var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider);
+                var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
                 if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;
 
