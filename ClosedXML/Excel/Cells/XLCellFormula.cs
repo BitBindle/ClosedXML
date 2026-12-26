@@ -31,8 +31,6 @@ namespace ClosedXML.Excel
         /// This is only a placeholder, so the data table formula looks like array formula for saving code.
         /// The first argument of a table with two inputs is <see cref="Input2"/>, the second one is <see cref="Input1"/>.
         /// </summary>
-        private const string DataTableFormulaFormat = "{{TABLE({0},{1}}}";
-
         private Point _input1;
         private Point _input2;
         private FormulaFlags _flags;
@@ -172,18 +170,9 @@ namespace ClosedXML.Excel
             return Type switch
             {
                 FormulaType.Array => $"{{={DisplayTextVisitor.GetText(A1, sheet, point)}}}",
-                FormulaType.DataTable => $"{{={GetDataTableText()}}}",
+                FormulaType.DataTable => $"{{={GetDataTableFunction()}}}",
                 _ => $"={DisplayTextVisitor.GetText(A1, sheet, point)}"
             };
-
-            string GetDataTableText()
-            {
-                var input1 = Input1Deleted ? "#REF!" : Input1.ToString();
-                if (Is2DDataTable)
-                    return $"TABLE({input1},{(Input2Deleted ? "#REF!" : Input2.ToString())})";
-
-                return IsRowDataTable ? $"TABLE({input1},)" : $"TABLE(,{input1})";
-            }
         }
 
         /// <summary>
@@ -309,18 +298,19 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the placeholder text of a data table formula from its inputs.
         /// </summary>
-        private string GetDataTableText()
+        private string GetDataTableText() => $"{{{GetDataTableFunction()}}}";
+
+        /// <summary>
+        /// Get the function that Excel shows for a data table. The first argument is the row input cell, and the second one is the
+        /// column input cell.
+        /// </summary>
+        private string GetDataTableFunction()
         {
             var input1 = Input1Deleted ? XLHelper.RefError : _input1.ToString();
             if (Is2DDataTable)
-            {
-                var input2 = Input2Deleted ? XLHelper.RefError : _input2.ToString();
-                return string.Format(DataTableFormulaFormat, input2, input1);
-            }
+                return $"TABLE({input1},{(Input2Deleted ? XLHelper.RefError : _input2.ToString())})";
 
-            return IsRowDataTable
-                ? string.Format(DataTableFormulaFormat, input1, string.Empty)
-                : string.Format(DataTableFormulaFormat, string.Empty, input1);
+            return IsRowDataTable ? $"TABLE({input1},)" : $"TABLE(,{input1})";
         }
 
         /// <summary>

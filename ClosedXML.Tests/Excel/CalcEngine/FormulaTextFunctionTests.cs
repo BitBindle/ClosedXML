@@ -176,6 +176,29 @@ public class FormulaTextFunctionTests
         Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("J2").Value);
     }
 
+    [TestCase(true, "{TABLE(A1,)}")]
+    [TestCase(false, "{TABLE(,A1)}")]
+    [TestCase(null, "{TABLE(A1,A2)}")]
+    [Issue("421")]
+    public void Formula_of_data_table_has_the_row_input_cell_first(bool? isRowDataTable, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = (XLWorksheet)CreateSheet(wb);
+            var range = Area.Parse("B2:C3");
+            var formula = isRowDataTable is { } isRow
+                ? XLCellFormula.DataTable1D(range, new Point(1, 1), false, isRow)
+                : XLCellFormula.DataTable2D(range, new Point(1, 1), false, new Point(2, 1), false);
+            ws.Internals.CellsCollection.FormulaSlice.SetArray(range, formula);
+            Assert.AreEqual(expected, ws.Cell("B2").FormulaA1);
+            wb.SaveAs(stream);
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        Assert.AreEqual(expected, loaded.Worksheet(1).Cell("C3").FormulaA1);
+    }
+
     [Test]
     public void Cell_without_text_of_formula_is_not_available()
     {
