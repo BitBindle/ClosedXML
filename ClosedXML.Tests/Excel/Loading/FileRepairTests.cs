@@ -115,6 +115,8 @@ public class FileRepairTests
     [TestCase(new[] { 1, 1, 1 }, new[] { 1, 2, 3 })]
     [TestCase(new[] { 1, 109, 109 }, new[] { 1, 109, 110 })]
     [TestCase(new[] { 2, 2, 3, 3 }, new[] { 2, 4, 3, 5 })]
+    [TestCase(new[] { 65534, 65534, 1, 1 }, new[] { 65534, 2, 1, 3 })]
+    [TestCase(new[] { 65533, 1, 1, 1 }, new[] { 65533, 1, 65534, 2 })]
     public void Sheet_with_the_id_of_an_earlier_sheet_gets_a_new_id(int[] ids, int[] expected)
     {
         using var file = CreateFileWithSheets(ids);
@@ -164,6 +166,20 @@ public class FileRepairTests
         Assert.AreEqual(new[] { "S1", "S2" }, loaded.Worksheets.Select(ws => ws.Name));
         Assert.AreEqual("new", loaded.Worksheet("S2").Cell("A1").Value);
         Assert.AreEqual(XLWorksheetVisibility.Hidden, loaded.Worksheet("S2").Visibility);
+    }
+
+    [Test]
+    public void Sheet_in_a_different_file_is_not_repaired()
+    {
+        using var file = CreateFileWithSheets([1, 2]);
+        var oldId = ReadSheets(file)[1].Id.Value;
+        file.Position = 0;
+        using (var document = SpreadsheetDocument.Open(file, true))
+            document.WorkbookPart.AddExternalRelationship("http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", new Uri("other.xlsx", UriKind.Relative), "rId99");
+
+        PackageEditor.Edit(file, WorkbookPart, xml => xml.Replace($"r:id=\"{oldId}\"", "r:id=\"rId99\""));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new XLWorkbook(file));
     }
 
     private static MemoryStream CreateFile(Action<IXLWorksheet> fill)

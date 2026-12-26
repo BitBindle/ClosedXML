@@ -14,6 +14,11 @@ namespace ClosedXML.Excel.IO;
 internal static class SheetElementRepair
 {
     /// <summary>
+    /// The largest id of a sheet in a file.
+    /// </summary>
+    private const uint MaxSheetId = 65534;
+
+    /// <summary>
     /// Remove the relationship ids that have no relationship, and give a new id to each sheet that has the id of an earlier sheet.
     /// </summary>
     internal static void Repair(WorkbookPart workbookPart)
@@ -30,15 +35,30 @@ internal static class SheetElementRepair
         }
 
         // An element without an id stays as it is. The load throws an exception for it.
-        var usedIds = new HashSet<uint>();
-        var nextId = elements.Max(static element => element.SheetId?.Value) + 1;
+        var ids = elements.Select(static element => element.SheetId?.Value).OfType<uint>().ToHashSet();
+        var earlierIds = new HashSet<uint>();
+        var lastId = ids.Count > 0 ? ids.Max() : 0;
         foreach (var element in elements)
         {
-            if (element.SheetId?.Value is { } id && !usedIds.Add(id))
-                element.SheetId = nextId++;
+            if (element.SheetId?.Value is not { } id || earlierIds.Add(id))
+                continue;
+
+            // If no larger id is free, use the smallest free one.
+            if (lastId >= MaxSheetId)
+                lastId = 0;
+
+            do
+            {
+                lastId++;
+            } while (!ids.Add(lastId));
+
+            element.SheetId = lastId;
         }
     }
 
+    /// <remarks>
+    /// The behavior of Excel for a sheet in a different file is not known. The load throws an exception for it.
+    /// </remarks>
     private static bool HasRelationship(WorkbookPart workbookPart, string relId)
     {
         return workbookPart.TryGetPartById(relId, out _) || workbookPart.ExternalRelationships.Any(relationship => relationship.Id == relId);
