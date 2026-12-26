@@ -2124,6 +2124,13 @@ namespace ClosedXML.Excel.IO
                 {
                     DeletePictures(drawingsPart, pictures.Deleted, anchors);
                     TableSlicerWriter.DeleteShapes(drawingsPart, shapesToDelete);
+
+                    // An anchor of the file can have the id of a missing image. A new picture must not get this id.
+                    if (pictures.Count > 0 && drawingsPart.WorksheetDrawing is { } drawing)
+                    {
+                        var relIds = Drawings.XLPictureTemplate.GetRelationshipAttributes(drawing).Select(x => x.Attribute.Value).OfType<String>();
+                        context.RelIdGenerator.AddValues(relIds, RelType.Workbook);
+                    }
                 }
 
                 foreach (var picture in pictures)

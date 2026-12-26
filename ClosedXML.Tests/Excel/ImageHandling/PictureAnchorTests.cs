@@ -80,10 +80,20 @@ internal class PictureAnchorTests
     {
         using var ms = CreateWorkbook(TwoCellAnchor(0, 0, Picture(2, "Lost", "rId9")) + TwoCellAnchor(5, 10, Picture(3, "P2", "rId1")));
 
-        using var saved = LoadAndSave(ms);
+        using var saved = LoadAndSave(ms, ws =>
+        {
+            using var image = GetImage();
+            for (var i = 0; i < 12; i++)
+                ws.AddPicture(image, $"New{i}").MoveTo(ws.Cell(i + 1, 5));
+        });
 
-        CollectionAssert.AreEqual(new[] { ("P2", "F11") }, GetPictures(saved));
-        AssertDrawing(saved, (_, drawing) => Assert.AreEqual(2, drawing.ChildElements.Count));
+        CollectionAssert.AreEqual(Enumerable.Range(0, 12).Select(i => $"New{i}").Prepend("P2"), GetPictures(saved).Select(x => x.Item1));
+        AssertDrawing(saved, (drawingsPart, drawing) =>
+        {
+            // A new picture does not get the id of the lost image.
+            Assert.AreEqual(1, drawing.Descendants<A.Blip>().Count(blip => blip.Embed!.Value == "rId9"));
+            Assert.False(drawingsPart.TryGetPartById("rId9", out _));
+        });
     }
 
     [Test]
