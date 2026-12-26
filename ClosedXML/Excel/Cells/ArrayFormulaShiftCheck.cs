@@ -121,7 +121,10 @@ namespace ClosedXML.Excel
                 {
                     var areas = sheetParts.Select(static part => Area.FromRangeAddress(part.RangeAddress)).ToList();
                     CheckDeleteOfSheetParts(sheetParts.Key, areas.Select(area => Span.Of(area, rows)).ToList(), rows, byFirstLineNumber);
-                    TableOverlapCheck.ThrowIfTablesOverlap(sheetParts.Key, GetDeletes(sheetParts.Key, areas, rows, byFirstLineNumber));
+
+                    // One table can't come to the cells of a different table.
+                    if (sheetParts.Key.Tables.Cast<XLTable>().Skip(1).Any())
+                        TableOverlapCheck.ThrowIfTablesOverlap(sheetParts.Key, GetDeletes(sheetParts.Key, areas, rows, byFirstLineNumber));
                 }
 
                 sheets.Add(sheetParts.Key);
@@ -349,14 +352,17 @@ namespace ClosedXML.Excel
         /// </summary>
         private static List<XLCellShift> GetDeletes(XLWorksheet sheet, List<Area> parts, bool rows, bool byFirstLineNumber)
         {
-            var remaining = new Queue<Area>(parts.OrderByDescending(part => Span.Of(part, rows).FirstLine));
+            var orderedParts = parts.OrderByDescending(part => Span.Of(part, rows).FirstLine).ToList();
+            if (byFirstLineNumber || HaveSameCrossAndDoNotOverlap(orderedParts.ConvertAll(part => Span.Of(part, rows))))
+                return orderedParts.ConvertAll(part => new XLCellShift(sheet, part, IsInsert: false, rows));
+
+            var remaining = new Queue<Area>(orderedParts);
             var deletes = new List<XLCellShift>(remaining.Count);
             while (remaining.TryDequeue(out var part))
             {
                 var delete = new XLCellShift(sheet, part, IsInsert: false, rows);
                 deletes.Add(delete);
-                if (!byFirstLineNumber)
-                    remaining = new Queue<Area>(remaining.Select(area => delete.MoveRange(area)).OfType<Area>());
+                remaining = new Queue<Area>(remaining.Select(area => delete.MoveRange(area)).OfType<Area>());
             }
 
             return deletes;

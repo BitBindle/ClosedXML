@@ -200,6 +200,39 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    [Issue("354")]
+    public void Insert_at_a_row_with_the_old_columns_of_the_table_does_not_put_a_table_on_a_table_below(bool isBelow)
+    {
+        using var wb = CreateWorkbook("A1:A4", "B5:C6");
+        var table = wb.Table("T");
+        var row = table.DataRange.Row(isBelow ? 1 : 2);
+        table.Resize("A1:B4");
+
+        AssertThrowsWithoutChange(wb, () => _ = isBelow ? row.InsertRowsBelow(1) : row.InsertRowsAbove(1));
+    }
+
+    [Test]
+    [Issue("354")]
+    public void Delete_of_table_rows_deletes_an_equal_row_one_time()
+    {
+        using var wb = CreateWorkbook("B1:B6", "A8:B9");
+        var ws = wb.Worksheet(1);
+        ws.Range("B11:B12").CreateTable("Below");
+
+        wb.Table("T").DataRange.Rows("2,2").Delete();
+
+        Assert.AreEqual("T=B1:B5/False,Other=A8:B9/False,Below=B10:B11/False", GetTables());
+        Assert.AreEqual("B2,B4,B5,B6", string.Join(',', ws.Cells("B2:B5").Select(cell => cell.Value)));
+        AssertCanLoad(wb);
+
+        // The next delete would move the table to the row 9.
+        AssertThrowsWithoutChange(wb, () => wb.Table("T").DataRange.Rows("1:2").Delete());
+
+        string GetTables() => string.Join(',', ws.Tables.Select(table => $"{table.Name}={table.RangeAddress}/{table.ShowTotalsRow}"));
+    }
+
     private static XLWorkbook CreateWorkbook(string address, string otherAddress, Action<IXLWorksheet> prepare = null)
     {
         var wb = new XLWorkbook();

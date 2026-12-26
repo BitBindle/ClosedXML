@@ -369,9 +369,12 @@ namespace ClosedXML.Excel
             var rows = new XLTableRows(ws);
             using var filterChange = ws.BeginFilterChange();
 
-            // An insert inside the table expands it, and the insert has its own check.
-            var isBelowLastRow = expandTable && oldRow.IsValid && oldArea is { } oldRows && firstNewRow == oldRows.BottomRow + 1;
-            if (isBelowLastRow && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
+            // An insert in all columns of the table expands it, and the insert has its own check. But the caller can hold a row that
+            // has fewer columns than the table.
+            var isInTable = oldRow.IsValid && oldArea is { } oldTable && firstNewRow >= oldTable.TopRow + (table.ShowHeaderRow ? 1 : 0) &&
+                            firstNewRow <= oldTable.BottomRow + 1 && oldRow.FirstAddress.ColumnNumber <= oldTable.RightColumn &&
+                            oldRow.LastAddress.ColumnNumber >= oldTable.LeftColumn;
+            if (expandTable && isInTable && numberOfRows > 0 && numberOfRows <= MaxRowNumber - firstNewRow + 1)
                 table.ThrowIfNewRowsOverlap(firstNewRow, numberOfRows, oldRow.FirstAddress.ColumnNumber, oldRow.LastAddress.ColumnNumber);
 
             var inserted = insertFunc(numberOfRows, false);

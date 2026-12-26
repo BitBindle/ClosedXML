@@ -66,7 +66,7 @@ internal sealed class InsertedRows
             if (headerRow < firstRow || headerRow >= firstRow + Rows.Count)
                 continue;
 
-            var preview = new HeaderRowPreview(otherTable, new Area(firstRow, area.LeftColumn, firstRow + Rows.Count - 1, area.RightColumn));
+            var preview = new HeaderRowPreview(otherTable);
             WriteRow(preview, Rows[headerRow - firstRow], area.LeftColumn);
         }
     }
@@ -78,6 +78,6 @@ internal sealed class InsertedRows
         while (values.Count < PropCount)
             values.Add(Blank.Value);
 
-        preview.Write(firstColumn, values, hasQuotePrefix: true);
+        preview.Write(firstColumn, values);
     }
 }

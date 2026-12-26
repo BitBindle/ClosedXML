@@ -32,10 +32,13 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            using (ArrayFormulaShiftCheck.BeginDeleteOfParts(_ranges, rows: true, byFirstLineNumber: false))
-            using (XLDeleteCollector.Begin(_ranges))
-            using (XLWorksheet.BeginFilterChange(_ranges))
-                _ranges.OrderByDescending(r => r.RowNumber()).ForEach(r => r.Delete());
+            // The sheet does not move the row objects of a table after a delete. So a second object of the same row would
+            // delete the next row.
+            var rows = _ranges.DistinctBy(static row => row.RangeAddress).ToList();
+            using (ArrayFormulaShiftCheck.BeginDeleteOfParts(rows, rows: true, byFirstLineNumber: true))
+            using (XLDeleteCollector.Begin(rows))
+            using (XLWorksheet.BeginFilterChange(rows))
+                rows.OrderByDescending(r => r.RowNumber()).ForEach(r => r.Delete());
             _ranges.Clear();
         }
 

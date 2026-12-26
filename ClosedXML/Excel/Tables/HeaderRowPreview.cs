@@ -20,19 +20,15 @@ internal sealed class HeaderRowPreview
     private readonly List<bool> _isCalculated;
 
     /// <param name="table">The table whose header row gets new values.</param>
-    /// <param name="newCells">The new rows. Their cells are blank before the write of the values.</param>
-    internal HeaderRowPreview(XLTable table, Area newCells)
+    internal HeaderRowPreview(XLTable table)
     {
         _firstColumn = table.Area.LeftColumn;
 
-        // The insert of the rows does not change the names that the table already read. Else the table reads the new cells.
         var headerRow = table.Area.SliceFromTop(1);
         _texts = table.CachedFieldNames ?? headerRow
-            .Select(point => newCells.Contains(point) ? string.Empty : table.Worksheet.Cell(point).CachedValue.ToString(CultureInfo.CurrentCulture))
+            .Select(point => table.Worksheet.Cell(point).CachedValue.ToString(CultureInfo.CurrentCulture))
             .ToList();
-        _isCalculated = headerRow
-            .Select(point => !newCells.Contains(point) && XLTable.IsCalculated(table.Worksheet.Cell(point)))
-            .ToList();
+        _isCalculated = headerRow.Select(point => XLTable.IsCalculated(table.Worksheet.Cell(point))).ToList();
     }
 
     /// <summary>
@@ -40,9 +36,8 @@ internal sealed class HeaderRowPreview
     /// </summary>
     /// <param name="firstColumn">The sheet column of the first value.</param>
     /// <param name="values">The values. The method ignores the values beside the table.</param>
-    /// <param name="hasQuotePrefix">Is a <c>'</c> at the start of a text a quote prefix, that the cell does not keep?</param>
     /// <exception cref="ArgumentException">The write gives two fields the same name.</exception>
-    internal void Write(int firstColumn, IReadOnlyList<XLCellValue> values, bool hasQuotePrefix)
+    internal void Write(int firstColumn, IReadOnlyList<XLCellValue> values)
     {
         // A header row can already have equal texts. The write does not check such a table, because it can correct the texts.
         var hasUniqueNames = XLTable.HasUniqueNames(_texts.Where((_, i) => !_isCalculated[i]).ToList());
@@ -53,7 +48,7 @@ internal sealed class HeaderRowPreview
             if (index < 0 || index >= names.Count)
                 continue;
 
-            names[index] = XLTable.GetHeaderText(values[i], hasQuotePrefix);
+            names[index] = XLTable.GetHeaderText(values[i]);
             _texts[index] = names[index];
             _isCalculated[index] = false;
         }
