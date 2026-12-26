@@ -293,7 +293,7 @@ More than one reference from ``OFFSET`` or ``INDIRECT``
 =======================================================
 
 With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference for each item. For example,
-``OFFSET(A1,{0;1},0,3)`` returns ``A1:A3`` and ``A2:A4``. The other functions read these references as Excel does:
+``OFFSET(A1,{0;1},0,3)`` returns ``A1:A3`` and ``A2:A4``. The other functions read these references with these rules:
 
 * ``AREAS``, ``AVERAGEIF``, ``AVERAGEIFS``, ``COUNTIF``, ``COUNTIFS``, ``MAXIFS``, ``MINIFS``, ``N``, ``SUBTOTAL``,
   ``SUMIF``, ``SUMIFS`` and ``T`` have one result for each reference. For example,
@@ -303,6 +303,8 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
   ``RANK`` and ``INDEX``.
 * In these formulas, functions such as ``SUM``, ``MAX`` and ``AVERAGE`` read the first cell of each reference. The
   operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``.
+* Excel keeps the references in the results of ``VSTACK``, ``SORT``, ``XLOOKUP``, ``VLOOKUP`` and similar functions of these
+  formulas. ClosedXML uses values, so these results can be different.
 
 ``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 

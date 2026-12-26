@@ -44,6 +44,15 @@ public class ReferencesArrayTests
     [TestCase("SUM(INDEX(OFFSET(A1,{0;1},0,2),2))", "2")]
     [TestCase("SUM(OFFSET(D1,{0;1},0)#)", "6")]
     [TestCase("SUM(ANCHORARRAY(OFFSET(D1,{0;1},0)))", "6")]
+    [TestCase("LAMBDA(x,IF(OFFSET(A1,{0},0),5,6))(1)", "5")]
+    [TestCase("LAMBDA(x,IF(OFFSET(A1,{0;1},0),5,1/0))(1)", "5")]
+    [TestCase("LAMBDA(x,IF(INDIRECT({\"A1\"}),5,6))(1)", "5")]
+    [TestCase("LAMBDA(x,IF(INDIRECT({\"Z9\",\"A1\"}),5,6))(1)", "6")]
+    [TestCase("SUM(MAP(A1:A3,LAMBDA(x,OFFSET(x,{0},1))))", "60")]
+    [TestCase("SUM(MAP(A1:A3,LAMBDA(x,OFFSET(x,{0;1},1))))", "60")]
+    [TestCase("SUM(SCAN(0,A1:A3,LAMBDA(a,x,OFFSET(x,{0},1))))", "60")]
+    [TestCase("REDUCE(0,A1:A3,LAMBDA(a,x,OFFSET(x,{0},1)))", "30")]
+    [TestCase("SUM(GROUPBY({1;2},{5;6},LAMBDA(v,OFFSET(A1,{0},1)),0,0))", "23")]
     public void Normal_formula_uses_first_reference_or_each_reference(string formula, string expected)
     {
         using var wb = CreateWorkbook();
