@@ -4,11 +4,14 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// Tests for the error that a function returns if more than one argument has an error, or if a function does not accept an
+/// Tests for the error that a function returns. More than one argument can have an error. Or the function does not accept an
 /// argument with an error or with a reference to more than one sheet. The expected values are recorded results of Excel for
-/// equal or similar arguments. An error value as an argument of WORKDAY.INTL, IRR and MATCH or as the row or column number of
-/// VLOOKUP and HLOOKUP has no recorded result. A text that is not a number also has none, and ROW of a range of
-/// sheets and SUMX2MY2 of a union also have none.
+/// equal or similar arguments. These arguments have no recorded result:
+/// <list type="bullet">
+/// <item>an error value of WORKDAY.INTL, IRR and MATCH, or as the row or column number of VLOOKUP and HLOOKUP</item>
+/// <item>a text that is not a number</item>
+/// <item>a range of sheets of ROW, and a union of SUMX2MY2</item>
+/// </list>
 /// </summary>
 [TestFixture]
 public class ErrorOrderTests
