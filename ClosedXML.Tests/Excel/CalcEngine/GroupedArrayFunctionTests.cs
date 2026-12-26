@@ -54,12 +54,6 @@ public class GroupedArrayFunctionTests
     [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"X\",\"M\";\"Y\",\"N\";\"X\",\"M\"},{1;2;3},SUM,0)", "|X|Y|Total;|M|N|;A|4||4;B||2|2;Total|4|2|6")]
     [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"X\";\"Y\";\"X\"},{1,10;2,20;3,30},SUM,0)", "|X|X|Y|Y|Total|Total;A|4|40||||;B|||2|20||;Total|4|40|2|20||")]
     [TestCase("PIVOTBY({\"A\",\"P\";\"B\",\"Q\";\"A\",\"P\"},{\"X\",\"M\";\"Y\",\"N\";\"X\",\"M\"},{1,10;2,20;3,30},SUM,0)", "||X|X|Y|Y|Total|Total;||M|M|N|N||;A|P|4|40||||;B|Q|||2|20||;Total||4|40|2|20||")]
-    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,2),3,0)", "a|6|60|3|30||||||||||")]
-    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,2),6,0)", "Total|6|60|3|30|||2|20|10|100||||")]
-    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,-2),6,0)", "Total|||||6|60|3|30|||2|20|10|100")]
-    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,2),4,0)", "a|6|50|3|30|9|50|||||||9|50")]
-    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,2),7,0)", "Total|6|50|3|30|9|50|2|20|10|60|12|60|21|60")]
-    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,-2),7,0)", "Total|21|60|9|50|6|50|3|30|12|60|2|20|10|60")]
     [TestCase("PIVOTBY({\"R1\",\"R2\";\"A\",\"P\";\"B\",\"Q\";\"A\",\"P\"},{\"C\";\"X\";\"Y\";\"X\"},{\"V\";1;2;3},SUM,3)", "||C||;||X|Y|Total;R1|R2|V|V|V;A|P|4||4;B|Q||2|2;Total||4|2|6")]
     [TestCase("PIVOTBY({\"A\",\"x\";\"A\",\"y\";\"B\",\"x\"},{\"X\";\"Y\";\"X\"},{10;20;30},SUM,0,2)", "||X|Y|Total;A|x|10||10;A|y||20|20;A||10|20|30;B|x|30||30;B||30||30;Grand Total||40|20|60")]
     [TestCase("PIVOTBY({\"y\";\"x\";\"y\"},{\"q\";\"p\";\"p\"},{1;2;3},SUM,0,0,,0)", "|p|q;x|2|;y|3|1")]
@@ -91,6 +85,19 @@ public class GroupedArrayFunctionTests
     [TestCase("PIVOTBY({\"A\";\"B\";\"A\"},{\"x\";\"x\";\"y\"},{1;2;3},SUM,0,0,,0,,)", "|x|y;A|1|3;B|2|")]
     [TestCase("PIVOTBY({\"x\",\"p\";\"x\",\"q\";\"y\",\"p\";\"y\",\"q\";\"x\",\"p\"},{\"c\";\"d\";\"c\";\"c\";\"d\"},{1;2;3;4;5},SUM,0,2,3,1)", "||c|d|Total;y|p|3||3;y|q|4||4;y||7||7;x|q||2|2;x|p|1|5|6;x||1|7|8;Grand Total||8|7|15")]
     public void Result_is_same_as_in_Excel(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // The expected values are recorded results of Excel.
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,2),3,0)", "a|6|60|3|30||||||||||")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,2),6,0)", "Total|6|60|3|30|||2|20|10|100||||")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},SUM,0,1,,-2),6,0)", "Total|||||6|60|3|30|||2|20|10|100")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,2),4,0)", "a|6|50|3|30|9|50|||||||9|50")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,2),7,0)", "Total|6|50|3|30|9|50|2|20|10|60|12|60|21|60")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\";\"b\";\"a\";\"c\"},{\"p\",\"x\";\"q\",\"x\";\"p\",\"y\";\"q\",\"y\";\"p\",\"x\";\"q\",\"y\"},{1,10;2,20;3,30;4,40;5,50;6,60},HSTACK(SUM,MAX),0,1,,-2),7,0)", "Total|21|60|9|50|6|50|3|30|12|60|2|20|10|60")]
+    [Issue("382")]
+    public void Totals_of_the_columns_depend_on_the_number_of_functions(string formula, string expected)
     {
         Assert.AreEqual(expected, Calculate(formula));
     }
@@ -347,6 +354,7 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX),,0)", XLCalculationRecordKind.EngineDifference)]
+    [TestCase("GROUPBY(A1:A7,C1:C7,LAMBDA(x,{7,8}),,0)", XLCalculationRecordKind.EngineDifference)]
     public void Possible_difference_to_Excel_has_record(string formula, params object[] expected)
     {
         using var wb = new XLWorkbook();

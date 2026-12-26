@@ -776,10 +776,13 @@ internal static class GroupedArrays
             if (result.TryPickScalar(out var scalar, out var collection))
                 return scalar;
 
-            // A cell of the result has one value, so an array is an error, also with one item.
-            return !collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx)
-                ? scalar
-                : XLError.IncompatibleValue;
+            if (!collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx))
+                return scalar;
+
+            // A cell of the result has one value, so an array is an error, also with one item. In Excel, a formula can read the
+            // items of the array.
+            CalculationRecorder.Current?.EngineDifference();
+            return XLError.IncompatibleValue;
         }
 
         private GroupArray? GetGroup(int value, Line row, Line column)

@@ -549,7 +549,8 @@ The argument ``function`` accepts the name of a function or a lambda.
   texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
 * If one function calculates several columns with values, the totals and subtotals of the columns in ``PIVOTBY`` are empty
   texts. With one function for each column with values, they have results.
-* An array as the result of a lambda is ``#VALUE!`` in its cell. A formula can't read the items of this array.
+* An array as the result of a lambda is ``#VALUE!`` in its cell. In Excel, a formula can read the items
+  of this array, e.g. with ``INDEX``. In ClosedXML, it can't.
 * The texts of the totals and of the generated headers are always English, e.g. ``Total`` and ``Row Field 1``.
 
 The text of a formula
