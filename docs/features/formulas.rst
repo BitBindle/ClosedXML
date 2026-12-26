@@ -383,8 +383,13 @@ The number format of ``TEXT`` has these rules:
 * These formats give ``#VALUE!``: the letter ``n`` without quotes, an unknown name in brackets, more than 127 decimal
   places, a slash without digits or a part of a date, and a fraction with a decimal point.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
-* ``bb`` and ``bbbb`` (the Buddhist year), the names of the Japanese eras and the digits of ``[DBNum1]`` are not
-  supported.
+* A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
+  has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.
+* The names of the Japanese eras need the language ``[$-411]`` or the culture ``ja-JP``, e.g.
+  ``TEXT(DATE(2019,5,1),"[$-411]ggge")`` gives ``令和1``.
+* A fraction of ``0`` has no sign, if the format has no whole number, e.g. ``0/0``.
+* A fraction with a fixed denominator, e.g. ``?/8``, and a numerator above 32,767 is ``#VALUE!``.
+* ``bb`` and ``bbbb`` (the Buddhist year) and the digits of ``[DBNum1]`` are not supported.
 
 Forecasts with exponential smoothing
 ====================================

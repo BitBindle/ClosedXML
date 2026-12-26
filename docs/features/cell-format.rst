@@ -145,7 +145,8 @@ It is possible to get formatted string ``IXLCell.GetFormattedString()``
 method.
 
 The text uses the calendar and the digits of a locale code. For example, the format ``[$-D07041E]d mmmm yyyy``
-gives a date in the Thai calendar with Thai digits. A negative number has no date, so a date format gives the number.
+gives a date in the Thai calendar with Thai digits. A language, e.g. ``[$-407]``, selects the names of the months and the
+days that Excel has for this language. A negative number has no date, so a date format gives the number.
 
 .. warning::
    The format code in the xlsx file must be in some cases escaped, but

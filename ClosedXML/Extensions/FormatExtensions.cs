@@ -1,5 +1,6 @@
 // Keep this file CodeMaid organised and cleaned
 using System;
+using ClosedXML.Excel.CalcEngine.Functions;
 using ExcelNumberFormat;
 using System.Globalization;
 
@@ -17,7 +18,7 @@ namespace ClosedXML.Extensions
             if (nf.IsDateTimeFormat || o is DateTime)
                 culture = culture.WithGregorianCalendar();
 
-            return nf.Format(o, culture, use1904DateSystem);
+            return nf.Format(o, culture, use1904DateSystem, LanguageNames.GetResolver(format));
         }
     }
 }
