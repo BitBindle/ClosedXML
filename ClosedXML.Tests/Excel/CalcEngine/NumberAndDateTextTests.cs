@@ -216,6 +216,16 @@ public class NumberAndDateTextTests
     [TestCase("en-US", "$5.", 5)]
     [TestCase("en-US", "$1 $", null)]
     [TestCase("cs-CZ", "5 K\u010D", 5)]
+    [TestCase("cs-CZ", "1\u00A0234\u00A0K\u010D", 1234)]
+    [TestCase("cs-CZ", "1\u00A0234\u00A0", 1234)]
+    [TestCase("cs-CZ", "5\u00A0%", 0.05)]
+    [TestCase("vi-VN", "5 th\u00E1ng 3", null)]
+    [TestCase("vi-VN", "th\u00E1ng 3", null)]
+    [TestCase("vi-VN", "5-th\u00E1ng 3-2020", 43895)]
+    [TestCase("ar-SY", "5 \u0643\u0627\u0646\u0648\u0646 2020", null)]
+    [TestCase("fr-FR", "5 jui 2020", null)]
+    [TestCase("fr-FR", "5 juil 2020", 44017)]
+    [TestCase("fr-FR", "5 juin 2020", 43987)]
     public void Text_has_the_value_of_the_culture(string culture, string text, double? expected)
     {
         AssertValue(text, CultureInfo.GetCultureInfo(culture), expected);

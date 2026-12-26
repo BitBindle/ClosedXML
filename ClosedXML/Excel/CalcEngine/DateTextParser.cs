@@ -6,7 +6,7 @@ namespace ClosedXML.Excel.CalcEngine;
 /// <summary>
 /// Parse a date with two or three fields for the conversion of a text to a number, e.g. <c>1/2</c>, <c>1jan5</c> or
 /// <c>1 sep, 2020</c>. A field is a number or the name of a month. The rules are from the project DnaCalc (MIT license), which
-/// found them with recorded results of Excel.
+/// found them with recorded results of Excel. See THIRD-PARTY-NOTICES.md.
 /// </summary>
 internal static class DateTextParser
 {
@@ -239,7 +239,10 @@ internal static class DateTextParser
     /// <summary>
     /// Get the number of a month. A name can be short, but it needs three letters or more, e.g. <c>sept</c>.
     /// </summary>
-    /// <returns>The number, or 0 if no month has the name.</returns>
+    /// <returns>
+    /// The number, or 0 if no month has the name. It is also 0 for the start of more than one name. For example, each month in
+    /// Vietnamese starts with <c>tháng</c>.
+    /// </returns>
     private static int GetMonth(ReadOnlySpan<char> name, CultureInfo culture)
     {
         const int minLength = 3;
@@ -248,6 +251,8 @@ internal static class DateTextParser
 
         var format = culture.DateTimeFormat;
         var compareInfo = culture.CompareInfo;
+        var result = 0;
+        var isAmbiguous = false;
         for (var month = 1; month <= 12; ++month)
         {
             var abbreviation = format.GetAbbreviatedMonthName(month).AsSpan().TrimEnd('.');
@@ -256,13 +261,21 @@ internal static class DateTextParser
 
             // The form of the name in a date has the same first letter. Its property copies an array, so the check comes first.
             var fullName = format.GetMonthName(month);
-            if (name.Length >= minLength && CanHaveSameStart(fullName, name) &&
-                (compareInfo.IsPrefix(fullName, name, CompareOptions.IgnoreCase) ||
-                 compareInfo.IsPrefix(format.MonthGenitiveNames[month - 1], name, CompareOptions.IgnoreCase)))
+            if (name.Length < minLength || !CanHaveSameStart(fullName, name))
+                continue;
+
+            var genitiveName = format.MonthGenitiveNames[month - 1];
+            if (compareInfo.Compare(fullName, name, CompareOptions.IgnoreCase) == 0 || compareInfo.Compare(genitiveName, name, CompareOptions.IgnoreCase) == 0)
                 return month;
+
+            if (compareInfo.IsPrefix(fullName, name, CompareOptions.IgnoreCase) || compareInfo.IsPrefix(genitiveName, name, CompareOptions.IgnoreCase))
+            {
+                isAmbiguous = result != 0;
+                result = month;
+            }
         }
 
-        return 0;
+        return isAmbiguous ? 0 : result;
     }
 
     /// <summary>

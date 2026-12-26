@@ -60,6 +60,9 @@ internal static class NumberTextParser
             text = text[length..].TrimStart(' ');
         }
 
+        // A group separator can be a no-break space. .NET writes it in a number, and it accepts it after the digits.
+        var space = format.NumberGroupSeparator is [var separator] && char.IsWhiteSpace(separator) ? separator : ' ';
+        text = TrimEnd(text, space);
         var isClosed = false;
         while (!text.IsEmpty && !char.IsAsciiDigit(text[^1]))
         {
@@ -84,7 +87,7 @@ internal static class NumberTextParser
                 break;
             }
 
-            text = text[..^length].TrimEnd(' ');
+            text = TrimEnd(text[..^length], space);
         }
 
         // Excel does not accept a percentage of a currency.
@@ -173,6 +176,17 @@ internal static class NumberTextParser
             return 0;
 
         return atEnd ? text.EndsWith(symbol) ? symbol.Length : 0 : text.StartsWith(symbol) ? symbol.Length : 0;
+    }
+
+    /// <summary>
+    /// Remove the spaces and the other space of the culture from the end.
+    /// </summary>
+    private static ReadOnlySpan<char> TrimEnd(ReadOnlySpan<char> text, char otherSpace)
+    {
+        while (text is [.., var last] && (last == ' ' || last == otherSpace))
+            text = text[..^1];
+
+        return text;
     }
 
     private static bool StartsWith(ReadOnlySpan<char> text, string symbol) => symbol.Length > 0 && text.StartsWith(symbol);

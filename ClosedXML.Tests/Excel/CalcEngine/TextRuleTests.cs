@@ -151,12 +151,14 @@ public class TextRuleTests
             var kinds = string.Empty;
             var text = string.Empty;
             var value = 0d;
+            var hasDate = false;
             for (var j = 0; j < count; j++)
             {
                 var (kind, items) = parts[random.Next(parts.Length)];
                 var item = items[random.Next(items.Length)];
                 kinds += kind;
                 value += item.Value;
+                hasDate |= j > 0 && kinds[j - 1] == 'n' && item.Text == "-3";
                 text += (j > 0 ? new string(' ', random.Next(1, 4)) : string.Empty) + item.Text;
             }
 
@@ -165,8 +167,8 @@ public class TextRuleTests
             if (hasSymbol)
                 text = random.Next(6) switch { 0 => "$" + text, 1 => text + "$", 2 => text + "%", 3 => "%" + text, 4 => "-" + text, _ => $"({text})" };
 
-            // Two numbers are a date, e.g. "5 -3".
-            if (kinds.Contains("nn"))
+            // Two numbers can be a date, e.g. "5 -3".
+            if (hasDate)
                 continue;
 
             double? expected = !hasSymbol && kinds is ("d" or "t" or "n" or "dt" or "td") ? value : null;

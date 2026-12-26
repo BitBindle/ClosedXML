@@ -12,6 +12,7 @@ Excel. ClosedXML uses these parts of DnaCalc:
 - The rules for the step of a timeline, for the position of its points, and for missing points.
 - The rules that find the season of a series.
 - The lists of smoothing parameters, the initial state and the final state of the exponential smoothing.
+- The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - Recorded results of Excel, in the tests.
 
 The C# code is a new implementation of the rules. It is in these files of the directory
@@ -24,6 +25,8 @@ The C# code is a new implementation of the rules. It is in these files of the di
 - `TimelineGrid.cs`
 - `TimelineStep.cs`
 - `TimeSeries.cs`
+
+The rules for the text of a date are in `ClosedXML/Excel/CalcEngine/DateTextParser.cs`.
 
 DnaCalc has this license:
 

@@ -339,7 +339,7 @@ namespace ClosedXML.Excel.CalcEngine
                 format.NegativeSign = "-";
             }
 
-            // The symbol of a currency in the text can be replaced by a longer one.
+            // The text of a percentage can be longer than the text of the cell, because it has an additional exponent.
             number = default;
             if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, format, out number) || !HasValidGroups(text, format))
                 return false;
