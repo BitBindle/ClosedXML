@@ -12,7 +12,7 @@ namespace ClosedXML.Extensions
             if (!nf.IsValid)
                 return format;
 
-            return nf.Format(o, culture);
+            return nf.Format(o, culture.WithGregorianCalendar());
         }
     }
 }

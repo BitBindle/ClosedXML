@@ -400,14 +400,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         /// <param name="text">The text to parse.</param>
         /// <param name="patterns">Patterns of a day and a month, each followed by <c> yyyy</c>.</param>
-        /// <param name="culture">The culture of the names of months and of the calendar.</param>
+        /// <param name="culture">The culture of the names of months. It has the Gregorian calendar.</param>
         /// <param name="style">The style of the parse.</param>
         /// <param name="timeProvider">The clock that gives the year.</param>
         /// <param name="date">The parsed date.</param>
         private static bool TryParseWithClockYear(string text, string[] patterns, CultureInfo culture, DateTimeStyles style, TimeProvider timeProvider, out DateTime date)
         {
-            // The parser reads the year in the calendar of the culture (e.g. the Thai Buddhist calendar).
-            var year = culture.DateTimeFormat.Calendar.GetYear(CalculationRecorder.GetLocalNow(timeProvider).DateTime);
+            var year = CalculationRecorder.GetLocalNow(timeProvider).Year;
             Span<char> yearText = stackalloc char[11];
             year.TryFormat(yearText, out var yearLength, provider: CultureInfo.InvariantCulture);
 
@@ -425,6 +424,7 @@ namespace ClosedXML.Excel.CalcEngine
             CalculationRecorder.Current?.LocaleIfDigit(text);
 
             const DateTimeStyles dateStyle = DateTimeStyles.NoCurrentDateDefault | DateTimeStyles.AllowInnerWhite | DateTimeStyles.AllowTrailingWhite;
+            culture = culture.WithGregorianCalendar();
 
             // This date varies by the culture. Keep first before other standard patterns. Must be for both yy and yyyy.
             // Format 14 : short date (for en 'm/d/yyyy')
