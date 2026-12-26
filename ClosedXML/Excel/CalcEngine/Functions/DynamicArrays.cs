@@ -22,6 +22,8 @@ internal static class DynamicArrays
         ce.RegisterFunction("UNIQUE", 1, 3, Unique, ArrayFlags, AllowRange.Only, 0); // Returns the different rows or columns of an array
         ce.RegisterSingleResultFunction("XLOOKUP", 3, 6, XLookup, ArrayFlags, (3, 3), AllowRange.Only, 1, 2, 3); // Searches an array and returns the item of a different array
         ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
+
+        ce.RefuseSheetRanges(XLError.CellReference, "SORT", "SORTBY", "UNIQUE");
     }
 
     private static AnyValue Filter(CalcContext ctx, Span<AnyValue> args)
