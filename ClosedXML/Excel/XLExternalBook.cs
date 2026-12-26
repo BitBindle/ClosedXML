@@ -13,7 +13,7 @@ internal sealed class XLExternalBook : IDisposable
 {
     private readonly XLWorkbook _workbook = new() { IsExternalBook = true };
     private readonly List<ExternalSheet> _sheets = [];
-    private readonly List<(string Name, int? SheetIndex, string RefersTo)> _names = [];
+    private readonly List<(string Name, uint? SheetIndex, string RefersTo)> _names = [];
 
     public void Dispose() => _workbook.Dispose();
 
@@ -28,7 +28,7 @@ internal sealed class XLExternalBook : IDisposable
     /// </summary>
     internal ExternalSheet? GetSheet(uint index) => index < _sheets.Count ? _sheets[(int)index] : null;
 
-    internal void AddName(string name, int? sheetIndex, string refersTo) => _names.Add((name, sheetIndex, refersTo));
+    internal void AddName(string name, uint? sheetIndex, string refersTo) => _names.Add((name, sheetIndex, refersTo));
 
     /// <summary>
     /// Get the reference to cells of the book.

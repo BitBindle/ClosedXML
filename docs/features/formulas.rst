@@ -602,8 +602,11 @@ these values. It does not open the different workbook.
   ``CELL``, ``FORMULATEXT`` and ``ISFORMULA`` give ``#N/A``. ``INDIRECT`` gives ``#REF!``.
 * A cell without a value in the file is blank. If Excel could not update the sheet, it is ``#REF!``.
 * A name of the different workbook works, if it refers to cells, e.g. ``[1]!Rate``.
-* A formula throws ``NotImplementedException``, if the file does not have the link, the sheet or the name. It also throws it for a
-  link to data of a different program (DDE and OLE).
+* A formula throws ``NotImplementedException``, if the file does not have the link, the sheet, the values of the sheet or the
+  name. It also throws it for a name that does not refer to cells and for a link to data of a different program (DDE and OLE).
+* ``IXLWorksheet.EvaluateFormula`` gives the values of a reference to a different workbook, not a range.
+* A load reads the values of all links, because it closes the file at its end. So a file with many values of a different workbook
+  needs more time and memory.
 * A structured reference to a table of the different workbook is ``#REF!``.
 
 Data table

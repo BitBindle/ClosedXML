@@ -195,6 +195,28 @@ public class ExternalReferenceTests
     }
 
     [Test]
+    public void Name_can_have_an_index_without_a_sheet()
+    {
+        using var wb = CreateWorkbook(Book.Replace("sheetId=\"0\"/>", "sheetId=\"4294967295\"/>"));
+
+        Assert.AreEqual("1", Calculate(wb, "[1]Sheet1!A1"));
+        Assert.AreEqual("10", Calculate(wb, "[1]Sheet1!Rate"));
+    }
+
+    [Test]
+    public void Evaluate_formula_gives_values_instead_of_ranges_of_the_different_workbook()
+    {
+        using var wb = CreateWorkbook(Book);
+        var ws = wb.Worksheet(1);
+
+        Assert.AreEqual((XLCellValue)2, ws.EvaluateFormula("[1]Sheet1!A2").Value);
+        Assert.AreEqual((XLCellValue)Blank.Value, ws.EvaluateFormula("[1]Sheet1!C1").Value);
+        CollectionAssert.AreEqual(new XLCellValue[,] { { 1, "x" }, { 2, true } }, ws.EvaluateFormula("[1]Sheet1!A1:B2").Array);
+        Assert.AreEqual((XLCellValue)XLError.IncompatibleValue, ws.EvaluateFormula("'[1]Sheet1:My Sheet'!A1").Value);
+        Assert.AreEqual((XLCellValue)XLError.NumberInvalid, ws.EvaluateFormula("[1]Sheet1!A:XFD").Value);
+    }
+
+    [Test]
     public void Save_keeps_the_values()
     {
         using var stream = new MemoryStream();

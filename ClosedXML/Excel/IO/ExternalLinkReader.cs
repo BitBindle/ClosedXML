@@ -76,7 +76,7 @@ internal sealed class ExternalLinkReader
             while (_reader.TryOpen("definedName", Ns))
             {
                 if (_reader.GetOptionalXString("refersTo") is { } refersTo)
-                    _book.AddName(_reader.GetXString("name"), _reader.GetOptionalUintAsInt("sheetId"), refersTo.TrimStart('='));
+                    _book.AddName(_reader.GetXString("name"), _reader.GetOptionalUInt("sheetId"), refersTo.TrimStart('='));
 
                 _reader.Close("definedName", Ns);
             }
