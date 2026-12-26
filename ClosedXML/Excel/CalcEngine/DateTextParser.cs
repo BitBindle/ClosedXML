@@ -13,6 +13,12 @@ internal static class DateTextParser
     private const int MaxFields = 3;
 
     /// <summary>
+    /// The first and the last year for a text with two digits.
+    /// </summary>
+    private const int FirstTwoDigitYear = 1930;
+    private const int LastTwoDigitYear = 2029;
+
+    /// <summary>
     /// The order of the numbers in the short date of the culture.
     /// </summary>
     private enum FieldOrder
@@ -49,7 +55,7 @@ internal static class DateTextParser
     {
         date = default;
         Span<Field> fields = stackalloc Field[MaxFields];
-        var count = ReadFields(text.Trim(' '), culture, fields, out var hasPoint);
+        var count = ReadFields(text.Trim(' '), culture, fields, out var hasPoint, out var hasSpaces);
         if (count < 2)
             return false;
 
@@ -65,8 +71,9 @@ internal static class DateTextParser
             if (hasPoint && culture.DateTimeFormat.TimeSeparator == ".")
                 return false;
 
+            // Excel does not read "1 -1/2" as a date.
             return count == 3
-                ? TryGetNumericDate(fields, order, out date)
+                ? !hasSpaces && TryGetNumericDate(fields, order, out date)
                 : TryGetNumericDateOfTwoFields(fields, order, timeProvider, out date);
         }
 
@@ -163,9 +170,10 @@ internal static class DateTextParser
     /// Read the fields and the separators after them.
     /// </summary>
     /// <returns>The count of the fields, or 0 if the text is not a date.</returns>
-    private static int ReadFields(ReadOnlySpan<char> text, CultureInfo culture, Span<Field> fields, out bool hasPoint)
+    private static int ReadFields(ReadOnlySpan<char> text, CultureInfo culture, Span<Field> fields, out bool hasPoint, out bool hasSpaces)
     {
         hasPoint = false;
+        hasSpaces = text.Contains(' ');
         var count = 0;
         while (!text.IsEmpty)
         {
@@ -306,13 +314,32 @@ internal static class DateTextParser
     /// <summary>
     /// Get the year of a number. A number with one or two digits is a year from 1930 to 2029.
     /// </summary>
-    private static int GetYear(Field field)
-    {
-        const int firstYearOfLastCentury = 30;
-        if (!field.IsShort)
-            return field.Value;
+    private static int GetYear(Field field) => field.IsShort ? GetTwoDigitYear(field.Value) : field.Value;
 
-        return field.Value + (field.Value < firstYearOfLastCentury ? 2000 : 1900);
+    private static int GetTwoDigitYear(int year)
+    {
+        const int century = 1900;
+        year += century;
+        return year < FirstTwoDigitYear ? year + 100 : year;
+    }
+
+    /// <summary>
+    /// Change the year of a date that a different parser read. The parser of .NET has other years for two digits than Excel, for
+    /// example 2035 for <c>1/2/35</c>.
+    /// </summary>
+    /// <param name="date">The parsed date.</param>
+    /// <param name="text">The text of the date. It has a year.</param>
+    internal static DateTime LimitTwoDigitYear(DateTime date, ReadOnlySpan<char> text)
+    {
+        if (date.Year is >= FirstTwoDigitYear and <= LastTwoDigitYear)
+            return date;
+
+        const int maxYearLength = 4;
+        Span<char> year = stackalloc char[maxYearLength];
+        date.Year.TryFormat(year, out var length, provider: CultureInfo.InvariantCulture);
+
+        // A text with all digits of the year does not have a year with two digits.
+        return text.IndexOf(year[..length]) >= 0 ? date : date.AddYears(GetTwoDigitYear(date.Year % 100) - date.Year);
     }
 
     private static int GetClockYear(TimeProvider timeProvider) => CalculationRecorder.GetLocalNow(timeProvider).Year;

@@ -278,6 +278,9 @@ numbers and are greater satisfy the filter.
 * Text compares texts using case-insensitive current culture and the rules in :ref:`order-of-texts`.
   ``EqualTo`` and ``NotEqualTo`` do not use these rules for a text. They compare the characters without
   case, and the text can have wildcards.
+* ``EqualTo`` and ``NotEqualTo`` read a text such as ``1-2`` as a date, if it is a date in the current culture. Then
+  ``NotEqualTo("1-2")`` shows a cell with this text, because the cell has no number. In a file, the operators ``<``,
+  ``>``, ``<=`` and ``>=`` also have this rule. The load replaces the text with the serial date.
 * Errors are compared by their `ERROR.TYPE` numerical value (e.g. ``#REF!`` is 4, ``#N/A`` is 7).
 
 Custom filter compare filter methods:

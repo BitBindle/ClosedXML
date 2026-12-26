@@ -152,13 +152,15 @@ public class TextRuleTests
             var text = string.Empty;
             var value = 0d;
             var hasDate = false;
+            var previousText = string.Empty;
             for (var j = 0; j < count; j++)
             {
                 var (kind, items) = parts[random.Next(parts.Length)];
                 var item = items[random.Next(items.Length)];
                 kinds += kind;
                 value += item.Value;
-                hasDate |= j > 0 && kinds[j - 1] == 'n' && item.Text == "-3";
+                hasDate |= previousText == "5" && item.Text == "-3";
+                previousText = item.Text;
                 text += (j > 0 ? new string(' ', random.Next(1, 4)) : string.Empty) + item.Text;
             }
 
@@ -167,8 +169,8 @@ public class TextRuleTests
             if (hasSymbol)
                 text = random.Next(6) switch { 0 => "$" + text, 1 => text + "$", 2 => text + "%", 3 => "%" + text, 4 => "-" + text, _ => $"({text})" };
 
-            // Two numbers can be a date, e.g. "5 -3".
-            if (hasDate)
+            // Two numbers can be a date, e.g. "5 -3", also with a time. The value depends on the year of the clock.
+            if (hasDate && !hasSymbol && kinds is "nn" or "nnt" or "tnn")
                 continue;
 
             double? expected = !hasSymbol && kinds is ("d" or "t" or "n" or "dt" or "td") ? value : null;

@@ -110,7 +110,10 @@ internal static class NumberTextParser
             return true;
         }
 
-        if (!TryParseAmount(text, isPercent, hasCurrency, culture, out number, out var amount))
+        // The percent sign adds an exponent to the digits.
+        const int maxExponentLength = 16;
+        Span<char> buffer = stackalloc char[ScalarValue.MaxNumberTextLength + maxExponentLength];
+        if (!TryParseAmount(text, isPercent, hasCurrency, culture, buffer, out number, out var amount))
             return false;
 
         result = ScalarValue.LimitNumber(isNegative || isInParentheses ? -number : number, amount);
@@ -121,7 +124,7 @@ internal static class NumberTextParser
     /// Parse the digits. A percent sign decreases the exponent by 2. So the result is the nearest number of the text, and the
     /// digits can have the exponent 308.
     /// </summary>
-    private static bool TryParseAmount(ReadOnlySpan<char> text, bool isPercent, bool hasCurrency, CultureInfo culture, out double number, out ReadOnlySpan<char> amount)
+    private static bool TryParseAmount(ReadOnlySpan<char> text, bool isPercent, bool hasCurrency, CultureInfo culture, Span<char> buffer, out double number, out ReadOnlySpan<char> amount)
     {
         // A currency can have other separators than a number.
         var styles = NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands | NumberStyles.AllowExponent;
@@ -138,7 +141,11 @@ internal static class NumberTextParser
         if (exponentIndex >= 0 && !int.TryParse(text[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent))
             return false;
 
-        amount = $"{(exponentIndex < 0 ? text : text[..exponentIndex])}E{(exponent - 2L).ToString(CultureInfo.InvariantCulture)}";
+        var digits = exponentIndex < 0 ? text : text[..exponentIndex];
+        if (!buffer.TryWrite(CultureInfo.InvariantCulture, $"{digits}E{exponent - 2L}", out var length))
+            return false;
+
+        amount = buffer[..length];
         return ScalarValue.TryParseNumber(amount, styles, culture, out number);
     }
 
@@ -175,7 +182,18 @@ internal static class NumberTextParser
         if (format.CurrencyPositivePattern is 1 or 3 != atEnd || symbol.Length == 0)
             return 0;
 
-        return atEnd ? text.EndsWith(symbol) ? symbol.Length : 0 : text.StartsWith(symbol) ? symbol.Length : 0;
+        if (text.Length < symbol.Length)
+            return 0;
+
+        // A symbol can have a no-break space, but a user writes a space.
+        var part = atEnd ? text[^symbol.Length..] : text[..symbol.Length];
+        for (var i = 0; i < part.Length; ++i)
+        {
+            if (part[i] != symbol[i] && !(part[i] == ' ' && char.IsWhiteSpace(symbol[i])))
+                return 0;
+        }
+
+        return symbol.Length;
     }
 
     /// <summary>

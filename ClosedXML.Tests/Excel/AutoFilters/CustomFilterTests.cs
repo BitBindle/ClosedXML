@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -236,6 +238,37 @@ namespace ClosedXML.Tests.Excel.AutoFilters
                 .Add(99, nf => nf.SetFormat("\"1,00\""), true) // Value is wrong => non-equal
                 .AddTrue("A", "B", 2, XLError.DivisionByZero, true, false) // Wrong type
                 .AssertVisibility();
+        }
+
+        [Test]
+        [SetCulture("en-US")]
+        [Issue("387")]
+        public void NotEqual_reads_two_numbers_as_a_date()
+        {
+            new AutoFilterTester(f => f.NotEqualTo("1-2"))
+                .Add(new DateTime(DateTime.Now.Year, 1, 2), false)
+                .Add("1-2", true) // wrong type
+                .AddTrue("A", 2)
+                .AssertVisibility();
+        }
+
+        [Test]
+        [Issue("387")]
+        public void Load_reads_two_numbers_of_a_comparison_as_a_date()
+        {
+            using var ms = new MemoryStream();
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet();
+                ws.Cell("A1").InsertData(new object[] { "Data", 1, 2 });
+                ws.Range("A1:A3").SetAutoFilter().Column(1).GreaterThan("1-2");
+                wb.SaveAs(ms);
+            }
+
+            using var loaded = new XLWorkbook(ms);
+
+            var filter = ((XLFilterColumn)loaded.Worksheet(1).AutoFilter.Column(1)).AsEnumerable().Single();
+            Assert.AreEqual((XLCellValue)new DateTime(DateTime.Now.Year, 1, 2).ToOADate(), filter.CustomValue);
         }
 
         [Test]

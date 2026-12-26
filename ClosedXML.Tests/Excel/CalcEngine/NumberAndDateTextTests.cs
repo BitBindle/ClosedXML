@@ -219,6 +219,16 @@ public class NumberAndDateTextTests
     [TestCase("cs-CZ", "1\u00A0234\u00A0K\u010D", 1234)]
     [TestCase("cs-CZ", "1\u00A0234\u00A0", 1234)]
     [TestCase("cs-CZ", "5\u00A0%", 0.05)]
+    [TestCase("en-US", "1/2/35", 12786)]
+    [TestCase("en-US", "1-2-35", 12786)]
+    [TestCase("en-US", "1/2/29", 47120)]
+    [TestCase("en-US", "1-jan-35", 12785)]
+    [TestCase("en-US", "1-jan-35 10:30", 12785.4375)]
+    [TestCase("en-US", "1-jan-35 6 PM", 12785.75)]
+    [TestCase("en-US", "1/2/2035", 49311)]
+    [TestCase("en-US", "1-jan-2035 10:30", 49310.4375)]
+    [TestCase("de-DE", "1.2.35", 12816)]
+    [TestCase("vi-VN", "th\u00E1ng 3-35", 12844)]
     [TestCase("vi-VN", "5 th\u00E1ng 3", null)]
     [TestCase("vi-VN", "th\u00E1ng 3", null)]
     [TestCase("vi-VN", "5-th\u00E1ng 3-2020", 43895)]
@@ -257,8 +267,6 @@ public class NumberAndDateTextTests
     [TestCase("5%\n", 0.05)]
     [TestCase("\t$5\r\n", 5)]
     [TestCase("1 1/2\n", 1.5)]
-    // The separators can be different, so this is 1/1/2002.
-    [TestCase("1 -1/2", 37257)]
     public void Parts_of_a_number_text_have_the_rules_of_a_number(string text, double? expected)
     {
         AssertValue(text, CultureInfo.GetCultureInfo("en-US"), expected);
@@ -288,6 +296,17 @@ public class NumberAndDateTextTests
         culture.NumberFormat.NumberGroupSeparator = culture.NumberFormat.CurrencyGroupSeparator = " ";
         culture.DateTimeFormat.ShortDatePattern = "yyyy/MM/dd";
         return culture;
+    }
+
+    [TestCase("5 F\u00A0CFA", 5)]
+    [TestCase("5 F CFA", 5)]
+    [TestCase("5 FCFA", null)]
+    public void Space_in_the_symbol_of_a_currency_can_be_a_usual_space(string text, double? expected)
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("fr-FR").Clone();
+        culture.NumberFormat.CurrencySymbol = "F\u00A0CFA";
+
+        AssertValue(text, culture, expected);
     }
 
     private static void AssertValue(string text, CultureInfo culture, double? expected, bool use1904DateSystem = false)

@@ -64,6 +64,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("1 32767/032767", null)] // Fraction can be only 5 digits at most
         [TestCase("1 00100/025", 5)]
         [TestCase("1 100/-2", null)] // Fractions can't be negative
+        [TestCase("1 -1/2", null)]
         [TestCase("- 1 1/2", -1.5)] // can use minus sign
         [TestCase("+1 1/2", 1.5)] // or plus sign
         [TestCase("1.5 1/2", null)] // Can't use dot in whole part

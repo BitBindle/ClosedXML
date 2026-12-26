@@ -628,7 +628,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Format 22 : short date + hours (for en 'm/d/yyyy h:mm')
             if (DateTimeParser.TryParseCultureDate(text, culture, hasTime, out var dateFormat14Or22))
             {
-                return ToSerialDate(dateFormat14Or22, out serialDateTime);
+                return ToSerialDate(DateTextParser.LimitTwoDigitYear(dateFormat14Or22, text), out serialDateTime);
             }
 
             // Dates with two or three fields. The name of a month can have only letters.
@@ -642,7 +642,7 @@ namespace ClosedXML.Excel.CalcEngine
                 : DateFormat15Patterns;
             if (DateTime.TryParseExact(text, dateFormat15Patterns, culture, dateStyle, out var dateFormat15))
             {
-                return ToSerialDate(dateFormat15, out serialDateTime);
+                return ToSerialDate(DateTextParser.LimitTwoDigitYear(dateFormat15, text), out serialDateTime);
             }
 
             // Since format doesn't have a year, it uses the year of the clock
@@ -658,8 +658,11 @@ namespace ClosedXML.Excel.CalcEngine
             // Format 17 'mmm-yy'
             if (DateTime.TryParseExact(text, DateFormat17Patterns, culture, dateStyle, out var dateFormat17))
             {
-                if (dateFormat17.Year != CalculationRecorder.GetLocalNow(timeProvider).Year && dateFormat17.Year >= 2030)
-                    dateFormat17 = dateFormat17.AddYears(-100);
+                // After 2029, the last two digits of the year of the clock are this year.
+                const int century = 100;
+                dateFormat17 = DateTextParser.LimitTwoDigitYear(dateFormat17, text);
+                if (dateFormat17.Year + century == CalculationRecorder.GetLocalNow(timeProvider).Year)
+                    dateFormat17 = dateFormat17.AddYears(century);
 
                 return ToSerialDate(dateFormat17, out serialDateTime);
             }
