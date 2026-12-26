@@ -282,6 +282,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Use the new name of a table for the formulas that have the old one. The formulas keep their areas and their results.
+        /// </summary>
+        internal void RenameTable(string oldName, string newName)
+        {
+            foreach (var formula in _objectDependents.RenameTable(oldName, newName))
+                _dependencies[formula].RenameTable(oldName, newName);
+        }
+
+        /// <summary>
         /// Mark all formulas that depend (directly or transitively) on the area as dirty. The formulas whose result
         /// spills to a cell of the area are also dirty, because the change can block the spill or allow it.
         /// </summary>
@@ -302,7 +311,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// Update the areas of the formulas that depend on the changed tables. Mark these formulas and their dependents
         /// as dirty.
         /// </summary>
-        /// <param name="tableNames">The names of the changed tables. A renamed table has the old name and the new name.</param>
+        /// <param name="tableNames">The names of the changed tables.</param>
         /// <param name="sheets">The sheets of the changed tables.</param>
         /// <param name="workbook">The workbook with the tables.</param>
         internal void OnTablesChanged(IEnumerable<string> tableNames, IEnumerable<XLWorksheet> sheets, XLWorkbook workbook)

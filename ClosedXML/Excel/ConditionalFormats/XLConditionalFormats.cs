@@ -369,9 +369,9 @@ namespace ClosedXML.Excel
             ChangeFormulas(new DeletedSheetVisitor(sheetName));
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
-            ChangeFormats((format, origin) => format.RenameFields(rename, _worksheet, origin));
+            ChangeFormats((format, origin) => format.RenameReferences(rename, _worksheet, origin));
         }
 
         private void ChangeFormulas(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
