@@ -206,6 +206,9 @@ namespace ClosedXML.Excel
             "XMATCH",
             "XOR",
             "Z.TEST",
+            "_TRO_ALL",
+            "_TRO_LEADING",
+            "_TRO_TRAILING",
         });
 
         /// <summary>

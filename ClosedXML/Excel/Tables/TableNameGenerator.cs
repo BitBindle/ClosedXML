@@ -80,14 +80,17 @@ namespace ClosedXML.Excel
             return name;
         }
 
-        private static string Shorten(string tableName, int maxLength)
+        /// <summary>
+        /// Remove the characters after the maximum length, for example to add a number to the name.
+        /// </summary>
+        internal static string Shorten(string name, int maxLength)
         {
-            if (tableName.Length <= maxLength)
-                return tableName;
+            if (name.Length <= maxLength)
+                return name;
 
             // Some letters have two UTF-16 code units. Do not keep only the first one.
-            var length = char.IsHighSurrogate(tableName[maxLength - 1]) ? maxLength - 1 : maxLength;
-            return tableName[..length];
+            var length = char.IsHighSurrogate(name[maxLength - 1]) ? maxLength - 1 : maxLength;
+            return name[..length];
         }
     }
 }

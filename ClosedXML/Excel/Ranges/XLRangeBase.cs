@@ -132,6 +132,7 @@ namespace ClosedXML.Excel
                 var fixedFunctionsFormula = FormulaTransformation.FixFutureFunctions(formula, Worksheet.Name, SheetRange.FirstPoint);
                 var arrayFormula = XLCellFormula.Array(fixedFunctionsFormula, range, false);
                 Worksheet.Workbook.CalcEngine.ThrowIfNotAddable(arrayFormula);
+                Worksheet.ReadTableFieldsBeforeChange(range);
                 Worksheet.SetArrayFormula(arrayFormula);
             }
         }
@@ -279,11 +280,15 @@ namespace ClosedXML.Excel
                 }
 
                 var firstCell = FirstCell();
-                var cellsUsed =
-                    CellsUsedInternal(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c.Point != firstCell.Point).ToList<XLCell>();
-                cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
-                                               & ~XLClearOptions.MergedRanges
-                                               & ~XLClearOptions.NormalFormats, calledFromRange: true, readTableFields: false));
+                using (Worksheet.HoldTableFields(SheetRange))
+                {
+                    var cellsUsed =
+                        CellsUsedInternal(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c.Point != firstCell.Point).ToList<XLCell>();
+                    cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
+                                                   & ~XLClearOptions.MergedRanges
+                                                   & ~XLClearOptions.NormalFormats, calledFromRange: true, readTableFields: false));
+                }
+
                 Worksheet.ReadTableFields(SheetRange);
 
                 // When a range is merged, remaining cells of the area take on the format of the first cell
@@ -360,9 +365,16 @@ namespace ClosedXML.Excel
 
         public IXLRangeBase Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
-            ClearCells(clearOptions);
-            if (clearOptions.HasFlag(XLClearOptions.Contents))
-                Worksheet.ReadTableFields(SheetRange);
+            if (!clearOptions.HasFlag(XLClearOptions.Contents))
+            {
+                ClearCells(clearOptions);
+                return this;
+            }
+
+            using (Worksheet.HoldTableFields(SheetRange))
+                ClearCells(clearOptions);
+
+            Worksheet.ReadTableFields(SheetRange);
 
             return this;
         }
@@ -1116,7 +1128,7 @@ namespace ClosedXML.Excel
                 new Point(RangeAddress.LastAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber + numberOfColumns - 1));
 
             var insertedColumns = Area.FromRangeAddress(RangeAddress).SliceFromLeft(1).ExtendRight(numberOfColumns - 1);
-            ReadColumnFormulas(new XLCellShift(Worksheet, insertedColumns, IsInsert: true, IsRowShift: false));
+            ReadTableColumns(new XLCellShift(Worksheet, insertedColumns, IsInsert: true, IsRowShift: false));
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedColumns), shiftDown: false));
 
             Worksheet.Internals.CellsCollection.InsertAreaAndShiftRight(insertedRange);
@@ -1256,7 +1268,7 @@ namespace ClosedXML.Excel
                 new Point(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
 
             var insertedRows = Area.FromRangeAddress(RangeAddress).SliceFromTop(1).ExtendBelow(numberOfRows - 1);
-            ReadColumnFormulas(new XLCellShift(Worksheet, insertedRows, IsInsert: true, IsRowShift: true));
+            ReadTableColumns(new XLCellShift(Worksheet, insertedRows, IsInsert: true, IsRowShift: true));
 
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedRows), shiftDown: true));
 
@@ -1305,12 +1317,20 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Read the new formulas of the table columns before the shift moves the cells.
+        /// Read the names and the new formulas of the table columns before the shift moves the cells. A total that leaves its
+        /// table gets the name of the table.
         /// </summary>
-        private void ReadColumnFormulas(XLCellShift shift)
+        private void ReadTableColumns(XLCellShift shift)
         {
             foreach (var table in Worksheet.Tables)
+            {
+                table.ReadFieldNames(shift);
                 table.ReadColumnFormulas(shift);
+            }
+
+            // The user can add a removed table again.
+            foreach (var table in Worksheet.Tables.GetAllTables())
+                table.WriteTableNameInTotals(shift);
         }
 
         /// <summary>
@@ -1373,7 +1393,7 @@ namespace ClosedXML.Excel
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
             Worksheet.SparklineGroups.Remove(this);
 
-            ReadColumnFormulas(new XLCellShift(Worksheet, SheetRange, IsInsert: false, IsRowShift: shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp));
+            ReadTableColumns(new XLCellShift(Worksheet, SheetRange, IsInsert: false, IsRowShift: shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp));
 
             // Shift formulas first
             var deletedArea = new SheetArea(Worksheet.Name, Area.FromRangeAddress(RangeAddress));
@@ -1711,8 +1731,12 @@ namespace ClosedXML.Excel
                 table.ThrowIfHeaderValuesRepeatName(area.FirstPoint, values);
             }
 
-            cellsCollection.RemapRows(rows, sortRange);
-            Worksheet.OnSorted(sortRange);
+            using (Worksheet.HoldTableFields(sortRange))
+            {
+                cellsCollection.RemapRows(rows, sortRange);
+                Worksheet.OnSorted(sortRange);
+            }
+
             Worksheet.ReadTableFields(sortRange);
         }
 
@@ -1749,6 +1773,7 @@ namespace ClosedXML.Excel
 
             // The move of the cells changes the array.
             var oldColumns = tables.Count > 0 ? columns.ToArray() : columns;
+            Worksheet.ReadTableFieldsBeforeChange(sortRange);
             cellsCollection.RemapColumns(columns, sortRange);
             Worksheet.OnSorted(sortRange);
             foreach (var table in tables)

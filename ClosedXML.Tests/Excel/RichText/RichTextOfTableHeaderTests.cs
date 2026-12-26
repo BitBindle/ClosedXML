@@ -256,8 +256,11 @@ internal class RichTextOfTableHeaderTests
         },
         { "failed save", (wb, ws, _) =>
             {
-                ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 2 } }, "Second");
-                ((XLWorksheet)ws).Internals.CellsCollection.ValueSlice.SetCellValue(new Point(1, 1), "b");
+                // A table that is not in the sheet does not check the write.
+                var second = ws.Cell("A1").InsertTable(new[] { new { a = 1, b = 2 } }, "Second");
+                ws.Tables.Remove("Second");
+                ws.Cell("A1").Value = "b";
+                ws.Tables.Add(second);
                 using var stream = new MemoryStream();
                 Assert.Throws<ArgumentException>(() => wb.SaveAs(stream));
                 ws.Cell("A1").Value = "a";

@@ -188,10 +188,11 @@ internal class TableHeaderNameTests
         Assert.AreEqual("First,Other", GetNames(table));
         Assert.AreEqual("Other", table.Field(1).Name);
         Assert.AreEqual(1, table.Field("Other").Index);
-        Assert.AreEqual(XLError.CellReference, ws.Cell("F1").Value);
+        Assert.AreEqual(2, ws.Cell("F1").Value);
         using (var loaded = new XLWorkbook(AssertSavedNames(wb, "First,Other")))
         {
-            Assert.AreEqual(XLError.CellReference, loaded.Worksheet(1).Cell("F1").Value);
+            Assert.AreEqual("SUM(Data[Other])", loaded.Worksheet(1).Cell("F1").FormulaA1);
+            Assert.AreEqual(2, loaded.Worksheet(1).Cell("F1").Value);
             Assert.IsFalse(loaded.Worksheet(1).Cell("B1").HasFormula);
         }
 

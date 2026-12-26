@@ -22,6 +22,8 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixFutureFunctions(string formula, string sheetName, Point origin)
     {
+        formula = TrimmedRange.ReplaceOperators(formula);
+
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
         // * Risk management, parser might fail for some formulas and limit fallout in such case.
@@ -51,6 +53,7 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixLocalNames(string formula)
     {
+        formula = TrimmedRange.ReplaceOperators(formula);
         try
         {
             // The parser doesn't accept the equals sign, but the evaluation does.
@@ -221,7 +224,7 @@ internal static partial class FormulaTransformation
     /// <summary>
     /// Replaces the operators of dynamic arrays with the functions that a file has for them.
     /// </summary>
-    private sealed class OperatorVisitor : CopyVisitor
+    private sealed class OperatorVisitor : ColumnKeepingVisitor
     {
         public override TransformedSymbol Unary(ModContext ctx, SymbolRange range, UnaryOperation operation, TransformedSymbol arg)
         {

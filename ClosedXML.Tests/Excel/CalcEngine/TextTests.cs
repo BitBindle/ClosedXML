@@ -774,6 +774,26 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expectedResult, actual);
         }
 
+        // The negative sign of these cultures is not only the hyphen.
+        [Issue("340")]
+        [TestCase("he-IL")]
+        [TestCase("ar-SA")]
+        [TestCase("sv-SE")]
+        public void Text_of_number_can_have_a_hyphen_as_the_sign(string culture)
+        {
+            var original = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+                Assert.AreEqual(-5, XLWorkbook.EvaluateExprCurrent("NUMBERVALUE(\"-5\",\".\",\",\")"));
+                Assert.AreEqual(-0.5, XLWorkbook.EvaluateExprCurrent("VALUE(\"-5E-1\")"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = original;
+            }
+        }
+
         [TestCase("NUMBERVALUE(\"123.45\", \".\", \".\")")] // Group separator same as decimal separator
         [TestCase("NUMBERVALUE(\"1.234.5\")")] // Two decimal separators
         [TestCase("NUMBERVALUE(\"1.234,5\")")] // Decimal separator before group separator

@@ -423,7 +423,7 @@ namespace ClosedXML.Excel.CalcEngine
             => UnaryOperation(this, x => -x, context);
 
         public AnyValue UnaryPercent(CalcContext context)
-            => UnaryOperation(this, x => x / 100.0, context);
+            => UnaryOperation(this, static x => Functions.XLMath.ToZeroIfSubnormal(x / 100.0), context);
 
         private static AnyValue UnaryOperation(in AnyValue operand, Func<double, double> operatorFn, CalcContext context)
         {
@@ -460,7 +460,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
                 {
-                    return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfAlmostZero(lhs + rhs, lhs, rhs), ctx);
+                    return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfAlmostZero(lhs + rhs, lhs), ctx);
                 }, context);
             }
 
@@ -480,7 +480,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
                 {
-                    return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfAlmostZero(lhs - rhs, lhs, rhs), ctx);
+                    return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfAlmostZero(lhs - rhs, lhs), ctx);
                 }, context);
             }
 
@@ -494,7 +494,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
-                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => lhs * rhs, ctx);
+                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => Functions.XLMath.ToZeroIfSubnormal(lhs * rhs), ctx);
             }, context);
         }
 
@@ -502,7 +502,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
-                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => rhs == 0.0 ? XLError.DivisionByZero : lhs / rhs, ctx);
+                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => rhs == 0.0 ? XLError.DivisionByZero : Functions.XLMath.ToZeroIfSubnormal(lhs / rhs), ctx);
             }, context);
         }
 
@@ -510,7 +510,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
-                return BinaryArithmeticOp(in leftItem, in rightItem, static (lhs, rhs) => lhs == 0 && rhs <= 0 ? (rhs == 0 ? XLError.NumberInvalid : XLError.DivisionByZero) : Functions.XLMath.Pow(lhs, rhs), ctx);
+                return BinaryArithmeticOp(in leftItem, in rightItem, Functions.XLMath.Pow, ctx);
             }, context);
         }
 
