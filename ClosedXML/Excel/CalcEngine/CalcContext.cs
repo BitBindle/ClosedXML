@@ -317,27 +317,27 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Get the last row of the sheet with a cell that has a value or a formula, or 0.
+    /// Get a row of the sheet after which the area has no cell with a value or a formula, or 0.
     /// </summary>
-    internal int GetLastUsedRow(XLWorksheet? sheet)
+    internal int GetLastUsedRow(XLWorksheet? sheet, Area area)
     {
         sheet ??= Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var lastRow = Math.Max(cells.ValueSlice.MaxRow, Math.Max(cells.FormulaSlice.MaxRow, cells.FormulaSlice.Spills.MaxRow));
         lastRow = Math.Max(lastRow, cells.FormulaSlice.GetLastDataTableCell().Row);
-        return WhatIf is null ? lastRow : Math.Max(lastRow, WhatIf.GetLastRow(sheet));
+        return WhatIf is null ? lastRow : Math.Max(lastRow, WhatIf.GetLastRow(sheet, area));
     }
 
     /// <summary>
-    /// Get the last column of the sheet with a cell that has a value or a formula, or 0.
+    /// Get a column of the sheet after which the area has no cell with a value or a formula, or 0.
     /// </summary>
-    internal int GetLastUsedColumn(XLWorksheet? sheet)
+    internal int GetLastUsedColumn(XLWorksheet? sheet, Area area)
     {
         sheet ??= Worksheet;
         var cells = sheet.Internals.CellsCollection;
         var lastColumn = Math.Max(cells.ValueSlice.MaxColumn, Math.Max(cells.FormulaSlice.MaxColumn, cells.FormulaSlice.Spills.MaxColumn));
         lastColumn = Math.Max(lastColumn, cells.FormulaSlice.GetLastDataTableCell().Column);
-        return WhatIf is null ? lastColumn : Math.Max(lastColumn, WhatIf.GetLastColumn(sheet));
+        return WhatIf is null ? lastColumn : Math.Max(lastColumn, WhatIf.GetLastColumn(sheet, area));
     }
 
     /// <summary>

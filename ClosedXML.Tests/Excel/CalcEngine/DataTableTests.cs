@@ -269,6 +269,46 @@ public class DataTableTests
         Assert.AreEqual(20, ws.Range("D3:D22").Cells().Select(x => x.Value.GetNumber()).Distinct().Count());
     }
 
+    [TestCase("C7:C9")]
+    [TestCase("G7:G9")]
+    [TestCase("C:C")]
+    public void Random_spill_range_can_use_a_formula_with_a_range(string range)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("A1").Value = 1;
+        ws.Range("C7:C9").Value = 2;
+        ws.Range("G7:G9").Value = 2;
+        ws.Cell("D5").FormulaA1 = $"SUMPRODUCT({range}*A1)";
+        ws.Cell("F1").SetDynamicFormulaA1("RANDARRAY(20,1,0,D5)");
+        ws.Cell("I2").FormulaA1 = "AVERAGE(F1#)";
+        ws.Cell("H3").Value = 1;
+        ws.Cell("H4").Value = 0;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("I3:I4"), Point.Parse("A1"), false, false));
+
+        wb.RecalculateAllFormulas();
+
+        Assert.That(ws.Cell("I3").Value.GetNumber(), Is.GreaterThan(0).And.LessThan(6));
+        Assert.AreEqual(0, ws.Cell("I4").Value);
+    }
+
+    // The input cell and the spill range are to the right of all other cells.
+    [TestCase("TEXTJOIN(\",\",TRUE,TOCOL(5:5,1))", "7;8")]
+    [TestCase("SUM(TOCOL(J1:XFD1,1))", "1;3")]
+    [TestCase("COLUMNS(TOCOL(J1:J1,1))&TEXTJOIN(\",\",TRUE,BYCOL(J1:N1,LAMBDA(x,SUM(x))))", "11,0,0,0,0;11,2,0,0,0")]
+    public void Input_can_make_the_used_range_wider(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("J1").SetDynamicFormulaA1("SEQUENCE(1,IF(Z5=\"\",1,Z5-6))");
+        ws.Cell("D2").FormulaA1 = formula;
+        ws.Cell("C3").Value = 7;
+        ws.Cell("C4").Value = 8;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("Z5"), false, false));
+
+        Assert.AreEqual(expected, GetText(ws, "D3:D4"));
+    }
+
     [Test]
     public void Value_above_the_table_can_replace_a_formula()
     {

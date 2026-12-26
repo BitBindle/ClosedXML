@@ -45,9 +45,10 @@ internal sealed class WhatIf
     private readonly Dictionary<XLCellFormula, XLCellValue[,]?> _assumedResults = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
-    /// The areas that a formula read while the result of the dynamic array formula was an assumption.
+    /// The areas that a formula read while the result of the dynamic array formula was an assumption. Some formulas only need the
+    /// cells that the spill range has in the area, and not their values.
     /// </summary>
-    private readonly Dictionary<XLCellFormula, HashSet<Area>> _assumedAreas = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<XLCellFormula, HashSet<(Area Area, bool ReadsValues)>> _assumedAreas = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// The formula of the last exception, if the reader only needs to know its spill range.
@@ -176,18 +177,26 @@ internal sealed class WhatIf
         _overlappingSpill = null;
         return false;
 
-        bool IsCorrect(XLCellFormula formula, HashSet<Area> areas)
+        bool IsCorrect(XLCellFormula formula, HashSet<(Area Area, bool ReadsValues)> reads)
         {
             var origin = _dependents[formula].Point;
             var assumed = _assumedResults.GetValueOrDefault(formula);
             var result = _results[formula];
-            if (assumed is not null && assumed.GetLength(0) == result.GetLength(0) && assumed.GetLength(1) == result.GetLength(1) &&
-                assumed.Cast<XLCellValue>().SequenceEqual(result.Cast<XLCellValue>()))
-                return true;
+            foreach (var (area, readsValues) in reads)
+            {
+                // A random number is different in each pass, so compare only the cells that a formula used.
+                var assumedPart = assumed is null ? null : GetArea(origin, assumed).Intersect(area);
+                var part = GetArea(origin, result).Intersect(area);
+                if (part != assumedPart)
+                    return false;
 
-            return !areas.Any(area => IsInResult(area, assumed) || IsInResult(area, result));
+                if (readsValues && part is { } cells && !cells.All(x => GetItem(assumed!, x).Equals(GetItem(result, x))))
+                    return false;
+            }
 
-            bool IsInResult(Area area, XLCellValue[,]? values) => values is not null && GetArea(origin, values).Intersects(area);
+            return true;
+
+            XLCellValue GetItem(XLCellValue[,] values, Point point) => values[point.Row - origin.Row, point.Column - origin.Column];
         }
     }
 
@@ -242,39 +251,39 @@ internal sealed class WhatIf
     }
 
     /// <inheritdoc cref="CalcContext.GetLastUsedRow"/>
-    internal int GetLastRow(XLWorksheet sheet)
+    internal int GetLastRow(XLWorksheet sheet, Area area)
     {
         var lastRow = 0;
         foreach (var (input, _) in _inputs)
         {
-            if (IsInSheet(input, sheet))
+            if (IsInSheet(input, sheet) && area.Contains(input.Point))
                 lastRow = Math.Max(lastRow, input.Point.Row);
         }
 
         // A calculation can call the method for each cell of a range, so it only allocates for a dynamic array formula.
         if (_dynamicDependents.Length > 0)
         {
-            foreach (var (_, firstCell, result) in GetSpills(sheet, Area.Full))
-                lastRow = Math.Max(lastRow, GetArea(firstCell, result).BottomRow);
+            foreach (var (_, firstCell, result) in GetSpills(sheet, area))
+                lastRow = Math.Max(lastRow, GetArea(firstCell, result).Intersect(area)?.BottomRow ?? 0);
         }
 
         return lastRow;
     }
 
     /// <inheritdoc cref="CalcContext.GetLastUsedColumn"/>
-    internal int GetLastColumn(XLWorksheet sheet)
+    internal int GetLastColumn(XLWorksheet sheet, Area area)
     {
         var lastColumn = 0;
         foreach (var (input, _) in _inputs)
         {
-            if (IsInSheet(input, sheet))
+            if (IsInSheet(input, sheet) && area.Contains(input.Point))
                 lastColumn = Math.Max(lastColumn, input.Point.Column);
         }
 
         if (_dynamicDependents.Length > 0)
         {
-            foreach (var (_, firstCell, result) in GetSpills(sheet, Area.Full))
-                lastColumn = Math.Max(lastColumn, GetArea(firstCell, result).RightColumn);
+            foreach (var (_, firstCell, result) in GetSpills(sheet, area))
+                lastColumn = Math.Max(lastColumn, GetArea(firstCell, result).Intersect(area)?.RightColumn ?? 0);
         }
 
         return lastColumn;
@@ -309,7 +318,7 @@ internal sealed class WhatIf
             return true;
 
         // Each spill range can have a different size for the input values, so the range in the workbook is not enough.
-        foreach (var (other, firstCell, result) in GetSpills(sheet, area, formula))
+        foreach (var (other, firstCell, result) in GetSpills(sheet, area, exceptFormula: formula))
         {
             if (GetArea(firstCell, result).Intersect(area) is not { } overlap)
                 continue;
@@ -352,7 +361,11 @@ internal sealed class WhatIf
     /// <summary>
     /// Get the results of the dynamic array formulas that can have a cell in the area.
     /// </summary>
-    private IEnumerable<(XLCellFormula Formula, Point FirstCell, XLCellValue[,] Result)> GetSpills(XLWorksheet sheet, Area area, XLCellFormula? exceptFormula = null)
+    /// <param name="sheet">The sheet of the area.</param>
+    /// <param name="area">The area.</param>
+    /// <param name="readsValues"><c>false</c>, if the caller only uses the cells that the spill ranges have in the area.</param>
+    /// <param name="exceptFormula">A formula that the method does not return.</param>
+    private IEnumerable<(XLCellFormula Formula, Point FirstCell, XLCellValue[,] Result)> GetSpills(XLWorksheet sheet, Area area, bool readsValues = false, XLCellFormula? exceptFormula = null)
     {
         foreach (var (formula, firstCell) in _dynamicDependents)
         {
@@ -373,10 +386,10 @@ internal sealed class WhatIf
                     throw new GettingDataException(firstCell);
                 }
 
-                if (!_assumedAreas.TryGetValue(formula, out var areas))
-                    _assumedAreas.Add(formula, areas = []);
+                if (!_assumedAreas.TryGetValue(formula, out var reads))
+                    _assumedAreas.Add(formula, reads = []);
 
-                areas.Add(area);
+                reads.Add((area, readsValues));
                 result = _assumedResults.GetValueOrDefault(formula);
             }
 
@@ -391,7 +404,7 @@ internal sealed class WhatIf
         if (_dynamicDependents.Length == 0)
             return false;
 
-        foreach (var (_, origin, result) in GetSpills(sheet, new Area(point)))
+        foreach (var (_, origin, result) in GetSpills(sheet, new Area(point), readsValues: true))
         {
             if (GetArea(origin, result).Contains(point))
             {
