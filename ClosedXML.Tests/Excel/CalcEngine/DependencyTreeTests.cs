@@ -58,6 +58,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("LOOKUP(3,A1:A5,INDEX(B1:C9,1,0))", "A1:A5", "B1:G13")]
         [TestCase("LOOKUP(3,A1:A5,Part)", "A1:A5", "B1:G13")]
         [TestCase("LET(x,INDEX(B1:C9,1,0),LOOKUP(3,A1:A5,x))", "B1:C9", "A1:A5", "B1:G13")]
+        [TestCase("LOOKUP(3,Data[Id],B1:B2)", "J2:J6", "B1:B5")]
+        [TestCase("LOOKUP(3,A1:A9,Data[Id])", "A1:A9", "J2:J10")]
+        // Only the calculation knows the name of a column with a formula in its header.
+        [TestCase("LOOKUP(3,A1:A9,Changing[Value])", "A1:A9", "L1:U9", "L2:U14")]
         [TestCase("LOOKUP(3,A1:A5,Searched)", "A1:A5")]
         [TestCase("LOOKUP(3,A1:A5)", "A1:A5")]
         [Issue("403")]
@@ -68,6 +72,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 wb.DefinedNames.Add("Searched", "Sheet!$A$1:$A$5");
                 wb.DefinedNames.Add("Calculated", "SQRT(Sheet!$A$1:$A$5)");
                 wb.DefinedNames.Add("Part", "INDEX(Sheet!$B$1:$C$9,1,0)");
+                var ws = wb.Worksheet("Sheet");
+                ws.Cell("J1").Value = "Id";
+                ws.Range("J1:J6").CreateTable("Data");
+                ws.Cell("L1").Value = "Id";
+                ws.Cell("M1").Value = "Value";
+                ws.Range("L1:M6").CreateTable("Changing");
+                ws.Cell("M1").FormulaA1 = "\"Value\"";
             });
             CollectionAssert.AreEquivalent(expectedAreas, dependencies.Areas.Select(x => x.Area.ToString()));
         }
