@@ -947,7 +947,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Radians(double angle)
         {
-            return angle * Math.PI / 180.0;
+            // Excel multiplies by one factor. A different order of the operations changes the last digit.
+            return XLMath.ToZeroIfSubnormal(angle * (Math.PI / 180.0));
         }
 
         private static ScalarValue Rand()

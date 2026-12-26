@@ -265,7 +265,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (HasNoDigits(value))
                 return value;
 
-            return RoundDown(SignificantDigits.Read(value), ToDirectedPlaces(places, out _), out _);
+            var digits = SignificantDigits.Read(value);
+            return IsNearSmallestNumber(value, digits)
+                ? Math.CopySign(ResultNearSmallestNumber, value)
+                : RoundDown(digits, ToDirectedPlaces(places, out _), out _);
         }
 
         /// <summary>
@@ -279,6 +282,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var count = ToDirectedPlaces(places, out var isInRange);
             var digits = SignificantDigits.Read(value);
+            if (IsNearSmallestNumber(value, digits))
+                return Math.CopySign(ResultNearSmallestNumber, value);
+
             var lower = RoundDown(digits, count, out var isExact);
             if (isExact)
                 return lower;
@@ -299,6 +305,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             Span<char> unitText = stackalloc char[MaxDoubleTextLength];
             unitText.TryWrite(CultureInfo.InvariantCulture, $"1E{-count}", out var length);
             return lower + Math.CopySign(double.Parse(unitText[..length], NumberStyles.Float, CultureInfo.InvariantCulture), value);
+        }
+
+        /// <summary>
+        /// The recorded result of Excel for a number with the 15 digits 2.22507385850720E-308. Excel does not calculate the last
+        /// digits exactly.
+        /// </summary>
+        private const double ResultNearSmallestNumber = 2.2250738585071984E-308;
+
+        /// <summary>
+        /// Is a normal double less than the smallest normal double after the round to 15 digits? Excel then gives
+        /// <see cref="ResultNearSmallestNumber"/> for each number of places.
+        /// </summary>
+        private static bool IsNearSmallestNumber(double value, SignificantDigits digits)
+        {
+            return double.IsNormal(value) && double.IsSubnormal(digits.ToDouble());
         }
 
         /// <summary>
