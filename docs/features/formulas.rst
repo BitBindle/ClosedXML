@@ -360,7 +360,8 @@ The functions that search a value have these rules:
 * The text cannot have a space at the start, an equals sign or parentheses.
 * The name of a sheet needs apostrophes if it has a character such as ``;`` or ``$``, or if it is ``TRUE`` or ``FALSE``.
 * The row of a cell or of a range can have zeros at the start, e.g. ``A01`` or ``Sheet1!A01:B02``.
-* The reference can have the name of its own workbook, e.g. ``[Book1.xlsx]Sheet1!A1``.
+* The reference can have the name of its own workbook, e.g. ``[Book1.xlsx]Sheet1!A1``. A save calculates the formula before
+  the workbook has the new file name. So the saved file has the result for the previous name.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 

@@ -253,6 +253,20 @@ public class ArgumentLimitTests
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"ADDRESS(1,1,1,TRUE,\"{name}\")"));
     }
 
+    [TestCase("\u00A4x", false)]
+    [TestCase("\u20ACx", true)]
+    [TestCase("\U0001F600", false)]
+    [TestCase("x\U0001F600", false)]
+    public void Indirect_reads_the_sheet_name_that_address_writes(string name, bool hasApostrophes)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet(name);
+        ws.Cell("A1").Value = 7;
+
+        Assert.AreEqual(hasApostrophes ? $"'{name}'!$A$1" : $"{name}!$A$1", ws.Evaluate($"ADDRESS(1,1,1,TRUE,\"{name}\")"));
+        Assert.AreEqual(7, ws.Evaluate($"INDIRECT(ADDRESS(1,1,1,TRUE,\"{name}\"))"));
+    }
+
     [TestCase("[Book1.xlsx]Sheet1!A1", 1)]
     [TestCase("[BOOK1.XLSX]sheet1!$A$1", 1)]
     [TestCase("'[Book1.xlsx]My sheet'!A1", 2)]

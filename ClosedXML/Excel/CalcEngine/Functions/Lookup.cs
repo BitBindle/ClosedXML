@@ -384,7 +384,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return true;
 
             // The name of a sheet can start with a digit here, but it can't have the text of a logical value.
-            if (name.IsEmpty || name[0] == '.' || char.GetUnicodeCategory(name[0]) == UnicodeCategory.CurrencySymbol || bool.TryParse(name, out _))
+            if (name.IsEmpty || name[0] == '.' || bool.TryParse(name, out _))
+                return false;
+
+            if (char.GetUnicodeCategory(name[0]) == UnicodeCategory.CurrencySymbol && !SheetNameText.IsNameCharacter(name[0], true))
                 return false;
 
             foreach (var c in name)
@@ -422,6 +425,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private static string WithoutLeadingZeros(string text)
         {
+            if (!text.Contains('0'))
+                return text;
+
             // The other texts do not change, because the name of a sheet, a table or a column can also have such a part.
             var match = CellOrRangeText().Match(text);
             if (!match.Success)

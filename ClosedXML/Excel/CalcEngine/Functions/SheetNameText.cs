@@ -15,7 +15,7 @@ internal static class SheetNameText
     /// </summary>
     /// <remarks>
     /// Excel has its own table of characters. The parser has the part of the table above U+00FF. It does not have the
-    /// surrogate pairs, and Excel accepts them.
+    /// surrogate pairs. The rule for them is an assumption, because no result of Excel is known for them.
     /// </remarks>
     internal static bool IsNameCharacter(char c, bool isFirst)
     {

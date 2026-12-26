@@ -88,7 +88,8 @@ so that the formulas that read the cell become dirty too.
 
 A loaded formula keeps the value of the file until a change of a cell that the
 formula reads. A formula that a change of an autofilter, a table or a defined
-name marks keeps the value only until this change. The first read of a formula
+name marks keeps the value only until this change. A save to a file with a new name marks each formula with ``INDIRECT`` or
+``CELL``. If the workbook has such a formula, it also marks each formula with ``OFFSET``. The first read of a formula
 value after the first change parses all formulas of the workbook one time to find
 the dependencies. A load, a change and a save without evaluation don't need this
 step. A sort by a column with formulas and an autofilter with a condition for such a
