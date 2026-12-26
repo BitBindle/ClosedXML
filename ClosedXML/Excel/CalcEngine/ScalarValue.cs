@@ -302,68 +302,70 @@ namespace ClosedXML.Excel.CalcEngine
             // The separators and the date patterns depend on the locale, also when the text is not a number.
             CalculationRecorder.Current?.Locale();
 
-            // Numbers. The parsing method recognizes braces as negative number, includes currency parsing.
+            // Numbers without a symbol. This is the faster check.
             // Format 1 '0'
             //        2 '0.00'
             //        3 '#,##0'
             //        4 '#,##0.00'
             //       11 '0.00E+00'
             //       48 '##0.0E+0'
-            if (TryParseNumber(text, NumberStyles.Any, culture, out var number) || TryParseOtherCurrency(text, culture, out number))
+            if (TryParseNumber(text, NumberStyles.Float | NumberStyles.AllowThousands, culture, out var number))
                 return LimitNumber(number, text);
 
-            // Percents. Percent sign can be at both sides.
+            // Numbers with parentheses or the symbol of a currency, percents and fractions.
             // Format 9 '0%'
             //       10 '0.00%'
-            var textSpan = text.AsSpan(); // Avoid extra allocations for trimming/substrings if not match
-            var textSpanTrimmedEnd = textSpan.TrimEnd();
-            var percentSymbol = culture.NumberFormat.PercentSymbol.AsSpan();
-            if (textSpanTrimmedEnd.EndsWith(percentSymbol))
-                return ParsePercent(textSpanTrimmedEnd[..^percentSymbol.Length], culture);
-
-            var textSpanTrimmedStart = textSpan.TrimStart();
-            if (textSpanTrimmedStart.StartsWith(percentSymbol))
-            {
-                return ParsePercent(textSpanTrimmedStart[percentSymbol.Length..], culture);
-            }
-
-            // Fractions
-            // Format 12 '# ?/?'
-            //        13 '# ??/??'
-            if (FractionParser.TryParse(text, out var fraction))
-                return fraction;
+            //       12 '# ?/?'
+            //       13 '# ??/??'
+            if (NumberTextParser.TryParse(text, culture, out var result))
+                return result;
 
             if (ToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out var serialDateTime))
                 return serialDateTime;
 
             return XLError.IncompatibleValue;
-
-            static OneOf<double, XLError> ParsePercent(ReadOnlySpan<char> text, CultureInfo c)
-            {
-                if (TryParseNumber(text, NumberStyles.Float
-                                         | NumberStyles.AllowThousands
-                                         | NumberStyles.AllowParentheses, c, out var percents))
-                    return LimitNumber(percents / 100, text);
-
-                // other formats don't use '%' sign, but text has it, so just stop for invalid inputs like 'hundred%'
-                return XLError.IncompatibleValue;
-            }
         }
 
         /// <summary>
         /// Parse a number. As for a number that a user writes in a cell, Excel replaces the digits after the first 15 with zeros.
         /// </summary>
-        internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number)
+        /// <param name="text">The text of the number.</param>
+        /// <param name="styles">The permitted parts of the number.</param>
+        /// <param name="culture">
+        /// The culture of the separators. Excel has the same separators for a number and for a currency. But some cultures have
+        /// different ones in .NET, e.g. <c>de-AT</c> and <c>fr-CH</c>. For this reason, the text can have the separators of both.
+        /// </param>
+        /// <param name="number">The parsed number.</param>
+        /// <param name="isCurrency">Do the separators of a currency come first?</param>
+        internal static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, CultureInfo culture, out double number, bool isCurrency = false)
+        {
+            var format = culture.NumberFormat;
+            if (!HasOtherSeparator(text, format.CurrencyDecimalSeparator, format.NumberDecimalSeparator) &&
+                !HasOtherSeparator(text, format.CurrencyGroupSeparator, format.NumberGroupSeparator))
+                return TryParseNumber(text, styles, format, out number);
+
+            if (!isCurrency && TryParseNumber(text, styles, format, out number))
+                return true;
+
+            var currencyFormat = (NumberFormatInfo)format.Clone();
+            currencyFormat.NumberDecimalSeparator = format.CurrencyDecimalSeparator;
+            currencyFormat.NumberGroupSeparator = format.CurrencyGroupSeparator;
+            return TryParseNumber(text, styles, currencyFormat, out number) || (isCurrency && TryParseNumber(text, styles, format, out number));
+
+            static bool HasOtherSeparator(ReadOnlySpan<char> text, string currencySeparator, string numberSeparator) =>
+                currencySeparator != numberSeparator && text.Contains(currencySeparator, StringComparison.Ordinal);
+        }
+
+        private static bool TryParseNumber(ReadOnlySpan<char> text, NumberStyles styles, NumberFormatInfo format, out double number)
         {
             // Hebrew and Arabic have a mark for the direction of the text before the hyphen. A user writes only the hyphen.
-            var format = culture.NumberFormat;
             if (format.NegativeSign is { Length: > 1 } sign && text.Contains('-') && !text.Contains(sign, StringComparison.Ordinal))
             {
                 format = (NumberFormatInfo)format.Clone();
                 format.NegativeSign = "-";
             }
 
-            // The symbol of a currency in the text can be replaced by a longer one.
+            // The text of a percentage can be longer than the text of the cell, because it has an additional exponent.
             number = default;
             if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, format, out number) || !HasValidGroups(text, format))
                 return false;
@@ -403,22 +405,6 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Parse a number with a currency symbol that is not in the culture. Excel accepts the euro in each culture. Japanese has the
-        /// full-width symbol of the yen in .NET, but Excel also accepts the half-width one.
-        /// </summary>
-        private static bool TryParseOtherCurrency(string text, CultureInfo culture, out double number)
-        {
-            const string euro = "\u20AC";
-            const string yen = "\u00A5";
-            const string fullWidthYen = "\uFFE5";
-            number = default;
-            var symbol = culture.NumberFormat.CurrencySymbol;
-            var otherSymbol = symbol == fullWidthYen && text.Contains(yen) ? yen : euro;
-            return symbol.Length > 0 && symbol != otherSymbol && text.Contains(otherSymbol) &&
-                   TryParseNumber(text.Replace(otherSymbol, symbol), NumberStyles.Any, culture, out number);
-        }
-
-        /// <summary>
         /// Get the value of a number that a text has. Excel has a limit for the exponent. It does not keep a number below
         /// 2.2250738585072014E-308.
         /// </summary>
@@ -441,17 +427,31 @@ namespace ClosedXML.Excel.CalcEngine
             // The constant 0 would be the first error value.
             return OneOf<double, XLError>.FromT0(0);
 
-            // The parsed number is zero also for a small number such as 1E-999. Excel refuses the text 0E-309, but not 0.0E-309.
+            // The parsed number is zero also for a small number such as 1E-999. Excel has the same limit for the exponent of a zero
+            // without its decimal places. So it refuses the texts 0E-309 and 0.0E-308, but not 0.0E309.
             static bool HasLargeExponent(ReadOnlySpan<char> text)
             {
+                var exponent = 0d;
                 var index = text.LastIndexOfAny('e', 'E');
-                if (index < 0 || (text[..index].IndexOfAnyInRange('1', '9') < 0 && text[..index].IndexOfAny('.', ',') >= 0))
-                    return false;
+                if (index >= 0)
+                {
+                    // A parenthesis or the symbol of a currency can be after the digits.
+                    var exponentText = text[(index + 1)..];
+                    exponentText = exponentText[..(exponentText.LastIndexOfAnyInRange('0', '9') + 1)];
+                    if (!double.TryParse(exponentText, NumberStyles.Integer, CultureInfo.InvariantCulture, out exponent))
+                        return false;
 
-                // A parenthesis or the symbol of a currency can be after the digits.
-                var exponentText = text[(index + 1)..];
-                exponentText = exponentText[..(exponentText.LastIndexOfAnyInRange('0', '9') + 1)];
-                return double.TryParse(exponentText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var exponent) && Math.Abs(exponent) > maxExponent;
+                    text = text[..index];
+                }
+
+                if (text.IndexOfAnyInRange('1', '9') >= 0)
+                    return Math.Abs(exponent) > maxExponent;
+
+                var decimals = text[(text.LastIndexOfAny('.', ',') is >= 0 and var separator ? separator + 1 : text.Length)..];
+                foreach (var c in decimals)
+                    exponent -= char.IsAsciiDigit(c) ? 1 : 0;
+
+                return Math.Abs(exponent) > maxExponent;
             }
         }
 
@@ -512,37 +512,6 @@ namespace ClosedXML.Excel.CalcEngine
             "d-MMM-yyyy h:m:s tt", "d-MMMM-yyyy h:m:s tt", "d-MMM-yy h:m:s tt", "d-MMMM-yy h:m:s tt",
             "d-MMM-yyyy H:m:s", "d-MMMM-yyyy H:m:s", "d-MMM-yy H:m:s", "d-MMMM-yy H:m:s",
         };
-
-        private static readonly string[] DateFormat16Patterns = { "d-MMM yyyy", "d-MMMM yyyy" };
-
-        private static readonly string[] DateFormat17Patterns = { "MMM-y", "MMMM-y" };
-
-        private static readonly string[] MonthDayPatterns = { "MMM d yyyy", "MMMM d yyyy" };
-
-        /// <summary>
-        /// Parse a text of a day and a month without a year (e.g. <c>5-Jul</c> or <c>JAN 1</c>). The .NET parser takes
-        /// a missing year from the system clock, so the method adds the year of the <paramref name="timeProvider"/> to
-        /// the text.
-        /// </summary>
-        /// <param name="text">The text to parse.</param>
-        /// <param name="patterns">Patterns of a day and a month, each followed by <c> yyyy</c>.</param>
-        /// <param name="culture">The culture of the names of months. It has the Gregorian calendar.</param>
-        /// <param name="style">The style of the parse.</param>
-        /// <param name="timeProvider">The clock that gives the year.</param>
-        /// <param name="date">The parsed date.</param>
-        private static bool TryParseWithClockYear(string text, string[] patterns, CultureInfo culture, DateTimeStyles style, TimeProvider timeProvider, out DateTime date)
-        {
-            var year = CalculationRecorder.GetLocalNow(timeProvider).Year;
-            Span<char> yearText = stackalloc char[11];
-            year.TryFormat(yearText, out var yearLength, provider: CultureInfo.InvariantCulture);
-
-            var length = text.Length + 1 + yearLength;
-            Span<char> buffer = length <= 128 ? stackalloc char[128] : new char[length];
-            text.AsSpan().CopyTo(buffer);
-            buffer[text.Length] = ' ';
-            yearText[..yearLength].CopyTo(buffer[(text.Length + 1)..]);
-            return DateTime.TryParseExact(buffer[..length], patterns, culture, style, out date);
-        }
 
         public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
@@ -654,8 +623,12 @@ namespace ClosedXML.Excel.CalcEngine
             // Format 22 : short date + hours (for en 'm/d/yyyy h:mm')
             if (DateTimeParser.TryParseCultureDate(text, culture, hasTime, out var dateFormat14Or22))
             {
-                return ToSerialDate(dateFormat14Or22, out serialDateTime);
+                return ToSerialDate(DateTextParser.LimitTwoDigitYear(dateFormat14Or22, text), out serialDateTime);
             }
+
+            // Dates with two or three fields, e.g. format 16 'd-mmm' and format 17 'mmm-yy'.
+            if (DateTextParser.TryParse(text, culture, timeProvider, out var date))
+                return TryGetSerialDate(date, use1904DateSystem, out serialDateTime);
 
             // Date with names of months. The names of months differ across cultures.
             // Format 15 'd-mmm-yy', optionally with time (e.g. '15-Jan-2011 3:30 PM' or '15-Jan-2011 15:30:45')
@@ -664,33 +637,7 @@ namespace ClosedXML.Excel.CalcEngine
                 : DateFormat15Patterns;
             if (DateTime.TryParseExact(text, dateFormat15Patterns, culture, dateStyle, out var dateFormat15))
             {
-                return ToSerialDate(dateFormat15, out serialDateTime);
-            }
-
-            // Since format doesn't have a year, it uses the year of the clock
-            // Format 16 'd-mmm'. The patterns have a literal '-', so skip the work for a text without it, e.g. for
-            // each text cell of SUMIF.
-            if (text.IndexOf('-') >= 0 && TryParseWithClockYear(text, DateFormat16Patterns, culture, dateStyle, timeProvider, out var dateFormat16))
-            {
-                return ToSerialDate(dateFormat16, out serialDateTime);
-            }
-
-            // Month and a number. In some cultures, the culture date parsing will interpret this pattern as MMM-dd, but
-            // that depends on culture date patterns above. Use MMM and MMMM to encompass both abbreviation and full name.
-            // Format 17 'mmm-yy'
-            if (DateTime.TryParseExact(text, DateFormat17Patterns, culture, dateStyle, out var dateFormat17))
-            {
-                if (dateFormat17.Year != CalculationRecorder.GetLocalNow(timeProvider).Year && dateFormat17.Year >= 2030)
-                    dateFormat17 = dateFormat17.AddYears(-100);
-
-                return ToSerialDate(dateFormat17, out serialDateTime);
-            }
-
-            // The name of a month and a day without a year, as Excel reads "JAN 1" or "DEC1" in en-US. As for
-            // format 16, the parse uses the year of the clock. Only a text that starts with a letter can match.
-            if (text.Length > 0 && char.IsLetter(text[0]) && TryParseWithClockYear(text, MonthDayPatterns, culture, dateStyle, timeProvider, out var monthDay))
-            {
-                return ToSerialDate(monthDay, out serialDateTime);
+                return ToSerialDate(DateTextParser.LimitTwoDigitYear(dateFormat15, text), out serialDateTime);
             }
 
             serialDateTime = default;
@@ -708,6 +655,16 @@ namespace ClosedXML.Excel.CalcEngine
             var hasSerialDate = dateTime.Year >= (use1904DateSystem ? 1904 : 1900);
             serialDate = hasSerialDate ? dateTime.ToSerialDateTime(use1904DateSystem) : default;
             return hasSerialDate;
+        }
+
+        private static bool TryGetSerialDate((int Year, int Month, int Day) date, bool use1904DateSystem, out double serialDate)
+        {
+            const int nonexistentDay = 60;
+            if (!DateTextParser.IsNonexistentDay(date))
+                return TryGetSerialDate(new DateTime(date.Year, date.Month, date.Day), use1904DateSystem, out serialDate);
+
+            serialDate = nonexistentDay;
+            return !use1904DateSystem;
         }
 
         public bool TryPickLogical(out bool logical)

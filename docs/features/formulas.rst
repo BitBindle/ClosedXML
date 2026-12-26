@@ -334,6 +334,8 @@ The functions read their arguments as Excel does:
   ``MUNIT``, ``RANDARRAY``, ``REPLACE``, ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TEXTAFTER``,
   ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM``, ``XLOOKUP``, ``XMATCH`` and the database functions.
   For a negative number, the limit of ``ADDRESS``, ``DATE``, ``TIME``, ``XLOOKUP`` and ``XMATCH`` is 2\ :sup:`-23`.
+* ``ISEVEN`` and ``ISODD`` use the next whole number, if a number is less than 1E-10 below it. For example,
+  ``ISODD(2.99999999999)`` is ``TRUE``.
 * ``YEAR``, ``MONTH``, ``DAY``, ``WEEKDAY``, ``DAYS360``, ``HOUR``, ``MINUTE`` and ``SECOND`` round the serial date to the
   nearest second.
 * The year of ``DATE`` is below 10000 also if a negative month gives an earlier date. A year below 1900 gets 1900 years
@@ -381,10 +383,26 @@ The functions read their arguments as Excel does:
 * A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
+  The exponent of a zero has the same limit, e.g. ``"0E-309"*1`` is ``#VALUE!``.
+* A number in a text can have spaces between its parts, e.g. ``"( 10 % )"*1`` is ``-0.1`` and ``"- 5"*1`` is ``-5``. A
+  currency and a percent sign in the same text give ``#VALUE!``.
+* Two numbers with ``/`` or ``-`` between them are a date, e.g. ``"1/2"*1``. The order of the culture decides if the first
+  number is the month or the day. If this is not a date, the numbers are a month and a year, e.g. ``"3/2020"*1`` in the
+  culture ``en-US``. A culture with the year first needs the year first here too, e.g. ``"2020/3"*1``.
+* The name of a month needs its first three letters. It can be with a day, with a year or with both, e.g. ``"1jan5"*1``,
+  ``"jan 2020"*1`` and ``"1 sept, 2020"*1``. A number after the name is the day if the culture does not have the day first
+  and the month has this day. Otherwise, it is the year. So ``"Mar 15"*1`` is 15 March of the current year in the culture
+  ``en-US``, and 1 March 2015 in ``en-GB``.
+* A date without a year is in the current year. A year with two digits is between 1930 and 2029.
+  After 2029, the last two digits of the current year after the name of a month are the current year.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.
-* The euro is a currency symbol in each culture, e.g. ``"12€"*1``.
+* The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
+  number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
+* A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``.
+* The ASCII percent sign is valid in each culture. A culture of .NET can have other separators for a currency than for a
+  number, e.g. ``de-AT``. A text can then have the separators of both.
 
 The functions that search a value have these rules:
 
