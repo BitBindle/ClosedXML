@@ -45,7 +45,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// The areas whose merged ranges or tables changed after the load of a workbook, before the dependency tree exists. The
         /// change can block a spill range for an input value of a data table, or allow it. It does not change the value of a cell.
         /// </summary>
+        /// <remarks>
+        /// After a load, a blocked dynamic array formula is always dirty. So only a workbook with a data table needs the areas.
+        /// </remarks>
         private readonly HashSet<(XLWorksheet Sheet, Area Area)> _pendingSpillChanges = new();
+
+        /// <summary>
+        /// Did the workbook get a data table? The value stays <c>true</c> after the delete of the table.
+        /// </summary>
+        private bool _hasDataTable;
 
         /// <summary>
         /// The settings that changed after the load of a workbook, before the dependency tree exists.
@@ -170,6 +178,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="skipUnparsable">Do not throw for a formula that the parser can't read?</param>
         internal void AddNormalFormula(SheetPoint point, string sheetName, XLCellFormula formula, XLWorkbook workbook, bool skipUnparsable)
         {
+            _hasDataTable |= formula.Type == FormulaType.DataTable;
             OnContentChanged();
             if (_chain is not null && _dependencyTree is not null)
             {
@@ -1039,14 +1048,8 @@ namespace ClosedXML.Excel.CalcEngine
             OnContentChanged();
             if (_dependencyTree is not null)
                 _dependencyTree.MarkSpillsDirty(new SheetArea(sheet.Name, area));
-            else if (_hasLoadedResults && HasDataTable(sheet.Workbook))
+            else if (_hasLoadedResults && _hasDataTable)
                 _pendingSpillChanges.Add((sheet, area));
-
-            // After a load, a blocked dynamic array formula is always dirty, so only a data table can need the area.
-            static bool HasDataTable(XLWorkbook wb)
-            {
-                return wb.WorksheetsInternal.Any<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.GetDataTables().Count > 0);
-            }
         }
 
         /// <summary>
