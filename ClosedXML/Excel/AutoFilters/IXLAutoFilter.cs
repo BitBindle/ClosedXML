@@ -70,6 +70,7 @@ namespace ClosedXML.Excel
         /// contain some filter that hide some rows. Disabled autofilter doesn't show arrow buttons
         /// and all rows are visible.
         /// </summary>
+        /// <exception cref="InvalidOperationException">The range of the disabled autofilter overlaps a table of the sheet.</exception>
         Boolean IsEnabled { get; set; }
 
         /// <summary>

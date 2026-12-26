@@ -47,6 +47,10 @@ namespace ClosedXML.Excel
                 if (_isEnabled == value)
                     return;
 
+                // The sheet can have a new table at the range of its disabled filter.
+                if (value && Range is { RangeAddress.IsValid: true, Worksheet: XLWorksheet sheet } && sheet.AutoFilter == this)
+                    sheet.CheckRangeNotOverlappingTables(Range);
+
                 _isEnabled = value;
                 OnFilterChanged();
             }

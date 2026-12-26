@@ -1019,13 +1019,13 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Check that an insert of rows or columns that expands this range does not put a table on cells of a different table.
+        /// Check that an insert of rows or columns that expands this range does not put a table on cells of a different table or autofilter.
         /// </summary>
         /// <param name="expandedAddress">The address of this range after the insert.</param>
         /// <param name="rows"><c>true</c> for an insert of rows, <c>false</c> for an insert of columns.</param>
         /// <param name="firstLine">The first new row or column.</param>
         /// <param name="numberOfLines">The number of new rows or columns.</param>
-        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table.</exception>
+        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table or autofilter.</exception>
         private void ThrowIfTableOverlaps(XLRangeAddress expandedAddress, Boolean rows, Int32 firstLine, Int32 numberOfLines)
         {
             // The insert throws if the new lines do not fit in the sheet.

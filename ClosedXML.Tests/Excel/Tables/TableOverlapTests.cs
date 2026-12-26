@@ -256,6 +256,62 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
+    // The delete of many parts has one check. The sheet has only one table.
+    [TestCase(true)]
+    [TestCase(false)]
+    [Issue("364")]
+    public void Delete_of_many_parts_does_not_move_the_filter_to_a_table(bool isRows)
+    {
+        using var wb = CreateWorkbook(isRows ? "A1:C4" : "A1:B4", "E11:F12");
+        var ws = wb.Worksheet(1);
+        ws.Tables.Remove("Other");
+        ws.Range(isRows ? "A7:B9" : "D1:E3").SetAutoFilter();
+
+        AssertThrowsWithoutChange(wb, () =>
+        {
+            if (isRows)
+                ws.Range("A4:B6").Rows().Delete();
+            else
+                ws.Range("B1:C3").Columns().Delete();
+        });
+    }
+
+    [Test]
+    [Issue("364")]
+    public void Header_row_does_not_use_a_blank_row_of_the_filter()
+    {
+        using var wb = CreateWorkbook("B5:B7", "E1:F3");
+        var ws = wb.Worksheet(1);
+        ws.Cell("A5").Clear();
+        ws.Cell("C5").Clear();
+        var table = wb.Table("T");
+        table.ShowHeaderRow = false;
+        ws.Range("A2:C5").SetAutoFilter();
+
+        table.ShowHeaderRow = true;
+
+        Assert.AreEqual(("B6:B8", "A2:C5"), (table.RangeAddress.ToString(), ws.AutoFilter.Range.RangeAddress.ToString()));
+        AssertCanLoad(wb);
+    }
+
+    [Test]
+    [Issue("364")]
+    public void Disabled_filter_cannot_come_back_to_the_cells_of_a_new_table()
+    {
+        using var wb = CreateWorkbook("A1:B3", "E1:F3");
+        var ws = wb.Worksheet(1);
+        ws.Range("A5:B8").SetAutoFilter();
+        ws.AutoFilter.Clear();
+        ws.Range("B8:C10").CreateTable("New");
+
+        Assert.Throws<InvalidOperationException>(() => ws.AutoFilter.IsEnabled = true);
+        Assert.IsFalse(ws.AutoFilter.IsEnabled);
+
+        ws.Tables.Remove("New");
+        ws.AutoFilter.IsEnabled = true;
+        AssertCanLoad(wb);
+    }
+
     // The rows of the sheet move the table and the filter. The totals row moves the filter if the table has all its columns.
     [Test]
     [Issue("364")]
@@ -477,6 +533,7 @@ public class TableOverlapTests
     {
         var ws = wb.Worksheet(1);
         return string.Join(' ', ws.Tables.OrderBy(table => table.Name).Select(table => $"{table.Name}={table.RangeAddress}/{table.ShowTotalsRow}")) + Environment.NewLine +
+               $"Filter={ws.AutoFilter.IsEnabled}/{ws.AutoFilter.Range?.RangeAddress}" + Environment.NewLine +
                string.Join(' ', ws.CellsUsed().Select(cell => $"{cell.Address}={cell.Value}"));
     }
 

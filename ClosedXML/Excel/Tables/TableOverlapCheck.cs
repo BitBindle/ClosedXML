@@ -12,6 +12,14 @@ namespace ClosedXML.Excel;
 internal static class TableOverlapCheck
 {
     /// <summary>
+    /// Does the sheet have two tables, or a table and an autofilter? A shift can't put one table on cells of a different table.
+    /// </summary>
+    internal static bool CanOverlap(XLWorksheet sheet)
+    {
+        return sheet.Tables.Skip<XLTable>(sheet.AutoFilter.IsEnabled ? 0 : 1).Any();
+    }
+
+    /// <summary>
     /// Check the tables before the first change of the sheet.
     /// </summary>
     /// <param name="sheet">The sheet of the change.</param>

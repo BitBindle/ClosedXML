@@ -2306,7 +2306,7 @@ namespace ClosedXML.Excel
                         RangeAddress.LastAddress.ColumnNumber);
                     var firstRow = asRange.FirstRow();
                     IXLRangeRow rangeRow;
-                    if (!isInFirstRow && firstRow.IsEmpty(XLCellsUsedOptions.All) && !IsInOtherTable(firstRow))
+                    if (!isInFirstRow && firstRow.IsEmpty(XLCellsUsedOptions.All) && !IsInOtherTableOrFilter(firstRow))
                     {
                         rangeRow = firstRow;
                         RangeAddress = new XLRangeAddress(
@@ -2344,8 +2344,11 @@ namespace ClosedXML.Excel
             }
         }
 
-        private Boolean IsInOtherTable(IXLRangeBase range)
+        private Boolean IsInOtherTableOrFilter(IXLRangeBase range)
         {
+            if (Worksheet.AutoFilter is { IsEnabled: true, Range: { RangeAddress.IsValid: true } filterRange } && filterRange.Intersects(range))
+                return true;
+
             return Worksheet.Tables.Any<XLTable>(table => table != this && table.RangeAddress.IsValid && table.Intersects(range));
         }
 
@@ -3031,7 +3034,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Check that new rows do not move a row of the table or a value below the table out of the sheet. The new rows also must not
-        /// be on cells of a different table.
+        /// be on cells of a different table or of the autofilter of the sheet.
         /// </summary>
         /// <param name="rows">The number of new rows. The check does nothing, if the number is not positive.</param>
         private void ThrowIfNoSpaceBelow(int rows)
@@ -3049,13 +3052,13 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Check that an insert of rows does not put this table on cells of a different table.
+        /// Check that an insert of rows does not put this table on cells of a different table or autofilter.
         /// </summary>
         /// <param name="firstRow">The first new row.</param>
         /// <param name="rows">The number of new rows. All of them become rows of the table.</param>
         /// <param name="firstColumn">The first column of the insert.</param>
         /// <param name="lastColumn">The last column of the insert.</param>
-        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table.</exception>
+        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table or autofilter.</exception>
         internal void ThrowIfNewRowsOverlap(int firstRow, int rows, int firstColumn, int lastColumn)
         {
             var newArea = new Area(firstRow, firstColumn, firstRow + rows - 1, lastColumn);
