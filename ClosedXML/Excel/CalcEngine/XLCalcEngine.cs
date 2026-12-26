@@ -1,4 +1,5 @@
 using ClosedXML.Excel.CalcEngine.Functions;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1245,6 +1246,10 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return XLError.CellReference;
             }
+
+            // A user can write the name of a table without the brackets.
+            if (root is NameNode { Prefix: null } name && FormulaTransformation.IsTable(name.Name, ctx.Workbook, ctx.NameScope ?? (ctx.HasWorksheet ? ctx.Worksheet : null)))
+                root = new StructuredReferenceNode(null, name.Name, StructuredReferenceArea.None, null, null);
 
             if (root is ReferenceNode referenceNode)
             {

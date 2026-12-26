@@ -101,7 +101,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Setter trims the formula and if formula starts with an <c>=</c>, it is removed. If the
         /// formula contains unprefixed future function (e.g. <c>CONCAT</c>), it will be correctly
-        /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
+        /// prefixed (e.g. <c>_xlfn.CONCAT</c>). The name of a table gets the brackets of a file, e.g.
+        /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>.
         /// </remarks>
         /// <value>The formula with A1 references.</value>
         /// <exception cref="InvalidOperationException">
@@ -117,7 +118,8 @@ namespace ClosedXML.Excel
         /// <remarks>
         /// Setter trims the formula and if formula starts with an <c>=</c>, it is removed. If the
         /// formula contains unprefixed future function (e.g. <c>CONCAT</c>), it will be correctly
-        /// prefixed (e.g. <c>_xlfn.CONCAT</c>).
+        /// prefixed (e.g. <c>_xlfn.CONCAT</c>). The name of a table gets the brackets of a file, e.g.
+        /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>.
         /// </remarks>
         /// <value>The formula with R1C1 references.</value>
         /// <exception cref="InvalidOperationException">
