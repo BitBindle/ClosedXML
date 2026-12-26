@@ -161,11 +161,11 @@ internal class XLPivotDataField : IXLPivotValue
         }
         set
         {
-            _pivotTable.RemoveAxisItems();
             if (value is null)
             {
                 SetBaseField(BaseFieldDefaultValue);
                 RemovePivotShowAs();
+                _pivotTable.RemoveAxisItems();
                 return;
             }
 
@@ -175,6 +175,7 @@ internal class XLPivotDataField : IXLPivotValue
             }
 
             SetBaseField(index);
+            _pivotTable.RemoveAxisItems();
         }
     }
 

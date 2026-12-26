@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ClosedXML.Extensions;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
@@ -312,8 +313,12 @@ internal static class PivotTableData
         if (level < 0 || axis.Fields[level].IsDataField || axisItem.FieldItem[level] == XLPivotFieldAxisItem.NoItem)
             return false;
 
-        // A collapsed item shows its subtotal in each layout.
+        // The row or the column can show the result of a selected function, and it is not the value of the item.
         var field = pivotTable.PivotFields[axis.Fields[level]];
+        if (field.Subtotals.Any(static function => function != XLSubtotalFunction.Automatic))
+            return false;
+
+        // A collapsed item shows its subtotal in each layout.
         return !field.Items[axisItem.FieldItem[level]].ShowDetails || (field.SubtotalTop && field.Subtotals.Count == 1);
     }
 }

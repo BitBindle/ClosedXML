@@ -72,6 +72,9 @@ public class GetPivotDataTests
         yield return Create("PvOne", "base item as calculation item", pt => pt.Values.Get(0).CalculationItem = XLPivotCalculationItem.Previous);
         yield return Create("PvOne", "place of the subtotals", pt => pt.RowLabels.Get("Region").SetSubtotalsAtTop(false));
         yield return Create("PvOne", "new subtotal", pt => pt.RowLabels.Get("Region").AddSubtotal(XLSubtotalFunction.Average));
+        yield return Create("PvOne", "hidden grand totals of the rows", pt => pt.SetShowGrandTotalsRows(false));
+        yield return Create("PvOne", "hidden grand totals of the columns", pt => pt.SetShowGrandTotalsColumns(false));
+        yield return Create("PvOne", "hidden items in the subtotals", pt => pt.SetFilteredItemsInSubtotals());
         yield return Create("PvOne", "collapsed items", pt => pt.RowLabels.Get("Region").SetCollapsed(true));
         yield return Create("PvOne", "new report filter", pt => pt.ReportFilters.Add("Product"));
         yield return Create("PvOne", "new place", pt => pt.TargetCell = pt.Worksheet.Cell("D3"));
@@ -119,6 +122,45 @@ public class GetPivotDataTests
             foreach (var cell in workbook.Worksheet("Results").Range("A1:A2").Cells())
                 Assert.AreEqual((XLCellValue)XLError.CellReference, cell.Value);
         }
+    }
+
+    [Test]
+    public void Refused_change_keeps_the_values()
+    {
+        using var wb = Load();
+        var value = wb.Worksheet("PvOne").PivotTables.Single().Values.Single();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => value.SetBaseFieldName("Unknown"));
+
+        Assert.AreEqual(2074.5, wb.Evaluate("GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"East\")"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Subtotal_with_a_selected_function_is_an_error(bool isCollapsed)
+    {
+        const string formula = "GETPIVOTDATA(\"Amount\",PvTwoRowCompact!A3,\"Region\",\"East\")";
+        using var file = GetFile(RecordedResults);
+        using var original = new XLWorkbook(file);
+        Assert.AreEqual(2074.5, original.Evaluate(formula));
+
+        file.Position = 0;
+        PackageEditor.Edit(file, "xl/pivotTables/pivotTable5.xml", xml =>
+        {
+            var definition = XElement.Parse(xml);
+            var field = definition.Element(XName.Get("pivotFields", PackageEditor.Main))!.Elements().First();
+            field.SetAttributeValue("defaultSubtotal", 0);
+            field.SetAttributeValue("avgSubtotal", 1);
+            if (isCollapsed)
+            {
+                foreach (var item in field.Descendants(XName.Get("item", PackageEditor.Main)))
+                    item.SetAttributeValue("sd", 0);
+            }
+
+            return definition.ToString();
+        });
+        using var changed = new XLWorkbook(file);
+        Assert.AreEqual(XLError.CellReference, changed.Evaluate(formula));
     }
 
     [Test]

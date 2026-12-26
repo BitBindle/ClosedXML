@@ -27,6 +27,9 @@ namespace ClosedXML.Excel
         private readonly List<XLPivotConditionalFormat> _conditionalFormats = new();
         private XLPivotCache _cache;
         private int _filterFieldsPageWrap;
+        private bool _filteredItemsInSubtotals;
+        private bool _showGrandTotalsRows = true;
+        private bool _showGrandTotalsColumns = true;
         private XLFilterAreaOrder _filterAreaOrder = XLFilterAreaOrder.DownThenOver;
         private String? _errorValueReplacement;
         private bool _outline = true;
@@ -1220,19 +1223,52 @@ namespace ClosedXML.Excel
         /// <remarks>Also called <em>SubtotalHiddenItems</em>. OLAP only. Option in Excel is grayed
         ///     out and does nothing. The option is un-grayed out when pivot cache is part of data
         ///     model.</remarks>
-        public bool FilteredItemsInSubtotals { get; set; } = false;
+        public bool FilteredItemsInSubtotals
+        {
+            get => _filteredItemsInSubtotals;
+            set
+            {
+                if (_filteredItemsInSubtotals == value)
+                    return;
+
+                _filteredItemsInSubtotals = value;
+                RemoveAxisItems();
+            }
+        }
 
         /// <summary>
         /// A flag indicating whether grand totals should be displayed for the PivotTable rows.
         /// </summary>
         /// <remarks>Also called <em>RowGrandTotals</em>.</remarks>
-        public Boolean ShowGrandTotalsRows { get; set; } = true;
+        public Boolean ShowGrandTotalsRows
+        {
+            get => _showGrandTotalsRows;
+            set
+            {
+                if (_showGrandTotalsRows == value)
+                    return;
+
+                _showGrandTotalsRows = value;
+                RemoveAxisItems();
+            }
+        }
 
         /// <summary>
         /// A flag indicating whether grand totals should be displayed for the PivotTable columns.
         /// </summary>
         /// <remarks>Also called <em>ColumnGrandTotals</em>.</remarks>
-        public Boolean ShowGrandTotalsColumns { get; set; } = true;
+        public Boolean ShowGrandTotalsColumns
+        {
+            get => _showGrandTotalsColumns;
+            set
+            {
+                if (_showGrandTotalsColumns == value)
+                    return;
+
+                _showGrandTotalsColumns = value;
+                RemoveAxisItems();
+            }
+        }
 
         /// <summary>
         /// A flag indicating whether when a field name should be printed on all pages.
