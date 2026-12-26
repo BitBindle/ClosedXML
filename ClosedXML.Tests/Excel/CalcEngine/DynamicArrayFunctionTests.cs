@@ -310,7 +310,7 @@ public class DynamicArrayFunctionTests
 
     [TestCase("XMATCH(REPT(\"a\",256),{\"a\"},2)", true)]
     [TestCase("XMATCH(REPT(\"a\",255),{\"a\"},2)", false)]
-    [TestCase("XLOOKUP(\"a~b\",{\"a\"},{\"a\"},,2)", true)]
+    [TestCase("XLOOKUP(\"a~b\",{\"a\"},{\"a\"},,2)", false)]
     public void Wildcard_that_is_different_in_excel_is_recorded(string formula, bool isRecorded)
     {
         using var wb = new XLWorkbook();

@@ -872,7 +872,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             };
         }
 
-        public static CalcEngineFunction AdaptAddress(Func<CalcContext, double, double, double, bool, string?, ScalarValue> f)
+        public static CalcEngineFunction AdaptAddress(Func<CalcContext, double, double?, double, bool, string?, ScalarValue> f)
         {
             return (ctx, args) =>
             {
@@ -880,6 +880,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg0Converted.TryPickT0(out var arg0, out var err0))
                     return err0;
 
+                var isColumnOmitted = args[1].IsBlank;
                 var arg1Converted = ToNumber(args[1], ctx);
                 if (!arg1Converted.TryPickT0(out var arg1, out var err1))
                     return err1;
@@ -900,7 +901,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                         return err4;
                 }
 
-                return f(ctx, arg0, arg1, arg2, arg3, arg4).ToAnyValue();
+                return f(ctx, arg0, isColumnOmitted ? null : arg1, arg2, arg3, arg4).ToAnyValue();
             };
         }
 
@@ -1074,7 +1075,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))
                     return err2;
 
-                return f(ctx, arg0, arg1, (int)arg2).ToAnyValue();
+                // Only the sign has an effect, so 0.5 is an approximate match.
+                return f(ctx, arg0, arg1, Math.Sign(arg2)).ToAnyValue();
             };
         }
 

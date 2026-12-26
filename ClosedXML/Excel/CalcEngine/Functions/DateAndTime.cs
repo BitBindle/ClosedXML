@@ -83,7 +83,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             month = XLMath.ToLowerWholeNumber(month);
             day = XLMath.ToLowerWholeNumber(day);
 
-            if (month is < -short.MaxValue or >= short.MaxValue)
+            if (year >= 10000 || month is < -short.MaxValue or >= short.MaxValue)
                 return XLError.NumberInvalid;
 
             // Excel behaves out of spec. Spec says 0-99 are interpreted as year + 1900,
@@ -94,12 +94,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Excel buggy implementation :) Should probably return error,
             // but silently changes the result instead.
-            day = Math.Min(day, short.MaxValue);
-            if (day < short.MinValue)
+            if (day is < short.MinValue or > short.MaxValue)
                 day = short.MaxValue;
-
-            if (year > 10000)
-                year = 10000;
 
             // Excel allows months and days outside the normal range, and adjusts the date
             // accordingly.
@@ -107,9 +103,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             year += yearAdjustment;
             month -= yearAdjustment * 12;
 
-            // Year 1 is earliest allowable in both date system. Also avoid the double
-            // to int conversion problems when double is too small. Year after 9999 is beyond the date system.
-            if (year is < 1 or > 9999)
+            // The years of the date system. A 1904 workbook has the same limit here, and a check of the date below.
+            if (year is < 1900 or > 9999)
                 return XLError.NumberInvalid;
 
             var startOfMonth = new DateTime((int)year, (int)month, 1).ToSerialDateTime();
@@ -298,7 +293,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Hour(CalcContext ctx, double serialTime)
         {
-            return GetTimeComponent(ctx, serialTime, static d => d.Hour);
+            return GetTimeComponent(ctx, serialTime, TimeComponent.Hour);
         }
 
         private static ScalarValue IsoWeekNum(CalcContext ctx, double serialDateTime)
@@ -343,7 +338,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Minute(CalcContext ctx, double serialTime)
         {
-            return GetTimeComponent(ctx, serialTime, static d => d.Minute);
+            return GetTimeComponent(ctx, serialTime, TimeComponent.Minute);
         }
 
         private static ScalarValue Month(CalcContext ctx, double serialDateTime)
@@ -396,7 +391,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Second(CalcContext ctx, double serialDate)
         {
-            return GetTimeComponent(ctx, serialDate, static d => d.Second);
+            return GetTimeComponent(ctx, serialDate, TimeComponent.Second);
         }
 
         private static ScalarValue Time(CalcContext ctx, double hour, double minute, double second)
@@ -410,13 +405,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetComponent(second, out var secondFloored))
                 return XLError.NumberInvalid;
 
-            var serialDate = new TimeSpan(hourFloored, minuteFloored, secondFloored).ToSerialDateTime();
-            return serialDate % 1.0;
+            const double secondsInDay = 24 * 60 * 60;
+            var seconds = hourFloored * 3600d + minuteFloored * 60d + secondFloored;
+            return seconds >= 0 ? seconds / secondsInDay % 1.0 : XLError.NumberInvalid;
 
             static bool TryGetComponent(double value, out int truncated)
             {
                 value = XLMath.ToLowerWholeNumber(value);
-                if (value is < 0 or > 32767)
+                if (value is < short.MinValue or > short.MaxValue)
                 {
                     truncated = default;
                     return false;
@@ -800,16 +796,32 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return serialDateTime < 0 ? serialDateTime : Math.Floor(serialDateTime * secondsInDay + 0.5) / secondsInDay;
         }
 
-        private static ScalarValue GetTimeComponent(CalcContext ctx, double serialTime, Func<DateTime, int> component)
+        private enum TimeComponent
         {
-            if (serialTime < 0)
+            Hour,
+            Minute,
+            Second,
+        }
+
+        /// <summary>
+        /// Get a part of the time. The steps are the ones of Excel, because the binary fractions of a time can change the result.
+        /// For example, <c>SECOND(0.9288368055555555)</c> is <c>31</c>.
+        /// </summary>
+        private static ScalarValue GetTimeComponent(CalcContext ctx, double serialTime, TimeComponent component)
+        {
+            const double halfSecond = 0.5 / (24 * 60 * 60);
+            var rounded = serialTime + halfSecond;
+            if (serialTime < 0 || rounded >= ctx.DateSystemUpperLimit)
                 return XLError.NumberInvalid;
 
-            serialTime = RoundToSecond(serialTime);
-            if (serialTime >= ctx.DateSystemUpperLimit)
-                return XLError.NumberInvalid;
+            var hours = (rounded - Math.Floor(rounded)) * 24;
+            var hour = Math.Floor(hours);
+            if (component == TimeComponent.Hour)
+                return hour;
 
-            return component(DateTime.FromOADate(serialTime));
+            var minutes = (hours - hour) * 60;
+            var minute = Math.Floor(minutes);
+            return component == TimeComponent.Minute ? minute : Math.Floor((minutes - minute) * 60);
         }
 
         /// <summary>

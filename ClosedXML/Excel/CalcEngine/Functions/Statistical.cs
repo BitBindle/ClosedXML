@@ -164,6 +164,9 @@ namespace ClosedXML.Excel.CalcEngine
                 return averageAreaError;
 
             var tally = new TallyCriteria();
+            if (Criteria.IsTooLong(selectionCriteria))
+                return XLError.IncompatibleValue;
+
             tally.Add(area, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem));
             return AverageExact(ctx, new[] { averageRange }, tally);
         }
@@ -193,6 +196,9 @@ namespace ClosedXML.Excel.CalcEngine
                 // from AVERAGEIF where areas can have different size.
                 if (tallyArea.RowSpan != selectionArea.RowSpan ||
                     tallyArea.ColumnSpan != selectionArea.ColumnSpan)
+                    return XLError.IncompatibleValue;
+
+                if (Criteria.IsTooLong(selectionCriteria))
                     return XLError.IncompatibleValue;
 
                 tally.Add(selectionArea, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem));
@@ -446,6 +452,9 @@ namespace ClosedXML.Excel.CalcEngine
                 return areaError;
 
             var tally = new TallyCriteria(static _ => 1);
+            if (Criteria.IsTooLong(selectionCriteria))
+                return XLError.IncompatibleValue;
+
             var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
             tally.Add(countArea, criteria);
 
@@ -465,6 +474,9 @@ namespace ClosedXML.Excel.CalcEngine
             var tally = new TallyCriteria(static _ => 1);
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
             {
+                if (Criteria.IsTooLong(selectionCriteria))
+                    return XLError.IncompatibleValue;
+
                 var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
                 if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;

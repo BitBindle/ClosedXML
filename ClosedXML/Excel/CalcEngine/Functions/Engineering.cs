@@ -342,12 +342,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="value">The number, or a text with the digits of the number.</param>
         /// <param name="fromBase">Base of <paramref name="value"/>.</param>
         /// <param name="toBase">Base of the result.</param>
-        /// <param name="places">Minimum number of digits. It has no effect on a negative number.</param>
+        /// <param name="places">Minimum number of digits. A negative number always has 10 digits.</param>
         private static ScalarValue ConvertBase(CalcContext ctx, ScalarValue value, int fromBase, int toBase, double? places)
         {
-            var isValidLength = places is null or (>= 1 and < MaxDigits + 1);
+            // Excel checks the number of digits first, also for a negative number and for an error.
+            if (places is < 1 or >= MaxDigits + 1)
+                return XLError.NumberInvalid;
+
             if (!ToDecimal(ctx, value, fromBase).TryPickNumber(out var number, out var error))
-                return value.IsText && !isValidLength ? XLError.NumberInvalid : error;
+                return error;
 
             var modulus = GetModulus(toBase);
             number = Math.Truncate(number);
@@ -362,9 +365,6 @@ namespace ClosedXML.Excel.CalcEngine
             }
             else if (places is not null)
             {
-                if (!isValidLength)
-                    return XLError.NumberInvalid;
-
                 minimumLength = (int)places.Value;
             }
 

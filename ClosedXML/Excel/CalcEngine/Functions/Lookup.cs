@@ -3,19 +3,18 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Extensions;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
 namespace ClosedXML.Excel.CalcEngine.Functions
 {
-    internal static class Lookup
+    internal static partial class Lookup
     {
         /// <summary>The longest text of INDIRECT.</summary>
         private const int MaxReferenceTextLength = 255;
-
-        /// <summary>The largest count of the characters <c>( { + - @</c> outside quotes in a text of INDIRECT.</summary>
-        private const int MaxReferenceTextLevels = 64;
 
         public static void Register(FunctionRegistry ce)
         {
@@ -61,27 +60,43 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return p[0].ImplicitIntersectionOperator(ctx);
         }
 
-        private static ScalarValue Address(CalcContext ctx, double rowNumber, double columnNumber, double absNumber, bool a1, string? sheetText)
+        private static ScalarValue Address(CalcContext ctx, double rowNumber, double? columnNumber, double absNumber, bool a1, string? sheetText)
         {
-            var row = (int)XLMath.ToWholeNumber(rowNumber);
-            var column = (int)XLMath.ToWholeNumber(columnNumber);
-            var absKind = (int)Math.Truncate(absNumber);
-            if (row < 1 || row > XLHelper.MaxRowNumber || column < 1 || column > XLHelper.MaxColumnNumber || absKind is < 1 or > 4)
+            // An omitted row is 0, but there is no value for an omitted column.
+            if (columnNumber is null)
+                return XLError.IncompatibleValue;
+
+            var row = XLMath.ToLowerWholeNumber(rowNumber);
+            var column = XLMath.ToLowerWholeNumber(columnNumber.Value);
+            var absKind = XLMath.ToLowerWholeNumber(absNumber);
+            if (absKind is < 1 or > 4)
                 return XLError.IncompatibleValue;
 
             var absRow = absKind is 1 or 2;
             var absColumn = absKind is 1 or 3;
+            if (!IsValid(row, XLHelper.MaxRowNumber, a1 || absRow) || !IsValid(column, XLHelper.MaxColumnNumber, a1 || absColumn))
+                return XLError.IncompatibleValue;
+
             var address = a1
-                ? (absColumn ? "$" : "") + XLHelper.GetColumnLetterFromNumber(column) + (absRow ? "$" : "") + row.ToString(CultureInfo.InvariantCulture)
-                : "R" + (absRow ? row.ToString(CultureInfo.InvariantCulture) : $"[{row.ToString(CultureInfo.InvariantCulture)}]") +
-                  "C" + (absColumn ? column.ToString(CultureInfo.InvariantCulture) : $"[{column.ToString(CultureInfo.InvariantCulture)}]");
+                ? $"{(absColumn ? "$" : "")}{XLHelper.GetColumnLetterFromNumber((int)column)}{(absRow ? "$" : "")}{GetText(row)}"
+                : $"R{GetPosition(row, absRow)}C{GetPosition(column, absColumn)}";
 
             if (sheetText is null)
                 return address;
 
-            // Without apostrophes, these names are logical values.
-            var isLogical = bool.TryParse(sheetText, out _);
-            return (isLogical ? sheetText.AlwaysEscapeSheetName() : sheetText.EscapeSheetName()) + "!" + address;
+            // An apostrophe in the name counts twice.
+            const int maxLength = 255;
+            if (sheetText.Length > maxLength || sheetText.Length + sheetText.AsSpan().Count('\'') > maxLength + 1)
+                return XLError.IncompatibleValue;
+
+            return $"{(SheetNameText.NeedsApostrophes(sheetText) ? sheetText.AlwaysEscapeSheetName() : sheetText)}!{address}";
+
+            // A relative position is the distance from the cell of the formula.
+            static bool IsValid(double number, int max, bool isAbsolute) => number <= (isAbsolute ? max : max - 1) && number >= (isAbsolute ? 1 : 1 - max);
+
+            static string GetText(double number) => number.ToString(CultureInfo.InvariantCulture);
+
+            static string GetPosition(double number, bool isAbsolute) => isAbsolute ? GetText(number) : number == 0 ? string.Empty : $"[{GetText(number)}]";
         }
 
         private static AnyValue Choose(CalcContext ctx, double indexNumber, AnyValue[] values)
@@ -136,7 +151,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.IsBlank)
                 lookupValue = 0;
 
-            if (lookupValue.TryPickText(out var lookupText, out _) && lookupText.Length > 255)
+            if (IsTooLong(lookupValue))
                 return XLError.IncompatibleValue;
 
             if (rangeValue.TryPickScalar(out _, out var range))
@@ -290,44 +305,124 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue Indirect(CalcContext ctx, string refText, bool a1)
         {
-            // Excel refuses a text longer than 255 characters. The limit also keeps
-            // the parsing, which runs in the stack of the formula, small.
             if (refText.Length > MaxReferenceTextLength)
+                return XLError.IncompatibleValue;
+
+            if (!IsReferenceText(refText))
                 return XLError.CellReference;
 
-            // Excel allows 64 nested levels of functions. Each of the characters ( + - @ outside
-            // quotes can start a nested level of the parser. The count is a simple estimate of the
-            // depth: it also counts { and characters in brackets, for example in R[-1]C or
-            // Table1[@Col], which do not start a level.
-            // Without the limit, the parser stops with an error for a deep text on a small stack, and the
-            // same text gives a value on a large stack.
-            var levels = 0;
-            char? quote = null;
-            foreach (var c in refText)
-            {
-                if (quote is not null)
-                {
-                    // A doubled quote inside a quoted part closes and opens it again.
-                    if (c == quote)
-                        quote = null;
-                }
-                else if (c is '\'' or '"')
-                {
-                    quote = c;
-                }
-                else if (c is '(' or '{' or '+' or '-' or '@' && ++levels > MaxReferenceTextLevels)
-                {
-                    return XLError.CellReference;
-                }
-            }
+            refText = WithoutOwnWorkbook(refText, ctx.Workbook);
+            if (a1)
+                refText = WithoutLeadingZeros(refText);
 
             return ctx.CalcEngine.EvaluateReferenceText(refText, a1, ctx);
         }
+
+        /// <summary>
+        /// Excel accepts only the text of a reference or a name, not each formula with this result. The check also keeps a text
+        /// with many nested levels from the parser, because the parser can use the whole stack for it.
+        /// </summary>
+        private static bool IsReferenceText(ReadOnlySpan<char> text)
+        {
+            if (text.IsEmpty || text[0] is ' ' or '=')
+                return false;
+
+            var isInApostrophes = false;
+            var brackets = 0;
+            for (var i = 0; i < text.Length; ++i)
+            {
+                var c = text[i];
+                if (c == '\'')
+                {
+                    // In brackets, the apostrophe is the escape of the next character of a column name.
+                    if (brackets > 0)
+                        i++;
+                    else
+                        isInApostrophes = !isInApostrophes;
+                }
+                else if (isInApostrophes)
+                {
+                    continue;
+                }
+                else if (c == '[')
+                {
+                    brackets++;
+                }
+                else if (c == ']')
+                {
+                    brackets--;
+                }
+                else if (brackets == 0 && c is '(' or '{' or '+' or '-' or '@' or '"' or '\t' or '\r' or '\u00A0')
+                {
+                    return false;
+                }
+            }
+
+            var nameEnd = text.IndexOf('!');
+            if (isInApostrophes || brackets != 0)
+                return false;
+
+            // The name of a sheet in apostrophes can have each character.
+            if (text[0] == '\'' || nameEnd < 0)
+                return true;
+
+            // The name of a table column can also have the character.
+            var name = text[..nameEnd];
+            if (name.IsEmpty)
+                return false;
+
+            if (name[0] == '[')
+                name = name[(name.LastIndexOf(']') + 1)..];
+            else if (name.Contains('['))
+                return true;
+
+            // The name of a sheet can start with a digit here, but it can't have the text of a logical value.
+            if (name.IsEmpty || name[0] == '.' || char.GetUnicodeCategory(name[0]) == UnicodeCategory.CurrencySymbol || bool.TryParse(name, out _))
+                return false;
+
+            foreach (var c in name)
+            {
+                // A range of sheets has a colon.
+                if (c != ':' && !SheetNameText.IsNameCharacter(c, false))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Remove the name of the workbook, if it is the one of the formula, e.g. in <c>[Book1.xlsx]Sheet1!A1</c>.
+        /// </summary>
+        private static string WithoutOwnWorkbook(string text, XLWorkbook workbook)
+        {
+            var start = text.StartsWith('\'') ? 1 : 0;
+            var end = text.IndexOf(']');
+            if (end < start || text[start] != '[' || !text.AsSpan(end).Contains('!') || workbook.FilePath is not { } path)
+                return text;
+
+            var isOwn = text.AsSpan(start + 1, end - start - 1).Equals(Path.GetFileName(path.AsSpan()), StringComparison.OrdinalIgnoreCase);
+            return isOwn ? text.Remove(start, end - start + 1) : text;
+        }
+
+        /// <summary>
+        /// Remove the zeros before the row of a cell. Excel reads <c>A01</c> as <c>A1</c>.
+        /// </summary>
+        private static string WithoutLeadingZeros(string text)
+        {
+            var start = text.LastIndexOf('!') + 1;
+            return text.IndexOf('[', start) >= 0 ? text : text[..start] + RowWithLeadingZeros().Replace(text[start..], "$1");
+        }
+
+        [GeneratedRegex(@"(?<![\w.$\\?])(\$?[A-Za-z]{1,3}\$?)0+(?=[1-9][0-9]*(?![\w.\\?]))", RegexOptions.CultureInvariant)]
+        private static partial Regex RowWithLeadingZeros();
 
         private static AnyValue LookupFunction(CalcContext ctx, ScalarValue lookupValue, AnyValue lookupValues, AnyValue? resultValues)
         {
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
+
+            if (IsTooLong(lookupValue))
+                return XLError.IncompatibleValue;
 
             // An error value is the result also for an item that the search does not find. An error in a cell is not.
             if (resultValues is { IsError: true })
@@ -341,35 +436,28 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 ? new ScalarArray(lookupScalar, 1, 1)
                 : lookupMulti;
 
-            if (resultValues is null)
-            {
-                // Array form: a wide array is searched in the first row, otherwise in the first column.
-                // The result is from the last row or column.
-                var searched = lookupArray.Width > lookupArray.Height ? new TransposedArray(lookupArray) : lookupArray;
-                var foundRow = MatchAscending(ctx, lookupValue, searched, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture));
-                if (foundRow == -1)
-                    return XLError.NoValueAvailable;
-
-                return searched[foundRow, searched.Width - 1].ToAnyValue();
-            }
-
-            // Vector form
-            if (lookupArray.Width > 1 && lookupArray.Height > 1)
-                return XLError.NoValueAvailable;
-
-            var lookupVector = lookupArray.Width > 1 ? new TransposedArray(lookupArray) : lookupArray;
-            var index = MatchAscending(ctx, lookupValue, lookupVector, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture));
+            // A wide array is searched in the first row, otherwise in the first column.
+            var searched = lookupArray.Width > lookupArray.Height ? new TransposedArray(lookupArray) : lookupArray;
+            var index = MatchAscending(ctx, lookupValue, searched, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture));
             if (index == -1)
                 return XLError.NoValueAvailable;
 
+            // Without a result vector, the result is from the last row or column.
+            if (resultValues is null)
+                return searched[index, searched.Width - 1].ToAnyValue();
+
             if (resultValues.Value.TryPickArea(out var resultArea, out _))
             {
-                // Excel reads a result vector that is shorter than the lookup vector further in its direction.
-                var down = resultArea.RowSpan > 1 || resultArea.ColumnSpan == 1;
+                if (resultArea.RowSpan > 1 && resultArea.ColumnSpan > 1)
+                    return XLError.NoValueAvailable;
+
+                // Excel reads a result vector that is shorter than the lookup vector further in its direction. A single
+                // cell has the direction of a row.
+                var down = resultArea.RowSpan > 1;
                 var row = resultArea.FirstAddress.RowNumber + (down ? index : 0);
                 var column = resultArea.FirstAddress.ColumnNumber + (down ? 0 : index);
                 if (row > XLHelper.MaxRowNumber || column > XLHelper.MaxColumnNumber)
-                    return XLError.CellReference;
+                    return AnyValue.Blank;
 
                 return ctx.GetCellValue(resultArea.Worksheet, row, column).ToAnyValue();
             }
@@ -384,6 +472,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return resultVector[index, 0].ToAnyValue();
         }
 
+        /// <summary>
+        /// The functions of this class don't accept a longer lookup text, also without a wildcard.
+        /// </summary>
+        private static bool IsTooLong(ScalarValue lookupValue) => lookupValue.IsText && lookupValue.GetText().Length > 255;
+
         private static ScalarValue Match(CalcContext ctx, ScalarValue target, AnyValue lookupArray, int matchType)
         {
             // Only the lookup value is converted to 0, not values in the array
@@ -393,9 +486,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (target.TryPickError(out var error))
                 return error;
 
-            // Excel doesn't accept a lookup text longer than 255 characters.
-            if (target.TryPickText(out var targetText, out _) && targetText.Length > 255)
-                CalculationRecorder.Current?.EngineDifference();
+            if (IsTooLong(target))
+                return XLError.IncompatibleValue;
 
             // A single value is not an array, so there is no search. Excel gives a different error for a text.
             if (!lookupArray.TryPickCollectionArray(out var array, ctx))
@@ -639,7 +731,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValue.IsBlank)
                 lookupValue = 0;
 
-            if (lookupValue.TryPickText(out var lookupText, out _) && lookupText.Length > 255)
+            if (IsTooLong(lookupValue))
                 return XLError.IncompatibleValue;
 
             if (rangeValue.TryPickScalar(out _, out var range))

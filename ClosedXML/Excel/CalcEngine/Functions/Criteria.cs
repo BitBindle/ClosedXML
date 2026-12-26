@@ -11,6 +11,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal class Criteria
 {
+    private const int MaxTextLength = 255;
+
     // Values are ordered by length of a prefix. The longer ones are before sorter ones.
     private static readonly List<(string Prefix, Comparison Comparison)> AllComparisons = new()
     {
@@ -69,6 +71,11 @@ internal class Criteria
         }
     }
 
+    /// <summary>
+    /// Is the criterion a text that a function such as <c>COUNTIF</c> refuses? The operator is a part of the text.
+    /// </summary>
+    internal static bool IsTooLong(ScalarValue criterion) => criterion.IsText && criterion.GetText().Length > MaxTextLength;
+
     internal static Criteria Create(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
     {
         if (criteria.IsText)
@@ -81,8 +88,8 @@ internal class Criteria
             var operandText = criteriaText[prefix.Length..];
             if (CalculationRecorder.Current is { } recorder)
             {
-                // Excel doesn't accept a criterion longer than 255 characters.
-                if (criteriaText.Length > 255)
+                // Only a database function accepts a longer text, and the result of Excel can be different.
+                if (criteriaText.Length > MaxTextLength)
                     recorder.EngineDifference();
 
                 if (LocaleNames.Contains(operandText.Trim()))
@@ -225,12 +232,14 @@ internal class Criteria
 
     private bool EqualsText(string text, string actual)
     {
-        if (new Wildcard(actual).Matches(text))
+        // Without a wildcard, a ~ is a usual character.
+        var hasWildcard = actual.AsSpan().ContainsAny('*', '?');
+        if ((hasWildcard || !actual.Contains('~')) && new Wildcard(actual).Matches(text))
             return true;
 
         // A criterion without a wildcard also matches the texts that the operator = matches, for example ß and ss. A
         // longer criterion never matches.
-        if (actual.Length > 255 || actual.AsSpan().ContainsAny('*', '?', '~'))
+        if (hasWildcard || actual.Length > MaxTextLength)
             return false;
 
         CalculationRecorder.Current?.LocaleOfEquality(text, actual);

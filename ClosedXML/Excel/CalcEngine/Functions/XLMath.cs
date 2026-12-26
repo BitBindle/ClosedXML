@@ -325,11 +325,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (value == 0 && power <= 0)
                 return power == 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
 
-            // The powers of 10 have no rounding error.
-            if (value == 10 && power == Math.Truncate(power))
-                return ToFinite(ToZeroIfSubnormal(Math.Pow(value, power)));
-
-            var positivePower = PowPositive(value, Math.Abs(power));
+            // The positive powers of 10 have no rounding error. Excel uses the exponent as a signed number of 32 bits, so
+            // POWER(10,4294967068) is 1E-228.
+            var size = Math.Abs(power);
+            var positivePower = value == 10 && size == Math.Truncate(size) && size < uint.MaxValue
+                ? ToZeroIfSubnormal(Math.Pow(value, unchecked((int)(uint)size)))
+                : PowPositive(value, size);
             if (power > 0)
                 return ToFinite(positivePower);
 
@@ -341,8 +342,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
         private static double PowPositive(double value, double power)
         {
-            if (power == Math.Truncate(power))
-                return power < uint.MaxValue ? PowBySquares(value, (uint)power) : Math.Pow(value, power);
+            // A larger whole number has the steps of a fraction. A negative number then has no real result.
+            if (power == Math.Truncate(power) && power < uint.MaxValue)
+                return PowBySquares(value, (uint)power);
 
             if (value < 0)
             {
@@ -384,7 +386,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static double ToLowerWholeNumber(double value)
         {
-            return IsNearlyWhole(value, out var nearest) ? nearest : Math.Floor(value);
+            // Excel adds 2^31 to the value. The sum has 21 binary places, or 22 for a negative value. The second part of each
+            // number is from a first round of the sum to 80 bits.
+            const double maxDifference = 1d / (1L << 22) + 1d / (1L << 33);
+            const double maxDifferenceOfNegative = maxDifference / 2;
+            var nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= (value > 0 ? maxDifference : maxDifferenceOfNegative) ? nearest : Math.Floor(value);
         }
 
         private static bool IsNearlyWhole(double value, out double nearest)

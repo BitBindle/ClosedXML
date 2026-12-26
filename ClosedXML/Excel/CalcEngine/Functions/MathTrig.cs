@@ -58,7 +58,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("ATAN", 1, 1, Adapt(Atan), FunctionFlags.Scalar);
             ce.RegisterFunction("ATAN2", 2, 2, Adapt(Atan2), FunctionFlags.Scalar);
             ce.RegisterFunction("ATANH", 1, 1, Adapt(Atanh), FunctionFlags.Scalar);
-            ce.RegisterFunction("BASE", 2, 3, AdaptLastOptional(Base, 1), FunctionFlags.Scalar | FunctionFlags.Future);
+            ce.RegisterFunction("BASE", 2, 3, WithoutLastOmitted(AdaptLastOptional(Base, 1), 2), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
             ce.RegisterFunction("CEILING", 2, 2, Adapt(Ceiling), FunctionFlags.Scalar);
             ce.RegisterFunction("CEILING.PRECISE", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar | FunctionFlags.Future); // Rounds a number up, also a negative number
             ce.RegisterFunction("CEILING.MATH", 1, 3, WithDefaults(AdaptLastTwoOptional(CeilingMath, 1, 0), 1, 1, 0), FunctionFlags.Scalar | FunctionFlags.Future | FunctionFlags.KeepsSingleValue);
@@ -292,6 +292,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Base(CalcContext ctx, double number, double radix, double minLength)
         {
+            // A negative number is an error also above -1.
+            if (number < 0)
+                return XLError.NumberInvalid;
+
             number = Math.Truncate(number);
             radix = Math.Truncate(radix);
             minLength = Math.Truncate(minLength);
@@ -1253,6 +1257,9 @@ namespace ClosedXML.Excel.CalcEngine
                 sumRange = range;
 
             var tally = new TallyCriteria();
+            if (Criteria.IsTooLong(selectionCriteria))
+                return XLError.IncompatibleValue;
+
             var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
 
             // Excel doesn't support anything but area in the syntax, but we need to deal with it somehow.
@@ -1275,6 +1282,9 @@ namespace ClosedXML.Excel.CalcEngine
             var tally = new TallyCriteria();
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
             {
+                if (Criteria.IsTooLong(selectionCriteria))
+                    return XLError.IncompatibleValue;
+
                 var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
                 if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;

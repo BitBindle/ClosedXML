@@ -28,7 +28,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(10.00000024, 10, 10)]
         [TestCase(-10.99999976, -10, -11)]
         [TestCase(-10.9999997616, -11, -11)]
-        [TestCase(-10.0000002, -10, -10)]
+        [TestCase(-10.0000001, -10, -10)]
+        [TestCase(-10.0000002, -10, -11)] // The next lower number has half of the tolerance below zero
         [Issue("20")]
         public void Nearly_whole_number_is_whole_number(double value, double whole, double lowerWhole)
         {

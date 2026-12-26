@@ -38,7 +38,7 @@ internal class ArrayLookupTests
     [TestCase("XMATCH(9,{TRUE;\"a\";3},1,-2)", 2)]
     [TestCase("XMATCH(9,{TRUE;\"a\";3},-1,-2)", 3)]
     [TestCase("XMATCH(2,{1;2;2;2;3},0,2)", 2)]
-    [TestCase("XMATCH(2,{3;2;2;2;1},0,-2)", 2)]
+    [TestCase("XMATCH(2,{3;2;2;2;1},0,-2)", 4)]
     [TestCase("XMATCH(Z1,{3;2;1},-1,-2)", 1)] // All values are smaller than a blank value
     [TestCase("XMATCH(Z1,{3;2;1},1,-2)", XLError.NoValueAvailable)]
     [TestCase("XMATCH(Z1,{3;2;1},0,-2)", XLError.NoValueAvailable)]
@@ -66,7 +66,7 @@ internal class ArrayLookupTests
     [TestCase("XMATCH(8,A5:A9,1,-1)", 5)]
     [TestCase("XMATCH(8,A6:A9,1,2)", 2)]
     [TestCase("XMATCH(2,A6:A9,-1,-2)", XLError.NoValueAvailable)] // A blank value is not smaller
-    [TestCase("XMATCH(8,A6:A9,1,-2)", XLError.NoValueAvailable)]
+    [TestCase("XMATCH(8,A6:A9,1,-2)", 4)] // A blank value is larger also in the descending order
     [TestCase("XLOOKUP(Z1,A1:A4,B1:B4,,-1)", 2)]
     [TestCase("XLOOKUP(8,A1:C1,A1:C1,\"none\",1)", 0)] // The found cell is blank
     public void Blank_value_is_largest_value(string formula, object expected)

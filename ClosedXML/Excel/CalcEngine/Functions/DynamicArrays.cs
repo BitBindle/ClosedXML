@@ -302,8 +302,8 @@ internal static class DynamicArrays
         if (lookupArray.Width > 1 && lookupArray.Height > 1)
             return XLError.IncompatibleValue;
 
-        var matchMode = Math.Truncate(matchNumber);
-        var searchMode = Math.Truncate(searchNumber);
+        var matchMode = XLMath.ToLowerWholeNumber(matchNumber);
+        var searchMode = XLMath.ToLowerWholeNumber(searchNumber);
         if (matchMode is not (-1 or 0 or 1 or 2 or 3) || searchMode is not (-2 or -1 or 1 or 2))
             return XLError.IncompatibleValue;
 
@@ -418,45 +418,34 @@ internal static class DynamicArrays
 
     /// <summary>
     /// Find an item with a binary search. The caller promises that the items are sorted. If they are not, the result
-    /// depends on the items that the search compares, so the search compares the same items as Excel.
+    /// depends on the items that the search compares, so the search compares the same items as Excel. A blank item is the
+    /// largest value also in the descending order.
     /// </summary>
     private static int FindSortedItem(CalcContext ctx, ScalarValue target, Array items, int matchMode, bool descending)
     {
         var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
-
-        // At the end, low is the first item that is not before the target.
         var found = -1;
+        var nearest = -1;
         var low = 0;
         var high = items.Height - 1;
         while (low <= high)
         {
             ctx.ThrowIfCancelled();
             var middle = low + (high - low) / 2;
-            var comparison = CompareItems(comparer, items[middle, 0], target, descending);
-            if (comparison < 0)
-            {
-                low = middle + 1;
-                continue;
-            }
-
-            // An equal item can also be before this one.
+            var comparison = Math.Sign(comparer.Compare(items[middle, 0], target));
             if (comparison == 0)
                 found = middle;
+            else if (comparison == matchMode)
+                nearest = middle;
 
-            high = middle - 1;
+            // The ascending search finds the first one of equal items, and the descending search finds the last one.
+            if (comparison < 0 == descending)
+                high = middle - 1;
+            else
+                low = middle + 1;
         }
 
-        if (found >= 0 || matchMode == 0)
-            return found;
-
-        // The items before the target are smaller in the ascending order and larger in the descending order.
-        // A blank target is larger than all items, also when it is after them. So the first item is the nearest one.
-        var nearest = target.IsBlank && descending ? 0 : (matchMode < 0) == descending ? low : low - 1;
-        if (nearest < 0 || nearest >= items.Height)
-            return -1;
-
-        // The blank items are after the target also in the descending order, but they are not smaller.
-        return Math.Sign(comparer.Compare(items[nearest, 0], target)) == matchMode ? nearest : -1;
+        return found >= 0 ? found : nearest;
     }
 
     /// <summary>
