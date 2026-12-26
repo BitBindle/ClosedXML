@@ -719,10 +719,10 @@ namespace ClosedXML.Excel.CalcEngine
             var hasEvenCount = allNumbers.Count % 2 == 0;
             if (hasEvenCount)
             {
-                // The sum can be infinite, e.g. for 1.7E308 and 1.7E308.
+                // Excel adds half of the difference. The half of the sum can have a different last digit.
                 var (lower, upper) = (allNumbers[halfIndex - 1], allNumbers[halfIndex]);
-                var sum = lower + upper;
-                return double.IsFinite(sum) ? sum / 2 : lower + (upper - lower) / 2;
+                var difference = upper - lower;
+                return double.IsFinite(difference) ? lower + difference / 2 : (lower + upper) / 2;
             }
 
             return allNumbers[halfIndex];
@@ -784,33 +784,19 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static OneOf<List<double>, XLError> GetModes(CalcContext ctx, Span<AnyValue> args)
         {
+            // The errors of single values and single cells come before the errors in arrays and larger areas.
+            foreach (var arg in args)
+            {
+                if (GetModeArgumentError(ctx, arg) is { } argumentError)
+                    return argumentError;
+            }
+
             var numbers = new List<double>();
             foreach (var arg in args)
             {
-                // A blank argument and a single cell without a number are errors. All other values that are not numbers
-                // have no effect.
-                IEnumerable<ScalarValue> values;
-                bool mustBeNumber;
-                if (arg.TryPickScalar(out var scalar, out var collection))
-                {
-                    values = [scalar];
-                    mustBeNumber = scalar.IsBlank;
-                }
-                else if (collection.TryPickT0(out var array, out var reference))
-                {
-                    values = array;
-                    mustBeNumber = false;
-                }
-                else if (reference.TryGetSingleCellValue(out var cellValue, ctx))
-                {
-                    values = [cellValue];
-                    mustBeNumber = true;
-                }
-                else
-                {
-                    values = ctx.GetNonBlankValues(reference);
-                    mustBeNumber = false;
-                }
+                IEnumerable<ScalarValue> values = !arg.TryPickScalar(out var scalar, out var collection)
+                    ? collection.TryPickT0(out var array, out var reference) ? array : ctx.GetNonBlankValues(reference)
+                    : [scalar];
 
                 foreach (var value in values)
                 {
@@ -820,12 +806,31 @@ namespace ClosedXML.Excel.CalcEngine
 
                     if (value.TryPickNumber(out var number))
                         numbers.Add(number);
-                    else if (mustBeNumber)
-                        return XLError.IncompatibleValue;
                 }
             }
 
             return GetModes(numbers);
+        }
+
+        /// <summary>
+        /// A blank argument, a single cell without a number, a union and a range of sheets are errors. All other values that
+        /// are not numbers have no effect.
+        /// </summary>
+        private static XLError? GetModeArgumentError(CalcContext ctx, in AnyValue arg)
+        {
+            if (arg.TryPickScalar(out var scalar, out var collection))
+                return scalar.TryPickError(out var error) ? error : scalar.IsBlank ? XLError.IncompatibleValue : null;
+
+            if (collection.TryPickT0(out _, out var reference))
+                return null;
+
+            if (reference.Areas.Count > 1)
+                return reference.AreasError;
+
+            if (!reference.TryGetSingleCellValue(out var cellValue, ctx) || cellValue.IsNumber)
+                return null;
+
+            return cellValue.TryPickError(out var cellError) ? cellError : XLError.IncompatibleValue;
         }
 
         private static OneOf<List<double>, XLError> GetModes(List<double> numbers)
