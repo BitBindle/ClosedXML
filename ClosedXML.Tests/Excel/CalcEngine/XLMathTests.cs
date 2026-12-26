@@ -123,5 +123,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.IsTrue(XLMath.RoundUp(value, digits).TryPickT0(out var rounded, out _));
             return rounded;
         }
+
+        [Test]
+        public void Very_small_numbers_with_different_digits_are_not_equal()
+        {
+            const double number = 1.2E-310;
+
+            Assert.AreEqual(-1, XLMath.CompareAt15Digits(number, Math.BitIncrement(number)));
+        }
     }
 }

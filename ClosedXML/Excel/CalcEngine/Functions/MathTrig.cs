@@ -647,6 +647,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (number == whole)
                 return number;
 
+            // A very small negative number is zero, as in SIGN.
+            if (XLMath.IsZeroAsLogical(Math.Abs(number)))
+                return 0;
+
             // Excel uses 15 significant digits of a number below 1E15, so INT(3-2^-51) is 3.
             const double maxNumber = 1e15;
             if (Math.Abs(number) < maxNumber)
@@ -810,7 +814,7 @@ namespace ClosedXML.Excel.CalcEngine
             const double maxQuotient = 1125900000000;
 
             divisor = XLMath.ToZeroIfSubnormal(divisor);
-            if (divisor == 0)
+            if (divisor == 0 || !double.IsFinite(divisor))
                 return XLError.DivisionByZero;
 
             var quotient = number / divisor;
@@ -940,7 +944,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return Math.Truncate(dividend / divisor) + 0.0;
+            return double.IsFinite(divisor) ? Math.Truncate(dividend / divisor) + 0.0 : XLError.NumberInvalid;
         }
 
         private static ScalarValue Radians(double angle)

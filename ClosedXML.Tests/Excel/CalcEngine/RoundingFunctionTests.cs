@@ -41,6 +41,10 @@ public class RoundingFunctionTests
     [TestCase("INT({0})", -3.0000000000000004, 0, -3)]
     [TestCase("INT({0})", 4503599627370495.5, 0, 4503599627370495)]
     [TestCase("INT({0})", -1125899906842623.875, 0, -1125899906842625)]
+    [TestCase("INT({0})", -2.2250738585072014E-308, 0, -1)]
+    [TestCase("INT({0})", -1.390671161567E-309, 0, -1)] // This is -2^-1026
+    [TestCase("INT({0})", -1.39067116156E-309, 0, 0)]
+    [TestCase("INT({0})", 2.2250738585072014E-308, 0, 0)]
     public void Result_has_the_rounding_of_Excel(string formula, double first, double second, double expected)
     {
         Assert.AreEqual(expected, Calculate(formula, first, second));
@@ -64,6 +68,8 @@ public class RoundingFunctionTests
     [TestCase("TRUNC(1E999)", XLError.NumberInvalid)]
     [TestCase("INT(1E999)", XLError.NumberInvalid)]
     [TestCase("MOD(1E999,2)", XLError.NumberInvalid)]
+    [TestCase("MOD(5,1E999)", XLError.DivisionByZero)]
+    [TestCase("QUOTIENT(5,1E999)", XLError.NumberInvalid)]
     [TestCase("CEILING(1E999,2)", XLError.NumberInvalid)]
     [TestCase("FLOOR(1E999,2)", XLError.NumberInvalid)]
     [TestCase("MROUND(1E999,2)", XLError.NumberInvalid)]

@@ -70,7 +70,7 @@ internal readonly struct SignificantDigits
     internal double Round(int count)
     {
         var unit = PowersOf10[Count - count];
-        return ToDouble((_digits + unit / 2) / unit * unit);
+        return XLMath.ToZeroIfSubnormal(ToDouble((_digits + unit / 2) / unit * unit));
     }
 
     /// <summary>
@@ -82,7 +82,7 @@ internal readonly struct SignificantDigits
     {
         var rest = _digits % PowersOf10[Count - count];
         isExact = rest == 0;
-        return ToDouble(_digits - rest);
+        return XLMath.ToZeroIfSubnormal(ToDouble(_digits - rest));
     }
 
     internal double ToDouble() => ToDouble(_digits);
@@ -101,7 +101,7 @@ internal readonly struct SignificantDigits
         {
             Span<char> text = stackalloc char[32];
             text.TryWrite(CultureInfo.InvariantCulture, $"{digits}E{exponent}", out var length);
-            size = XLMath.ToZeroIfSubnormal(double.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture));
+            size = double.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
         }
 
         // The result has no negative zero.

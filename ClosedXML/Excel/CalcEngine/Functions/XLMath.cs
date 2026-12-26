@@ -273,7 +273,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             var count = ToDirectedPlaces(places, out var isInRange);
             var lower = RoundDown(value, count, out var isExact);
-            if (isExact || IsZeroAsLogical(RoundTo15Digits(value) - lower))
+            if (isExact || IsZeroAsLogical(ToZeroIfSubnormal(RoundTo15Digits(value)) - lower))
                 return lower;
 
             // Excel adds nothing if the number of places is too large. The smallest normal power of 10 is 1E-307.
