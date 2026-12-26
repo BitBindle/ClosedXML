@@ -900,5 +900,21 @@ namespace ClosedXML.Tests
                 CollectionAssert.AreEqual(expectedData, savedData.ToArray());
             }
         }
+
+        // The box has 1440 x 720 units. The first file has 1440 units per inch. The second file has no placeable header, so 96 units are
+        // one inch.
+        [TestCase("D7CDC69A00000000 0000A005D002A005 00000000 0000 010009000003 0C000000 0000 00000000 0000", 96, 48)]
+        [TestCase("010009000003 11000000 0000 05000000 0000 050000000C02 D002 A005 03000000 0000", 1440, 720)]
+        [Issue("410")]
+        public void Wmf_picture_has_its_size_at_the_resolution_of_the_workbook(string hexadecimal, int width, int height)
+        {
+            using var stream = new MemoryStream(Convert.FromHexString(hexadecimal.Replace(" ", "")));
+            using var wb = new XLWorkbook(new LoadOptions { Dpi = new System.Drawing.Point(96, 96) });
+
+            var picture = wb.AddWorksheet().AddPicture(stream);
+
+            Assert.AreEqual(width, picture.Width);
+            Assert.AreEqual(height, picture.Height);
+        }
     }
 }

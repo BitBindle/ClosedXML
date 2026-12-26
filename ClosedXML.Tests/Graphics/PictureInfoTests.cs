@@ -107,18 +107,18 @@ namespace ClosedXML.Tests.Graphics
         [Test]
         public void CanReadWmfWithPlaceableHeader()
         {
-            AssertVectorImage("SampleImagePlaceableWmf.wmf", XLPictureFormat.Wmf, new Size(1000, 500));
+            AssertVectorImage("SampleImagePlaceableWmf.wmf", XLPictureFormat.Wmf, new Size(9997, 4997));
         }
 
         [Test]
         public void CanReadWmfWithOriginalHeader()
         {
-            AssertVectorImage("SampleImageOriginalWmf.wmf", XLPictureFormat.Wmf, new Size(12496, 6247));
+            AssertVectorImage("SampleImageOriginalWmf.wmf", XLPictureFormat.Wmf, new Size(124963, 62468));
         }
 
         // The headers are correct, but the checksum is 0. The second file has no units per inch, so its size is in a record.
-        [TestCase("D7CDC69A00000000 0000A005D002A005 00000000 0000 010009000003 0C000000 0000 00000000 0000", 254, 127)]
-        [TestCase("D7CDC69A00000000 0000A005D0020000 00000000 0000 010009000003 11000000 0000 05000000 0000 050000000C02 3000 6000 03000000 0000", 254, 127)]
+        [TestCase("D7CDC69A00000000 0000A005D002A005 00000000 0000 010009000003 0C000000 0000 00000000 0000", 2540, 1270)]
+        [TestCase("D7CDC69A00000000 0000A005D0020000 00000000 0000 010009000003 11000000 0000 05000000 0000 050000000C02 3000 6000 03000000 0000", 2540, 1270)]
         [Issue("400")]
         public void Wmf_with_wrong_checksum_has_a_size(string hexadecimal, int width, int height)
         {

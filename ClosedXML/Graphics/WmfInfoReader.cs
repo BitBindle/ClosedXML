@@ -105,8 +105,11 @@ namespace ClosedXML.Graphics
         private static short GetS16LE(Span<byte> s, int i)
             => (short)(s[i + 0] | (s[i + 1] << 8));
 
+        /// <summary>
+        /// Convert logical units to the unit 0.01 mm.
+        /// </summary>
         private static int ToHiMetric(int size, double unitsPerInch) =>
-            (int)Math.Round(size / unitsPerInch * 254d, MidpointRounding.AwayFromZero);
+            (int)Math.Round(size / unitsPerInch * 2540d, MidpointRounding.AwayFromZero);
 
         private sealed class PlaceableHeader
         {
