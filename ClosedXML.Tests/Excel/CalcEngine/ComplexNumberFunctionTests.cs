@@ -49,8 +49,8 @@ public class ComplexNumberFunctionTests
         Assert.That((double)Evaluate($"IMABS(IMSUB({formula},\"{expected}\"))"), Is.EqualTo(0).Within(2E-15));
     }
 
-    // The value of an intermediate step is larger than the largest number. The parts of the first two results are above 1E308,
-    // so the text of such a result is not a number for another function.
+    // The value of an intermediate step is larger than the largest number. At least one part of each result is above 1E308,
+    // so the text of the result is not a number for another function.
     [TestCase("IMEXP(\"709.9+0.8i\")", "1.40832437478")]
     [TestCase("IMSIN(\"1-710.5i\")", "1.54966756076")]
     public void Result_near_the_largest_number_is_not_an_error(string formula, string expectedDigits)
@@ -59,6 +59,7 @@ public class ComplexNumberFunctionTests
         Assert.AreEqual(XLError.NumberInvalid, Evaluate($"IMABS({formula})"));
     }
 
+    // The value of an intermediate step is larger than the largest number.
     [TestCase("IMCOS(\"709.5i\")", "6.77493159657316E+307")]
     [TestCase("IMPOWER(\"9E307+9E307i\",0.5)", "1.04230326828035E+154+4.31736149827522E+153i")]
     public void Large_result_is_not_an_error(string formula, string expected)
@@ -297,6 +298,10 @@ public class ComplexNumberFunctionTests
     [TestCase("de-DE", "IFERROR(IMSUM(\"1.5-2.5i\",1),\"error\")", "error")]
     [TestCase("sv-SE", "COMPLEX(-1.5,-2.5)", "-1,5-2,5i")]
     [TestCase("sv-SE", "IMSUM(\"-1,5-2,5E-3i\",0)", "-1,5-0,0025i")]
+    [TestCase("sv-SE", "COMPLEX(1.5E-20,-1.5E+21)", "1,5E-20-1,5E+21i")]
+    [TestCase("sv-SE", "IMSUM(COMPLEX(1.5E-20,-1.5E+21),0)", "1,5E-20-1,5E+21i")]
+    [TestCase("he-IL", "COMPLEX(-1.5E-20,1.5E+21)", "-1.5E-20+1.5E+21i")]
+    [TestCase("he-IL", "IMSUM(COMPLEX(-1.5E-20,1.5E+21),0)", "-1.5E-20+1.5E+21i")]
     public void Decimal_separator_depends_on_culture(string culture, string formula, string expected)
     {
         var previous = CultureInfo.CurrentCulture;
@@ -398,6 +403,8 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSIN(\"-134217728+0.1i\")")]
     [TestCase("IMTAN(\"1e100+1e-100i\")")]
     [TestCase("IMCOT(\"134217728-0.1i\")")]
+    [TestCase("IMCSC(\"134217728-0.1i\")")]
+    [TestCase("IMSEC(\"-134217728+0.1i\")")]
     [Issue("373")]
     public void Real_part_of_a_trigonometric_function_has_the_limit_of_an_angle(string formula)
     {

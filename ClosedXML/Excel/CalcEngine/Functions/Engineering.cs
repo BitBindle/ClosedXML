@@ -61,7 +61,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMCOS", 1, 1, AdaptAngle(static z => z.Cos()), FunctionFlags.Scalar); // Returns the cosine of a complex number
             ce.RegisterFunction("IMCOSH", 1, 1, AdaptComplex(static z => z.Cosh()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic cosine of a complex number
             ce.RegisterFunction("IMCOT", 1, 1, AdaptAngle(static z => z.Cot()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cotangent of a complex number
-            ce.RegisterFunction("IMCSC", 1, 1, AdaptComplex(static z => z.Csc()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cosecant of a complex number
+            ce.RegisterFunction("IMCSC", 1, 1, AdaptAngle(static z => z.Csc()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the cosecant of a complex number
             ce.RegisterFunction("IMCSCH", 1, 1, AdaptComplex(static z => z.Csch()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic cosecant of a complex number
             ce.RegisterFunction("IMDIV", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => y.IsZero ? null : x.Divide(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the quotient of two complex numbers
             ce.RegisterFunction("IMEXP", 1, 1, AdaptComplex(static z => z.Exp()), FunctionFlags.Scalar); // Returns the exponential of a complex number
@@ -71,7 +71,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMPOWER", 2, 2, WithoutOmitted(ImPower), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns a complex number raised to an integer power
             ce.RegisterFunction("IMPRODUCT", 1, 255, WithoutOmitted(AdaptComplexList(static (x, y, suffix) => x.Multiply(y, suffix))), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the product of from 2 to 255 complex numbers
             ce.RegisterFunction("IMREAL", 1, 1, AdaptComplex(static z => z.Real), FunctionFlags.Scalar); // Returns the real coefficient of a complex number
-            ce.RegisterFunction("IMSEC", 1, 1, AdaptComplex(static z => z.Sec()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the secant of a complex number
+            ce.RegisterFunction("IMSEC", 1, 1, AdaptAngle(static z => z.Sec()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the secant of a complex number
             ce.RegisterFunction("IMSECH", 1, 1, AdaptComplex(static z => z.Sech()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic secant of a complex number
             ce.RegisterFunction("IMSIN", 1, 1, AdaptAngle(static z => z.Sin()), FunctionFlags.Scalar); // Returns the sine of a complex number
             ce.RegisterFunction("IMSINH", 1, 1, AdaptComplex(static z => z.Sinh()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic sine of a complex number

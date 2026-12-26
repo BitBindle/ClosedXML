@@ -41,8 +41,6 @@ internal readonly struct ComplexNumber
 
     internal bool IsZero => Real == 0 && Imaginary == 0;
 
-    internal bool IsFinite => double.IsFinite(Real) && double.IsFinite(Imaginary);
-
     /// <summary>
     /// The distance from zero. It is always finite, because a number of a text is below 1E308, and a number of a cell has only one part.
     /// </summary>
@@ -241,10 +239,13 @@ internal readonly struct ComplexNumber
         var exponentIndex = text.IndexOf('E');
         var exponent = int.Parse(text[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
         var digitCount = text[..exponentIndex].TrimEnd('0').Length - 1;
-        var hasExponent = exponent >= maxIntegerDigits || Math.Max(digitCount, 1) - 1 - exponent > maxDecimalPlaces;
-        return hasExponent
-            ? sign + rounded.ToString("0.##############E+00", culture)
-            : sign + decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture).ToString("0.###################", culture);
+        var hasExponent = exponent >= maxIntegerDigits || digitCount - 1 - exponent > maxDecimalPlaces;
+        var digits = hasExponent
+            ? rounded.ToString("0.##############E+00", CultureInfo.InvariantCulture)
+            : decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture).ToString("0.###################", CultureInfo.InvariantCulture);
+
+        // Only the decimal separator depends on the culture. The sign of an exponent is always an ASCII character.
+        return sign + digits.Replace(".", culture.NumberFormat.NumberDecimalSeparator);
     }
 
     #endregion
