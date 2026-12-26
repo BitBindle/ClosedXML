@@ -86,6 +86,37 @@ namespace ClosedXML.Excel.CalcEngine
             _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { LambdaParameter = lambdaParameter });
         }
 
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.RefusesRanges"/> for functions of the former Analysis ToolPak. The functions
+        /// also refuse a range of sheets.
+        /// </summary>
+        public void RefuseRanges(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].RefusesRanges = true;
+
+            RefuseSheetRanges(XLError.IncompatibleValue, functionNames);
+        }
+
+        /// <summary>
+        /// Refuse ranges as <see cref="RefuseRanges"/> does, but not in one parameter.
+        /// </summary>
+        public void RefuseRangesExcept(int intersectedParameter, params ReadOnlySpan<string> functionNames)
+        {
+            RefuseRanges(functionNames);
+            foreach (var functionName in functionNames)
+                _func[functionName].IntersectedParameter = intersectedParameter;
+        }
+
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.SheetRangeError"/> for functions.
+        /// </summary>
+        public void RefuseSheetRanges(XLError error, params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].SheetRangeError = error;
+        }
+
         public bool TryGetFunc(string name, out int paramMin, out int paramMax)
         {
             if (_func.TryGetValue(name, out var func))

@@ -1073,13 +1073,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg0Converted.TryPickT0(out var arg0, out var err0))
                     return err0;
 
+                if (arg0.TryPickError(out var error))
+                    return error;
+
+                // An error value is the result, but an error in a cell is only an item of the array.
                 var arg1 = args[1];
+                if (arg1.IsError)
+                    return arg1;
+
                 var arg2 = 1.0;
                 if (args.Length > 2 && !ToNumber(args[2], ctx).TryPickT0(out arg2, out var typeError))
                 {
-                    if (arg0.TryPickError(out var error))
-                        return error;
-
                     return IsCellWithError(args[2], ctx) ? XLError.CellReference : typeError;
                 }
 
@@ -1256,6 +1260,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 if (!ToScalarValue(args[0], ctx).TryPickT0(out var lookupValue, out var error) || lookupValue.TryPickError(out error))
                     return error;
+
+                // An error value is the result, but an error in a cell is only an item of the table.
+                if (args[1].IsError)
+                    return args[1];
 
                 var isNumber = ToNumber(args[2], ctx).TryPickT0(out var number, out error);
                 if (!isNumber && !IsCellWithError(args[2], ctx))

@@ -30,6 +30,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("SHEET", 0, 1, Sheet, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("SHEETS", 0, 1, Sheets, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
             ce.RegisterFunction("TYPE", 1, 1, Adapt(Type), FunctionFlags.Range, AllowRange.All);
+
+            ce.RefuseSheetRanges(XLError.IncompatibleValue, "N");
         }
 
         /// <summary>
@@ -213,6 +215,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue IsFormula(CalcContext ctx, Span<AnyValue> args)
         {
+            if (args[0].TryPickReference(out var reference, out _) && reference.IsThreeDimensional)
+                return XLError.IncompatibleValue;
+
             // The parameter is a single value, but the function needs the reference and not the value of the cell.
             var value = ctx.IsArrayCalculation ? args[0] : args[0].ImplicitIntersection(ctx);
             return MapFormulas(ctx, value, false, static (_, _, _) => true);

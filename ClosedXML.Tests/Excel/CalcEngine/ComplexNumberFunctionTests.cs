@@ -308,8 +308,8 @@ public class ComplexNumberFunctionTests
     {
         using var wb = new XLWorkbook();
         var ws = AddSheet(wb);
-        ws.Range("D1:D3").FormulaArrayA1 = "IMPRODUCT(IMSUB(A1:A3,1))";
-        ws.Range("E1:E3").FormulaArrayA1 = "IMSUB(A1:A3,1)";
+        ws.Range("D1:D3").FormulaArrayA1 = "IMPRODUCT(IMSUB(+A1:A3,1))";
+        ws.Range("E1:E3").FormulaArrayA1 = "IMSUB(+A1:A3,1)";
         ws.Range("F1:G1").FormulaArrayA1 = "COMPLEX({1,2},3)";
         Assert.AreEqual("i", ws.Cell("E1").GetString());
         Assert.AreEqual("1", ws.Cell("E2").GetString());
@@ -319,8 +319,8 @@ public class ComplexNumberFunctionTests
         Assert.AreEqual("2+3i", ws.Cell("G1").GetString());
 
         // A blank cell of an array is 0, but an omitted argument is not.
-        ws.Range("H1:H2").FormulaArrayA1 = "IMSUB(A3:A4,1)";
-        ws.Range("I1:I2").FormulaArrayA1 = "IMSUB(A3:A4,)";
+        ws.Range("H1:H2").FormulaArrayA1 = "IMSUB(+A3:A4,1)";
+        ws.Range("I1:I2").FormulaArrayA1 = "IMSUB(+A3:A4,)";
         Assert.AreEqual("5i", ws.Cell("H1").GetString());
         Assert.AreEqual("-1", ws.Cell("H2").GetString());
         Assert.AreEqual(XLError.NoValueAvailable, ws.Cell("I2").Value);
