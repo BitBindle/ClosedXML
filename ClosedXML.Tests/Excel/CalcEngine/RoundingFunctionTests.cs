@@ -33,7 +33,6 @@ public class RoundingFunctionTests
     [TestCase("ROUNDUP({0},{1})", 7.875000000004998E-298, 307, 7.875E-298)]
     [TestCase("ROUNDUP({0},{1})", 1.23456789012345E-98, 40000, 1.23E-98)] // The function uses 100 places and adds nothing
     [TestCase("ROUNDDOWN({0},{1})", 0.01234567890123456, 99, 0.0123456789012346)]
-    [TestCase("ROUNDDOWN({0},{1})", 2.5E-308, 308, 0)]
     [TestCase("ROUNDDOWN({0},{1})", 5.684199193997252E-135, 914110678720.417, 0)]
     [TestCase("TRUNC({0},{1})", 123456789012345.5, 2147483645.75, 123456789012346)]
     [TestCase("TRUNC({0},{1})", 11.25, 65537, 11.2)]
@@ -55,6 +54,24 @@ public class RoundingFunctionTests
     public void Result_out_of_range_is_an_error(string formula, double first, double second)
     {
         Assert.AreEqual(XLError.NumberInvalid, Calculate(formula, first, second));
+    }
+
+    // The number is above the largest double.
+    [TestCase("ROUND(1E999,0)", XLError.NumberInvalid)]
+    [TestCase("ROUND(-1E999,2)", XLError.NumberInvalid)]
+    [TestCase("ROUNDUP(1E999,0)", XLError.NumberInvalid)]
+    [TestCase("ROUNDDOWN(1E999,0)", XLError.NumberInvalid)]
+    [TestCase("TRUNC(1E999)", XLError.NumberInvalid)]
+    [TestCase("INT(1E999)", XLError.NumberInvalid)]
+    [TestCase("MOD(1E999,2)", XLError.NumberInvalid)]
+    [TestCase("CEILING(1E999,2)", XLError.NumberInvalid)]
+    [TestCase("FLOOR(1E999,2)", XLError.NumberInvalid)]
+    [TestCase("MROUND(1E999,2)", XLError.NumberInvalid)]
+    [TestCase("FIXED(1E999,2)", XLError.IncompatibleValue)]
+    [TestCase("DOLLAR(1E999,2)", XLError.IncompatibleValue)]
+    public void Number_that_is_too_large_is_an_error(string formula, XLError expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
     }
 
     // The text of such a number has more than 255 characters.

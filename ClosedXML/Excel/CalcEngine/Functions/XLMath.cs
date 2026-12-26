@@ -285,14 +285,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return lower;
 
             // Excel adds the unit to the binary number, so ROUNDUP(-1.125,2) is -1.1300000000000001.
-            return lower + Math.CopySign(double.Parse($"1E{-count}", CultureInfo.InvariantCulture), value);
+            Span<char> unitText = stackalloc char[MaxDoubleTextLength];
+            unitText.TryWrite(CultureInfo.InvariantCulture, $"1E{-count}", out var length);
+            return lower + Math.CopySign(double.Parse(unitText[..length], NumberStyles.Float, CultureInfo.InvariantCulture), value);
         }
 
         private static double RoundDown(double value, int places, out bool isExact)
         {
+            // A number in a formula can be too large, e.g. 1E999. It has no digits.
             isExact = true;
-            if (value == 0)
-                return 0;
+            if (value == 0 || !double.IsFinite(value))
+                return value;
 
             var digits = SignificantDigits.Read(value);
             var kept = Math.Clamp(places + digits.Magnitude + 1, 0, SignificantDigits.Count);
@@ -418,6 +421,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             if (value == 0 || double.IsSubnormal(value))
                 return 0;
+
+            // A number in a formula can be too large, e.g. 1E999. It has no digits.
+            if (!double.IsFinite(value))
+                return value;
 
             var digits = SignificantDigits.Read(value);
 
