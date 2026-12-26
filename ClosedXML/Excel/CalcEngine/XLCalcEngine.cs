@@ -1314,6 +1314,7 @@ namespace ClosedXML.Excel.CalcEngine
             ArrayShape.Register(fr);
             MathTrig.Register(fr);
             Text.Register(fr);
+            Phonetics.Register(fr);
             RegularExpressions.Register(fr);
             XmlFilter.Register(fr);
             GroupedArrays.Register(fr);

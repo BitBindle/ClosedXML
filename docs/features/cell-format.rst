@@ -228,6 +228,11 @@ text and a property ``ShowPhonetics`` must be set for the cell.
 
    wb.SaveAs("cell-format-phonetics.xlsx");
 
+The function ``PHONETIC`` gets the text with the phonetics in place of their
+characters. The property ``Phonetics.Type`` sets the kana of the result. The
+function needs a Japanese, Chinese or Korean culture. In the other cultures, the
+result is ``#N/A``, as in Excel.
+
 
 Font scheme
 ###########
