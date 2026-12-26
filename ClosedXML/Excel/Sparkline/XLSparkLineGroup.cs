@@ -528,7 +528,7 @@ namespace ClosedXML.Excel
                 _dateRange = null;
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             foreach (var (location, sourceData) in _sparklines.ToList())
             {

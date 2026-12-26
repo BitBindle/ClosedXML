@@ -165,7 +165,8 @@ one for comparison.
 Table name
 ==========
 
-Table has a name. Name of the table must be unique across a worksheet. The table name
+Table has a name. Name of the table must be unique across a workbook. A new name through the property
+`IXLTable.Name` checks the full workbook. A new table checks only the names of its sheet. The table name
 can be used in formulas through structured references, e.g. `=SUM(PastryTable[Sales])`
 instead of referencing column cells directly.
 
@@ -197,7 +198,13 @@ that breaks a rule.
 .. image:: img/tables-table-name-structured-reference.png
   :alt: Excel with a formula referencing the table name.
 
-You can change table name through `IXLTable.Name` property.
+You can change table name through `IXLTable.Name` property. The structured references of the workbook then get the new
+name. This applies to cells, defined names, conditional formats, data validations, sparklines and totals. The formulas keep
+their results. A pivot table that uses the table also gets the new name. A text in a formula stays the same, for example
+the text of `INDIRECT`.
+
+A removed table and the object from `IXLRange.AsTable` are not in the list of the sheet. A new name of such an object does
+not change the formulas. The totals with a function get the new name when a sheet gets the table again.
 
 The formula with the structured reference calculates again after a change of the
 table or of its cells.

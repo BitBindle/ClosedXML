@@ -293,7 +293,10 @@ public class TableTotalCellTests
             var cell = table.Worksheet.Cell(expectedCell);
             StringAssert.StartsWith("MAX(", cell.FormulaA1, operation);
             StringAssert.StartsWith("SUBTOTAL(109", table.Field("A").TotalsCell!.FormulaA1, operation);
-            if (operation != "fewer columns" && (operation != "no operation" || table.Worksheet.Tables.Any()))
+
+            // A removed table reads its totals only before an operation that uses them.
+            var usesTotals = operation is not ("no operation" or "name of the table");
+            if (operation != "fewer columns" && (usesTotals || table.Worksheet.Tables.Any()))
                 Assert.AreEqual(XLTotalsRowFunction.Custom, table.Field(1).TotalsRowFunction, operation);
         }
     }

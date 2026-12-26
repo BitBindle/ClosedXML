@@ -96,8 +96,15 @@ column read the values, so they need it.
 
 A formula with a structured reference, e.g. ``SUM(Table1[Value])``, depends on the
 cells of the reference. It becomes dirty when one of these cells changes. It also
-becomes dirty when the table changes. Examples are a resize, a rename, an add or a
-remove of the table and a change of a header cell.
+becomes dirty when the table changes. Examples are a resize, an add or a remove of
+the table and a change of a header cell.
+
+A new name of the table changes the text of the formula, but the formula keeps its
+result. These formulas become dirty:
+
+* A formula that already used the new name, e.g. with the result ``#REF!``.
+* A formula with ``INDIRECT`` or ``FORMULATEXT``.
+* A formula that uses the table, if the workbook has a ``CalculationNameFilter``.
 
 A change of a defined name marks each formula that uses the name as dirty, also
 through a different name. The formula then depends on the cells of the new

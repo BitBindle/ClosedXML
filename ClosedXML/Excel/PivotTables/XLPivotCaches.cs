@@ -102,7 +102,7 @@ namespace ClosedXML.Excel
             // A cache can stay without its source, because it has a copy of the data.
         }
 
-        void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+        void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             // A cache keeps its copy of the names until the next refresh.
         }

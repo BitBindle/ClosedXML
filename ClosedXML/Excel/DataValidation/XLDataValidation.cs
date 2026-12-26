@@ -89,9 +89,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the structured references to the new names of the fields.
+        /// Change the structured references to the new names.
         /// </summary>
-        internal void RenameFields(XLFieldRename rename)
+        internal void RenameReferences(XLReferenceRename rename)
         {
             // The formula can become longer than the limit of the setter, so set the fields.
             var origin = Areas.Count > 0 ? Areas[0].FirstPoint : new Point(1, 1);

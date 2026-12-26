@@ -51,7 +51,7 @@ public class TableFailedChangeTests
 
     [Test]
     [Issue("230")]
-    public void Removed_table_keeps_its_state_when_its_header_cells_have_equal_texts([Values("append", "replace", "copy", "totals row", "removed totals row", "name")] string change)
+    public void Removed_table_keeps_its_state_when_its_header_cells_have_equal_texts([Values("append", "replace", "copy", "totals row", "removed totals row")] string change)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb).SetShowTotalsRow(change == "removed totals row");
@@ -70,8 +70,7 @@ public class TableFailedChangeTests
             "replace" => t => t.ReplaceData(new[] { new object[] { 1 } }),
             "copy" => t => t.CopyTo(otherSheet),
             "totals row" => t => t.ShowTotalsRow = true,
-            "removed totals row" => t => t.ShowTotalsRow = false,
-            _ => t => t.Name = "New",
+            _ => t => t.ShowTotalsRow = false,
         });
     }
 

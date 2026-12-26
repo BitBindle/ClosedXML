@@ -57,9 +57,9 @@ namespace ClosedXML.Excel
         internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor) => Modify(visitor);
 
         /// <summary>
-        /// Change the structured references to the new names of the fields.
+        /// Change the structured references to the new names.
         /// </summary>
-        internal void RenameFields(XLFieldRename rename) => _text = rename.Rename(_text, _table);
+        internal void RenameReferences(XLReferenceRename rename) => _text = rename.Rename(_text, _table);
 
         /// <summary>
         /// Change the references after a move of the totals row to a different row. The references to the row follow it.

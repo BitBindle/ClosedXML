@@ -89,6 +89,12 @@ namespace ClosedXML.Excel.CalcEngine
             _tables.Add(tableName);
         }
 
+        internal void RenameTable(string oldName, string newName)
+        {
+            if (_tables is not null && _tables.Remove(oldName))
+                _tables.Add(newName);
+        }
+
         internal void RenameSheet(string oldSheetName, string newSheetName)
         {
             // The renaming is done for every formula, so only allocate when needed.

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Parser;
 
@@ -14,11 +13,6 @@ namespace ClosedXML.Excel
     {
         private readonly XLTableField _field;
         private readonly bool _isArray;
-
-        /// <summary>
-        /// The structured references of the formula. The key is the name that replaces the reference in the text.
-        /// </summary>
-        private readonly Dictionary<string, ColumnReference> _references;
 
         private string _text;
 
@@ -39,20 +33,19 @@ namespace ClosedXML.Excel
         /// </summary>
         private bool _readCellsAfterShift;
 
-        private XLCalculatedColumnFormula(XLTableField field, Point origin, string text, bool isArray, string? cellText, Dictionary<string, ColumnReference> references)
+        private XLCalculatedColumnFormula(XLTableField field, Point origin, string text, bool isArray, string? cellText)
         {
             _field = field;
             _origin = origin;
             _text = text;
             _isArray = isArray;
             _cellText = cellText;
-            _references = references;
         }
 
         private XLTable Table => _field.OwnerTable;
 
         /// <summary>
-        /// Create the formula of a loaded table. All tables of the workbook must have their columns.
+        /// Create the formula of a loaded table.
         /// </summary>
         /// <param name="field">The field of the formula.</param>
         /// <param name="text">The A1 formula of the file. Its relative references belong to the first data cell.</param>
@@ -60,38 +53,14 @@ namespace ClosedXML.Excel
         internal static XLCalculatedColumnFormula Create(XLTableField field, string text, bool isArray)
         {
             var origin = field.FirstDataPoint;
-            return Create(field, origin, text, isArray, GetCellText(field.OwnerTable, GetDataRows(field), origin));
-        }
-
-        private static XLCalculatedColumnFormula Create(XLTableField field, Point origin, string text, bool isArray, string? cellText)
-        {
-            var references = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
-            var boundText = Modify(text, field, origin, new BindVisitor(field.OwnerTable, references));
-            return new XLCalculatedColumnFormula(field, origin, boundText, isArray, cellText, references);
+            return new XLCalculatedColumnFormula(field, origin, text, isArray, GetCellText(field.OwnerTable, GetDataRows(field), origin));
         }
 
         /// <summary>
         /// Get the formula for the field of a copy of the table. The copy has the same cells in a different sheet.
         /// </summary>
         /// <param name="copy">The field of the copy.</param>
-        /// <param name="copies">The copies of the tables. The copy of the table is one of them.</param>
-        internal XLCalculatedColumnFormula CopyTo(XLTableField copy, XLTableCopies copies)
-        {
-            var isInOtherWorkbook = copy.OwnerTable.Worksheet.Workbook != Table.Worksheet.Workbook;
-            var references = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
-            var otherReferences = new Dictionary<string, ColumnReference>(XLHelper.NameComparer);
-            foreach (var (name, reference) in _references)
-            {
-                if (copies.TryGetTable(reference.Table, out var copiedTable))
-                    references.Add(name, reference with { Table = copiedTable, Fields = copies.GetFields(reference.Fields) });
-                else
-                    (isInOtherWorkbook ? otherReferences : references).Add(name, reference);
-            }
-
-            // The other workbook does not have these tables. The formula keeps the names, like the formula of a copied cell.
-            var text = otherReferences.Count > 0 ? Modify(_text, _field, _origin, new ShowVisitor(otherReferences)) : _text;
-            return new XLCalculatedColumnFormula(copy, _origin, text, _isArray, _cellText, references);
-        }
+        internal XLCalculatedColumnFormula CopyTo(XLTableField copy) => new(copy, _origin, _text, _isArray, _cellText);
 
         /// <summary>
         /// Change the references after an insert or a delete of cells. Call the method before the table gets its new area.
@@ -147,8 +116,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the references after a rename of a sheet or a table, or after a delete of a sheet. A structured reference
-        /// gets its names from its table.
+        /// Change the references after a rename of a sheet, after a delete of a sheet, or after a new name of a copied table.
         /// </summary>
         internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
@@ -158,10 +126,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the formula of the cells after a rename of fields. The formula of the column gets the names from its fields.
+        /// Change the names of the tables and of the fields. The cells of the column use the same rename, so the formula of the
+        /// column and the formulas of the cells stay equal.
         /// </summary>
-        internal void RenameFields(XLFieldRename rename)
+        internal void RenameReferences(XLReferenceRename rename)
         {
+            _text = rename.Rename(_text, Table);
             if (_cellText is not null)
                 _cellText = rename.Rename(_cellText, Table);
         }
@@ -190,7 +160,7 @@ namespace ClosedXML.Excel
                     return null;
 
                 var firstCell = Table.Worksheet.Cell(_field.FirstDataPoint.Row, _origin.Column);
-                formula = Create(_field, _origin, cellText, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, cellText);
+                formula = new XLCalculatedColumnFormula(_field, _origin, cellText, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, cellText);
             }
 
             formula._readCellsAfterShift = isBeforeRemoval;
@@ -199,10 +169,17 @@ namespace ClosedXML.Excel
 
         private bool IsFormulaOfCells(string cellText)
         {
-            return _cellText is not null &&
-                   (cellText == _cellText || (cellText.Length > 0 && _cellText.Length > 0 && ToR1C1(cellText) == ToR1C1(_cellText)));
+            if (_cellText is null)
+                return false;
 
-            string ToR1C1(string text) => Convert(text, FormulaConversionType.A1ToR1C1, _origin);
+            if (cellText == _cellText)
+                return true;
+
+            if (cellText.Length == 0 || _cellText.Length == 0)
+                return false;
+
+            var converter = new TextConverter();
+            return converter.ToR1C1(cellText, _origin) == converter.ToR1C1(_cellText, _origin);
         }
 
         /// <summary>
@@ -211,8 +188,7 @@ namespace ClosedXML.Excel
         internal (string Text, bool IsArray) GetFormula()
         {
             var firstPoint = _field.FirstDataPoint;
-            var text = Modify(MoveText(_text, _origin, firstPoint), _field, firstPoint, new ShowVisitor(_references));
-            return (text, _isArray);
+            return (MoveText(_text, _origin, firstPoint), _isArray);
         }
 
         /// <summary>
@@ -273,6 +249,7 @@ namespace ClosedXML.Excel
             var dataCells = new Area(rows.First, origin.Column, rows.Last, origin.Column);
             var blankCount = dataCells.Height;
             string? firstFormula = null;
+            var converter = new TextConverter();
             XLRowFormulaPattern? pattern = null;
             using var enumerator = table.Worksheet.Internals.CellsCollection.FormulaSlice.GetForwardEnumerator(dataCells);
             while (enumerator.MoveNext())
@@ -285,7 +262,7 @@ namespace ClosedXML.Excel
                 if (pattern is not null && pattern.IsMatch(formula.A1, point.Row))
                     continue;
 
-                var formulaR1C1 = Convert(formula.A1, FormulaConversionType.A1ToR1C1, point);
+                var formulaR1C1 = converter.ToR1C1(formula.A1, point);
                 if (firstFormula is null)
                 {
                     firstFormula = formulaR1C1;
@@ -300,14 +277,14 @@ namespace ClosedXML.Excel
             if (firstFormula is null)
                 return string.Empty;
 
-            return blankCount == 0 ? Convert(firstFormula, FormulaConversionType.R1C1ToA1, origin) : null;
+            return blankCount == 0 ? converter.ToA1(firstFormula, origin) : null;
 
-            static XLRowFormulaPattern? CreatePattern(string formulaR1C1, Point point)
+            XLRowFormulaPattern? CreatePattern(string formulaR1C1, Point point)
             {
                 var otherPoint = new Point(point.Row < XLHelper.MaxRowNumber ? point.Row + 1 : point.Row - 1, point.Column);
                 return XLRowFormulaPattern.Create(
-                    Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, point), point.Row,
-                    Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, otherPoint), otherPoint.Row);
+                    converter.ToA1(formulaR1C1, point), point.Row,
+                    converter.ToA1(formulaR1C1, otherPoint), otherPoint.Row);
             }
         }
 
@@ -316,22 +293,11 @@ namespace ClosedXML.Excel
         /// </summary>
         private static string MoveText(string text, Point origin, Point newOrigin)
         {
-            return origin == newOrigin || text.Length == 0
-                ? text
-                : Convert(Convert(text, FormulaConversionType.A1ToR1C1, origin), FormulaConversionType.R1C1ToA1, newOrigin);
-        }
-
-        private static string Convert(string text, FormulaConversionType type, Point origin)
-        {
-            try
-            {
-                return XLCellFormula.GetFormula(text, type, origin);
-            }
-            catch (ParsingException)
-            {
-                // The parser cannot find the references of an unparsable formula. The formula stays the same.
+            if (origin == newOrigin || text.Length == 0)
                 return text;
-            }
+
+            var converter = new TextConverter();
+            return converter.ToA1(converter.ToR1C1(text, origin), newOrigin);
         }
 
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
@@ -340,108 +306,100 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// A structured reference to a table or to some of its columns.
+        /// Converts formulas to R1C1 and back. The conversion of the parser writes the structured references again. It removes
+        /// brackets that some columns need, e.g. a column with a space at the start of its name, and the space between two
+        /// references. So a name replaces each structured reference during the conversion. The same text always gets the same
+        /// name, so the R1C1 texts of one converter are equal only if the structured references are equal.
         /// </summary>
-        /// <param name="Table">The table of the reference.</param>
-        /// <param name="HasTable">Does the reference have the name of the table?</param>
-        /// <param name="Rows">The rows of the reference.</param>
-        /// <param name="HasColumns">Does the reference have columns? The table can have lost them.</param>
-        /// <param name="Fields">The columns of the reference.</param>
-        private sealed record ColumnReference(XLTable Table, bool HasTable, StructuredReferenceArea Rows, bool HasColumns, IReadOnlyList<XLTableField> Fields)
+        private sealed class TextConverter
         {
-            /// <summary>
-            /// Get the first and the last column that the table still has.
-            /// </summary>
-            /// <returns><c>false</c> if the workbook does not have the table or all columns of the reference.</returns>
-            internal bool TryGetColumns(out string firstColumn, out string lastColumn)
+            // The number is random, so no formula of a user has the name.
+            private const string NamePrefix = "_ClosedXML.Reference.5d0c1f7e93a84b26.";
+
+            private readonly Dictionary<string, string> _names = new();
+            private readonly Dictionary<string, string> _references = new();
+
+            internal string ToR1C1(string formulaA1, Point origin)
             {
-                firstColumn = lastColumn = string.Empty;
-                var isInWorkbook = !Table.Worksheet.IsDeleted && Table.Worksheet.Tables.TryGetTable(Table.Name, out var table) && table == Table;
-                if (!isInWorkbook || !Table.RangeAddress.IsValid)
-                    return false;
-
-                if (!HasColumns)
-                    return true;
-
-                if (Fields.FirstOrDefault(Table.HasField) is not { } firstField)
-                    return false;
-
-                firstColumn = firstField.Name;
-                lastColumn = Fields.Last(Table.HasField).Name;
-                return true;
-            }
-        }
-
-        /// <summary>
-        /// Replaces the structured references with names. No insert or delete changes a name.
-        /// </summary>
-        private sealed class BindVisitor : CopyVisitor
-        {
-            private readonly XLTable _table;
-            private readonly Dictionary<string, ColumnReference> _references;
-            private int _lastNameNumber;
-
-            internal BindVisitor(XLTable table, Dictionary<string, ColumnReference> references)
-            {
-                _table = table;
-                _references = references;
+                var text = formulaA1.Contains('[') ? Replace(formulaA1, origin, new HideVisitor(this)) : formulaA1;
+                return Convert(text, FormulaConversionType.A1ToR1C1, origin);
             }
 
-            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+            internal string ToA1(string formulaR1C1, Point origin)
             {
-                return Replace(ctx, range, _table, false, area, firstColumn, lastColumn);
+                var text = Convert(formulaR1C1, FormulaConversionType.R1C1ToA1, origin);
+                return _references.Count > 0 ? Replace(text, origin, new ShowVisitor(this)) : text;
             }
 
-            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+            private static string Convert(string text, FormulaConversionType type, Point origin)
             {
-                var name = table.ToString();
-                XLTable? referencedTable = XLHelper.NameComparer.Equals(name, _table.Name) ? _table : null;
-                if (referencedTable is null && !_table.Worksheet.Workbook.TryGetTable(name, out referencedTable))
-                    return TransformedSymbol.CopyOriginal(ctx.Formula, range);
-
-                return Replace(ctx, range, referencedTable, true, area, firstColumn, lastColumn);
-            }
-
-            private TransformedSymbol Replace(ModContext ctx, SymbolRange range, XLTable table, bool hasTable, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
-            {
-                if (table.GetFieldsBetween(firstColumn.ToString(), lastColumn.ToString()) is not { } fields)
-                    return TransformedSymbol.CopyOriginal(ctx.Formula, range);
-
-                // The formula can have a defined name with the same text.
-                string name;
-                do
+                try
                 {
-                    name = $"_ClosedXML.Column.{++_lastNameNumber}";
-                } while (ctx.Formula.Contains(name, StringComparison.OrdinalIgnoreCase));
-
-                _references.Add(name, new ColumnReference(table, hasTable, area, fields.Count > 0, fields));
-                return TransformedSymbol.ToText(ctx.Formula, range, name);
-            }
-        }
-
-        /// <summary>
-        /// Replaces the names with the structured references.
-        /// </summary>
-        private sealed class ShowVisitor : ColumnReferenceVisitor
-        {
-            private readonly Dictionary<string, ColumnReference> _references;
-
-            internal ShowVisitor(Dictionary<string, ColumnReference> references)
-            {
-                _references = references;
+                    return XLCellFormula.GetFormula(text, type, origin);
+                }
+                catch (ParsingException)
+                {
+                    // The parser cannot find the references of an unparsable formula. The formula stays the same.
+                    return text;
+                }
             }
 
-            public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
+            private static string Replace(string text, Point origin, CopyVisitor visitor)
             {
-                if (!_references.TryGetValue(name.ToString(), out var reference))
-                    return base.Name(ctx, range, name);
+                return XLCellFormula.ShiftText(text, string.Empty, origin, visitor);
+            }
 
-                if (!reference.TryGetColumns(out var firstColumn, out var lastColumn))
-                    return TransformedSymbol.ToText(ctx.Formula, range, XLHelper.RefError);
+            private string GetName(string reference)
+            {
+                if (_names.TryGetValue(reference, out var name))
+                    return name;
 
-                return reference.HasTable
-                    ? base.StructureReference(ctx, range, reference.Table.Name, reference.Rows, firstColumn, lastColumn)
-                    : base.StructureReference(ctx, range, reference.Rows, firstColumn, lastColumn);
+                name = NamePrefix + _names.Count;
+                _names.Add(reference, name);
+                _references.Add(name, reference);
+                return name;
+            }
+
+            /// <summary>
+            /// Replaces the structured references with names.
+            /// </summary>
+            private sealed class HideVisitor(TextConverter converter) : CopyVisitor
+            {
+                public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+                {
+                    return Hide(ctx, range);
+                }
+
+                public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+                {
+                    return Hide(ctx, range);
+                }
+
+                public override TransformedSymbol ExternalStructureReference(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
+                {
+                    return Hide(ctx, range);
+                }
+
+                private TransformedSymbol Hide(ModContext ctx, SymbolRange range)
+                {
+                    // The range can have the space after the reference. It can be the intersection operator, so it stays.
+                    var text = ctx.Formula[range.Start..range.End];
+                    var reference = text.TrimEnd();
+                    return TransformedSymbol.ToText(ctx.Formula, range, converter.GetName(reference) + text[reference.Length..]);
+                }
+            }
+
+            /// <summary>
+            /// Replaces the names with the structured references.
+            /// </summary>
+            private sealed class ShowVisitor(TextConverter converter) : CopyVisitor
+            {
+                public override TransformedSymbol Name(ModContext ctx, SymbolRange range, ReadOnlySpan<char> name)
+                {
+                    return converter._references.TryGetValue(name.ToString(), out var reference)
+                        ? TransformedSymbol.ToText(ctx.Formula, range, reference + ctx.Formula[(range.Start + name.Length)..range.End])
+                        : base.Name(ctx, range, name);
+                }
             }
         }
     }

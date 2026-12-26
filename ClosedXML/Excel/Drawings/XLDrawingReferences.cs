@@ -191,7 +191,7 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         AddFormulaChange(sheetName, new DeletedSheetVisitor(sheetName), source => source.IsOnSheet(sheetName) ? null : source);
     }
 
-    void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+    void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
     {
         // Excel writes the area of the cells in a chart. A structured reference in the link of a shape or a control stays the same.
     }

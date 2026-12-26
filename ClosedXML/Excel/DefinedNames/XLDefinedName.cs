@@ -173,7 +173,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             RefersTo = FormulaConverter.ModifyA1(_formula, sheetName, 1, 1, new DeletedSheetVisitor(sheetName));
     }
 
-    void IWorkbookListener.OnFieldsRenamed(XLFieldRename rename)
+    void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
     {
         // A defined name of a file can have a formula that the setter does not accept.
         var renamedFormula = rename.Rename(_formula);
