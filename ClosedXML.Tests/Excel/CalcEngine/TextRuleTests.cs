@@ -391,6 +391,37 @@ public class TextRuleTests
         Assert.AreEqual(expected ?? (XLCellValue)XLError.IncompatibleValue, ws.Cell("A3").Value);
     }
 
+    // A fraction of 0 has no sign.
+    [TestCase(-0.001, "0/0", "0/1")]
+    [TestCase(0, "-0/0", "-0/1")] // The hyphen is a text of the format.
+    [TestCase(-0.001, "-0/0", "-0/1")]
+    [TestCase(-0.001, "??/??", " 0/1 ")]
+    [TestCase(-0.001, "?/10", "0/10")]
+    [TestCase(-0.5, "?/?", "-1/2")]
+    // Excel does not show a numerator above 32767 for a fixed denominator.
+    [TestCase(4095.875, "?/8", "32767/8")]
+    [TestCase(4096, "?/8", null)]
+    [TestCase(-32768, "?/1", null)]
+    [TestCase(327.68, "?/100", null)]
+    [TestCase(16384.5, "?/?", "32769/2")]
+    [TestCase(1234.567, "#?/?#", "119753/97")]
+    [TestCase(4096, "?/ 8", null)]
+    // Only the slash of the fraction has a numerator before it.
+    [TestCase(4096, "\"km/h \"?/8", null)]
+    [TestCase(0.5, "\"km/h \"?/8", "km/h 4/8")]
+    [TestCase(0.5, "\"40000/h \"?/8", "40000/h 4/8")]
+    [TestCase(-0.001, "\"km/h \"0/0", "km/h 0/1")]
+    [Issue("380")]
+    public void Fraction_has_the_sign_and_the_limit_of_Excel(double number, string format, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = number;
+        ws.Cell("A2").Value = format;
+
+        Assert.AreEqual(expected ?? (XLCellValue)XLError.IncompatibleValue, ws.Evaluate("TEXT(A1,A2)"));
+    }
+
     [TestCase("TEXT(\"abc\",\"@*-\")", "abc")]
     [TestCase("TEXT(\"abc\",\"*x@\")", "abc")]
     [TestCase("TEXT(\"abc\",\"\"\"1/8 \"\"@\")", "1/8 abc")]
