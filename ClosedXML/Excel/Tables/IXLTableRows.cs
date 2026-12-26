@@ -36,6 +36,14 @@ namespace ClosedXML.Excel
         /// <exception cref="System.InvalidOperationException">The clear removes the contents of only part of an array formula or a data table.</exception>
         IXLTableRows Clear(XLClearOptions clearOptions = XLClearOptions.All);
 
+        /// <summary>
+        /// Deletes these rows of the table and shifts the rows below them accordingly. If a row is in the collection two times, the
+        /// method deletes it one time.
+        /// </summary>
+        /// <exception cref="System.InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         void Delete();
 
         void Select();

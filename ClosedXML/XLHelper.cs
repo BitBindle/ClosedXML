@@ -369,8 +369,8 @@ namespace ClosedXML.Excel
             var rows = new XLTableRows(ws);
             using var filterChange = ws.BeginFilterChange();
 
-            // An insert in all columns of the table expands it, and the insert has its own check. But the caller can hold a row that
-            // has fewer columns than the table.
+            // The table gets the new rows after the insert, so the check of the insert does not know the new area of the table. The
+            // caller can also hold a row that has fewer columns than the table.
             var isInTable = oldRow.IsValid && oldArea is { } oldTable && firstNewRow >= oldTable.TopRow + (table.ShowHeaderRow ? 1 : 0) &&
                             firstNewRow <= oldTable.BottomRow + 1 && oldRow.FirstAddress.ColumnNumber <= oldTable.RightColumn &&
                             oldRow.LastAddress.ColumnNumber >= oldTable.LeftColumn;

@@ -42,8 +42,15 @@ namespace ClosedXML.Excel
         /// <para>All cells to the right of this row will be shifted X number of columns.</para>
         /// </summary>
         /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsAfter(int numberOfColumns);
 
+        /// <inheritdoc cref="InsertCellsAfter(int)"/>
+        /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <param name="expandRange">If <c>true</c>, this range object also contains the inserted cells.</param>
         IXLCells InsertCellsAfter(int numberOfColumns, Boolean expandRange);
 
         /// <summary>
@@ -51,8 +58,15 @@ namespace ClosedXML.Excel
         /// <para>This row and all cells to the right of it will be shifted X number of columns.</para>
         /// </summary>
         /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         IXLCells InsertCellsBefore(int numberOfColumns);
 
+        /// <inheritdoc cref="InsertCellsBefore(int)"/>
+        /// <param name="numberOfColumns">Number of cells to insert.</param>
+        /// <param name="expandRange">If <c>true</c>, this range object also contains the inserted cells.</param>
         IXLCells InsertCellsBefore(int numberOfColumns, Boolean expandRange);
 
         /// <summary>
@@ -60,8 +74,15 @@ namespace ClosedXML.Excel
         /// <para>This row and all cells below it will be shifted X number of rows.</para>
         /// </summary>
         /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         IXLRangeRows InsertRowsAbove(int numberOfRows);
 
+        /// <inheritdoc cref="InsertRowsAbove(int)"/>
+        /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <param name="expandRange">If <c>true</c>, this range object also contains the inserted cells.</param>
         IXLRangeRows InsertRowsAbove(int numberOfRows, Boolean expandRange);
 
         /// <summary>
@@ -69,19 +90,34 @@ namespace ClosedXML.Excel
         /// <para>All cells below this row will be shifted X number of rows.</para>
         /// </summary>
         /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         IXLRangeRows InsertRowsBelow(int numberOfRows);
 
+        /// <inheritdoc cref="InsertRowsBelow(int)"/>
+        /// <param name="numberOfRows">Number of rows to insert.</param>
+        /// <param name="expandRange">If <c>true</c>, this range object also contains the inserted cells.</param>
         IXLRangeRows InsertRowsBelow(int numberOfRows, Boolean expandRange);
 
         /// <summary>
         /// Deletes this range and shifts the cells below.
         /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         void Delete();
 
         /// <summary>
         /// Deletes this range and shifts the surrounding cells accordingly.
         /// </summary>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         void Delete(XLShiftDeletedCells shiftDeleteCells);
 
         /// <summary>

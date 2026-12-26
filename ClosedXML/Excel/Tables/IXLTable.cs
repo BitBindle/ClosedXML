@@ -47,6 +47,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// <list type="bullet">
         /// <item>The new rows do not fit in the sheet, or they move a value out of it.</item>
+        /// <item>The new row would put a table on cells of a different table.</item>
         /// <item>The table has only a header row after a delete of its data rows, and the header row would be hidden.</item>
         /// </list>
         /// </exception>

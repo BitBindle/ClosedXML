@@ -13,8 +13,8 @@ namespace ClosedXML.Excel
         /// <param name="table">The table.</param>
         /// <exception cref="ArgumentException">A table of the sheet has the same name.</exception>
         /// <exception cref="InvalidOperationException">
-        /// The table overlaps a different table of the sheet. Or the table has no cells, because an insert or a delete removed
-        /// them after the remove of the table.
+        /// The table overlaps a different table of the sheet or the autofilter of the sheet. Or the table has no cells, because
+        /// an insert or a delete removed them after the remove of the table.
         /// </exception>
         void Add(IXLTable table);
 

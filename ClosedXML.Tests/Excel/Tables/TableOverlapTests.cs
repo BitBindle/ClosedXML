@@ -198,6 +198,48 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
+    [Test]
+    [Issue("354")]
+    public void Removed_table_cannot_come_back_to_the_cells_of_a_filter()
+    {
+        using var wb = CreateWorkbook("A1:B3", "D1:E3");
+        var ws = wb.Worksheet(1);
+        var table = wb.Table("T");
+        ws.Tables.Remove("T");
+        ws.Range("A1:B3").SetAutoFilter();
+
+        Assert.Throws<InvalidOperationException>(() => ws.Tables.Add(table));
+
+        ws.AutoFilter.Clear();
+        ws.Tables.Add(table);
+        AssertCanLoad(wb);
+    }
+
+    [Test]
+    [Issue("354")]
+    public void Header_row_does_not_put_a_table_on_a_table_below()
+    {
+        using var wb = CreateWorkbook("B2:B4", "D1:E3");
+        var ws = wb.Worksheet(1);
+        var table = wb.Table("T");
+        table.ShowHeaderRow = false;
+        ws.Cell("B2").Value = "Not empty";
+        ws.Range("A5:B7").CreateTable("Below");
+
+        AssertThrowsWithoutChange(wb, () => table.ShowHeaderRow = true);
+    }
+
+    // The insert would move only some cells of the listed table.
+    [Test]
+    [Issue("354")]
+    public void Table_that_is_not_in_the_sheet_has_the_same_check()
+    {
+        using var wb = CreateWorkbook("D2:D4", "A5:B6");
+        var table = wb.Worksheet(1).Range("B2:B4").AsTable("New");
+
+        AssertThrowsWithoutChange(wb, () => table.ShowTotalsRow = true);
+    }
+
     // The second row is equal to the first one, so only one delete moves the table up.
     [Test]
     [Issue("354")]

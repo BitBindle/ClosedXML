@@ -54,8 +54,8 @@ namespace ClosedXML.Excel
             if (!xlTable.RangeAddress.IsValid)
                 throw new InvalidOperationException($"The table '{xlTable.Name}' has no cells in the sheet.");
 
-            // A table that the user removed can have cells of a newer table now.
-            xlTable.Worksheet.CheckRangeNotOverlappingTables(xlTable, resizedTable: xlTable);
+            // A table that the user removed can have cells of a newer table or of a newer filter now.
+            xlTable.Worksheet.CheckRangeNotOverlappingOtherEntities(xlTable, resizedTable: xlTable);
             Add(xlTable, readCells: true);
         }
 

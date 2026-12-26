@@ -353,6 +353,10 @@ namespace ClosedXML.Excel
         /// Deletes the current cell and shifts the surrounding cells according to the shiftDeleteCells parameter.
         /// </summary>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
+        /// table. The method does not change the sheet.
+        /// </exception>
         void Delete(XLShiftDeletedCells shiftDeleteCells);
 
         /// <summary>
