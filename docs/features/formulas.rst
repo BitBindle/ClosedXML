@@ -603,7 +603,8 @@ these values. It does not open the different workbook.
 
 * The functions follow Excel with a closed different workbook. ``AVERAGEIF``, ``AVERAGEIFS``, ``COUNTIF``, ``COUNTIFS``,
   ``MAXIFS``, ``MINIFS``, ``OFFSET``, ``SUMIF``, ``SUMIFS`` and the database functions give ``#VALUE!``.
-  ``CELL``, ``FORMULATEXT`` and ``ISFORMULA`` give ``#N/A``. ``INDIRECT`` gives ``#REF!``.
+  ``CELL``, ``FORMULATEXT`` and ``ISFORMULA`` give ``#N/A``. ``INDIRECT`` gives ``#REF!`` for
+  a text such as ``[1]Sheet1!A1``.
 * A cell without a value in the file is blank. If Excel could not update the sheet, it is ``#REF!``.
 * A name of the different workbook works, if it refers to cells, e.g. ``[1]!Rate``.
 * A formula throws ``NotImplementedException``, if the file does not have the link, the sheet, the values of the sheet or the

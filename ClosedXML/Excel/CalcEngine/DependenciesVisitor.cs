@@ -772,7 +772,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public List<SheetArea>? Visit(DependenciesContext context, StructuredReferenceNode node)
         {
-            // External links are not supported.
+            // The file does not have the tables of a different workbook.
             if (node.Prefix is not null)
                 return null;
 

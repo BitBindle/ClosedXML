@@ -465,7 +465,10 @@ namespace ClosedXML.Excel.CalcEngine
                 return localValue;
 
             if (Prefix?.File is not null)
+            {
+                context.Workbook.ThrowIfBlockedName(null, Name);
                 return Prefix.GetExternalBook(context.Workbook).GetName(Prefix.Sheet, Name, context.CalcEngine);
+            }
 
             var ctxWs = context.Worksheet;
             var worksheet = context.NameScope ?? ctxWs;

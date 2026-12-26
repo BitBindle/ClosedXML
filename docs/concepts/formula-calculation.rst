@@ -233,7 +233,8 @@ name. It returns ``false`` to block the name:
 
 The function gets the stored name of a defined name or a table. For a name that
 the workbook doesn't have, it gets the text of the formula, so compare names
-without case (``StringComparer.OrdinalIgnoreCase`` above).
+without case (``StringComparer.OrdinalIgnoreCase`` above). A name of a different
+workbook, e.g. ``[1]Sheet1!Rate``, is also a name that the workbook doesn't have.
 
 A formula that uses a blocked name throws an ``InvalidOperationException``,
 also through ``INDIRECT`` or a structured reference.

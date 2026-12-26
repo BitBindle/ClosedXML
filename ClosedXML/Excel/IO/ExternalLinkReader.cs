@@ -46,7 +46,7 @@ internal sealed class ExternalLinkReader
         }
         catch (Exception ex) when (ex is XmlException or PartStructureException or ArgumentException)
         {
-            // A name of a sheet can also be an error.
+            // The add of a sheet throws ArgumentException for a name that is not valid or that occurs two times.
         }
 
         book.Dispose();
