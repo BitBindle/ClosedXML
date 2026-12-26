@@ -112,7 +112,7 @@ internal static class XmlFilter
         if (text.Length == 0)
             return XLError.IncompatibleValue;
 
-        return ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider).TryPickT0(out var number, out _) ? number : text;
+        return ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem).TryPickT0(out var number, out _) ? number : text;
     }
 
     /// <summary>
