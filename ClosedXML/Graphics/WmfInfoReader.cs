@@ -61,8 +61,7 @@ namespace ClosedXML.Graphics
             // There is no placeable header, or it has no size.
             stream.Position = hasPlaceableHeader ? placeableHeaderSize + headerSize : headerSize;
             var complete = false;
-            var viewportOrigin = Point.Empty;
-            var viewportExtent = Point.Empty;
+            var windowExtent = Size.Empty;
             while (!complete)
             {
                 var recordSizeInWords = stream.ReadU32LE();
@@ -74,15 +73,10 @@ namespace ClosedXML.Graphics
                         break;
 
                     case RecordType.SetWindowExtent:
-                        var viewportExtentY = stream.ReadS16LE();
-                        var viewportExtentX = stream.ReadS16LE();
-                        viewportExtent = new Point(viewportExtentX, viewportExtentY);
-                        break;
-
-                    case RecordType.SetWindowOrigin:
-                        var viewportOriginY = stream.ReadS16LE();
-                        var viewportOriginX = stream.ReadS16LE();
-                        viewportOrigin = new Point(viewportOriginX, viewportOriginY);
+                        // The record has the width and the height, not a corner. A negative value reverses the axis.
+                        var windowHeight = Math.Abs((int)stream.ReadS16LE());
+                        var windowWidth = Math.Abs((int)stream.ReadS16LE());
+                        windowExtent = new Size(windowWidth, windowHeight);
                         break;
 
                     default:
@@ -91,11 +85,11 @@ namespace ClosedXML.Graphics
                 }
             }
 
-            if (viewportExtent == Point.Empty)
-                throw new ArgumentException("Viewport extent is empty.");
+            if (windowExtent.IsEmpty)
+                throw new ArgumentException("Window extent is empty.");
 
             // Excel uses 96 logical units per inch
-            var physSize = new Size(ToHiMetric(viewportExtent.X - viewportOrigin.X, 96), ToHiMetric(viewportExtent.Y - viewportOrigin.Y, 96));
+            var physSize = new Size(ToHiMetric(windowExtent.Width, 96), ToHiMetric(windowExtent.Height, 96));
             return new XLPictureInfo(XLPictureFormat.Wmf, Size.Empty, physSize);
         }
 
@@ -140,7 +134,6 @@ namespace ClosedXML.Graphics
         private static class RecordType
         {
             public const ushort Eof = 0x0000;
-            public const ushort SetWindowOrigin = 0x020B;
             public const ushort SetWindowExtent = 0x020C;
         }
     }

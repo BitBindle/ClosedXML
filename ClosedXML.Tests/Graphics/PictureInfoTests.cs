@@ -130,6 +130,18 @@ namespace ClosedXML.Tests.Graphics
             Assert.AreEqual(new Size(width, height), info.SizePhys);
         }
 
+        [TestCase("010009000003 16000000 0000 05000000 0000 050000000B02 6400 6400 050000000C02 3000 6000 03000000 0000")]
+        [TestCase("010009000003 11000000 0000 05000000 0000 050000000C02 D0FF 6000 03000000 0000")]
+        [Issue("410")]
+        public void Wmf_size_does_not_depend_on_the_origin_and_the_direction_of_the_window(string hexadecimal)
+        {
+            using var stream = new MemoryStream(Convert.FromHexString(hexadecimal.Replace(" ", "")));
+
+            var info = DefaultGraphicEngine.Instance.Value.GetPictureInfo(stream, XLPictureFormat.Unknown);
+
+            Assert.AreEqual(new Size(2540, 1270), info.SizePhys);
+        }
+
         [Test]
         public void CanReadEmf()
         {
