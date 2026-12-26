@@ -1,3 +1,4 @@
+using System;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -34,6 +35,123 @@ public class OperatorAndMathRuleTests
     public void Negative_number_has_no_other_root(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    /// <summary>
+    /// Excel calculates a whole power with repeated squares, a different power with a logarithm, and a negative power as a
+    /// reciprocal. The rounding errors of these steps are in the result.
+    /// </summary>
+    [TestCase("1.0001^1000", 1.105165392603197)]
+    [TestCase("(1-2^-30)^(2^31)", 0.13533528122258104)]
+    [TestCase("(1-2^-30)^(2^32)", 0.018315638854618645)]
+    [TestCase("1E300^(1/3)/1E100", 0.9999999999999826)]
+    [TestCase("1E-300^(1/3)*1E100", 1.0000000000000173)]
+    [TestCase("POWER(-1E300,1/3)/1E100", -0.9999999999999826)]
+    [TestCase("8^(1/3)", 1.9999999999999998)]
+    [TestCase("8^(-1/3)", 0.5000000000000001)]
+    [TestCase("9^0.5", 3)]
+    [TestCase("10^300", 1E300)]
+    [TestCase("10^-3", 0.001)]
+    [TestCase("5^0", 1)]
+    [TestCase("0^3", 0)]
+    [Issue("339")]
+    public void Power_has_rounding_errors_of_excel(string formula, double expected)
+    {
+        // The last digit of a logarithm can be different on another platform.
+        Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(4E-14).Percent);
+    }
+
+    [TestCase("(1E-200)^-2")]
+    [TestCase("(1E-160)^-2")]
+    [TestCase("POWER(0,-1)")]
+    [TestCase("MOD(1,EXP(-720))")]
+    [Issue("339")]
+    public void Reciprocal_of_too_small_number_is_a_division_by_zero(string formula)
+    {
+        Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    /// <summary>
+    /// A product, a quotient and a power below 2.2250738585072014E-308 are zero. A sum, a difference, a number with a different
+    /// sign and a power that uses a logarithm stay. The text of such a number has too few digits, so the formulas multiply it.
+    /// </summary>
+    [TestCase("1E-300*1E-10*1E200", 0)]
+    [TestCase("1E-300/1E10*1E200", 0)]
+    [TestCase("(1E-307)%*1E200", 0)]
+    [TestCase("0.5^1023*1E200", 0)]
+    [TestCase("2^-1023*1E200", 0)]
+    [TestCase("2^-1060.5*1E200", 0)]
+    [TestCase("(2^-530)^2.0000001*2^600*2^474", 16382.798)]
+    [TestCase("(2^-354)^3*1E200", 0)]
+    [TestCase("POWER(2^-530,2)*1E200", 0)]
+    [TestCase("PRODUCT(1E-300,1E-10)*1E200", 0)]
+    [TestCase("AVERAGE(EXP(-720),EXP(-720))*1E200", 0)]
+    [TestCase("SERIESSUM(2^-530,2,0,{1})*1E200", 0)]
+    [TestCase("SUMPRODUCT({1E-200},{1E-110},{1E180})", 0)]
+    [TestCase("SUMPRODUCT({1E180},{1E-200},{1E-110})*1E130", 1)]
+    [TestCase("SUM(MMULT({1.5E-154,1.5E-154},{1.1E-154;1.1E-154}))*1E200", 0)]
+    [TestCase("SUMSQ(1.3E-154,1.3E-154)*1E200", 0)]
+    [TestCase("SUMXMY2({1.3E-154,1.3E-154},{0,0})*1E200", 0)]
+    [TestCase("DEVSQ(1.3E-154,-1.3E-154)*1E200", 0)]
+    [TestCase("PHI(38.5)*1E200", 0)]
+    [TestCase("BESSELK(710,0)*1E200", 0)]
+    [TestCase("EXP(-720)*1E300*1E13", 2.032230802418358)]
+    [TestCase("(EXP(-720)+EXP(-720))*1E300*1E13", 4.064461604836716)]
+    [TestCase("(0-EXP(-720))*1E300*1E13", -2.032230802418358)]
+    [TestCase("PRODUCT(EXP(-720))*1E300*1E13", 2.032230802418358)]
+    [Issue("339")]
+    public void Too_small_product_is_zero(string formula, double expected)
+    {
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), Math.Max(1E-10, expected * 1E-4));
+    }
+
+    /// <summary>
+    /// A logical test and <c>SIGN</c> read a positive number below 1E-309 as zero. The comparison operators do not.
+    /// </summary>
+    [TestCase("IF(EXP(-720),1,0)", 0)]
+    [TestCase("IF(0-EXP(-720),1,0)", 1)]
+    [TestCase("IF(NOT(EXP(-720)),1,0)", 1)]
+    [TestCase("IF(EXP(-720)>0,1,0)", 1)]
+    [TestCase("SIGN(EXP(-720))", 0)]
+    [TestCase("SIGN(0-EXP(-720))", -1)]
+    [TestCase("SIGN(2^-1022*(1+2^-4)-2^-1022)", 1)]
+    [Issue("339")]
+    public void Very_small_positive_number_is_false(string formula, double expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("MOD(5E-308,3E-308)")]
+    [TestCase("MOD(EXP(-720),1)")]
+    [Issue("339")]
+    public void Too_small_remainder_is_an_error(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("(10^15+5)=(10^15+10)", true)]
+    [TestCase("-(10^15+5)=-(10^15+10)", true)]
+    [TestCase("(10^15+5)=10^15", false)]
+    [TestCase("(10^15+4)=10^15", true)]
+    [TestCase("(10^15+5)>10^15", true)]
+    [Issue("339")]
+    public void Comparison_rounds_half_up_at_15_digits(string formula, bool expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("ATANH(1E-8)", 1E-8)]
+    [TestCase("ATANH(-0.00007)", -7.000000011433333E-05)]
+    [TestCase("ATANH(0.0001028)", 0.00010280000036212466)]
+    [TestCase("ATANH(0.0001029)", 0.00010290000036315035)]
+    [TestCase("ACOTH(1E100)", 1E-100)]
+    [TestCase("ACOTH(-12345.678)", -8.10000068191476E-05)]
+    [TestCase("ACOTH(1.0001)", 4.951768775643139)]
+    [TestCase("CONVERT(1,\"pc\",\"m\")", 3.0856775812815532E16)]
+    [Issue("339")]
+    public void Result_has_digits_of_excel(string formula, double expected)
+    {
+        Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(1E-13).Percent);
     }
 
     // ERROR.TYPE is 3 for #VALUE!, 6 for #NUM! and 7 for #N/A.
