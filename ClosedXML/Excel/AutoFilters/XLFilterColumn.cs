@@ -410,8 +410,9 @@ namespace ClosedXML.Excel
 
         private void ResetFilter(XLFilterType type)
         {
-            Clear(false);
+            // The set can throw, so the column must still have its condition.
             _autoFilter.IsEnabled = true;
+            Clear(false);
             FilterType = type;
         }
 
