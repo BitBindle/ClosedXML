@@ -91,7 +91,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return error;
 
                 if (isTrue)
-                    return args[i + 1];
+                    return GetSelectedValue(args[i + 1]);
             }
 
             return XLError.NoValueAvailable;
@@ -140,11 +140,20 @@ namespace ClosedXML.Excel.CalcEngine
                     return error;
 
                 if (isMatch)
-                    return args[i + 1];
+                    return GetSelectedValue(args[i + 1]);
             }
 
             // Without a value for the last argument, it is the default result.
-            return args.Length % 2 == 0 ? args[^1] : XLError.NoValueAvailable;
+            return args.Length % 2 == 0 ? GetSelectedValue(args[^1]) : XLError.NoValueAvailable;
+        }
+
+        /// <summary>
+        /// Get the result of <c>IFS</c> or <c>SWITCH</c>. Unlike <c>IF</c> and <c>CHOOSE</c>, they do not return a range of
+        /// sheets.
+        /// </summary>
+        private static AnyValue GetSelectedValue(in AnyValue value)
+        {
+            return value.TryPickReference(out var reference, out _) && reference.IsThreeDimensional ? XLError.IncompatibleValue : value;
         }
 
         private static ScalarValue True()
