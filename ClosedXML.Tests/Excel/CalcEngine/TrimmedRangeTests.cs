@@ -9,6 +9,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
 /// Tests of the operators <c>.:.</c>, <c>.:</c> and <c>:.</c>. The expected values are recorded results of Excel 365.
+/// The range operator after a trimmed range has no recorded result.
 /// </summary>
 [TestFixture]
 [SetCulture("en-US")]
@@ -29,6 +30,7 @@ public class TrimmedRangeTests
     [TestCase("SUM(A1:.A10)", "A1,A2,A3", 3)]
     [TestCase("SUM(A1.:.A10)", "A2,A3", 2)]
     [TestCase("ROWS(Sheet2!A1:.A10)", "A1,A2", 2)]
+    [TestCase("ROWS(A1:.A3:B4)", "A1", 4)]
     public void Operator_removes_blank_edges(string formula, string cells, double expected)
     {
         using var wb = new XLWorkbook();
