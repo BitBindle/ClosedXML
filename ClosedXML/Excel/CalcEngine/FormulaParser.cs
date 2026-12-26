@@ -498,14 +498,16 @@ namespace ClosedXML.Excel.CalcEngine
 
             /// <summary>
             /// Excel reads only the first 15 significant digits of a number in a formula and does not round the number. The other
-            /// digits are zeros. A number in a cell without a formula keeps all digits.
+            /// digits are zeros. A number below the smallest normal double is zero. A number in a cell without a formula keeps all
+            /// digits.
             /// </summary>
             /// <param name="text">The number in the formula. A number of an array can have a sign.</param>
             /// <param name="number">The value of all digits.</param>
             private static double LimitDigits(ReadOnlySpan<char> text, double number)
             {
                 const int maxStackLength = 64;
-                if (text.Length <= ScalarValue.MaxNumberDigits)
+                number = Functions.XLMath.ToZeroIfSubnormal(number);
+                if (number == 0 || text.Length <= ScalarValue.MaxNumberDigits)
                     return number;
 
                 // White space can be between the sign and the number.
@@ -513,7 +515,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var cutText = text.Length <= maxStackLength ? stackalloc char[text.Length] : new char[text.Length];
                 text.CopyTo(cutText);
                 return ScalarValue.CutDigits(cutText)
-                    ? Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number)
+                    ? Functions.XLMath.ToZeroIfSubnormal(Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number))
                     : number;
             }
 

@@ -267,7 +267,7 @@ uses repeated squares, a different power uses a logarithm, and a negative power 
 ``TRUE`` and ``INT(8^(1/3))`` is ``2``.
 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
-power that uses a logarithm can be smaller.
+power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
 
 Rounding
