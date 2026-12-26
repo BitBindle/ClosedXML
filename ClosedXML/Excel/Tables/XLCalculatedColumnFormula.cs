@@ -172,9 +172,14 @@ namespace ClosedXML.Excel
             if (_cellText is null)
                 return false;
 
+            if (cellText == _cellText)
+                return true;
+
+            if (cellText.Length == 0 || _cellText.Length == 0)
+                return false;
+
             var converter = new TextConverter();
-            return cellText == _cellText ||
-                   (cellText.Length > 0 && _cellText.Length > 0 && converter.ToR1C1(cellText, _origin) == converter.ToR1C1(_cellText, _origin));
+            return converter.ToR1C1(cellText, _origin) == converter.ToR1C1(_cellText, _origin);
         }
 
         /// <summary>
