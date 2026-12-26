@@ -40,13 +40,16 @@ namespace ClosedXML.Graphics
 
         protected override XLPictureInfo ReadInfo(Stream stream)
         {
-            Span<byte> header = stackalloc byte[22];
+            const int placeableHeaderSize = 22;
+            const int headerSize = 18;
+            Span<byte> header = stackalloc byte[placeableHeaderSize];
             stream.ReadExactly(header);
             var hasPlaceableHeader = header[0] == 0xD7;
             if (hasPlaceableHeader)
             {
+                // Some programs write a wrong checksum, so the reader does not check it.
                 var placeable = new PlaceableHeader(header);
-                if (placeable.CheckSum == placeable.CalculateCheckSum())
+                if (placeable is { Inch: > 0, BoundingBox: { Width: not 0, Height: not 0 } })
                 {
                     // Excel ignores inch field of placeable header, but we don't
                     var widthHiMetric = ToHiMetric(placeable.BoundingBox.Width, placeable.Inch);
@@ -55,8 +58,8 @@ namespace ClosedXML.Graphics
                 }
             }
 
-            // Either no placeable header or it is corrupted. Skip header.
-            stream.Position = 18;
+            // There is no placeable header, or it has no size.
+            stream.Position = hasPlaceableHeader ? placeableHeaderSize + headerSize : headerSize;
             var complete = false;
             var viewportOrigin = Point.Empty;
             var viewportExtent = Point.Empty;
@@ -96,9 +99,6 @@ namespace ClosedXML.Graphics
             return new XLPictureInfo(XLPictureFormat.Wmf, Size.Empty, physSize);
         }
 
-        private static uint GetU32LE(Span<byte> s, int i)
-            => (uint)(s[i + 0] | (s[i + 1] << 8) | (s[i + 2] << 16) | (s[i + 3] << 24));
-
         private static ushort GetU16LE(Span<byte> s, int i)
             => (ushort)(s[i + 0] | (s[i + 1] << 8));
 
@@ -108,44 +108,24 @@ namespace ClosedXML.Graphics
         private static int ToHiMetric(int size, double unitsPerInch) =>
             (int)Math.Round(size / unitsPerInch * 254d, MidpointRounding.AwayFromZero);
 
-        private class PlaceableHeader
+        private sealed class PlaceableHeader
         {
-            private readonly uint _key;
-            private readonly ushort _resourceHandle;
-            private readonly uint _reserved;
-            public Rectangle BoundingBox { get; }
-            public ushort Inch { get; }
-            public ushort CheckSum { get; }
-
             public PlaceableHeader(Span<byte> s)
             {
-                _key = GetU32LE(s, 0);
-                _resourceHandle = GetU16LE(s, 4);
                 var bboxLeft = GetS16LE(s, 6);
                 var bboxTop = GetS16LE(s, 8);
                 var bboxRight = GetS16LE(s, 10);
                 var bboxBottom = GetS16LE(s, 12);
                 BoundingBox = new Rectangle(bboxLeft, bboxTop, bboxRight - bboxLeft, bboxBottom - bboxTop);
                 Inch = GetU16LE(s, 14);
-                _reserved = GetU32LE(s, 16);
-                CheckSum = GetU16LE(s, 20);
             }
 
-            public ushort CalculateCheckSum()
-            {
-                ushort checkSum = 0;
-                checkSum ^= (ushort)((_key & 0xFFFF0000) >> 16);
-                checkSum ^= (ushort)(_key & 0xFFFF);
-                checkSum ^= _resourceHandle;
-                checkSum ^= (ushort)BoundingBox.Left;
-                checkSum ^= (ushort)BoundingBox.Top;
-                checkSum ^= (ushort)BoundingBox.Right;
-                checkSum ^= (ushort)BoundingBox.Bottom;
-                checkSum ^= Inch;
-                checkSum ^= (ushort)((_reserved & 0xFFFF0000) >> 16);
-                checkSum ^= (ushort)(_reserved & 0xFFFF);
-                return checkSum;
-            }
+            public Rectangle BoundingBox { get; }
+
+            /// <summary>
+            /// The number of logical units per inch.
+            /// </summary>
+            public ushort Inch { get; }
         }
 
         private static class MetafileType
