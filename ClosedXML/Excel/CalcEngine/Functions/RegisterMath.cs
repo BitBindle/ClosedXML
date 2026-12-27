@@ -51,63 +51,47 @@ internal static class RegisterMath
     }
 
     /// <summary>
-    /// The exponential function. Excel calculates the power <c>2^(x*log2(e))</c>, and the exponent has only 64 bits. The
-    /// error of the exponent changes the last digit of many results that are very large or very small.
+    /// The exponential function. Excel calculates the power <c>2^(x*log2(e))</c>, and each step has only 64 bits. The error of the
+    /// exponent changes the last digit of many results that are very large or very small.
     /// </summary>
     internal static double Exp(double x)
     {
-        // A result below the smallest normal number has fewer digits, so the error is not visible.
-        const double maxSize = 708;
-        const double maxLinear = 1d / (1 << 30);
-        var size = Math.Abs(x);
-        if (!(size <= maxSize))
+        // A result below the smallest normal number has fewer digits, so the error is not visible. The result of a number above
+        // the maximum is infinite.
+        const double minNumber = -708;
+        const double maxNumber = 710;
+        if (!(x >= minNumber && x <= maxNumber) || x == 0)
             return Math.Exp(x);
 
-        if (size < maxLinear)
-        {
-            // The value is x+1 with 64 bits. The next term of the series, x^2/2, decides if there is no nearest number.
-            var lastBit = Math.ScaleB(1, x > 0 ? -63 : -64);
-            return 1 + Math.Floor(x / lastBit + 0.5) * lastBit;
-        }
-
-        // The numbers are integers. An integer for a fraction has 64 bits after the point.
-        const ulong log2E = 0xB8AA3B295C17F0BC;
-        const ulong log2 = 0xB17217F7D1CF79AC;
-        const int bits = 64;
-        var exponentOfX = Math.ILogB(size);
-        var product = Math.BigMul((ulong)Math.ScaleB(size, bits - 1 - exponentOfX), log2E);
-        var extraBits = product >> (2 * bits - 1) == 0 ? bits - 1 : bits;
-        var shift = exponentOfX + 2 + extraBits - bits;
-        var exponent = ShiftRight(product, extraBits);
-        exponent = shift >= 0 ? exponent << shift : ShiftRight(exponent, -shift);
-
-        var whole = ShiftRight(exponent, bits);
-        var isAbove = exponent > whole << bits;
-        var fraction = (ulong)(isAbove ? exponent - (whole << bits) : (whole << bits) - exponent);
-        var power = GetPowerMinusOne(MultiplyHigh(fraction, log2));
-        var result = (UInt128.One << (bits - 1)) + ShiftRight(power, 1);
-        var scale = x < 0 ? -(int)whole : (int)whole;
-        if (isAbove == x > 0 || fraction == 0)
-            return Math.ScaleB((double)result, scale - bits + 1);
+        var log2E = new NumberPair(1.4426950408889634, 2.0355273740931033E-17).To64Bits();
+        var exponent = (x * log2E).To64Bits();
+        var whole = Math.Round(exponent.High);
+        var fraction = NumberPair.Sum(exponent.High - whole, exponent.Low);
 
         // Excel calculates the reciprocal of the power for a negative fraction.
-        var reciprocal = ((UInt128.One << (2 * bits - 1)) + result / 2) / result;
-        return Math.ScaleB((double)reciprocal, scale - bits);
+        var isNegative = fraction.High < 0;
+        var power = (1 + GetPowerMinusOne(isNegative ? -fraction : fraction).To64Bits()).To64Bits();
+        var result = isNegative ? (1 / power).To64Bits() : power;
+        return Math.ScaleB(result.High, (int)whole);
 
-        // The Taylor series of exp(value)-1 for a value up to ln(2)/2.
-        static ulong GetPowerMinusOne(ulong value)
+        // The Taylor series of 2^value-1 for a value up to 1/2.
+        static NumberPair GetPowerMinusOne(NumberPair value)
         {
-            const int termCount = 18;
-            var sum = 0UL;
-            for (var i = (ulong)termCount; i > 0; --i)
-                sum = (value + MultiplyHigh(value, sum) + i / 2) / i;
+            var term = value * NumberPair.LogOfTwo;
 
-            return sum;
+            // The terms after the ninth one are so small that a double has enough digits.
+            const int termCount = 22;
+            const int pairCount = 9;
+            var tail = 1d;
+            for (var i = termCount; i > pairCount; i--)
+                tail = 1 + term.High / i * tail;
+
+            NumberPair sum = tail;
+            for (var i = pairCount; i > 1; i--)
+                sum = 1 + term / i * sum;
+
+            return term * sum;
         }
-
-        static ulong MultiplyHigh(ulong x, ulong y) => (ulong)ShiftRight(Math.BigMul(x, y), bits);
-
-        static UInt128 ShiftRight(UInt128 value, int count) => (value + (UInt128.One << (count - 1))) >> count;
     }
 
     /// <summary>
@@ -125,7 +109,7 @@ internal static class RegisterMath
             return Multiply(x, Subtract(1, x / 2));
 
         if (size >= maxSeries)
-            return Math.Log(Add(1, x));
+            return ElementaryMath.Log(Add(1, x));
 
         // ln(1+x) is 2*atanh(x/(2+x)).
         var ratio = Divide(x, Add(2, x));
@@ -162,7 +146,7 @@ internal static class RegisterMath
 
         var exponential = Exp(x);
         var difference = Subtract(exponential, 1);
-        return Math.Abs(x) < 1 ? Divide(Multiply(difference, x), Math.Log(exponential)) : difference;
+        return Math.Abs(x) < 1 ? Divide(Multiply(difference, x), ElementaryMath.Log(exponential)) : difference;
     }
 
     /// <summary>
@@ -191,6 +175,11 @@ internal static class RegisterMath
         error = Math.Abs(x) >= Math.Abs(y) ? x - difference - y : -y - difference + x;
         return difference;
     }
+
+    /// <summary>
+    /// Round the sum of two numbers to 64 bits and then to 53 bits.
+    /// </summary>
+    internal static double Round(NumberPair value) => RoundAgain(value.High, value.Low);
 
     /// <summary>
     /// Get the result of the two roundings.

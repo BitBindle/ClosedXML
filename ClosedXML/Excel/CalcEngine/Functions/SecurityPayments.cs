@@ -183,7 +183,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static bool TryGetDiscount(double growth, double time, out double discount)
         {
-            return XLMath.Pow(growth, time, usesRegister: true).TryPickT0(out discount, out _);
+            return XLMath.Pow(growth, time).TryPickT0(out discount, out _);
         }
 
         /// <summary>

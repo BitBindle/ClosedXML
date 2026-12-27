@@ -495,7 +495,7 @@ internal static class Distributions
         if (x <= 0 || standardDeviation <= 0)
             return XLError.NumberInvalid;
 
-        var z = (Math.Log(x) - mean) / standardDeviation;
+        var z = (ElementaryMath.Log(x) - mean) / standardDeviation;
         return cumulative
             ? NormalDistribution.Cumulative(z)
             : NormalDistribution.Density(z) / x / standardDeviation;
@@ -524,7 +524,7 @@ internal static class Distributions
         // This probability is a power, and Excel does not change a power that is less than the smallest normal number.
         if (failures == 0)
         {
-            var exponent = RegisterMath.Multiply(successes, Math.Log(successProbability));
+            var exponent = RegisterMath.Multiply(successes, ElementaryMath.Log(successProbability));
             return double.IsInfinity(exponent) ? XLError.NumberInvalid : RegisterMath.Exp(exponent);
         }
 
@@ -677,7 +677,7 @@ internal static class Distributions
         // If the quotient is out of the range of a double, its logarithm still has digits.
         var z = x / beta;
         var isInRange = z >= SpecialFunctions.MinNormal && double.IsFinite(z);
-        var logarithm = alpha * (Math.Log(x) - Math.Log(beta));
+        var logarithm = alpha * (ElementaryMath.Log(x) - ElementaryMath.Log(beta));
         var power = isInRange ? Math.Pow(z, alpha) : Math.Exp(logarithm);
         // Excel has an error for a power that is too large for a double, not the limit of the function.
         if (double.IsPositiveInfinity(power))
@@ -693,7 +693,7 @@ internal static class Distributions
 
         return XLMath.ToZeroIfSubnormal(isInRange
             ? alpha / beta * Math.Pow(z, alpha - 1) * exponential
-            : alpha * Math.Exp(logarithm - Math.Log(x)) * exponential);
+            : alpha * Math.Exp(logarithm - ElementaryMath.Log(x)) * exponential);
     }
 
     /// <summary>

@@ -131,8 +131,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Excel uses 0 for a product that is too large.
             return exponent == Math.Truncate(exponent) && exponent < uint.MaxValue
-                ? XLMath.Pow(value, exponent, usesRegister: true).TryPickT0(out var power, out _) ? power : 0
-                : Math.Exp(ToZeroIfInfinite(Multiply(exponent, Math.Log(value))));
+                ? XLMath.Pow(value, exponent).TryPickT0(out var power, out _) ? power : 0
+                : Math.Exp(ToZeroIfInfinite(Multiply(exponent, ElementaryMath.Log(value))));
         }
 
         internal static ScalarValue Syd(CalcContext ctx, double cost, double salvage, double life, double period)

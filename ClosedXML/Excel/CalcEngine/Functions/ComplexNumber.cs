@@ -90,7 +90,7 @@ internal readonly struct ComplexNumber
             if (!double.IsFinite(ratio))
                 return null;
 
-            var angle = Math.Atan(ratio);
+            var angle = ElementaryMath.Atan(ratio);
             return XLMath.ToZeroIfSubnormal(Real < 0 ? RegisterMath.Add(angle, Math.CopySign(Math.PI, Imaginary)) : angle);
         }
     }
@@ -434,7 +434,7 @@ internal readonly struct ComplexNumber
         if (modulus == 0 || !double.IsFinite(modulus) || argument is not { } angle)
             return null;
 
-        return With(Product(Math.Log(modulus), factor), Product(angle, factor));
+        return With(Product(ElementaryMath.Log(modulus), factor), Product(angle, factor));
     }
 
     /// <summary>
@@ -596,7 +596,7 @@ internal readonly struct ComplexNumber
         double MultiplyExp(double factor)
         {
             var half = Quotient(factor, 2);
-            return half > 0 ? Math.Exp(exponent + Math.Log(half)) : double.NaN;
+            return half > 0 ? Math.Exp(exponent + ElementaryMath.Log(half)) : double.NaN;
         }
     }
 

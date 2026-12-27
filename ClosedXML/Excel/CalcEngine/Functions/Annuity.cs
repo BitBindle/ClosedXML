@@ -233,7 +233,7 @@ internal static class Annuity
         }
 
         // A negative power is the reciprocal of a positive power, which can be too large.
-        bool IsGrowthTooSmall() => !XLMath.Pow(RegisterMath.Add(1, rate), -periods, usesRegister: true).TryPickT0(out _, out _);
+        bool IsGrowthTooSmall() => !XLMath.Pow(RegisterMath.Add(1, rate), -periods).TryPickT0(out _, out _);
 
         // The growth for negative periods goes to zero for a large rate. Excel then uses the rate if the limit is zero.
         bool IsLimitZero(int iteration)
@@ -268,7 +268,7 @@ internal static class Annuity
         if (double.IsSubnormal(rate))
             return false;
 
-        if (!XLMath.Pow(RegisterMath.Add(1, rate), periods, usesRegister: true).TryPickT0(out var power, out error))
+        if (!XLMath.Pow(RegisterMath.Add(1, rate), periods).TryPickT0(out var power, out error))
             return false;
 
         growth = power;
