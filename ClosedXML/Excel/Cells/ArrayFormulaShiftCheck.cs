@@ -7,8 +7,8 @@ namespace ClosedXML.Excel
     /// <summary>
     /// Stops an insert, a delete, a clear or a write that changes only part of an array formula or a data table.
     /// Excel does not allow these operations, because the cells of an array formula must stay
-    /// together as one rectangle. The checks of an insert and of a delete also stop a move of some
-    /// cells of a table and an overlap of tables or autofilters. See <see cref="TableOverlapCheck"/>.
+    /// together as one rectangle. The checks of an insert and of a delete also stop a move of only
+    /// a part of a table. They also stop an overlap of tables or autofilters. See <see cref="TableOverlapCheck"/>.
     /// </summary>
     /// <remarks>
     /// The check uses lines and a cross span. For rows, a line is a row and the cross span is a
@@ -65,8 +65,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Throw when a delete changes only part of an array formula, or moves only part of a table, or puts a table on a different
-        /// table or autofilter.
+        /// Throw when a delete changes only part of an array formula. Also throw when it moves only part of a table, or puts a
+        /// table on a different table or autofilter.
         /// </summary>
         /// <param name="sheet">The sheet of the delete.</param>
         /// <param name="rows"><c>true</c> when the delete moves cells up, <c>false</c> when it moves cells left.</param>
