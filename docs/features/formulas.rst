@@ -280,6 +280,11 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 * The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
   ``ODDFYIELD``. ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result.
   The error is ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
+* The Bessel functions, for example ``BESSELJ``. They are approximations with an error of about 1E-8, so ``BESSELJ(0,0)`` is
+  ``1.00000000283141``. ``BESSELI`` gives ``#NUM!`` for a number above 709.7 or below -709.7. ``BESSELJ`` and ``BESSELI`` can give
+  ``#NUM!`` for a number near zero, for example ``BESSELJ(1E-200,3)``. ``BESSELK`` gives ``0`` for a number above 705.4.
+* ``SIN``, ``COS``, ``TAN``, ``COT``, ``SEC`` and ``CSC``. Excel for Windows has pi with 64 bits, so the error grows with the
+  angle. For example, ``SIN(1E8)`` is ``0.9316390271103062``, and ``0.931639027109726`` in Excel for Mac.
 * The binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions. For example,
   ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
 * The error functions, ``CHISQ.TEST``, ``GAMMALN`` and ``FISHER``. The variance and the standard deviation. ``LINEST``,

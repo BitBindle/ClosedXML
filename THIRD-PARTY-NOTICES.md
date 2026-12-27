@@ -21,6 +21,7 @@ ClosedXML uses these parts of DnaCalc:
 - The steps and the coefficients of the binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal
   distributions.
 - The steps and the coefficients of the functions `CHISQ.TEST`, `ERF`, `ERFC` and `GAMMALN`.
+- The steps and the coefficients of the Bessel functions, e.g. `BESSELJ`, and the angle reduction of `SIN` and `COS`.
 - The steps of the variance and of the standard deviation. They are in `Statistical.cs`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
@@ -33,7 +34,9 @@ The C# code is a new implementation of the rules. The rules and the names are in
 `ClosedXML/Excel/CalcEngine/Functions`:
 
 - `Annuity.cs`
+- `BesselFunctions.cs`
 - `CalendarPeriod.cs`
+- `CircularMath.cs`
 - `ComplexNumber.cs`
 - `ContinuedFraction.cs`
 - `Depreciation.cs`
@@ -93,6 +96,21 @@ Source: https://github.com/fsprojects/ExcelFinancialFunctions, by Luca Bolognese
 Parts of the bond functions of DnaCalc are a changed translation of this project. ClosedXML has these steps in the files
 `Securities.cs` and `SecurityPayments.cs`. They are a new implementation in C#, and each step has the rounding of Excel. The
 project has the Apache License, Version 2.0. The text is at the end of this file.
+
+## SheetJS/bessel and ITK
+
+DnaCalc has the steps of the Bessel functions from two other projects:
+
+- SheetJS/bessel, https://github.com/SheetJS/bessel, Copyright (C) 2013-present SheetJS LLC. It is the source of the
+  functions J and Y.
+- `itkGaussianOperator.hxx` of the Insight Toolkit (ITK), https://github.com/InsightSoftwareConsortium/ITK,
+  Copyright 1999-2019 Insight Software Consortium, Copyright 2020-present NumFOCUS. It is the source of the function I.
+
+ClosedXML changed these parts. They are a new implementation in C# in the file
+`ClosedXML/Excel/CalcEngine/Functions/BesselFunctions.cs`. Each step has the rounding of Excel, and two coefficients of the
+function J are different.
+
+The two projects have the Apache License, Version 2.0. The text is at the end of this file.
 
 ## Apache License, Version 2.0
 

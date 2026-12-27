@@ -432,7 +432,7 @@ internal sealed class SeasonDetector
         for (var i = 0; i < count; ++i)
         {
             var fromEnd = Math.Min(i, count - 1 - i);
-            tapered[i] = fromEnd < ends ? residuals[i] * 0.5 * (1 - Math.Cos(Math.PI * (fromEnd + 0.5) / ends)) : residuals[i];
+            tapered[i] = fromEnd < ends ? residuals[i] * 0.5 * (1 - CircularMath.Cos(Math.PI * (fromEnd + 0.5) / ends)) : residuals[i];
         }
 
         var mean = tapered.Sum() / count;
@@ -469,7 +469,7 @@ internal sealed class SeasonDetector
         var sum = Complex.Zero;
         for (var i = 0; i < used; ++i)
         {
-            var (sin, cos) = Math.SinCos(2 * Math.PI * (i % period) / period);
+            var (sin, cos) = CircularMath.SinCos(2 * Math.PI * (i % period) / period);
             sum += values[values.Length - used + i] * new Complex(cos, sin);
         }
 

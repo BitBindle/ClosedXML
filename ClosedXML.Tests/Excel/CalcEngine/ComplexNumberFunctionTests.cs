@@ -110,11 +110,10 @@ public class ComplexNumberFunctionTests
     [TestCase("IMDIV(0,\"5+i\")", "0")]
     [TestCase("IMDIV(\"4+2i\",2)", "2+i")]
     [TestCase("IMDIV(\"1E-307i\",\"1E-307\")", "i")]
-    [TestCase("IMSQRT(-4)", "1.22464679914735E-16+2i")] // Excel has other digits in the small part, because its cosine is different
-    [TestCase("IMSQRT(\"-1\")", "6.12323399573677E-17+i")]
+    [TestCase("IMSQRT(-4)", "1.22514845490862E-16+2i")] // Excel for Mac has 1.22464679914735E-16
     [TestCase("IMSQRT(\"-4i\")", "1.4142135623731-1.41421356237309i")]
     [TestCase("IMSQRT(0)", "0")]
-    [TestCase("IMPOWER(\"i\",2)", "-1+1.22464679914735E-16i")]
+    [TestCase("IMPOWER(\"i\",2)", "-1+1.22514845490862E-16i")]
     [TestCase("IMPOWER(\"0\",2)", "0")]
     [TestCase("IMPOWER(\"4\",0.5)", "2")]
     [TestCase("IMPOWER(\"3+4i\",0)", "1")]
@@ -408,8 +407,8 @@ public class ComplexNumberFunctionTests
         Assert.True(Evaluate(formula.Replace("134217728", "134217727").Replace("1e100", "1")).IsText);
     }
 
-    [TestCase("ISTEXT(IMSIN(134217727))", true)]
-    [TestCase("ISTEXT(IMCOS(134217727))", true)]
+    [TestCase("IMSIN(134217727)", "-0.955993328772671")]
+    [TestCase("IMCOS(134217727)", "-0.293388403557722")]
     [TestCase("IMSIN(\"134217727.5\")", XLError.NumberInvalid)]
     [TestCase("IMCOS(\"-134217727.5+i\")", XLError.NumberInvalid)]
     [TestCase("IMPRODUCT(1E300,1E300)", XLError.IncompatibleValue)]
@@ -453,6 +452,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSQRT(\"1.3e154+1.3e154i\")", "0")] // Only the sum of the squares is too large
     [TestCase("IMSQRT(\"1e-300-1e9i\")", "31622.7766016838")]
     [TestCase("IMSQRT(\"-1e-300+1e108i\")", "1E+54")]
+    [TestCase("IMSQRT(\"-1\")", "6.1257422745431E-17+i")]
     [TestCase("IMLN(\"1E+200+1E+200i\")", XLError.NumberInvalid)]
     [TestCase("IMLN(\"1e-160+1e-160i\")", XLError.NumberInvalid)]
     [TestCase("IMLN(\"1E+300i\")", "690.775527898214+1.5707963267949i")]
@@ -464,6 +464,10 @@ public class ComplexNumberFunctionTests
     [TestCase("IMPOWER(\"1E+155\",1)", "1E+155")] // A positive real number has no square
     [TestCase("IMPOWER(\"1E-160\",1)", "1E-160")]
     [TestCase("IMPOWER(\"-1E-154\",1)", "0")]
+    [TestCase("IMPOWER(\"-i\",3)", "-1.83772268236293E-16+i")]
+    [TestCase("IMPOWER(\"1E-160i\",1)", "6.1257422745431E-177+1E-160i")]
+    [TestCase("IMPOWER(-1.3E154,1)", "-1.3E+154+1.59269299138121E+138i")]
+    [TestCase("IMEXP(\"1e-5+2e5i\")", "0.997454021377453-0.0714526097350478i")]
     [TestCase("IMPOWER(\"-1E-154\",-1)", XLError.NumberInvalid)]
     [TestCase("IMPOWER(\"-1E-160\",0)", XLError.NumberInvalid)]
     [TestCase("IMPOWER(\"-2.2250738585072014E-308\",1)", "0")]

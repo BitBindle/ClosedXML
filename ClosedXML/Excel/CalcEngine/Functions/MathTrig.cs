@@ -392,7 +392,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(number) >= MaxAngle)
                 return XLError.NumberInvalid;
 
-            return Math.Cos(number);
+            return CircularMath.Cos(number);
         }
 
         private static ScalarValue Cosh(double number)
@@ -409,11 +409,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(angle) >= MaxAngle)
                 return XLError.NumberInvalid;
 
-            var tan = Math.Tan(angle);
+            var tan = CircularMath.Tan(angle);
             if (tan == 0)
                 return XLError.DivisionByZero;
 
-            return 1 / tan;
+            return RegisterMath.Divide(1, tan);
         }
 
         private static ScalarValue Coth(double angle)
@@ -432,7 +432,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(angle) >= MaxAngle)
                 return XLError.NumberInvalid;
 
-            return 1 / Math.Sin(angle);
+            return RegisterMath.Divide(1, CircularMath.Sin(angle));
         }
 
         private static ScalarValue Csch(double angle)
@@ -1080,7 +1080,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Cos is actually never 0, because PI/2 can't be represented
             // as a double. It's just a really small number and the result
             // is thus never infinity.
-            return 1.0 / Math.Cos(angle);
+            return RegisterMath.Divide(1, CircularMath.Cos(angle));
         }
 
         private static ScalarValue Sech(double angle)
@@ -1126,7 +1126,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(radians) >= MaxAngle)
                 return XLError.NumberInvalid;
 
-            return Math.Sin(radians);
+            return CircularMath.Sin(radians);
         }
 
         private static ScalarValue Sinh(double number)
@@ -1502,7 +1502,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(radians) >= MaxAngle)
                 return XLError.NumberInvalid;
 
-            return Math.Tan(radians);
+            return CircularMath.Tan(radians);
         }
 
         private static ScalarValue Tanh(double number)

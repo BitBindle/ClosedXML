@@ -52,7 +52,7 @@ internal static class SpecialFunctions
         {
             // The reflection formula. The sine of the difference to the nearest whole number is exact.
             var nearest = Math.Round(x);
-            var sine = Math.Sin(Math.PI * (x - nearest));
+            var sine = CircularMath.Sin(Math.PI * (x - nearest));
             return Math.PI / ((nearest % 2 == 0 ? sine : -sine) * Gamma(1 - x));
         }
 
