@@ -194,6 +194,46 @@ public class RegionResultTests
         }
     }
 
+    // The results are not recorded. The minus sign of these cultures in .NET is not only a hyphen.
+    [TestCase("sv-SE", "VALUETOTEXT(-1.5,1)", "-1,5")]
+    [TestCase("sv-SE", "VALUETOTEXT(-1.5E-20,1)", "-1,5E-20")]
+    [TestCase("sv-SE", "ARRAYTOTEXT({-1.5,2},1)", "{-1,5\\2}")]
+    [TestCase("he-IL", "VALUETOTEXT(-1.5,1)", "-1.5")]
+    [TestCase("he-IL", "-1.5&\"\"", "-1.5")]
+    [TestCase("he-IL", "A1&\"\"", "-0")]
+    [TestCase("he-IL", "(-1.5&\"\")*1", "-1.5")]
+    [TestCase("sv-SE", "(-1.5&\"\")*1", "-1.5")]
+    [Issue("453")]
+    public void Text_of_a_negative_number_has_a_hyphen(string culture, string formula, string expected)
+    {
+        var current = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = -1E-310;
+            Assert.AreEqual(expected, ws.Evaluate(formula).ToString(CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = current;
+        }
+    }
+
+    [Test]
+    [Issue("453")]
+    public void Text_of_a_time_has_the_decimal_separator_of_a_number()
+    {
+        // In this culture, .NET has a different separator for a currency.
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("fr-FR").Clone();
+        culture.NumberFormat.CurrencyDecimalSeparator = ".";
+        XLCellValue time = new TimeSpan(0, 12, 14, 50, 453);
+        Assert.AreEqual("12:14:50,453", time.ToString(culture));
+        Assert.IsTrue(((XLCellValue)time.ToString(culture)).TryConvert(out TimeSpan converted, culture));
+        Assert.AreEqual(new TimeSpan(0, 12, 14, 50, 453), converted);
+    }
+
     [Test]
     [Issue("453")]
     public void Conversion_of_a_text_refuses_a_point_in_a_time_if_a_date_can_have_points()

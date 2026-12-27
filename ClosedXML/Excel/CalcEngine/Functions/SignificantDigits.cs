@@ -279,12 +279,12 @@ internal readonly struct SignificantDigits
 
     /// <summary>
     /// Get the text of the number, as the operator <c>&amp;</c> does. It has an exponent only if the text without the exponent is
-    /// longer than 20 characters.
+    /// longer than 20 characters. The sign is always a hyphen, because .NET has other signs for some cultures, e.g. in Hebrew.
     /// </summary>
     internal string ToText(NumberFormatInfo format)
     {
         const int maxTextLength = 20;
-        var sign = _isNegative ? format.NegativeSign : string.Empty;
+        var sign = _isNegative ? "-" : string.Empty;
         var separator = format.NumberDecimalSeparator;
         Span<char> buffer = stackalloc char[Count];
         CopyTo(buffer);
@@ -322,7 +322,7 @@ internal readonly struct SignificantDigits
         }
 
         var fraction = text.Length > 1 ? separator : string.Empty;
-        var exponentSign = exponent < 0 ? format.NegativeSign : "+";
+        var exponentSign = exponent < 0 ? "-" : "+";
         return $"{sign}{text[0]}{fraction}{text[1..]}E{exponentSign}{Math.Abs(exponent).ToString("00", CultureInfo.InvariantCulture)}";
     }
 

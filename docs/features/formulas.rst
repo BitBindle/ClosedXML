@@ -459,7 +459,8 @@ The functions read their arguments as Excel does:
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
 * A criterion reads the euro only if the culture writes it on this side. So ``COUNTIF(A1:A9,"€5")`` does not count the number
-  5 in the cultures ``en-US`` and ``de-DE``.
+  5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
+  recorded.
 * If a date of the culture can have points, a time can't have a point, e.g. ``"22:30:15.5"`` in the cultures ``de-CH`` and
   ``ko-KR``. Beside a date, the point and the digits after the seconds have no effect.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
