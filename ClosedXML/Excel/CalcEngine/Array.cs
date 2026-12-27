@@ -685,6 +685,53 @@ internal class ScalarArray : Array
     }
 }
 
+/// <summary>
+/// The array of <see cref="FunctionDefinition.WholeArrayParameter"/> in a calculation for each item of a different argument. All
+/// calls get the same array, so the first call checks its items for all calls.
+/// </summary>
+internal sealed class CheckedArray : Array
+{
+    private readonly Array _original;
+    private int? _checkedCount;
+    private XLError? _error;
+
+    public CheckedArray(Array original)
+    {
+        _original = original;
+    }
+
+    public override int Width => _original.Width;
+
+    public override int Height => _original.Height;
+
+    public override int ViewDepth => _original.ViewDepth;
+
+    public override ScalarValue this[int y, int x] => _original[y, x];
+
+    public override IEnumerator<ScalarValue> GetEnumerator() => _original.GetEnumerator();
+
+    /// <summary>
+    /// Get the error of the first item that is not valid.
+    /// </summary>
+    /// <param name="count">The limit of the items. The check runs again only for a different limit.</param>
+    /// <param name="getError">Gets the error of an item, or null for a valid item.</param>
+    public XLError? GetError(int count, Func<ScalarValue, XLError?> getError)
+    {
+        if (_checkedCount == count)
+            return _error;
+
+        _error = null;
+        for (var row = 0; row < Height && _error is null; ++row)
+        {
+            for (var column = 0; column < Width && _error is null; ++column)
+                _error = getError(_original[row, column]);
+        }
+
+        _checkedCount = count;
+        return _error;
+    }
+}
+
 internal class TransposedArray : Array
 {
     private readonly Array _original;

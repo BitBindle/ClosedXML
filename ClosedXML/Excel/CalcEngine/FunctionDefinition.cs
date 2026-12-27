@@ -288,6 +288,13 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ref var arg = ref args[i];
 
+                // Each item reads the complete array, e.g. the column numbers of VLOOKUP({1,2},A1:C3,E1:E2).
+                if (i == WholeArrayParameter && !arg.TryPickSingleOrMultiValue(out _, out var wholeArray, ctx))
+                {
+                    arg = new CheckedArray(wholeArray);
+                    continue;
+                }
+
                 // A range parameter keeps a reference, e.g. the range of COUNTIF(A1:A3,A1:A3).
                 if (!IsItemParameter(i, args.Length) && arg.IsReference)
                     continue;

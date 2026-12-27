@@ -808,6 +808,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (numbers.TryPickSingleOrMultiValue(out var number, out var array, ctx))
                 return GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError) ? getItem(singleIndex).ToAnyValue() : singleError;
 
+            if (array is CheckedArray checkedArray)
+            {
+                // Each item of the lookup values uses only the first number.
+                var firstError = checkedArray.GetError(count, item =>
+                {
+                    ctx.ThrowIfCancelled();
+                    return GetIndex(ctx, item, count).TryPickT0(out _, out var itemError) ? null : itemError;
+                });
+                return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), count, getItem);
+            }
+
             var items = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
             for (var row = 0; row < array.Height; ++row)
             {
