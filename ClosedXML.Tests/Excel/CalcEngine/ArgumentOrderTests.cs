@@ -118,6 +118,10 @@ public class ArgumentOrderTests
     [TestCase("IRR(H1:H3,1E+300)", "#VALUE!")]
     [TestCase("IRR(H1:H3,-2)", "#VALUE!")]
     [TestCase("IRR(\"x\",0.1)", "#NUM!")]
+    // No result is recorded for the last cases.
+    [TestCase("AGGREGATE(14,4,#N/A,A4)", "#N/A")]
+    [TestCase("PERCENTOF(#N/A,A4)", "#N/A")]
+    [TestCase("COMPLEX(\"x\",2,#N/A)", "#N/A")]
     [Issue("336")]
     public void First_invalid_argument_in_the_order_of_Excel_gives_the_error(string formula, string expected)
     {
