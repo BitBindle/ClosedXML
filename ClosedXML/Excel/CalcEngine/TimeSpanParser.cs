@@ -32,7 +32,7 @@ namespace ClosedXML.Excel.CalcEngine
             var timeSeparator = ci.DateTimeFormat.TimeSeparator;
             var decimalSeparator = ci.NumberFormat.NumberDecimalSeparator;
 
-            // A point is the separator of a date before it is the decimal separator, e.g. in Switzerland. So it can't be in a time.
+            // If a date of the culture can have points, Excel does not read a point in a time, e.g. in de-CH.
             var hasFraction = decimalSeparator != "." || !DateTimeParser.HasPointInDate(ci);
             result = default;
             var i = 0;

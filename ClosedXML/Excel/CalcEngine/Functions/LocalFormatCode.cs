@@ -144,7 +144,11 @@ internal sealed class LocalFormatCode
 
     private bool TryAddSection(ReadOnlySpan<char> section)
     {
-        var (isDate, hasSlash, hasText) = GetKind(section);
+        var (isDate, hasSlash, hasText, hasPlaceholder) = GetKind(section);
+        var calendar = string.Empty;
+        var calendarStart = 0;
+        var isStart = true;
+        var isAfterDigit = false;
         var hasPart = false;
         var hasLetter = false;
         var hasTime = false;
@@ -157,6 +161,18 @@ internal sealed class LocalFormatCode
             var token = section.Slice(i, length);
             var isPart = IsDatePart(token);
             hasPart |= isPart;
+            if (isStart && token is "b" or "B" && section[i..].Length > length && section[i + length] is '1' or '2')
+            {
+                // The code of a calendar, e.g. B2, is also for the parts that have a separate format.
+                calendarStart = calendar.Length == 0 ? _result.Length : calendarStart;
+                length++;
+                token = section.Slice(i, length);
+                calendar += token.ToString();
+                _result.Append(token);
+                continue;
+            }
+
+            isStart &= token[0] == '[';
             hasLetter |= isPart && GetLetter(token[0]) is not (Month or Minute);
             if (IsGeneral(token))
             {
@@ -199,7 +215,7 @@ internal sealed class LocalFormatCode
                 {
                     if (hasText)
                         AddText(token);
-                    else if (!TryAddNumberSeparator(token, section[..i], rest, hasSlash))
+                    else if (!TryAddNumberSeparator(token, isAfterDigit && hasPlaceholder, rest, hasSlash))
                         return false;
                 }
                 else if (token[0] == _decimalSeparator && !hasPart)
@@ -222,10 +238,16 @@ internal sealed class LocalFormatCode
             {
                 _result.Append(token);
             }
+
+            isAfterDigit = IsDigit(token[0]);
         }
 
         if (firstPart == _parts.Count)
             return true;
+
+        // The library refuses the code of a calendar if it knows no part of the date.
+        if (!hasLetter)
+            _result.Remove(calendarStart, calendar.Length);
 
         // The library rounds a time to the digits of the second, so each part needs the same digits. A time that rounds to midnight
         // is on the next day. The month does not need the symbol of a currency before the language.
@@ -234,29 +256,31 @@ internal sealed class LocalFormatCode
         var monthStart = languageStart < 0 ? string.Empty : "[$" + language[languageStart..];
         var monthEnd = hasTime ? $"\"{EndOfMonth}\"{time}" : string.Empty;
         for (var i = firstPart; i < _parts.Count; ++i)
-            _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : monthStart + _parts[i].Format + monthEnd };
+            _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : monthStart + calendar + _parts[i].Format + monthEnd };
 
         return true;
     }
 
     /// <summary>
-    /// Has the section a part of a date, a slash and the text of the value?
+    /// Has the section a part of a date, a slash, the text of the value and a placeholder for a digit?
     /// </summary>
-    private (bool IsDate, bool HasSlash, bool HasText) GetKind(ReadOnlySpan<char> section)
+    private (bool IsDate, bool HasSlash, bool HasText, bool HasPlaceholder) GetKind(ReadOnlySpan<char> section)
     {
         var isDate = false;
         var hasSlash = false;
         var hasText = false;
+        var hasPlaceholder = false;
         for (int i = 0, length; i < section.Length; i += length)
         {
             length = GetTokenLength(section[i..]);
             var token = section.Slice(i, length);
             hasSlash |= token[0] == '/';
             hasText |= token[0] == '@';
+            hasPlaceholder |= token[0] is '#' or '0' or '?';
             isDate |= IsDatePart(token);
         }
 
-        return (isDate, hasSlash, hasText);
+        return (isDate, hasSlash, hasText, hasPlaceholder);
     }
 
     /// <summary>
@@ -325,6 +349,9 @@ internal sealed class LocalFormatCode
     /// </summary>
     private bool TryAddBracket(ReadOnlySpan<char> token)
     {
+        if (token[^1] != ']')
+            return false;
+
         if (GetElapsedLetter(token) is { } letter)
         {
             _result.Append('[').Append(letter, token.Length - 2).Append(']');
@@ -355,42 +382,63 @@ internal sealed class LocalFormatCode
         _result.Append(_placeholder++);
     }
 
-    private void AddText(ReadOnlySpan<char> token) => _result.Append('"').Append(token).Append('"');
+    /// <summary>
+    /// Add a text. Excel writes several group separators as one.
+    /// </summary>
+    private void AddText(ReadOnlySpan<char> token)
+    {
+        var text = token[0] == _groupSeparator || IsGroupSpace(token[0]) ? token[..1] : token;
+        _result.Append('"').Append(text).Append('"');
+    }
 
     private bool IsSeparator(char c) => c is '.' or ',' || c == _decimalSeparator || c == _groupSeparator || IsGroupSpace(c);
 
+    private bool IsDigit(char c) => c == _decimalSeparator || c is '#' or '?' or (>= '0' and <= '9');
+
     /// <summary>
-    /// Add a decimal separator or a group separator of a number.
+    /// Add a decimal separator or a group separator of a number. A group separator after a digit has the function of the comma in
+    /// English. So after the last digit, it divides the number by 1000. Between a digit and a text, it has no effect if there are
+    /// more digits after the text. In other places, it is a text.
     /// </summary>
+    /// <param name="token">One or more separators.</param>
+    /// <param name="isAfterDigit">Is the character before the separator a digit or a decimal separator?</param>
+    /// <param name="after">The section after the separator.</param>
+    /// <param name="isFraction">Has the section a slash?</param>
     /// <returns><c>false</c> if the separator is not valid.</returns>
-    private bool TryAddNumberSeparator(ReadOnlySpan<char> token, ReadOnlySpan<char> before, ReadOnlySpan<char> after, bool isFraction)
+    private bool TryAddNumberSeparator(ReadOnlySpan<char> token, bool isAfterDigit, ReadOnlySpan<char> after, bool isFraction)
     {
         if (token[0] == _decimalSeparator)
         {
             _result.Append('.', token.Length);
-        }
-        else if (IsGroupSpace(token[0]))
-        {
-            // A space after a digit has the function of the comma in English. So a space after the last digit divides the number by
-            // 1000, and a fraction with a space after the whole number is not valid. A space between a digit and a text has no
-            // effect, if there are more digits after the text. In other places, a space is a text.
-            if (before.IsEmpty || !(before[^1] == _decimalSeparator || before[^1] is '#' or '?' or (>= '0' and <= '9')))
-                AddText(token);
-            else if (isFraction)
-                return false;
-            else if (!HasTextBeforeDigit(after))
-                _result.Append(',', token.Length);
-        }
-        else if (token[0] == _groupSeparator && (before.IndexOfAny('#', '0', '?') >= 0 || after.IndexOfAny('#', '0', '?') >= 0))
-        {
-            _result.Append(',', token.Length);
-        }
-        else
-        {
-            AddText(token);
+            return true;
         }
 
+        var isSpace = IsGroupSpace(token[0]);
+        if (!isAfterDigit || !(isSpace || token[0] == _groupSeparator) || (isSpace && IsBeforeCurrencySymbol(after)))
+        {
+            AddText(token);
+            return true;
+        }
+
+        // Excel does not accept a fraction with a space after the whole number.
+        if (isSpace && isFraction)
+            return false;
+
+        if (!HasTextBeforeDigit(after))
+            _result.Append(',', token.Length);
+
         return true;
+    }
+
+    /// <summary>
+    /// Is the next text the currency symbol of a culture that writes a space before the symbol, e.g. in <c>0,00 €</c>? In the French
+    /// formats of Excel, this space is a text.
+    /// </summary>
+    private bool IsBeforeCurrencySymbol(ReadOnlySpan<char> after)
+    {
+        const int numberSpaceSymbol = 3;
+        var format = _culture.NumberFormat;
+        return format.CurrencyPositivePattern == numberSpaceSymbol && after.StartsWith(format.CurrencySymbol, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -401,7 +449,7 @@ internal sealed class LocalFormatCode
         for (int i = 0, length; i < rest.Length; i += length)
         {
             length = GetTokenLength(rest[i..]);
-            if (rest[i] == _decimalSeparator || rest[i] is '#' or '?' or (>= '0' and <= '9'))
+            if (IsDigit(rest[i]))
                 return i > 0;
         }
 

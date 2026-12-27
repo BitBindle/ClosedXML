@@ -224,6 +224,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("D2").FormulaA1 = "\"\"";
             Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)3));
 
+            // An empty label is not a label of a column. Then the number is a constant condition, as in a recorded result.
+            ws.Cell("A1").Value = string.Empty;
+            ws.Cell("D1").Value = string.Empty;
+            ws.Cell("D2").Value = 5;
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)15));
+            Assert.That(ws.Evaluate("DSUM(A1:B5,\"\",D1:D2)"), Is.EqualTo((XLCellValue)5));
+            ws.Cell("A1").Value = "Name";
+            ws.Cell("D1").Value = "Name";
+
             // A blank cell is not a condition.
             ws.Cell("D2").Value = Blank.Value;
             Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)15));

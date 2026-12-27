@@ -1126,9 +1126,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 var arg2 = 1.0;
                 if (args.Length > 2 && !ToNumber(args[2], ctx).TryPickT0(out arg2, out var typeError))
-                {
-                    return IsCellWithError(args[2], ctx) ? XLError.CellReference : typeError;
-                }
+                    return typeError;
 
                 // Only the sign has an effect, so 0.5 is an approximate match.
                 return f(ctx, arg0, arg1, Math.Sign(arg2)).ToAnyValue();
@@ -1332,12 +1330,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return f(ctx, lookupValue, args[1], index, isApproximate);
             };
         }
-
-        /// <summary>
-        /// Is the argument a cell with an error? Some functions change the error of a cell, but they return an error value, for
-        /// example the <c>#N/A</c> of <c>MATCH</c> in <c>VLOOKUP("b",A1:C9,MATCH("x",A1:C1,0),FALSE)</c>.
-        /// </summary>
-        private static bool IsCellWithError(in AnyValue argument, CalcContext ctx) => !argument.IsError && argument.TryPickSingleError(ctx, out _);
 
         /// <summary>
         /// Adapt a function that returns the error of an argument before other errors, for example before the error of a

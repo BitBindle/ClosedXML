@@ -60,7 +60,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// Create a database function for a sample. One number is not a sample, so the result is <c>#DIV/0!</c>, also if the
-        /// square of the number is too large. An error in a record stays the result. <c>VAR</c> and <c>STDEV</c> return <c>#NUM!</c> for such a number.
+        /// square of the number is too large. <c>VAR</c> and <c>STDEV</c> return <c>#NUM!</c> for such a number. An error in a
+        /// record stays the result.
         /// </summary>
         private static CalcEngineFunction AdaptSample(Aggregate aggregate)
         {
@@ -175,7 +176,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var databaseColumns = new int?[criteria.Width];
             for (var column = 0; column < criteria.Width; ++column)
-                databaseColumns[column] = FindColumn(ctx, database, criteria[0, column]);
+            {
+                // An empty text is not the label of a column, also if a column has an empty label.
+                var label = criteria[0, column];
+                if (!label.IsText || label.GetText().Length > 0)
+                    databaseColumns[column] = FindColumn(ctx, database, label);
+            }
 
             var rows = new List<List<(int Column, Criteria Criteria)>>(criteria.Height - 1);
             for (var row = 1; row < criteria.Height; ++row)

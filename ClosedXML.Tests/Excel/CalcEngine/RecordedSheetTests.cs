@@ -51,6 +51,12 @@ public class RecordedSheetTests
         ws.Cell("K2").FormulaA1 = "VLOOKUP(2,A1:C3,E1:E2)";
         Assert.AreEqual(20, ws.Cell("K2").Value);
 
+        // Also not recorded is an array of constants in a normal formula.
+        ws.Cell("K3").FormulaA1 = "VLOOKUP(2,A1:C3,{2,1})";
+        Assert.AreEqual(20, ws.Cell("K3").Value);
+        ws.Cell("K3").FormulaA1 = "VLOOKUP(2,A1:C3,{1,#NUM!})";
+        Assert.AreEqual(XLError.CellReference, ws.Cell("K3").Value);
+
         // No result is recorded for a cell with a text. An array with the same text is #REF!.
         Assert.AreEqual(XLError.CellReference, ws.Evaluate("VLOOKUP(2,A1:C3,C1)"));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("VLOOKUP(99,A1:C3,C1,FALSE)"));
@@ -158,6 +164,19 @@ public class RecordedSheetTests
         ws.Cell("K37").FormulaA1 = "MATCH(2,A1:A3,E1:E2)";
         Assert.AreEqual(XLError.CellReference, ws.Cell("K37").Value);
         Assert.AreEqual(2, ws.Evaluate("MATCH(2.5,A1:A3,E1)"));
+
+        // The engine of DnaCalc has this rule for a cell with a text or an error. A text in the formula has another error.
+        foreach (var value in new XLCellValue[] { "abc", XLError.NoValueAvailable })
+        {
+            ws.Cell("Q1").Value = value;
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate("MATCH(2,A1:A3,Q1)"));
+            ws.Range("R1:S1").FormulaArrayA1 = "MATCH({1,2},A1:A3,Q1)";
+            Assert.AreEqual(XLError.CellReference, ws.Cell("S1").Value);
+        }
+
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("MATCH(2,A1:A3,\"abc\")"));
+        ws.Cell("Q1").Value = "1";
+        Assert.AreEqual(2, ws.Evaluate("MATCH(2.5,A1:A3,Q1)"));
     }
 
     [TestCase("MODE(A1:A5,E1)")]
@@ -270,6 +289,8 @@ public class RecordedSheetTests
     [TestCase("SUMPRODUCT({1,2},{3,4,5})", XLError.IncompatibleValue)]
     [TestCase("SUMPRODUCT({1,2},{1;2})", XLError.IncompatibleValue)]
     // Not recorded
+    [TestCase("SUMPRODUCT({1,#REF!},{#N/A})", XLError.CellReference)]
+    [TestCase("SUMPRODUCT({1,#REF!},#N/A)", XLError.NoValueAvailable)]
     [TestCase("SUMPRODUCT({1,#N/A},{#REF!,1})", XLError.NoValueAvailable)]
     [TestCase("SUMPRODUCT({1,#N/A},#REF!)", XLError.CellReference)]
     [TestCase("SUMPRODUCT({1,#N/A},Z9)", XLError.IncompatibleValue)]

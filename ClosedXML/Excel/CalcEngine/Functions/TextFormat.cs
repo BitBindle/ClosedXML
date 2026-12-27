@@ -74,17 +74,7 @@ internal sealed class TextFormat
         // A larger number can have more than 15 digits before the decimal separator.
         const double maxExact = 1e15;
         if (value is not double number)
-        {
-            // For the library, a section with only a placeholder is a text, but Excel does not use a date for a text.
-            var formattedText = _format.Format(value, culture, use1904DateSystem, _resolver);
-            foreach (var (part, _) in _dateParts)
-            {
-                if (formattedText.Contains(part.Placeholder))
-                    return value.ToString()!;
-            }
-
-            return formattedText;
-        }
+            return _format.Format(value, culture, use1904DateSystem, _resolver);
 
         // The library adds a minus sign only to digits.
         if (_isLiteral && number < 0)
@@ -101,8 +91,9 @@ internal sealed class TextFormat
         if (_fractionFormat is not null && text.Contains('/'))
             text = ReplaceNumerator(_fractionFormat.Format(number, culture, use1904DateSystem));
 
-        // The time of the operating system. Excel has a usual space where .NET has a narrow one in English.
-        if (_showsSystemTime)
+        // The time of the operating system. Excel has a usual space where .NET has a narrow one in English. In a different section, a
+        // narrow space can be the group separator.
+        if (_showsSystemTime && culture.NumberFormat.NumberGroupSeparator is not "\u202F")
             text = text.Replace('\u202F', ' ');
 
         // The section that shows the number does not have each part.
@@ -129,7 +120,11 @@ internal sealed class TextFormat
         }
 
         var time = format.Format(number, CultureInfo.InvariantCulture, use1904DateSystem);
-        var minute = time.AsSpan(time.IndexOf(':') + 1, 2);
+        var colon = time.IndexOf(':');
+        if (colon < 0)
+            throw new FormatException("The time rounds to a day after the last day.");
+
+        var minute = time.AsSpan(colon + 1, 2);
         return (part.Length == 1 ? minute.TrimStart('0') is { IsEmpty: false } digits ? digits : "0" : minute).ToString();
     }
 
