@@ -128,8 +128,13 @@ internal static class LocalFormulaText
         return formula.Length;
     }
 
+    /// <summary>
+    /// Is the point at the index in a number? A point beside a colon is a part of a trimmed range, e.g. <c>1.:.3</c>.
+    /// </summary>
     private static bool IsDecimalPoint(string formula, int index)
     {
-        return (index > 0 && char.IsAsciiDigit(formula[index - 1])) || (index + 1 < formula.Length && char.IsAsciiDigit(formula[index + 1]));
+        var previous = index > 0 ? formula[index - 1] : default;
+        var next = index + 1 < formula.Length ? formula[index + 1] : default;
+        return previous != ':' && next != ':' && (char.IsAsciiDigit(previous) || char.IsAsciiDigit(next));
     }
 }

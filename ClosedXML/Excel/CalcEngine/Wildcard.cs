@@ -31,6 +31,9 @@ internal readonly struct Wildcard
     /// <returns>zero-based index of a first character in a text that matches to a pattern or -1, if match wasn't found.</returns>
     public int Search(ReadOnlySpan<char> input, CultureInfo? culture = null)
     {
+        // Only the upper case of the letter i depends on the language.
+        CalculationRecorder.Current?.LocaleIfBothHaveLetterI(_pattern, input);
+
         var pattern = _pattern.AsSpan();
         if (_pattern.Length > 255)
             return -1;
