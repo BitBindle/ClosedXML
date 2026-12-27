@@ -66,7 +66,7 @@ namespace ClosedXML.Excel
                 var filterRows = Filters.GetSizeWithGap().Height;
                 var valuePoint = ((XLCell)value).Point;
                 var tableCorner = valuePoint.ShiftRow(filterRows);
-                MoveTo(Area.At(tableCorner));
+                MoveTo(Area.At(tableCorner), GetAreaWithFilters());
             }
         }
 
@@ -1694,7 +1694,19 @@ namespace ClosedXML.Excel
             if (CellsOfFile.Count != 1 || CellsOfFile[0] != Area)
                 RemoveAxisItems();
 
-            // The conditional formats of a pivot table are not in the conditional formats of the sheet.
+            MoveConditionalFormats(movedArea, rows, columns, shift, movedFormats);
+        }
+
+        /// <summary>
+        /// Move the conditional formats with the pivot table. They are not in the conditional formats of the sheet.
+        /// </summary>
+        /// <param name="movedArea">The cells before the move. A reference to them moves also.</param>
+        /// <param name="rows">The number of rows of the move.</param>
+        /// <param name="columns">The number of columns of the move.</param>
+        /// <param name="shift">The insert or the delete, or null if only the pivot table moves.</param>
+        /// <param name="movedFormats">The formats that already have their new formula. The method adds its formats.</param>
+        private void MoveConditionalFormats(Area movedArea, int rows, int columns, XLAreaShift? shift, HashSet<XLConditionalFormat> movedFormats)
+        {
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
             var formats = _conditionalFormats.Select(cf => cf.Format).Concat(GetExtensionRules()).Where(movedFormats.Add).ToList();
             foreach (var format in formats)
@@ -1791,12 +1803,19 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Move the pivot table to a different area of the sheet. Excel fills the cells of the new area.
         /// </summary>
-        internal void MoveTo(Area area)
-        {
-            if (area != Area)
-                ClearCells();
+        internal void MoveTo(Area area) => MoveTo(area, Area);
 
+        /// <param name="area">The new area of the pivot table without the filters.</param>
+        /// <param name="movedArea">The cells before the move. The filters are a part of them only if they also move.</param>
+        private void MoveTo(Area area, Area movedArea)
+        {
+            if (area == Area)
+                return;
+
+            ClearCells();
+            var (rows, columns) = (area.TopRow - Area.TopRow, area.LeftColumn - Area.LeftColumn);
             Area = area;
+            MoveConditionalFormats(movedArea, rows, columns, shift: null, []);
         }
 
         /// <summary>
@@ -1877,11 +1896,15 @@ namespace ClosedXML.Excel
             var oldCells = CellsOfFile;
             CellsOfFile = XLAreaList.Empty;
 
-            // The formats need the fields of the new cache, so the removal of the old fields must not remove them.
+            // The formats need the fields of the new cache, so the removal of the old fields must not remove them. The conditional
+            // formats move one time at the end, because an area at the edge of the sheet loses cells in a move.
             var oldFormats = _formats.ToArray();
             var oldConditionalFormats = _conditionalFormats.ToArray();
             _formats.Clear();
             _conditionalFormats.Clear();
+            var extensionRules = _worksheet.ExtensionRules.PivotTableFormats;
+            var oldExtensionRules = extensionRules.ToArray();
+            extensionRules.Clear();
 
             Filters.Clear();
             RowAxis.Clear();
@@ -1921,11 +1944,13 @@ namespace ClosedXML.Excel
 
             _formats.AddRange(oldFormats);
             _conditionalFormats.AddRange(oldConditionalFormats);
-            UpdateFormatIndexes(refresh.CreateIndexMap());
+            extensionRules.AddRange(oldExtensionRules);
 
             CellsOfFile = oldCells;
-            if (Area != oldArea)
-                ClearCells();
+            var newArea = Area;
+            Area = oldArea;
+            MoveTo(newArea);
+            UpdateFormatIndexes(refresh.CreateIndexMap());
 
             static List<string> GetKeptNames(
                 IReadOnlyList<FieldIndex> fieldIndexes,

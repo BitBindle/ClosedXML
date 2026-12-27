@@ -1393,7 +1393,7 @@ internal class XLPivotTableChangeTests
         }
         else
         {
-            pt.TargetCell = pt.Worksheet.Cell("A60");
+            ((XLPivotTable)pt).Area = Area.Parse("A60:C65");
         }
 
         pt.Worksheet.Rows(20, 50).Delete();
