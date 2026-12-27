@@ -72,6 +72,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
 - `LeastSquares.cs`
+- `LocalFormatCode.cs`
 - `MatrixFactorization.cs`
 - `NormalDistribution.cs`
 - `PivotTableData.cs`

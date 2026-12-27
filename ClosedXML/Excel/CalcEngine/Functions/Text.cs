@@ -833,7 +833,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if ((value.IsText || value.IsLogical) && !string.IsNullOrWhiteSpace(format))
                 {
                     // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
-                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ','))
+                    // For example, a space in a fraction is not valid in French.
+                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' '))
                         CalculationRecorder.Current?.Locale();
 
                     var textFormat = TextFormat.TryCreate(format, ctx.Culture);
