@@ -144,6 +144,8 @@ public class FinancialStepTests
     [TestCase("XIRR({-100,1000},{45000,48650})", 0.2589254081249238)]
     [TestCase("XIRR({-100,3},{45000,45365},-0.5)", -0.9699999997392297)]
     [TestCase("XIRR({-1000,1000.000019},{45000,45365},-1E-300)", -5E-301)]
+    [TestCase("XIRR({-100,100},{45000,45365},3E-308)", 0)]
+    [TestCase("DOLLARFR(3E-308,16)", 0)]
     [TestCase("ACCRINTM(40000,40000,0.05,1000,0)", 0)]
     [TestCase("FVSCHEDULE(2,{1E300,1E300})", 0)]
     public void Function_has_the_result_of_Excel(string formula, double expected)
