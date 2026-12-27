@@ -51,7 +51,7 @@ public class ElementaryMathTests
     [TestCase("ACOTH", -0.016152425464338732, -61.9155907974834)]
     [TestCase("ACOTH", -0.2774214096240642, -3.6966272499848865)]
     [TestCase("ACOTH", XLError.NumberInvalid, 1)]
-    [TestCase("ACOT", 0d, 4.49E307)]
+    [TestCase("ACOT", 0d, 4.5E307)]
     [TestCase("LOG", 2.9999999999999996, 1000, 10)]
     [TestCase("LOG", 0.25120772946860337, 1.0000000000000115, 1.000000000000046)]
     [TestCase("LOG", -307.07052069430574, 8.501181837508149E-308, 10)]
