@@ -171,9 +171,6 @@ namespace ClosedXML.Excel.CalcEngine
                 value.TryPickError(out error))
                 return error;
 
-            if (value.IsNumber)
-                CalculationRecorder.Current?.Locale();
-
             var text = ToText(ctx, value, isStrict);
             return text.Length <= XLHelper.CellTextLimit ? text : XLError.IncompatibleValue;
         }
@@ -1219,8 +1216,9 @@ namespace ClosedXML.Excel.CalcEngine
                 {
                     // Do nothing. Skip all group separators before first encounter of decimal one
                 }
-                else if (char.IsWhiteSpace(c) || char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
+                else if (char.IsWhiteSpace(c) || char.IsControl(c) || (char.GetUnicodeCategory(c) == UnicodeCategory.Format && !ctx.Culture.NumberFormat.NegativeSign.Contains(c)))
                 {
+                    // The minus sign of some cultures has a mark for the direction, e.g. in Hebrew.
                     // Excel does not ignore the other spaces, e.g. a no-break space.
                     return XLError.IncompatibleValue;
                 }
