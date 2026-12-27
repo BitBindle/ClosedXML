@@ -35,6 +35,7 @@ ClosedXML uses these parts of DnaCalc:
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - The steps of the functions of samples, e.g. `GEOMEAN`, `TRIMMEAN`, `CORREL`, `KURT`, `T.TEST` and `Z.TEST`. They are in
   `Statistical.cs`.
+- The rules for a valid number format of `TEXT`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
@@ -55,6 +56,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ElementaryMath.cs`
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
+- `FormatSection.cs`
 - `Financial.cs`
 - `GammaFunction.cs`
 - `IncompleteBeta.cs`

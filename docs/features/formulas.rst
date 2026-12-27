@@ -502,22 +502,31 @@ The number format of ``TEXT`` has these rules:
 * The letters of a date are the letters of the language of the culture. In the culture ``de-DE``, write
   ``TEXT(A1,"TT.MM.JJJJ")``. There, ``TEXT(A1,"yyyy")`` gives the text ``yyyy``, because ``y`` is not a letter of a date in
   German. Excel does the same with the region of Windows.
-* These languages have their own letters: Czech, Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
-  Polish, Portuguese, Russian, Spanish, Swedish and Turkish. The other languages use the English letters.
+* ClosedXML knows the letters of these languages: Czech, Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
+  Polish, Portuguese, Russian, Spanish, Swedish and Turkish. For the other languages, it uses the English letters.
 * The decimal separator and the group separator are also those of the culture. With ``1234.5`` in ``A1`` and the culture
   ``de-DE``, ``TEXT(A1,"#.##0,00")`` gives ``1.234,50``, and ``TEXT(A1,"#,##0.00")`` gives ``1234,5000``.
+* If the culture has a space as the group separator, e.g. ``fr-FR``, a space after a digit has the function of the comma in
+  English. A space after the last digit divides the number by 1,000. With ``1234567`` in ``A1``, ``TEXT(A1,"# ##0 €")`` gives
+  ``1 235€``. For the full number, write the space in quotes, e.g. ``# ##0" €"``. A fraction with this space, e.g. ``# ?/?``, is
+  ``#VALUE!``.
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
 * The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.
   The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German and Japanese.
   In Turkish, Excel reads the letters of ``General`` one by one.
 * The function does not write the fill character after ``*``.
+* Excel reads the complete format. So a section that is not valid gives ``#VALUE!`` for each value, also for a text.
+* A section has only one kind of parts: the parts of a number, the parts of a date or ``@``. For example, ``0 mmm`` is
+  ``#VALUE!``. The fraction of a second is valid with at most three digits, e.g. ``ss.000``.
+* A format has at most four sections. Only the last section can have ``@``. The fourth section has no number and no date.
+* The exponent has a capital ``E``, e.g. ``0.00E+00``.
+* A condition reads the longest number after its sign, e.g. ``[>1,5]`` is ``[>1]`` in English. It is valid in the first two
+  sections.
 * An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
 * A slash without digits or a part of a date and a fraction with a decimal point also give ``#VALUE!``.
 * The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
-* A digit beside a part of a date is also ``#VALUE!``, e.g. ``0 mmm``. The fraction of a second is valid with at most three
-  digits, e.g. ``ss.000``.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.

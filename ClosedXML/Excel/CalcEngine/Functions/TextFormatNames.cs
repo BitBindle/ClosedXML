@@ -52,13 +52,14 @@ internal sealed record TextFormatNames(string? General, string ColorPrefix, stri
     internal static TextFormatNames Get(CultureInfo culture) => Languages.GetValueOrDefault(GetLanguage(culture), English);
 
     /// <summary>
-    /// Is the text a color, e.g. <c>Red</c> or <c>Color5</c>?
+    /// Is the text a color, e.g. <c>Red</c> or <c>Color5</c>? A color can have spaces after its name.
     /// </summary>
     internal bool IsColor(ReadOnlySpan<char> text)
     {
+        var name = text.TrimEnd(' ');
         foreach (var color in Colors)
         {
-            if (text.Equals(color, StringComparison.OrdinalIgnoreCase))
+            if (name.Equals(color, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 
