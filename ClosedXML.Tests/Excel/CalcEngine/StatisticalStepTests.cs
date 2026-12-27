@@ -114,9 +114,11 @@ public class StatisticalStepTests
 
     [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=1061,0.25,IF(SEQUENCE(1100)=1062,0.5,1)))")] // Excel has an infinite number
     [TestCase("T.TEST({0,1},{1E154,1E154},2,1)")]
+    // The errors below come from the steps, and they are not recorded.
     [TestCase("T.TEST({0,1E-150},{1E300,1E300},2,2)")]
     [TestCase("F.TEST({0,1E-80},{0,1E76})")]
     [TestCase("F.TEST({0,1E76},{0,1E-80})")]
+    [TestCase("F.TEST({-1E77,0,1E77},{0,1.2E-77})")]
     public void Number_that_is_too_large_is_an_error(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
@@ -142,6 +144,47 @@ public class StatisticalStepTests
         Assert.AreEqual(XLError.IncompatibleValue, Evaluate("C1:C2,A1"));
 
         XLCellValue Evaluate(string arguments) => ws.Evaluate($"{name}({firstArgument}{arguments})");
+    }
+
+    [Test]
+    public void Error_of_the_type_null_in_a_sample_is_a_number_error(
+        [Values("SLOPE", "INTERCEPT", "STEYX", "FORECAST", "CHISQ.TEST", "F.TEST", "T.TEST")] string name, [Values(1, 2, 3)] int type)
+    {
+        // The results are recorded in Excel.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new XLCellValue[] { 1, 3, 7, XLError.NullValue });
+        ws.Cell("B1").InsertData(new XLCellValue[] { 3, 6, 8, 10 });
+        var arguments = name == "T.TEST" ? $"2,{type}" : string.Empty;
+        var firstArgument = name == "FORECAST" ? "1," : string.Empty;
+        Assert.AreEqual(XLError.NumberInvalid, Evaluate("A1:A4,B1:B4"));
+        Assert.AreEqual(XLError.NumberInvalid, Evaluate("B1:B4,A1:A4"));
+
+        XLCellValue Evaluate(string samples) => ws.Evaluate($"{name}({firstArgument}{samples}{(arguments.Length > 0 ? "," : "")}{arguments})");
+    }
+
+    [TestCase("CHISQ.TEST({1;\"a\"},{\"b\";2})", 1)]
+    [TestCase("SUMX2MY2({1;\"a\"},{\"b\";2})", 0)]
+    [TestCase("T.TEST({0,1},{4E153,4E153},2,2)", 0)]
+    public void Test_without_a_pair_or_with_a_small_probability_has_a_number(string formula, double expected)
+    {
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("TRIMMEAN(A1:A2,2)", XLError.NoValueAvailable)]
+    [TestCase("Z.TEST(#DIV/0!,#N/A)", XLError.DivisionByZero)]
+    [TestCase("Z.TEST(#N/A,2,#DIV/0!)", XLError.NoValueAvailable)]
+    [TestCase("Z.TEST(A1:A2,#DIV/0!)", XLError.DivisionByZero)]
+    [TestCase("F.TEST((B1:B3,C1:C3),B1:B3)", XLError.IncompatibleValue)]
+    [TestCase("T.TEST((B1:B3,C1:C3),B1:B3,2,3)", XLError.IncompatibleValue)]
+    public void Order_of_the_errors_is_the_order_of_Excel(string formula, XLError expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = XLError.NoValueAvailable;
+        ws.Cell("B1").InsertData(new[] { 1, 2, 4 });
+        ws.Cell("C1").InsertData(new[] { 1, 2, 4 });
+        Assert.AreEqual(expected, ws.Evaluate(formula));
     }
 
     [Test]
