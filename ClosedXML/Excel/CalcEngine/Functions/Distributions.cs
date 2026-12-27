@@ -252,7 +252,7 @@ internal static class Distributions
     private static ScalarValue ConfidenceT(CalcContext ctx, double alpha, double standardDeviation, double size)
     {
         size = Math.Truncate(size);
-        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || size < 1)
+        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || XLMath.IsZeroAsLogical(standardDeviation) || size < 1)
             return XLError.NumberInvalid;
 
         // One value has no standard deviation.
@@ -705,7 +705,7 @@ internal static class Distributions
     private static ScalarValue TTails(CalcContext ctx, double x, double degreesOfFreedom, double tails)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
-        tails = Math.Truncate(tails);
+        tails = XLMath.ToWholeNumber(tails);
         if (x < 0 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom || tails is not (1 or 2))
             return XLError.NumberInvalid;
 
