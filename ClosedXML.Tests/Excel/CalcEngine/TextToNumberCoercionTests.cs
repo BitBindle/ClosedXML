@@ -245,7 +245,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("24:60:00", null)] // Only one part can be over the limit, but here are hours and minutes
         [TestCase("24:00:60", null)] // Only one part can be over the limit, but here are hours and seconds
         [TestCase("23:60:06", 1.000069444)]
-        [TestCase("  24   :  00  :   59  ", 1.00068287)] // Extra padding
+        [TestCase("24   :  00  :   59  ", 1.00068287)] // Extra padding
         [TestCase("24:0:", 1)] // Last part can be omitted 
         [TestCase("0::0", null)] // Parts in the middle can't be omitted
         [TestCase(":0:0", null)] // First part can't be omitted
@@ -390,6 +390,34 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 Assert.AreEqual(XLError.IncompatibleValue, parsedValue);
             else
                 Assert.AreEqual(expectedValue.Value, (double)parsedValue, tolerance);
+        }
+
+        // For an operator and an argument, the space is one of at most three parts of a date. VALUE and DATEVALUE ignore it.
+        [TestCase("YEAR(\" 2024-03-15 \")", XLError.IncompatibleValue)]
+        [TestCase("\" 2024-03-15\"*1", XLError.IncompatibleValue)]
+        [TestCase("\" 1/2\"*1", XLError.IncompatibleValue)]
+        [TestCase("\" 12:34\"*1", XLError.IncompatibleValue)]
+        [TestCase("\" 5 PM\"*1", XLError.IncompatibleValue)]
+        [TestCase("ABS(\" 12:30:00\")", XLError.IncompatibleValue)]
+        [TestCase("ABS(\" 1/3 12:00\")", XLError.IncompatibleValue)]
+        [TestCase("SUM(\" 1/3\")", XLError.IncompatibleValue)]
+        [TestCase("COUNT(\" 1/3\",\" 12:30\",\"1/3\",\" 1\")", 2)]
+        [TestCase("\" Jan 5\"*1", XLError.IncompatibleValue)]
+        [TestCase("\" 5 Jan 2020\"*1", XLError.IncompatibleValue)]
+        [TestCase("MONTH(\" 5 Mar\")", 3)]
+        [TestCase("DAY(\" 5-Mar \")", 5)]
+        [TestCase("YEAR(\"2024-03-15 \")", 2024)]
+        [TestCase("\" 1 1/2\"*1", 1.5)]
+        [TestCase("\" 5% \"*1", 0.05)]
+        [TestCase("DATEVALUE(\" 2024-03-15 \")", 45366)]
+        [TestCase("VALUE(\" 2024-03-15 \")", 45366)]
+        [TestCase("VALUE(\" 12:00\")", 0.5)]
+        [TestCase("TIMEVALUE(\" 12:00\")", 0.5)]
+        [Issue("359")]
+        [SetCulture("en-US")]
+        public void Space_before_a_date_is_a_part_of_the_date(string formula, object expected)
+        {
+            Assert.AreEqual(XLCellValue.FromObject(expected), XLWorkbook.EvaluateExpr(formula));
         }
 
         // Excel counts the day 1900-02-29, so each time before it is one day less than in .NET.

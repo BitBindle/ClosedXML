@@ -98,101 +98,140 @@ internal readonly struct ComplexNumber
     #region Text
 
     /// <summary>
-    /// Convert a text to a complex number. A space can be before and after a number and a sign.
+    /// Convert a text to a complex number. A space can be before and after a number.
     /// </summary>
     /// <param name="text">The text.</param>
-    /// <param name="culture">The culture with the decimal separator.</param>
+    /// <param name="ctx">The context with the culture, the clock and the date system.</param>
     /// <param name="number">The number.</param>
-    internal static bool TryParse(ReadOnlySpan<char> text, CultureInfo culture, out ComplexNumber number)
+    internal static bool TryParse(ReadOnlySpan<char> text, CalcContext ctx, out ComplexNumber number)
     {
         number = default;
         text = text.Trim(' ');
         if (text.IsEmpty)
             return false;
 
-        var position = 0;
-        var hasFirst = TryReadNumber(text, culture, ref position, out var first);
-        if (hasFirst && position == text.Length)
-        {
-            number = new ComplexNumber(first, 0);
-            return double.IsFinite(first);
-        }
+        char? suffix = text[^1] is 'i' or 'j' ? text[^1] : null;
+        if (suffix is not null)
+            text = text[..^1];
 
-        // The first number is the imaginary part, if only the suffix is after it.
-        var (real, imaginary) = (0d, first);
-        if (position < text.Length - 1)
-        {
-            if (!hasFirst || text[position] is not ('+' or '-'))
-                return false;
-
-            // The second number can have a sign of its own, e.g. 3+-4i.
-            var signPosition = position + 1;
-            SkipSpaces(text, ref signPosition);
-            var hasOwnSign = text[signPosition] is '+' or '-';
-            var isSubtracted = hasOwnSign && text[position] == '-';
-            if (hasOwnSign)
-                position = signPosition;
-
-            if (!TryReadNumber(text, culture, ref position, out imaginary))
-                return false;
-
-            real = first;
-            if (isSubtracted)
-                imaginary = -imaginary;
-        }
-
-        if (position != text.Length - 1 || text[position] is not ('i' or 'j') || !double.IsFinite(real) || !double.IsFinite(imaginary))
+        if (!TryGetFirstLength(text, out var firstLength))
             return false;
 
-        number = new ComplexNumber(real, imaginary, text[position]);
+        var first = text[..firstLength];
+        var second = text[firstLength..];
+        var (real, imaginary) = (0d, 0d);
+        if (suffix is null)
+        {
+            if (!second.IsEmpty || !TryReadPart(first, ctx, out real))
+                return false;
+        }
+        else if (second.IsEmpty)
+        {
+            if (!TryReadImaginary(first, ctx, out imaginary))
+                return false;
+        }
+        else if (!TryReadPart(first, ctx, out real) || !TryReadImaginary(second, ctx, out imaginary))
+        {
+            return false;
+        }
+
+        number = new ComplexNumber(real, imaginary, suffix);
         return true;
     }
 
     /// <summary>
-    /// Read a number with an optional sign. Without digits before the suffix, the number is 1 or -1.
+    /// Find the sign between the two parts. All characters after this sign are in the second part, also a hyphen of a date.
     /// </summary>
-    private static bool TryReadNumber(ReadOnlySpan<char> text, CultureInfo culture, ref int position, out double number)
+    /// <returns><c>false</c> if the letter <c>e</c> is not the start of an exponent.</returns>
+    private static bool TryGetFirstLength(ReadOnlySpan<char> text, out int length)
     {
-        var start = position;
-        if (position < text.Length && text[position] is '+' or '-')
-            position++;
+        for (length = 1; length < text.Length && text[length] is not ('+' or '-'); ++length)
+        {
+            if (text[length] is not ('e' or 'E'))
+                continue;
 
-        var isNegative = position > start && text[start] == '-';
-        SkipSpaces(text, ref position);
-        var digitsStart = position;
+            if (length + 1 == text.Length || !(char.IsAsciiDigit(text[length + 1]) || text[length + 1] is '+' or '-'))
+                return false;
+
+            length++;
+        }
+
+        length = Math.Min(length, text.Length);
+        return true;
+    }
+
+    /// <summary>
+    /// Read the imaginary part. Without a number, it is 1 or -1.
+    /// </summary>
+    private static bool TryReadImaginary(ReadOnlySpan<char> text, CalcContext ctx, out double number)
+    {
+        number = text is "-" ? -1 : 1;
+        return text is "" or "+" or "-" || TryReadPart(text, ctx, out number);
+    }
+
+    /// <summary>
+    /// Read a part with an optional sign. The number after this sign can have a sign of its own, e.g. <c>3+-4i</c>.
+    /// </summary>
+    private static bool TryReadPart(ReadOnlySpan<char> text, CalcContext ctx, out double number)
+    {
+        var isNegative = text[0] == '-';
+        if (text[0] is '+' or '-')
+            text = text[1..];
+
+        // Excel converts other texts, e.g. "12%" or "1 1/2", as it converts an argument of a function.
+        if (!TryReadDecimalNumber(text, ctx.Culture, out number) &&
+            (text.IndexOfAny("\t\n\v\f\r") >= 0 || !ScalarValue.TextToNumber(text.ToString(), ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem, isArgument: true).TryPickT0(out number, out _)))
+            return false;
+
+        // The result of a subtraction is never a negative zero.
+        if (isNegative)
+            number = 0 - number;
+
+        return double.IsFinite(number);
+    }
+
+    /// <summary>
+    /// Read a number that has only digits, a decimal separator, an exponent and a sign.
+    /// </summary>
+    private static bool TryReadDecimalNumber(ReadOnlySpan<char> text, CultureInfo culture, out double number)
+    {
+        number = 0;
+        text = text.Trim(' ');
+        var isNegative = text.StartsWith("-");
+        if (isNegative || text.StartsWith("+"))
+            text = text[1..].TrimStart(' ');
+
+        var position = 0;
         SkipDigits(text, ref position);
-        var digitCount = position - digitsStart;
-
+        var digitCount = position;
         var separator = culture.NumberFormat.NumberDecimalSeparator;
         if (text[position..].StartsWith(separator, StringComparison.Ordinal))
         {
             var fraction = position + separator.Length;
-            var end = fraction;
-            SkipDigits(text, ref end);
-            digitCount += end - fraction;
-            if (digitCount > 0)
-                position = end;
+            position = fraction;
+            SkipDigits(text, ref position);
+            digitCount += position - fraction;
         }
 
         if (digitCount == 0)
-        {
-            number = isNegative ? -1 : 1;
-            return position == text.Length - 1;
-        }
+            return false;
 
         if (position < text.Length && text[position] is 'E' or 'e')
         {
-            var exponent = position + 1;
-            if (exponent < text.Length && text[exponent] is '+' or '-')
-                exponent++;
+            position++;
+            if (position < text.Length && text[position] is '+' or '-')
+                position++;
 
-            var end = exponent;
-            SkipDigits(text, ref end);
-            if (end > exponent)
-                position = end;
+            var exponent = position;
+            SkipDigits(text, ref position);
+            if (position == exponent)
+                return false;
         }
 
-        scoped var digits = text[digitsStart..position];
+        if (position < text.Length)
+            return false;
+
+        scoped var digits = text;
         if (digits.Length > ScalarValue.MaxNumberDigits)
         {
             const int maxStackLength = 64;
@@ -207,23 +246,12 @@ internal readonly struct ComplexNumber
             ? double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture)
             : double.Parse(digits.ToString().Replace(separator, "."), NumberStyles.Float, CultureInfo.InvariantCulture);
 
-        // The parts have the same limits and the same steps as the text of a number. The caller refuses a number that is not
-        // finite.
+        // The parts have the same limits as the text of a number. The caller refuses a number that is not finite.
         number = ScalarValue.LimitNumber(number, digits).Match(static x => x, static _ => double.NaN);
-        if (double.IsNormal(number))
-            number = SignificantDigits.Read(number).ToDouble();
-
         if (isNegative)
-            number = -number;
+            number = 0 - number;
 
-        SkipSpaces(text, ref position);
         return true;
-    }
-
-    private static void SkipSpaces(ReadOnlySpan<char> text, ref int position)
-    {
-        while (position < text.Length && text[position] == ' ')
-            position++;
     }
 
     private static void SkipDigits(ReadOnlySpan<char> text, ref int position)

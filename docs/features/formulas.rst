@@ -440,6 +440,9 @@ The functions read their arguments as Excel does:
   ``en-US``, and 1 March 2015 in ``en-GB``.
 * A date without a year is in the current year. A year with two digits is between 1930 and 2029.
   After 2029, the last two digits of the current year after the name of a month are the current year.
+* An operator and an argument do not accept a date or a time with a space before it, e.g. ``YEAR(" 2024-03-15")`` is
+  ``#VALUE!``. A day and the name of a month is the exception, e.g. ``MONTH(" 5 Mar")`` is ``3``. The functions
+  ``VALUE``, ``DATEVALUE`` and ``TIMEVALUE`` ignore the space.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.

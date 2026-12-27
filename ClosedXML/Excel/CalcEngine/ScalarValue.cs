@@ -223,7 +223,7 @@ namespace ClosedXML.Excel.CalcEngine
                 BlankValue => 0,
                 LogicalValue => _logical ? 1.0 : 0.0,
                 NumberValue => _number,
-                TextValue => TextToNumber(TextOrThrow, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem),
+                TextValue => TextToNumber(TextOrThrow, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem, isArgument: true),
                 ErrorValue => _error,
                 _ => throw new InvalidOperationException()
             };
@@ -275,7 +275,18 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal const int MaxNumberTextLength = 255;
 
-        public static OneOf<double, XLError> TextToNumber(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
+        /// <summary>
+        /// Convert the text of a number, a date or a time to a number.
+        /// </summary>
+        /// <param name="text">The text to convert.</param>
+        /// <param name="culture">The culture of the separators and of the date patterns.</param>
+        /// <param name="timeProvider">The clock that gives the year of a date without a year.</param>
+        /// <param name="use1904DateSystem">Is the serial date in the 1904 date system?</param>
+        /// <param name="isArgument">
+        /// Does an operator or an argument of a function convert the text? Then a space before a date is a part of the date, so
+        /// <c>" 2024-03-15"</c> is not a date. The function <c>VALUE</c> ignores this space.
+        /// </param>
+        public static OneOf<double, XLError> TextToNumber(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, bool isArgument = false)
         {
             if (string.IsNullOrWhiteSpace(text) || text.Length > MaxNumberTextLength)
                 return XLError.IncompatibleValue;
@@ -310,6 +321,10 @@ namespace ClosedXML.Excel.CalcEngine
             //       13 '# ??/??'
             if (NumberTextParser.TryParse(text, culture, out var result))
                 return result;
+
+            // Excel reads at most three parts of a date. The space is one of them, so only a day and the name of a month can be after it.
+            if (isArgument && dateText.StartsWith(' ') && !DateTextParser.IsDayWithMonthName(text, culture))
+                return XLError.IncompatibleValue;
 
             if (LocalNumberText.HasDateSpaces(dateText, culture) && AsciiToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out var serialDateTime))
                 return serialDateTime;
