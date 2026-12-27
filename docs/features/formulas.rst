@@ -458,6 +458,9 @@ The functions read their arguments as Excel does:
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
+* A criterion with the euro is a text, e.g. ``COUNTIF(A1:A9,"€5")`` does not count the number 5.
+* If a date of the culture can have points, a time can't have a point, e.g. ``"22:30:15.5"`` in the cultures ``de-CH`` and
+  ``ko-KR``. Beside a date, Excel ignores the point and the digits after the seconds.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.

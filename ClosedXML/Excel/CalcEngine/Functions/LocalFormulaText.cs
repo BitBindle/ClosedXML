@@ -97,14 +97,21 @@ internal static class LocalFormulaText
         if (first == '[')
             return GetBracketLength(formula);
 
-        if (!char.IsLetter(first) && first is not ('_' or '\\' or '$'))
+        if (!char.IsLetter(first) && !char.IsSurrogate(first) && first is not ('_' or '\\' or '$'))
             return 0;
 
         var length = 1;
-        while (length < formula.Length && (char.IsLetterOrDigit(formula[length]) || formula[length] is '_' or '.' or '\\' or '$' or '?'))
+        while (length < formula.Length && IsNameCharacter(formula[length]))
             length++;
 
         return length;
+
+        static bool IsNameCharacter(char c)
+        {
+            // Some scripts write a vowel or an accent with a mark after the letter.
+            return char.IsLetterOrDigit(c) || char.IsSurrogate(c) || c is '_' or '.' or '\\' or '$' or '?' ||
+                   char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
+        }
     }
 
     /// <summary>

@@ -113,10 +113,43 @@ public class RegionResultTests
     [TestCase("=SUM($1.:.$3,A1.:.A10)", "=SUM($1.:.$3;A1.:.A10)")]
     [TestCase("=\"a,1.5", "=\"a,1.5")]
     [TestCase("=T[a,1.5", "=T[a,1.5")]
+    [TestCase("=\u0E17\u0E35\u0E48.5+u\u0308.5+1.5", "=\u0E17\u0E35\u0E48.5+u\u0308.5+1,5")]
+    [TestCase("=\U00020000.5+a\U00020000.5", "=\U00020000.5+a\U00020000.5")]
     [Issue("453")]
     public void Names_and_texts_in_a_formula_do_not_change(string formula, string expected)
     {
         Assert.AreEqual(expected, LocalFormulaText.FromFileText(formula, CultureInfo.GetCultureInfo("de-DE")));
+    }
+
+    // The recorded results of Excel are from libraz/formulon. A date in these cultures can have points.
+    [TestCase("ko-KR", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("de-DE", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("ru-RU", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("ko-KR", "TIMEVALUE(\"2026/1/2 23:59:59.9999\")", 86399 / 86400d)]
+    [TestCase("de-DE", "TIMEVALUE(\"2026/1/2 23:59:59.9999\")", 86399 / 86400d)]
+    [TestCase("ko-KR", "DATEVALUE(\"2026/1/1 23:59:59.9999\")", 46023)]
+    [TestCase("de-DE", "DATEVALUE(\"2026/1/1 23:59:59.9999\")", 46023)]
+    [TestCase("ja-JP", "DATEVALUE(\"2026/1/1 23:59:59.9999\")", 46024)]
+    [TestCase("ko-KR", "IFERROR(VALUE(\"1:30:00.0004\"),-1)", -1)]
+    [TestCase("fr-FR", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
+    // These results are not recorded.
+    [TestCase("de-CH", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30.5\"),-1)", -1)]
+    [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30:00.\"),-1)", -1)]
+    [Issue("453")]
+    public void Point_after_a_time_beside_a_date_is_not_a_decimal_separator(string culture, string formula, double expected)
+    {
+        var current = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, (double)wb.AddWorksheet().Evaluate(formula), 1E-9);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = current;
+        }
     }
 
     [Test]
