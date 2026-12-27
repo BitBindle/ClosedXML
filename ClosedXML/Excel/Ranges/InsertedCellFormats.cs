@@ -127,6 +127,22 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Give the format of the sheet to new cells that would show the format of their row or column. The new cells in the first
+        /// row or the first column have no cell before them.
+        /// </summary>
+        /// <param name="sheet">The sheet of the insert.</param>
+        /// <param name="insertedArea">The area of the new cells.</param>
+        internal static void SetSheetFormat(XLWorksheet sheet, Area insertedArea)
+        {
+            var sheetFormat = sheet.FormatValue ?? sheet.Workbook.Styles.DefaultCellFormat;
+            foreach (var point in insertedArea)
+            {
+                if (!sheetFormat.Equals(sheet.GetInheritedFormat(point)))
+                    sheet.Internals.CellsCollection.FormatSlice.Set(point, sheetFormat);
+            }
+        }
+
         private static List<Point> GetPointsWithFormat(XLWorksheet sheet, Area area)
         {
             var points = new List<Point>();

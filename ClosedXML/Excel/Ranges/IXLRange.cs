@@ -265,8 +265,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// A new cell gets the visible format of the cell to the left of it. A moved cell keeps its visible format. An insert through
-        /// a range of full columns moves the columns with their properties. In the first column of the sheet, a new cell has the format
-        /// of its row or column.
+        /// a range of full columns moves the columns with their properties. For a different range, a new
+        /// cell in the first column of the sheet has the format of the sheet.
         /// </remarks>
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         /// <exception cref="InvalidOperationException">
@@ -296,8 +296,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// A new cell gets the visible format of the cell to the left of it. A moved cell keeps its visible format. An insert through
-        /// a range of full columns moves the columns with their properties. In the first column of the sheet, a new cell has the format
-        /// of its row or column.
+        /// a range of full columns moves the columns with their properties. For a different range, a new
+        /// cell in the first column of the sheet has the format of the sheet.
         /// </remarks>
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         /// <exception cref="InvalidOperationException">
@@ -327,8 +327,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// A new cell gets the visible format of the cell above it. A moved cell keeps its visible format. An insert through
-        /// a range of full rows moves the rows with their properties. In the first row of the sheet, a new cell has the format
-        /// of its row or column.
+        /// a range of full rows moves the rows with their properties. For a different range, a new
+        /// cell in the first row of the sheet has the format of the sheet.
         /// </remarks>
         /// <param name="numberOfRows">Number of rows to insert.</param>
         /// <exception cref="InvalidOperationException">
@@ -358,8 +358,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// A new cell gets the visible format of the cell above it. A moved cell keeps its visible format. An insert through
-        /// a range of full rows moves the rows with their properties. In the first row of the sheet, a new cell has the format
-        /// of its row or column.
+        /// a range of full rows moves the rows with their properties. For a different range, a new
+        /// cell in the first row of the sheet has the format of the sheet.
         /// </remarks>
         /// <param name="numberOfRows">Number of rows to insert.</param>
         /// <exception cref="InvalidOperationException">

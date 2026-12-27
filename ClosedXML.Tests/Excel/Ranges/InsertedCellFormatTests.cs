@@ -189,6 +189,39 @@ public class InsertedCellFormatTests
     }
 
     [Test]
+    public void New_cells_in_the_first_row_or_column_have_the_format_of_the_sheet([Values] bool isLoaded)
+    {
+        // Excel 16 gives this result: the new cells C1:D1 and A5:A6 have the default format.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Row(1).Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Column(1).Style.Fill.BackgroundColor = XLColor.Red;
+
+        ws.Range("C1:D1").InsertRowsAbove(1);
+        ws.Range("A5:A6").InsertColumnsBefore(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        AssertRedCells(isLoaded ? loaded.Worksheet(1) : ws, "A1:F7", "A1:B1", "E1:F1", "C2:D2", "A2:A4", "B5:B6", "A7");
+    }
+
+    [Test]
+    public void New_cells_in_the_first_row_have_the_format_of_the_sheet_in_a_column_with_a_format()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Style.Font.Bold = true;
+        ws.Column(2).Style.Fill.BackgroundColor = XLColor.Red;
+
+        ws.Range("A1:B1").InsertRowsAbove(2);
+
+        AssertRedCells(ws, "A1:C4", "B3:B4");
+        Assert.IsTrue(ws.Cells("A1:B2").All(cell => cell.Style.Font.Bold));
+        CollectionAssert.AreEqual(new[] { "B1", "B2" }, ws.CellsUsed(XLCellsUsedOptions.All).Select(cell => cell.Address.ToString()).ToList());
+    }
+
+    [Test]
     public void Insert_moves_formats_out_of_the_sheet()
     {
         using var wb = new XLWorkbook();
