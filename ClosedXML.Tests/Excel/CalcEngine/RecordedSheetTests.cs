@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -38,6 +39,18 @@ public class RecordedSheetTests
 
     [Test]
     [Issue("339")]
+    public void Checked_array_has_the_shape_and_the_items_of_its_original()
+    {
+        var original = new ConstArray(new ScalarValue[,] { { 1, 2 }, { 3, 4 }, { 5, 6 } });
+        var array = new CheckedArray(original);
+        Assert.AreEqual(2, array.Width);
+        Assert.AreEqual(3, array.Height);
+        Assert.AreEqual(original.ViewDepth, array.ViewDepth);
+        CollectionAssert.AreEqual(original, array);
+    }
+
+    [Test]
+    [Issue("339")]
     public void Lookup_in_table_reads_numbers_from_cells()
     {
         using var wb = CreateLookupWorkbook();
@@ -50,6 +63,12 @@ public class RecordedSheetTests
         // No result is recorded for a normal formula. A normal formula uses the number in its row.
         ws.Cell("K2").FormulaA1 = "VLOOKUP(2,A1:C3,E1:E2)";
         Assert.AreEqual(20, ws.Cell("K2").Value);
+
+        // The first number that is not valid gives the error. The array formula does not need memory for all cells of the sheet.
+        ws.Range("K4:K4").FormulaArrayA1 = "VLOOKUP(2,A1:C3,Large!1:1048576)";
+        wb.AddWorksheet("Large").Cell("A1").Value = 4;
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual(XLError.CellReference, ws.Cell("K4").Value);
 
         // Also not recorded is an array of constants in a normal formula.
         ws.Cell("K3").FormulaA1 = "VLOOKUP(2,A1:C3,{2,1})";

@@ -1168,8 +1168,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return err2;
 
                 // A text without a digit, e.g. ",,", is 0 or an error. This depends on the separators of the culture. A text with a
-                // letter is an error in each culture.
-                if (args.Length < 3 && !string.IsNullOrWhiteSpace(arg0) && !arg0.Any(char.IsLetter))
+                // letter is an error in each culture. A space such as U+00A0 can be the group separator of the culture.
+                if (args.Length < 3 && arg0.AsSpan().ContainsAnyExcept(" \t\r\n") && !arg0.Any(char.IsLetter))
                     CalculationRecorder.Current?.Locale();
 
                 return f(ctx, arg0, arg1, arg2).ToAnyValue();

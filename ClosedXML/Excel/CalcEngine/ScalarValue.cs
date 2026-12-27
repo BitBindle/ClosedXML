@@ -208,7 +208,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Excel does not write a number below this one, but it writes the sign.
             const double minNormal = 2.2250738585072014e-308;
             if (Math.Abs(number) < minNormal)
-                return number < 0 ? culture.NumberFormat.NegativeSign + "0" : "0";
+                return number < 0 ? "-0" : "0";
 
             return Functions.SignificantDigits.Read(number).ToText(culture.NumberFormat);
         }
