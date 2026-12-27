@@ -193,7 +193,7 @@ internal sealed class XLAreaShift
     private int GetSize(Area area) => _movesRows ? area.Height : area.Width;
 
     /// <summary>
-    /// Extend a part of a full column or a full row to the edge of the sheet, if a delete moved it away from the edge.
+    /// Extend a part of a full column or a full row to the edge of the sheet, if a delete moved it away.
     /// </summary>
     private Area ExtendToSheetEdge(Area part, List<Area> fullAreas)
     {
