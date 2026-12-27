@@ -9,15 +9,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal readonly record struct RunningSum(double Previous, double Last, int Count) : ITallyState<RunningSum>
 {
     /// <summary>
-    /// The exact result of the last addition. The functions with a criterion use it, e.g. <c>SUMIF</c> and <c>DSUM</c>.
+    /// The result of the last addition without a correction. The functions with a criterion use it, e.g. <c>SUMIF</c> and <c>DSUM</c>.
     /// </summary>
-    public double Exact => Previous + Last;
+    public double Total => RegisterMath.Add(Previous, Last);
 
     /// <summary>
     /// The result of the last addition, or zero if it is almost zero. The rule is the same as for the last addition of a
     /// formula. It agrees with the recorded results of <c>SUM</c>, <c>AVERAGE</c>, <c>SUBTOTAL</c> and <c>AGGREGATE</c>.
     /// </summary>
-    public double Corrected => XLMath.ToZeroIfAlmostZero(Previous + Last, Previous);
+    public double Corrected => XLMath.ToZeroIfAlmostZero(Total, Previous);
 
-    public RunningSum Tally(double number) => new(Previous + Last, number, Count + 1);
+    public RunningSum Tally(double number) => new(Total, number, Count + 1);
 }

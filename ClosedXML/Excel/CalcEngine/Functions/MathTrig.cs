@@ -964,7 +964,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return double.IsFinite(divisor) ? Math.Truncate(dividend / divisor) + 0.0 : XLError.NumberInvalid;
+            // Excel refuses a divisor below the smallest normal number, also for a dividend of zero.
+            return double.IsNormal(divisor) ? Math.Truncate(RegisterMath.Divide(dividend, divisor)) + 0.0 : XLError.NumberInvalid;
         }
 
         private static ScalarValue Radians(double angle)
@@ -1111,26 +1112,33 @@ namespace ClosedXML.Excel.CalcEngine
         private static ScalarValue SeriesSum(CalcContext ctx, double input, double initial, double step, Array coefficients)
         {
             var total = 0d;
-            var i = 0;
+            var exponent = initial;
             foreach (var coefScalar in coefficients)
             {
                 ctx.ThrowIfCancelled();
-                if (!coefScalar.TryPickNumberOrBlank(out var coef, out var error))
+
+                // Excel skips a blank cell. The next coefficient uses its power.
+                if (coefScalar.IsBlank)
+                    continue;
+
+                if (!coefScalar.TryPickNumber(out var coef, out var error))
                     return error;
 
-                var exponent = initial + i * step;
-                if (input == 0 && exponent == 0)
+                if (!double.IsFinite(exponent))
                     return XLError.NumberInvalid;
 
-                // Excel ignores the root of a negative number.
-                var power = XLMath.ToZeroIfSubnormal(Math.Pow(input, exponent));
-                if (!double.IsNaN(power))
-                    total += XLMath.ToZeroIfSubnormal(coef * power);
+                // Excel ignores the root of a negative number, also the cube root that POWER has.
+                if (input >= 0 || exponent == Math.Truncate(exponent))
+                {
+                    if (!XLMath.Pow(input, exponent).TryPickT0(out var power, out _))
+                        return XLError.NumberInvalid;
 
-                if (!double.IsFinite(total))
-                    return XLError.NumberInvalid;
+                    total = RegisterMath.Add(total, XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(coef, power)));
+                    if (!double.IsFinite(total))
+                        return XLError.NumberInvalid;
+                }
 
-                i++;
+                exponent = RegisterMath.Add(exponent, step);
             }
 
             return total;
@@ -1367,9 +1375,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the sum without the correction of a last result that is almost zero.
         /// </summary>
-        internal static AnyValue SumExact(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        internal static AnyValue SumWithoutCorrection(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            return tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error) ? sum.Exact : error;
+            return tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error) ? sum.Total : error;
         }
 
         private static AnyValue SumIf(CalcContext ctx, AnyValue range, ScalarValue selectionCriteria, AnyValue sumRange)
@@ -1393,7 +1401,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             tally.Add(area, criteria);
 
-            return SumExact(ctx, new[] { sumRange }, tally);
+            return SumWithoutCorrection(ctx, new[] { sumRange }, tally);
         }
 
         private static AnyValue SumIfs(CalcContext ctx, AnyValue sumRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
@@ -1420,7 +1428,7 @@ namespace ClosedXML.Excel.CalcEngine
                 tally.Add(selectionArea, criteria);
             }
 
-            return SumExact(ctx, new[] { sumRange }, tally);
+            return SumWithoutCorrection(ctx, new[] { sumRange }, tally);
         }
 
         /// <summary>
@@ -1457,7 +1465,7 @@ namespace ClosedXML.Excel.CalcEngine
                     yError ??= Statistical.GetErrorOfSample(error);
                 else if (x.TryPickNumber(out var xNumber) && y.TryPickNumber(out var yNumber))
                 {
-                    sum += pairFunc(xNumber, yNumber);
+                    sum = RegisterMath.Add(sum, pairFunc(xNumber, yNumber));
                     hasPair = true;
                 }
             }
@@ -1518,10 +1526,10 @@ namespace ClosedXML.Excel.CalcEngine
                         if (!scalar.TryPickNumber(out var number))
                             number = 0;
 
-                        product = XLMath.ToZeroIfSubnormal(product * number);
+                        product = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(product, number));
                     }
 
-                    sum += product;
+                    sum = RegisterMath.Add(sum, product);
                 }
             }
 
@@ -1539,20 +1547,20 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue SumX2MY2(CalcContext ctx, Array[] arrays)
         {
-            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(x) - Square(y));
+            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => RegisterMath.Subtract(Square(x), Square(y)));
         }
 
         private static AnyValue SumX2PY2(CalcContext ctx, Array[] arrays)
         {
-            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(x) + Square(y));
+            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => RegisterMath.Add(Square(x), Square(y)));
         }
 
         private static AnyValue SumXMY2(CalcContext ctx, Array[] arrays)
         {
-            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(x - y));
+            return SumOfPairs(ctx, arrays[0], arrays[1], static (x, y) => Square(RegisterMath.Subtract(x, y)));
         }
 
-        private static double Square(double number) => XLMath.ToZeroIfSubnormal(number * number);
+        private static double Square(double number) => XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(number, number));
 
         private static ScalarValue Tan(double radians)
         {
@@ -1631,13 +1639,13 @@ namespace ClosedXML.Excel.CalcEngine
         {
             public SumSqState Tally(double number)
             {
-                return new SumSqState(Sum + XLMath.ToZeroIfSubnormal(number * number));
+                return new SumSqState(RegisterMath.Add(Sum, Square(number)));
             }
         }
 
         private readonly record struct ProductState(double Product, bool HasValues) : ITallyState<ProductState>
         {
-            public ProductState Tally(double number) => new(HasValues ? XLMath.ToZeroIfSubnormal(Product * number) : number, true);
+            public ProductState Tally(double number) => new(HasValues ? XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(Product, number)) : number, true);
         }
     }
 }

@@ -135,18 +135,18 @@ namespace ClosedXML.Excel.CalcEngine
             if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(sum.Corrected / sum.Count);
+            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(RegisterMath.Divide(sum.Corrected, sum.Count));
         }
 
         /// <summary>
         /// Get the average without the correction of a last sum that is almost zero.
         /// </summary>
-        internal static AnyValue AverageExact(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        internal static AnyValue AverageWithoutCorrection(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(sum.Exact / sum.Count);
+            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(RegisterMath.Divide(sum.Total, sum.Count));
         }
 
         private static AnyValue AverageA(CalcContext ctx, Span<AnyValue> args)
@@ -172,13 +172,13 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             tally.Add(area, Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem));
-            return AverageExact(ctx, new[] { averageRange }, tally);
+            return AverageWithoutCorrection(ctx, new[] { averageRange }, tally);
         }
 
         private static AnyValue AverageIfs(CalcContext ctx, AnyValue averageRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
         {
             return CreateTally(ctx, averageRange, criteriaRanges).TryPickT0(out var tally, out var error)
-                ? AverageExact(ctx, new[] { averageRange }, tally)
+                ? AverageWithoutCorrection(ctx, new[] { averageRange }, tally)
                 : error;
         }
 

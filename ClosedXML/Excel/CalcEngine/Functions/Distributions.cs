@@ -243,10 +243,15 @@ internal static class Distributions
     private static ScalarValue Confidence(CalcContext ctx, double alpha, double standardDeviation, double size)
     {
         size = Math.Truncate(size);
-        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || size < 1)
+        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || XLMath.IsZeroAsLogical(standardDeviation) || size < 1)
             return XLError.NumberInvalid;
 
-        return -NormalDistribution.Inverse(alpha / 2) * standardDeviation / Math.Sqrt(size);
+        // Excel rounds the other probability, so a very small alpha has no result.
+        var probability = RegisterMath.Subtract(1, alpha / 2);
+        if (probability == 1)
+            return XLError.NumberInvalid;
+
+        return ToResult(ToNumber(RegisterMath.Multiply(GetStandardError(standardDeviation, size), NormalDistribution.Inverse(probability))));
     }
 
     private static ScalarValue ConfidenceT(CalcContext ctx, double alpha, double standardDeviation, double size)
@@ -259,9 +264,13 @@ internal static class Distributions
         if (size == 1)
             return XLError.DivisionByZero;
 
-        var scale = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(standardDeviation, RegisterMath.Sqrt(size)));
         var quantile = GetUpperQuantileOfT(XLMath.ToZeroIfSubnormal(alpha / 2), size - 1);
-        return ToResult(ToNumber(RegisterMath.Multiply(scale, quantile)));
+        return ToResult(ToNumber(RegisterMath.Multiply(GetStandardError(standardDeviation, size), quantile)));
+    }
+
+    private static double GetStandardError(double standardDeviation, double size)
+    {
+        return XLMath.ToZeroIfSubnormal(RegisterMath.Divide(standardDeviation, RegisterMath.Sqrt(size)));
     }
 
     private static ScalarValue ExponentialDist(CalcContext ctx, double x, double lambda, bool cumulative)

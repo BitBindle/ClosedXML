@@ -250,13 +250,20 @@ The last operation of a formula can be an addition or a subtraction. If its resu
 ``0``, as in Excel. For example, ``0.1+0.2-0.3`` gives ``0`` and not ``5.55E-17``. The limit is a difference of less
 than 8 units in the last place of the left operand.
 
-An operation in braces or in a function gives the exact result, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
+An operation in braces or in a function does not use this rule, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
 lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.2,0.3)`` gives ``0``.
 
 ``SUM``, ``AVERAGE``, ``AVERAGEA``, ``SUBTOTAL`` and ``AGGREGATE`` use the same rule for the last number that they add.
 They add the numbers in the order of the arguments, and the cells of a range row by row. For example,
 ``SUM(0.1,0.2,-0.3)`` gives ``0``. ``PERCENTOF`` divides two results of ``SUM``. The other functions, for example
-``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the exact result of the last addition.
+``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, do not use it.
+
+Last digit of a result
+======================
+
+Excel for Windows rounds the result of each operation two times, at first to 64 bits and then to 53 bits. The operators ``+``,
+``-``, ``*`` and ``/``, and functions such as ``SUM``, ``AVERAGE``, ``PRODUCT`` and ``SUMPRODUCT``, do the same. In rare
+cases the last digit is not the nearest one. For example, ``0.00995*8786.7`` is ``87.42766500000002`` and not ``87.427665``.
 
 Powers and very small numbers
 =============================
@@ -268,6 +275,7 @@ uses repeated squares, a different power uses a logarithm, and a negative power 
 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
 power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
+The operator ``/`` gives ``#DIV/0!`` for a divisor below this limit, and ``QUOTIENT`` gives ``#NUM!``.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
 
 Functions with the steps of Excel
@@ -299,10 +307,11 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   ``CORREL``, ``KURT``, ``SKEW`` and ``Z.TEST``. The mean of equal numbers can have a different last digit. So
   ``SKEW(0.1,0.1,0.1)`` is ``-2.449489742783179`` and not ``#DIV/0!``. This value comes from the steps, and it is not a
   recorded result. ``STEYX`` gives ``#NUM!`` if a rounding error makes the sum of the squares negative.
-* The beta, F and Student's t-distributions, ``F.TEST``, ``T.TEST`` and ``CONFIDENCE.T``. The right tail of the F distribution
-  has fewer digits for 2 degrees of freedom of the numerator, so ``F.DIST.RT(100,2,200002)`` is ``0``. The inverse functions can
-  stop too early for a very small probability. For example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact
-  result is about ``95``. These two values come from the steps, and they are not recorded results.
+* The beta, F and Student's t-distributions, ``F.TEST``, ``T.TEST``, ``CONFIDENCE``, ``CONFIDENCE.NORM`` and ``CONFIDENCE.T``.
+  The right tail of the F distribution has fewer digits for 2 degrees of freedom of the numerator, so
+  ``F.DIST.RT(100,2,200002)`` is ``0``. The inverse functions can stop too early for a very small probability. For
+  example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact result is about ``95``. These two
+  values come from the steps, and they are not recorded results.
 * ``GAMMA`` and the exponential, lognormal and Weibull distributions. The density of the
   Weibull distribution for the number 0 is ``0`` for all shapes, so ``WEIBULL.DIST(0,0.5,1,FALSE)`` is ``0``.
 
@@ -402,6 +411,7 @@ The functions read their arguments as Excel does:
   range.
 * ``AND``, ``OR`` and ``XOR`` skip a text that is not ``TRUE`` or ``FALSE``, e.g. in ``AND(TRUE,"x")``. If no argument has
   a logical value, the result is ``#VALUE!``.
+* ``SERIESSUM`` skips a blank coefficient. So ``SERIESSUM(2,0,1,B1:B3)`` with a blank ``B2`` is ``B1+2*B3``.
 * A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT`` and ``MODE.SNGL``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
