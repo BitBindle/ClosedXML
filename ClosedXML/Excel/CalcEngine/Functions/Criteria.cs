@@ -205,7 +205,7 @@ internal class Criteria
 
         // The text of a criterion has only 15 digits, e.g. "="&A1 with 1/3 in the cell A1. The operators = and > also
         // compare two numbers at 15 digits.
-        return Compare(XLMath.CompareAt15Digits(number, actual));
+        return Compare(XLMath.CompareWithCriterion(number, actual));
     }
 
     private bool CompareText(ScalarValue value, string actual)

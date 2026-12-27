@@ -228,7 +228,18 @@ internal readonly struct SignificantDigits
     /// <summary>
     /// Has the other number the same digits and the same exponent? The method ignores the sign.
     /// </summary>
-    internal bool HasSameDigits(SignificantDigits other) => _digits == other._digits && Magnitude == other.Magnitude;
+    internal bool HasSameDigits(SignificantDigits other)
+    {
+        return RemoveLastZero(this) == RemoveLastZero(other);
+
+        // A number with 16 digits can be equal to a number with 15 digits.
+        static (long Digits, int Magnitude) RemoveLastZero(SignificantDigits number)
+        {
+            return number._digits >= MaxDigits && number._digits % 10 == 0
+                ? (number._digits / 10, number.Magnitude + 1)
+                : (number._digits, number.Magnitude);
+        }
+    }
 
     /// <summary>
     /// Get the number with the steps of Excel. The result can be different from the nearest number.
