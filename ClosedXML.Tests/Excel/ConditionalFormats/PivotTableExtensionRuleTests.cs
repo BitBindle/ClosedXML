@@ -72,11 +72,56 @@ public class PivotTableExtensionRuleTests
         Assert.AreEqual(new[] { "C5:C6 E9:E10 C5>Source!$H$1+$A$1", "K5:K6 K5>Source!$H$1+$A$1" }, GetRules(saved));
     }
 
+    [TestCaseSource(nameof(GetDataBarChanges))]
+    public void Both_parts_of_a_data_bar_move_with_the_pivot_table(Action<IXLWorksheet> change, string[] expected)
+    {
+        using var file = CreateFile(withItems: false);
+        AddDataBar(file);
+        using var wb = new XLWorkbook(file);
+        change(wb.Worksheet("Pivots"));
+
+        // The second save finds the rules that the first one wrote.
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+        Assert.AreEqual(expected, GetDataBar(saved));
+        wb.SaveAs(saved);
+        Assert.AreEqual(expected, GetDataBar(saved));
+    }
+
+    private static IEnumerable<TestCaseData<Action<IXLWorksheet>, string[]>> GetDataBarChanges()
+    {
+        yield return new(_ => { }, ["C5:C6 $A$1", "C5:C6 $A$1 80"]);
+        yield return new(ws => ws.Row(1).InsertRowsAbove(1), ["C6:C7 $A$2", "C6:C7 $A$2 80"]);
+        yield return new(ws => ws.Row(2).Delete(), ["C4:C5 $A$1", "C4:C5 $A$1 80"]);
+        yield return new(ws => ws.Column(1).InsertColumnsBefore(1), ["D5:D6 $B$1", "D5:D6 $B$1 80"]);
+        yield return new(ws => ws.PivotTables.Delete("Second"), ["C5:C6 $A$1", "C5:C6 $A$1 80"]);
+        yield return new(ws => ws.PivotTables.Delete("First"), []);
+    }
+
+    [Test]
+    public void Rule_of_two_pivot_tables_stays_until_the_delete_of_both()
+    {
+        using var file = CreateFile(secondId: FirstId);
+        using var wb = new XLWorkbook(file);
+        var pivotTables = wb.Worksheet("Pivots").PivotTables;
+        const string otherRule = "K5:K6 K5>Source!$H$1+$A$1";
+
+        using var saved = new MemoryStream();
+        pivotTables.Delete("First");
+        wb.SaveAs(saved);
+        Assert.AreEqual(new[] { "C5:C6 E9:E10 C5>Source!$H$1+$A$1", otherRule }, GetRules(saved));
+
+        pivotTables.Delete("Second");
+        wb.SaveAs(saved);
+        Assert.AreEqual(new[] { otherRule }, GetRules(saved));
+    }
+
     /// <summary>
     /// Create a file with two pivot tables in the sheet <c>Pivots</c>. Each one has a rule in the extension list of the sheet.
     /// </summary>
     /// <param name="withItems">Does a pivot table have an item with the id of its rule?</param>
-    private static MemoryStream CreateFile(bool withItems = true)
+    /// <param name="secondId">The id in the item of the second pivot table.</param>
+    private static MemoryStream CreateFile(bool withItems = true, string secondId = SecondId)
     {
         var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
@@ -111,7 +156,7 @@ public class PivotTableExtensionRuleTests
         foreach (var definition in worksheet.WorksheetPart!.PivotTableParts.Select(part => part.PivotTableDefinition!).ToList())
         {
             // The letter case of an id has no meaning.
-            var id = definition.Name!.Value == "First" ? FirstId.ToLowerInvariant() : SecondId;
+            var id = definition.Name!.Value == "First" ? FirstId.ToLowerInvariant() : secondId;
             var definition2010 = definition.Descendants<X14.PivotTableDefinition>().Single();
             definition2010.InnerXml +=
                 "<x14:conditionalFormats xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" count=\"1\">" +
@@ -122,6 +167,49 @@ public class PivotTableExtensionRuleTests
         }
 
         return ms;
+    }
+
+    /// <summary>
+    /// Add a data bar to the first pivot table. The sheet has the rule, and the extension list has the options of Excel 2010.
+    /// </summary>
+    private static void AddDataBar(MemoryStream stream)
+    {
+        const string id = "{CCCCCCCC-2222-3333-4444-555555555555}";
+        using var package = SpreadsheetDocument.Open(stream, true);
+        var worksheet = GetWorksheet(package);
+        worksheet.InsertAfter(
+            new ConditionalFormatting(
+                "<conditionalFormatting xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" pivot=\"1\" sqref=\"C5:C6\">" +
+                "<cfRule type=\"dataBar\" priority=\"3\"><dataBar><cfvo type=\"formula\" val=\"$A$1\"/><cfvo type=\"max\"/><color rgb=\"FF638EC6\"/></dataBar>" +
+                "<extLst><ext uri=\"{B025F937-C7B1-47D3-B67F-A62EFF666E3E}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\">" +
+                $"<x14:id>{id}</x14:id></ext></extLst></cfRule></conditionalFormatting>"),
+            worksheet.GetFirstChild<SheetData>());
+        worksheet.Descendants<X14.ConditionalFormattings>().Single().InnerXml +=
+            "<x14:conditionalFormatting xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\" pivot=\"1\">" +
+            $"<x14:cfRule type=\"dataBar\" id=\"{id}\"><x14:dataBar minLength=\"0\" maxLength=\"80\"><x14:cfvo type=\"formula\"><xm:f>$A$1</xm:f></x14:cfvo><x14:cfvo type=\"autoMax\"/>" +
+            "</x14:dataBar></x14:cfRule><xm:sqref>C5:C6</xm:sqref></x14:conditionalFormatting>";
+        worksheet.Save();
+
+        var definition = worksheet.WorksheetPart!.PivotTableParts.Select(part => part.PivotTableDefinition!).Single(x => x.Name!.Value == "First");
+        definition.ConditionalFormats = new DocumentFormat.OpenXml.Spreadsheet.ConditionalFormats(
+            "<conditionalFormats xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"1\"><conditionalFormat priority=\"3\">" +
+            "<pivotAreas count=\"1\"><pivotArea type=\"data\" outline=\"0\" collapsedLevelsAreSubtotals=\"1\" fieldPosition=\"0\"/></pivotAreas>" +
+            "</conditionalFormat></conditionalFormats>");
+        definition.Save();
+    }
+
+    /// <summary>
+    /// Get the areas and the thresholds of the rule in the sheet and of its extension. The extension also has the length of the bar.
+    /// </summary>
+    private static List<string> GetDataBar(MemoryStream stream)
+    {
+        using var package = SpreadsheetDocument.Open(stream, false);
+        var worksheet = GetWorksheet(package);
+        var rules = worksheet.Descendants<DataBar>()
+            .Select(bar => $"{bar.Ancestors<ConditionalFormatting>().Single().SequenceOfReferences!.InnerText} {bar.GetFirstChild<ConditionalFormatValueObject>()!.Val}");
+        var extensions = worksheet.Descendants<X14.DataBar>()
+            .Select(bar => $"{bar.Ancestors<X14.ConditionalFormatting>().Single().GetFirstChild<OfficeExcel.ReferenceSequence>()!.Text} {bar.Descendants<OfficeExcel.Formula>().Single().Text} {bar.MaxLength}");
+        return [.. rules, .. extensions];
     }
 
     /// <summary>

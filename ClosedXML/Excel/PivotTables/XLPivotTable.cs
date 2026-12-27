@@ -1,5 +1,6 @@
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1712,20 +1713,41 @@ namespace ClosedXML.Excel
         private List<XLConditionalFormat> GetExtensionRules()
         {
             var rules = _worksheet.ExtensionRules.PivotTableFormats;
-            if (rules.Count == 0 || OtherContent.ConditionalFormats2010.Count == 0)
+            if (rules.Count == 0)
                 return [];
 
-            var ids = OtherContent.ConditionalFormats2010.Select(format => format.GetAttribute("id")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var ids = GetExtensionRuleIds().ToHashSet(StringComparer.OrdinalIgnoreCase);
             return rules.Where(rule => ids.Contains(rule.ExtensionRuleId)).ToList();
         }
 
         /// <summary>
-        /// Remove the conditional formats of the pivot table from the extension list of the sheet.
+        /// Get the ids that a rule in the extension list can have. A data bar has a rule in the sheet and an extension with the id of
+        /// the rule.
+        /// </summary>
+        private IEnumerable<string?> GetExtensionRuleIds()
+        {
+            return OtherContent.ConditionalFormats2010.Select(format => format.GetAttribute("id"))
+                .Concat(_conditionalFormats.Select(cf => cf.Format.Id.WrapInBraces()));
+        }
+
+        /// <summary>
+        /// Remove the conditional formats of the deleted pivot table from the extension list of the sheet. A format stays if it is also
+        /// a format of a different pivot table.
         /// </summary>
         internal void RemoveExtensionRules()
         {
-            foreach (var rule in GetExtensionRules())
-                _worksheet.ExtensionRules.PivotTableFormats.Remove(rule);
+            var rules = GetExtensionRules();
+            if (rules.Count == 0)
+                return;
+
+            var otherIds = _worksheet.PivotTables.Where<XLPivotTable>(other => other != this)
+                .SelectMany(other => other.GetExtensionRuleIds())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var rule in rules)
+            {
+                if (!otherIds.Contains(rule.ExtensionRuleId))
+                    _worksheet.ExtensionRules.PivotTableFormats.Remove(rule);
+            }
         }
 
         /// <summary>
