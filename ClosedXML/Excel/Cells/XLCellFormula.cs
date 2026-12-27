@@ -388,7 +388,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the references to a deleted sheet to <c>#REF!</c>.
+        /// Change the references to a deleted sheet, see <see cref="DeletedSheetVisitor"/>.
         /// </summary>
         /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
         /// <param name="sheetName">The name of the sheet of the formula.</param>

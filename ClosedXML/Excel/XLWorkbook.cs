@@ -393,10 +393,10 @@ namespace ClosedXML.Excel
             }
         }
 
-        public Boolean CalculationOnSave { get; set; }
+        public Boolean CalculationOnSave { get; set; } = true;
         public Boolean ForceFullCalculation { get; set; }
         public Boolean FullCalculationOnLoad { get; set; }
-        public Boolean FullPrecision { get; set; }
+        public Boolean FullPrecision { get; set; } = true;
 
         /// <summary>
         ///   Gets or sets the workbook's reference style.

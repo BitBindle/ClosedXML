@@ -1,34 +1,37 @@
+using System;
 using System.Collections.Generic;
 using ClosedXML.Excel.Formatting;
 
 namespace ClosedXML.Excel
 {
     /// <summary>
-    /// The formats of cells after an insert of cells that shifts other cells. A cell without its own format shows the
-    /// format of its row, its column or the sheet. The insert does not move the rows and the columns, so such a cell can
-    /// have a different visible format at its new address.
+    /// The formats of cells after an insert or a delete of cells that shifts other cells. A cell without its own format
+    /// shows the format of its row, its column or the sheet. The shift does not move the rows and the columns, so such a
+    /// cell can have a different visible format at its new address.
     /// </summary>
-    internal static class InsertedCellFormats
+    internal static class ShiftedCellFormats
     {
         /// <summary>
-        /// Keep the visible formats of the cells that moved down. The formats of the rows are at their old positions.
+        /// Keep the visible formats of the cells that moved to other rows. The formats of the rows are at their old positions.
         /// </summary>
-        internal static void KeepMovedDown(XLWorksheet sheet, Area insertedArea)
+        /// <param name="sheet">The sheet of the cells.</param>
+        /// <param name="movedArea">The area of the moved cells after the shift.</param>
+        /// <param name="offset">The number of rows that the cells moved down. It is negative for a move up.</param>
+        internal static void KeepMovedRows(XLWorksheet sheet, Area movedArea, int offset)
         {
             var rows = sheet.Internals.RowsCollection;
-            var height = insertedArea.Height;
             foreach (var (rowNumber, row) in rows)
             {
                 if (row.FormatValue is not { } format)
                     continue;
 
                 // Read each other row only one time, because a sheet can have many rows with a format.
-                if (rowNumber > insertedArea.BottomRow)
-                    KeepFormatsOfRow(rowNumber, GetFormat(rowNumber - height), format);
+                if (IsInMovedArea(rowNumber))
+                    KeepFormatsOfRow(rowNumber, GetFormat(rowNumber - offset), format);
 
                 // If the new row also has a format, the loop finds it.
-                var newRow = rowNumber + height;
-                if (rowNumber >= insertedArea.TopRow && newRow <= XLHelper.MaxRowNumber && GetFormat(newRow) is null)
+                var newRow = rowNumber + offset;
+                if (IsInMovedArea(newRow) && GetFormat(newRow) is null)
                     KeepFormatsOfRow(newRow, format, null);
             }
 
@@ -37,43 +40,48 @@ namespace ClosedXML.Excel
                 if (Equals(oldFormat, newFormat))
                     return;
 
-                for (var column = insertedArea.LeftColumn; column <= insertedArea.RightColumn; ++column)
-                    KeepInheritedFormat(sheet, new Point(row - height, column), new Point(row, column), oldFormat, newFormat);
+                for (var column = movedArea.LeftColumn; column <= movedArea.RightColumn; ++column)
+                    KeepInheritedFormat(sheet, new Point(row - offset, column), new Point(row, column), oldFormat, newFormat);
             }
+
+            bool IsInMovedArea(int row) => row >= movedArea.TopRow && row <= movedArea.BottomRow;
 
             XLCellFormatValue? GetFormat(int row) => rows.TryGetValue(row, out var xlRow) ? xlRow.FormatValue : null;
         }
 
         /// <summary>
-        /// Keep the visible formats of the cells that moved to the right. The formats of the columns are at their old positions.
+        /// Keep the visible formats of the cells that moved to other columns. The formats of the columns are at their old positions.
         /// </summary>
-        internal static void KeepMovedRight(XLWorksheet sheet, Area insertedArea)
+        /// <param name="sheet">The sheet of the cells.</param>
+        /// <param name="movedArea">The area of the moved cells after the shift.</param>
+        /// <param name="offset">The number of columns that the cells moved to the right. It is negative for a move to the left.</param>
+        internal static void KeepMovedColumns(XLWorksheet sheet, Area movedArea, int offset)
         {
             var columns = sheet.Internals.ColumnsCollection;
-            var width = insertedArea.Width;
             var changedColumns = new HashSet<int>();
             foreach (var column in columns.Keys)
             {
                 AddChangedColumn(column);
-                AddChangedColumn(column + width);
+                AddChangedColumn(column + offset);
             }
 
-            // All columns of the tail have the same format, so only the cells from the columns before the tail can change.
+            // All columns of the tail have the same format, so only the cells that moved into the tail or out of it can change.
             if (columns.Tail is { } tail)
             {
-                for (var column = tail.FirstColumn; column < tail.FirstColumn + width; ++column)
+                var firstColumn = Math.Min(tail.FirstColumn, tail.FirstColumn + offset);
+                for (var column = firstColumn; column < firstColumn + Math.Abs(offset); ++column)
                     AddChangedColumn(column);
             }
 
             foreach (var column in changedColumns)
             {
-                for (var row = insertedArea.TopRow; row <= insertedArea.BottomRow; ++row)
-                    KeepInheritedFormat(sheet, new Point(row, column - width), new Point(row, column));
+                for (var row = movedArea.TopRow; row <= movedArea.BottomRow; ++row)
+                    KeepInheritedFormat(sheet, new Point(row, column - offset), new Point(row, column));
             }
 
             void AddChangedColumn(int column)
             {
-                if (column > insertedArea.RightColumn && column <= XLHelper.MaxColumnNumber && !Equals(columns.GetFormat(column - width), columns.GetFormat(column)))
+                if (column >= movedArea.LeftColumn && column <= movedArea.RightColumn && !Equals(columns.GetFormat(column - offset), columns.GetFormat(column)))
                     changedColumns.Add(column);
             }
         }
