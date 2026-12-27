@@ -277,6 +277,9 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 
 * The functions of complex numbers. For example, ``IMSQRT("1e-300-1e9i")`` is ``31622.7766016838``. A part whose square is too large
   or too small for a number can give ``#NUM!`` or ``0``.
+* The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
+  ``ODDFYIELD``. ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result.
+  The error is ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
 
 Rounding
 ========

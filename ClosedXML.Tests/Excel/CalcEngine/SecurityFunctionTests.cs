@@ -375,6 +375,10 @@ public class SecurityFunctionTests
                     if (price < 1e-6)
                         continue;
 
+                    // The yield of the last period has other days than the price. It has its own test.
+                    if (basis > 1 && frequency == 1 && maturity == "DATE(2024,2,29)")
+                        continue;
+
                     var expected = double.Parse(yield, CultureInfo.InvariantCulture);
                     Assert.AreEqual(expected, Get($"YIELD(DATE(2023,3,31),{maturity},{rate},{price.ToString("R", CultureInfo.InvariantCulture)},100,{frequency},{basis})"), 1e-9 * Math.Max(1, expected));
                 }
@@ -582,24 +586,21 @@ public class SecurityFunctionTests
     [TestCase("DURATION(91,2958465,0.05,1E300,4,0)")]
     [TestCase("DURATION(91,2958465,1E-300,5,4,0)")]
     [TestCase("MDURATION(91,2958465,0.05,0,4,1)")]
-    [TestCase("ODDFPRICE(2,2958465,1,2958373,0.05,0.05,100,4,1)")]
-    [TestCase("ODDFYIELD(2,2958465,1,2958373,0.05,97,100,4,1)")]
-    [TestCase("ODDFYIELD(2,2958465,1,2958373,0.05,1E9,100,4,1)")]
-    [TestCase("ODDFYIELD(2,2958465,1,2958373,0.05,1E-9,100,4,1)")]
+    [TestCase("ODDFPRICE(400,2958465,399,2958373,0.05,0.05,100,4,1)")]
+    [TestCase("ODDFPRICE(456,2958465,399,547,0.05,0.05,100,4,1)")]
+    [TestCase("ODDFYIELD(400,2958465,399,2958373,0,99,100,4,1)")]
+    [TestCase("ODDFYIELD(39763,2958465,39736,39813,0.05,97,100,4,1)")]
     [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)")]
     [TestCase("ODDLYIELD(2958464,2958465,2958463,0.05,97,100,4,1)")]
     [TestCase("ODDLYIELD(2,2958465,1,0.05,97,100,4,1)")]
     [TestCase("PRICE(91,2958465,0.05,0,100,4,0)")]
-    [TestCase("PRICE(91,2958465,0.05,1E300,100,4,0)")]
+    [TestCase("PRICE(91,2958465,1E308,0,1E308,4,0)")] // Excel uses 0 for a coupon that is too large.
     [TestCase("TBILLEQ(2958100,2958465,0.05)")]
     [TestCase("YIELD(91,2958465,0.05,97,100,4,0)")]
-    [TestCase("YIELD(91,2958465,0.05,1E-9,100,4,1)")]
-    [TestCase("YIELD(91,2958465,0.05,1E9,100,4,1)")]
     [TestCase("YIELD(91,2958465,0,1E-9,100,4,1)")]
-    [TestCase("YIELD(91,2958465,0,1E300,100,4,1)")]
-    [TestCase("YIELD(91,2958465,1E300,1,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0.05,60,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0.05,120,100,4,1)")]
     [TestCase("YIELD(43000,43900,0.05,1E-9,1E9,1,1)")]
-    [TestCase("YIELD(43000,43900,0.05,1E9,1E-9,1,1)")]
     [TestCase("YIELD(43000,43200,0.05,1E-300,1E300,4,1)")]
     [CancelAfter(30_000)]
     public void Extreme_arguments_have_a_number(string formula)
@@ -609,14 +610,123 @@ public class SecurityFunctionTests
 
     [TestCase("ACCRINT(91,2958465,2958464,1E308,1E308,4,1)")]
     [TestCase("ODDFYIELD(2,2958465,1,2958373,0,100,-100,4,1)")] // No yield gives this price.
-    [TestCase("PRICE(91,2958465,1E308,0,1E308,4,0)")]
+    [TestCase("PRICE(91,2958465,0.05,1E300,100,4,0)")] // The discount of the last payment is too large.
     [CancelAfter(30_000)]
     public void Results_that_are_not_finite_are_number_errors(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
     }
 
-    // The sum of the discount factors has no loop, so compare it with a loop.
+    // Excel has a price for these arguments, but its search of the yield does not find a rate.
+    [TestCase("ODDFYIELD(400,2958465,399,2958373,0.05,97,100,4,1)")]
+    [TestCase("ODDFYIELD(400,2958465,399,2958373,0.05,1E9,100,4,1)")]
+    [TestCase("ODDFYIELD(400,2958465,399,2958373,0.05,1E-9,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0.05,1E-9,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0.05,1E9,100,4,1)")]
+    [TestCase("YIELD(91,2958465,0,1E300,100,4,1)")]
+    [TestCase("YIELD(91,2958465,1E300,1,100,4,1)")]
+    [TestCase("YIELD(43000,43900,0.05,1E9,1E-9,1,1)")]
+    [TestCase("YIELD(43098,56200,0,25729.1282149082,100,1,0)")]
+    [TestCase("YIELD(60,2958465,0.108517119133882,149.641330417362,100,2)")]
+    [TestCase("YIELD(DATE(2024,1,1),DATE(2034,1,1),1E305,1E307,1E307,2,0)")]
+    [TestCase("YIELD(DATE(2024,1,1),DATE(2034,1,1),0,1E308,100,2,0)")]
+    [CancelAfter(30_000)]
+    [Issue("381")]
+    public void Search_of_the_yield_stops_with_an_error(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    // Excel stores each step with two roundings, so the last digits are different from the exact result.
+    [TestCase("COUPDAYBS(60,425,1,0)", -1)] // 1900-02-28 is the day 30 and 1900-02-29 is the day 29.
+    [TestCase("COUPDAYSNC(59,60,2,0)", 1)]
+    [TestCase("COUPDAYSNC(60,425,1,0)", 361)]
+    [TestCase("COUPDAYSNC(0,60,4,0)", 59)]
+    [TestCase("DISC(40270,43195,95.5,100,0)", 0.005619146722164417)]
+    [TestCase("DISC(45681,46265,99.6,100,0)", 0.0024956672443674196)]
+    [TestCase("DISC(43282,54058,97.975,100,1)", 0.0006863841691213484)]
+    [TestCase("DISC(45159,45896,99.636,100,3)", 0.001802713704206285)]
+    [TestCase("DISC(45587,47012,85.9,93.26,2)", 0.019937469666015763)]
+    [TestCase("DISC(39630,40879,84.1,105,4)", 0.058210514100034846)]
+    [TestCase("ODDFPRICE(39763,44256,39736,39873,0.0785,0.0625,100,2,1)", 113.59771747407883)]
+    [TestCase("ODDFPRICE(45566,46388,45546,45658,0.0625,2.82020460828539,100,2,0)", 4.177271741261626)]
+    [TestCase("ODDFPRICE(DATE(2022,12,1),DATE(2030,8,31),DATE(2022,8,30),DATE(2023,8,31),0.05,0.06,100,2,1)", 91.0338791571708)] // The first period ends before the issue date
+    [TestCase("ODDFPRICE(60,1520,59,790,0.05,0.05,100,1,0)", 99.77361034419093)]
+    [TestCase("ODDFPRICE(DATE(2023,1,31),DATE(2025,5,1),DATE(2023,1,30),DATE(2023,5,1),0.05,0.06,100,4,3)", 97.69730766404354)] // The settlement is before the first coupon period
+    [TestCase("ODDFPRICE(60,1553,59,457,0.05,0.05,100,4,0)", 99.89149715063685)]
+    [TestCase("ODDFYIELD(39763,44256,39736,39873,0.0575,84.5,100,2,0)", 0.07724554159729888)]
+    [TestCase("ODDFYIELD(380,1643,92,1277,0.05,100.5,100,4,0)", 0.04214531639138523)]
+    [TestCase("ODDFYIELD(45292,45504,44892,45322,0.05,99.5,100,2,2)", 0.02992528445734833)]
+    [TestCase("ODDFYIELD(45292,45839,45291,45474,0.05,99.5,100,4,1)", 0.053374846202851184)]
+    [TestCase("ODDFYIELD(45321,45688,44892,45322,0.05,99.5,100,1,4)", 0.06561696785082098)]
+    [TestCase("ODDFYIELD(45337,45952,45155,45587,0.05,99.5,100,4,2)", 0.052081346582411356)]
+    [TestCase("ODDFYIELD(45566,46388,45546,45658,95,100,100,2,0)", 46.9323721179211)]
+    [TestCase("PRICE(39493,43054,0.0575,0.065,100,2)", 94.63436162132213)]
+    [TestCase("PRICE(44026,45658,0.08,0.02,100,4,2)", 125.56089553259564)]
+    [TestCase("PRICE(44620,46081,0.07,0.02,105,4,1)", 123.7914081532389)]
+    [TestCase("PRICE(45219,45717,0.045,0.2,100,2,3)", 82.21525842387346)]
+    [TestCase("PRICE(44286,47118,0.04,0.02,99.5,1,4)", 113.79110467181874)]
+    [TestCase("YIELD(39493,42689,0,95.04287,100,2,0)", 0.005818978223781135)]
+    [TestCase("YIELD(39493,42689,0.0575,95.04287,100,2,0)", 0.06500000688073143)]
+    [TestCase("YIELD(44013,44562,0.05,100.000732421875,100,2,0)", 0.049994871063042595)]
+    [TestCase("YIELD(44197,45658,0.0325,91.3264791932238,97,1,4)", 0.05000000000034969)]
+    [TestCase("YIELD(43890,45658,0.04125,97.45648834478,101.5,2,1)", 0.050000000000276046)]
+    [TestCase("YIELD(44094,45658,0.06,106.226354752059,103,2,2)", 0.05000000000174747)]
+    [TestCase("YIELD(45474,46753,2,100,100,1,0)", 1.608133172911265)]
+    [TestCase("YIELD(46023,46753,0,1E+100,1E-302,1,2)", -0.8)]
+    [Issue("381")]
+    public void Results_have_the_digits_of_Excel(string formula, double expected)
+    {
+        // A different platform can have a different last digit for a power.
+        Assert.That((double)Evaluate(formula), Is.EqualTo(expected).Within(2).Ulps);
+    }
+
+    // The yield of the last period uses the actual days to the maturity. The price uses the rest of a period with a fixed
+    // length. So the yield is not the inverse of the price for Actual/360 and Actual/365.
+    [TestCase("YIELD(44013,44197,0.05,100,100,2,2)", 0.04999999999999982)]
+    [TestCase("YIELD(44013,44197,0.05,100,100,2,3)", 0.04999999999999982)]
+    [TestCase("YIELD(43831,44197,0,95,100,1,0)", 0.052631578947368474)]
+    [TestCase("YIELD(44014,44197,0.05,105,100,1,0)", -0.047025235288556275)]
+    [TestCase("YIELD(44043,44197,0.04125,95,100,1,0)", 0.164447475603771)]
+    [Issue("381")]
+    public void Yield_of_the_last_period_has_the_actual_days(string formula, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula));
+    }
+
+    // Excel uses 0 for a product or a quotient that is outside the numbers of its cells.
+    [TestCase("PRICE(DATE(2024,7,1),DATE(2025,1,1),1E+307,0,1E+308,1,0)", 1E+308)]
+    [TestCase("PRICE(DATE(2024,12,30),DATE(2025,1,1),0.05,100,100,1,2)", -950.0555555555551)]
+    [TestCase("PRICE(DATE(2024,12,30),DATE(2025,1,1),0.05,180,100,1,2)", -110.05555555555556)]
+    [TestCase("YIELD(DATE(2024,7,1),DATE(2025,1,1),0,3E-306,1E-306,1,0)", -2)]
+    [TestCase("YIELD(DATE(2024,7,1),DATE(2025,1,1),0,1E-306,0.5,1,0)", 0)]
+    [TestCase("YIELD(DATE(2024,12,30),DATE(2025,1,1),0,1E-304,100,4,0)", 0)]
+    [TestCase("YIELD(DATE(2024,12,30),DATE(2025,1,1),0,5E-304,100,4,0)", 7.200000000000001E+307)]
+    [TestCase("YIELD(DATE(2024,1,1),DATE(2034,1,1),1E-306,5E-307,1E-305,2,0)", 106.1761702358483)]
+    [TestCase("ODDFYIELD(DATE(2024,11,15),DATE(2039,1,15),DATE(2024,10,1),DATE(2025,1,15),0.05,1E+10,1E+306,2,0)", 57.80476942617709)]
+    [Issue("381")]
+    public void Steps_outside_the_numbers_of_a_cell_are_zero(string formula, double expected)
+    {
+        // A different platform can have a different last digit for a power.
+        Assert.That((double)Evaluate(formula), Is.EqualTo(expected).Within(2).Ulps);
+    }
+
+    [TestCase("ODDFPRICE(380,2557,1,2192,0.05,0.05,100,1,1)")] // A period of the first coupon starts before 1900.
+    [TestCase("ODDFPRICE(2,2958465,1,2958373,0.05,0.05,100,4,1)")]
+    [TestCase("ODDFYIELD(2,2958465,1,2958373,0.05,97,100,4,1)")]
+    [TestCase("ODDFYIELD(380,1552,90,1186,0.05,100.5,100,4,0)")]
+    [TestCase("ODDFPRICE(20,DATE(1905,3,1),10,61,0.05,0.05,100,2,0)")]
+    [TestCase("ODDFPRICE(39763,44256,39736,39873,0.0785,0.0625,0,2,1)")] // The redemption must be positive.
+    [TestCase("ODDFYIELD(39763,44256,39736,39873,0.0575,84.5,-1,2,0)")]
+    [TestCase("ODDFPRICE(45292,45659,44928,45293,0.05,0.04,100,1,0)")] // The first period has the length of the other periods.
+    [TestCase("ODDFYIELD(45292,45475,45201,45293,0.05,99.5,100,4,0)")]
+    [Issue("381")]
+    public void Odd_first_period_has_an_error_for_some_dates(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    // Compare the price with the sum in simple arithmetic.
     [TestCase(0)]
     [TestCase(1e-14)]
     [TestCase(1e-7)]

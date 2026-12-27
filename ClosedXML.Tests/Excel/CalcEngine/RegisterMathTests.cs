@@ -40,6 +40,19 @@ public class RegisterMathTests
     }
 
     [Test]
+    public void Logarithm_and_exponential_of_a_small_number_are_exact()
+    {
+        Assert.AreEqual(0, RegisterMath.LogOnePlus(1E-310));
+        Assert.That(RegisterMath.LogOnePlus(4E-16), Is.EqualTo(4E-16 - 8E-32).Within(1).Ulps);
+        Assert.That(RegisterMath.LogOnePlus(0.1), Is.EqualTo(0.09531017980432486).Within(1).Ulps);
+        Assert.That(RegisterMath.LogOnePlus(-0.1), Is.EqualTo(-0.10536051565782631).Within(1).Ulps);
+        Assert.That(RegisterMath.LogOnePlus(1), Is.EqualTo(0.6931471805599453).Within(1).Ulps);
+        Assert.AreEqual(1E-17, RegisterMath.ExpMinusOne(1E-17));
+        Assert.That(RegisterMath.ExpMinusOne(0.1), Is.EqualTo(0.10517091807564763).Within(1).Ulps);
+        Assert.That(RegisterMath.ExpMinusOne(2), Is.EqualTo(6.38905609893065).Within(1).Ulps);
+    }
+
+    [Test]
     public void Small_result_has_the_same_rounding_as_a_large_one()
     {
         // The error of a small result is a subnormal number, so it does not have enough bits.

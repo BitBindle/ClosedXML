@@ -19,10 +19,10 @@ public class FunctionsTests
     }
 
     // A cell can't have a value that is infinite or not a number
-    [TestCase("PMT(12,360,1000)")]
-    [TestCase("IPMT(12,1,360,1000,0,0)")]
-    [TestCase("PPMT(12,1,360,1000)")]
-    [TestCase("PPMT(0.1,1,10000,1000)")]
+    [TestCase("PMT(1E+200,360,1E+200)")]
+    [TestCase("IPMT(1E+200,1,360,1E+200,0,0)")]
+    [TestCase("PPMT(0,1,1E-300,1E+300)")]
+    [TestCase("PPMT(-0.9,1,10000,1000)")]
     [TestCase("SLN(1E+308,-1E+308,1)")]
     [TestCase("CONVERT(1E+300,\"Ym\",\"ym\")")]
     [TestCase("NORMDIST(0,0,EXP(-714),FALSE)")]
@@ -261,7 +261,7 @@ public class FunctionsTests
     [TestCase("VDB(2400,300,1000,0,10)", "Depreciation.Vdb")]
     [TestCase("COUPDAYS(1,2958465,4,1)", "Securities.CoupDays")]
     [TestCase("DURATION(91,2958465,0.05,0.07,4)", "Securities.Duration")]
-    [TestCase("ODDFPRICE(2,2958465,1,2958373,0.05,0.05,100,4,1)", "Securities.OddFPrice")]
+    [TestCase("ODDFPRICE(200,2958465,1,2958373,0.05,0.05,100,4,1)", "Securities.OddFPrice")]
     [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)", "Securities.OddLPrice")]
     [TestCase("PRICEDISC(1,2958465,0.05,100,1)", "Securities.PriceDisc")]
     [TestCase("YIELD(91,2958465,0.05,97,100,4)", "Securities.Yield")]

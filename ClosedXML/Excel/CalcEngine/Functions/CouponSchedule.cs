@@ -21,6 +21,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal DateParts GetDate(int index)
         {
+            // The anchor can be 1900-02-29. The other dates use the calendar without this day.
+            if (index == 0)
+                return Anchor;
+
             var date = Anchor.AddMonths(index * MonthsPerPeriod);
             return Anchor.IsLastDayOfMonth() ? date.EndOfMonth() : date;
         }

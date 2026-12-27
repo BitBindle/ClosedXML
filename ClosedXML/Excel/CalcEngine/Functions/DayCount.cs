@@ -95,6 +95,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// The number of days of the year with a date.
+        /// </summary>
+        internal double GetLastYearLength(DateParts date)
+        {
+            return _basis switch
+            {
+                ActualPerActual => DateTime.IsLeapYear(date.Year) ? 366 : 365,
+                ActualPer365 => 365,
+                _ => 360,
+            };
+        }
+
+        /// <summary>
         /// The number of days of a coupon period between two dates of a schedule.
         /// </summary>
         internal double GetPeriodLength(DateParts start, DateParts end, int frequency)
@@ -133,7 +146,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return 360 * (end.Year - start.Year) + 30 * (end.Month - start.Month) + endDay - startDay;
         }
 
-        private static bool IsEndOfFebruary(DateParts date) => date.Month == 2 && date.IsLastDayOfMonth();
+        /// <summary>
+        /// Is the date the last day of February? The day counts use the calendar without 1900-02-29.
+        /// </summary>
+        private static bool IsEndOfFebruary(DateParts date) => date.Month == 2 && date.Day == (DateTime.IsLeapYear(date.Year) ? 29 : 28);
 
         private static double GetActualYearLength(CalcContext ctx, DateParts start, DateParts end)
         {
@@ -164,7 +180,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 totalDays += DateTime.IsLeapYear(year) ? 366 : 365;
             }
 
-            return totalDays / (double)(endYear - startYear + 1);
+            return RegisterMath.Divide(totalDays, endYear - startYear + 1);
         }
     }
 }

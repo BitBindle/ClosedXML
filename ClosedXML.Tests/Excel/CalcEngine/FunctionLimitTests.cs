@@ -137,7 +137,7 @@ public class FunctionLimitTests
     [TestCase("VDB(100,250,5,0,1)", -150)] // The first period has the full difference
     [TestCase("VDB(100,250,5,0,0.5)", -75)]
     [TestCase("VDB(100,250,5,1,3)", 0)]
-    [TestCase("VDB(100,250,5,0,3,2,TRUE)", -150)]
+    [TestCase("VDB(100,250,5,0,3,2,TRUE)", 0)] // The declining balance has no negative depreciation
     [TestCase("VDB(1000,100,5,0,2,0)", 360)] // The straight-line depreciation is greater from the first period
     [TestCase("VDB(1000,100,5,0,2,0,TRUE)", 0)]
     [TestCase("MIRR({-10,-20},0.1,0.1)", -1)]

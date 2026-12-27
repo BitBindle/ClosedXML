@@ -185,7 +185,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (price <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            return (redemption - price) / redemption / term.GetYears(ctx);
+            // Excel does not divide by the years, but multiplies by the reciprocal.
+            var periodsPerYear = RegisterMath.Divide(term.DayCount.GetYearLength(ctx, term.Start, term.End), term.DayCount.GetDays(term.Start, term.End));
+            return RegisterMath.Multiply(RegisterMath.Subtract(1, RegisterMath.Divide(price, redemption)), periodsPerYear);
         }
 
         private static ScalarValue Duration(CalcContext ctx, double settlement, double maturity, double couponRate, double yield, double frequency, double basis)
@@ -263,7 +265,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (yield < 0)
                 return XLError.NumberInvalid;
 
-            return payments.GetPrice(yield / payments.Frequency);
+            return payments.TryGetPrice(ctx, yield, out var price) ? price : XLError.NumberInvalid;
         }
 
         private static ScalarValue OddFYield(CalcContext ctx, double settlement, double maturity, double issue, double firstCoupon, double rate, double price, double redemption, double frequency, double basis)
@@ -274,14 +276,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (price <= 0)
                 return XLError.NumberInvalid;
 
-            return FindYield(ctx, payments, price);
+            Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out _);
+            return payments.FindYield(ctx, price, rate, term.GetYearsFromSettlement());
         }
 
         /// <summary>
         /// Get the payments of a security with a short or long first period. The first period has one or more quasi-coupon
         /// periods.
         /// </summary>
-        private static OneOf<Payments, XLError> GetOddFirstPayments(CalcContext ctx, double settlement, double maturity, double issue, double firstCoupon, double rate, double redemption, double frequency, double basis)
+        private static OneOf<SecurityPayments, XLError> GetOddFirstPayments(CalcContext ctx, double settlement, double maturity, double issue, double firstCoupon, double rate, double redemption, double frequency, double basis)
         {
             if (!TryGetDate(ctx, issue, out DateParts issueDate) || !TryGetDate(ctx, firstCoupon, out DateParts firstCouponDate))
                 return XLError.IncompatibleValue;
@@ -293,7 +296,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!(maturityDate > firstCouponDate) || !(firstCouponDate > settlementDate) || !(settlementDate > issueDate))
                 return XLError.NumberInvalid;
 
-            if (rate < 0 || !TryGetFrequency(frequency, out var couponsPerYear))
+            if (rate < 0 || redemption <= 0 || !TryGetFrequency(frequency, out var couponsPerYear))
                 return XLError.NumberInvalid;
 
             // The first coupon must have a date of the coupon schedule.
@@ -305,22 +308,35 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var schedule = new CouponSchedule(firstCouponDate, couponsPerYear);
             var settlementIndex = schedule.GetIndex(settlementDate);
             var settlementPeriodStart = schedule.GetDate(settlementIndex);
+            if (settlementPeriodStart.Year < MinYear)
+                return XLError.NumberInvalid;
+
             var settlementPeriodEnd = schedule.GetDate(settlementIndex + 1);
             var periodLength = dayCount.GetPeriodLength(settlementPeriodStart, settlementPeriodEnd, couponsPerYear);
-            var coupon = 100 * rate / couponsPerYear;
-            var regularCoupons = -firstCouponIndex;
+            var coupon = Divide(Multiply(100, rate), couponsPerYear);
             var daysToFirstCoupon = dayCount.GetDays(issueDate, firstCouponDate);
-            if (daysToFirstCoupon < periodLength)
+
+            // Excel does not accept a first period with the length of the other periods.
+            if (daysToFirstCoupon == periodLength)
+                return XLError.NumberInvalid;
+
+            var payments = new SecurityPayments
             {
-                return new Payments(
-                    couponsPerYear,
-                    coupon,
-                    daysToFirstCoupon / periodLength,
-                    dayCount.GetDays(issueDate, settlementDate) / periodLength,
-                    dayCount.GetDays(settlementDate, firstCouponDate) / periodLength,
-                    regularCoupons,
-                    redemption);
-            }
+                Frequency = couponsPerYear,
+                Coupon = coupon,
+                RegularCoupons = -firstCouponIndex,
+                Redemption = redemption,
+                HasOddFirstPeriod = true,
+                SlopeCoupons = -maturitySchedule.GetIndex(settlementDate),
+                SlopeTime = Divide(dayCount.GetDays(settlementDate, firstCouponDate), periodLength),
+                FirstCoupon = Divide(Multiply(coupon, daysToFirstCoupon), periodLength),
+                AccruedInterest = Multiply(Multiply(Divide(dayCount.GetDays(issueDate, settlementDate), periodLength), Divide(rate, couponsPerYear)), 100),
+                TimeToPeriodEnd = Divide(dayCount.GetDays(settlementDate, firstCouponDate), periodLength),
+            };
+            // Excel counts the coupons of a short first period from the settlement. The settlement can be one or two days before the
+            // period of the first coupon, and then there is one more coupon.
+            if (daysToFirstCoupon < periodLength)
+                return payments with { RegularCoupons = payments.SlopeCoupons - 1 };
 
             // The quasi-coupon periods end at the first coupon. Excel gets each date from the next one, so the day of the
             // month does not grow again after a short month.
@@ -331,33 +347,43 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 ctx.ThrowIfCancelled();
                 var start = end.AddMonths(-12 / couponsPerYear);
+                if (start.Year < MinYear)
+                    return XLError.NumberInvalid;
+
                 var length = dayCount.GetPeriodLength(start, end, couponsPerYear);
-                firstPeriods += period > 1 ? 1 : dayCount.GetDays(issueDate, end) / length;
-                if (settlementDate > start)
+
+                // The first period can end before the issue date, because its end can be an earlier day of the month.
+                firstPeriods = RegisterMath.Add(firstPeriods, period > 1 ? 1 : Divide(Math.Max(dayCount.GetDays(issueDate, end), 0), length));
+                var accruedStart = issueDate > start ? issueDate : start;
+                var accruedEnd = end > settlementDate ? settlementDate : end;
+                if (accruedEnd > accruedStart)
                 {
-                    var accruedStart = issueDate > start ? issueDate : start;
-                    var accruedEnd = end > settlementDate ? settlementDate : end;
-                    accruedPeriods += dayCount.GetDays(accruedStart, accruedEnd) / length;
+                    accruedPeriods = RegisterMath.Add(accruedPeriods, Divide(dayCount.GetDays(accruedStart, accruedEnd), length));
                 }
 
                 end = start;
             }
 
-            // Excel discounts all payments for one more period if the first coupon is at the end of a month and the settlement
-            // is in the middle of a month without a coupon date.
-            var fullPeriods = -settlementIndex - 1;
-            if (firstCouponDate.IsLastDayOfMonth() && !settlementDate.IsLastDayOfMonth() && settlementDate.Month != settlementPeriodEnd.Month && settlementDate.Month != settlementPeriodStart.Month)
+            // Excel counts the periods from the settlement and not from the first coupon. If one of the dates is the last day of a
+            // month, the count starts at the end of the month of the settlement. The days before it are an additional period.
+            var countsMonthEnds = firstCouponDate.IsLastDayOfMonth() || settlementDate.IsLastDayOfMonth();
+            var countStart = countsMonthEnds ? settlementDate.EndOfMonth() : settlementDate;
+            var countSchedule = new CouponSchedule(countStart, couponsPerYear);
+            var fullPeriods = countSchedule.GetIndex(firstCouponDate);
+            if (fullPeriods > 0 && countSchedule.GetDate(fullPeriods) == firstCouponDate)
+                fullPeriods--;
+
+            if (countStart > settlementDate)
                 fullPeriods++;
 
             var daysToPeriodEnd = dayCount.GetDaysToPeriodEnd(settlementPeriodStart, settlementDate, settlementPeriodEnd, periodLength);
-            return new Payments(
-                couponsPerYear,
-                coupon,
-                firstPeriods,
-                accruedPeriods,
-                fullPeriods + daysToPeriodEnd / periodLength,
-                regularCoupons,
-                redemption);
+            return payments with
+            {
+                FirstCoupon = Multiply(coupon, firstPeriods),
+                AccruedInterest = Multiply(coupon, accruedPeriods),
+                FullPeriods = fullPeriods,
+                TimeToPeriodEnd = Divide(daysToPeriodEnd, periodLength),
+            };
         }
 
         private static ScalarValue OddLPrice(CalcContext ctx, double settlement, double maturity, double lastInterest, double rate, double yield, double redemption, double frequency, double basis)
@@ -393,14 +419,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rate < 0 || yield < 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
+            var coupon = ToZeroIfNotNormal(RegisterMath.Multiply(rate, 100d / period.Frequency));
             if (period.CouponCount == 1)
             {
                 // The last period uses simple interest.
-                var coupon = 100 * rate / period.Frequency;
-                return (redemption + coupon) / (1 + yield / period.Frequency * period.TimeToEnd) - coupon * period.AccruedDays / period.Length;
+                var growth = RegisterMath.Add(1, Multiply(Divide(yield, period.Frequency), period.TimeToEnd));
+                var value = ToZeroIfNotNormal(RegisterMath.Divide(RegisterMath.Add(redemption, coupon), growth));
+                return RegisterMath.Subtract(value, Multiply(coupon, period.AccruedTime));
             }
 
-            return GetPayments(period, rate, redemption).GetPrice(yield / period.Frequency);
+            return GetPayments(period, coupon, rate, redemption).TryGetPrice(ctx, yield, out var price) ? price : XLError.NumberInvalid;
         }
 
         private static ScalarValue PriceDisc(CalcContext ctx, double settlement, double maturity, double discount, double redemption, double basis)
@@ -507,14 +535,20 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rate < 0 || price <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
+            var coupon = Divide(rate, period.Frequency);
             if (period.CouponCount == 1)
             {
-                var coupon = 100 * rate / period.Frequency;
-                var paid = price + coupon * period.AccruedDays / period.Length;
-                return (redemption + coupon - paid) / paid * period.Frequency / period.TimeToEnd;
+                // The length of the period is the number of the actual days also if the other steps use 360 or 365 days a year.
+                var dayCount = period.DayCount;
+                var length = dayCount.IsActual ? dayCount.GetDays(period.Start, period.End) : 360d / period.Frequency;
+                var paid = RegisterMath.Add(Divide(price, 100), Multiply(Divide(period.AccruedDays, length), coupon));
+                var gain = RegisterMath.Subtract(RegisterMath.Add(Divide(redemption, 100), coupon), paid);
+                var periodsPerYear = Divide(Multiply(period.Frequency, length), dayCount.GetDays(period.Settlement, period.End));
+                return ToZeroIfNotNormal(RegisterMath.Multiply(ToZeroIfNotNormal(RegisterMath.Divide(gain, paid)), periodsPerYear));
             }
 
-            return FindYield(ctx, GetPayments(period, rate, redemption), price);
+            Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out _);
+            return GetPayments(period, Multiply(100, coupon), rate, redemption).FindYield(ctx, price, rate, term.GetYearsFromSettlement());
         }
 
         private static ScalarValue YieldDisc(CalcContext ctx, double settlement, double maturity, double price, double redemption, double basis)
@@ -540,30 +574,34 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return (1 + term.Total * rate - paid) / paid / term.Remaining;
         }
 
-        private static Payments GetPayments(CouponPeriod period, double rate, double redemption)
+        private static SecurityPayments GetPayments(CouponPeriod period, double coupon, double rate, double redemption)
         {
-            return new Payments(
-                period.Frequency,
-                100 * rate / period.Frequency,
-                1,
-                period.AccruedDays / period.Length,
-                period.TimeToEnd,
-                period.CouponCount - 1,
-                redemption);
+            return new SecurityPayments
+            {
+                Frequency = period.Frequency,
+                Coupon = coupon,
+                FirstCoupon = coupon,
+                RegularCoupons = period.CouponCount - 1,
+                AccruedInterest = Multiply(100, Multiply(Divide(rate, period.Frequency), period.AccruedTime)),
+                Redemption = redemption,
+                TimeToPeriodEnd = period.TimeToEnd,
+                SlopeCoupons = period.CouponCount,
+                SlopeTime = period.TimeToEnd,
+            };
         }
 
         /// <summary>
-        /// Find the annual yield for a price.
+        /// A product or a quotient that is too small for a double is zero in Excel. See also <see cref="RegisterMath"/>.
         /// </summary>
-        private static ScalarValue FindYield(CalcContext ctx, Payments payments, double price)
-        {
-            const double guess = 0.05;
+        private static double Multiply(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(x, y));
 
-            // The logarithm of the largest double.
-            const double maxLogarithm = 709;
-            var rate = Financial.FindRateNearGuess(ctx, guess, rate => payments.GetPrice(rate) - price, maxLogarithm);
-            return rate.TryPickNumber(out var periodRate) ? periodRate * payments.Frequency : rate;
-        }
+        /// <inheritdoc cref="Multiply"/>
+        private static double Divide(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, y));
+
+        /// <summary>
+        /// Some steps of Excel also continue with zero after a result that is too large or not a number.
+        /// </summary>
+        private static double ToZeroIfNotNormal(double number) => double.IsNormal(number) ? number : 0;
 
         private static bool TryGetFrequency(double frequency, out int couponsPerYear)
         {
@@ -601,6 +639,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             internal double GetYears(CalcContext ctx) => DayCount.GetDays(Start, End) / DayCount.GetYearLength(ctx, Start, End);
+
+            /// <summary>
+            /// Get the full years from the start and the days after the last full year. <c>YIELD</c> uses them for its first
+            /// estimate.
+            /// </summary>
+            internal double GetYearsFromSettlement()
+            {
+                var fullYears = End.Year - Start.Year;
+                if ((End.Month, End.Day).CompareTo((Start.Month, Start.Day)) < 0)
+                    fullYears--;
+
+                // February 29 becomes March 1 in the other years.
+                var lastAnniversary = DateParts.From(new DateParts(Start.Year + fullYears, Start.Month, 1).SerialDate + Start.Day - 1);
+                return RegisterMath.Add(fullYears, RegisterMath.Divide(DayCount.GetDays(lastAnniversary, End), DayCount.GetLastYearLength(End)));
+            }
         }
 
         /// <summary>
@@ -640,18 +693,24 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         /// <param name="Start">The last coupon date that is not after the settlement. It is not before the first date of Excel.</param>
         /// <param name="End">The first coupon date after the settlement.</param>
+        /// <param name="Settlement">The settlement date.</param>
         /// <param name="AccruedDays">The number of days from the start to the settlement.</param>
         /// <param name="CouponCount">The number of coupons from the settlement to the maturity.</param>
         /// <param name="Frequency">The number of coupons per year.</param>
         /// <param name="DayCount">The day count convention.</param>
-        private readonly record struct CouponPeriod(DateParts Start, DateParts End, int AccruedDays, int CouponCount, int Frequency, DayCount DayCount)
+        private readonly record struct CouponPeriod(DateParts Start, DateParts End, DateParts Settlement, int AccruedDays, int CouponCount, int Frequency, DayCount DayCount)
         {
             internal double Length => DayCount.GetPeriodLength(Start, End, Frequency);
 
             /// <summary>
             /// The time from the settlement to the end. The length of the period is 1.
             /// </summary>
-            internal double TimeToEnd => (Length - AccruedDays) / Length;
+            internal double TimeToEnd => Divide(Length - AccruedDays, Length);
+
+            /// <summary>
+            /// The time from the start to the settlement. The length of the period is 1.
+            /// </summary>
+            internal double AccruedTime => Divide(AccruedDays, Length);
 
             /// <summary>
             /// Get the coupon period of a settlement.
@@ -682,7 +741,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     start = DateParts.Epoch1900;
                 }
 
-                return new CouponPeriod(start, schedule.GetDate(index + 1), dayCount.GetDays(start, settlementDate), -index, couponsPerYear, dayCount);
+                return new CouponPeriod(start, schedule.GetDate(index + 1), settlementDate, dayCount.GetDays(start, settlementDate), -index, couponsPerYear, dayCount);
             }
         }
 
@@ -735,49 +794,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 }
 
                 return new OddLastPeriod(length, accrued, remaining, couponsPerYear);
-            }
-        }
-
-        /// <summary>
-        /// The payments of a security after the settlement: the coupons and the redemption at the last coupon.
-        /// </summary>
-        /// <param name="Frequency">The number of coupons per year.</param>
-        /// <param name="Coupon">The interest of one full period.</param>
-        /// <param name="FirstPeriods">The first coupon pays the interest for this number of periods.</param>
-        /// <param name="AccruedPeriods">The buyer pays the interest for this number of periods to the seller.</param>
-        /// <param name="TimeToFirstCoupon">The number of periods from the settlement to the first coupon.</param>
-        /// <param name="RegularCoupons">The number of coupons after the first one.</param>
-        /// <param name="Redemption">The redemption value.</param>
-        private readonly record struct Payments(int Frequency, double Coupon, double FirstPeriods, double AccruedPeriods, double TimeToFirstCoupon, int RegularCoupons, double Redemption)
-        {
-            /// <summary>
-            /// Get the present value of the payments without the accrued interest.
-            /// </summary>
-            /// <param name="rate">The yield of one period. It is greater than -1.</param>
-            internal double GetPrice(double rate)
-            {
-                var price = Redemption * Math.Pow(1 + rate, -(TimeToFirstCoupon + RegularCoupons));
-
-                // The sum of the discount factors can be infinite, so do not multiply it by zero.
-                if (Coupon == 0)
-                    return price;
-
-                price += Coupon * FirstPeriods * Math.Pow(1 + rate, -TimeToFirstCoupon);
-                if (RegularCoupons > 0)
-                    price += Coupon * GetAnnuity(rate) * Math.Pow(1 + rate, -TimeToFirstCoupon);
-
-                return price - Coupon * AccruedPeriods;
-            }
-
-            /// <summary>
-            /// The present value at the first coupon of the regular coupons, if each of them pays 1. The sum has no loop,
-            /// because a security can have 32,000 coupons and the search of a yield needs many prices.
-            /// </summary>
-            private double GetAnnuity(double rate)
-            {
-                return rate == 0
-                    ? RegularCoupons
-                    : -XLMath.ExpMinusOne(-RegularCoupons * XLMath.LogOnePlus(rate)) / rate;
             }
         }
     }
