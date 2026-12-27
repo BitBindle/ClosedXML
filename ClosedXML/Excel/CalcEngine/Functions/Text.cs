@@ -39,7 +39,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal const int MaxTextLength = 32767;
 
-        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue | FunctionFlags.ArrayParameters;
+        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue;
 
         public static void Register(FunctionRegistry ce)
         {
