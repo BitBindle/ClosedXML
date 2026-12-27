@@ -19,6 +19,7 @@ namespace ClosedXML.Tests.Excel.Coordinates;
 public class AreaFormulaTests
 {
     [TestCaseSource(nameof(GetShiftCases))]
+    [Issue("221")]
     public void Formula_keeps_its_meaning_after_a_change_of_the_cells(string areas, string formula, Action<IXLWorksheet> change, string expectedRules)
     {
         using var wb = new XLWorkbook();
@@ -43,7 +44,7 @@ public class AreaFormulaTests
 
         // The first cell goes away.
         yield return new("A1:A10", "$B1>5", ws => ws.Row(1).Delete(), "A1:A9 $B1>5");
-        yield return new("A3:A10", "$B3>B1", ws => ws.Rows(2, 4).Delete(), "A2:A7 $B2>#REF!");
+        yield return new("A3:A10", "$B3>B1", ws => ws.Rows(2, 4).Delete(), "A4:A7 $B4>B2 | A2:A2 $B2>#REF! | A3:A3 $B3>#REF!");
         yield return new("A3:A10", "$B3>B3", ws => ws.Rows(2, 4).Delete(), "A2:A7 $B2>B2");
         yield return new("A1:E1", "A$2>5", ws => ws.Column(1).Delete(), "A1:D1 A$2>5");
         yield return new("A1:A3 C5:C6", "B1>5", ws => ws.Rows(1, 3).Delete(), "C2:C3 D2>5");
@@ -81,21 +82,90 @@ public class AreaFormulaTests
         // The shift moves the referenced cells of only one area.
         yield return new("A1:A3 A10:A12", "$H1>5", ws => ws.Range("H5:H5").InsertRowsAbove(2), "A1:A3 $H1>5 | A10:A12 $H12>5");
 
-        // Full rows move the cells and the references. Only the first row of the second area uses a row that stays.
-        yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A26 C1>5");
-        yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A6 A1>5 | A21:A26 A20>5");
+        // Full rows move the cells and the references. Only the first row of an area uses a row that stays.
+        yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A22:A26 C1>5 | A21:A21 A19>5");
+        yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A3 A1>5 | A4:A6 A21:A26 A3>5");
 
         // Only the last row of the second area uses a row that moves.
-        yield return new("C6:C10 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C6:C10 C1>5 | A21:A26 A15>5");
-        yield return new("F3:J3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "F3:J3 A3>5 | U1:Z1 O1>5");
+        yield return new("C6:C10 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C6:C10 A26:A26 C1>5 | A21:A25 A15>5");
+        yield return new("F3:J3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "F3:J3 Z1:Z1 A3>5 | U1:Y1 O1>5");
 
         // Only the first row or the first column of the second area needs another relative reference.
-        yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Rows(18, 20).Delete(), "C2:C5 A18:A22 C1>5");
-        yield return new("C2:C5 A20:A21", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A22 C1>5");
-        yield return new("B3:E3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "B3:E3 U1:Z1 A3>5");
+        yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Rows(18, 20).Delete(), "C2:C5 A19:A22 C1>5 | A18:A18 #REF!>5");
+        yield return new("C2:C5 A20:A21", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A22:A22 C1>5 | A21:A21 A19>5");
+        yield return new("B3:E3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "B3:E3 V1:Z1 A3>5 | U1:U1 S1>5");
 
-        // For the second area, the reference is outside of the sheet. A split would lose it.
-        yield return new("C2:C5 A2:A5", "A2>5", ws => ws.Range("C2:C2").InsertRowsAbove(1), "C3:C6 A2:A5 A2>5");
+        // For the second area, the reference continues at the other side of the sheet.
+        yield return new("C2:C5 A2:A5", "A2>5", ws => ws.Range("C2:C2").InsertRowsAbove(1), "C3:C6 A2>5 | A2:A5 XFC2>5");
+
+        // The cells that move keep the references to cells that stay. Excel 16 gives this result for the first rule.
+        yield return new("A4:C13", "$H4>5", ws => ws.Range("A8:C8").InsertRowsAbove(1), "A4:C8 $H4>5 | A9:C14 $H8>5");
+        yield return new("A4:C13", "$H4>5", ws => ws.Range("A8:C9").Delete(XLShiftDeletedCells.ShiftCellsUp), "A4:C7 $H4>5 | A8:C11 $H10>5");
+        yield return new("D1:M3", "D$8>5", ws => ws.Range("H1:H3").InsertColumnsBefore(1), "D1:H3 D$8>5 | I1:N3 H$8>5");
+        yield return new("A4:C13", "Other!A4>5", ws => ws.Row(8).InsertRowsAbove(1), "A4:C8 Other!A4>5 | A9:C14 Other!A8>5");
+        yield return new("A4:F13", "$H4>5", ws => ws.Range("B8:C8").InsertRowsAbove(1), "A4:A13 D4:F13 B4:C8 $H4>5 | B9:C14 $H8>5");
+        yield return new("A1:A1048576", "Other!B1>5", ws => ws.Row(5).InsertRowsAbove(1), "A1:A5 Other!B1>5 | A6:A1048576 Other!B5>5");
+
+        // Excel also makes a new rule for the cell that does not have the cell above it with it.
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(5).InsertRowsAbove(1), "A2:A5 A7:A11 A2>A1 | A6:A6 A6>A4");
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(10).InsertRowsAbove(1), "A2:A10 A2>A1 | A11:A11 A11>A9");
+        yield return new("B1:K1", "B1>A1", ws => ws.Column(11).InsertColumnsBefore(1), "B1:K1 B1>A1 | L1:L1 L1>J1");
+        yield return new("A3:A13", "A3>A2+A1", ws => ws.Row(9).Delete(), "A3:A8 A11:A12 A3>A2+A1 | A9:A9 A9>#REF!+A8 | A10:A10 A10>A9+#REF!");
+        yield return new("C1:M1", "C1>B1+A1", ws => ws.Column(9).Delete(), "C1:H1 K1:L1 C1>B1+A1 | I1:I1 I1>#REF!+H1 | J1:J1 J1>I1+#REF!");
+        yield return new("A6:A17", "A6>AVERAGE(A1:A5)", ws => ws.Row(6).InsertRowsAbove(1), "A7:A7 A7>AVERAGE(A1:A5) | A8:A11 A8>AVERAGE(A2:A7) | A12:A18 A12>AVERAGE(A7:A11)");
+        yield return new("A6:A30", "A6>AVERAGE(A1:A5)", ws => ws.Row(15).InsertRowsAbove(1), "A6:A15 A21:A31 A6>AVERAGE(A1:A5) | A16:A16 A16>AVERAGE(A10:A14) | A17:A20 A17>AVERAGE(A11:A16)");
+
+        // The delete removes the cells that most cells of the rule use.
+        yield return new("G1:G6", "G1>F1", ws => ws.Range("E3:F10").Delete(XLShiftDeletedCells.ShiftCellsLeft), "G1:G2 G1>F1 | E3:E6 E3>#REF!");
+        yield return new("A7:F7", "A7>A6", ws => ws.Range("C5:H6").Delete(XLShiftDeletedCells.ShiftCellsUp), "A7:B7 A7>A6 | C5:F5 C5>#REF!");
+
+        // The same is true for a rule that uses the cell below it.
+        yield return new("A1:A10", "A1<>A2", ws => ws.Row(5).InsertRowsAbove(1), "A1:A3 A6:A11 A1<>A2 | A4:A5 A4<>A6");
+        yield return new("A1:A10", "A1<>A2", ws => ws.Row(5).Delete(), "A1:A3 A5:A9 A1<>A2 | A4:A4 A4<>#REF!");
+        yield return new("A1:J1", "A1<>B1", ws => ws.Column(5).InsertColumnsBefore(1), "A1:C1 F1:K1 A1<>B1 | D1:E1 D1<>F1");
+        yield return new("A1:J1", "A1<>B1", ws => ws.Column(5).Delete(), "A1:C1 E1:I1 A1<>B1 | D1:D1 D1<>#REF!");
+
+        // A part of a full column or a full row stays at the edge of the sheet.
+        yield return new("A1:A1048576", "Other!B1>5", ws => ws.Row(5).Delete(), "A1:A4 Other!B1>5 | A5:A1048576 Other!B6>5");
+        yield return new("A1:XFD1", "Other!A2>5", ws => ws.Column(5).Delete(), "A1:D1 Other!A2>5 | E1:XFD1 Other!F2>5");
+        yield return new("A1:B1048576", "$H1>5", ws => ws.Range("B5:B7").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:A1048576 B1:B4 $H1>5 | B5:B1048576 $H8>5");
+        yield return new("A6:A1048576", "Other!B1>5", ws => ws.Row(8).Delete(), "A6:A7 Other!B1>5 | A8:A1048575 Other!B4>5");
+
+        // The delete removes the start or the end of the range for some cells. Each of these cells gets its own rule.
+        yield return new("C10:C20", "SUM(A1:A3)>5", ws => ws.Range("A5:C6").Delete(XLShiftDeletedCells.ShiftCellsUp), "C8:C9 SUM(A1:A3)>5 | C10:C10 SUM(A3:A4)>5 | C11:C12 SUM(A4)>5 | C13:C13 SUM(A5:A6)>5 | C14:C18 SUM(A5:A7)>5");
+        yield return new("J3:T3", "SUM(A1:C1)>5", ws => ws.Range("E1:F3").Delete(XLShiftDeletedCells.ShiftCellsLeft), "H3:I3 SUM(A1:C1)>5 | J3:J3 SUM(C1:D1)>5 | K3:L3 SUM(D1)>5 | M3:M3 SUM(E1:F1)>5 | N3:R3 SUM(E1:G1)>5");
+        yield return new("C10:C20", "SUM(A$1:A9)>5", ws => ws.Range("A12:B13").Delete(XLShiftDeletedCells.ShiftCellsUp), "C10:C12 SUM(A$1:A9)>5 | C13:C13 SUM(A$1:A11)>5 | C14:C20 SUM(A$1:A11)>5");
+        yield return new("C10:C20", "SUM(A3:A1)>5", ws => ws.Range("A5:C6").Delete(XLShiftDeletedCells.ShiftCellsUp), "C8:C9 SUM(A3:A1)>5 | C10:C10 SUM(A4:A3)>5 | C11:C12 SUM(A4)>5 | C13:C13 SUM(A6:A5)>5 | C14:C18 SUM(A7:A5)>5");
+
+        // More than 100 cells need their own formula. They use the formula of the first one.
+        yield return new("C201:C500", "SUM(A1:A200)>5", ws => ws.Range("A101:C201").Delete(XLShiftDeletedCells.ShiftCellsUp), "C101:C300 SUM(A2:A100)>5 | C301:C399 SUM(A101:A300)>5");
+
+        // Many cells of the rule use the inserted or the deleted cells.
+        yield return new("A3:A12", "A3>A2+A1", ws => ws.Row(9).Delete(), "A3:A8 A11:A11 A3>A2+A1 | A9:A9 A9>#REF!+A8 | A10:A10 A10>A9+#REF!");
+        yield return new("A6:A17", "A6>AVERAGE(A1:A5)", ws => ws.Row(10).InsertRowsAbove(1), "A6:A10 A16:A18 A6>AVERAGE(A1:A5) | A11:A11 A11>AVERAGE(A5:A9) | A12:A15 A12>AVERAGE(A6:A11)");
+        yield return new("F1:Q1", "F1>AVERAGE(A1:E1)", ws => ws.Column(10).InsertColumnsBefore(1), "F1:J1 P1:R1 F1>AVERAGE(A1:E1) | K1:K1 K1>AVERAGE(E1:I1) | L1:O1 L1>AVERAGE(F1:K1)");
+        yield return new("A1:A10", "C4>5", ws => ws.Row(5).InsertRowsAbove(1), "A1:A1 A6:A11 C4>5 | A2:A5 C6>5");
+        yield return new("A1:B10", "C1>5", ws => ws.Range("C3:C3").InsertRowsAbove(1), "A1:B2 B3:B10 C1>5 | A3:A10 C4>5");
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(2).InsertRowsAbove(1), "A3:A3 A3>A1 | A4:A11 A4>A3");
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(2).Delete(), "A2:A2 A2>#REF! | A3:A9 A3>A2");
+        yield return new("A1:B2 D1:E4", "$H1>5", ws => ws.Range("A1:B1").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:B1 $H2>5 | D1:E4 $H1>5");
+
+        // An insert in the middle of a block gives different references to the cells at its edge.
+        yield return new("A4:E13", "B4>A3", ws => ws.Range("B4:D4").InsertRowsAbove(1), "A4:A13 B5>A3 | E4:E13 B6:C14 F4>E3 | B5:C5 C5>B3 | D5:D5 E4>D3 | D6:D14 E5>D5");
+        yield return new("D1:M5", "D2>C1", ws => ws.Range("D2:D4").InsertColumnsBefore(1), "D1:M1 E2>C1 | D5:M5 F2:N3 D6>C5 | E2:E3 E3>C2 | E4:E4 D5>C4 | F4:N4 E5>E4");
+
+        // The delete removes the first cell of the rule. The formula comes from a cell that stays.
+        yield return new("C9:F14", "J8>$K11", ws => ws.Range("C4:D9").Delete(XLShiftDeletedCells.ShiftCellsLeft), "C9:D9 C11:F14 J8>$K11 | C10:F10 H9>$K12");
+
+        // A reference to the last row or the last column can leave the sheet. This is no reason for a new rule.
+        yield return new("B1:B10 A1:A10", "A1>5", ws => ws.Column(5).InsertColumnsBefore(1), "B1:B10 A1:A10 A1>5");
+        yield return new("A2:A10 A1:A1", "A1>5", ws => ws.Row(5).InsertRowsAbove(1), "A2:A5 A7:A11 A1:A1 A1>5 | A6:A6 A4>5");
+
+        yield return new("A1:A10", "A1048576>5", ws => ws.Row(5).InsertRowsAbove(1), "A1:A5 A7:A11 A1048576>5 | A6:A6 A4>5");
+        yield return new("A1:A1048576", "A1=A1048576", ws => ws.Row(5).InsertRowsAbove(1), "A1:A5 A7:A1048576 A1=A1048576 | A6:A6 A6=A4");
+        yield return new("A1:C1", "XFD1>5", ws => ws.Column(2).InsertColumnsBefore(1), "D1:D1 A1:B1 C1>5 | C1:C1 A1>5");
+
+        yield return new("A2:A10", "$A2>5", ws => ws.Range("A5:A5").InsertRowsAbove(1), "A2:A11 $A2>5");
 
         // An insert or a delete does not move the first cell of full rows and full columns.
         yield return new("A1:A1048576", "B1>5", ws => ws.Row(1).InsertRowsAbove(2), "A1:A1048576 B1>5");
@@ -402,7 +472,7 @@ public class AreaFormulaTests
     [TestCase("C1:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
     [TestCase("C1:C5 C6:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
     [TestCase("A3:A4 A1:A2", "B3>5", "A1:A4 B1>5")]
-    // For the cell A1, the reference is outside of the sheet. The file must keep the formula.
+    // For the cell A1, the reference is at the other side of the sheet. The file must keep the formula.
     [TestCase("C1:C10 A1:A10", "A1>5", "C1:C10 A1:A10 A1>5")]
     [TestCase("B1:B10 A1:A10", "A1>5", "B1:B10 A1:A10 A1>5")]
     // An area contains the first cell of the rule.
@@ -469,7 +539,7 @@ public class AreaFormulaTests
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
 
-        // For the cell A1, the reference is outside of the sheet, so the areas can't become A1:B10.
+        // For the cell A1, the reference is at the other side of the sheet, so the areas can't become A1:B10.
         AddConditionalFormat(ws, "B1:B10 A1:A10", "A1>5");
         AddConditionalFormat(ws, "B1:B10 A1:A10", "A1>5");
         using var ms = new MemoryStream();

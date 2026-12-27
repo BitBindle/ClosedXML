@@ -2115,6 +2115,9 @@ namespace ClosedXML.Excel
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
+
+            // A delete can remove the last condition of a filter.
+            var filteredRows = _isFilterChange || !isDelete ? [] : GetFilteredRows();
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
@@ -2135,6 +2138,8 @@ namespace ClosedXML.Excel
 
             foreach (var table in Tables)
                 table.RenameRemovedFields();
+
+            ShowRowsOutsideOfFilters(filteredRows, null);
         }
 
         /// <summary>
