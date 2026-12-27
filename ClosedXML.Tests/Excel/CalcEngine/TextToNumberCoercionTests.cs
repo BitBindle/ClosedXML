@@ -392,7 +392,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 Assert.AreEqual(expectedValue.Value, (double)parsedValue, tolerance);
         }
 
-        // For an operator and an argument, the space is one of at most three parts of a date. VALUE and DATEVALUE ignore it.
+        // For an operator and an argument, the space is an empty first part of a date. VALUE and DATEVALUE ignore it.
         [TestCase("YEAR(\" 2024-03-15 \")", XLError.IncompatibleValue)]
         [TestCase("\" 2024-03-15\"*1", XLError.IncompatibleValue)]
         [TestCase("\" 1/2\"*1", XLError.IncompatibleValue)]
