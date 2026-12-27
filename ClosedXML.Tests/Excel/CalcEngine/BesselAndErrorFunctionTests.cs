@@ -126,6 +126,8 @@ public class BesselAndErrorFunctionTests
     [TestCase("BESSELK", 100, 50, 9.274522583274689e-40)]
     [TestCase("BESSELK", 700, 2, 4.669776528722504e-306)]
     [TestCase("BESSELK", 706, 0, 0)]
+    [TestCase("BESSELK", 710, 300, 0)] // Not recorded
+    [TestCase("BESSELK", 1E300, 10000000, 0)] // Not recorded
     [TestCase("BESSELJ", 13, 5, 0.13161964888736394)]
     [TestCase("BESSELJ", 49.99999999999997, 16, 0.004898160809126764)]
     [TestCase("BESSELJ", 127, 3, -0.039121829925160924)]

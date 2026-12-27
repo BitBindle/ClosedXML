@@ -480,6 +480,10 @@ namespace ClosedXML.Excel
 
         IXLRanges MergedRanges { get; }
 
+        /// <summary>
+        /// The conditional formats of the sheet. Excel saves a rule that refers to a different sheet in a separate list of the file, and
+        /// this collection does not have it. ClosedXML keeps such a rule and changes its ranges and formulas with the cells.
+        /// </summary>
         IXLConditionalFormats ConditionalFormats { get; }
 
         IXLSparklineGroups SparklineGroups { get; }

@@ -77,6 +77,7 @@ namespace ClosedXML.Excel
             _protection = new XLSheetProtection(DefaultProtectionAlgorithm);
             AutoFilter = new XLAutoFilter();
             ConditionalFormats = new XLConditionalFormats(this);
+            ExtensionRules = new XLExtensionRules(this);
             SparklineGroupsInternal = new XLSparklineGroups(this);
             Internals = new XLWorksheetInternals
             {
@@ -1674,6 +1675,7 @@ namespace ClosedXML.Excel
                 sheetListeners.Add(worksheet.DataValidations);
                 sheetListeners.AddRange(worksheet.SparklineGroupsInternal);
                 sheetListeners.Add(worksheet.ConditionalFormats);
+                sheetListeners.Add(worksheet.ExtensionRules);
             }
 
             return sheetListeners;
@@ -2113,6 +2115,9 @@ namespace ClosedXML.Excel
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
+
+            // A delete can remove the last condition of a filter.
+            var filteredRows = _isFilterChange || !isDelete ? [] : GetFilteredRows();
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
@@ -2133,6 +2138,8 @@ namespace ClosedXML.Excel
 
             foreach (var table in Tables)
                 table.RenameRemovedFields();
+
+            ShowRowsOutsideOfFilters(filteredRows, null);
         }
 
         /// <summary>
@@ -2165,6 +2172,7 @@ namespace ClosedXML.Excel
             // A shift does not remove the rules of full rows and full columns.
             DataValidations.Delete(Excel.Area.Full);
             ConditionalFormats.RemoveAll();
+            ExtensionRules.RemoveAll();
 
             var otherDateRanges = Workbook.WorksheetsInternal
                 .SelectMany<XLWorksheet, IXLSparklineGroup>(sheet => sheet.SparklineGroupsInternal)
@@ -2417,6 +2425,11 @@ namespace ClosedXML.Excel
         IXLConditionalFormats IXLWorksheet.ConditionalFormats => ConditionalFormats;
 
         internal XLConditionalFormats ConditionalFormats { get; }
+
+        /// <summary>
+        /// The conditional formats that the file has only in the extension list of the sheet.
+        /// </summary>
+        internal XLExtensionRules ExtensionRules { get; }
 
         public IXLSparklineGroups SparklineGroups => SparklineGroupsInternal;
 
