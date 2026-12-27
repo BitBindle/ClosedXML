@@ -107,7 +107,7 @@ public class FormatSectionTests
 
     [Test]
     [Issue("359")]
-    public void Mark_of_the_operating_system_replaces_a_number_format_in_each_culture()
+    public void Mark_of_the_operating_system_replaces_a_number_format()
     {
         Assert.AreEqual(XLWorkbook.EvaluateExprCurrent("TEXT(45000.75,\"[$-F800]dddd\")"), XLWorkbook.EvaluateExprCurrent("TEXT(45000.75,\"[$-F800]0\")"));
     }
