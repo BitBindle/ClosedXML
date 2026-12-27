@@ -110,7 +110,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMDIV(0,\"5+i\")", "0")]
     [TestCase("IMDIV(\"4+2i\",2)", "2+i")]
     [TestCase("IMDIV(\"1E-307i\",\"1E-307\")", "i")]
-    [TestCase("IMSQRT(-4)", "1.22464679914735E-16+2i")]
+    [TestCase("IMSQRT(-4)", "1.22464679914735E-16+2i")] // Excel has other digits in the small part, because its cosine is different
     [TestCase("IMSQRT(\"-1\")", "6.12323399573677E-17+i")]
     [TestCase("IMSQRT(\"-4i\")", "1.4142135623731-1.41421356237309i")]
     [TestCase("IMSQRT(0)", "0")]

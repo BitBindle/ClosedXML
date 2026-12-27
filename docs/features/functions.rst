@@ -77,8 +77,9 @@ ClosedXML can evaluate formula functions.
    before the decimal separator or more than 19 digits after it. A part of 2.2250738585072014E-308 or less is
    ``0``, or ``-0`` if it is negative. A part of a text has the limits of ``VALUE``, so ``IMREAL("1.5E308")`` is ``#NUM!``.
 
-   A part that is the largest number or that is not finite gives ``#NUM!``. There are three exceptions. ``IMPRODUCT`` gives
-   ``#VALUE!``. ``IMSUM`` gives ``#VALUE!`` if the last number that it adds is a text. ``IMSUB`` uses ``0`` for this part.
+   A part that is the largest number or that is not finite gives ``#NUM!``. There are three exceptions for a part that is
+   not finite. ``IMPRODUCT`` gives ``#VALUE!``. ``IMSUM`` gives ``#VALUE!`` if a text is the number that makes the sum too
+   large. ``IMSUB`` uses ``0`` for this part.
 
    ``IMCOT``, ``IMCSC``, ``IMSEC`` and ``IMTAN`` give ``#NUM!`` for a real part of 134 217 728 or more, as ``SIN`` does.
    ``IMCOS`` and ``IMSIN`` give it for a real part above 134 217 727. The sign has no effect on these limits.

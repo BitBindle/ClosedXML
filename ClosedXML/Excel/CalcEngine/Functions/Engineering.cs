@@ -204,7 +204,8 @@ namespace ClosedXML.Excel.CalcEngine
                         result = next;
                     }
 
-                    // The product is 0 for the next arguments, so it can't become too large.
+                    // The product is 0 for the next arguments, so it can't become too large. The cells after the blank cell in the same
+                    // argument can still make it too large.
                     if (blankCount > 0 && !ignoresBlank)
                         result = f(result, default, result.Suffix);
                 }
