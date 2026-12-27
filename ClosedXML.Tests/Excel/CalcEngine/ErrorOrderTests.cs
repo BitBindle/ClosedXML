@@ -54,7 +54,7 @@ public class ErrorOrderTests
     [TestCase("PERCENTOF(2,{1,#DIV/0!,3})", "#NUM!")]
     [TestCase("DMAX(D1:E4,H1,D1:D2)", "#VALUE!")]
     [TestCase("WORKDAY.INTL(DATE(2024,1,15),5,B1)", "#NUM!")]
-    [TestCase("WORKDAY.INTL(DATE(2024,1,15),5,#N/A)", "#N/A")]
+    [TestCase("WORKDAY.INTL(DATE(2024,1,15),5,#N/A)", "#NUM!")]
     [TestCase("MATCH(2,{1;2;3},B1)", "#REF!")]
     [TestCase("MATCH(#N/A,{1;2;3},H1)", "#N/A")]
     [TestCase("VLOOKUP(\"b\",D1:E4,B1,FALSE)", "#REF!")]

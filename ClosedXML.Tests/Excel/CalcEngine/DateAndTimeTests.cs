@@ -1123,7 +1123,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,\"1111111\")", XLError.IncompatibleValue)] // There is no workday
         [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,\"11\")", XLError.IncompatibleValue)]
         [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,\"0000012\")", XLError.IncompatibleValue)]
-        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,#N/A)", XLError.NoValueAvailable)]
+        [TestCase("WORKDAY.INTL(DATE(2012,1,1),30,#N/A)", XLError.NumberInvalid)]
         [TestCase("WORKDAY.INTL(DATE(2012,1,1),1E+9,\"1111110\")", XLError.NumberInvalid)] // Past the last date
         [TestCase("WORKDAY.INTL(DATE(2012,1,1),-1E+20)", XLError.NumberInvalid)]
         [TestCase("NETWORKDAYS.INTL(-1,DATE(2012,1,1))", XLError.NumberInvalid)]

@@ -9,8 +9,8 @@ namespace ClosedXML.Excel.CalcEngine
     {
         public static void Register(FunctionRegistry ce)
         {
-            ce.RegisterFunction("AMORDEGRC", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorDegrc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the depreciation for each accounting period by using a depreciation coefficient
-            ce.RegisterFunction("AMORLINC", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorLinc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the depreciation for each accounting period
+            ce.RegisterFunction("AMORDEGRC", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorDegrc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6]), Depreciation.CheckArgument), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the depreciation for each accounting period by using a depreciation coefficient
+            ce.RegisterFunction("AMORLINC", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorLinc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6]), Depreciation.CheckArgument), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the depreciation for each accounting period
             ce.RegisterFunction("CUMIPMT", 6, 6, WithoutOmitted(AdaptWithoutLogical(6, static (_, x) => SumPeriods(x[0], x[1], x[2], x[3], x[4], x[5], principal: false)), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the cumulative interest paid between two periods
             ce.RegisterFunction("CUMPRINC", 6, 6, WithoutOmitted(AdaptWithoutLogical(6, static (_, x) => SumPeriods(x[0], x[1], x[2], x[3], x[4], x[5], principal: true)), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the cumulative principal paid on a loan between two periods
             ce.RegisterFunction("DB", 4, 5, AdaptLastTwoOptional(Depreciation.Db, 0, 12), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the fixed-declining balance method
@@ -143,12 +143,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Irr(CalcContext ctx, AnyValue values, double guess)
         {
-            // Excel returns an error value, but not the error of the only cell.
-            if (values.TryPickSingleError(ctx, out var singleError))
-                return values.IsError ? singleError : XLError.IncompatibleValue;
+            // Excel ignores a text, as in a cell.
+            if (values.IsText)
+                return InternalRateOfReturn.Find(ctx, new List<double>(), guess).ToAnyValue();
 
+            // Excel returns an error value, but not the error of a cell or of an item of an array.
             if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
-                return error;
+                return values.IsError ? error : XLError.IncompatibleValue;
 
             return InternalRateOfReturn.Find(ctx, state.Values, guess).ToAnyValue();
         }
@@ -471,9 +472,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue XNpv(CalcContext ctx, double rate, AnyValue values, AnyValue dates)
         {
-            // Excel does not accept the rate 0. Its documentation does not say this.
+            // Excel does not accept the rate 0. Its documentation does not say this. The error of a single value or date has
+            // priority over the rate.
             if (rate <= 0)
-                return XLError.NumberInvalid;
+                return GetNumberError(values) ?? GetNumberError(dates) ?? XLError.NumberInvalid;
 
             if (!GetDatedCashFlows(ctx, values, dates, isXnpv: true).TryPickT0(out var cashFlows, out var error))
                 return error;
@@ -491,6 +493,16 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return sum;
+
+            XLError? GetNumberError(AnyValue value)
+            {
+                if (value.TryPickSingleError(ctx, out var singleError))
+                    return singleError;
+
+                return !value.IsReference && value.TryPickScalar(out var scalar, out _) && !scalar.ToNumber(ctx).TryPickT0(out _, out singleError)
+                    ? singleError
+                    : null;
+            }
         }
 
         /// <summary>

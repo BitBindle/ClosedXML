@@ -294,23 +294,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Complex(CalcContext ctx, Span<AnyValue> args)
         {
-            if (!ToNumberWithoutLogical(args[0], ctx).TryPickT0(out var real, out var error))
-                return error;
-
-            if (!ToNumberWithoutLogical(args[1], ctx).TryPickT0(out var imaginary, out error))
-                return error;
-
+            // Excel reads the suffix before the coefficients.
             var suffix = 'i';
             if (args.Length > 2)
             {
-                if (!ToScalarValue(args[2], ctx).TryPickT0(out var suffixValue, out error))
-                    return error;
+                if (!ToScalarValue(args[2], ctx).TryPickT0(out var suffixValue, out var suffixError))
+                    return suffixError;
 
                 // An omitted suffix, a blank cell or an empty text is the default.
                 if (!suffixValue.IsBlank)
                 {
-                    if (!suffixValue.ToText(ctx.Culture).TryPickT0(out var suffixText, out error))
-                        return error;
+                    if (!suffixValue.ToText(ctx.Culture).TryPickT0(out var suffixText, out suffixError))
+                        return suffixError;
 
                     if (suffixText is not ("" or "i" or "j"))
                         return XLError.IncompatibleValue;
@@ -319,6 +314,12 @@ namespace ClosedXML.Excel.CalcEngine
                         suffix = 'j';
                 }
             }
+
+            if (!ToNumberWithoutLogical(args[0], ctx).TryPickT0(out var real, out var error))
+                return error;
+
+            if (!ToNumberWithoutLogical(args[1], ctx).TryPickT0(out var imaginary, out error))
+                return error;
 
             return ToResult(new ComplexNumber(real, imaginary, suffix), ctx);
         }

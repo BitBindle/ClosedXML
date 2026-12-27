@@ -572,6 +572,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             var result = 0d;
+            var isValid = true;
             foreach (var array in arrays)
             {
                 foreach (var scalar in array)
@@ -583,14 +584,14 @@ namespace ClosedXML.Excel.CalcEngine
                     if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    if (number is < 0 or > MaxDivisorNumber)
-                        return XLError.NumberInvalid;
-
-                    result = Gcd(number, Math.Truncate(result));
+                    // The error of a later argument has priority over the size of the numbers.
+                    isValid &= number is >= 0 and <= MaxDivisorNumber;
+                    if (isValid)
+                        result = Gcd(number, Math.Truncate(result));
                 }
             }
 
-            return result;
+            return isValid ? result : XLError.NumberInvalid;
         }
 
         private static double Gcd(double a, double b)
@@ -652,6 +653,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             var numbers = new List<double>();
+            var isValid = true;
             foreach (var array in arrays)
             {
                 foreach (var scalar in array)
@@ -663,12 +665,14 @@ namespace ClosedXML.Excel.CalcEngine
                     if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    if (number is < 0 or > MaxDivisorNumber)
-                        return XLError.NumberInvalid;
-
+                    // The error of a later argument has priority over the size of the numbers.
+                    isValid &= number is >= 0 and <= MaxDivisorNumber;
                     numbers.Add(Math.Truncate(number));
                 }
             }
+
+            if (!isValid)
+                return XLError.NumberInvalid;
 
             // The result is 0 also after a multiple that is too large.
             if (numbers.Contains(0))
@@ -1164,8 +1168,46 @@ namespace ClosedXML.Excel.CalcEngine
             return ToFinite(RegisterMath.Sqrt(XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(number, Math.PI))));
         }
 
+        /// <summary>
+        /// Get the error of the arguments of a function that accepts only references. An argument that is an error has
+        /// priority over an earlier argument that is not a reference. A 3D reference is not valid.
+        /// </summary>
+        private static XLError? GetReferenceError(Span<AnyValue> args)
+        {
+            if (GetErrorValue(args) is { } error)
+                return error;
+
+            foreach (var arg in args)
+            {
+                if (!arg.TryPickReference(out var reference, out _) || reference.IsThreeDimensional)
+                    return XLError.IncompatibleValue;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Get the first argument that is an error. A cell with an error is not such an argument.
+        /// </summary>
+        private static XLError? GetErrorValue(Span<AnyValue> args)
+        {
+            foreach (var arg in args)
+            {
+                if (arg.TryPickError(out var error))
+                    return error;
+            }
+
+            return null;
+        }
+
         private static AnyValue Subtotal(CalcContext ctx, double number, AnyValue[] fnArgs)
         {
+            // A count skips the error in a cell, but not an argument that is an error, e.g. a refused range of sheets. This
+            // error has priority over an unknown function number.
+            var args = fnArgs.AsSpan();
+            if (GetReferenceError(args) is { } error)
+                return error;
+
             var funcNumber = number switch
             {
                 >= 1 and < 12 => (int)number,
@@ -1175,14 +1217,6 @@ namespace ClosedXML.Excel.CalcEngine
 
             if (funcNumber < 0)
                 return XLError.IncompatibleValue;
-
-            // A count skips the error in a cell, but not an argument that is an error, e.g. a refused range of sheets.
-            var args = fnArgs.AsSpan();
-            foreach (var arg in args)
-            {
-                if (arg.TryPickError(out var error))
-                    return error;
-            }
 
             return funcNumber switch
             {
@@ -1220,7 +1254,7 @@ namespace ClosedXML.Excel.CalcEngine
             var function = Math.Truncate(functionNumber);
             var option = Math.Truncate(optionNumber);
             if (function is < 1 or > 19 || option is < 0 or > 7)
-                return XLError.IncompatibleValue;
+                return GetErrorValue(args[2..]) ?? XLError.IncompatibleValue;
 
             var skipHiddenRows = option is 1 or 3 or 5 or 7;
             var skipErrors = option is 2 or 3 or 6 or 7;
@@ -1231,8 +1265,20 @@ namespace ClosedXML.Excel.CalcEngine
                 if (args.Length != 4)
                     return XLError.IncompatibleValue;
 
+                if (args[2].TryPickError(out error))
+                    return error;
+
+                // A cell with an error is not a valid last argument.
+                if (args[3].IsReference && args[3].TryPickSingleError(ctx, out _))
+                    return XLError.IncompatibleValue;
+
                 var last = ctx.UseImplicitIntersection ? args[3].ImplicitIntersection(ctx) : args[3];
                 var isSingle = last.TryPickSingleOrMultiValue(out var single, out var k, ctx);
+
+                // Excel converts the last argument to a number before it reads the values.
+                if (isSingle && !single.ToNumber(ctx).TryPickT0(out _, out error))
+                    return error;
+
                 if (!Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
                     return isSingle ? error : new ScalarArray(error, k!.Width, k.Height);
 
@@ -1240,16 +1286,10 @@ namespace ClosedXML.Excel.CalcEngine
                 return isSingle && result.TryPickArray(out var array) ? array[0, 0].ToAnyValue() : result;
             }
 
-            // The other functions accept only references. A 3D reference is not such a reference.
+            // The other functions accept only references.
             var references = args[2..];
-            foreach (var argument in references)
-            {
-                if (argument.TryPickError(out error))
-                    return error;
-
-                if (!argument.TryPickReference(out var reference, out _) || reference.IsThreeDimensional)
-                    return XLError.IncompatibleValue;
-            }
+            if (GetReferenceError(references) is { } referenceError)
+                return referenceError;
 
             switch (function)
             {
@@ -1297,10 +1337,15 @@ namespace ClosedXML.Excel.CalcEngine
         {
             // Microsoft describes the function as SUM(data_subset)/SUM(data_all), so it uses the rules of SUM.
             var subset = Sum(ctx, args[..1]);
-            if (subset.IsError)
-                return GetError(args[0], subset);
+            var isValue = args[0].TryPickScalar(out _, out _);
+            if (subset.IsError && isValue)
+                return subset;
 
+            // An error of the second argument has priority over the error of a cell in the first one.
             var all = Sum(ctx, args[1..]);
+            if (subset.IsError && !(all.IsError && args[1].TryPickScalar(out _, out _)))
+                return XLError.NumberInvalid;
+
             return all.IsError ? GetError(args[1], all) : AnyValue.BinaryDiv(subset, all, ctx);
 
             // The error of a cell or of an array is not the result.

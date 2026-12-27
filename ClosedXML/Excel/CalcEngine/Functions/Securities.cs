@@ -26,32 +26,32 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         public static void Register(FunctionRegistry ce)
         {
-            ce.RegisterFunction("ACCRINT", 6, 8, WithDefaults(WithoutOmitted(AdaptAccruedInterest(AccrInt), 6), 4, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays periodic interest
-            ce.RegisterFunction("ACCRINTM", 4, 5, WithDefaults(WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => AccrIntM(ctx, x[0], x[1], x[2], x[3], x[4])), 4), 3, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays interest at maturity
-            ce.RegisterFunction("COUPDAYBS", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDayBs(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days from the beginning of the coupon period to the settlement date
-            ce.RegisterFunction("COUPDAYS", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDays(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days in the coupon period that contains the settlement date
-            ce.RegisterFunction("COUPDAYSNC", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDaysNc(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days from the settlement date to the next coupon date
-            ce.RegisterFunction("COUPNCD", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupNcd(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the next coupon date after the settlement date
-            ce.RegisterFunction("COUPNUM", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupNum(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of coupons payable between the settlement date and maturity date
-            ce.RegisterFunction("COUPPCD", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupPcd(ctx, x[0], x[1], x[2], x[3])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the previous coupon date before the settlement date
-            ce.RegisterFunction("DISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => Disc(ctx, x[0], x[1], x[2], x[3], x[4])), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the discount rate for a security
-            ce.RegisterFunction("DURATION", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => Duration(ctx, x[0], x[1], x[2], x[3], x[4], x[5])), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual duration of a security with periodic interest payments
-            ce.RegisterFunction("INTRATE", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => IntRate(ctx, x[0], x[1], x[2], x[3], x[4])), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the interest rate for a fully invested security
-            ce.RegisterFunction("MDURATION", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => MDuration(ctx, x[0], x[1], x[2], x[3], x[4], x[5])), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Macauley modified duration for a security with an assumed par value of $100
-            ce.RegisterFunction("ODDFPRICE", 8, 9, WithoutOmitted(AdaptWithoutLogical(9, static (ctx, x) => OddFPrice(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8])), 8), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security with an odd first period
-            ce.RegisterFunction("ODDFYIELD", 8, 9, WithoutOmitted(AdaptWithoutLogical(9, static (ctx, x) => OddFYield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8])), 8), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield of a security with an odd first period
-            ce.RegisterFunction("ODDLPRICE", 7, 8, WithoutOmitted(AdaptWithoutLogical(8, static (ctx, x) => OddLPrice(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7])), 7), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security with an odd last period
-            ce.RegisterFunction("ODDLYIELD", 7, 8, WithoutOmitted(AdaptWithoutLogical(8, static (ctx, x) => OddLYield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7])), 7), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield of a security with an odd last period
-            ce.RegisterFunction("PRICE", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Price(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security that pays periodic interest
-            ce.RegisterFunction("PRICEDISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => PriceDisc(ctx, x[0], x[1], x[2], x[3], x[4])), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a discounted security
-            ce.RegisterFunction("PRICEMAT", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => PriceMat(ctx, x[0], x[1], x[2], x[3], x[4], x[5])), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security that pays interest at maturity
-            ce.RegisterFunction("RECEIVED", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => Received(ctx, x[0], x[1], x[2], x[3], x[4])), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the amount received at maturity for a fully invested security
-            ce.RegisterFunction("TBILLEQ", 3, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => TBillEq(ctx, x[0], x[1], x[2])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the bond-equivalent yield for a Treasury bill
-            ce.RegisterFunction("TBILLPRICE", 3, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => TBillPrice(ctx, x[0], x[1], x[2])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value for a Treasury bill
-            ce.RegisterFunction("TBILLYIELD", 3, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => TBillYield(ctx, x[0], x[1], x[2])), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield for a Treasury bill
-            ce.RegisterFunction("YIELD", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Yield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield on a security that pays periodic interest
-            ce.RegisterFunction("YIELDDISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => YieldDisc(ctx, x[0], x[1], x[2], x[3], x[4])), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual yield for a discounted security; for example, a Treasury bill
-            ce.RegisterFunction("YIELDMAT", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => YieldMat(ctx, x[0], x[1], x[2], x[3], x[4], x[5])), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual yield of a security that pays interest at maturity
+            ce.RegisterFunction("ACCRINT", 6, 8, WithDefaults(WithoutOmitted(AdaptAccruedInterest(AccrInt, CheckDates(3, frequencyIndex: 5)), 6), 4, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays periodic interest
+            ce.RegisterFunction("ACCRINTM", 4, 5, WithDefaults(WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => AccrIntM(ctx, x[0], x[1], x[2], x[3], x[4]), CheckDates(2)), 4), 3, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays interest at maturity
+            ce.RegisterFunction("COUPDAYBS", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDayBs(ctx, x[0], x[1], x[2], x[3]), CheckCoupon), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days from the beginning of the coupon period to the settlement date
+            ce.RegisterFunction("COUPDAYS", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDays(ctx, x[0], x[1], x[2], x[3]), CheckCoupon), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days in the coupon period that contains the settlement date
+            ce.RegisterFunction("COUPDAYSNC", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupDaysNc(ctx, x[0], x[1], x[2], x[3]), CheckCoupon), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of days from the settlement date to the next coupon date
+            ce.RegisterFunction("COUPNCD", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupNcd(ctx, x[0], x[1], x[2], x[3]), CheckCoupon), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the next coupon date after the settlement date
+            ce.RegisterFunction("COUPNUM", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupNum(ctx, x[0], x[1], x[2], x[3]), CheckCoupon), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the number of coupons payable between the settlement date and maturity date
+            ce.RegisterFunction("COUPPCD", 3, 4, WithoutOmitted(AdaptWithoutLogical(4, static (ctx, x) => CoupPcd(ctx, x[0], x[1], x[2], x[3]), CheckCoupon), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the previous coupon date before the settlement date
+            ce.RegisterFunction("DISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => Disc(ctx, x[0], x[1], x[2], x[3], x[4]), CheckDates(2, basisIndex: 4), readsLastFirst: true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the discount rate for a security
+            ce.RegisterFunction("DURATION", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => Duration(ctx, x[0], x[1], x[2], x[3], x[4], x[5]), CheckDates(2, frequencyIndex: 4)), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual duration of a security with periodic interest payments
+            ce.RegisterFunction("INTRATE", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => IntRate(ctx, x[0], x[1], x[2], x[3], x[4]), CheckDates(2, basisIndex: 4), readsLastFirst: true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the interest rate for a fully invested security
+            ce.RegisterFunction("MDURATION", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => MDuration(ctx, x[0], x[1], x[2], x[3], x[4], x[5]), CheckDates(2, frequencyIndex: 4)), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the Macauley modified duration for a security with an assumed par value of $100
+            ce.RegisterFunction("ODDFPRICE", 8, 9, WithoutOmitted(AdaptWithoutLogical(9, static (ctx, x) => OddFPrice(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8]), CheckDates(4, frequencyIndex: 7)), 8), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security with an odd first period
+            ce.RegisterFunction("ODDFYIELD", 8, 9, WithoutOmitted(AdaptWithoutLogical(9, static (ctx, x) => OddFYield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8]), CheckDates(4, frequencyIndex: 7)), 8), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield of a security with an odd first period
+            ce.RegisterFunction("ODDLPRICE", 7, 8, WithoutOmitted(AdaptWithoutLogical(8, static (ctx, x) => OddLPrice(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]), CheckDates(3, frequencyIndex: 6)), 7), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security with an odd last period
+            ce.RegisterFunction("ODDLYIELD", 7, 8, WithoutOmitted(AdaptWithoutLogical(8, static (ctx, x) => OddLYield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]), CheckDates(3, frequencyIndex: 6)), 7), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield of a security with an odd last period
+            ce.RegisterFunction("PRICE", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Price(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6]), CheckDates(2, frequencyIndex: 5, basisIndex: 6), readsLastFirst: true), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security that pays periodic interest
+            ce.RegisterFunction("PRICEDISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => PriceDisc(ctx, x[0], x[1], x[2], x[3], x[4]), CheckDates(2, basisIndex: 4), readsLastFirst: true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a discounted security
+            ce.RegisterFunction("PRICEMAT", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => PriceMat(ctx, x[0], x[1], x[2], x[3], x[4], x[5]), CheckDates(3, basisIndex: 5), readsLastFirst: true), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value of a security that pays interest at maturity
+            ce.RegisterFunction("RECEIVED", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => Received(ctx, x[0], x[1], x[2], x[3], x[4]), CheckDates(2, basisIndex: 4), readsLastFirst: true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the amount received at maturity for a fully invested security
+            ce.RegisterFunction("TBILLEQ", 3, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => TBillEq(ctx, x[0], x[1], x[2]), CheckDates(2)), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the bond-equivalent yield for a Treasury bill
+            ce.RegisterFunction("TBILLPRICE", 3, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => TBillPrice(ctx, x[0], x[1], x[2]), CheckDates(2)), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the price per $100 face value for a Treasury bill
+            ce.RegisterFunction("TBILLYIELD", 3, 3, WithoutOmitted(AdaptWithoutLogical(3, static (ctx, x) => TBillYield(ctx, x[0], x[1], x[2]), CheckDates(2)), 3), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield for a Treasury bill
+            ce.RegisterFunction("YIELD", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Yield(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6]), CheckDates(2, frequencyIndex: 5, basisIndex: 6), readsLastFirst: true), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the yield on a security that pays periodic interest
+            ce.RegisterFunction("YIELDDISC", 4, 5, WithoutOmitted(AdaptWithoutLogical(5, static (ctx, x) => YieldDisc(ctx, x[0], x[1], x[2], x[3], x[4]), CheckDates(2, basisIndex: 4), readsLastFirst: true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual yield for a discounted security; for example, a Treasury bill
+            ce.RegisterFunction("YIELDMAT", 5, 6, WithoutOmitted(AdaptWithoutLogical(6, static (ctx, x) => YieldMat(ctx, x[0], x[1], x[2], x[3], x[4], x[5]), CheckDates(3, basisIndex: 5), readsLastFirst: true), 5), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual yield of a security that pays interest at maturity
 
             ce.RefuseRanges(
                 "ACCRINT", "ACCRINTM", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD",
@@ -62,9 +62,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue AccrInt(CalcContext ctx, double issue, double firstInterest, double settlement, double rate, double par, double frequency, double basis, bool fromIssue)
         {
-            if (!TryGetDate(ctx, firstInterest, out DateParts firstInterestDate))
-                return XLError.IncompatibleValue;
-
             if (!Term.Create(ctx, issue, settlement, basis).TryPickT0(out var term, out var error))
                 return error;
 
@@ -72,6 +69,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NumberInvalid;
 
             var (issueDate, settlementDate, dayCount) = term;
+            var firstInterestDate = GetDate(ctx, firstInterest);
 
             // The interest of the last period starts one period before the first interest date, also if the settlement is
             // before that date. Then the number of days is negative, and it corrects the full periods below.
@@ -147,7 +145,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Excel gets each date from the next one, starting at the maturity. So the day of the month does not grow again after
             // a short month, and the length can be different from the days between COUPPCD and COUPNCD.
-            _ = TryGetDate(ctx, maturity, out DateParts end);
+            var end = GetDate(ctx, maturity);
             for (var i = 1; i < period.CouponCount; i++)
             {
                 ctx.ThrowIfCancelled();
@@ -315,12 +313,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private static OneOf<SecurityPayments, XLError> GetOddFirstPayments(CalcContext ctx, double settlement, double maturity, double issue, double firstCoupon, double rate, double redemption, double frequency, double basis)
         {
-            if (!TryGetDate(ctx, issue, out DateParts issueDate) || !TryGetDate(ctx, firstCoupon, out DateParts firstCouponDate))
-                return XLError.IncompatibleValue;
-
             if (!Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out var error))
                 return error;
 
+            var issueDate = GetDate(ctx, issue);
+            var firstCouponDate = GetDate(ctx, firstCoupon);
             var (settlementDate, maturityDate, dayCount) = term;
             if (!(maturityDate > firstCouponDate) || !(firstCouponDate > settlementDate) || !(settlementDate > issueDate))
                 return XLError.NumberInvalid;
@@ -586,9 +583,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </remarks>
         private static OneOf<int, XLError> GetTreasuryBillDays(CalcContext ctx, double settlement, double maturity)
         {
-            if (!TryGetDate(ctx, settlement, out DateParts settlementDate) || !TryGetDate(ctx, maturity, out DateParts maturityDate))
-                return XLError.IncompatibleValue;
-
+            var settlementDate = GetDate(ctx, settlement);
+            var maturityDate = GetDate(ctx, maturity);
             if (!(maturityDate > settlementDate) || settlementDate.Year == MaxYear || maturityDate.SerialDate > settlementDate.GetAnniversary(1).SerialDate)
                 return XLError.NumberInvalid;
 
@@ -691,16 +687,49 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return couponsPerYear is 1 or 2 or 4;
         }
 
-        private static bool TryGetDate(CalcContext ctx, double serialDateTime, out DateParts date)
+        /// <summary>
+        /// Get a date. <see cref="CheckDates"/> has already checked its number.
+        /// </summary>
+        private static DateParts GetDate(CalcContext ctx, double serialDateTime)
         {
-            if (!DateAndTime.TryGetDate(ctx, serialDateTime, out int serialDate))
-            {
-                date = default;
-                return false;
-            }
+            return DateAndTime.TryGetDate(ctx, serialDateTime, out int serialDate) ? DateParts.From(serialDate) : default;
+        }
 
-            date = DateParts.From(serialDate);
-            return true;
+        /// <summary>
+        /// Get the check of the arguments. Excel checks a date and the frequency before it reads the next argument.
+        /// </summary>
+        /// <param name="count">The number of dates. They are the first arguments.</param>
+        /// <param name="frequencyIndex">The index of the frequency.</param>
+        /// <param name="basisIndex">The index of a basis that Excel checks before the other arguments.</param>
+        private static ArgumentCheck CheckDates(int count, int frequencyIndex = -1, int basisIndex = -1)
+        {
+            return (ctx, index, args) =>
+            {
+                if (index < count)
+                    return DateAndTime.TryGetDate(ctx, args[index], out int _);
+
+                if (index == frequencyIndex)
+                    return TryGetFrequency(args[index], out _);
+
+                return index != basisIndex || DayCount.TryCreate(args[index], out _);
+            };
+        }
+
+        /// <summary>
+        /// Check an argument of a function for coupons, e.g. <c>COUPNUM</c>. Excel compares the dates before it reads the
+        /// frequency.
+        /// </summary>
+        private static bool CheckCoupon(CalcContext ctx, int index, ReadOnlySpan<double> args)
+        {
+            const int maturityIndex = 1;
+            const int frequencyIndex = 2;
+            return index switch
+            {
+                < maturityIndex => DateAndTime.TryGetDate(ctx, args[index], out int _),
+                maturityIndex => DateAndTime.TryGetDate(ctx, args[index], out int maturity) && GetDate(ctx, args[0]).SerialDate < maturity,
+                frequencyIndex => TryGetFrequency(args[index], out _),
+                _ => true
+            };
         }
 
         /// <summary>
@@ -710,9 +739,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             internal static OneOf<Term, XLError> Create(CalcContext ctx, double start, double end, double basis)
             {
-                if (!TryGetDate(ctx, start, out DateParts startDate) || !TryGetDate(ctx, end, out DateParts endDate))
-                    return XLError.IncompatibleValue;
-
+                var startDate = GetDate(ctx, start);
+                var endDate = GetDate(ctx, end);
                 if (!DayCount.TryCreate(basis, out var dayCount) || !(endDate > startDate))
                     return XLError.NumberInvalid;
 
@@ -757,13 +785,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             internal static OneOf<InterestAtMaturity, XLError> Create(CalcContext ctx, double settlement, double maturity, double issue, double basis)
             {
-                if (!TryGetDate(ctx, issue, out DateParts issueDate))
-                    return XLError.IncompatibleValue;
-
                 if (!Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out var error))
                     return error;
 
                 var (settlementDate, maturityDate, dayCount) = term;
+
+                var issueDate = GetDate(ctx, issue);
 
                 // Excel does not accept a settlement at the issue date. Its documentation does not say this.
                 if (!(settlementDate > issueDate))
@@ -845,13 +872,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             internal static OneOf<OddLastPeriod, XLError> Create(CalcContext ctx, double settlement, double maturity, double lastInterest, double frequency, double basis)
             {
-                if (!TryGetDate(ctx, lastInterest, out DateParts lastInterestDate))
-                    return XLError.IncompatibleValue;
-
                 if (!Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out var error))
                     return error;
 
                 var (settlementDate, maturityDate, dayCount) = term;
+                var lastInterestDate = GetDate(ctx, lastInterest);
                 if (!(settlementDate > lastInterestDate) || !TryGetFrequency(frequency, out var couponsPerYear))
                     return XLError.NumberInvalid;
 

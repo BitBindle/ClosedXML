@@ -198,25 +198,22 @@ public class RegressionTests
     }
 
     [Test]
-    public void Memory_does_not_grow_with_square_of_number_of_variables()
+    public void Regression_with_too_many_variables_is_an_error()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
-        ws.Range("A1:B1").FormulaArrayA1 = "TREND({1,2},SEQUENCE(70000,2))";
-        ws.Cell("A2").FormulaA1 = "SUM(LINEST({1,2},SEQUENCE(70000,2),FALSE)*0)";
-        Assert.AreEqual(1, (double)ws.Cell("A1").Value, 1e-12);
-        Assert.AreEqual(2, (double)ws.Cell("B1").Value, 1e-12);
-        Assert.AreEqual(0, ws.Cell("A2").Value);
+        Assert.AreEqual(XLError.CellReference, ws.Evaluate("TREND({1,2},SEQUENCE(70000,2))"));
+        Assert.AreEqual(XLError.CellReference, ws.Evaluate("SUM(LINEST({1,2},SEQUENCE(70000,2),FALSE)*0)"));
     }
 
     [Test]
     public void Memory_limit_includes_arrays_of_regression()
     {
-        const string formula = "SUM(TREND({1,2},SEQUENCE(30000,2)))";
+        const string formula = "SUM(TREND(SEQUENCE(30000)))";
         using var wb = new XLWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 100_000_000 });
         var ws = wb.AddWorksheet();
         ws.Cell("A1").FormulaA1 = formula;
-        Assert.AreEqual(3, (double)ws.Cell("A1").Value, 1e-12);
+        Assert.AreEqual(450_015_000, (double)ws.Cell("A1").Value, 1e-3);
 
         // The copy of the arguments is smaller than this limit, but not all arrays together.
         using var wbWithLimit = new XLWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 2_000_000 });

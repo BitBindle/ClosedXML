@@ -52,7 +52,9 @@ internal static class ArrayShape
         var count = 0L;
         for (var i = 0; i < numbers.Length; ++i)
         {
-            if (!TryGetArray(args[i + 1], ctx, out numbers[i], out error))
+            // Excel converts each single value to a number, and then it compares the numbers with the size.
+            if (!TryGetArray(args[i + 1], ctx, out numbers[i], out error) ||
+                (args[i + 1].TryPickSingleOrMultiValue(out var single, out _, ctx) && !single.ToNumber(ctx).TryPickT0(out _, out error)))
                 return error;
 
             // The numbers of one argument are a row or a column.
