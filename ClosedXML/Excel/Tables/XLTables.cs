@@ -276,6 +276,11 @@ namespace ClosedXML.Excel
             ChangeNames(visitor);
         }
 
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            ChangeNames(visitor);
+        }
+
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             var tables = GetAllTables();
