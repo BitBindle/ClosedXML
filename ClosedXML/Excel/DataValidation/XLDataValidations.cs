@@ -335,9 +335,9 @@ namespace ClosedXML.Excel
             ChangeFormulas(RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
         }
 
-        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
         {
-            ChangeFormulas(new DeletedSheetVisitor(sheetName));
+            ChangeFormulas(visitor);
         }
 
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)

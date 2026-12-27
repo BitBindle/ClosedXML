@@ -18,6 +18,13 @@ namespace ClosedXML.Excel
         /// </summary>
         XLCalculateMode CalculateMode { get; set; }
 
+        /// <summary>
+        /// Does Excel calculate the workbook before a save, if the calculation mode is manual? The default value is <c>true</c>.
+        /// </summary>
+        /// <remarks>
+        /// ClosedXML writes this value to the file, but the value does not start a calculation in ClosedXML. To calculate before a
+        /// save, use <see cref="SaveOptions.EvaluateFormulasBeforeSaving"/>.
+        /// </remarks>
         Boolean CalculationOnSave { get; set; }
 
         /// <summary>
@@ -59,6 +66,11 @@ namespace ClosedXML.Excel
 
         Boolean FullCalculationOnLoad { get; set; }
 
+        /// <summary>
+        /// Does Excel calculate with the full precision of the numbers? The default value is <c>true</c>. For the value
+        /// <c>false</c>, Excel rounds each number to the digits that its cell shows, and the other digits are lost.
+        /// </summary>
+        /// <remarks>ClosedXML always calculates with the full precision.</remarks>
         Boolean FullPrecision { get; set; }
 
         /// <summary>

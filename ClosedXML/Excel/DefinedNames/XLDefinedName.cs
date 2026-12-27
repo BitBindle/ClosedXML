@@ -184,10 +184,10 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         RenameFormulaSheet(oldSheetName, newSheetName);
     }
 
-    void IWorkbookListener.OnSheetDeleted(string sheetName)
+    void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
     {
-        if (_references.ContainsSheet(sheetName))
-            WriteFormula(FormulaConverter.ModifyA1(_formula, sheetName, 1, 1, new DeletedSheetVisitor(sheetName)));
+        if (visitor.IsUsedBy(_references))
+            WriteFormula(FormulaConverter.ModifyA1(_formula, visitor.DeletedSheetName, 1, 1, visitor));
     }
 
     void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
