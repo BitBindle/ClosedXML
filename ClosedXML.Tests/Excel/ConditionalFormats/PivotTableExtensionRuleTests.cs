@@ -23,6 +23,7 @@ public class PivotTableExtensionRuleTests
     private const string SecondId = "{BBBBBBBB-2222-3333-4444-555555555555}";
 
     [TestCaseSource(nameof(GetChanges))]
+    [Issue("444")]
     public void Rule_moves_with_its_pivot_table(Action<IXLWorksheet, IXLWorksheet> change, string firstRule, string secondRule)
     {
         using var file = CreateFile();
@@ -115,6 +116,7 @@ public class PivotTableExtensionRuleTests
     }
 
     [TestCaseSource(nameof(GetDataBarChanges))]
+    [Issue("444")]
     public void Both_parts_of_a_data_bar_move_with_the_pivot_table(Action<IXLWorksheet> change, string[] expected)
     {
         using var file = CreateFile(withItems: false);

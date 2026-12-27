@@ -66,7 +66,7 @@ namespace ClosedXML.Excel
                 var filterRows = Filters.GetSizeWithGap().Height;
                 var valuePoint = ((XLCell)value).Point;
                 var tableCorner = valuePoint.ShiftRow(filterRows);
-                MoveTo(Area.At(tableCorner), GetAreaWithFilters());
+                MoveTo(Area.At(tableCorner), GetAreaWithFilters(), []);
             }
         }
 
@@ -79,7 +79,7 @@ namespace ClosedXML.Excel
                 _worksheet.Workbook.SlicerPivotTables.Synchronize(_worksheet.Workbook);
                 var oldFields = _cache.GetFields();
                 _cache = newCache;
-                UpdateCacheFields(oldFields);
+                UpdateCacheFields(oldFields, []);
             }
         }
 
@@ -1803,11 +1803,12 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Move the pivot table to a different area of the sheet. Excel fills the cells of the new area.
         /// </summary>
-        internal void MoveTo(Area area) => MoveTo(area, Area);
+        internal void MoveTo(Area area) => MoveTo(area, Area, []);
 
         /// <param name="area">The new area of the pivot table without the filters.</param>
         /// <param name="movedArea">The cells before the move. The filters are a part of them only if they also move.</param>
-        private void MoveTo(Area area, Area movedArea)
+        /// <param name="movedFormats">The conditional formats that already moved. The method adds its formats.</param>
+        private void MoveTo(Area area, Area movedArea, HashSet<XLConditionalFormat> movedFormats)
         {
             if (area == Area)
                 return;
@@ -1815,7 +1816,7 @@ namespace ClosedXML.Excel
             ClearCells();
             var (rows, columns) = (area.TopRow - Area.TopRow, area.LeftColumn - Area.LeftColumn);
             Area = area;
-            MoveConditionalFormats(movedArea, rows, columns, shift: null, []);
+            MoveConditionalFormats(movedArea, rows, columns, shift: null, movedFormats);
         }
 
         /// <summary>
@@ -1863,7 +1864,8 @@ namespace ClosedXML.Excel
         /// Refresh cache fields after cache has changed.
         /// </summary>
         /// <param name="oldCacheFields">The names and the values of the fields before the change.</param>
-        internal void UpdateCacheFields(IReadOnlyList<(string Name, XLPivotCacheValues Values)> oldCacheFields)
+        /// <param name="movedFormats">The conditional formats that already moved with a different pivot table. The method adds its formats.</param>
+        internal void UpdateCacheFields(IReadOnlyList<(string Name, XLPivotCacheValues Values)> oldCacheFields, HashSet<XLConditionalFormat> movedFormats)
         {
             var oldFieldNames = oldCacheFields.Select(static field => field.Name).ToList();
             var refresh = new XLPivotTableRefresh(this, oldCacheFields);
@@ -1949,7 +1951,7 @@ namespace ClosedXML.Excel
             CellsOfFile = oldCells;
             var newArea = Area;
             Area = oldArea;
-            MoveTo(newArea);
+            MoveTo(newArea, oldArea, movedFormats);
             UpdateFormatIndexes(refresh.CreateIndexMap());
 
             static List<string> GetKeptNames(

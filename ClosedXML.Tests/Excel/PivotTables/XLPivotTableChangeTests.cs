@@ -1418,6 +1418,59 @@ internal class XLPivotTableChangeTests
         AssertFormat(format, "B33:B42", "B33>A33+$H$52");
     }
 
+    [Test]
+    [Issue("444")]
+    public void Refresh_moves_a_shared_conditional_format_one_time()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        var other = (XLPivotTable)pt.Worksheet.PivotTables.Add("other", pt.Worksheet.Cell("J8"), pt.PivotCache);
+        pt.ReportFilters.Add("Color");
+        other.ReportFilters.Add("Color");
+        var format = AddConditionalFormat(pt, "D10:F20", "E11:F20", "E11>$D$10+A11+$A$1");
+        other.Area = Area.Parse("J10:K20");
+        other.AddConditionalFormat(new XLPivotConditionalFormat(format));
+
+        // The new source has no column for the filters, so each pivot table moves two rows up.
+        wb.Worksheet("Data").Cell("C1").Value = "New name";
+        pt.PivotCache.Refresh();
+
+        Assert.AreEqual("D8:F18", ((XLPivotTable)pt).Area.ToString());
+        Assert.AreEqual("J8:K18", other.Area.ToString());
+        AssertFormat(format, "E9:F18", "E9>$D$8+A9+$A$1");
+    }
+
+    [Test]
+    [Issue("444")]
+    public void Reference_of_a_conditional_format_moves_with_the_cells_of_the_pivot_table()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        var format = AddConditionalFormat(pt, "D10:F20", "E11:F20", "E11>$D$10+$E$8+$A$1");
+
+        // The filter moves with the pivot table.
+        pt.TargetCell = pt.Worksheet.Cell("B3");
+        AssertFormat(format, "C6:D15", "C6>$B$5+$C$3+$A$1");
+
+        // The first filter stays, and the pivot table moves one row down.
+        pt.ReportFilters.Add("Kind");
+        AssertFormat(format, "C7:D16", "C7>$B$6+$C$3+$A$1");
+    }
+
+    [Test]
+    [Issue("444")]
+    public void Refresh_keeps_a_conditional_format_in_the_first_row()
+    {
+        // The refresh removes the filter and adds it again. A move of two rows up clips the area of the format.
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        var format = AddConditionalFormat(pt, "D3:F13", "D1:F5", "D1>$A$1");
+
+        pt.PivotCache.Refresh();
+
+        Assert.AreEqual("D3:F13", ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, "D1:F5", "D1>$A$1");
+    }
+
     [TestCase("insert cells above some columns")]
     [TestCase("insert a row in the table")]
     [TestCase("delete a row in the table")]
