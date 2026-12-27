@@ -290,8 +290,10 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   too large.
 * ``COMBIN``, ``COMBINA``, ``PERMUT``, ``PERMUTATIONA``, ``FACTDOUBLE`` and ``MULTINOMIAL``. For example,
   ``MULTINOMIAL(2,3)`` is ``9.999999999999998``. ``MULTINOMIAL`` gives ``#NUM!`` if the sum of the numbers is more than 170.
-* The binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, the error functions, the variance and the
-  standard deviation, ``LINEST``, ``LOGEST``, ``TREND``, ``GROWTH`` and ``FISHER``. For example, ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions. For example,
+  ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The error functions, ``CHISQ.TEST``, ``GAMMALN`` and ``FISHER``. The variance and the standard deviation. ``LINEST``,
+  ``LOGEST``, ``TREND`` and ``GROWTH``.
 
 Rounding
 ========
