@@ -1488,8 +1488,11 @@ namespace ClosedXML.Excel
                 .Select(area => new Area(area.TopRow + rowShift, area.LeftColumn + columnShift, area.BottomRow + rowShift, area.RightColumn + columnShift))
                 .ToList();
             var dataValidations = Worksheet.DataValidations.CreateCopies(source.Worksheet, source.SheetRange, Point);
-            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(source.Worksheet, source.SheetRange, Point);
-            return new PreparedRangeCopy(arrayFormulas, spillValues, cells, mergedAreas, dataValidations, conditionalFormats);
+            var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(source.Worksheet.ConditionalFormats, source.SheetRange, Point);
+
+            // The file of a different sheet does not have the element of the rule.
+            var extensionRules = source.Worksheet == Worksheet ? Worksheet.ExtensionRules.CreateCopies(Worksheet.ExtensionRules, source.SheetRange, Point) : [];
+            return new PreparedRangeCopy(arrayFormulas, spillValues, cells, mergedAreas, dataValidations, conditionalFormats, extensionRules);
         }
 
         /// <summary>
@@ -1524,13 +1527,15 @@ namespace ClosedXML.Excel
         /// <param name="MergedAreas">The merged ranges of the target.</param>
         /// <param name="DataValidations">The data validations of the target. They do not belong to the sheet yet.</param>
         /// <param name="ConditionalFormats">The conditional formats of the target. They do not belong to the sheet yet.</param>
+        /// <param name="ExtensionRules">The copies of the rules in the extension list, if the source is in the same sheet.</param>
         internal readonly record struct PreparedRangeCopy(
             List<XLCellFormula> ArrayFormulas,
             List<KeyValuePair<Point, XLCellValue>> SpillValues,
             List<CopiedCell>? Cells,
             List<Area> MergedAreas,
             List<XLDataValidation> DataValidations,
-            List<XLConditionalFormat> ConditionalFormats);
+            List<XLConditionalFormat> ConditionalFormats,
+            List<XLConditionalFormat> ExtensionRules);
 
         /// <summary>
         /// The data that a copy reads from the source cell. It does not change when the source cell changes.
@@ -1651,6 +1656,9 @@ namespace ClosedXML.Excel
 
             foreach (var conditionalFormat in prepared.ConditionalFormats)
                 Worksheet.ConditionalFormats.Add(conditionalFormat);
+
+            foreach (var extensionRule in prepared.ExtensionRules)
+                Worksheet.ExtensionRules.AddCopy(extensionRule);
 
             EmptyCellFormatCopy.Copy(asRange.Worksheet, asRange.SheetRange, Worksheet, targetRange.SheetRange);
 
@@ -1775,7 +1783,11 @@ namespace ClosedXML.Excel
                 CopySparklineFrom(copiedCell);
 
             if (options.HasFlag(XLCellCopyOptions.ConditionalFormats))
-                Worksheet.ConditionalFormats.CopyFrom(otherCell.Worksheet, otherCell.Point, Point, true);
+            {
+                Worksheet.ConditionalFormats.CopyFrom(otherCell.Worksheet.ConditionalFormats, otherCell.Point, Point, true);
+                if (otherCell.Worksheet == Worksheet)
+                    Worksheet.ExtensionRules.CopyFrom(Worksheet.ExtensionRules, otherCell.Point, Point, true);
+            }
 
             if (options.HasFlag(XLCellCopyOptions.DataValidations))
                 CopyDataValidationFrom(otherCell);

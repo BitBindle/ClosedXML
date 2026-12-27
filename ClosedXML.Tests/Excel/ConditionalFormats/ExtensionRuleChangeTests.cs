@@ -63,6 +63,32 @@ public class ExtensionRuleChangeTests
         yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Range("A1:A5").Clear(), "A6:A9 A6=Source!$A$1");
         yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Cell("A2").Clear(XLClearOptions.ConditionalFormats), "A3:A9 A3=Source!$A$1");
         yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Clear(), "");
+
+        // A copy has the rules of its source.
+        yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Row(4).CopyTo(rules.Row(5)), "A2:A9 A2=Source!$A$1");
+        yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Range("A2:A3").CopyTo(rules.Cell("C5")), "A2:A9 C5:C6 A2=Source!$A$1");
+        yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Range("A1:A2").CopyTo(rules.Cell("A3")), "A2:A2 A4:A9 A2=Source!$A$1");
+        yield return new("A2", "A2=Source!$A$1", (rules, _) => rules.Range("A1:A2").CopyTo(rules.Cell("A2")), "A3:A3 A3=Source!$A$1");
+        yield return new("A2:A9", "A2=Source!$A$1", (rules, _) => rules.Cell("A2").CopyTo("C5"), "A2:A9 C5:C5 A2=Source!$A$1");
+        yield return new("A2:A9", "A2=Source!$A$1", (rules, source) => source.Range("A2:A3").CopyTo(rules.Cell("A2")), "A4:A9 A4=Source!$A$1");
+        yield return new("A2:A3", "A2=", (rules, _) => rules.Cell("A2").AsRange().CopyTo(rules.Cell("C5")), "A2:A3 A2= | C5:C5 A2=");
+    }
+
+    [Test]
+    public void Rules_of_a_split_follow_a_change_after_a_save()
+    {
+        using var file = CreateFile(CreateFormatting(CreateExpression("$C2=Source!$A$1"), "A2:B9"));
+        using var wb = new XLWorkbook(file);
+        var rules = wb.Worksheet("Rules");
+        rules.Range("A1:A1").InsertRowsAbove(1);
+        using var first = new MemoryStream();
+        wb.SaveAs(first, validate: true);
+
+        rules.Range("A3:A10").Clear();
+        rules.Row(1).InsertRowsAbove(1);
+        using var second = new MemoryStream();
+        wb.SaveAs(second, validate: true);
+        Assert.AreEqual("B3:B10 $C3=Source!$A$1", GetRules(second));
     }
 
     [Test]
