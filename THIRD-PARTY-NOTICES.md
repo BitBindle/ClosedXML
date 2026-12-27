@@ -18,8 +18,9 @@ ClosedXML uses these parts of DnaCalc:
 - The steps of the functions of loans and investments, e.g. `PMT`, `RATE` and `IRR`.
 - The steps of the depreciation functions `DB`, `DDB`, `SYD` and `VDB`.
 - The steps of the functions of securities `DISC`, `PRICE`, `YIELD`, `ODDFPRICE` and `ODDFYIELD`.
-- The steps and the coefficients of the binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, and
-  of the functions `ERF`, `ERFC` and `GAMMALN`.
+- The steps and the coefficients of the binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal
+  distributions.
+- The steps and the coefficients of the functions `CHISQ.TEST`, `ERF`, `ERFC` and `GAMMALN`.
 - The steps of the variance and of the standard deviation. They are in `Statistical.cs`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with

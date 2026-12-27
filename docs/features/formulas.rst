@@ -280,8 +280,10 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 * The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
   ``ODDFYIELD``. ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result.
   The error is ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
-* The binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, the error functions, the variance and the
-  standard deviation, ``LINEST``, ``LOGEST``, ``TREND``, ``GROWTH`` and ``FISHER``. For example, ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions. For example,
+  ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The error functions, ``CHISQ.TEST``, ``GAMMALN`` and ``FISHER``. The variance and the standard deviation. ``LINEST``,
+  ``LOGEST``, ``TREND`` and ``GROWTH``.
 
 Rounding
 ========
