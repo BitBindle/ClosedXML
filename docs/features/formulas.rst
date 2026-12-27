@@ -355,12 +355,14 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
   ``VLOOKUP(2,A1:B9,{1,3},FALSE)``.
 
 The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
-has no such cell, the result is ``#REF!``.
+has no such cell or the cell has no number, the result is ``#REF!``.
 
 A range in an argument of one value is still the cell in the same row or column.
 
 ``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
 Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.
+The same applies to a range with an operator, e.g. ``A1:A3*1``, in ``FVSCHEDULE``, ``Z.TEST``, ``ZTEST``, ``TEXTBEFORE``,
+``TEXTAFTER`` and ``TEXTSPLIT``.
 
 All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
 For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.

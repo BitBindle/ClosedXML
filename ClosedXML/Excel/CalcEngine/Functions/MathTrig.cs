@@ -1495,8 +1495,9 @@ namespace ClosedXML.Excel.CalcEngine
             var haveSameSize = true;
             foreach (var area in areas)
             {
-                // An argument with one value can't be blank. Its error has priority over the size of the other arguments.
-                if (area.Width == 1 && area.Height == 1)
+                // A single value or a single cell can't be blank. Its error has priority over the other arguments. An array with
+                // one item has the rules of the other arrays.
+                if (area is ScalarArray)
                 {
                     var value = area[0, 0];
                     if (value.IsBlank)
