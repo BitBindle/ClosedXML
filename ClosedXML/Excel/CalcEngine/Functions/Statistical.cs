@@ -379,7 +379,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (actual.Width == 1 && actual.Height == 1)
                 return XLError.NoValueAvailable;
 
-            if (pairs.Count == 0)
+            if (pairs.Count == 0 && !(HasNumber(actual) && HasNumber(arrays[1])))
                 return XLError.DivisionByZero;
 
             var sum = 0d;
@@ -620,10 +620,10 @@ namespace ClosedXML.Excel.CalcEngine
                 return sampleError;
 
             if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out var error))
-                return error;
+                return GetErrorOfSample(error);
 
             if (!Moments.Create(ctx, args[1..]).TryPickT0(out var sample2, out error))
-                return error;
+                return GetErrorOfSample(error);
 
             if (sample1.Count < 2 || sample2.Count < 2)
                 return XLError.DivisionByZero;
@@ -1436,12 +1436,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (!ToNumber(args[1], ctx).TryPickT0(out var percent, out var error))
                 return error;
 
+            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var numbers, out error))
+                return error;
+
             // Excel does not accept 100%. Its documentation accepts it.
             if (percent is < 0 or >= 1)
                 return XLError.NumberInvalid;
-
-            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var numbers, out error))
-                return error;
 
             // The number of values to remove from each end.
             var trimmed = (int)Math.Floor(RegisterMath.Multiply(percent, numbers.Count)) / 2;
@@ -1517,10 +1517,10 @@ namespace ClosedXML.Excel.CalcEngine
             else
             {
                 if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out error))
-                    return error;
+                    return GetErrorOfSample(error);
 
                 if (!Moments.Create(ctx, args[1..2]).TryPickT0(out var sample2, out error))
-                    return error;
+                    return GetErrorOfSample(error);
 
                 if (sample1.Count == 0 || sample2.Count == 0)
                     return XLError.DivisionByZero;
@@ -1607,6 +1607,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue ZTest(CalcContext ctx, Span<AnyValue> args)
         {
+            // Excel checks a value in the formula first, but a cell or an array after the other arguments.
+            var isValue = args[0].TryPickScalar(out _, out _);
+            if (isValue && !GetNumbers(ctx, args[..1]).TryPickT0(out _, out var valueError))
+                return valueError;
+
             if (!ToNumber(args[1], ctx).TryPickT0(out var x, out var error))
                 return error;
 
@@ -1915,6 +1920,13 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Get the error for an error in a sample with more than one value. Excel does not return the error <c>#NULL!</c> of an item.
+        /// </summary>
+        internal static XLError GetErrorOfSample(XLError error) => error == XLError.NullValue ? XLError.NumberInvalid : error;
+
+        internal static bool HasNumber(Array array) => array.Any(static value => value.IsNumber);
+
+        /// <summary>
         /// Get the pairs of numbers at the same position of two arrays. The arrays can have a different shape, but must have
         /// the same number of values. A pair with a non-number is skipped.
         /// </summary>
@@ -1943,10 +1955,10 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // An error of the first array has a priority over an error of the second array.
                 if (value1.TryPickError(out var error1))
-                    return error1;
+                    return GetErrorOfSample(error1);
 
                 if (value2.TryPickError(out var currentError2))
-                    error2 ??= currentError2;
+                    error2 ??= GetErrorOfSample(currentError2);
 
                 if (value1.TryPickNumber(out var number1) && value2.TryPickNumber(out var number2))
                     pairs.Add((number1, number2));
