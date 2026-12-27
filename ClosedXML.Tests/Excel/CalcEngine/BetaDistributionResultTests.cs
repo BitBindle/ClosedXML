@@ -54,6 +54,9 @@ public class BetaDistributionResultTests
     [TestCase("BETAINV", 0.8906971952967494, 0.75, 5, 1.5)]
     [TestCase("BETAINV", 0.8998768107719788, 0.85, 6, 2)]
     [TestCase("BETAINV", 0.9938441702975689, 0.95, 0.5, 0.5)]
+    [TestCase("CONFIDENCE.T", 0.14440175718167708, 0.30189153596387835, 0.9059232722442223, 43)]
+    [TestCase("CONFIDENCE.T", 2.8520917278349787, 0.16707564377582873, 5.232867811326647, 8)]
+    [TestCase("CONFIDENCE.T", 0.2841968554957298, 0.05, 1, 50)]
     [TestCase("FDIST", 0.99402986062724, 0.005999999999999999, 2, 3)]
     [TestCase("FDIST", 0.2553646730249498, 1.5786943138513574, 3, 10)]
     [TestCase("FDIST", 0.4751910723210826, 1.0269115156281272, 9, 11)]
@@ -397,6 +400,42 @@ public class BetaDistributionResultTests
     public void Function_has_the_error_of_Excel(string function, XLError expected, params object[] arguments)
     {
         Assert.AreEqual(expected, Evaluate(function, arguments).GetError());
+    }
+
+    // An empty upper bound is 1, but a blank cell is 0.
+    [TestCase("BETADIST(0.3,2,3,0,)", 0.34829999999999994)]
+    [TestCase("BETAINV(0.3,2,3,0,)", 0.2723839420751054)]
+    [TestCase("BETA.INV(0.3,2,3,0,)", 0.2723839420751054)]
+    [TestCase("BETA.DIST(0.3,2,3,TRUE,0,)", 0.34829999999999994)]
+    [TestCase("BETA.DIST(0.3,2,3,TRUE,,)", 0.34829999999999994)]
+    [TestCase("BETADIST(0.3,2,3,0,A1)", null)]
+    [TestCase("BETA.INV(0.3,2,3,0,A1)", null)]
+    [TestCase("BETA.DIST(0.3,2,3,TRUE,0,A1)", null)]
+    public void Empty_upper_bound_is_one(string formula, double? expected)
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(expected ?? (XLCellValue)XLError.NumberInvalid, wb.AddWorksheet().Evaluate(formula));
+    }
+
+    // The product of the value and of the degrees of freedom is larger than the largest double.
+    [TestCase("F.DIST(1E305,10000,10,TRUE)")]
+    [TestCase("F.DIST(1E308,1000,1,TRUE)")]
+    [TestCase("F.DIST.RT(1E308,1000,1)")]
+    public void F_distribution_has_an_error_for_a_too_large_product(string formula)
+    {
+        Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase(1, 0.3156867395179088)]
+    [TestCase(2, 0.6313734790358176)]
+    public void T_test_has_the_digits_of_Excel(int tails, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new object[] { 1, 1, 1 });
+        ws.Cell("B1").InsertData(new object[] { -490.8295892994323, 198.8434234366839, -44.7495555401988 });
+        Assert.AreEqual(expected, ws.Evaluate($"T.TEST(A1:A3,B1:B3,{tails},1)").GetNumber());
+        Assert.AreEqual(expected, ws.Evaluate($"TTEST(A1:A3,B1:B3,{tails},1)").GetNumber());
     }
 
     private static XLCellValue Evaluate(string function, object[] arguments)

@@ -182,7 +182,7 @@ public class StatisticalDistributionTests
 
     [TestCase("BETADIST(0,2,3)", 0)]
     [TestCase("BETADIST(1,2,3)", 1)]
-    [TestCase("BETADIST(-1,2,3,-1,)", 0)] // An omitted bound of the interval is 0
+    [TestCase("BETADIST(-1,2,3,-1,)", 0)]
     [TestCase("BETA.DIST(0,2,3,FALSE)", 0)]
     [TestCase("BETA.DIST(3,3,1,FALSE,1,3)", 0)]
     [TestCase("BETA.DIST(1,3,2,FALSE)", 0)]
