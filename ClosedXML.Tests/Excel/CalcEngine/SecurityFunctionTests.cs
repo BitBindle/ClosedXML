@@ -298,6 +298,30 @@ public class SecurityFunctionTests
         Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate("ACCRINTM(39539,39614,0.1,C9)"));
     }
 
+    // Recorded results of Excel for Windows in the repository DnaCalc/dnacalc. Excel has the date 1900-02-29.
+    [TestCase("COUPDAYS(0,30,1,1)", 365)]
+    [TestCase("COUPDAYS(0,60,2,1)", 181)]
+    [TestCase("COUPDAYS(0,60,4,1)", 90)]
+    [TestCase("COUPDAYS(0,91,4,1)", 92)]
+    [TestCase("COUPDAYS(1,59,4,1)", 92)]
+    [TestCase("COUPDAYS(1,91,4,1)", 90)]
+    [TestCase("COUPDAYS(1,14589,1,1)", 365)]
+    [TestCase("COUPDAYS(5,335,2,1)", 181)]
+    [TestCase("COUPDAYS(5,336,2,1)", 182)]
+    [TestCase("COUPDAYS(30,212,4,1)", 31)]
+    [TestCase("COUPDAYS(30,424,1,1)", 365)]
+    [TestCase("COUPDAYS(59,60,2,1)", 181)]
+    [TestCase("COUPDAYS(59,425,1,1)", 366)]
+    [TestCase("COUPDAYS(150,335,2,1)", 181)]
+    [TestCase("COUPDAYS(151,335,2,1)", 152)]
+    [TestCase("COUPDAYS(152,335,2,1)", 183)]
+    [TestCase("COUPPCD(0,91,4,1)", 0)]
+    [TestCase("COUPNCD(0,91,4,1)", 91)]
+    public void Coupon_period_at_the_start_of_the_calendar_has_the_result_of_Excel(string formula, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula));
+    }
+
     [Test]
     public void AccrInt_has_an_error_for_a_calculation_method_that_is_not_logical()
     {
@@ -308,8 +332,11 @@ public class SecurityFunctionTests
     // the end of the month.
     [TestCase("COUPDAYS(DATE(2024,4,1),DATE(2026,8,31),2,1)", 182, 184)]
     [TestCase("COUPDAYS(DATE(2024,1,15),DATE(2026,8,30),2,1)", 184, 183)]
+    // The recording of the next case has the 1904 date system, where Excel counts from the next day.
     [TestCase("COUPDAYS(DATE(2002,8,29),DATE(2005,2,28),2,1)", 184, 184)]
-    [TestCase("COUPDAYS(DATE(1995,6,17),DATE(1995,11,30),4,1)", 92, 92)]
+    [TestCase("COUPDAYS(36583,36950,1,1)", 365, 366)]
+    [TestCase("COUPDAYS(36584,36950,1,1)", 366, 366)]
+    [TestCase("COUPDAYS(36585,36950,1,1)", 365, 365)]
     [TestCase("COUPDAYS(DATE(2012,1,1),DATE(2016,2,29),2,1)", 184, 182)]
     public void CoupDays_can_differ_from_the_days_between_the_coupon_dates(string formula, double expected, double daysBetweenCoupons)
     {
