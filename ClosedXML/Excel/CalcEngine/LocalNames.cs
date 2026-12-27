@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace ClosedXML.Excel.CalcEngine;
 
@@ -26,7 +27,7 @@ internal sealed class LocalNames<TValue>
     /// <summary>
     /// Find the value of a name. The <paramref name="name"/> can have the prefix.
     /// </summary>
-    internal static bool TryGetValue(LocalNames<TValue>? names, string name, out TValue? value)
+    internal static bool TryGetValue(LocalNames<TValue>? names, string name, [MaybeNullWhen(false)] out TValue value)
     {
         if (names is not null)
         {

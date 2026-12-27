@@ -29,7 +29,7 @@ internal static partial class FormulaTransformation
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
         // * Risk management, parser might fail for some formulas and limit fallout in such case.
-        if (!formula.Contains('(') || !MightContainFutureFunction(formula.AsSpan()))
+        if (!formula.Contains('(') || !(MightContainFutureFunction(formula.AsSpan()) || LocalNameVisitor.HasCallOfValue(formula)))
             return formula;
 
         try
