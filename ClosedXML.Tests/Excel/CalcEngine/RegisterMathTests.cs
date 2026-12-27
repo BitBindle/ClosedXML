@@ -58,6 +58,7 @@ public class RegisterMathTests
     [TestCase(1E-9, 1.000000001)]
     [TestCase(-0.7, 0.4965853037914095)]
     [TestCase(-650.5, 3.1005555878346677E-283)]
+    [TestCase(-708.3964185322637, 2.2250738585080215E-308)]
     public void Exponential_has_the_rounding_errors_of_the_register(double number, double expected)
     {
         // The results are from a calculation with whole numbers of any size.
