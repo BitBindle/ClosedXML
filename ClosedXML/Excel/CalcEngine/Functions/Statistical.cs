@@ -62,7 +62,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("NORM.S.DIST", 2, 2, Adapt(StandardNormalDist), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the standard normal distribution
             ce.RegisterFunction("NORMSINV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar); // Returns the inverse of the standard normal cumulative distribution
             ce.RegisterFunction("NORM.S.INV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("PEARSON", 2, 2, Adapt(Pearson), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
+            ce.RegisterFunction("PEARSON", 2, 2, Adapt(Correl), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
             ce.RegisterFunction("PERCENTILE", 2, 2, Adapt(Percentile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the k-th percentile of values in a range
             ce.RegisterFunction("PERCENTILE.EXC", 2, 2, Adapt(PercentileExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the k-th percentile of values in a range, without the first and the last percentile
             ce.RegisterFunction("PERCENTILE.INC", 2, 2, Adapt(Percentile), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
@@ -407,22 +407,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Correl(CalcContext ctx, Array[] arrays)
         {
-            // CORREL and PEARSON have a different error for lists without a number.
-            return GetCorrelation(ctx, arrays, XLError.DivisionByZero);
-        }
-
-        private static AnyValue Pearson(CalcContext ctx, Array[] arrays)
-        {
-            return GetCorrelation(ctx, arrays, XLError.NoValueAvailable);
-        }
-
-        private static AnyValue GetCorrelation(CalcContext ctx, Array[] arrays, XLError emptyError)
-        {
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
             if (sample.Count == 0)
-                return emptyError;
+                return XLError.DivisionByZero;
 
             return sample.GetCorrelation(sample.Count).ToAnyValue();
         }
@@ -690,16 +679,39 @@ namespace ClosedXML.Excel.CalcEngine
             // The root of 2^exponents is a whole power of 2 and the root of a rest.
             var (scale, rest) = Math.DivRem(exponents + Math.ILogB(product), numbers.Count);
             product = Math.ScaleB(product, -Math.ILogB(product));
-            var mean = RegisterMath.Multiply(GetLogarithmOfProduct(product, (int)rest), RegisterMath.Divide(1, numbers.Count));
-            return Math.ScaleB(RegisterMath.Exp(mean), (int)scale);
-
-            static double GetLogarithmOfProduct(double significand, int exponent)
+            double logarithm;
+            if (rest > 1023)
             {
-                const int maxExponent = 1022;
-                return Math.Abs(exponent) <= maxExponent
-                    ? ElementaryMath.Log(Math.ScaleB(significand, exponent))
-                    : RegisterMath.Add(ElementaryMath.Log(significand), exponent * ElementaryMath.Log(2));
+                logarithm = RegisterMath.Add(ElementaryMath.Log(product), rest * ElementaryMath.Log(2));
             }
+            else
+            {
+                product = AddToExponent(product, rest);
+                if (!double.IsFinite(product))
+                    return AddToExponent(1, scale);
+
+                logarithm = ElementaryMath.Log(product);
+            }
+
+            var mean = RegisterMath.Multiply(logarithm, RegisterMath.Divide(1, numbers.Count));
+            return AddToExponent(RegisterMath.Exp(mean), scale);
+        }
+
+        /// <summary>
+        /// Multiply a number by a power of 2 as Excel does in <c>GEOMEAN</c>. Excel changes the 11 bits of the exponent. If the
+        /// exponent is too small, the result is a different number or infinite.
+        /// </summary>
+        private static double AddToExponent(double number, long exponent)
+        {
+            const int significandBits = 52;
+            const long maxExponentBits = 0x7FF;
+            var bits = BitConverter.DoubleToInt64Bits(number);
+            var exponentBits = ((bits >> significandBits) & maxExponentBits) + exponent;
+            if (exponentBits >= maxExponentBits)
+                return double.PositiveInfinity;
+
+            var significand = bits & ((1L << significandBits) - 1);
+            return BitConverter.Int64BitsToDouble(((exponentBits & maxExponentBits) << significandBits) | significand);
         }
 
         private static AnyValue HarMean(CalcContext ctx, Span<AnyValue> args)
@@ -710,21 +722,32 @@ namespace ClosedXML.Excel.CalcEngine
             if (numbers.Count == 0)
                 return XLError.NoValueAvailable;
 
+            // Excel reads all numbers and returns the last error.
+            XLError? lastError = null;
             var sum = 0d;
             foreach (var number in numbers)
             {
                 if (!IsPositive(number))
-                    return XLError.NumberInvalid;
-
-                if (double.IsSubnormal(number))
-                    return XLError.DivisionByZero;
-
-                sum = RegisterMath.Add(sum, Divide(1, number));
+                {
+                    lastError = XLError.NumberInvalid;
+                }
+                else if (double.IsSubnormal(number))
+                {
+                    lastError = XLError.DivisionByZero;
+                }
+                else
+                {
+                    sum = RegisterMath.Add(sum, Divide(1, number));
+                    if (!double.IsFinite(sum))
+                    {
+                        lastError = XLError.NumberInvalid;
+                        sum = 0;
+                    }
+                }
             }
 
-            // The reciprocal of a very small number is infinite.
-            if (!double.IsFinite(sum))
-                return XLError.NumberInvalid;
+            if (lastError is { } numberError)
+                return numberError;
 
             var average = Divide(sum, numbers.Count);
             return average == 0 ? XLError.DivisionByZero : RegisterMath.Divide(1, average);
@@ -813,8 +836,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // Excel adds half of the difference. The half of the sum can have a different last digit.
                 var (lower, upper) = (allNumbers[halfIndex - 1], allNumbers[halfIndex]);
-                var difference = XLMath.ToZeroIfSubnormal(upper - lower);
-                return double.IsFinite(difference) ? lower + difference / 2 : (lower + upper) / 2;
+                var half = XLMath.ToZeroIfSubnormal(RegisterMath.Subtract(upper, lower) / 2);
+                return double.IsFinite(half) ? RegisterMath.Add(lower, half) : (lower + upper) / 2;
             }
 
             return allNumbers[halfIndex];
@@ -1301,7 +1324,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             if (sample.Count == 0)
-                return XLError.NoValueAvailable;
+                return XLError.DivisionByZero;
 
             // Excel uses the variances of a sample here, but the variances of a population in CORREL.
             if (!sample.GetCorrelation(sample.Count - 1).TryPickNumber(out var correlation, out error))
@@ -1837,7 +1860,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             if (sample.Count == 0)
-                return XLError.NoValueAvailable;
+                return XLError.DivisionByZero;
 
             // The slope is 0 for an infinite sum of squares, and that is not the result.
             if (!double.IsFinite(sample.SquareDiff2) || !double.IsFinite(sample.ProductDiff))
