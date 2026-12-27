@@ -130,10 +130,11 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!value.TryPickNumberOrBlank(out var rate, out var error))
                     return error;
 
-                futureValue *= 1 + rate;
+                futureValue = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(futureValue, RegisterMath.Add(1, rate)));
             }
 
-            return futureValue;
+            // Excel gives 0 for a value that is too large.
+            return double.IsFinite(futureValue) ? futureValue : 0d;
         }
 
         private static AnyValue Ipmt(double rate, double period, double numberOfPayments, double presentValue, double futureValue, double type)
@@ -365,10 +366,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sln(CalcContext ctx, double cost, double salvage, double life)
         {
-            if (life == 0)
+            if (XLMath.ToZeroIfSubnormal(life) == 0)
                 return XLError.DivisionByZero;
 
-            return (cost - salvage) / life;
+            return XLMath.ToZeroIfSubnormal(RegisterMath.Divide(RegisterMath.Subtract(cost, salvage), life));
         }
 
         /// <summary>
@@ -389,88 +390,82 @@ namespace ClosedXML.Excel.CalcEngine
             if (!cashFlows.Exists(static x => x.Amount > 0) || !cashFlows.Exists(static x => x.Amount < 0))
                 return XLError.NumberInvalid;
 
-            // Amounts of zero at the start have no effect on the rate.
-            var first = cashFlows.FindIndex(static x => x.Amount != 0);
-            var (firstAmount, firstYears) = cashFlows[first];
-            var target = Math.Abs(firstAmount);
-
-            const int maxIterations = 100;
             const double defaultStart = 1e-5;
             var start = guess == 0 ? defaultStart : Math.Abs(guess);
-            var iteration = 0;
+            var firstAmount = cashFlows[0].Amount;
+            var remainingCalculations = 100;
             double low, high;
 
             // The interval for a positive rate starts at zero and grows until the present value is small enough.
-            var isPositive = guess >= 0 && Math.Abs(GetPresentValue(0)) >= target;
-            if (isPositive)
+            if (guess >= 0 && Math.Abs(GetPresentValue(0)) >= Math.Abs(firstAmount))
             {
                 (low, high) = (0, start);
                 while (true)
                 {
-                    var value = GetPresentValue(high);
-                    if (!double.IsFinite(value))
+                    if (!TryGetNetValue(high, out var value))
                         return XLError.NumberInvalid;
 
-                    if (!(value > target))
+                    if (!IsRateTooLow(value))
                         break;
 
-                    if (++iteration >= maxIterations)
-                        return XLError.NumberInvalid;
-
-                    (low, high) = (high, 2 * high);
+                    high *= 2;
                 }
             }
             else
             {
                 // A rate of -1 or less has no present value.
-                if (start >= 1)
+                if (start >= 1 || !TryGetNetValue(-start, out var startValue))
                     return XLError.NumberInvalid;
 
-                var startValue = GetPresentValue(-start);
-                if (!double.IsFinite(startValue))
-                    return XLError.NumberInvalid;
-
-                (low, high) = startValue > target ? (-start, 0d) : (-1d, -start);
+                (low, high) = IsRateTooLow(startValue) ? (-start, 0d) : (-1d, -start);
             }
 
-            for (; iteration < maxIterations; iteration++)
+            while (true)
             {
-                var half = (high - low) / 2;
-                var middle = low + half;
-                var value = GetPresentValue(middle);
-                if (!double.IsFinite(value))
+                var width = RegisterMath.Subtract(high, low);
+                var middle = RegisterMath.Subtract(high, 0.5 * width);
+                if (!TryGetNetValue(middle, out var value))
                     return XLError.NumberInvalid;
 
-                // Excel does not check the present value in a positive interval. An interval without a root gives a rate of about 0.
+                // Excel does not check the net value for a positive rate. An interval without a root gives a rate of about 0.
                 const double accuracy = 1e-8;
-                var isShort = half <= accuracy / 2 + accuracy * Math.Abs(middle);
-                if (isShort && (isPositive || Math.Abs(value - target) <= 2 * accuracy * target))
+                var isShort = width <= accuracy * (1 + 2 * Math.Abs(middle));
+                if (isShort && (middle > 0 || Math.Abs(value) <= 2 * accuracy * Math.Abs(firstAmount)))
                     return middle;
 
-                if (value > target)
+                if (IsRateTooLow(value))
                     low = middle;
                 else
                     high = middle;
             }
 
-            return XLError.NumberInvalid;
+            // The sign of the net value is opposite to the sign of the first amount. This is never true for a first amount of 0,
+            // so Excel gives a rate of about 0 for it.
+            bool IsRateTooLow(double netValue) => firstAmount < 0 ? netValue > 0 : firstAmount > 0 && netValue < 0;
 
-            // The present value of all amounts after the first one. Its sign is opposite to the sign of the first amount.
+            // Excel stops the search after 100 net values.
+            bool TryGetNetValue(double rate, out double netValue)
+            {
+                netValue = RegisterMath.Add(firstAmount, GetPresentValue(rate));
+                return remainingCalculations-- > 0 && double.IsFinite(netValue);
+            }
+
+            // The present value of all amounts after the first one.
             double GetPresentValue(double rate)
             {
                 var growth = RegisterMath.Add(1, rate);
                 var sum = 0.0;
-                for (var i = first + 1; i < cashFlows.Count; i++)
+                for (var i = 1; i < cashFlows.Count; i++)
                 {
                     ctx.ThrowIfCancelled();
                     var (amount, years) = cashFlows[i];
-                    if (!XLMath.Pow(growth, years - firstYears).TryPickT0(out var amountGrowth, out _))
+                    if (!XLMath.Pow(growth, years).TryPickT0(out var amountGrowth, out _))
                         return double.NaN;
 
                     sum = RegisterMath.Add(sum, Divide(amount, amountGrowth));
                 }
 
-                return firstAmount < 0 ? sum : -sum;
+                return sum;
             }
         }
 
@@ -538,7 +533,12 @@ namespace ClosedXML.Excel.CalcEngine
 
                 date = Math.Truncate(date);
                 if (cashFlows.Count == 0)
+                {
+                    if (isXnpv && date < 1)
+                        return XLError.NumberInvalid;
+
                     firstDate = date;
+                }
 
                 if ((isXnpv && date < firstDate) || cashFlows.Count == amounts.Count)
                     return XLError.NumberInvalid;

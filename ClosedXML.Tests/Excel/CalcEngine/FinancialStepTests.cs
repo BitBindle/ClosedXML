@@ -141,6 +141,38 @@ public class FinancialStepTests
         Assert.AreEqual(46.90696529002072, (double)ws.Evaluate("XNPV(2.5,A1:A5,B1:B5)"));
     }
 
+    [TestCase("XIRR({-100,1000},{45000,48650})", 0.2589254081249238)]
+    [TestCase("XIRR({-100,3},{45000,45365},-0.5)", -0.9699999997392297)]
+    [TestCase("XIRR({-1000,1000.000019},{45000,45365},-1E-300)", -5E-301)]
+    [TestCase("ACCRINTM(40000,40000,0.05,1000,0)", 0)]
+    [TestCase("FVSCHEDULE(2,{1E300,1E300})", 0)]
+    public void Function_has_the_result_of_Excel(string formula, double expected)
+    {
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("XIRR({-1000,1000.000021},{45000,45365},-1E-300)")]
+    [TestCase("ODDLYIELD(150,20189,100,0.05,95,100,1,0)")]
+    [TestCase("ODDLYIELD(150,20089,100,0.05,95,100,1,0)")]
+    [TestCase("ODDLYIELD(500,40000,2,0.05,95,100,2,0)")]
+    [TestCase("ODDLPRICE(150,20189,100,0.05,0.05,100,1,0)")]
+    [TestCase("AMORLINC(0,39679,39813,0,1,0.15,1)")]
+    [TestCase("AMORDEGRC(0,39679,39813,0,1,0.15,1)")]
+    public void Function_has_the_number_error_of_Excel(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    // The coupon date on or before the last interest date is in 1900. In the test above, it is in 1899.
+    [TestCase("ODDLYIELD(150,20188,100,0.05,95,100,1,0)")]
+    [TestCase("ODDLYIELD(150,20090,100,0.05,95,100,1,0)")]
+    [TestCase("ODDLYIELD(500,40000,28,0.05,95,100,2,0)")]
+    [TestCase("ODDLPRICE(150,20188,100,0.05,0.05,100,1,0)")]
+    public void Odd_last_period_accepts_a_coupon_date_in_1900(string formula)
+    {
+        Assert.IsTrue(XLWorkbook.EvaluateExpr(formula).IsNumber);
+    }
+
     [Test]
     public void Modified_rate_of_return_is_a_total_loss_if_the_positive_payment_is_too_small()
     {
