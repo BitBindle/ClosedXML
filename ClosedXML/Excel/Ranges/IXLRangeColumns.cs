@@ -30,6 +30,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes all columns and shifts the columns at the right of them accordingly.
         /// </summary>
+        /// <remarks>
+        /// A moved cell keeps its visible format. A delete of full columns with a shift to the left moves the columns with their
+        /// properties, for example the width.
+        /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
         /// table or of the autofilter of the sheet. The method does not change the sheet.

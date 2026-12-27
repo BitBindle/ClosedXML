@@ -34,6 +34,101 @@ public class SheetDeleteTests
         Assert.AreEqual(expected, cell.FormulaA1);
     }
 
+    [TestCase("SUM(Src[A])", "SUM(#REF!)")]
+    [TestCase("SUM(src[[#Totals],[A]],Src[#Headers])", "SUM(#REF!,#REF!)")]
+    [TestCase("ROWS(Src)", "ROWS(#REF!)")]
+    [TestCase("SUM(Keep[A],Src[[A]:[B]])", "SUM(Keep[A],#REF!)")]
+    [TestCase("SUM( Keep[ A ] )", "SUM( Keep[ A ] )")]
+    [TestCase("LEN(\"Src[A]\")", "LEN(\"Src[A]\")")]
+    [Issue("274")]
+    public void Structured_reference_has_an_error_after_the_delete_of_the_sheet_of_its_table(string formula, string expected)
+    {
+        // Excel 16 gives this result for the first two formulas and for the defined name.
+        using var wb = CreateWorkbook();
+        CreateTable(wb.Worksheet("Source"), "Src");
+        CreateTable(wb.Worksheet("Other"), "Keep");
+        var ws = wb.Worksheet("Target");
+        ws.Cell("C5").FormulaA1 = formula;
+        ws.Cell("C6").FormulaA1 = "SUM(FromTable)";
+        ws.Cell("C7").CreateDataValidation().Decimal.EqualTo("=SUM(Src[A])");
+        ws.Cell("C8").AddConditionalFormat().WhenIsTrue("SUM(Src[A])>1").Font.SetBold();
+        wb.DefinedNames.Add("FromTable", "Src[A]");
+        wb.DefinedNames.Add("Kept", "Keep[A]");
+
+        wb.Worksheet("Source").Delete();
+        CreateTable(wb.AddWorksheet("Source"), "Src");
+
+        Assert.AreEqual(expected, ws.Cell("C5").FormulaA1);
+        Assert.AreEqual("SUM(FromTable)", ws.Cell("C6").FormulaA1);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("C6").Value);
+        Assert.AreEqual("SUM(#REF!)", ws.Cell("C7").GetDataValidation().Value.TrimStart('='));
+        Assert.AreEqual("SUM(#REF!)>1", ws.ConditionalFormats.Single().Values.Single().Value.Value);
+        Assert.AreEqual("#REF!", wb.DefinedName("FromTable")!.RefersTo);
+        Assert.AreEqual("Keep[A]", wb.DefinedName("Kept")!.RefersTo);
+    }
+
+    [Test]
+    [Issue("274")]
+    public void Range_of_sheets_ends_at_the_next_sheet_after_a_delete_of_its_first_or_last_sheet()
+    {
+        // Excel 16 gives this result.
+        using var wb = CreateWorkbookWithSheets("First", "Middle", "Last");
+        var formulas = new[] { "SUM(First:Last!A1)", "SUM(First:Middle!A1)", "SUM(Middle:Last!A1)", "SUM(First:First!A1)" };
+        var ws = wb.Worksheet("Target");
+        ws.Cell("B1").InsertData(formulas);
+        foreach (var cell in ws.Range("B1:B4").Cells())
+            cell.FormulaA1 = cell.GetText();
+
+        wb.DefinedNames.Add("Range", "First:Last!$A$1");
+        wb.Worksheet("First").Delete();
+        CollectionAssert.AreEqual(new[] { "SUM(Middle:Last!A1)", "SUM(Middle!A1)", "SUM(Middle:Last!A1)", "SUM(#REF!)" }, GetFormulas());
+        Assert.AreEqual("Middle:Last!$A$1", wb.DefinedName("Range")!.RefersTo);
+
+        wb.Worksheet("Last").Delete();
+        CollectionAssert.AreEqual(new[] { "SUM(Middle!A1)", "SUM(Middle!A1)", "SUM(Middle!A1)", "SUM(#REF!)" }, GetFormulas());
+        Assert.AreEqual("Middle!$A$1", wb.DefinedName("Range")!.RefersTo);
+        CollectionAssert.AreEqual(new XLCellValue[] { 2, 2, 2, XLError.CellReference }, ws.Cells("B1:B4").Select(cell => cell.Value));
+
+        string[] GetFormulas() => ws.Cells("B1:B4").Select(cell => cell.FormulaA1).ToArray();
+    }
+
+    [TestCase("'Sheet 1:Sheet 4'!A1", "Sheet 1", "'Sheet 2:Sheet 4'!A1")]
+    [TestCase("'Sheet 1:Sheet 4'!A1", "Sheet 4", "'Sheet 1:Sheet 3'!A1")]
+    [TestCase("'Sheet 4:Sheet 1'!A1", "Sheet 1", "'Sheet 4:Sheet 2'!A1")]
+    [TestCase("'Sheet 4:Sheet 1'!A1", "Sheet 4", "'Sheet 3:Sheet 1'!A1")]
+    [TestCase("'Sheet 1:Sheet 4'!A1", "Sheet 2", "'Sheet 1:Sheet 4'!A1")]
+    [TestCase("'Sheet 1:Sheet 4'!A1,'Sheet 2'!A1", "Sheet 2", "'Sheet 1:Sheet 4'!A1,#REF!")]
+    [TestCase("'Sheet 1:Sheet 2'!A1", "Sheet 2", "'Sheet 1'!A1")]
+    [TestCase("'Sheet 1:Other'!A1", "Sheet 1", "#REF!")]
+    [Issue("274")]
+    public void Range_of_sheets_changes_only_the_deleted_end(string formula, string deletedSheet, string expected)
+    {
+        using var wb = CreateWorkbookWithSheets("Sheet 1", "Sheet 2", "Sheet 3", "Sheet 4");
+        var cell = wb.Worksheet("Target").Cell("B1");
+        cell.FormulaA1 = $"SUM({formula})";
+
+        wb.Worksheet(deletedSheet).Delete();
+
+        Assert.AreEqual($"SUM({expected})", cell.FormulaA1);
+    }
+
+    [TestCase("SUM(First:Last!A1)", "SUM(Last!A1)")]
+    [TestCase("SUM(First:Chart!A1)", "SUM(#REF!)")]
+    [Issue("274")]
+    public void Range_of_sheets_does_not_end_at_a_sheet_without_cells(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        wb.AddWorksheet("First");
+        wb.WorksheetsInternal.AddUnsupported(new XLWorkbook.UnsupportedSheet(wb, "Chart") { SheetId = 9, Position = 2 });
+        wb.AddWorksheet("Last", 3);
+        var cell = wb.AddWorksheet("Target", 4).Cell("B1");
+        cell.FormulaA1 = formula;
+
+        wb.Worksheet("First").Delete();
+
+        Assert.AreEqual(expected, cell.FormulaA1);
+    }
+
     [Test]
     [Issue("240")]
     public void Spill_of_a_deleted_cell_keeps_the_intersection_operator()
@@ -321,6 +416,28 @@ public class SheetDeleteTests
 
         wb.Worksheet("Source").DefinedNames.Add("Local", "Source!$A$1");
         return wb;
+    }
+
+    /// <summary>
+    /// Create a workbook with sheets that have their position in A1, and with the sheet <c>Target</c>.
+    /// </summary>
+    private static XLWorkbook CreateWorkbookWithSheets(params string[] names)
+    {
+        var wb = new XLWorkbook();
+        foreach (var name in names)
+        {
+            var ws = wb.AddWorksheet(name);
+            ws.Cell("A1").Value = ws.Position;
+        }
+
+        wb.AddWorksheet("Target");
+        return wb;
+    }
+
+    private static void CreateTable(IXLWorksheet ws, string name)
+    {
+        ws.Cell("E1").InsertData(new[] { ("A", "B"), ("1", "2") });
+        ws.Range("E1:F2").CreateTable(name).ShowTotalsRow = true;
     }
 
     private static XLWorkbook SaveAndLoad(XLWorkbook wb)

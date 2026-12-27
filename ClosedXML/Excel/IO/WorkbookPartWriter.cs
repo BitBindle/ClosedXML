@@ -325,12 +325,11 @@ namespace ClosedXML.Excel.IO
             workbook.CalculationProperties.ForceFullCalculation = OpenXmlHelper.GetBooleanValue(xlWorkbook.ForceFullCalculation, false);
             workbook.CalculationProperties.FullCalculationOnLoad = OpenXmlHelper.GetBooleanValue(xlWorkbook.FullCalculationOnLoad, false);
 
-            // The default value of these attributes is true. But the workbook has the value false if it is new or
-            // if the loaded file has no attribute. So the save writes false only if the file already has the attribute.
-            if (xlWorkbook.CalculationOnSave || workbook.CalculationProperties.CalculationOnSave is not null)
+            // The default value of these attributes is true. The save keeps an attribute of the loaded file.
+            if (!xlWorkbook.CalculationOnSave || workbook.CalculationProperties.CalculationOnSave is not null)
                 workbook.CalculationProperties.CalculationOnSave = xlWorkbook.CalculationOnSave;
 
-            if (xlWorkbook.FullPrecision || workbook.CalculationProperties.FullPrecision is not null)
+            if (!xlWorkbook.FullPrecision || workbook.CalculationProperties.FullPrecision is not null)
                 workbook.CalculationProperties.FullPrecision = xlWorkbook.FullPrecision;
         }
 

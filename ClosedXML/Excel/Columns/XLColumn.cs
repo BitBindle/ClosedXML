@@ -44,9 +44,7 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            int columnNumber = ColumnNumber();
             Delete(XLShiftDeletedCells.ShiftCellsLeft);
-            Worksheet.DeleteColumn(columnNumber);
         }
 
         public new IXLColumn Clear(XLClearOptions clearOptions = XLClearOptions.All)

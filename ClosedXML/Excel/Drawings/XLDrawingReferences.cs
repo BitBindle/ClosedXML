@@ -187,9 +187,14 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         });
     }
 
-    void IWorkbookListener.OnSheetDeleted(string sheetName)
+    void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
     {
-        AddFormulaChange(sheetName, new DeletedSheetVisitor(sheetName), source => source.IsOnSheet(sheetName) ? null : source);
+        Add(new Change(visitor.DeletedSheetName)
+        {
+            DeletedSheet = visitor,
+            UpdateFormula = (formula, sheetName) => FormulaConverter.ModifyA1(formula, sheetName, 1, 1, visitor),
+            UpdatePivotSource = source => source.IsOnSheet(visitor.DeletedSheetName) ? null : source
+        });
     }
 
     void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
@@ -217,12 +222,11 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         AddFormulaChange(sheet.Name, new ReferenceShiftOnDeleteRefModVisitor(new SheetArea(sheet.Name, deletedArea), XLShiftDeletedCells.ShiftCellsUp));
     }
 
-    private void AddFormulaChange(string sheetName, CopyVisitor visitor, Func<PivotSource, PivotSource?>? updatePivotSource = null)
+    private void AddFormulaChange(string sheetName, CopyVisitor visitor)
     {
         Add(new Change(sheetName)
         {
-            UpdateFormula = (formula, formulaSheetName) => FormulaConverter.ModifyA1(formula, formulaSheetName, 1, 1, visitor),
-            UpdatePivotSource = updatePivotSource
+            UpdateFormula = (formula, formulaSheetName) => FormulaConverter.ModifyA1(formula, formulaSheetName, 1, 1, visitor)
         });
     }
 
@@ -308,6 +312,11 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         internal string? NewSheetName { get; init; }
 
         /// <summary>
+        /// The visitor of the deleted sheet, if the change is a delete of the sheet.
+        /// </summary>
+        internal DeletedSheetVisitor? DeletedSheet { get; init; }
+
+        /// <summary>
         /// A function with the formula and the name of its sheet before the change.
         /// </summary>
         internal Func<string, string, string>? UpdateFormula { get; init; }
@@ -319,6 +328,9 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
 
         internal bool IsUsedBy(FormulaReferences references, string formulaSheetName)
         {
+            if (DeletedSheet is not null)
+                return DeletedSheet.IsUsedBy(references);
+
             if (references.ContainsSheet(SheetName))
                 return true;
 
