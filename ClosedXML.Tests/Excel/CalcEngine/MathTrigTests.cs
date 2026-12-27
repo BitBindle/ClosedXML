@@ -2907,9 +2907,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("SUMXMY2(A1:A7,B1:B6)", XLError.NoValueAvailable)]
         [TestCase("SUMX2MY2({1,2},{1,2,3})", XLError.NoValueAvailable)]
         // No pair of numbers
-        [TestCase("SUMX2PY2({\"a\",1},{2,\"b\"})", XLError.DivisionByZero)]
+        [TestCase("SUMX2PY2({\"a\",1},{2,\"b\"})", 0)]
+        [TestCase("SUMX2PY2({\"a\",\"c\"},{2,\"b\"})", XLError.DivisionByZero)]
         // Errors are propagated
-        [TestCase("SUMX2MY2({1,#NULL!},{1,\"a\"})", XLError.NullValue)]
+        [TestCase("SUMX2MY2({1,#NULL!},{1,\"a\"})", XLError.NumberInvalid)]
+        [TestCase("SUMX2MY2(#NULL!,{1,\"a\"})", XLError.NullValue)]
         [TestCase("SUMX2MY2({1,\"a\"},{1,#DIV/0!})", XLError.DivisionByZero)]
         [TestCase("SUMX2MY2({1,#N/A},{#DIV/0!,1})", XLError.NoValueAvailable)] // The first error of x before any error of y
         public void SumX2MY2_SumX2PY2_SumXMY2(string formula, object expected)
