@@ -71,7 +71,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             var integer = Math.Truncate(fractionalDollar);
-            return RegisterMath.Add(integer, RegisterMath.Divide(RegisterMath.Multiply(fractionalDollar - integer, scale), denominator));
+            var decimalPart = RegisterMath.Divide(RegisterMath.Multiply(fractionalDollar - integer, scale), denominator);
+            return XLMath.ToZeroIfSubnormal(RegisterMath.Add(integer, decimalPart));
         }
 
         private static ScalarValue DollarFr(CalcContext ctx, double decimalDollar, double fraction)
@@ -80,7 +81,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             var integer = Math.Truncate(decimalDollar);
-            return RegisterMath.Add(integer, RegisterMath.Divide(RegisterMath.Multiply(decimalDollar - integer, denominator), scale));
+            var numerator = RegisterMath.Divide(RegisterMath.Multiply(decimalDollar - integer, denominator), scale);
+            return XLMath.ToZeroIfSubnormal(RegisterMath.Add(integer, numerator));
         }
 
         /// <summary>
@@ -431,7 +433,7 @@ namespace ClosedXML.Excel.CalcEngine
                 const double accuracy = 1e-8;
                 var isShort = width <= accuracy * (1 + 2 * Math.Abs(middle));
                 if (isShort && (middle > 0 || Math.Abs(value) <= 2 * accuracy * Math.Abs(firstAmount)))
-                    return middle;
+                    return XLMath.ToZeroIfSubnormal(middle);
 
                 if (IsRateTooLow(value))
                     low = middle;
