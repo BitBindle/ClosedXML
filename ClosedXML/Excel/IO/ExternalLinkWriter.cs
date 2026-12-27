@@ -14,8 +14,9 @@ using static ClosedXML.Excel.XLWorkbook;
 namespace ClosedXML.Excel.IO;
 
 /// <summary>
-/// A writer for the parts with the values of different workbooks. The file of the workbook already has the parts of the load. So the
-/// writer only writes the books that a copy of formulas added or changed.
+/// A writer for the parts with the values of different workbooks and the links to data of a different program. The
+/// file of the workbook already has the parts of the load. So the writer only writes the links that a copy of formulas added or
+/// changed.
 /// </summary>
 internal static class ExternalLinkWriter
 {

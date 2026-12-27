@@ -652,11 +652,13 @@ these values. It does not open the different workbook.
   known folder, the copy compares and keeps the text of the path. So load both workbooks from files, if their paths are relative.
 * A save keeps the text of a relative path. So a save to a different folder changes the file of the link.
 * A copy of a formula also keeps a link to data of a different program (DDE and OLE). If the target does not have an equal link,
-  the copy adds the link with its last values.
+  the copy adds the link with its last values. Two links with different last values are not equal, so the target can get two
+  links to the same data.
 * If ClosedXML can't read a link or a workbook link has no file, a copy of the formula keeps the old number. If the target has
   a link with this number, the formula uses that link.
 * The parser does not accept an item name in quotes, for example ``[1]!'EURUSD,BID'``. A copy of a cell with such a formula
-  throws ``ParsingException``. A copy of a data validation keeps the text of the formula.
+  throws ``ParsingException``. An array formula in a copy of a sheet, a conditional format and a data validation keep the old
+  number. If the target has a link with this number, the formula uses that link.
 * In a new file, ClosedXML can't write a link that it can't read and the links after it. An example is a workbook from
   ``XLWorkbook.OpenFromTemplate``. A formula with such a link then has no file.
 

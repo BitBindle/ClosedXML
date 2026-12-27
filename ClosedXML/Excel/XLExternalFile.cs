@@ -4,8 +4,8 @@ using System.IO;
 namespace ClosedXML.Excel;
 
 /// <summary>
-/// The relationship to the file of a different workbook. Two relationships are equal, if they have the same type and the same path.
-/// Excel ignores the case of a path.
+/// The relationship to the file of a different workbook, or to the file of an OLE link. Two relationships are equal, if
+/// they have the same type and the same path. Excel ignores the case of a path.
 /// </summary>
 /// <param name="Path">The path of the file. It can be relative to the folder of the workbook with the formulas.</param>
 /// <param name="RelationshipType">
