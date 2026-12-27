@@ -329,11 +329,11 @@ internal class XLCommentTests
         ws.RowHeight = 15;
         ws.Row(4).Height = 50;
 
-        // The rows keep their heights, because only the cells move.
+        // The row above the comment moves with its height.
         var comment = ws.Cell("B5").CreateComment();
         ws.Range("A3:XFD3").Delete(XLShiftDeletedCells.ShiftCellsUp);
         Assert.AreSame(comment, ws.Cell("B4").GetComment());
-        Assert.AreEqual((3, 8), (comment.Position.Row, comment.Position.RowOffset));
+        Assert.AreEqual((3, 43), (comment.Position.Row, comment.Position.RowOffset));
 
         var second = ws.Cell("C5").CreateComment();
         ws.Range("A5:XFD5").InsertRowsAbove(1);
