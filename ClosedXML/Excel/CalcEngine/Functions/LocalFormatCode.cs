@@ -309,7 +309,7 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Has the section a part of a date, a slash, the text of the value, a placeholder for a digit and a separate letter
+    /// Has the section a part of a date, a slash, the text of the value and a placeholder for a digit? Has it a separate letter
     /// for the minute?
     /// </summary>
     private (bool IsDate, bool HasSlash, bool HasText, bool HasPlaceholder, bool HasMinute) GetKind(ReadOnlySpan<char> section)
