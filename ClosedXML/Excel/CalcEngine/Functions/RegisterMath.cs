@@ -3,7 +3,7 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The arithmetic of some functions of Excel for Windows. These functions round the result of each operation two times: at
+/// The arithmetic of the operators and the functions of Excel for Windows. Excel rounds the result of each operation two times: at
 /// first to the 64 bits of a register, and then to the 53 bits of a <see cref="double"/>.
 /// </summary>
 /// <remarks>

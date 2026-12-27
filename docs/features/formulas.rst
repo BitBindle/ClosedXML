@@ -256,7 +256,14 @@ lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.
 ``SUM``, ``AVERAGE``, ``AVERAGEA``, ``SUBTOTAL`` and ``AGGREGATE`` use the same rule for the last number that they add.
 They add the numbers in the order of the arguments, and the cells of a range row by row. For example,
 ``SUM(0.1,0.2,-0.3)`` gives ``0``. ``PERCENTOF`` divides two results of ``SUM``. The other functions, for example
-``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, give the exact result of the last addition.
+``SUMIF``, ``DSUM`` and ``SUMPRODUCT``, do not use it.
+
+Last digit of a result
+======================
+
+Excel for Windows rounds the result of each operation two times, at first to 64 bits and then to 53 bits. The operators ``+``,
+``-``, ``*``, ``/`` and ``%``, and functions such as ``SUM``, ``AVERAGE``, ``PRODUCT`` and ``SUMPRODUCT``, do the same. In rare
+cases the last digit is not the nearest one. For example, ``0.00995*8786.7`` is ``87.42766500000002`` and not ``87.427665``.
 
 Powers and very small numbers
 =============================
@@ -298,7 +305,7 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 * The means ``GEOMEAN``, ``HARMEAN`` and ``TRIMMEAN``, the regression lines and the other functions of samples, for example
   ``CORREL``, ``KURT``, ``SKEW`` and ``Z.TEST``. The mean of equal numbers can have a different last digit. So
   ``SKEW(0.1,0.1,0.1)`` is ``-2.449489742783179`` and not ``#DIV/0!``.
-* The beta, F and Student's t-distributions, ``F.TEST``, ``T.TEST`` and ``CONFIDENCE.T``. The right tail of the F distribution
+* The beta, F and Student's t-distributions, ``F.TEST``, ``T.TEST``, ``CONFIDENCE``, ``CONFIDENCE.NORM`` and ``CONFIDENCE.T``. The right tail of the F distribution
   has fewer digits for 2 degrees of freedom of the numerator, so ``F.DIST.RT(100,2,200002)`` is ``0``. The inverse functions can
   stop too early for a very small probability. For example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact
   result is about ``95``.

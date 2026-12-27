@@ -135,7 +135,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(sum.Corrected / sum.Count);
+            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(RegisterMath.Divide(sum.Corrected, sum.Count));
         }
 
         /// <summary>
@@ -146,7 +146,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error))
                 return error;
 
-            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(sum.Exact / sum.Count);
+            return sum.Count == 0 ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(RegisterMath.Divide(sum.Total, sum.Count));
         }
 
         private static AnyValue AverageA(CalcContext ctx, Span<AnyValue> args)
