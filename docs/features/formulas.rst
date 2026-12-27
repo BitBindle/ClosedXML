@@ -278,7 +278,8 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 * The functions of complex numbers. For example, ``IMSQRT(-4)`` is ``1.22464679914735E-16+2i``. A part whose square is too large
   or too small for a number can give ``#NUM!`` or ``0``.
 * The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
-  ``ODDFYIELD``. ``RATE``, ``IRR`` and ``YIELD`` give ``#NUM!`` if the search of Excel does not find a result.
+  ``ODDFYIELD``. ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result.
+  The error is ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
 * The binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, the error functions, the variance and the
   standard deviation, ``LINEST``, ``LOGEST``, ``TREND``, ``GROWTH`` and ``FISHER``. For example, ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
 

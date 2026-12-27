@@ -79,6 +79,9 @@ public class AnnuityTests
     [TestCase("PMT(12,360,1000)", -12000)]
     [TestCase("PPMT(12,1,360,1000)", 0)]
     [TestCase("PPMT(0.1,1,10000,1000)", 0)]
+    [TestCase("CUMIPMT(2,1.6E+308,99.5,1,1,0)", -199)]
+    [TestCase("CUMIPMT(3,1.2E+308,99.5,1,1,0)", -298.5)]
+    [TestCase("CUMPRINC(2,1.6E+308,99.5,1,1,0)", 0)]
     public void Loan_can_have_a_very_large_rate_or_number_of_periods(string formula, double expected)
     {
         Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(2).Ulps);
@@ -92,6 +95,11 @@ public class AnnuityTests
     [TestCase("PV(-2,2.5,0,-100)", XLError.NumberInvalid)]
     [TestCase("PV(0.1,10000,1)", XLError.NumberInvalid)]
     [TestCase("CUMIPMT(1E+200,2,1E+200,1,2,0)", XLError.NumberInvalid)]
+    [TestCase("PMT(2,1.7E+308,99.5)", XLError.NumberInvalid)] // The number of periods is too large for the exponent
+    [TestCase("IPMT(2,1,1.7E+308,99.5)", XLError.NumberInvalid)]
+    [TestCase("PPMT(2,1,1.7E+308,99.5)", XLError.NumberInvalid)]
+    [TestCase("CUMIPMT(2,1.7E+308,99.5,1,1,0)", XLError.NumberInvalid)]
+    [TestCase("CUMPRINC(2,1.7E+308,99.5,1,1,0)", XLError.NumberInvalid)]
     public void Annuity_without_a_value_is_an_error(string formula, XLError expected)
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));

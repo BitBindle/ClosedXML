@@ -194,7 +194,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSUM(1,#N/A)", XLError.NoValueAvailable)]
     [TestCase("IMSUM(\"1.5E308\",\"1.5E308\")", XLError.NumberInvalid)]
     [TestCase("IMSUM(B1:B2)", XLError.IncompatibleValue)] // A cell with a logical value
-    [TestCase("IMPRODUCT(\"1E200\",\"1E200\")", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT(\"1E200\",\"1E200\")", XLError.IncompatibleValue)]
     [TestCase("IMPRODUCT((A1,A2))", XLError.IncompatibleValue)] // Excel does not accept a union
     [TestCase("IMSUM(1,(A1,A2))", XLError.IncompatibleValue)]
     [TestCase("IMLN(0)", XLError.NumberInvalid)]
@@ -405,6 +405,40 @@ public class ComplexNumberFunctionTests
     {
         Assert.AreEqual(XLError.NumberInvalid, Evaluate(formula));
         Assert.True(Evaluate(formula.Replace("134217728", "134217727").Replace("1e100", "1")).IsText);
+    }
+
+    [TestCase("ISTEXT(IMSIN(134217727))", true)]
+    [TestCase("ISTEXT(IMCOS(134217727))", true)]
+    [TestCase("IMSIN(\"134217727.5\")", XLError.NumberInvalid)]
+    [TestCase("IMCOS(\"-134217727.5+i\")", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT(1E300,1E300)", XLError.IncompatibleValue)]
+    [TestCase("IMPRODUCT(1E300,1E300,\"x\")", XLError.IncompatibleValue)]
+    [TestCase("IMPRODUCT(1E300,\"x\",1E300)", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT(\"1e200+1e200i\",\"1e200-1e200i\")", XLError.IncompatibleValue)]
+    [TestCase("IMPRODUCT(1E-300,1E-10,1E300)", "0")]
+    [TestCase("IMPRODUCT(Z1,1E300,1E300)", "0")]
+    [TestCase("IMSUM(9E307,9E307,#N/A)", XLError.NumberInvalid)]
+    [TestCase("IMSUM(9E307,\"9E307\")", XLError.IncompatibleValue)]
+    [TestCase("IMSUM(\"9E307\",9E307)", XLError.NumberInvalid)]
+    [TestCase("IMSUB(9E307,-9E307)", "0")]
+    [TestCase("IMSUB(\"9e307+5i\",\"-9e307+2i\")", "3i")]
+    [Issue("390")]
+    public void Limit_of_a_part_has_the_result_of_excel(string formula, object expected)
+    {
+        Assert.AreEqual(XLCellValue.FromObject(expected), Evaluate(formula));
+    }
+
+    // A number in a formula has only 15 digits, so the numbers are in cells.
+    [TestCase("IMSUB(A1,A2)", "9007199254741000", 9.000000000000002, -9007199254740996d)]
+    [TestCase("IMSUM(A1,A2)", "9007199254741000", 9.000000000000002, 9007199254740996d)]
+    [TestCase("IMPRODUCT(A1:A7)", "7.1767166915624E+28", 345.9999999999982, -50.00000000000003, 394.0000000000001, 98.00000023841858, -4503599627370495.5, 70.99999999999994, 335.9999999999998)]
+    [Issue("390")]
+    public void Each_step_has_two_roundings(string formula, string expected, params double[] numbers)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(numbers);
+        Assert.AreEqual(expected, ws.Evaluate(formula).GetText());
     }
 
     // The recorded results of Excel in the repository DnaCalc/DnaCalc. The formula of Excel can have a large rounding error.
