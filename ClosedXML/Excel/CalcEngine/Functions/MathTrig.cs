@@ -1404,10 +1404,10 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // The first error of x has a priority over any error of y.
                 if (x.TryPickError(out var error))
-                    return error;
+                    return Statistical.GetErrorOfSample(error);
 
                 if (y.TryPickError(out error))
-                    yError ??= error;
+                    yError ??= Statistical.GetErrorOfSample(error);
                 else if (x.TryPickNumber(out var xNumber) && y.TryPickNumber(out var yNumber))
                 {
                     sum += pairFunc(xNumber, yNumber);
@@ -1418,7 +1418,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (yError is not null)
                 return yError.Value;
 
-            if (!hasPair)
+            if (!hasPair && !(Statistical.HasNumber(xArray) && Statistical.HasNumber(yArray)))
                 return XLError.DivisionByZero;
 
             return sum;
