@@ -362,8 +362,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 AccruedInterest = Multiply(Multiply(Divide(dayCount.GetDays(issueDate, settlementDate), periodLength), Divide(rate, couponsPerYear)), 100),
                 TimeToPeriodEnd = Divide(dayCount.GetDays(settlementDate, firstCouponDate), periodLength),
             };
+            // Excel counts the coupons of a short first period from the settlement. The settlement can be one or two days before the
+            // period of the first coupon, and then there is one more coupon.
             if (daysToFirstCoupon < periodLength)
-                return payments;
+                return payments with { RegularCoupons = payments.SlopeCoupons - 1 };
 
             // The quasi-coupon periods end at the first coupon. Excel gets each date from the next one, so the day of the
             // month does not grow again after a short month.
