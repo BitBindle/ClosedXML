@@ -274,6 +274,22 @@ public class GetPivotDataTests
         Assert.AreEqual(2074.5, wb.Evaluate($"GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",{item})"));
     }
 
+    // The minus sign of this culture in .NET is not a hyphen.
+    [TestCase("-5", "-5")]
+    [TestCase("-5", "\"-5\"")]
+    [TestCase("-5", "-5&\"\"")]
+    [TestCase("0.30000000000000004", "0.3&\"\"")]
+    [SetCulture("sv-SE")]
+    [Issue("453")]
+    public void Item_can_be_a_number(string number, string item)
+    {
+        using var file = GetFile(RecordedResults);
+        PackageEditor.Edit(file, "xl/pivotCache/pivotCacheDefinition1.xml", xml => xml.Replace("<s v=\"East\"/>", $"<n v=\"{number}\"/>"));
+        using var wb = new XLWorkbook(file);
+
+        Assert.AreEqual(2074.5, wb.Evaluate($"GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",{item})"));
+    }
+
     private static MemoryStream GetFile(string path)
     {
         using var resource = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(path));

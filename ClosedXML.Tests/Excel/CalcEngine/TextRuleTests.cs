@@ -684,6 +684,10 @@ public class TextRuleTests
     [TestCase("tr-TR", "TEXT(45000.5,\"B2aa\")", "08")]
     [TestCase("tr-TR", "TEXT(45000.5,\"B2aa/dd\")", "08/00")]
     [TestCase("tr-TR", "TEXT(45000.5,\"B1gg.aa.yyyy\")", "15.03.2023")]
+    // The character U+F8FF is a usual text.
+    [TestCase("tr-TR", "TEXT(45000.5,\"\uF8FFaa\uF8FFa\")", "\uF8FF03\uF8FF3")]
+    [TestCase("tr-TR", "TEXT(45000.5,\"[>50000]aa;yy\uF8FFaa\")", "23\uF8FF03")]
+    [TestCase("de-DE", "TEXT(45000.5,\"0;0;0\"\"MM\"\"\")&TEXT(45000.5,\"MM;0\")", "4500103")]
     [TestCase("tr-TR", "TEXT(45000.5,\"B1[Red]B2aa\")&TEXT(45000.5,\"B1B2aa.gg\")", "0808.23")]
     // The time rounds to a day that Excel does not have.
     [TestCase("de-DE", "TEXT(2958465.99999999,\"mm\")", "#VALUE!")]
@@ -718,6 +722,13 @@ public class TextRuleTests
     [TestCase("de-DE", "TEXT(46000.75,\"MM TT mm:ss\")", "12 09 00:00")]
     [TestCase("de-DE", "TEXT(0.51,\"hh:MM:ss\")", "12:14:24")]
     [TestCase("de-DE", "TEXT(46000.75,\"hh:mm MM/JJJJ\")", "18:00 12/2025")]
+    // The minute has the digits of the language. The same formats have these results in English.
+    [TestCase("de-DE", "TEXT(0.75,\"[$-2000401]hh:mm\")", "\u0661\u0668:\u0660\u0660")]
+    [TestCase("en-US", "TEXT(0.75,\"[$-2000401]hh:mm\")", "\u0661\u0668:\u0660\u0660")]
+    [TestCase("de-DE", "TEXT(0.548675925925926,\"[$-1B000409]hh:mm:ss,000\")", "\u5341\u4E09:\u5341:\u3007\u4E94,\u516D\u3007\u3007")]
+    [TestCase("tr-TR", "TEXT(0.5034722222,\"[$-2000401]s:d:dd:ddd\")", "\u0661\u0662:\u0665:\u0660\u0665:\u0660\u0665")]
+    // A space before the currency symbol is a text, also if the symbol is in brackets.
+    [TestCase("fr-FR", "TEXT(1234567,\"# ##0 [$\u20AC-40C]\")", "1\u202F234\u202F567 \u20AC")]
     [TestCase("de-DE", "TEXT(46000.75,\"[h]:mm MM.JJJJ\")", "1104018:00 12.2025")]
     [TestCase("en-US", "TEXT(46000.75,\"hh:mm mm/yyyy\")", "18:00 12/2025")]
     // A full-width character has the meaning of the ASCII character. In quotes, it is a text.
@@ -939,6 +950,14 @@ public class TextRuleTests
     [TestCase("nl-NL", "TEXT(-1,\"h:mm:ss\")", "-h:00:00")]
     // The results of the next formats are not recorded. The sign is the same as for the other parts.
     [TestCase("de-DE", "TEXT(-1.25,\"mm\")", "-00")]
+    // The sign follows the rules for the sections in English.
+    [TestCase("de-DE", "TEXT(-1.25,\"mm;@\")", "-00")]
+    [TestCase("en-US", "TEXT(-1.25,\"dd;@\")", "-02")]
+    [TestCase("de-DE", "TEXT(-1.25,\"[<5]mm;0\")", "-00")]
+    [TestCase("en-US", "TEXT(-1.25,\"[<5]dd;0\")", "-02")]
+    [TestCase("de-DE", "TEXT(-1.25,\"[<0]mm\")", "00")]
+    [TestCase("en-US", "TEXT(-1.25,\"[<0]dd\")", "02")]
+    [TestCase("de-DE", "TEXT(-1.25,\"0;mm\")", "00")]
     [TestCase("de-DE", "TEXT(-1.25,\"h:mm\")", "-6:00")]
     [TestCase("de-DE", "TEXT(-1.25,\"0;mm\")", "00")]
     [Issue("359")]

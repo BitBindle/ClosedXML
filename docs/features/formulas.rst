@@ -497,8 +497,8 @@ The functions read their arguments as Excel does:
 * A criterion reads the euro only if the culture writes it on this side. So ``COUNTIF(A1:A9,"€5")`` does not count the number
   5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
   recorded.
-* If a date of the culture can have points, a time can't have a point, e.g. ``"22:30:15.5"`` in the cultures ``de-CH`` and
-  ``ko-KR``. Beside a date, the point and the digits after the seconds have no effect.
+* If a date of the culture can have points, a time can't have a point after its minutes or seconds. For example,
+  ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. Beside a date, the point and the digits after the seconds have no effect.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
@@ -552,8 +552,8 @@ The number format of ``TEXT`` has these rules:
   For the full number, write the space in quotes, e.g. ``# ##0" kg"``. A percentage has the same rule, e.g. ``0" "%``.
   These rules are recorded in an Excel with the region South Africa.
 * In such a culture, a fraction with a space, e.g. ``# ?/?``, is ``#VALUE!``. A no-break space (U+00A0) is a text.
-* A space before the currency symbol of the culture is a text. For example, ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in
-  the culture ``fr-FR``.
+* A space before the currency symbol of the culture is a text, also if the symbol is in brackets. For example,
+  ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture ``fr-FR``.
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
 * The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.

@@ -27,6 +27,7 @@ internal struct FormatSection
     private bool _hasNumberPart;
     private bool _needsDigit;
     private bool _isAfterSecondPoint;
+    private bool _hasDateLetter;
     private bool _hasCalendar;
     private bool _isInCalendar;
 
@@ -66,6 +67,12 @@ internal struct FormatSection
     /// Has the section a part of a date or of a time?
     /// </summary>
     internal readonly bool IsDate => _kind == Kind.Date;
+
+    /// <summary>
+    /// Has the section parts of a date, but no part that the library for number formats knows? It does not know the marks of
+    /// <see cref="LocalFormatCode.DatePart"/>.
+    /// </summary>
+    internal readonly bool HasOnlyMarksOfDate => IsDate && !_hasDateLetter && !_brackets.HasFlag(Bracket.ElapsedTime);
 
     /// <summary>
     /// Has the section the text of the value?
@@ -137,6 +144,8 @@ internal struct FormatSection
 
         if (isDate)
         {
+            // The era of a year is only a part of a date in Japanese.
+            _hasDateLetter |= token[0] is < '\u0080' and not ('g' or 'G');
             AddItems(1, Item.Other);
             return TrySetKind(Kind.Date);
         }
