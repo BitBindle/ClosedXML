@@ -139,6 +139,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         internal static double ToZeroIfSubnormal(double result) => double.IsSubnormal(result) ? 0 : result;
 
         /// <summary>
+        /// Divide two numbers as the operator <c>/</c> does. A divisor below 2.2250738585072014E-308 is a zero for Excel.
+        /// </summary>
+        internal static OneOf<double, XLError> Divide(double dividend, double divisor)
+        {
+            if (divisor == 0 || double.IsSubnormal(divisor))
+                return XLError.DivisionByZero;
+
+            return ToZeroIfSubnormal(RegisterMath.Divide(dividend, divisor));
+        }
+
+        /// <summary>
         /// Excel compares only the first 16 bits of a positive number with zero. They are all zero below 2^-1026.
         /// </summary>
         private static readonly double MinPositive = Math.ScaleB(1, -1026);
