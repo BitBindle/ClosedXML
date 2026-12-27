@@ -21,9 +21,9 @@ namespace ClosedXML.Excel.CalcEngine
         // what patterns Excel uses for which cultures.
         private static readonly ConcurrentDictionary<CultureInfo, (string[] DatePatterns, string[] Patterns, string[] PatternsWithSeconds)> CultureSpecificPatterns = new();
 
-        private static readonly string[] TimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t" };
+        private static readonly string[] TimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t", "h tt" };
 
-        // The hour can be without minutes, e.g. "6 PM" or "6 P". The comparison with Excel has it only for the English letters.
+        // The hour can be without minutes, e.g. "6 PM" or "6 P". The single letter is only English.
         private static readonly string[] InvariantTimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t", "h tt", "h t" };
 
         /// <summary>
@@ -110,7 +110,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Parse a time with <c>AM</c> or <c>PM</c>. A space must be before these letters. A decimal separator can be after them,
-        /// e.g. <c>6 pm.</c>
+        /// e.g. <c>6 pm.</c> The point can also be there if it is the separator of a date, e.g. in German.
         /// </summary>
         public static bool TryParseTimeOfDay(string s, CultureInfo c, out DateTime timeOfDay)
         {
@@ -119,13 +119,17 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
 
             var text = s.AsSpan().TrimEnd();
-            if (DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
+
+            // Excel does not read the Dutch letters "a.m." and "p.m.".
+            if (c.TwoLetterISOLanguageName != "nl" && DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
                 return true;
 
             // Some languages have a point in their own letters, e.g. "p. m.".
             var decimalSeparator = c.NumberFormat.NumberDecimalSeparator;
             if (text.EndsWith(decimalSeparator))
                 text = text[..^decimalSeparator.Length].TrimEnd();
+            else if (text.EndsWith('.') && c.DateTimeFormat.DateSeparator == ".")
+                text = text[..^1].TrimEnd();
 
             // .NET reads the single letter "A" or "P" only as a capital letter.
             Span<char> upperText = stackalloc char[text.Length];

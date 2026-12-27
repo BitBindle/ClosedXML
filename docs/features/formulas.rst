@@ -400,7 +400,12 @@ The functions read their arguments as Excel does:
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
-* A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``.
+* A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
+* The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
+  accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign.
+* Chinese, Japanese, Korean and Thai cultures accept the English names of the months, e.g. ``"15 March 2024"*1``.
+* Japanese and traditional Chinese cultures accept a time with ``時``, ``分`` and ``秒``. Korean cultures accept ``시``, ``분`` and
+  ``초``. Japanese cultures also accept a date with an era, e.g. ``"令和6年4月1日"*1`` and ``"R6.4.1"*1``.
 * The ASCII percent sign is valid in each culture. A culture of .NET can have other separators for a currency than for a
   number, e.g. ``de-AT``. A text can then have the separators of both.
 

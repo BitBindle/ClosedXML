@@ -89,7 +89,7 @@ internal static class DateTextParser
                 : TryGetNumericDateOfTwoFields(fields, order, timeProvider, out date);
         }
 
-        return TryGetDateWithMonthName(fields, order, timeProvider, out date);
+        return TryGetDateWithMonthName(fields, order, LocalNumberText.IsEastAsian(culture), timeProvider, out date);
     }
 
     private static bool TryGetNumericDate(ReadOnlySpan<Field> fields, FieldOrder order, out (int Year, int Month, int Day) date)
@@ -141,7 +141,7 @@ internal static class DateTextParser
                TryCreate(GetYear(yearField), monthField.Value, 1, out date);
     }
 
-    private static bool TryGetDateWithMonthName(ReadOnlySpan<Field> fields, FieldOrder order, TimeProvider timeProvider, out (int Year, int Month, int Day) date)
+    private static bool TryGetDateWithMonthName(ReadOnlySpan<Field> fields, FieldOrder order, bool isEastAsian, TimeProvider timeProvider, out (int Year, int Month, int Day) date)
     {
         date = default;
         var (first, second) = (fields[0], fields[1]);
@@ -157,7 +157,8 @@ internal static class DateTextParser
 
             if (fields.Length == 3)
             {
-                return order == FieldOrder.MonthDayYear && second.IsShort && !fields[2].IsMonthName &&
+                // The East Asian languages have the year first, but Excel accepts "Jan 1, 2026".
+                return (order == FieldOrder.MonthDayYear || isEastAsian) && second.Separator != ' ' && second.IsShort && !fields[2].IsMonthName &&
                        TryCreate(GetYear(fields[2]), first.Value, second.Value, out date);
             }
 
@@ -175,6 +176,10 @@ internal static class DateTextParser
         }
 
         if (!first.IsShort || !second.IsMonthName || (fields.Length == 3 && fields[2].IsMonthName))
+            return false;
+
+        // Excel accepts "1 Jan, 2020" only if the month is not before the day.
+        if (second.Separator == ',' && (order == FieldOrder.MonthDayYear || isEastAsian))
             return false;
 
         var year = fields.Length == 3 ? GetYear(fields[2]) : GetClockYear(timeProvider);
@@ -246,7 +251,7 @@ internal static class DateTextParser
         if (rest.Length < text.Length)
             separator = ' ';
 
-        if (rest[0] is '/' or '-' or ',' || (rest[0] == '.' && culture.DateTimeFormat.DateSeparator == "."))
+        if (rest[0] is '/' or '-' or ',' || (rest[0] == '.' && culture.DateTimeFormat.DateSeparator.StartsWith('.')))
         {
             separator = rest[0] == '.' ? '/' : rest[0];
             hasPoint |= rest[0] == '.';
@@ -270,7 +275,7 @@ internal static class DateTextParser
     {
         month = 0;
         length = 0;
-        var names = GetMonthNames(culture.DateTimeFormat);
+        var names = GetMonthNames(culture);
         for (var i = 0; i < names.Length; ++i)
         {
             if (!CanHaveSameStart(names[i], text))
@@ -278,7 +283,7 @@ internal static class DateTextParser
 
             if (culture.CompareInfo.IsPrefix(text, names[i], CompareOptions.IgnoreCase, out var nameLength) && nameLength > length && !ContinuesName(text, nameLength))
             {
-                month = (i / NameForms) + 1;
+                month = GetMonth(i);
                 length = nameLength;
             }
         }
@@ -304,18 +309,22 @@ internal static class DateTextParser
         if (name.IsEmpty)
             return 0;
 
-        var names = GetMonthNames(culture.DateTimeFormat);
+        var names = GetMonthNames(culture);
         var compareInfo = culture.CompareInfo;
         var result = 0;
         var isAmbiguous = false;
-        for (var month = 1; month <= 12; ++month)
+
+        // Thai accepts only the complete English names.
+        var isThai = culture.TwoLetterISOLanguageName == "th";
+        for (var i = 0; i < names.Length; i += NameForms)
         {
-            var forms = names.AsSpan((month - 1) * NameForms, NameForms);
+            var month = GetMonth(i);
+            var forms = names.AsSpan(i, NameForms);
             var abbreviation = forms[1].AsSpan().TrimEnd('.');
             if (CanHaveSameStart(abbreviation, name) && compareInfo.Compare(abbreviation, name, CompareOptions.IgnoreCase) == 0)
                 return month;
 
-            if (name.Length >= minLength && (IsStart(forms[0], name) || IsStart(forms[2], name)))
+            if (name.Length >= minLength && !(isThai && i >= 12 * NameForms) && (IsStart(forms[0], name) || IsStart(forms[2], name)))
             {
                 isAmbiguous = result != 0;
                 result = month;
@@ -329,14 +338,30 @@ internal static class DateTextParser
     }
 
     /// <summary>
+    /// Get the number of the month from the index in <see cref="GetMonthNames"/>.
+    /// </summary>
+    private static int GetMonth(int index) => (index / NameForms % 12) + 1;
+
+    /// <summary>
     /// Get the forms of the names of all months. Each month has <see cref="NameForms"/> items: the name, the short name, and both in
     /// the form for a date with a day. This form can have a different start, e.g. <c>de març</c> in Catalan. A form is empty, if it
-    /// has only ASCII digits.
+    /// has only ASCII digits. The East Asian languages and Thai also have the English names.
     /// </summary>
-    private static string[] GetMonthNames(DateTimeFormatInfo format)
+    private static string[] GetMonthNames(CultureInfo culture)
     {
+        var hasEnglishNames = LocalNumberText.IsEastAsian(culture) || culture.TwoLetterISOLanguageName == "th";
+
         // The names of the other formats can change.
-        return format.IsReadOnly ? MonthNames.GetValue(format, Create) : Create(format);
+        var format = culture.DateTimeFormat;
+        if (!format.IsReadOnly)
+            return CreateAll(format, hasEnglishNames);
+
+        return hasEnglishNames
+            ? MonthNames.GetValue(format, static x => CreateAll(x, hasEnglishNames: true))
+            : MonthNames.GetValue(format, Create);
+
+        static string[] CreateAll(DateTimeFormatInfo format, bool hasEnglishNames) =>
+            hasEnglishNames ? [.. Create(format), .. Create(DateTimeFormatInfo.InvariantInfo)] : Create(format);
 
         static string[] Create(DateTimeFormatInfo format)
         {

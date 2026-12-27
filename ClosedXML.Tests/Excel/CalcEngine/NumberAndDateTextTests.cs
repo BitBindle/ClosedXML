@@ -176,7 +176,7 @@ public class NumberAndDateTextTests
     [TestCase("de-DE", "1. Mai 2020", 43952)]
     [TestCase("de-DE", "1 March 2020", null)]
     [TestCase("en-GB", "1 March 2020", 43891)]
-    [TestCase("ja-JP", "1 March 2020", null)]
+    [TestCase("ja-JP", "1 March 2020", 43891)]
     // The first number is the day in en-GB. Two numbers are a day and a month, or else a month and a year.
     [TestCase("en-GB", "1/3", 46082)]
     [TestCase("en-GB", "13/1", 46035)]

@@ -294,13 +294,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (string.IsNullOrWhiteSpace(text) || text.Length > MaxNumberTextLength)
                 return XLError.IncompatibleValue;
 
-            // Each number, percent, fraction, date and time has an ASCII digit. A text without a
-            // digit is not a number. This check also stops texts such as 'Infinity' or 'NaN'.
+            // Each number, percent, fraction, date and time has a digit. A text without a digit is not a number. This check also
+            // stops texts such as 'Infinity' or 'NaN'. The spaces of the text are important for a date.
+            var dateText = text;
+            text = LocalNumberText.ToAscii(text, culture);
+
+            // The digits, the separators and the date patterns depend on the locale, also when the text is not a number.
+            CalculationRecorder.Current?.LocaleIfDigit(dateText);
             if (text.AsSpan().IndexOfAnyInRange('0', '9') < 0)
                 return XLError.IncompatibleValue;
-
-            // The separators and the date patterns depend on the locale, also when the text is not a number.
-            CalculationRecorder.Current?.Locale();
 
             // Numbers without a symbol. This is the faster check.
             // Format 1 '0'
@@ -320,7 +322,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (NumberTextParser.TryParse(text, culture, out var result))
                 return result;
 
-            if (ToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out var serialDateTime))
+            if (ToSerialDateTime(dateText, culture, timeProvider, use1904DateSystem, out var serialDateTime))
                 return serialDateTime;
 
             return XLError.IncompatibleValue;
@@ -516,15 +518,33 @@ namespace ClosedXML.Excel.CalcEngine
         public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
             serialDateTime = default;
-            if (text.Length > MaxNumberTextLength)
+            if (text.Length > MaxNumberTextLength || !LocalNumberText.HasDateSpaces(text, culture))
                 return false;
 
             // The date patterns and the names of the months depend on the locale.
             CalculationRecorder.Current?.LocaleIfDigit(text);
+            text = RemoveHyphenAfterTime(LocalNumberText.ReplaceWords(LocalNumberText.ToAscii(text, culture), culture));
 
             return TryParseDate(text, culture, timeProvider, use1904DateSystem, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||
                    TryParseDateAndTime(text, culture, timeProvider, use1904DateSystem, out serialDateTime);
+        }
+
+        /// <summary>
+        /// Replace a hyphen after a time with a space. Excel ignores it at the end of a text, e.g. <c>1:30-</c>, and it can be between
+        /// a time and a date, e.g. <c>1:30-5-5</c>.
+        /// </summary>
+        private static string RemoveHyphenAfterTime(string text)
+        {
+            var colon = text.LastIndexOf(':');
+            if (colon < 0)
+                return text;
+
+            var hyphen = text.IndexOf('-', colon);
+            if (hyphen < 0 || text.AsSpan(colon + 1, hyphen - colon - 1).Trim(' ').ContainsAnyExceptInRange('0', '9'))
+                return text;
+
+            return string.Concat(text.AsSpan(0, hyphen), " ", text.AsSpan(hyphen + 1)).TrimEnd(' ');
         }
 
         /// <summary>
