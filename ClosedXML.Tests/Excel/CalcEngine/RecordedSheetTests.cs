@@ -116,6 +116,8 @@ public class RecordedSheetTests
     [TestCase("FLOOR.MATH(0,A1)", XLError.DivisionByZero)]
     [TestCase("FLOOR.PRECISE(-8.1,A1)", XLError.DivisionByZero)]
     [TestCase("POWER(A1,0)", XLError.NumberInvalid)]
+    [TestCase("A1^0", XLError.NumberInvalid)] // Not recorded
+    [TestCase("SERIESSUM(A1,0,1,{1,2})", 1d)]
     [Issue("339")]
     public void Function_uses_zero_for_a_number_with_less_than_53_bits(string formula, object expected)
     {

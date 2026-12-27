@@ -273,6 +273,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// Raise a number to a power for the operator <c>^</c> and for <c>POWER</c>. For the exponent 0, Excel uses zero for a
+        /// very small positive number. <c>SERIESSUM</c> does not do this.
+        /// </summary>
+        internal static OneOf<double, XLError> Power(double value, double power)
+        {
+            return power == 0 && IsZeroAsLogical(value) ? XLError.NumberInvalid : Pow(value, power);
+        }
+
+        /// <summary>
         /// Raise a number to a power. A negative number has a real power also for the reciprocal of an odd whole number, e.g.
         /// <c>(-8)^(1/3)</c>.
         /// </summary>
@@ -282,12 +291,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </remarks>
         internal static OneOf<double, XLError> Pow(double value, double power)
         {
-            // The exponent 0 also has no result for a very small positive number.
-            if (power == 0)
-                return IsZeroAsLogical(value) ? XLError.NumberInvalid : 1;
-
-            if (value == 0 && power < 0)
-                return XLError.DivisionByZero;
+            if (value == 0 && power <= 0)
+                return power == 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
 
             // Excel uses the exponent of 10 as a signed number of 32 bits, so POWER(10,4294967068) is 1E-228.
             var size = Math.Abs(power);

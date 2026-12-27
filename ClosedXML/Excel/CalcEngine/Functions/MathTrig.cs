@@ -948,7 +948,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Power(CalcContext ctx, double x, double y)
         {
-            return XLMath.Pow(x, y).Match<ScalarValue>(static power => power, static error => error);
+            return XLMath.Power(x, y).Match<ScalarValue>(static power => power, static error => error);
         }
 
         private static AnyValue Product(CalcContext ctx, Span<AnyValue> args)
