@@ -76,7 +76,11 @@ internal sealed class TextFormat
         // A larger number can have more than 15 digits before the decimal separator.
         const double maxExact = 1e15;
         if (value is not double number)
-            return _format.Format(value, culture, use1904DateSystem, _resolver);
+        {
+            // Excel does not use the fourth section for a text, if the section has a part of a date.
+            var formattedText = _format.Format(value, culture, use1904DateSystem, _resolver);
+            return _dateParts.Any(date => formattedText.Contains(date.Part.Placeholder)) ? value.ToString()! : formattedText;
+        }
 
         // The library adds a minus sign only to digits.
         if (_isLiteral && number < 0)
@@ -99,6 +103,10 @@ internal sealed class TextFormat
 
         foreach (var (part, format) in _dateParts)
             text = text.Replace(part.Placeholder.ToString(), FormatDatePart(part, format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
+
+        // For the library, a format with only these parts is a text, so it does not add a minus sign.
+        if (number < 0 && _dateParts.Count > 0 && !_hasSections && !_format.IsDateTimeFormat && !_format.IsTimeSpanFormat)
+            text = "-" + text;
 
         return _literalSlash == default ? text : text.Replace(_literalSlash, '/');
     }
@@ -230,7 +238,7 @@ internal sealed class TextFormat
     /// Create the format.
     /// </summary>
     /// <param name="text">The text of the format.</param>
-    /// <param name="culture">The culture of the format. The names and the letters <c>a</c> and <c>g</c> depend on it.</param>
+    /// <param name="culture">The culture of the format. The names, the letters of a date and the separators depend on it.</param>
     /// <returns>The format, or null if Excel does not accept the text.</returns>
     internal static TextFormat? TryCreate(string text, CultureInfo culture)
     {
@@ -424,18 +432,28 @@ internal sealed class TextFormat
     /// </summary>
     private static void AppendLetterA(StringBuilder result, ref Section section, ReadOnlySpan<char> token, CultureInfo culture)
     {
-        var length = token.Length;
-        var isYear = culture.TwoLetterISOLanguageName is "es" or "fr" or "it" or "pt";
-        if (length < (isYear ? 2 : 3))
+        if (!IsDateLetterA(token, culture))
         {
             result.Append('"').Append(token).Append('"');
             return;
         }
 
+        var length = token.Length;
+        var isYear = IsLetterAYear(culture);
         section.HasDate = true;
         AppendSeparator(result);
         result.Append(isYear ? 'y' : 'd', isYear && length > 2 ? 4 : Math.Min(length, 4));
     }
+
+    /// <summary>
+    /// Is the token a part of a date with the letter <c>a</c>?
+    /// </summary>
+    internal static bool IsDateLetterA(ReadOnlySpan<char> token, CultureInfo culture)
+    {
+        return token[0] is 'a' or 'A' && IsRepeated(token) && token.Length >= (IsLetterAYear(culture) ? 2 : 3);
+    }
+
+    private static bool IsLetterAYear(CultureInfo culture) => culture.TwoLetterISOLanguageName is "es" or "fr" or "it" or "pt";
 
     /// <summary>
     /// End a part of a date or of a time with an empty text. Without it, the library reads the next letters as the same part, if the
