@@ -25,6 +25,8 @@ public class ExternalLinkCopyTests
     private const string PathType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath";
     private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
+    private const string XmlStart = """<?xml version="1.0" encoding="utf-8"?>""";
+
     private static readonly Link BookA = new("a.xlsx", GetBook(
         """<definedName name="Rate" refersTo="='My Sheet'!$A$1"/><definedName name="Rate" refersTo="=Sheet1!$A$2" sheetId="0"/><definedName name="Bad" refersTo="=Sheet1!$A$1" sheetId="9"/>""",
         """
@@ -36,7 +38,9 @@ public class ExternalLinkCopyTests
         <sheetData sheetId="1"><row r="1"><cell r="A1"><v>10</v></cell></row></sheetData>
         """));
 
-    private static readonly Link Dde = new(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b"/></externalLink>""");
+    private static readonly Link Dde = new(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b" /></externalLink>""");
+
+    private static readonly Link Ole = new("data.docx", """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><oleLink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1" progId="Word.Document.12"><oleItems><oleItem name="'" /></oleItems></oleLink></externalLink>""", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject");
 
     private static readonly Link BookB = new("b.xlsx", GetBook(
         "",
@@ -626,9 +630,128 @@ public class ExternalLinkCopyTests
     }
 
     [Test]
-    public void Link_without_a_workbook_keeps_its_number()
+    [Issue("423")]
+    public void Copy_keeps_the_link_to_data_of_a_different_program()
+    {
+        using var source = Load(Dde, BookA, Ole);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[2]Sheet1!A1";
+        source.Worksheet(1).Cell("A2").FormulaA1 = "[1]!Item";
+        source.Worksheet(1).Cell("A3").FormulaA1 = "[3]!Item+[1]!Item";
+        using var stream = new MemoryStream();
+        using (var target = new XLWorkbook())
+        {
+            source.Worksheet(1).CopyTo(target);
+            source.Worksheet(1).CopyTo(target, "Second");
+            foreach (var sheet in target.Worksheets)
+            {
+                Assert.AreEqual("[1]Sheet1!A1", sheet.Cell("A1").FormulaA1);
+                Assert.AreEqual("[2]!Item", sheet.Cell("A2").FormulaA1);
+                Assert.AreEqual("[3]!Item+[2]!Item", sheet.Cell("A3").FormulaA1);
+            }
+
+            target.SaveAs(stream);
+
+            // The next save has the links in its source.
+            target.Save();
+
+            // The validation writes the links in a different form, so it has its own file.
+            using var validated = new MemoryStream();
+            target.SaveAs(validated, validate: true);
+        }
+
+        CollectionAssert.AreEqual(new[] { "a.xlsx", "", "data.docx" }, GetFiles(stream));
+        CollectionAssert.AreEqual(new[] { XmlStart + Dde.Content, XmlStart + Ole.Content }, ReadLinks(stream).Skip(1));
+
+        // The links of the file are equal to the links of the source.
+        using var loaded = new XLWorkbook(stream);
+        loaded.Worksheet(1).Cell("B1").CopyFrom(source.Worksheet(1).Cell("A3"));
+        Assert.AreEqual("[3]!Item+[2]!Item", loaded.Worksheet(1).Cell("B1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("423")]
+    public void Copy_does_not_use_a_different_link_to_the_same_program()
     {
         using var source = Load(Dde);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
+        using var target = Load(new Link(null, Dde.Content.Replace("\"b\"", "\"c\"")), Ole);
+
+        source.Worksheet(1).CopyTo(target, "Copy");
+
+        Assert.AreEqual("[3]!Item", target.Worksheet("Copy").Cell("A1").FormulaA1);
+    }
+
+    [Test]
+    [Issue("423")]
+    public void Path_of_a_copied_link_to_a_different_program_is_absolute_in_a_different_folder()
+    {
+        using var file = new TemporaryFile();
+        File.WriteAllBytes(file.Path, CreateFile(Ole).ToArray());
+        using var source = new XLWorkbook(file.Path);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
+        using var target = new XLWorkbook();
+        using var stream = new MemoryStream();
+
+        source.Worksheet(1).CopyTo(target);
+        target.SaveAs(stream, validate: true);
+
+        CollectionAssert.AreEqual(new[] { new Uri(Path.Combine(Path.GetDirectoryName(file.Path)!, "data.docx")).AbsoluteUri }, GetFiles(stream));
+    }
+
+    // The workbooks have the same relative path, but it is a different file for each folder.
+    [TestCase("Jan", "data.docx", "Feb", "data.docx", 2)]
+    [TestCase("Jan", "data.docx", "Feb", "../Jan/data.docx", 1)]
+    [TestCase("Jan", "data.docx", "Jan", "data.docx", 1)]
+    [TestCase("Jan", "../data.docx", "Feb", "../data.docx", 1)]
+    [Issue("423")]
+    public void Copy_uses_the_link_of_the_target_only_for_the_same_file(string sourceFolder, string sourcePath, string targetFolder, string targetPath, int expectedNumber)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var source = Open(sourceFolder, "source.xlsx", sourcePath);
+            source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
+            using var target = Open(targetFolder, "target.xlsx", targetPath);
+
+            source.Worksheet(1).CopyTo(target, "Copy");
+
+            Assert.AreEqual($"[{expectedNumber}]!Item", target.Worksheet("Copy").Cell("A1").FormulaA1);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+
+        XLWorkbook Open(string folder, string fileName, string path)
+        {
+            var file = Path.Combine(root.CreateSubdirectory(folder).FullName, fileName);
+            File.WriteAllBytes(file, CreateFile(Ole with { Path = path }).ToArray());
+            return new XLWorkbook(file);
+        }
+    }
+
+    [Test]
+    [Issue("423")]
+    public void Second_copy_after_a_save_uses_the_link_of_the_first_copy()
+    {
+        using var sourceFile = new TemporaryFile();
+        using var targetFile = new TemporaryFile();
+        File.WriteAllBytes(sourceFile.Path, CreateFile(Ole).ToArray());
+        using var source = new XLWorkbook(sourceFile.Path);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
+        using var target = new XLWorkbook();
+        source.Worksheet(1).CopyTo(target);
+        target.SaveAs(targetFile.Path);
+
+        source.Worksheet(1).CopyTo(target, "Second");
+
+        Assert.AreEqual("[1]!Item", target.Worksheet("Second").Cell("A1").FormulaA1);
+    }
+
+    [Test]
+    public void Link_that_is_not_readable_keeps_its_number()
+    {
+        using var source = Load(new Link(null, "<other/>"));
         source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
         using var target = new XLWorkbook();
 
@@ -640,21 +763,20 @@ public class ExternalLinkCopyTests
         Assert.IsEmpty(GetPaths(stream));
     }
 
-    // A workbook from a template is a new file, so the save writes all links. A link that ClosedXML can't write stops it, because
-    // a later link would have the wrong number.
+    // A workbook from a template is a new file, so the save writes all links.
     [TestCase(false, "a.xlsx;b.xlsx")]
-    [TestCase(true, "")]
-    public void Workbook_from_a_template_keeps_its_links(bool startsWithUnknownLink, string expected)
+    [TestCase(true, ";a.xlsx")]
+    public void Workbook_from_a_template_keeps_its_links(bool startsWithDdeLink, string expected)
     {
         using var file = new TemporaryFile();
-        using (var stream = CreateFile(startsWithUnknownLink ? [Dde, BookA] : [BookA, BookB]))
+        using (var stream = CreateFile(startsWithDdeLink ? [Dde, BookA] : [BookA, BookB]))
             File.WriteAllBytes(file.Path, stream.ToArray());
 
         using var wb = XLWorkbook.OpenFromTemplate(file.Path);
         using var saved = new MemoryStream();
         wb.SaveAs(saved, validate: true);
 
-        Assert.AreEqual(expected, string.Join(";", GetPaths(saved)));
+        Assert.AreEqual(expected, string.Join(";", GetFiles(saved).Select(static x => x.Split(' ')[0])));
     }
 
     private static string GetBook(string names, string sheets)
@@ -704,7 +826,11 @@ public class ExternalLinkCopyTests
             var part = workbookPart.AddNewPart<ExternalWorkbookPart>();
             using var content = new MemoryStream(Encoding.UTF8.GetBytes(link.Content));
             part.FeedData(content);
-            if (link.Path is not null)
+            if (link.RelationshipType is not null)
+            {
+                part.AddExternalRelationship(link.RelationshipType, new Uri(link.Path, UriKind.Relative), "rId1");
+            }
+            else if (link.Path is not null)
             {
                 part.AddExternalRelationship(PathType, new Uri(link.Path, UriKind.Relative), "rId1");
                 part.AddExternalRelationship(PathType, new Uri("https://example.com/a.xlsx"), "rId2");
@@ -729,6 +855,31 @@ public class ExternalLinkCopyTests
             .ToList();
     }
 
+    /// <summary>
+    /// Get the files of all links in the order of their numbers. A link can have no file or more than one file.
+    /// </summary>
+    private static List<string> GetFiles(Stream stream)
+    {
+        using var document = SpreadsheetDocument.Open(stream, false);
+        return GetLinkParts(document).Select(part => string.Join(' ', part.ExternalRelationships.Select(x => x.Uri.OriginalString))).ToList();
+    }
+
+    private static List<string> ReadLinks(Stream stream)
+    {
+        using var document = SpreadsheetDocument.Open(stream, false);
+        return GetLinkParts(document).Select(static part =>
+        {
+            using var reader = new StreamReader(part.GetStream());
+            return reader.ReadToEnd();
+        }).ToList();
+    }
+
+    private static IEnumerable<OpenXmlPart> GetLinkParts(SpreadsheetDocument document)
+    {
+        var workbookPart = document.WorkbookPart!;
+        return workbookPart.Workbook!.Descendants<ExternalReference>().Select(x => workbookPart.GetPartById(x.Id!.Value!));
+    }
+
     private static string ReadSheet(Stream stream)
     {
         using var document = SpreadsheetDocument.Open(stream, false);
@@ -742,5 +893,5 @@ public class ExternalLinkCopyTests
         return reader.ReadToEnd();
     }
 
-    private sealed record Link(string Path, string Content);
+    private sealed record Link(string Path, string Content, string RelationshipType = null);
 }

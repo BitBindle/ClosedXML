@@ -487,7 +487,7 @@ namespace ClosedXML.Excel
                 context.DynamicArrayMetaIndex = DynamicArrayMetadata.EnsureIndex(workbookPart, context);
 
             WorkbookPartWriter.GenerateContent(workbookPart, this, options, context);
-            ExternalLinkWriter.Write(workbookPart, ExternalBooks, context);
+            ExternalLinkWriter.Write(workbookPart, ExternalBooks, ProgramLinks, context);
 
             var workbookStylesPart = workbookPart.WorkbookStylesPart ??
                                      workbookPart.AddNewPart<WorkbookStylesPart>(
