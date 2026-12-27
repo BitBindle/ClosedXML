@@ -260,7 +260,7 @@ public class FunctionsTests
     [TestCase("VDB(2400,300,1000,0,10)", "Depreciation.Vdb")]
     [TestCase("COUPDAYS(1,2958465,4,1)", "Securities.CoupDays")]
     [TestCase("DURATION(91,2958465,0.05,0.07,4)", "Securities.Duration")]
-    [TestCase("ODDFPRICE(2,2958465,1,2958373,0.05,0.05,100,4,1)", "Securities.OddFPrice")]
+    [TestCase("ODDFPRICE(200,2958465,1,2958373,0.05,0.05,100,4,1)", "Securities.OddFPrice")]
     [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)", "Securities.OddLPrice")]
     [TestCase("PRICEDISC(1,2958465,0.05,100,1)", "Securities.PriceDisc")]
     [TestCase("YIELD(91,2958465,0.05,97,100,4)", "Securities.Yield")]
