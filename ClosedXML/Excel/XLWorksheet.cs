@@ -2957,24 +2957,15 @@ namespace ClosedXML.Excel
             return true;
         }
 
-        internal void DeleteColumn(int columnNumber)
+        /// <summary>
+        /// Delete rows and move the rows below them up. The caller moves the cells.
+        /// </summary>
+        internal void DeleteRows(int firstRow, int numberOfRows)
         {
-            Internals.ColumnsCollection.Remove(columnNumber);
-            Internals.ColumnsCollection.ShiftColumnsLeft(columnNumber);
-        }
+            Internals.RowsCollection.DeleteRows(firstRow, numberOfRows);
 
-        internal void DeleteRow(int rowNumber)
-        {
-            Internals.RowsCollection.Remove(rowNumber);
-
-            var rowsToMove = new List<Int32>(Internals.RowsCollection.Where(c => c.Key > rowNumber).Select(c => c.Key).OrderBy(r => r));
-            foreach (int row in rowsToMove)
-            {
-                Internals.RowsCollection.Add(row - 1, Worksheet.Internals.RowsCollection[row]);
-                Internals.RowsCollection.Remove(row);
-
-                Internals.RowsCollection[row - 1].SetRowNumber(row - 1);
-            }
+            // The other comments keep the row above them.
+            Internals.CellsCollection.LimitRowOffsetsOfComments(firstRow);
         }
 
         /// <summary>

@@ -101,6 +101,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes this range and shifts the surrounding cells accordingly.
         /// </summary>
+        /// <remarks>
+        /// A moved cell keeps its visible format. A delete of full rows with a shift up moves the rows with their properties,
+        /// for example the height. A delete of full columns with a shift to the left does the same for the columns.
+        /// </remarks>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
