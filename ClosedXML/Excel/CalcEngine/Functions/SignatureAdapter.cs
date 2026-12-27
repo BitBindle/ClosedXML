@@ -1246,7 +1246,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     scalarCollections.Add(GetNonBlankScalars(arg, ctx));
                 }
 
-                // A range can have only blank cells, but not each argument can be one blank cell.
+                // The result is an error if each argument is one blank cell. A range can have only blank cells.
                 if (hasOnlyBlankCells)
                     return XLError.IncompatibleValue;
 
