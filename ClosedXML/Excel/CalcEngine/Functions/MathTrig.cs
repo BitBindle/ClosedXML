@@ -1115,8 +1115,16 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var coefScalar in coefficients)
             {
                 ctx.ThrowIfCancelled();
-                if (!coefScalar.TryPickNumberOrBlank(out var coef, out var error))
+
+                // Excel skips a blank cell. The next coefficient uses its power.
+                if (coefScalar.IsBlank)
+                    continue;
+
+                if (!coefScalar.TryPickNumber(out var coef, out var error))
                     return error;
+
+                if (!double.IsFinite(exponent))
+                    return XLError.NumberInvalid;
 
                 // Excel ignores the root of a negative number, also the cube root that POWER has.
                 if (input >= 0 || exponent == Math.Truncate(exponent))
@@ -1366,7 +1374,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the sum without the correction of a last result that is almost zero.
         /// </summary>
-        internal static AnyValue SumExact(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        internal static AnyValue SumWithoutCorrection(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             return tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error) ? sum.Total : error;
         }
@@ -1392,7 +1400,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             tally.Add(area, criteria);
 
-            return SumExact(ctx, new[] { sumRange }, tally);
+            return SumWithoutCorrection(ctx, new[] { sumRange }, tally);
         }
 
         private static AnyValue SumIfs(CalcContext ctx, AnyValue sumRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
@@ -1419,7 +1427,7 @@ namespace ClosedXML.Excel.CalcEngine
                 tally.Add(selectionArea, criteria);
             }
 
-            return SumExact(ctx, new[] { sumRange }, tally);
+            return SumWithoutCorrection(ctx, new[] { sumRange }, tally);
         }
 
         /// <summary>
