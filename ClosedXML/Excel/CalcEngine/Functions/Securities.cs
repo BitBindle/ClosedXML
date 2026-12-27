@@ -86,6 +86,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var start = issueDate > lastPeriodStart ? issueDate : lastPeriodStart;
             var periods = dayCount.GetDays(start, settlementDate) / dayCount.GetPeriodLength(schedule.GetDate(-1), firstInterestDate, couponsPerYear);
+            var coupon = Multiply(par, Divide(rate, couponsPerYear));
             if (lastPeriodStart > issueDate)
             {
                 var firstPeriod = schedule.GetIndex(issueDate);
@@ -93,20 +94,25 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (firstPeriodStart.Year < MinYear)
                     return XLError.NumberInvalid;
 
-                var fullPeriods = lastPeriod - firstPeriod;
-                if (issueDate > firstPeriodStart)
+                var isFirstPeriodFull = !(issueDate > firstPeriodStart);
+
+                // Excel does not count the full periods if calc_method is FALSE. Its documentation says something different.
+                // It adds the periods from the last one to the first one, and this order has an effect on the rounding errors.
+                var fullPeriods = fromIssue ? lastPeriod - firstPeriod - (isFirstPeriodFull ? 0 : 1) : 0;
+                for (var i = 0; i < fullPeriods; i++)
+                {
+                    ctx.ThrowIfCancelled();
+                    periods += 1;
+                }
+
+                if (!isFirstPeriodFull)
                 {
                     var firstPeriodEnd = schedule.GetDate(firstPeriod + 1);
                     periods += dayCount.GetDays(issueDate, firstPeriodEnd) / dayCount.GetQuasiPeriodLength(firstPeriodStart, firstPeriodEnd, couponsPerYear);
-                    fullPeriods--;
                 }
-
-                // Excel does not count the full periods if calc_method is FALSE. Its documentation says something different.
-                if (fromIssue)
-                    periods += fullPeriods;
             }
 
-            return par * rate / couponsPerYear * periods;
+            return ToZeroIfNotNormal(RegisterMath.Multiply(coupon, periods));
         }
 
         private static ScalarValue AccrIntM(CalcContext ctx, double issue, double settlement, double rate, double par, double basis)
@@ -117,7 +123,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rate <= 0 || par <= 0)
                 return XLError.NumberInvalid;
 
-            return par * rate * term.GetYears(ctx);
+            var years = RegisterMath.Divide(term.Days, term.GetYearLength(ctx));
+            return ToZeroIfNotNormal(RegisterMath.Multiply(Multiply(par, rate), years));
         }
 
         private static ScalarValue CoupDayBs(CalcContext ctx, double settlement, double maturity, double frequency, double basis)
@@ -185,9 +192,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (price <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            // Excel does not divide by the years, but multiplies by the reciprocal.
-            var periodsPerYear = RegisterMath.Divide(term.DayCount.GetYearLength(ctx, term.Start, term.End), term.DayCount.GetDays(term.Start, term.End));
-            return RegisterMath.Multiply(RegisterMath.Subtract(1, RegisterMath.Divide(price, redemption)), periodsPerYear);
+            return RegisterMath.Multiply(RegisterMath.Subtract(1, RegisterMath.Divide(price, redemption)), term.GetPeriodsPerYear(ctx));
         }
 
         private static ScalarValue Duration(CalcContext ctx, double settlement, double maturity, double couponRate, double yield, double frequency, double basis)
@@ -198,7 +203,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (couponRate < 0 || yield < 0)
                 return XLError.NumberInvalid;
 
-            return GetDuration(ctx, period, couponRate, yield);
+            return TryGetDuration(ctx, period, couponRate, yield, out var duration) ? duration : XLError.NumberInvalid;
         }
 
         private static ScalarValue MDuration(CalcContext ctx, double settlement, double maturity, double couponRate, double yield, double frequency, double basis)
@@ -209,41 +214,52 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (couponRate < 0 || yield < 0)
                 return XLError.NumberInvalid;
 
-            return GetDuration(ctx, period, couponRate, yield) / (1 + yield / period.Frequency);
+            if (!TryGetDuration(ctx, period, couponRate, yield, out var duration))
+                return XLError.NumberInvalid;
+
+            return Divide(duration, GetPeriodGrowth(period, yield));
         }
+
+        private static double GetPeriodGrowth(CouponPeriod period, double yield) => RegisterMath.Add(1, RegisterMath.Divide(yield, period.Frequency));
 
         /// <summary>
         /// Get the Macaulay duration. It is the average time of the payments in years. The weight of a payment is its
         /// present value.
         /// </summary>
-        private static double GetDuration(CalcContext ctx, CouponPeriod period, double couponRate, double yield)
+        /// <returns><c>false</c> if the growth of a payment is too large for a double.</returns>
+        private static bool TryGetDuration(CalcContext ctx, CouponPeriod period, double couponRate, double yield, out double duration)
         {
-            // The common factor of all present values has no effect on the average, so the first weight is 1.
-            var timeToFirstCoupon = period.TimeToEnd;
-            var timeToMaturity = timeToFirstCoupon + period.CouponCount - 1;
+            duration = 0;
+            var growth = GetPeriodGrowth(period, yield);
 
-            // The weight of the redemption can be too small for a double, so there would be no weight at all.
-            if (couponRate == 0)
-                return timeToMaturity / period.Frequency;
-
-            var coupon = 100 * couponRate / period.Frequency;
-            var discount = 1 / (1 + yield / period.Frequency);
-            var weight = 1.0;
+            // This order of the steps has no overflow of the coupon rate for 100 times the face value.
+            var coupon = RegisterMath.Multiply(100d / period.Frequency, couponRate);
             var weights = 0.0;
             var weightedTimes = 0.0;
             for (var i = 0; i < period.CouponCount; i++)
             {
                 ctx.ThrowIfCancelled();
-                if (i > 0)
-                    weight *= discount;
+                var time = RegisterMath.Add(period.TimeToEnd, i);
+                if (!XLMath.Pow(growth, time).TryPickT0(out var couponGrowth, out _))
+                    return false;
 
-                weights += coupon * weight;
-                weightedTimes += coupon * weight * (timeToFirstCoupon + i);
+                var weight = Divide(coupon, couponGrowth);
+                weights = RegisterMath.Add(weights, weight);
+
+                // A coupon that is due now can have an infinite weight. The product is not a number then.
+                if (time != 0)
+                    weightedTimes = RegisterMath.Add(weightedTimes, Multiply(time, weight));
             }
 
-            weights += 100 * weight;
-            weightedTimes += 100 * weight * timeToMaturity;
-            return weightedTimes / weights / period.Frequency;
+            // Excel calculates this time in a different way, so it can have a different rounding error than the last coupon.
+            var maturityTime = RegisterMath.Subtract(RegisterMath.Add(period.TimeToEnd, period.CouponCount), 1);
+            if (!XLMath.Pow(growth, maturityTime).TryPickT0(out var maturityGrowth, out _))
+                return false;
+
+            weightedTimes = RegisterMath.Add(weightedTimes, RegisterMath.Divide(RegisterMath.Multiply(maturityTime, 100), maturityGrowth));
+            weights = RegisterMath.Add(weights, RegisterMath.Divide(100, maturityGrowth));
+            duration = RegisterMath.Divide(RegisterMath.Divide(weightedTimes, weights), period.Frequency);
+            return true;
         }
 
         private static ScalarValue IntRate(CalcContext ctx, double settlement, double maturity, double investment, double redemption, double basis)
@@ -254,7 +270,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (investment <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            return (redemption - investment) / investment / term.GetYears(ctx);
+            return GetSimpleYield(ctx, term, investment, redemption);
+        }
+
+        /// <summary>
+        /// Get the annual yield of a security that pays no interest before the maturity.
+        /// </summary>
+        private static double GetSimpleYield(CalcContext ctx, Term term, double price, double redemption)
+        {
+            return RegisterMath.Multiply(RegisterMath.Divide(RegisterMath.Subtract(redemption, price), price), term.GetPeriodsPerYear(ctx));
         }
 
         private static ScalarValue OddFPrice(CalcContext ctx, double settlement, double maturity, double issue, double firstCoupon, double rate, double yield, double redemption, double frequency, double basis)
@@ -389,11 +413,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!OddLastPeriod.Create(ctx, settlement, maturity, lastInterest, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
-            if (rate < 0 || yield < 0)
+            if (rate < 0 || yield < 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            var coupon = 100 * rate / period.Frequency;
-            return (redemption + coupon * period.Length) / (1 + yield / period.Frequency * period.Remaining) - coupon * period.Accrued;
+            var coupon = MultiplyOrZero(100, rate, period.Frequency);
+            var payment = ToZeroIfNotFinite(RegisterMath.Add(ToZeroIfNotNormal(RegisterMath.Multiply(period.Length, coupon)), redemption));
+            var growth = ToZeroIfNotFinite(RegisterMath.Add(MultiplyOrZero(period.Remaining, yield, period.Frequency), 1));
+            var accrued = ToZeroIfNotNormal(RegisterMath.Multiply(period.Accrued, coupon));
+            return ToZeroIfNotFinite(RegisterMath.Subtract(ToZeroIfNotNormal(RegisterMath.Divide(payment, growth)), accrued));
         }
 
         private static ScalarValue OddLYield(CalcContext ctx, double settlement, double maturity, double lastInterest, double rate, double price, double redemption, double frequency, double basis)
@@ -401,12 +428,22 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!OddLastPeriod.Create(ctx, settlement, maturity, lastInterest, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
-            if (rate < 0 || price <= 0)
+            if (rate < 0 || price <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            var coupon = 100 * rate / period.Frequency;
-            var paid = price + coupon * period.Accrued;
-            return (redemption + coupon * period.Length - paid) / paid * period.Frequency / period.Remaining;
+            var coupon = MultiplyOrZero(100, rate, period.Frequency);
+            var payment = ToZeroIfNotFinite(RegisterMath.Add(ToZeroIfNotNormal(RegisterMath.Multiply(period.Length, coupon)), redemption));
+            var paid = ToZeroIfNotFinite(RegisterMath.Add(ToZeroIfNotNormal(RegisterMath.Multiply(period.Accrued, coupon)), price));
+            var gain = ToZeroIfNotNormal(RegisterMath.Divide(ToZeroIfNotFinite(RegisterMath.Subtract(payment, paid)), paid));
+            return ToZeroIfNotNormal(RegisterMath.Multiply(gain, ToZeroIfNotNormal(RegisterMath.Divide(period.Frequency, period.Remaining))));
+        }
+
+        /// <summary>
+        /// Get <c>x * y / divisor</c>. The result of each step is zero if it is too small or too large.
+        /// </summary>
+        private static double MultiplyOrZero(double x, double y, double divisor)
+        {
+            return ToZeroIfNotNormal(RegisterMath.Divide(ToZeroIfNotNormal(RegisterMath.Multiply(x, y)), divisor));
         }
 
         private static ScalarValue Price(CalcContext ctx, double settlement, double maturity, double rate, double yield, double redemption, double frequency, double basis)
@@ -437,7 +474,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (discount <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            return redemption - discount * redemption * term.GetYears(ctx);
+            var amount = Divide(RegisterMath.Multiply(Multiply(discount, redemption), term.Days), term.GetYearLength(ctx));
+            return RegisterMath.Subtract(redemption, amount);
         }
 
         private static ScalarValue PriceMat(CalcContext ctx, double settlement, double maturity, double issue, double rate, double yield, double basis)
@@ -445,14 +483,18 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!InterestAtMaturity.Create(ctx, settlement, maturity, issue, basis).TryPickT0(out var term, out var error))
                 return error;
 
-            // Excel does not accept a settlement at the issue date. Its documentation does not say this.
-            if (Math.Truncate(issue) == Math.Truncate(settlement))
-                return XLError.NumberInvalid;
-
             if (rate < 0 || yield < 0)
                 return XLError.NumberInvalid;
 
-            return 100 * ((1 + term.Total * rate) / (1 + term.Remaining * yield) - term.Accrued * rate);
+            var payment = RegisterMath.Add(100, GetInterest(term.Total));
+            var growth = RegisterMath.Add(1, ToZeroIfNotNormal(RegisterMath.Multiply(RegisterMath.Divide(term.Remaining, term.YearLength), yield)));
+            return RegisterMath.Subtract(RegisterMath.Divide(payment, growth), GetInterest(term.Accrued));
+
+            double GetInterest(double days)
+            {
+                var interest = ToZeroIfNotNormal(RegisterMath.Multiply(RegisterMath.Divide(days, term.YearLength), rate));
+                return ToZeroIfNotFinite(RegisterMath.Multiply(interest, 100));
+            }
         }
 
         private static ScalarValue Received(CalcContext ctx, double settlement, double maturity, double investment, double discount, double basis)
@@ -461,11 +503,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return error;
 
             // The discount can't take the full amount.
-            var remainder = 1 - discount * term.GetYears(ctx);
+            var remainder = RegisterMath.Subtract(1, RegisterMath.Divide(RegisterMath.Multiply(discount, term.Days), term.GetYearLength(ctx)));
             if (investment <= 0 || discount <= 0 || remainder <= 0)
                 return XLError.NumberInvalid;
 
-            return investment / remainder;
+            return RegisterMath.Divide(investment, remainder);
         }
 
         private static ScalarValue TBillEq(CalcContext ctx, double settlement, double maturity, double discount)
@@ -473,19 +515,34 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!GetTreasuryBillDays(ctx, settlement, maturity).TryPickT0(out var days, out var error))
                 return error;
 
-            var price = 1 - discount * days / 360;
-            if (discount <= 0 || price <= 0)
+            if (discount <= 0)
                 return XLError.NumberInvalid;
 
-            // The documentation has only the formula for a bill of a half year or less. A longer bill is equivalent to a
-            // bond that pays interest after a half year. The yield is the positive root of a quadratic equation.
+            // The documentation has only the formula for a bill of a half year or less.
             const int halfYear = 182;
             if (days <= halfYear)
-                return 365 * discount / (360 - discount * days);
+            {
+                var divisor = RegisterMath.Subtract(360, RegisterMath.Multiply(discount, days));
+                var yield = RegisterMath.Divide(RegisterMath.Multiply(365, discount), divisor);
 
-            var years = days / (days == 366 ? 366.0 : 365.0);
-            var periodYears = 2 * years - 1;
-            return 2 * (Math.Sqrt(years * years - periodYears * (1 - 1 / price)) - years) / periodYears;
+                // Excel returns zero also for a division by zero.
+                if (!double.IsFinite(yield))
+                    return 0;
+
+                return divisor < 0 ? XLError.NumberInvalid : yield;
+            }
+
+            var price = RegisterMath.Subtract(100, RegisterMath.Divide(RegisterMath.Multiply(RegisterMath.Multiply(discount, 100), days), 360));
+            if (!(price > 0))
+                return XLError.NumberInvalid;
+
+            // A longer bill is equivalent to a bond that pays interest after a half year. The yield is the positive root of a
+            // quadratic equation.
+            var years = RegisterMath.Divide(days, days == 366 ? 366 : 365);
+            var periodYears = RegisterMath.Subtract(RegisterMath.Multiply(2, years), 1);
+            var loss = RegisterMath.Subtract(1, RegisterMath.Divide(1, RegisterMath.Divide(price, 100)));
+            var root = RegisterMath.Sqrt(RegisterMath.Subtract(RegisterMath.Multiply(years, years), RegisterMath.Multiply(periodYears, loss)));
+            return RegisterMath.Divide(RegisterMath.Subtract(root, years), RegisterMath.Subtract(years, 0.5));
         }
 
         private static ScalarValue TBillPrice(CalcContext ctx, double settlement, double maturity, double discount)
@@ -493,8 +550,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!GetTreasuryBillDays(ctx, settlement, maturity).TryPickT0(out var days, out var error))
                 return error;
 
-            var price = 100 * (1 - discount * days / 360);
-            if (discount <= 0 || price <= 0)
+            var loss = ToZeroIfNotFinite(RegisterMath.Multiply(discount, days));
+            var price = RegisterMath.Multiply(100, RegisterMath.Subtract(1, RegisterMath.Divide(loss, 360)));
+            if (discount <= 0 || price < 0)
                 return XLError.NumberInvalid;
 
             return price;
@@ -505,21 +563,25 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!GetTreasuryBillDays(ctx, settlement, maturity).TryPickT0(out var days, out var error))
                 return error;
 
-            if (price <= 0 || days == 0)
+            if (price <= 0)
                 return XLError.NumberInvalid;
 
-            return (100 - price) / price * 360 / days;
+            var gain = RegisterMath.Divide(RegisterMath.Subtract(100, price), price);
+            return ToZeroIfNotFinite(RegisterMath.Multiply(gain, RegisterMath.Divide(360, days)));
         }
 
         /// <summary>
         /// Get the number of days from the settlement to the maturity of a Treasury bill. It has a term of one year or less.
         /// </summary>
+        /// <remarks>
+        /// A bill from February 29 can end on March 1 of the next year. In the last year of Excel, there is no next year.
+        /// </remarks>
         private static OneOf<int, XLError> GetTreasuryBillDays(CalcContext ctx, double settlement, double maturity)
         {
             if (!TryGetDate(ctx, settlement, out DateParts settlementDate) || !TryGetDate(ctx, maturity, out DateParts maturityDate))
                 return XLError.IncompatibleValue;
 
-            if (settlementDate > maturityDate || maturityDate > settlementDate.AddMonths(12))
+            if (!(maturityDate > settlementDate) || settlementDate.Year == DateTime.MaxValue.Year || maturityDate.SerialDate > settlementDate.GetAnniversary(1).SerialDate)
                 return XLError.NumberInvalid;
 
             return maturityDate.SerialDate - settlementDate.SerialDate;
@@ -557,7 +619,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (price <= 0 || redemption <= 0)
                 return XLError.NumberInvalid;
 
-            return (redemption - price) / price / term.GetYears(ctx);
+            return GetSimpleYield(ctx, term, price, redemption);
         }
 
         private static ScalarValue YieldMat(CalcContext ctx, double settlement, double maturity, double issue, double rate, double price, double basis)
@@ -568,8 +630,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rate < 0 || price <= 0)
                 return XLError.NumberInvalid;
 
-            var paid = price / 100 + term.Accrued * rate;
-            return (1 + term.Total * rate - paid) / paid / term.Remaining;
+            var paid = ToZeroIfNotFinite(RegisterMath.Add(ToZeroIfNotNormal(RegisterMath.Divide(price, 100)), GetInterest(term.Accrued)));
+            var payment = ToZeroIfNotFinite(RegisterMath.Add(1, GetInterest(term.Total)));
+            var gain = ToZeroIfNotNormal(RegisterMath.Divide(ToZeroIfNotFinite(RegisterMath.Subtract(payment, paid)), paid));
+            return ToZeroIfNotNormal(RegisterMath.Multiply(gain, ToZeroIfNotNormal(RegisterMath.Divide(term.YearLength, term.Remaining))));
+
+            double GetInterest(double days)
+            {
+                return ToZeroIfNotNormal(RegisterMath.Multiply(ToZeroIfNotNormal(RegisterMath.Divide(days, term.YearLength)), rate));
+            }
         }
 
         private static SecurityPayments GetPayments(CouponPeriod period, double coupon, double rate, double redemption)
@@ -600,6 +669,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// Some steps of Excel also continue with zero after a result that is too large or not a number.
         /// </summary>
         private static double ToZeroIfNotNormal(double number) => double.IsNormal(number) ? number : 0;
+
+        /// <summary>
+        /// Excel keeps a small result of a sum.
+        /// </summary>
+        /// <inheritdoc cref="ToZeroIfNotNormal"/>
+        private static double ToZeroIfNotFinite(double number) => double.IsFinite(number) ? number : 0;
 
         private static bool TryGetFrequency(double frequency, out int couponsPerYear)
         {
@@ -636,7 +711,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return new Term(startDate, endDate, dayCount);
             }
 
-            internal double GetYears(CalcContext ctx) => DayCount.GetDays(Start, End) / DayCount.GetYearLength(ctx, Start, End);
+            internal int Days => DayCount.GetDays(Start, End);
+
+            internal double GetYearLength(CalcContext ctx) => DayCount.GetYearLength(ctx, Start, End);
+
+            /// <summary>
+            /// Get the reciprocal of the years. Excel does not divide by the years, but multiplies by this number.
+            /// </summary>
+            internal double GetPeriodsPerYear(CalcContext ctx) => RegisterMath.Divide(GetYearLength(ctx), Days);
 
             /// <summary>
             /// Get the full years from the start and the days after the last full year. <c>YIELD</c> uses them for its first
@@ -648,23 +730,22 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if ((End.Month, End.Day).CompareTo((Start.Month, Start.Day)) < 0)
                     fullYears--;
 
-                // February 29 becomes March 1 in the other years.
-                var lastAnniversary = DateParts.From(new DateParts(Start.Year + fullYears, Start.Month, 1).SerialDate + Start.Day - 1);
-                return RegisterMath.Add(fullYears, RegisterMath.Divide(DayCount.GetDays(lastAnniversary, End), DayCount.GetLastYearLength(End)));
+                return RegisterMath.Add(fullYears, RegisterMath.Divide(DayCount.GetDays(Start.GetAnniversary(fullYears), End), DayCount.GetLastYearLength(End)));
             }
         }
 
         /// <summary>
-        /// The times in years of a security that pays interest at maturity.
+        /// The number of days of a security that pays interest at maturity.
         /// </summary>
-        /// <param name="Total">The time from the issue to the maturity.</param>
-        /// <param name="Accrued">The time from the issue to the settlement.</param>
-        private readonly record struct InterestAtMaturity(double Total, double Accrued)
+        /// <param name="Total">The days from the issue to the maturity.</param>
+        /// <param name="Accrued">The days from the issue to the settlement.</param>
+        /// <param name="YearLength">The days of a year.</param>
+        private readonly record struct InterestAtMaturity(int Total, int Accrued, double YearLength)
         {
             /// <summary>
-            /// The time from the settlement to the maturity.
+            /// The days from the settlement to the maturity.
             /// </summary>
-            internal double Remaining => Total - Accrued;
+            internal int Remaining => Total - Accrued;
 
             internal static OneOf<InterestAtMaturity, XLError> Create(CalcContext ctx, double settlement, double maturity, double issue, double basis)
             {
@@ -675,14 +756,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return error;
 
                 var (settlementDate, maturityDate, dayCount) = term;
-                if (issueDate > settlementDate)
+
+                // Excel does not accept a settlement at the issue date. Its documentation does not say this.
+                if (!(settlementDate > issueDate))
                     return XLError.NumberInvalid;
 
                 // All times use the year of the time from the issue to the settlement.
-                var yearLength = dayCount.GetYearLength(ctx, issueDate, settlementDate);
                 return new InterestAtMaturity(
-                    dayCount.GetDays(issueDate, maturityDate) / yearLength,
-                    dayCount.GetDays(issueDate, settlementDate) / yearLength);
+                    dayCount.GetDays(issueDate, maturityDate),
+                    dayCount.GetDays(issueDate, settlementDate),
+                    dayCount.GetYearLength(ctx, issueDate, settlementDate));
             }
         }
 

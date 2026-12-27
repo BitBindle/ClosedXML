@@ -71,7 +71,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             var integer = Math.Truncate(fractionalDollar);
-            return integer + (fractionalDollar - integer) * scale / denominator;
+            return RegisterMath.Add(integer, RegisterMath.Divide(RegisterMath.Multiply(fractionalDollar - integer, scale), denominator));
         }
 
         private static ScalarValue DollarFr(CalcContext ctx, double decimalDollar, double fraction)
@@ -80,7 +80,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             var integer = Math.Truncate(decimalDollar);
-            return integer + (decimalDollar - integer) * denominator / scale;
+            return RegisterMath.Add(integer, RegisterMath.Divide(RegisterMath.Multiply(decimalDollar - integer, denominator), scale));
         }
 
         /// <summary>
@@ -90,9 +90,20 @@ namespace ClosedXML.Excel.CalcEngine
         private static bool TryGetDollarFraction(double fraction, out double denominator, out double scale, out XLError error)
         {
             denominator = Math.Truncate(fraction);
-            scale = Math.Pow(10, Math.Ceiling(Math.Log10(denominator)));
+            scale = 0;
             error = fraction < 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
-            return denominator >= 1;
+            if (!(denominator >= 1))
+                return false;
+
+            // There is no larger power of ten.
+            const int maxExponent = 308;
+            var exponent = Math.Ceiling(ElementaryMath.Log10(denominator));
+            error = XLError.NumberInvalid;
+            if (exponent > maxExponent)
+                return false;
+
+            scale = XLMath.PowOfTen((int)exponent);
+            return true;
         }
 
         private static ScalarValue Effect(CalcContext ctx, double nominalRate, double periodsPerYear)
@@ -101,8 +112,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (nominalRate <= 0 || periodsPerYear < 1)
                 return XLError.NumberInvalid;
 
-            var rate = Math.Pow(1 + nominalRate / periodsPerYear, periodsPerYear) - 1;
-            return double.IsInfinity(rate) ? XLError.NumberInvalid : rate;
+            var growth = RegisterMath.Add(1, RegisterMath.Divide(nominalRate, periodsPerYear));
+            return XLMath.Pow(growth, periodsPerYear).TryPickT0(out var yearGrowth, out _) ? RegisterMath.Subtract(yearGrowth, 1) : XLError.NumberInvalid;
         }
 
         private static AnyValue Fv(double rate, double numberOfPayments, double pmt, double presentValue, double type)
@@ -158,30 +169,73 @@ namespace ClosedXML.Excel.CalcEngine
             // Without an income, the full amount of the payments is lost and Excel returns -100%. Its documentation has the
             // error #DIV/0! for this case.
             var cashFlows = state.Values;
-            if (cashFlows.Count < 2 || !cashFlows.Exists(static x => x < 0))
+            if (cashFlows.Count < 2)
                 return XLError.DivisionByZero;
 
-            // The payments use the finance rate to the first period, the income uses the reinvest rate to the last period.
-            var lastPeriod = cashFlows.Count - 1;
-            var payments = 0.0;
-            var income = 0.0;
-            for (var i = 0; i <= lastPeriod; i++)
+            // The payments use the finance rate, the income uses the reinvest rate. Both sums are for the time of the first amount.
+            var reinvestGrowth = RegisterMath.Add(1, reinvestRate);
+            var payments = new DiscountedSum(RegisterMath.Add(1, financeRate));
+            var income = new DiscountedSum(reinvestGrowth);
+            XLError? lastError = null;
+            foreach (var amount in cashFlows)
             {
-                if (cashFlows[i] < 0)
-                    payments += cashFlows[i] / Math.Pow(1 + financeRate, i);
+                ctx.ThrowIfCancelled();
+
+                // Excel reads all amounts and returns the last error.
+                if (amount < 0)
+                    payments = AddAmount(payments, amount);
                 else
-                    income += cashFlows[i] * Math.Pow(1 + reinvestRate, lastPeriod - i);
+                    income = AddAmount(income, amount);
+
+                payments = GoToNextPeriod(payments);
+                income = GoToNextPeriod(income);
             }
 
-            // A rate of -100% has no present value.
-            if (double.IsInfinity(payments))
+            if (lastError is { } cashFlowError)
+                return cashFlowError;
+
+            var presentPayments = XLMath.ToZeroIfSubnormal(payments.Sum);
+            if (reinvestGrowth == 0 || presentPayments == 0)
                 return XLError.DivisionByZero;
 
-            var rate = Math.Pow(-income / payments, 1.0 / lastPeriod) - 1;
-            if (double.IsNaN(rate) || double.IsInfinity(rate))
-                return XLError.DivisionByZero;
+            var futureIncome = Multiply(income.Sum, XLMath.ToZeroIfSubnormal(income.Growth));
+            if (!double.IsFinite(futureIncome))
+                return XLError.NumberInvalid;
 
-            return rate;
+            var ratio = Divide(-Divide(futureIncome, reinvestGrowth), presentPayments);
+            var lastPeriod = cashFlows.Count - 1;
+            if (ratio < 0 && lastPeriod % 2 == 0)
+                return XLError.NumberInvalid;
+
+            var root = GetRoot(Math.Abs(ratio), lastPeriod);
+            return RegisterMath.Subtract(ratio < 0 ? -root : root, 1);
+
+            DiscountedSum AddAmount(DiscountedSum sum, double amount)
+            {
+                var next = sum.Add(amount, out var amountError);
+                lastError = amountError ?? lastError;
+                return next;
+            }
+
+            DiscountedSum GoToNextPeriod(DiscountedSum sum)
+            {
+                var next = sum.GoToNextPeriod();
+                if (double.IsFinite(sum.Growth) && !double.IsFinite(next.Growth))
+                    lastError = XLError.NumberInvalid;
+
+                return next;
+            }
+
+            static double GetRoot(double number, int degree)
+            {
+                return degree switch
+                {
+                    1 => number,
+                    2 => RegisterMath.Sqrt(number),
+                    _ when number == 0 => 0,
+                    _ => RegisterMath.Exp(RegisterMath.Multiply(RegisterMath.Divide(1, degree), ElementaryMath.Log(number))),
+                };
+            }
         }
 
         private static ScalarValue Nominal(CalcContext ctx, double effectiveRate, double periodsPerYear)
@@ -190,7 +244,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (effectiveRate <= 0 || periodsPerYear < 1)
                 return XLError.NumberInvalid;
 
-            return (Math.Pow(1 + effectiveRate, 1 / periodsPerYear) - 1) * periodsPerYear;
+            var yearGrowth = RegisterMath.Add(1, effectiveRate);
+            return XLMath.Pow(yearGrowth, RegisterMath.Divide(1, periodsPerYear)).TryPickT0(out var growth, out _)
+                ? RegisterMath.Multiply(periodsPerYear, RegisterMath.Subtract(growth, 1))
+                : XLError.NumberInvalid;
         }
 
         private static AnyValue Nper(double rate, double pmt, double presentValue, double futureValue, double type)
@@ -198,34 +255,45 @@ namespace ClosedXML.Excel.CalcEngine
             if (rate == 0.0)
             {
                 if (pmt == 0.0)
-                    return XLError.NumberInvalid;
+                    return XLError.DivisionByZero;
 
-                return -(presentValue + futureValue) / pmt;
+                return XLMath.ToZeroIfSubnormal(RegisterMath.Divide(-RegisterMath.Add(futureValue, presentValue), pmt));
             }
 
-            if (rate <= -1)
+            // A very small rate has no growth.
+            var periodGrowth = RegisterMath.Add(1, rate);
+            if (periodGrowth == 1)
+                return XLError.DivisionByZero;
+
+            if (periodGrowth <= 0)
                 return XLError.NumberInvalid;
 
             if (type != 0.0)
-                pmt *= (1 + rate);
+                pmt = Multiply(pmt, periodGrowth);
 
             // (1 + rate)^nper = (pmt - fv * rate) / (pv * rate + pmt)
-            var growth = (pmt - futureValue * rate) / (presentValue * rate + pmt);
-            if (!(growth > 0) || double.IsInfinity(growth))
+            var divisor = XLMath.ToZeroIfSubnormal(RegisterMath.Add(pmt, Multiply(presentValue, rate)));
+            var growth = RegisterMath.Divide(RegisterMath.Subtract(pmt, Multiply(futureValue, rate)), divisor);
+            if (!(growth > 0) || !double.IsNormal(growth))
                 return XLError.NumberInvalid;
 
-            return Math.Log(growth) / Math.Log(1 + rate);
+            return RegisterMath.Divide(ElementaryMath.Log(growth), ElementaryMath.Log(periodGrowth));
         }
 
         private static AnyValue Npv(CalcContext ctx, double rate, AnyValue[] values)
         {
-            if (rate == -1)
+            var growth = RegisterMath.Add(1, rate);
+            if (growth == 0)
                 return XLError.DivisionByZero;
 
-            if (!TallyNumbers.Default.Tally(ctx, values, new NpvState(rate, 0, 0)).TryPickT0(out var state, out var error))
+            if (!TallyNumbers.Default.Tally(ctx, values, new DiscountedSum(growth)).TryPickT0(out var state, out var error))
                 return error;
 
-            return state.Sum;
+            if (state.Error is { } sumError)
+                return sumError;
+
+            // The first amount is at the end of the first period.
+            return Divide(state.Sum, growth);
         }
 
         private static ScalarValue PDuration(CalcContext ctx, double rate, double presentValue, double futureValue)
@@ -233,7 +301,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (rate <= 0 || presentValue <= 0 || futureValue <= 0)
                 return XLError.NumberInvalid;
 
-            return (Math.Log(futureValue) - Math.Log(presentValue)) / XLMath.LogOnePlus(rate);
+            // A very small rate has no growth.
+            var growth = RegisterMath.Add(1, rate);
+            if (growth == 1)
+                return XLError.DivisionByZero;
+
+            return RegisterMath.Divide(RegisterMath.Subtract(ElementaryMath.Log(futureValue), ElementaryMath.Log(presentValue)), ElementaryMath.Log(growth));
         }
 
         private static AnyValue Pmt(double rate, double numberOfPayments, double presentValue, double futureValue, double type)
@@ -263,13 +336,30 @@ namespace ClosedXML.Excel.CalcEngine
             if (numberOfPeriods <= 0)
                 return XLError.NumberInvalid;
 
-            if (presentValue == futureValue)
-                return 0;
+            if (futureValue == 0)
+                return presentValue == 0 ? 0 : -1;
 
-            if (presentValue == 0)
+            if (presentValue == 0 || (presentValue < 0) != (futureValue < 0))
                 return XLError.NumberInvalid;
 
-            return Math.Pow(futureValue / presentValue, 1 / numberOfPeriods) - 1;
+            if (double.IsSubnormal(presentValue) || double.IsSubnormal(numberOfPeriods))
+                return XLError.DivisionByZero;
+
+            var growth = Divide(futureValue, presentValue);
+            if (growth == 0)
+                return -1;
+
+            if (numberOfPeriods != 1)
+            {
+                // Excel does not use the square root for two periods, although POWER does.
+                var exponent = RegisterMath.Multiply(RegisterMath.Divide(1, numberOfPeriods), ElementaryMath.Log(growth));
+                if (!double.IsFinite(growth) || !double.IsFinite(exponent))
+                    return XLError.NumberInvalid;
+
+                growth = RegisterMath.Exp(exponent);
+            }
+
+            return RegisterMath.Subtract(growth, 1);
         }
 
         private static ScalarValue Sln(CalcContext ctx, double cost, double salvage, double life)
@@ -362,12 +452,16 @@ namespace ClosedXML.Excel.CalcEngine
             // The present value of all amounts after the first one. Its sign is opposite to the sign of the first amount.
             double GetPresentValue(double rate)
             {
+                var growth = RegisterMath.Add(1, rate);
                 var sum = 0.0;
                 for (var i = first + 1; i < cashFlows.Count; i++)
                 {
                     ctx.ThrowIfCancelled();
                     var (amount, years) = cashFlows[i];
-                    sum += amount / Math.Pow(1 + rate, years - firstYears);
+                    if (!XLMath.Pow(growth, years - firstYears).TryPickT0(out var amountGrowth, out _))
+                        return double.NaN;
+
+                    sum = RegisterMath.Add(sum, Divide(amount, amountGrowth));
                 }
 
                 return firstAmount < 0 ? sum : -sum;
@@ -383,11 +477,16 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetDatedCashFlows(ctx, values, dates, isXnpv: true).TryPickT0(out var cashFlows, out var error))
                 return error;
 
-            var sum = 0.0;
-            foreach (var (amount, years) in cashFlows)
+            var growth = RegisterMath.Add(1, rate);
+            var sum = cashFlows.Count > 0 ? cashFlows[0].Amount : 0;
+            for (var i = 1; i < cashFlows.Count; i++)
             {
                 ctx.ThrowIfCancelled();
-                sum += amount / Math.Pow(1 + rate, years);
+                var (amount, years) = cashFlows[i];
+                if (!XLMath.Pow(growth, years).TryPickT0(out var amountGrowth, out _))
+                    return XLError.NumberInvalid;
+
+                sum = RegisterMath.Add(sum, Divide(amount, amountGrowth));
             }
 
             return sum;
@@ -438,7 +537,7 @@ namespace ClosedXML.Excel.CalcEngine
                 if ((isXnpv && date < firstDate) || cashFlows.Count == amounts.Count)
                     return XLError.NumberInvalid;
 
-                cashFlows.Add((amounts[cashFlows.Count], (date - firstDate) / 365));
+                cashFlows.Add((amounts[cashFlows.Count], RegisterMath.Divide(date - firstDate, 365)));
             }
 
             if (cashFlows.Count != amounts.Count)
@@ -452,9 +551,67 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
-        private readonly record struct NpvState(double Rate, double Sum, int Period) : ITallyState<NpvState>
+        /// <summary>
+        /// A product or a quotient that is too small for a double is zero in Excel. See also <see cref="RegisterMath"/>.
+        /// </summary>
+        private static double Multiply(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(x, y));
+
+        /// <inheritdoc cref="Multiply"/>
+        private static double Divide(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, y));
+
+        /// <summary>
+        /// The sum of the amounts, divided by the growth from the first amount.
+        /// </summary>
+        /// <param name="PeriodGrowth">The growth of one period.</param>
+        private readonly record struct DiscountedSum(double PeriodGrowth) : ITallyState<DiscountedSum>
         {
-            public NpvState Tally(double number) => new(Rate, Sum + number / Math.Pow(1 + Rate, Period + 1), Period + 1);
+            internal double Sum { get; private init; }
+
+            /// <summary>
+            /// The growth from the first amount to the next one.
+            /// </summary>
+            internal double Growth { get; private init; } = 1;
+
+            /// <summary>
+            /// The first error of an amount. A division by zero replaces a sum that is too large.
+            /// </summary>
+            internal XLError? Error { get; private init; }
+
+            public DiscountedSum Tally(double number)
+            {
+                var next = Add(number, out var error);
+                if (Error is null || error == XLError.DivisionByZero)
+                    next = next with { Error = error ?? Error };
+
+                return next.GoToNextPeriod();
+            }
+
+            internal DiscountedSum Add(double amount, out XLError? error)
+            {
+                error = null;
+                var divisor = XLMath.ToZeroIfSubnormal(Growth);
+                if (divisor == 0 || !double.IsFinite(divisor))
+                {
+                    error = XLError.DivisionByZero;
+                    return this;
+                }
+
+                var presentValue = Divide(amount, divisor);
+                if (!double.IsFinite(presentValue))
+                {
+                    error = XLError.NumberInvalid;
+                    return this;
+                }
+
+                // Only the amount that makes the sum too large has an error, not the next ones.
+                var sum = RegisterMath.Add(Sum, presentValue);
+                if (double.IsFinite(Sum) && !double.IsFinite(sum))
+                    error = XLError.NumberInvalid;
+
+                return this with { Sum = sum };
+            }
+
+            internal DiscountedSum GoToNextPeriod() => this with { Growth = RegisterMath.Multiply(Growth, PeriodGrowth) };
         }
     }
 }
