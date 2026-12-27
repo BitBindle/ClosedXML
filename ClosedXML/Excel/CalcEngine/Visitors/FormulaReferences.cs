@@ -137,12 +137,13 @@ internal class FormulaReferences
         public override object? StructureReference(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area,
             ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
         {
-            context.Tables.Add(table.ToString());
+            var tableName = table.ToString();
+            context.Tables.Add(tableName);
 
             // TODO: Temporary placeholder, extract range detection from CalculationVisitor
             // The first column is empty for a reference to the whole table.
             if (!firstColumn.IsEmpty)
-                context.StructuredReferences.Add((table.ToString(), firstColumn.ToString(), context._formula.Substring(range.Start, range.End - range.Start)));
+                context.StructuredReferences.Add((tableName, firstColumn.ToString(), context._formula.Substring(range.Start, range.End - range.Start)));
 
             return base.StructureReference(context, range, table, area, firstColumn, lastColumn);
         }

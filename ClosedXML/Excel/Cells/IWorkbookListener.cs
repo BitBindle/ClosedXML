@@ -19,8 +19,8 @@ internal interface IWorkbookListener
     void OnSheetRenamed(string oldSheetName, string newSheetName);
 
     /// <summary>
-    /// The workbook deletes a sheet. Each component changes its references to the sheet to <c>#REF!</c>. The workbook does
-    /// not call the method for the components of the deleted sheet.
+    /// The workbook deletes a sheet. Each component changes its references to the sheet, see <see cref="DeletedSheetVisitor"/>. The
+    /// workbook does not call the method for the components of the deleted sheet.
     /// </summary>
     /// <param name="visitor">The visitor that changes the formulas. It has the name of the deleted sheet.</param>
     void OnSheetDeleted(DeletedSheetVisitor visitor);

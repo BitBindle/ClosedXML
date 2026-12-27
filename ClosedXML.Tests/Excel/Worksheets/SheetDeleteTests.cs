@@ -51,6 +51,7 @@ public class SheetDeleteTests
         ws.Cell("C5").FormulaA1 = formula;
         ws.Cell("C6").FormulaA1 = "SUM(FromTable)";
         ws.Cell("C7").CreateDataValidation().Decimal.EqualTo("=SUM(Src[A])");
+        ws.Cell("C8").AddConditionalFormat().WhenIsTrue("SUM(Src[A])>1").Font.SetBold();
         wb.DefinedNames.Add("FromTable", "Src[A]");
         wb.DefinedNames.Add("Kept", "Keep[A]");
 
@@ -61,6 +62,7 @@ public class SheetDeleteTests
         Assert.AreEqual("SUM(FromTable)", ws.Cell("C6").FormulaA1);
         Assert.AreEqual(XLError.CellReference, ws.Cell("C6").Value);
         Assert.AreEqual("SUM(#REF!)", ws.Cell("C7").GetDataValidation().Value.TrimStart('='));
+        Assert.AreEqual("SUM(#REF!)>1", ws.ConditionalFormats.Single().Values.Single().Value.Value);
         Assert.AreEqual("#REF!", wb.DefinedName("FromTable")!.RefersTo);
         Assert.AreEqual("Keep[A]", wb.DefinedName("Kept")!.RefersTo);
     }
