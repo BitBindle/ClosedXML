@@ -121,7 +121,7 @@ internal static class NumberTextParser
     }
 
     /// <summary>
-    /// Parse the digits. A percent sign decreases the exponent by 2. So the result is the nearest number of the text, and the
+    /// Parse the digits. A percent sign decreases the exponent by 2. So Excel converts the digits only one time, and the
     /// digits can have the exponent 308.
     /// </summary>
     private static bool TryParseAmount(ReadOnlySpan<char> text, bool isPercent, bool hasCurrency, CultureInfo culture, Span<char> buffer, out double number, out ReadOnlySpan<char> amount)
