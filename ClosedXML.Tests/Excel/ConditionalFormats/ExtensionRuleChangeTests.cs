@@ -26,6 +26,14 @@ public class ExtensionRuleChangeTests
                                       "<x14:cfvo type=\"num\"><xm:f>Source!$A$1</xm:f></x14:cfvo><x14:cfvo type=\"max\"/>" +
                                       "<x14:color rgb=\"FFFF0000\"/><x14:color rgb=\"FF00FF00\"/></x14:colorScale></x14:cfRule>";
 
+    private const string DataBar = "<x14:cfRule type=\"dataBar\" priority=\"1\" id=\"" + FirstId + "\"><x14:dataBar>" +
+                                   "<x14:cfvo type=\"num\"><xm:f>Source!$A$1</xm:f></x14:cfvo><x14:cfvo type=\"max\"/>" +
+                                   "<x14:fillColor rgb=\"FFFF0000\"/></x14:dataBar></x14:cfRule>";
+
+    private const string IconSet = "<x14:cfRule type=\"iconSet\" priority=\"1\" id=\"" + FirstId + "\"><x14:iconSet iconSet=\"3Stars\">" +
+                                   "<x14:cfvo type=\"percent\"><xm:f>0</xm:f></x14:cfvo><x14:cfvo type=\"num\"><xm:f>Source!$A$1</xm:f></x14:cfvo>" +
+                                   "<x14:cfvo type=\"percent\"><xm:f>67</xm:f></x14:cfvo></x14:iconSet></x14:cfRule>";
+
     [TestCaseSource(nameof(GetChanges))]
     public void Rule_follows_a_change_of_the_workbook(string areas, string formula, Action<IXLWorksheet, IXLWorksheet> change, string expected)
     {
@@ -118,15 +126,17 @@ public class ExtensionRuleChangeTests
         Assert.AreEqual("A1:A9 _x005F_x0042_!$A$1=1", GetRules(saved));
     }
 
-    [Test]
-    public void Thresholds_of_a_color_scale_follow_a_change()
+    [TestCase(ColorScale, "A1:A9 New!$A$1")]
+    [TestCase(DataBar, "A1:A9 New!$A$1")]
+    [TestCase(IconSet, "A1:A9 0,New!$A$1,67")]
+    public void Thresholds_follow_a_change(string rule, string expected)
     {
-        using var file = CreateFile(CreateFormatting(ColorScale, "A1:A9"));
+        using var file = CreateFile(CreateFormatting(rule, "A1:A9"));
         using var wb = new XLWorkbook(file);
         wb.Worksheet("Source").Name = "New";
         using var saved = new MemoryStream();
         wb.SaveAs(saved, validate: true);
-        Assert.AreEqual("A1:A9 New!$A$1", GetRules(saved));
+        Assert.AreEqual(expected, GetRules(saved));
     }
 
     [Test]
@@ -143,17 +153,30 @@ public class ExtensionRuleChangeTests
         Assert.AreEqual("A2:A10 B1:B9 Source!$A$1=1 | A2:A10 $C1=Source!$A$1 | B1:B9 $C1=Source!$A$1", GetRules(saved));
     }
 
-    // The save can't find a rule without its own id. The areas of a pivot table format do not move.
-    [TestCase("id=\"" + FirstId + "\"", "", "A1:A9")]
-    [TestCase("", "", "not-valid")]
-    [TestCase("", " pivot=\"1\"", "A1:A9")]
-    public void Rule_that_can_not_follow_a_change_stays(string deletedText, string attribute, string areas)
+    [Test]
+    public void Only_the_formulas_of_a_pivot_table_format_follow_a_change()
+    {
+        using var file = CreateFile(CreateFormatting(CreateExpression("Source!$A$1=1"), "A1:A9", " pivot=\"1\""));
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Source").Name = "New";
+        wb.Worksheet("New").Row(1).InsertRowsAbove(1);
+        wb.Worksheet("Rules").Row(1).InsertRowsAbove(1);
+        wb.Worksheet("Rules").Range("A1:B2").Clear();
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+        Assert.AreEqual("A1:A9 New!$A$2=1", GetRules(saved));
+    }
+
+    // The save can't find a rule without its own id.
+    [TestCase("id=\"" + FirstId + "\"", "A1:A9")]
+    [TestCase("", "not-valid")]
+    public void Rule_that_can_not_follow_a_change_stays(string deletedText, string areas)
     {
         var rule = CreateExpression("Source!$A$1=1");
         if (deletedText.Length > 0)
             rule = rule.Replace(deletedText, string.Empty);
 
-        using var file = CreateFile(CreateFormatting(rule, areas, attribute));
+        using var file = CreateFile(CreateFormatting(rule, areas));
         using var wb = new XLWorkbook(file);
         wb.Worksheet("Source").Name = "New";
         wb.Worksheet("Rules").Row(1).InsertRowsAbove(1);

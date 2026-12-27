@@ -22,6 +22,12 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal HashSet<string> LoadedIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// The rules of the pivot tables. A change of the workbook changes their formulas, but a shift, a copy or a clear of cells
+    /// does not change their areas.
+    /// </summary>
+    internal List<XLConditionalFormat> PivotTableFormats { get; } = [];
+
+    /// <summary>
     /// Add a copy of a rule of this sheet. If both rules can be one rule, the rule also gets the areas of the copy.
     /// </summary>
     internal void AddCopy(XLConditionalFormat copy)
@@ -41,6 +47,5 @@ internal sealed class XLExtensionRules : XLConditionalFormats
         Add(copy);
     }
 
-    // The other collection of the sheet changes the formats of the pivot tables.
-    private protected override IEnumerable<XLConditionalFormat> GetPivotTableFormats() => [];
+    private protected override IEnumerable<XLConditionalFormat> GetPivotTableFormats() => PivotTableFormats;
 }

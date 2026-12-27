@@ -203,8 +203,7 @@ namespace ClosedXML.Excel
         public Guid Id { get; internal set; }
 
         /// <summary>
-        /// The id of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. A copy for a split has the same id until
-        /// the save.
+        /// The id of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. A copy has the same id until the save.
         /// </summary>
         internal string? ExtensionRuleId { get; set; }
 

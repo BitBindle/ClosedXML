@@ -28,10 +28,9 @@ internal static class ExtensionRules
             if (rules.Key is not { } id || otherIds.Contains(id) || rules.Count() > 1)
                 continue;
 
-            // A shift does not change the areas of a pivot table format.
             var rule = rules.Single();
             var isExtensionOfOtherRule = rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null;
-            if (isExtensionOfOtherRule || rule.Parent is X14.ConditionalFormatting { Pivot.Value: true } || GetAreas(rule) is not { Count: > 0 } areas)
+            if (isExtensionOfOtherRule || GetAreas(rule) is not { Count: > 0 } areas)
                 continue;
 
             var extensionRule = new XLConditionalFormat(worksheet, areas) { ExtensionRuleId = id };
@@ -42,7 +41,11 @@ internal static class ExtensionRules
             foreach (var formula in GetFormulas(rule))
                 extensionRule.Values.Add(new XLFormula { _value = XStringConvert.Decode(formula.Text), IsFormula = true });
 
-            worksheet.ExtensionRules.Add(extensionRule);
+            if (rule.Parent is X14.ConditionalFormatting { Pivot.Value: true })
+                worksheet.ExtensionRules.PivotTableFormats.Add(extensionRule);
+            else
+                worksheet.ExtensionRules.Add(extensionRule);
+
             worksheet.ExtensionRules.LoadedIds.Add(id);
         }
     }
@@ -59,7 +62,7 @@ internal static class ExtensionRules
         if (extensionRules.LoadedIds.Count == 0)
             return;
 
-        var rulesById = extensionRules.ToLookup<XLConditionalFormat, string?>(rule => rule.ExtensionRuleId, StringComparer.OrdinalIgnoreCase);
+        var rulesById = extensionRules.Concat<XLConditionalFormat>(extensionRules.PivotTableFormats).ToLookup(rule => rule.ExtensionRuleId, StringComparer.OrdinalIgnoreCase);
         var elements = element.Elements<WorksheetExtensionList>()
             .SelectMany(list => list.Descendants<X14.ConditionalFormattingRule>())
             .Where(rule => rule.Id?.Value is { } id && extensionRules.LoadedIds.Contains(id))
