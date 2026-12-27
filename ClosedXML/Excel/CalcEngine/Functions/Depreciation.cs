@@ -152,12 +152,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static ScalarValue AmorDegrc(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
         {
-            if (!FirstPeriod.Create(ctx, cost, purchased, firstPeriodEnd, salvage, period, rate, basis).TryPickT0(out var firstPeriod, out var error))
+            if (!GetFirstYearFraction(ctx, cost, purchased, firstPeriodEnd, salvage, period, rate, basis).TryPickT0(out var yearFraction, out var error))
                 return error;
 
             // Excel calculates an asset life between 2 and 3 years and between 4 and 5 years. Its documentation has the
             // error #NUM! for them.
-            var life = Math.Ceiling(1 / rate);
+            var life = Math.Ceiling(Divide(1, rate));
             if (life < 3)
                 return XLError.NumberInvalid;
 
@@ -170,57 +170,97 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 <= 6 => 2,
                 _ => 2.5,
             };
-            var degressiveRate = rate * coefficient;
-            var firstDepreciation = Math.Min(cost * degressiveRate * firstPeriod.Fraction, cost - salvage);
-            if (period == 0)
-                return RoundDepreciation(firstDepreciation);
+            var degressiveRate = Multiply(rate, coefficient);
+            var firstDepreciation = Multiply(cost, Multiply(degressiveRate, yearFraction));
 
+            // A first period without a depreciation has the length of a full year.
+            var isFirstPeriodFull = !double.IsNormal(firstDepreciation);
+            if (isFirstPeriodFull)
+                firstDepreciation = Multiply(cost, degressiveRate);
+
+            firstDepreciation = RoundDepreciation(Math.Min(firstDepreciation, RegisterMath.Subtract(cost, salvage)));
+            if (period == 0)
+                return firstDepreciation;
+
+            var value = RegisterMath.Subtract(cost, firstDepreciation);
             var fullPeriods = Math.Floor(period);
-            if (fullPeriods == 0)
+            if (fullPeriods == 0 || !double.IsFinite(value))
                 return 0;
 
             // An incomplete first period moves the rest of its depreciation to one extra period.
-            var lastPeriod = firstPeriod.IsFull ? life - 2 : life - 1;
+            var lastPeriod = isFirstPeriodFull ? life - 2 : life - 1;
 
             // The rate can't grow to 50% before the last period if this period is the first one. Then all periods keep the
             // degressive rate.
             if (lastPeriod < 2)
                 lastPeriod = double.PositiveInfinity;
 
-            var periodsBefore = Math.Min(fullPeriods, lastPeriod - 1) - 1;
-            var value = (cost - RoundDepreciation(firstDepreciation)) * GetRemainingPart(degressiveRate, periodsBefore);
-            if (fullPeriods < lastPeriod - 1)
-                return value < salvage ? 0 : RoundDepreciation(value * degressiveRate);
+            if (fullPeriods > lastPeriod)
+                return 0;
 
-            // The period before the last one has 50% of the value, and the last period has the rest.
-            value /= 2;
-            if (fullPeriods == lastPeriod - 1)
-                return value * 2 < salvage ? 0 : RoundDepreciation(value);
+            // Excel subtracts each depreciation from the value. A long life needs too many steps, so it starts with a power.
+            var skippedPeriods = Math.Max(Math.Min(fullPeriods, lastPeriod - 1) - 1 - MaxPeriods, 0);
+            value *= GetRemainingPart(degressiveRate, skippedPeriods);
+            for (var i = skippedPeriods + 1; value >= salvage && value > 0; i++)
+            {
+                ctx.ThrowIfCancelled();
 
-            return fullPeriods > lastPeriod || value < salvage ? 0 : RoundDepreciation(value);
+                // The period before the last one has 50% of the value, and the last period has the rest.
+                var depreciation = value;
+                if (i < lastPeriod)
+                    depreciation = Multiply(value, i < lastPeriod - 1 ? degressiveRate : 0.5);
+
+                if (i == fullPeriods)
+                    return RoundDepreciation(depreciation);
+
+                value = Math.Max(RegisterMath.Subtract(value, depreciation), 0);
+            }
+
+            return 0;
         }
 
         internal static ScalarValue AmorLinc(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
         {
-            if (!FirstPeriod.Create(ctx, cost, purchased, firstPeriodEnd, salvage, period, rate, basis).TryPickT0(out var firstPeriod, out var error))
+            if (!GetFirstYearFraction(ctx, cost, purchased, firstPeriodEnd, salvage, period, rate, basis).TryPickT0(out var yearFraction, out var error))
                 return error;
 
-            if (cost == salvage || period > Math.Ceiling(1 / rate))
+            var available = RegisterMath.Subtract(cost, salvage);
+            if (available == 0)
                 return 0;
 
-            var depreciation = cost * rate;
-            var available = cost - salvage;
-            var firstDepreciation = Math.Min(depreciation * firstPeriod.Fraction, available);
+            var yearDepreciation = ToZeroIfNotNormal(RegisterMath.Multiply(cost, rate));
+            var firstDepreciation = Multiply(cost, Multiply(rate, yearFraction));
+
+            // A first period without a depreciation has the length of a full year.
+            if (!double.IsNormal(firstDepreciation))
+                firstDepreciation = yearDepreciation;
+
             if (period == 0)
-                return firstDepreciation;
+                return Math.Min(firstDepreciation, available);
+
+            var life = Math.Ceiling(Divide(1, rate));
+            if (life == 0 || (period >= 1 && period > life))
+                return 0;
 
             // Excel does not look at the salvage value for a period between 0 and 1.
-            var fullPeriods = Math.Floor(period);
-            if (fullPeriods == 0)
-                return depreciation;
+            if (period < 1)
+                return yearDepreciation;
 
-            var remaining = available - firstDepreciation - (fullPeriods - 1) * depreciation;
-            return Math.Min(depreciation, Math.Max(remaining, 0));
+            var remaining = RegisterMath.Subtract(available, firstDepreciation);
+            if (!double.IsFinite(remaining))
+                return 0;
+
+            // Excel subtracts each depreciation from the value. A long life needs too many steps, so it starts with a product.
+            var periodsBefore = Math.Floor(period) - 1;
+            var steps = Math.Min(periodsBefore, MaxPeriods);
+            remaining -= (periodsBefore - steps) * yearDepreciation;
+            for (var i = 0; i < steps && remaining > 0; i++)
+            {
+                ctx.ThrowIfCancelled();
+                remaining = RegisterMath.Subtract(remaining, yearDepreciation);
+            }
+
+            return Math.Min(yearDepreciation, Math.Max(remaining, 0));
         }
 
         internal static ScalarValue Vdb(CalcContext ctx, double cost, double salvage, double life, double startPeriod, double endPeriod, double factor, bool noSwitch)
@@ -344,6 +384,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// Is a number positive for Excel? A very small number is zero.
         /// </summary>
         private static bool IsPositive(double number) => number > 0 && !XLMath.IsZeroAsLogical(number);
+
+        private static double ToZeroIfNotNormal(double number) => double.IsNormal(number) ? number : 0;
 
         private static double ToZeroIfInfinite(double number) => double.IsFinite(number) ? number : 0;
 
@@ -478,35 +520,28 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// The first period of <c>AMORDEGRC</c> and <c>AMORLINC</c>. It starts at the purchase of the asset.
+        /// Get the part of a year from the purchase to the end of the first period. It is negative for the days from 1900-02-28
+        /// to 1900-02-29, because the 30/360 day count moves the first one to the end of the month.
         /// </summary>
-        /// <param name="Fraction">The part of the depreciation of a full year.</param>
-        /// <param name="IsFull">Does the period have the depreciation of a full year?</param>
-        private readonly record struct FirstPeriod(double Fraction, bool IsFull)
+        private static OneOf<double, XLError> GetFirstYearFraction(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
         {
-            internal static OneOf<FirstPeriod, XLError> Create(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
+            if (!TryGetDate(ctx, purchased, out int startDate) || !TryGetDate(ctx, firstPeriodEnd, out int endDate))
+                return XLError.IncompatibleValue;
+
+            if (startDate > endDate || cost < 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0)
+                return XLError.NumberInvalid;
+
+            if (!DayCount.TryCreate(basis, out var dayCount) || dayCount.IsActualPer360)
+                return XLError.NumberInvalid;
+
+            var start = DateParts.From(startDate);
+            var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(DateParts.From(endDate)));
+            return RegisterMath.Divide(days, dayCount.GetYearLength(ctx, start, start));
+
+            // The actual days of Excel don't have February 29.
+            DateParts GetDepreciationDate(DateParts date)
             {
-                if (!TryGetDate(ctx, purchased, out int startDate) || !TryGetDate(ctx, firstPeriodEnd, out int endDate))
-                    return XLError.IncompatibleValue;
-
-                if (startDate > endDate || cost < 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0)
-                    return XLError.NumberInvalid;
-
-                if (!DayCount.TryCreate(basis, out var dayCount) || dayCount.IsActualPer360)
-                    return XLError.NumberInvalid;
-
-                var start = DateParts.From(startDate);
-                var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(DateParts.From(endDate)));
-                var fraction = days / dayCount.GetYearLength(ctx, start, start);
-                return fraction > 0
-                    ? new FirstPeriod(fraction, false)
-                    : new FirstPeriod(1, true);
-
-                // The actual days of Excel don't have February 29.
-                DateParts GetDepreciationDate(DateParts date)
-                {
-                    return dayCount.IsActual && date is { Month: 2, Day: 29 } ? date with { Day = 28 } : date;
-                }
+                return dayCount.IsActual && date is { Month: 2, Day: 29 } ? date with { Day = 28 } : date;
             }
         }
     }

@@ -158,7 +158,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (numberOfPayments == 0)
                 return XLError.DivisionByZero;
 
-            return presentValue * rate * (period / numberOfPayments - 1);
+            var remaining = RegisterMath.Subtract(period, numberOfPayments);
+            return Divide(Multiply(Multiply(presentValue, remaining), rate), numberOfPayments);
         }
 
         private static AnyValue Mirr(CalcContext ctx, AnyValue values, double financeRate, double reinvestRate)
