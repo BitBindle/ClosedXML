@@ -144,10 +144,29 @@ namespace ClosedXML.Excel
         internal static void SetDefaultFormat(XLWorksheet sheet, Area insertedArea)
         {
             var defaultFormat = sheet.Workbook.Styles.DefaultCellFormat;
-            foreach (var point in insertedArea)
+            var formats = sheet.Internals.CellsCollection.FormatSlice;
+
+            // Most rows have no format. Their cells show the same formats, so find the columns of the changed cells only one time.
+            var changedColumns = new List<int>();
+            for (var column = insertedArea.LeftColumn; column <= insertedArea.RightColumn; ++column)
             {
-                if (!defaultFormat.Equals(sheet.GetInheritedFormat(point)))
-                    sheet.Internals.CellsCollection.FormatSlice.Set(point, defaultFormat);
+                if (!defaultFormat.Equals(sheet.Internals.ColumnsCollection.GetFormat(column) ?? sheet.FormatValue ?? defaultFormat))
+                    changedColumns.Add(column);
+            }
+
+            for (var row = insertedArea.TopRow; row <= insertedArea.BottomRow; ++row)
+            {
+                var rowFormat = sheet.Internals.RowsCollection.TryGetValue(row, out var xlRow) ? xlRow.FormatValue : null;
+                if (rowFormat is null)
+                {
+                    foreach (var column in changedColumns)
+                        formats.Set(new Point(row, column), defaultFormat);
+                }
+                else if (!defaultFormat.Equals(rowFormat))
+                {
+                    for (var column = insertedArea.LeftColumn; column <= insertedArea.RightColumn; ++column)
+                        formats.Set(new Point(row, column), defaultFormat);
+                }
             }
         }
 

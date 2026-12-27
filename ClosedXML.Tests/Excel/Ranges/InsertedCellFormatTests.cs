@@ -207,6 +207,23 @@ public class InsertedCellFormatTests
     }
 
     [Test]
+    public void New_header_row_in_the_first_row_has_the_default_format()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertTable(new[] { new { First = 1, Second = 2 } });
+        var table = ws.Table(0);
+        table.ShowHeaderRow = false;
+        ws.Row(1).Delete();
+        ws.Row(1).Style.Fill.BackgroundColor = XLColor.Red;
+
+        table.ShowHeaderRow = true;
+
+        Assert.AreEqual("A1:B2", table.RangeAddress.ToString());
+        AssertRedCells(ws, "A1:D3", "C1:D1", "A2:B2");
+    }
+
+    [Test]
     public void New_cells_in_the_first_row_have_the_default_format_in_a_sheet_with_a_format()
     {
         using var wb = new XLWorkbook();
