@@ -10,6 +10,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// Adds the prefix of a file to the names of <c>LET</c> and the parameters of <c>LAMBDA</c>, e.g. <c>LET(x,1,x+y)</c> to
 /// <c>LET(_xlpm.x,1,_xlpm.x+y)</c>. The name <c>y</c> can be a defined name, so it stays as it is. The class also adds the
 /// prefix of a function that is an argument, e.g. <c>GROUPBY(A1:A9,B1:B9,SUM)</c> to <c>GROUPBY(A1:A9,B1:B9,_xleta.SUM)</c>.
+/// It does the same for a function that the formula calls as a value, e.g. <c>CHOOSE(2,SUM,ABS)(-5)</c>.
 /// An optional parameter has a different prefix, e.g. <c>LAMBDA(x,[y],x)</c> to <c>LAMBDA(_xlpm.x,_xlop.y,_xlpm.x)</c>.
 /// </summary>
 /// <remarks>
@@ -21,7 +22,8 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     private static readonly LocalNameVisitor Instance = new();
 
     /// <summary>
-    /// Only a formula with one of these functions can have local names or functions as arguments.
+    /// Only a formula with one of these functions can have local names or functions as arguments. Other formulas can only call the
+    /// result of a function, see <see cref="HasCallOfValue"/>.
     /// </summary>
     private static readonly string[] Functions = ["LET", "LAMBDA", "GROUPBY", "PIVOTBY", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY"];
 
@@ -32,8 +34,8 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     /// <exception cref="ParsingException">The formula is not valid.</exception>
     internal static string AddPrefixes(string formula)
     {
-        // Most formulas with a future function don't have these functions, so don't parse them.
-        if (!System.Array.Exists(Functions, function => formula.Contains(function, StringComparison.OrdinalIgnoreCase)))
+        // Most formulas with a future function don't have these functions or a call of a value, so don't parse them.
+        if (!HasCallOfValue(formula) && !System.Array.Exists(Functions, function => formula.Contains(function, StringComparison.OrdinalIgnoreCase)))
             return formula;
 
         var root = FormulaParser<object?, object?, string>.CellFormulaA1(formula, formula, Instance);
@@ -52,6 +54,11 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
         return result.Append(formula, copied, formula.Length - copied).ToString();
     }
+
+    /// <summary>
+    /// Can the formula call the result of a function, e.g. <c>CHOOSE(2,SUM,ABS)(5)</c>?
+    /// </summary>
+    internal static bool HasCallOfValue(string formula) => formula.Contains(")(", StringComparison.Ordinal);
 
     public override object? Function(string context, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<object?> arguments)
     {
@@ -80,7 +87,7 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
     public override object? LambdaCall(string context, SymbolRange range, object? function, IReadOnlyList<object?> arguments)
     {
-        return new Node(range.Start, null, true, [function, .. arguments]);
+        return new Node(range.Start, null, true, [function, .. arguments]) { IsLambdaCall = true };
     }
 
     public override object? Name(string context, SymbolRange range, ReadOnlySpan<char> name)
@@ -105,7 +112,17 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
 
     public override object? Nested(string context, SymbolRange range, object? node) => node;
 
-    private static void FindPositions(Node? node, LocalNames<object?>? names, SortedDictionary<int, (string Prefix, Node? Optional)> positions, bool acceptsFunction = false)
+    /// <summary>
+    /// Find the names that need a prefix.
+    /// </summary>
+    /// <param name="node">The part of the formula.</param>
+    /// <param name="names">The local names that the part can use.</param>
+    /// <param name="positions">The positions of the prefixes. The method adds the found positions.</param>
+    /// <param name="acceptsFunction">
+    /// Does the formula call the value of the part? Only then, the name of a function is the function. In other places, it can be a
+    /// defined name, e.g. <c>Rate</c>, and the user can add the defined name after the formula.
+    /// </param>
+    private static void FindPositions(Node? node, LocalNames<LocalUse>? names, SortedDictionary<int, (string Prefix, Node? Optional)> positions, bool acceptsFunction = false)
     {
         // Text in brackets is a column, if it is not in the list of the parameters.
         if (node is null || node.OptionalLength > 0)
@@ -116,10 +133,14 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
         var isLet = isFunction && IsFunction(name, "LET");
         if (!isLet && !(isFunction && IsFunction(name, "LAMBDA")))
         {
-            if (name is not null && !LocalName.HasPrefix(name) && LocalNames<object?>.TryGetValue(names, name, out _) &&
+            if (name is not null && LocalNames<LocalUse>.TryGetValue(names, name, out var use) &&
                 (!isFunction || !FunctionNames.IsFunction(name)))
             {
-                positions[start] = (LocalName.Prefix, null);
+                if (!LocalName.HasPrefix(name))
+                    positions[start] = (LocalName.Prefix, null);
+
+                // The value of the name can be a function, e.g. LET(f,ABS,f(-2)).
+                use.IsCalled |= isFunction || acceptsFunction;
             }
             else if (acceptsFunction && !isFunction && name is not null && FunctionNames.IsFunction(name))
             {
@@ -130,44 +151,69 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
             var lambdaParameter = isFunction && IsFunction(name, "GROUPBY") ? 2 : isFunction && IsFunction(name, "PIVOTBY") ? 3 :
                 isFunction && LambdaFunctions.CallsLastArgument(GetFunctionName(name)) ? children.Count - 1 : -1;
             var isStack = acceptsFunction && isFunction && (IsFunction(name, "HSTACK") || IsFunction(name, "VSTACK"));
+
+            // The first argument selects one of the other arguments.
+            var isChoice = acceptsFunction && isFunction && (IsFunction(name, "IF") || IsFunction(name, "CHOOSE"));
+
+            // An argument can be a function if the lambda calls its parameter, e.g. LAMBDA(f,f(-2))(ABS).
+            if (node.IsLambdaCall && children[0] is Node { IsFunction: true } lambda && IsFunction(lambda.Name, "LAMBDA"))
+            {
+                var parameters = FindPositionsInLocalNames(lambda, false, names, positions, false);
+                for (var i = 1; i < children.Count; ++i)
+                    FindPositions(children[i] as Node, names, positions, i <= parameters.Count && parameters[i - 1].IsCalled);
+
+                return;
+            }
+
             for (var i = 0; i < children.Count; ++i)
-                FindPositions(children[i] as Node, names, positions, isStack || i == lambdaParameter);
+                FindPositions(children[i] as Node, names, positions, isStack || i == lambdaParameter || (isChoice && i > 0) || (node.IsLambdaCall && i == 0));
 
             return;
         }
 
-        // The arguments of LET are pairs of a name and a value, and then the result. LAMBDA has only names before the
-        // result. A value can use the names before it.
-        for (var i = 0; i < children.Count; ++i)
-        {
-            var isName = i < children.Count - 1 && (!isLet || i % 2 == 0);
-            if (!isName)
-            {
-                FindPositions(children[i] as Node, names, positions);
-                continue;
-            }
+        FindPositionsInLocalNames(node, isLet, names, positions, acceptsFunction);
+    }
 
-            if (children[i] is not Node { Name: { } localName, IsFunction: false } nameNode)
+    /// <summary>
+    /// Find the names in <c>LET</c> or <c>LAMBDA</c>. The arguments of <c>LET</c> are pairs of a name and a value, and then the
+    /// result. <c>LAMBDA</c> has only names before the result.
+    /// </summary>
+    /// <returns>The names in the order of the arguments.</returns>
+    private static List<LocalUse> FindPositionsInLocalNames(Node node, bool isLet, LocalNames<LocalUse>? names, SortedDictionary<int, (string Prefix, Node? Optional)> positions, bool acceptsFunction)
+    {
+        var children = node.Children;
+        var uses = new List<LocalUse>();
+        var values = new Stack<(Node? Node, LocalNames<LocalUse>? Names, LocalUse Use)>();
+        for (var i = 0; i < children.Count - 1; ++i)
+        {
+            var use = new LocalUse();
+            var nameNode = children[i] as Node;
+            uses.Add(use);
+
+            // A value can use the names before it.
+            if (isLet && ++i < children.Count - 1)
+                values.Push((children[i] as Node, names, use));
+
+            // LET has no optional names.
+            if (nameNode is not { Name: { } localName, IsFunction: false } || (isLet && nameNode.OptionalLength > 0))
                 continue;
 
             if (nameNode.OptionalLength > 0)
-            {
-                // LET has no optional names.
-                if (isLet)
-                    continue;
-
                 positions[nameNode.Start] = (LocalName.OptionalPrefix, nameNode);
-            }
             else if (!LocalName.HasPrefix(localName) && !LocalName.HasOptionalPrefix(localName))
-            {
                 positions[nameNode.Start] = (LocalName.Prefix, null);
-            }
 
-            if (isLet)
-                FindPositions(children[++i] as Node, names, positions);
-
-            names = new LocalNames<object?>(names, LocalName.RemovePrefix(localName), null);
+            names = new LocalNames<LocalUse>(names, LocalName.RemovePrefix(localName), use);
         }
+
+        // Only the parts after a value can call it, so start with the last part. Then one visit of each part is sufficient.
+        if (children.Count > 0)
+            FindPositions(children[^1] as Node, names, positions, acceptsFunction && isLet);
+
+        while (values.TryPop(out var value))
+            FindPositions(value.Node, value.Names, positions, value.Use.IsCalled);
+
+        return uses;
     }
 
     private static bool IsFunction(string? name, string function)
@@ -190,5 +236,22 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
     /// <param name="IsFunction">Is the node a function?</param>
     /// <param name="Children">The arguments of a function or the operands of an operator.</param>
     /// <param name="OptionalLength">The number of characters of an optional parameter with its brackets, or 0.</param>
-    private sealed record Node(int Start, string? Name, bool IsFunction, IReadOnlyList<object?> Children, int OptionalLength = 0);
+    private sealed record Node(int Start, string? Name, bool IsFunction, IReadOnlyList<object?> Children, int OptionalLength = 0)
+    {
+        /// <summary>
+        /// Is the first child a value that the formula calls, e.g. <c>IF(A1,SUM,MAX)(1,2)</c>?
+        /// </summary>
+        internal bool IsLambdaCall { get; init; }
+    }
+
+    /// <summary>
+    /// The use of a local name.
+    /// </summary>
+    private sealed class LocalUse
+    {
+        /// <summary>
+        /// Does a found part of the formula call the value of the name?
+        /// </summary>
+        internal bool IsCalled { get; set; }
+    }
 }
