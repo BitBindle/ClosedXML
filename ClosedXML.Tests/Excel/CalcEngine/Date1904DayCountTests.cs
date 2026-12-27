@@ -111,7 +111,8 @@ public class Date1904DayCountTests
     [TestCase("TBILLYIELD(36583,36949,97)", 0.03042082136217678)]
     public void Function_counts_the_days_from_the_next_day(string formula, double expected)
     {
-        Assert.AreEqual(expected, Evaluate(formula).GetNumber());
+        // The last digits of a power are not the same on each platform.
+        Assert.That(Evaluate(formula).GetNumber(), Is.EqualTo(expected).Within(2).Ulps);
     }
 
     [TestCase("TBILLEQ(36217,36583,0.05)")]
