@@ -207,8 +207,12 @@ internal readonly struct ComplexNumber
             ? double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture)
             : double.Parse(digits.ToString().Replace(separator, "."), NumberStyles.Float, CultureInfo.InvariantCulture);
 
-        // The parts have the same limits as the text of a number. The caller refuses a number that is not finite.
+        // The parts have the same limits and the same steps as the text of a number. The caller refuses a number that is not
+        // finite.
         number = ScalarValue.LimitNumber(number, digits).Match(static x => x, static _ => double.NaN);
+        if (double.IsNormal(number))
+            number = SignificantDigits.Read(number).ToDouble();
+
         if (isNegative)
             number = -number;
 
@@ -271,7 +275,10 @@ internal readonly struct ComplexNumber
 
         // Excel does not write a number below the smallest one, but it writes the sign.
         var sign = number < 0 ? "-" : string.Empty;
-        var digits = SignificantDigits.Read(number);
+        if (Math.Abs(number) < minNormal)
+            return sign + "0";
+
+        var digits = SignificantDigits.ReadDirected(number, out _);
         if (Math.Abs(digits.ToDouble()) < minNormal)
             return sign + "0";
 

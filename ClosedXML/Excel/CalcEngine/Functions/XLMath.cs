@@ -93,11 +93,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (left == right)
                 return 0;
 
-            // Rounding never changes the order, so numbers that differ well above 15 digits need no rounding.
-            if (Math.Abs(left - right) > 1e-13 * Math.Max(Math.Abs(left), Math.Abs(right)))
+            // Excel does not round the second number if it is near the largest number. A number near the smallest number has no digits.
+            const double maxRight = 8.98846567431158e307;
+            if (!double.IsNormal(left) || !double.IsNormal(right) || Math.Abs(right) >= maxRight)
                 return left.CompareTo(right);
 
-            return RoundTo15Digits(left).CompareTo(RoundTo15Digits(right));
+            // Rounding never changes the order, so numbers that differ well above 15 digits need no rounding.
+            if (left > 0 != right > 0 || Math.Abs(left - right) > 1e-13 * Math.Max(Math.Abs(left), Math.Abs(right)))
+                return left.CompareTo(right);
+
+            var hasSameDigits = SignificantDigits.ReadWithEstimate(left).HasSameDigits(SignificantDigits.ReadWithEstimate(right));
+            return hasSameDigits ? 0 : left.CompareTo(right);
         }
 
         /// <summary>
@@ -105,7 +111,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         internal static double RoundTo15Digits(double value)
         {
-            return HasNoDigits(value) ? value : SignificantDigits.Read(value).ToDouble();
+            return HasNoDigits(value) ? value : SignificantDigits.ReadWithEstimate(value).ToDoubleWithZeros();
         }
 
         /// <summary>
@@ -149,13 +155,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private const int MaxDoubleTextLength = 32;
 
-        private static double RoundToDigits(double value, string format)
-        {
-            Span<char> text = stackalloc char[MaxDoubleTextLength];
-            value.TryFormat(text, out var length, format, CultureInfo.InvariantCulture);
-            return double.Parse(text[..length], CultureInfo.InvariantCulture);
-        }
-
         internal static decimal ToDecimalAt15Digits(double value)
         {
             Span<char> text = stackalloc char[MaxDoubleTextLength];
@@ -172,7 +171,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (HasNoDigits(value))
                 return value;
 
-            var digits = SignificantDigits.Read(value);
+            var digits = SignificantDigits.ReadDirected(value, out _);
             return IsNearSmallestNumber(value, digits)
                 ? Math.CopySign(ResultNearSmallestNumber, value)
                 : RoundDown(digits, ToDirectedPlaces(places, out _), out _);
@@ -188,16 +187,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return value;
 
             var count = ToDirectedPlaces(places, out var isInRange);
-            var digits = SignificantDigits.Read(value);
+            var digits = SignificantDigits.ReadDirected(value, out var longNumber);
             if (IsNearSmallestNumber(value, digits))
                 return Math.CopySign(ResultNearSmallestNumber, value);
 
             var lower = RoundDown(digits, count, out var isExact);
-            if (isExact)
+            var hasLongNumber = !double.IsNaN(longNumber);
+            if (hasLongNumber ? longNumber == Math.Abs(lower) : isExact)
                 return lower;
 
             // Excel compares the removed part with zero. The part of a negative number is negative, so it is never zero.
-            if (IsZeroAsLogical(ToZeroIfSubnormal(digits.ToDouble()) - lower))
+            if (!hasLongNumber && IsZeroAsLogical(ToZeroIfSubnormal(digits.ToDouble()) - lower))
                 return lower;
 
             // Excel adds nothing if the number of places is too large. The smallest normal power of 10 is 1E-307.
@@ -209,9 +209,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return lower;
 
             // Excel adds the unit to the binary number, so ROUNDUP(-1.125,2) is -1.1300000000000001.
-            Span<char> unitText = stackalloc char[MaxDoubleTextLength];
-            unitText.TryWrite(CultureInfo.InvariantCulture, $"1E{-count}", out var length);
-            return lower + Math.CopySign(double.Parse(unitText[..length], NumberStyles.Float, CultureInfo.InvariantCulture), value);
+            return RegisterMath.Add(lower, Math.CopySign(PowOfTen(-count), value));
         }
 
         /// <summary>
@@ -232,9 +230,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Has the number no digits? A number in a formula can be too large, e.g. <c>1E999</c>.
+        /// Has the number no digits? A number in a formula can be too large, e.g. <c>1E999</c>. Excel also has no digits for a
+        /// number that is less than the smallest normal number.
         /// </summary>
-        private static bool HasNoDigits(double value) => value == 0 || !double.IsFinite(value);
+        private static bool HasNoDigits(double value) => !double.IsNormal(value);
 
         private static double RoundDown(SignificantDigits digits, int places, out bool isExact)
         {
@@ -289,7 +288,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         internal static double PowOfTen(int exponent)
         {
             // Excel rounds the power to 64 bits and then to 53 bits. Only this result is not the nearest number.
-            return exponent == 126 ? 1.0000000000000001E126 : ToZeroIfSubnormal(Math.Pow(10, exponent));
+            const int differentExponent = 126;
+            if (exponent == differentExponent)
+                return 1.0000000000000001E126;
+
+            // Math.Pow does not give the nearest number for each exponent, e.g. for 210.
+            Span<char> text = stackalloc char[MaxDoubleTextLength];
+            text.TryWrite(CultureInfo.InvariantCulture, $"1E{exponent}", out var length);
+            return ToZeroIfSubnormal(double.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture));
         }
 
         /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
@@ -302,7 +308,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (value < 0)
             {
                 // The reciprocal has the 15 digits of a number in a formula, e.g. it is 3 for 0.333333333333333.
-                var root = RoundToDigits(1 / power, "G15");
+                var root = RoundTo15Digits(RegisterMath.Divide(1, power));
                 return root % 2 == 1 ? -PowPositive(-value, power) : double.NaN;
             }
 

@@ -73,7 +73,7 @@ internal sealed class TextFormat
 
         var text = Math.Abs(number) >= maxExact
             ? FormatLargeNumber(number, culture, use1904DateSystem)
-            : _format.Format(LimitSmallNumber(number), culture, use1904DateSystem, _resolver);
+            : _format.Format(IsDate ? number : LimitDigits(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
         if (_isFraction)
             text = LimitFraction(text, number < 0);
 
@@ -131,14 +131,22 @@ internal sealed class TextFormat
     }
 
     /// <summary>
+    /// Get the number with only the 15 digits that Excel shows.
+    /// </summary>
+    private static double LimitDigits(double number)
+    {
+        return double.IsNormal(number) ? SignificantDigits.Read(number).ToDouble() : number;
+    }
+
+    /// <summary>
     /// Format a number of which Excel shows only the first 15 digits. The other digits are zeros. The library writes all digits of
     /// the binary number.
     /// </summary>
     private string FormatLargeNumber(double number, CultureInfo culture, bool use1904DateSystem)
     {
-        var roundedText = Math.Abs(number).ToString("E14", CultureInfo.InvariantCulture);
-        var digits = BigInteger.Parse(roundedText, NumberStyles.Float, CultureInfo.InvariantCulture);
-        var rounded = double.Parse(roundedText, CultureInfo.InvariantCulture);
+        var significant = SignificantDigits.Read(Math.Abs(number));
+        var digits = significant.ToWholeNumber();
+        var rounded = significant.ToDouble();
         if (double.IsInfinity(rounded))
             return _format.Format(number, culture, use1904DateSystem, _resolver);
 

@@ -196,8 +196,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Convert a number to a text, as the operator <c>&amp;</c> does. The text has at most 15 significant digits. It
-        /// has an exponent only if the text without the exponent is longer than 20 characters. The rules are from the
-        /// comparison with Excel in the class <c>NumberToTextConverter</c> of Apache POI.
+        /// has an exponent only if the text without the exponent is longer than 20 characters.
         /// </summary>
         private static string NumberToText(double number, CultureInfo culture)
         {
@@ -210,20 +209,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(number) < minNormal)
                 return number < 0 ? culture.NumberFormat.NegativeSign + "0" : "0";
 
-            const int maxTextLength = 20;
-            if (Math.Abs(number) is >= 1e-19 and < 1e20)
-            {
-                // The text of a decimal never has an exponent. The decimal has at most 28 digits after the decimal
-                // point, but such a text is too long.
-                var text = XLMath.ToDecimalAt15Digits(number).ToString(culture);
-                var length = number < 0 ? text.Length - culture.NumberFormat.NegativeSign.Length : text.Length;
-                if (length <= maxTextLength)
-                    return text;
-            }
-
-            // An exponent with three digits leaves less space for the other digits. Excel already does it for the exponent 99.
-            var hasLongExponent = Math.Abs(number) is < 1e-98 or >= 1e99;
-            return number.ToString(hasLongExponent ? "0.#############E+00" : "0.##############E+00", culture);
+            return Functions.SignificantDigits.Read(number).ToText(culture.NumberFormat);
         }
 
         /// <summary>
@@ -372,13 +358,20 @@ namespace ClosedXML.Excel.CalcEngine
             if (text.Length > MaxNumberTextLength || !double.TryParse(text, styles, format, out number) || !HasValidGroups(text, format))
                 return false;
 
-            if (text.Length <= MaxNumberDigits)
-                return true;
+            if (text.Length > MaxNumberDigits)
+            {
+                Span<char> cutText = stackalloc char[MaxNumberTextLength];
+                cutText = cutText[..text.Length];
+                text.CopyTo(cutText);
+                if (CutDigits(cutText) && !double.TryParse(cutText, styles, format, out number))
+                    return false;
+            }
 
-            Span<char> cutText = stackalloc char[MaxNumberTextLength];
-            cutText = cutText[..text.Length];
-            text.CopyTo(cutText);
-            return !CutDigits(cutText) || double.TryParse(cutText, styles, format, out number);
+            // Excel does not always read the nearest number, e.g. 4022800.8089835998 for 4022800.8089836.
+            if (double.IsNormal(number))
+                number = Functions.SignificantDigits.Read(number).ToDouble();
+
+            return true;
         }
 
         /// <summary>
