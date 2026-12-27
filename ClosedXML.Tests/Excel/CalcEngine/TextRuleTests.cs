@@ -726,6 +726,10 @@ public class TextRuleTests
     [TestCase("de-DE", "TEXT(46000.75,\"MM TT mm:ss\")", "12 09 00:00")]
     [TestCase("de-DE", "TEXT(0.51,\"hh:MM:ss\")", "12:14:24")]
     [TestCase("de-DE", "TEXT(46000.75,\"hh:mm MM/JJJJ\")", "18:00 12/2025")]
+    [TestCase("de-DE", "TEXT(46000.75,\"hh:mm M/MM\")", "18:00 12/12")]
+    [TestCase("de-DE", "TEXT(46000.75,\"M MM mm:ss\")", "12 12 00:00")]
+    [TestCase("de-DE", "TEXT(46000.7604,\"hh:MM mm M\")", "18:14 14 12")]
+    [TestCase("de-DE", "TEXT(46000.7604,\"MM:ss mm MMM\")", "14:59 14 Dez")]
     // The minute has the digits of the language. The same formats have these results in English.
     [TestCase("de-DE", "TEXT(0.75,\"[$-2000401]hh:mm\")", "\u0661\u0668:\u0660\u0660")]
     [TestCase("en-US", "TEXT(0.75,\"[$-2000401]hh:mm\")", "\u0661\u0668:\u0660\u0660")]

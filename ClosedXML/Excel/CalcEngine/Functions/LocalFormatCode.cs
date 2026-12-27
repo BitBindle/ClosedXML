@@ -165,7 +165,9 @@ internal sealed class LocalFormatCode
 
     private bool TryAddSection(ReadOnlySpan<char> section)
     {
-        var (isDate, hasSlash, hasText, hasPlaceholder) = GetKind(section);
+        // A longer m is the name of a month.
+        const int maxMinuteLetters = 2;
+        var (isDate, hasSlash, hasText, hasPlaceholder, hasMinute) = GetKind(section);
         var calendar = string.Empty;
         var isStart = true;
         var isAfterDigit = false;
@@ -216,8 +218,8 @@ internal sealed class LocalFormatCode
                 hasTime |= letter is 'h' or 's' or Minute;
                 if (letter is Month or Minute)
                     AddPart(letter, length);
-                else if (letter == 'm' && (previousLetter == Minute || (previousLetter != 'h' && IsMinuteNext(section[(i + length)..]))))
-                    AddPart(Month, length);
+                else if (letter == 'm' && length <= maxMinuteLetters && hasMinute)
+                    AddPart(previousLetter == 'h' || GetNextPartLetter(section[(i + length)..]) == 's' ? Minute : Month, length);
                 else
                     _result.Append(letter, length);
             }
@@ -290,31 +292,33 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Is the minute the first part of a date in the rest of a section? For the library, an <c>m</c> before a second or after an
-    /// hour is the minute. It does not see the minute between them.
+    /// Get the letter of the first part of a date in the rest of a section. An <c>m</c> after an hour or before a second is the
+    /// minute. The library does not see a different letter for the minute between them, so this class selects the part.
     /// </summary>
-    private bool IsMinuteNext(ReadOnlySpan<char> rest)
+    private char? GetNextPartLetter(ReadOnlySpan<char> rest)
     {
         for (int i = 0, length; i < rest.Length; i += length)
         {
             length = GetTokenLength(rest[i..]);
             var token = rest.Slice(i, length);
             if (IsDatePart(token))
-                return token[0] != '[' && GetPartLetter(token) == Minute;
+                return GetPartLetter(token);
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>
-    /// Has the section a part of a date, a slash, the text of the value and a placeholder for a digit?
+    /// Has the section a part of a date, a slash, the text of the value, a placeholder for a digit and a separate letter
+    /// for the minute?
     /// </summary>
-    private (bool IsDate, bool HasSlash, bool HasText, bool HasPlaceholder) GetKind(ReadOnlySpan<char> section)
+    private (bool IsDate, bool HasSlash, bool HasText, bool HasPlaceholder, bool HasMinute) GetKind(ReadOnlySpan<char> section)
     {
         var isDate = false;
         var hasSlash = false;
         var hasText = false;
         var hasPlaceholder = false;
+        var hasMinute = false;
         for (int i = 0, length; i < section.Length; i += length)
         {
             length = GetTokenLength(section[i..]);
@@ -322,10 +326,12 @@ internal sealed class LocalFormatCode
             hasSlash |= token[0] == '/';
             hasText |= token[0] == '@';
             hasPlaceholder |= token[0] is '#' or '0' or '?';
-            isDate |= IsDatePart(token);
+            var isPart = IsDatePart(token);
+            isDate |= isPart;
+            hasMinute |= isPart && GetPartLetter(token) == Minute;
         }
 
-        return (isDate, hasSlash, hasText, hasPlaceholder);
+        return (isDate, hasSlash, hasText, hasPlaceholder, hasMinute);
     }
 
     /// <summary>
