@@ -17,6 +17,7 @@ public class RelativeNameTests
     [TestCase("D4", "RowOne", "Nm!A$1", "D1")]
     [TestCase("D4", "Fixed", "Nm!$A$1", "A1")]
     [TestCase("XFD1048576", "NextCell", "Nm!B2", "A1")]
+    [Issue("339")]
     public void Relative_reference_moves_with_the_cell(string address, string name, string refersTo, string expected)
     {
         using var wb = new XLWorkbook();
@@ -42,6 +43,7 @@ public class RelativeNameTests
     [TestCase("ROW(Three)", 3d)]
     [TestCase("SUM(INDIRECT(\"Three\"))", 9d)]
     [TestCase("OFFSET(Left,1,0)", 4d)]
+    [Issue("339")]
     public void Name_can_be_a_part_of_a_formula(string formula, double expected)
     {
         using var wb = CreateWorkbook();
@@ -52,6 +54,7 @@ public class RelativeNameTests
     }
 
     [Test]
+    [Issue("339")]
     public void Name_can_use_the_same_name_in_a_different_cell()
     {
         using var wb = new XLWorkbook();
@@ -66,6 +69,7 @@ public class RelativeNameTests
     }
 
     [Test]
+    [Issue("339")]
     public void Formula_without_a_cell_uses_the_references_of_the_name()
     {
         using var wb = CreateWorkbook();
@@ -73,6 +77,7 @@ public class RelativeNameTests
     }
 
     [Test]
+    [Issue("339")]
     public void Array_formula_uses_its_first_cell()
     {
         using var wb = CreateWorkbook();
@@ -84,6 +89,7 @@ public class RelativeNameTests
     }
 
     [Test]
+    [Issue("339")]
     public void Reference_to_sheets_moves_with_the_cell()
     {
         using var wb = CreateWorkbook();
