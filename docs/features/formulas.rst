@@ -270,6 +270,16 @@ A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, 
 power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
 
+Functions with the steps of Excel
+=================================
+
+Some functions calculate with the steps of Excel, also where a result of Excel is less exact:
+
+* The functions of complex numbers. For example, ``IMSQRT(-4)`` is ``1.22464679914735E-16+2i``. A part whose square is too large
+  or too small for a number can give ``#NUM!`` or ``0``.
+* The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
+  ``ODDFYIELD``. ``RATE``, ``IRR`` and ``YIELD`` give ``#NUM!`` if the search of Excel does not find a result.
+
 Rounding
 ========
 
