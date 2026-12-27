@@ -513,18 +513,18 @@ namespace ClosedXML.Excel
             AdjustSourceData(RenameRefModVisitor.ForSheet(oldSheetName, newSheetName));
         }
 
-        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
         {
             // Excel removes the formula of the sparkline and does not write #REF!.
             var oldSourceData = new Dictionary<Point, SparklineFormula?>(_sparklines);
-            AdjustSourceData(new DeletedSheetVisitor(sheetName));
+            AdjustSourceData(visitor);
             foreach (var (location, sourceData) in oldSourceData)
             {
                 if (_sparklines[location] is { } newSourceData && newSourceData.Text != sourceData?.Text && newSourceData.Text.Contains(XLHelper.RefError))
                     _sparklines[location] = null;
             }
 
-            if (_dateRange is { } dateRange && XLHelper.SheetNameEquals(dateRange.Worksheet.Name, sheetName))
+            if (_dateRange is { } dateRange && XLHelper.SheetNameEquals(dateRange.Worksheet.Name, visitor.DeletedSheetName))
                 _dateRange = null;
         }
 

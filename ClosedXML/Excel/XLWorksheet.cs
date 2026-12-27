@@ -1961,7 +1961,7 @@ namespace ClosedXML.Excel
         {
             var changes = parts.Select(static part => part.Worksheet).Distinct()
                 .Where(static sheet => !sheet._isFilterChange)
-                .Select(static sheet => (sheet, sheet.GetFilteredRows()))
+                .Select(static sheet => (sheet, sheet.GetHiddenFilteredRows()))
                 .ToList();
             if (changes.Count == 0)
                 return null;
@@ -1970,14 +1970,51 @@ namespace ClosedXML.Excel
             return new FilterChange(changes);
         }
 
-        private sealed class FilterChange(List<(XLWorksheet Sheet, List<Area> OldFilteredRows)> changes) : IDisposable
+        /// <summary>
+        /// Get the hidden rows of all filters. A step of a change can move the rows, so their objects are safer than their numbers.
+        /// </summary>
+        private List<XLRow> GetHiddenFilteredRows()
+        {
+            var filteredRows = GetFilteredRows();
+            return filteredRows.Count == 0
+                ? []
+                : Internals.RowsCollection.Values.Where(row => row.IsHidden && IsInRows(filteredRows, row.RowNumber())).ToList();
+        }
+
+        /// <summary>
+        /// Show the rows that were hidden in a filter, if they are no longer below the header row of a filter.
+        /// </summary>
+        /// <param name="oldRows">The hidden rows of the filters before the change. The change can delete some of them.</param>
+        private void ShowRowsOutsideOfFilters(List<XLRow> oldRows)
+        {
+            if (oldRows.Count == 0)
+                return;
+
+            var filteredRows = GetFilteredRows();
+            var isRowShown = false;
+            foreach (var row in oldRows)
+            {
+                var rowNumber = row.RowNumber();
+                var isDeleted = !Internals.RowsCollection.TryGetValue(rowNumber, out var currentRow) || currentRow != row;
+                if (isDeleted || !row.IsHidden || IsInRows(filteredRows, rowNumber))
+                    continue;
+
+                row.Unhide();
+                isRowShown = true;
+            }
+
+            if (isRowShown)
+                Workbook.CalcEngine.OnFilterChanged();
+        }
+
+        private sealed class FilterChange(List<(XLWorksheet Sheet, List<XLRow> OldRows)> changes) : IDisposable
         {
             public void Dispose()
             {
-                foreach (var (sheet, oldFilteredRows) in changes)
+                foreach (var (sheet, oldRows) in changes)
                 {
                     sheet._isFilterChange = false;
-                    sheet.ShowRowsOutsideOfFilters(oldFilteredRows, null);
+                    sheet.ShowRowsOutsideOfFilters(oldRows);
                 }
             }
         }
@@ -2962,24 +2999,15 @@ namespace ClosedXML.Excel
             return true;
         }
 
-        internal void DeleteColumn(int columnNumber)
+        /// <summary>
+        /// Delete rows and move the rows below them up. The caller moves the cells.
+        /// </summary>
+        internal void DeleteRows(int firstRow, int numberOfRows)
         {
-            Internals.ColumnsCollection.Remove(columnNumber);
-            Internals.ColumnsCollection.ShiftColumnsLeft(columnNumber);
-        }
+            Internals.RowsCollection.DeleteRows(firstRow, numberOfRows);
 
-        internal void DeleteRow(int rowNumber)
-        {
-            Internals.RowsCollection.Remove(rowNumber);
-
-            var rowsToMove = new List<Int32>(Internals.RowsCollection.Where(c => c.Key > rowNumber).Select(c => c.Key).OrderBy(r => r));
-            foreach (int row in rowsToMove)
-            {
-                Internals.RowsCollection.Add(row - 1, Worksheet.Internals.RowsCollection[row]);
-                Internals.RowsCollection.Remove(row);
-
-                Internals.RowsCollection[row - 1].SetRowNumber(row - 1);
-            }
+            // The other comments keep the row above them.
+            Internals.CellsCollection.LimitRowOffsetsOfComments(firstRow);
         }
 
         /// <summary>

@@ -1487,7 +1487,7 @@ namespace ClosedXML.Excel.CalcEngine
                 _dependencyTree.RenameSheet(oldSheetName, newSheetName);
         }
 
-        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
         {
             // The method OnDeletingSheet already makes all formulas dirty.
         }

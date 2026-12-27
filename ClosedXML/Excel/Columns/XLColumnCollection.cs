@@ -51,25 +51,36 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Move the columns after a deleted column to the left.
+        /// Remove columns and move the columns after them to the left.
         /// </summary>
-        public void ShiftColumnsLeft(Int32 deletedColumn)
+        public void DeleteColumns(Int32 firstColumn, Int32 numberOfColumns)
         {
-            foreach (var column in _dictionary.Keys.Where(k => k > deletedColumn).OrderBy(k => k).ToList())
+            foreach (var column in _dictionary.Keys.Where(k => k >= firstColumn).Order().ToList())
             {
+                var newColumn = column - numberOfColumns;
+                if (newColumn < firstColumn)
+                {
+                    Remove(column);
+                    continue;
+                }
+
                 var columnToMove = _dictionary[column];
                 _dictionary.Remove(column);
-                _dictionary.Add(column - 1, columnToMove);
-                columnToMove.SetColumnNumber(column - 1);
+                _dictionary.Add(newColumn, columnToMove);
+                columnToMove.SetColumnNumber(newColumn);
             }
 
             if (Tail is null)
                 return;
 
-            if (Tail.FirstColumn > deletedColumn)
-                MoveTail(Tail, Tail.FirstColumn - 1);
-            else if (Tail.FirstColumn == XLHelper.MaxColumnNumber)
+            // The last columns of the sheet keep their common properties if the delete removes only a part of them.
+            var lastColumn = firstColumn + numberOfColumns - 1;
+            if (Tail.FirstColumn > lastColumn)
+                Tail.FirstColumn -= numberOfColumns;
+            else if (Tail.FirstColumn >= firstColumn && lastColumn == XLHelper.MaxColumnNumber)
                 RemoveTail(Tail);
+            else if (Tail.FirstColumn > firstColumn)
+                Tail.FirstColumn = firstColumn;
         }
 
         /// <summary>

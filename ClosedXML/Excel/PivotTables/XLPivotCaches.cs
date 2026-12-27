@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 
 namespace ClosedXML.Excel
 {
@@ -97,7 +98,7 @@ namespace ClosedXML.Excel
             ChangeSourceAreas(oldSheetName, area => new SheetArea(newSheetName, area));
         }
 
-        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
         {
             // A cache can stay without its source, because it has a copy of the data.
         }

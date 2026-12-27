@@ -132,6 +132,23 @@ public class ChartReferenceTests
             CollectionAssert.AreEqual(new[] { "(#REF!,Other!$A$1,New!$A$2)", "New:Other!$A$2", "Data!$A$1 + (", "=New!$A$2" }, ReadFormulas(chart));
     }
 
+    [Test]
+    [Issue("274")]
+    public void Range_of_sheets_and_structured_reference_of_a_chart_change_after_a_delete_of_the_sheet()
+    {
+        using var file = CreateFile(formulas: ["Data:Third!$A$2", "Data:Other!$A$2", "Items[a]", "SUM(Other!$A$1)"]);
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet("Data").Cell("F1").InsertTable(new[] { new { a = 1 } }, "Items");
+        Assert.AreEqual("a", table.Field(0).Name);
+        CollectionAssert.AreEqual(new[] { "Data", "Other", "Third" }, wb.Worksheets.Take(3).Select(ws => ws.Name));
+
+        wb.Worksheet("Data").Delete();
+
+        using var saved = PackageEditor.Save(wb);
+        foreach (var chart in ReadCharts(saved))
+            CollectionAssert.AreEqual(new[] { "Other:Third!$A$2", "Other!$A$2", "#REF!", "SUM(Other!$A$1)" }, ReadFormulas(chart));
+    }
+
     [TestCase("rename of the sheet", "[Book 1.xlsx]P!Pivot", "[Book 1.xlsx]It's new!Pivot")]
     [TestCase("rename of the sheet", "'[Book 1.xlsx]P'!Pivot", "'[Book 1.xlsx]It''s new'!Pivot")]
     [TestCase("rename of the sheet", "[Book 1.xlsx]'p'!Pivot", "[Book 1.xlsx]'It''s new'!Pivot")]
