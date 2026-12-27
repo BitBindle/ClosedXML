@@ -538,8 +538,9 @@ The number format of ``TEXT`` has these rules:
   The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German and Japanese.
   In Turkish, Excel reads the letters of ``General`` one by one.
 * The function does not write the fill character after ``*``.
-* These formats give ``#VALUE!``: the letter ``n`` without quotes if it is not a part of a date in the language, an unknown name in brackets, more than 127 decimal
-  places, a slash without digits or a part of a date, and a fraction with a decimal point.
+* These formats give ``#VALUE!``: an unknown name in brackets, more than 127 decimal places, a slash without digits or a part
+  of a date, and a fraction with a decimal point.
+* The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
