@@ -26,7 +26,13 @@ internal interface IWorkbookListener
     void OnSheetDeleted(DeletedSheetVisitor visitor);
 
     /// <summary>
-    /// The user gave a new name to a table or to its fields. Each component changes the structured references of its formulas.
+    /// A sheet has a new position. Each component changes its 3D references that lose the sheet, see <see cref="MovedSheetVisitor"/>.
+    /// </summary>
+    /// <param name="visitor">The visitor that changes the formulas. It has the name of the moved sheet.</param>
+    void OnSheetMoved(MovedSheetVisitor visitor);
+
+    /// <summary>
+    /// The user gave a new name to a table, to its fields or to a defined name. Each component changes its formulas.
     /// </summary>
     /// <param name="rename">All new names of the change.</param>
     void OnReferencesRenamed(XLReferenceRename rename);

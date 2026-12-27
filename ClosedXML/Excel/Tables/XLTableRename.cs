@@ -11,7 +11,7 @@ namespace ClosedXML.Excel
     /// <summary>
     /// New names of tables. A structured reference without the name of a table stays the same.
     /// </summary>
-    internal sealed class XLTableRename : XLReferenceRename
+    internal sealed class XLTableRename : XLStructuredReferenceRename
     {
         private readonly Dictionary<string, string> _newNames;
         private readonly HashSet<string> _usedNames;

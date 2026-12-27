@@ -149,6 +149,24 @@ public class ChartReferenceTests
             CollectionAssert.AreEqual(new[] { "Other:Third!$A$2", "Other!$A$2", "#REF!", "SUM(Other!$A$1)" }, ReadFormulas(chart));
     }
 
+    /// <summary>
+    /// No result of Excel is recorded for a chart. The formulas of the cells have the same rule.
+    /// </summary>
+    [Test]
+    public void Chart_follows_a_move_of_a_sheet_and_a_new_name_of_a_defined_name()
+    {
+        using var file = CreateFile(formulas: ["Data:Other!$A$2", "[0]!Range", "Data!Range", "Data!Range"], names: new() { ["Range"] = "Data!$B$1" });
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet("Data").Position = 2;
+        wb.DefinedName("Range").Name = "New";
+        wb.Worksheet("Data").Name = "Moved";
+
+        using var saved = PackageEditor.Save(wb);
+        foreach (var chart in ReadCharts(saved))
+            CollectionAssert.AreEqual(new[] { "Other!$A$2", "[0]!New", "Moved!New", "Moved!New" }, ReadFormulas(chart));
+    }
+
     [TestCase("rename of the sheet", "[Book 1.xlsx]P!Pivot", "[Book 1.xlsx]It's new!Pivot")]
     [TestCase("rename of the sheet", "'[Book 1.xlsx]P'!Pivot", "'[Book 1.xlsx]It''s new'!Pivot")]
     [TestCase("rename of the sheet", "[Book 1.xlsx]'p'!Pivot", "[Book 1.xlsx]'It''s new'!Pivot")]
