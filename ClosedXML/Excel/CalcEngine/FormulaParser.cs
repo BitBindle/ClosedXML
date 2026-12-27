@@ -498,25 +498,35 @@ namespace ClosedXML.Excel.CalcEngine
 
             /// <summary>
             /// Excel reads only the first 15 significant digits of a number in a formula and does not round the number. The other
-            /// digits are zeros. A number below the smallest normal double is zero. A number in a cell without a formula keeps all
-            /// digits.
+            /// digits are zeros. The conversion is the same as for a text, so the result is not always the nearest number. A number
+            /// below the smallest normal double is zero. A number in a cell without a formula keeps all digits.
             /// </summary>
             /// <param name="text">The number in the formula. A number of an array can have a sign.</param>
             /// <param name="number">The value of all digits.</param>
             private static double LimitDigits(ReadOnlySpan<char> text, double number)
             {
                 const int maxStackLength = 64;
-                number = Functions.XLMath.ToZeroIfSubnormal(number);
-                if (number == 0 || text.Length <= ScalarValue.MaxNumberDigits)
-                    return number;
+
+                // The number can be too large, e.g. 1E999.
+                if (!double.IsNormal(number))
+                    return Functions.XLMath.ToZeroIfSubnormal(number);
+
+                if (text.Length <= ScalarValue.MaxNumberDigits)
+                    return ConvertDigits(number);
 
                 // White space can be between the sign and the number.
                 text = text[text.IndexOfAny(".0123456789")..];
                 var cutText = text.Length <= maxStackLength ? stackalloc char[text.Length] : new char[text.Length];
                 text.CopyTo(cutText);
-                return ScalarValue.CutDigits(cutText)
-                    ? Functions.XLMath.ToZeroIfSubnormal(Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number))
-                    : number;
+                if (ScalarValue.CutDigits(cutText))
+                    number = Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number);
+
+                return ConvertDigits(number);
+            }
+
+            private static double ConvertDigits(double number)
+            {
+                return Functions.XLMath.ToZeroIfSubnormal(double.IsNormal(number) ? Functions.SignificantDigits.Read(number).ToDouble() : number);
             }
 
             private static XLError GetErrorValue(ReadOnlySpan<char> error)
