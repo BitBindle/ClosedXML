@@ -162,7 +162,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
         {
             try
             {
-                return engine.ParseNameFormula(text);
+                return engine.ParseNameFormula(text, isValid: false);
             }
             catch (ExpressionParseException)
             {

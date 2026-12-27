@@ -413,8 +413,11 @@ namespace ClosedXML.Excel.CalcEngine
                 if (sheets is null)
                     return XLError.CellReference;
 
+                // The lambda does not use the parameter, because the compiler would then make an object for each call of the method.
+                var anchor = ctx.ReferenceAnchor;
+
                 // Excel changes a range of one sheet to a normal reference.
-                var areas = sheets.Select(sheet => GetNormalAddress(sheet, ctx.ReferenceAnchor)).ToList();
+                var areas = sheets.Select(sheet => GetNormalAddress(sheet, anchor)).ToList();
                 return new Reference(areas) { IsThreeDimensional = areas.Count > 1 };
             }
 

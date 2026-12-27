@@ -832,14 +832,17 @@ namespace ClosedXML.Excel.CalcEngine
             // Non-convertible values are turned to string
             if (!value.ToNumber(ctx).TryPickT0(out var number, out _) || value.IsLogical)
             {
-                // The format of a text is the last section of the format, e.g. ">@<".
-                if (value.IsText && !string.IsNullOrWhiteSpace(format))
+                // The format of a text is the last section of the format, e.g. ">@<". A logical value has no format, but the format
+                // must be valid.
+                if ((value.IsText || value.IsLogical) && !string.IsNullOrWhiteSpace(format))
                 {
                     // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
                     if (format.Any(static c => char.IsLetter(c) || c is '.' or ','))
                         CalculationRecorder.Current?.Locale();
 
-                    return FormatValue(TextFormat.TryCreate(format, ctx.Culture), value.GetText());
+                    var textFormat = TextFormat.TryCreate(format, ctx.Culture);
+                    if (textFormat is null || value.IsText)
+                        return FormatValue(textFormat, value.IsText ? value.GetText() : string.Empty);
                 }
 
                 return value

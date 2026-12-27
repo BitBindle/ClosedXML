@@ -121,7 +121,32 @@ public class RegionResultTests
         Assert.AreEqual(expected, LocalFormulaText.FromFileText(formula, CultureInfo.GetCultureInfo("de-DE")));
     }
 
-    // The recorded results of Excel are from libraz/formulon. A date in these cultures can have points.
+    // These results are not recorded.
+    [TestCase("de-DE", "COUNTIF(A1:A2,\"5 \u20AC\")", "1")]
+    [TestCase("fr-FR", "COUNTIF(A1:A2,\">4 \u20AC\")", "1")]
+    [TestCase("nl-NL", "COUNTIF(A1:A2,\"\u20AC 5\")", "1")]
+    [TestCase("nl-NL", "COUNTIF(A1:A2,\"5 \u20AC\")", "0")]
+    [TestCase("en-US", "COUNTIF(A1:A2,\"5 \u20AC\")", "0")]
+    [TestCase("az", "SEARCH(\"i\",\"XI\")", "#VALUE!")]
+    [Issue("453")]
+    public void Function_has_the_rules_of_the_recorded_regions(string culture, string formula, string expected)
+    {
+        var current = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 5;
+            Assert.AreEqual(expected, ws.Evaluate(formula).ToString(CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = current;
+        }
+    }
+
+    // The recorded results of Excel for Mac are from libraz/formulon. A date in these cultures can have points.
     [TestCase("ko-KR", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
     [TestCase("de-DE", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
     [TestCase("ru-RU", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]

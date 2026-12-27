@@ -28,7 +28,7 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly CalculationVisitor _visitor;
         private DependencyTree? _dependencyTree;
         private XLCalculationChain? _chain;
-        private HashSet<(XLWorksheet? Scope, string Formula, Point Anchor)> _evaluatedNames = new();
+        private HashSet<(XLWorksheet? Scope, string Formula)> _evaluatedNames = new();
 
         /// <summary>
         /// The nodes of the formulas of defined names. A lambda that calls itself evaluates its name for each call.
@@ -842,7 +842,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The evaluation of a name can calculate the workbook. A cell can use the same name without a cycle.
             var outerEvaluatedNames = _evaluatedNames;
-            _evaluatedNames = new HashSet<(XLWorksheet? Scope, string Formula, Point Anchor)>();
+            _evaluatedNames = new HashSet<(XLWorksheet? Scope, string Formula)>();
             try
             {
                 var dynamicFormulaCount = wb.WorksheetsInternal.Sum<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count);
@@ -1297,7 +1297,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (_nameNodes.Count >= maxNodes)
                 _nameNodes.Clear();
 
-            node = ParseNameFormula(nameFormula);
+            node = ParseNameFormula(nameFormula, isValid: true);
             _nameNodes.Add(nameFormula, node);
             return node;
         }
@@ -1305,10 +1305,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse the formula of a defined name. The formula can still have a wrong number of arguments.
         /// </summary>
-        internal ValueNode ParseNameFormula(string nameFormula)
+        /// <param name="nameFormula">The formula of the name.</param>
+        /// <param name="isValid">
+        /// Did the parser accept the formula when the name got it? This is not the case for a name of a different workbook.
+        /// </param>
+        internal ValueNode ParseNameFormula(string nameFormula, bool isValid)
         {
-            // The parser accepted the formula when the name got it.
-            return _parser.GetAst(nameFormula, isA1: true, isValid: true, isNameFormula: true).AstRoot;
+            return _parser.GetAst(nameFormula, isA1: true, isValid, isNameFormula: true).AstRoot;
         }
 
         /// <param name="nameFormula">The formula of the name.</param>
@@ -1320,8 +1323,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula in a scope
             // always gives the same result for a cell, so a repeated formula is a cycle that would overflow the stack.
-            var anchor = formulaContext.ReferenceAnchor;
-            if (!_evaluatedNames.Add((nameScope, nameFormula, anchor)))
+            if (!_evaluatedNames.Add((nameScope, nameFormula)))
                 throw new InvalidOperationException($"Name formula '{nameFormula}' is part of a cycle.");
 
             try
@@ -1330,7 +1332,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
             finally
             {
-                _evaluatedNames.Remove((nameScope, nameFormula, anchor));
+                _evaluatedNames.Remove((nameScope, nameFormula));
             }
         }
 
