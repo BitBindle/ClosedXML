@@ -69,7 +69,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMLOG10", 1, 1, AdaptComplex(static z => z.Log(ComplexNumber.Log10OfE)), FunctionFlags.Scalar); // Returns the base - 10 logarithm of a complex number
             ce.RegisterFunction("IMLOG2", 1, 1, AdaptComplex(static z => z.Log(ComplexNumber.Log2OfE)), FunctionFlags.Scalar); // Returns the base - 2 logarithm of a complex number
             ce.RegisterFunction("IMPOWER", 2, 2, WithoutOmitted(ImPower), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns a complex number raised to an integer power
-            ce.RegisterFunction("IMPRODUCT", 1, 255, WithoutLaterOmitted(AdaptComplexList(static (x, y, suffix) => x.Multiply(y, suffix), XLError.IncompatibleValue)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the product of from 2 to 255 complex numbers
+            ce.RegisterFunction("IMPRODUCT", 1, 255, WithoutLaterOmitted(AdaptComplexList(new ComplexNumber(1, 0), static (x, y, suffix) => x.Multiply(y, suffix), XLError.IncompatibleValue)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the product of from 2 to 255 complex numbers
             ce.RegisterFunction("IMREAL", 1, 1, AdaptComplex(static z => z.Real), FunctionFlags.Scalar); // Returns the real coefficient of a complex number
             ce.RegisterFunction("IMSEC", 1, 1, AdaptComplex(static z => z.Sec()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the secant of a complex number
             ce.RegisterFunction("IMSECH", 1, 1, AdaptComplex(static z => z.Sech()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic secant of a complex number
@@ -77,7 +77,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IMSINH", 1, 1, AdaptComplex(static ComplexNumber? (z) => z.Sinh()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the hyperbolic sine of a complex number
             ce.RegisterFunction("IMSQRT", 1, 1, AdaptComplex(static ComplexNumber? (z) => z.Sqrt()), FunctionFlags.Scalar); // Returns the square root of a complex number
             ce.RegisterFunction("IMSUB", 2, 2, WithoutOmitted(AdaptComplex(static (x, y, suffix) => x.Subtract(y, suffix))), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the difference between two complex numbers
-            ce.RegisterFunction("IMSUM", 1, 255, WithoutLaterOmitted(AdaptComplexList(static (x, y, suffix) => x.Add(y, suffix), XLError.NumberInvalid, ignoresBlank: true)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the sum of complex numbers
+            ce.RegisterFunction("IMSUM", 1, 255, WithoutLaterOmitted(AdaptComplexList(default, static (x, y, suffix) => x.Add(y, suffix), XLError.NumberInvalid, ignoresBlank: true)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All); // Returns the sum of complex numbers
             ce.RegisterFunction("IMTAN", 1, 1, AdaptComplex(static z => z.Tan()), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the tangent of a complex number
             ce.RegisterFunction("OCT2BIN", 1, 2, WithoutOmitted(WithoutLastOmitted(AdaptLastOptional((ctx, number, places) => ConvertBase(ctx, number, 8, 2, places)), 1), 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts an octal number to binary
             ce.RegisterFunction("OCT2DEC", 1, 1, AdaptLastOptional((ctx, number, _) => ToDecimal(ctx, number, 8)), FunctionFlags.Scalar); // Converts an octal number to decimal
@@ -169,14 +169,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Adapt a function that combines all complex numbers of the arguments. A blank cell is 0.
         /// </summary>
+        /// <param name="start">The number that the function combines with the first value.</param>
         /// <param name="f">The function of two complex numbers and the suffix of the result.</param>
         /// <param name="errorOfLargeNumber">The error for a result that is too large after a number. After a text, it is always <c>#VALUE!</c>.</param>
         /// <param name="ignoresBlank">Does a blank cell not change the result? If not, a blank cell is 0 for the function.</param>
-        private static CalcEngineFunction AdaptComplexList(Func<ComplexNumber, ComplexNumber, char?, ComplexNumber> f, XLError errorOfLargeNumber, bool ignoresBlank = false)
+        private static CalcEngineFunction AdaptComplexList(ComplexNumber start, Func<ComplexNumber, ComplexNumber, char?, ComplexNumber> f, XLError errorOfLargeNumber, bool ignoresBlank = false)
         {
             return (ctx, args) =>
             {
-                ComplexNumber? result = null;
+                var result = start;
                 var blankCount = 0L;
                 foreach (var arg in args)
                 {
@@ -193,16 +194,10 @@ namespace ClosedXML.Excel.CalcEngine
                         if (!TryGetComplex(value, ctx, out var number, out var error))
                             return error;
 
-                        if (result is not { } previous)
-                        {
-                            result = number;
-                            continue;
-                        }
-
-                        if (!TryGetSuffix(previous, number, out var suffix))
+                        if (!TryGetSuffix(result, number, out var suffix))
                             return XLError.IncompatibleValue;
 
-                        var next = f(previous, number, suffix);
+                        var next = f(result, number, suffix);
                         if (!next.IsFinite)
                             return value.IsText ? XLError.IncompatibleValue : errorOfLargeNumber;
 
@@ -211,10 +206,10 @@ namespace ClosedXML.Excel.CalcEngine
 
                     // The product is 0 for the next arguments, so it can't become too large.
                     if (blankCount > 0 && !ignoresBlank)
-                        result = f(result ?? default, default, result?.Suffix);
+                        result = f(result, default, result.Suffix);
                 }
 
-                return ToResult(result ?? default(ComplexNumber), ctx);
+                return ToResult(result, ctx);
             };
 
             static long CountValues(in AnyValue arg)
