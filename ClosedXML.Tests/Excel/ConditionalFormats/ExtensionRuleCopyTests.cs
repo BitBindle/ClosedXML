@@ -91,7 +91,7 @@ public class ExtensionRuleCopyTests
         using var saved = Save(wb);
         Assert.AreEqual(expected, GetRules(saved, "Target"));
         Assert.AreEqual("A1:B9 A1=Source!$A$1", GetRules(saved, "Rules"));
-        Assert.That(GetPriorities(saved, "Target"), Does.Match("extension [0-9]$"));
+        Assert.That(GetPriorities(saved, "Target"), Does.Match("^sheet 1, sheet 2, .*extension [0-9]"));
 
         // After the save, the rules of the copy follow the changes of the workbook as the other rules do.
         wb.Worksheet("Source").Name = "New";
@@ -139,6 +139,56 @@ public class ExtensionRuleCopyTests
     {
         yield return new((rules, target) => rules.Range("A1:B2").CopyTo(target.Cell("A5")), "A5:B6 A5>Source!$A$1 | A5:B6 A5=Source!$A$1");
         yield return new((rules, target) => rules.Cell("A1").CopyTo(target.Cell("A5")), "A5:A5 A5>Source!$A$1 | A5:A5 A5=Source!$A$1");
+    }
+
+    [Test]
+    public void Copy_of_cells_keeps_the_order_of_all_rules([Values("Rules", "Target")] string targetName, [Values(1, 2, 9)] int rowCount)
+    {
+        // The first two rules start in different rows. The rules of the sheet have the priorities 1 and 3.
+        var rules = GetRule("Source!$A$1=2", "J2:J9", 2, FirstId) + GetRule("Source!$A$1=4", "J1:J9", 4, SecondId);
+        using var file = CreateFile(("Rules", rules), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        var source = wb.Worksheet("Rules");
+        for (var row = 1; row <= 9; row += rowCount)
+            source.Range(row, 10, Math.Min(row + rowCount - 1, 9), 11).CopyTo(wb.Worksheet(targetName).Cell(row, 4));
+
+        using var saved = Save(wb);
+        for (var row = 1; row <= 9; ++row)
+        {
+            Assert.AreEqual(row == 1 ? "1, 2, Source!$A$1=4" : "1, Source!$A$1=2, 2, Source!$A$1=4", GetRulesOfCell(saved, "Rules", $"J{row}"));
+            Assert.AreEqual(GetRulesOfCell(saved, "Rules", $"J{row}"), GetRulesOfCell(saved, targetName, $"D{row}"));
+        }
+    }
+
+    [Test]
+    public void Copy_of_single_cells_keeps_the_order_of_all_rules()
+    {
+        var rules = GetRule("Source!$A$1=2", "J2:J9", 2, FirstId) + GetRule("Source!$A$1=4", "J1:J9", 4, SecondId);
+        using var file = CreateFile(("Rules", rules), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        for (var row = 1; row <= 9; ++row)
+            wb.Worksheet("Rules").Cell(row, 10).CopyTo(wb.Worksheet("Target").Cell(row, 4));
+
+        using var saved = Save(wb);
+        for (var row = 1; row <= 9; ++row)
+            Assert.AreEqual(GetRulesOfCell(saved, "Rules", $"J{row}"), GetRulesOfCell(saved, "Target", $"D{row}"));
+    }
+
+    [Test]
+    public void Copied_rules_are_after_the_rules_of_the_target()
+    {
+        var rule = GetRule("Source!$A$1=1", "J1:J9", 2, FirstId);
+        using var file = CreateFile(("Rules", rule), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        var target = wb.Worksheet("Target");
+
+        // A copy of a single cell keeps the rules of the target.
+        wb.Worksheet("Rules").Cell("J1").CopyTo(target.Cell("J1"));
+        target.Cell("J1").AddConditionalFormat().WhenEquals(3).Font.SetBold();
+        wb.Worksheet("Rules").Cell("J1").CopyTo(target.Cell("J1"));
+        using var saved = Save(wb);
+        const string copy = "1, Source!$A$1=1, 2";
+        Assert.AreEqual($"1, 2, {copy}, 3, {copy}", GetRulesOfCell(saved, "Target", "J1"));
     }
 
     [Test]
@@ -193,6 +243,12 @@ public class ExtensionRuleCopyTests
         using var saved = new MemoryStream();
         wb.SaveAs(saved);
         Assert.AreEqual($"A1:B9 SUM({copy.Tables.Single().Name}[a])=Source!$A$1", GetRules(saved, "Copy"));
+    }
+
+    private static string GetRule(string formula, string areas, int priority, string id)
+    {
+        var rule = Expression.Replace("A1=Source!$A$1", formula).Replace("priority=\"2\"", $"priority=\"{priority}\"").Replace(FirstId, id);
+        return CreateFormatting(rule).Replace("A1:B9", areas);
     }
 
     private static string CreateFormatting(string rule)
@@ -252,6 +308,26 @@ public class ExtensionRuleCopyTests
         Assert.That(rules.Select(rule => rule.Id?.Value), Is.Unique);
         return string.Join(" | ", rules.Select(rule =>
             $"{rule.Parent!.GetFirstChild<OfficeExcel.ReferenceSequence>()!.Text} {string.Join(",", rule.Descendants<OfficeExcel.Formula>().Select(formula => formula.Text))}"));
+    }
+
+    /// <summary>
+    /// Get the formulas of the rules for a cell in the order of the priorities.
+    /// </summary>
+    private static string GetRulesOfCell(MemoryStream stream, string sheetName, string cell)
+    {
+        using var package = SpreadsheetDocument.Open(stream, false);
+        var worksheet = GetWorksheet(package, sheetName);
+        var rules = worksheet.Descendants<ConditionalFormattingRule>()
+            .Select(rule => (Priority: rule.Priority!.Value, Areas: ((ConditionalFormatting)rule.Parent!).SequenceOfReferences!.InnerText, Formula: rule.GetFirstChild<Formula>()!.Text))
+            .Concat(worksheet.Descendants<X14.ConditionalFormattingRule>()
+                .Select(rule => (Priority: rule.Priority!.Value, Areas: rule.Parent!.GetFirstChild<OfficeExcel.ReferenceSequence>()!.Text, Formula: rule.GetFirstChild<OfficeExcel.Formula>()!.Text)))
+            .ToList();
+        Assert.That(rules.Select(rule => rule.Priority), Is.Unique);
+        var point = Point.Parse(cell);
+        return string.Join(", ", rules
+            .Where(rule => rule.Areas.Split(' ').Any(area => Area.Parse(area).Contains(point)))
+            .OrderBy(rule => rule.Priority)
+            .Select(rule => rule.Formula));
     }
 
     private static string GetXmlWithoutId(MemoryStream stream, string sheetName)

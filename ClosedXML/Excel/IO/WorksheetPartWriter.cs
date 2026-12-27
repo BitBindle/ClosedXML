@@ -788,15 +788,7 @@ namespace ClosedXML.Excel.IO
             // sheet has its old priority. The order of the collection is the correct order, so an
             // element goes after the element before it. The sort is stable, so the same priority
             // keeps the order.
-            var lastPriority = 0;
-            foreach (XLConditionalFormat sheetCf in xlWorksheet.ConditionalFormats)
-            {
-                if (sheetCf.Priority < lastPriority)
-                    sheetCf.Priority = lastPriority;
-
-                lastPriority = sheetCf.Priority;
-            }
-
+            xlWorksheet.ConditionalFormats.RaisePriorities();
             ExtensionRules.Save(worksheet, xlWorksheet, cm, context);
             var extensionRules = GetExtensionRules(worksheet, xlWorksheet.ConditionalFormats.Concat<XLConditionalFormat>(xlSheetPivotCfs));
             var sheetFormats = xlWorksheet.ConditionalFormats;

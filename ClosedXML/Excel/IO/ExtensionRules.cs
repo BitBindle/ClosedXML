@@ -80,20 +80,13 @@ internal static class ExtensionRules
 
     private static void AddNewRules(X14.ConditionalFormattings parent, List<XLConditionalFormat> newRules, XLWorksheet worksheet, XLWorkbook.SaveContext context)
     {
-        // A copied range has new rules without a priority. They are after the other rules of the sheet. The rules of a copied
-        // sheet have a priority.
-        var lastPriority = parent.Descendants<X14.ConditionalFormattingRule>()
-            .Select(rule => rule.Priority?.Value ?? 0)
-            .Concat(worksheet.ConditionalFormats.Concat<XLConditionalFormat>(newRules).Select(rule => rule.Priority))
-            .Append(1)
-            .Max();
         foreach (var rule in newRules)
         {
             var id = rule.Id.WrapInBraces();
             var ruleElement = (X14.ConditionalFormattingRule)rule.ExtensionElement!.CloneNode(true);
             ruleElement.Id = id;
             if (ruleElement.Priority is not null)
-                ruleElement.Priority = rule.Priority > 0 ? rule.Priority : lastPriority;
+                ruleElement.Priority = rule.Priority;
 
             var ruleParent = new X14.ConditionalFormatting(ruleElement, new OfficeExcel.ReferenceSequence());
             ruleParent.AddNamespaceDeclaration("xm", OpenXmlConst.XmMain2006);

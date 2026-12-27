@@ -28,16 +28,47 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal List<XLConditionalFormat> PivotTableFormats { get; } = [];
 
     /// <summary>
+    /// Add the copies of the rules of an area to the sheet. The copies are after the rules of the sheet, and they keep their order.
+    /// </summary>
+    /// <param name="conditionalFormats">The copies of the other conditional formats.</param>
+    /// <param name="extensionRules">The copies of the rules in the extension list.</param>
+    internal void AddCopies(List<XLConditionalFormat> conditionalFormats, List<XLConditionalFormat> extensionRules)
+    {
+        if (extensionRules.Count == 0 && !this.Any<XLConditionalFormat>())
+        {
+            // Without extension rules, the position in the collection is sufficient for the order. The save sets the priorities.
+            foreach (var copy in conditionalFormats)
+            {
+                copy.Priority = 0;
+                _worksheet.ConditionalFormats.Add(copy);
+            }
+
+            return;
+        }
+
+        // At an equal priority, an extension rule is after the other conditional formats.
+        var priority = Math.Max(_worksheet.ConditionalFormats.RaisePriorities(), GetOtherRules().Select(rule => rule.Priority).DefaultIfEmpty().Max());
+        foreach (var copy in conditionalFormats.Concat(extensionRules).OrderBy(copy => copy.Priority))
+        {
+            copy.Priority = ++priority;
+            if (copy.ExtensionElement is null)
+                _worksheet.ConditionalFormats.Add(copy);
+            else
+                AddCopy(copy);
+        }
+    }
+
+    /// <summary>
     /// Add a copy of a rule. If this collection has a rule that can be one rule with the copy, the rule also gets the areas of the
     /// copy.
     /// </summary>
-    internal void AddCopy(XLConditionalFormat copy)
+    private void AddCopy(XLConditionalFormat copy)
     {
         if (CanJoin(copy))
         {
             foreach (var rule in this.Where<XLConditionalFormat>(rule => rule.ExtensionElement == copy.ExtensionElement))
             {
-                if (XLConditionalFormat.NoRangeComparer.Equals(rule, copy))
+                if (XLConditionalFormat.NoRangeComparer.Equals(rule, copy) && !HasRuleAfter(rule, copy.Areas))
                 {
                     rule.SetAreas(rule.GetConsolidatedAreas(new XLAreaList([.. rule.Areas, .. copy.Areas])));
                     return;
@@ -45,22 +76,27 @@ internal sealed class XLExtensionRules : XLConditionalFormats
             }
         }
 
+        // The copy has a different priority, so it is a new rule also in the sheet of the original rule.
+        copy.ExtensionRuleId = null;
         Add(copy);
     }
 
     /// <summary>
-    /// Copy the rules of a cell. A rule of this sheet gets the new cell. A copy of a rule of a different sheet joins the other copies.
+    /// Has the sheet a different rule for the areas after the <paramref name="rule"/>? Then the rule can't get the areas, because
+    /// this changes the order of the two rules.
     /// </summary>
-    internal void CopyCellFrom(XLExtensionRules source, Point sourcePoint, Point targetPoint)
+    private bool HasRuleAfter(XLConditionalFormat rule, XLAreaList areas)
     {
-        if (source == this)
-        {
-            CopyFrom(source, sourcePoint, targetPoint, true);
-            return;
-        }
+        return _worksheet.ConditionalFormats.Concat<XLConditionalFormat>(GetOtherRules())
+            .Any(other => other != rule && other.Priority >= rule.Priority && areas.Any(other.Areas.IntersectsWith));
+    }
 
-        foreach (var copy in CreateCopies(source, sourcePoint, targetPoint))
-            AddCopy(copy);
+    /// <summary>
+    /// Get all rules of the sheet and its pivot tables except the <see cref="XLWorksheet.ConditionalFormats"/>.
+    /// </summary>
+    private IEnumerable<XLConditionalFormat> GetOtherRules()
+    {
+        return this.Concat<XLConditionalFormat>(PivotTableFormats).Concat(base.GetPivotTableFormats());
     }
 
     private protected override IEnumerable<XLConditionalFormat> GetPivotTableFormats() => PivotTableFormats;

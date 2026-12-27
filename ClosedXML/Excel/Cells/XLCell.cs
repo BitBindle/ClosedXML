@@ -1652,11 +1652,7 @@ namespace ClosedXML.Excel
             foreach (var dataValidation in prepared.DataValidations)
                 Worksheet.DataValidations.Add(dataValidation);
 
-            foreach (var conditionalFormat in prepared.ConditionalFormats)
-                Worksheet.ConditionalFormats.Add(conditionalFormat);
-
-            foreach (var extensionRule in prepared.ExtensionRules)
-                Worksheet.ExtensionRules.AddCopy(extensionRule);
+            Worksheet.ExtensionRules.AddCopies(prepared.ConditionalFormats, prepared.ExtensionRules);
 
             EmptyCellFormatCopy.Copy(asRange.Worksheet, asRange.SheetRange, Worksheet, targetRange.SheetRange);
 
@@ -1782,8 +1778,17 @@ namespace ClosedXML.Excel
 
             if (options.HasFlag(XLCellCopyOptions.ConditionalFormats))
             {
-                Worksheet.ConditionalFormats.CopyFrom(otherCell.Worksheet.ConditionalFormats, otherCell.Point, Point, true);
-                Worksheet.ExtensionRules.CopyCellFrom(otherCell.Worksheet.ExtensionRules, otherCell.Point, Point);
+                var source = otherCell.Worksheet;
+                if (source == Worksheet)
+                {
+                    Worksheet.ConditionalFormats.CopyCell(otherCell.Point, Point);
+                    Worksheet.ExtensionRules.CopyCell(otherCell.Point, Point);
+                }
+                else
+                {
+                    var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(source.ConditionalFormats, otherCell.Point, Point);
+                    Worksheet.ExtensionRules.AddCopies(conditionalFormats, Worksheet.ExtensionRules.CreateCopies(source.ExtensionRules, otherCell.Point, Point));
+                }
             }
 
             if (options.HasFlag(XLCellCopyOptions.DataValidations))
